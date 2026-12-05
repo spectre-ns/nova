@@ -10,6 +10,7 @@ from __future__ import annotations
 import html
 import re
 
+from .. import remarks
 from .. import bpmn
 from ..hub import Invalid, NotFound
 from .records_pages import Download, multipart
@@ -64,8 +65,7 @@ class BpmnPages:
             raise Invalid("The file could not be imported.", exc.problems) from None
         wid = None
         try:
-            import tomllib
-            wid = tomllib.loads(out.source).get("id")
+            wid = remarks.loads(out.source).get("id")
         except Exception:  # noqa: BLE001 - the editor shows the text either way
             wid = None
         wid = wid if isinstance(wid, str) and self.hub.versions(wid) else None

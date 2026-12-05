@@ -17,6 +17,9 @@ connector) are the shipped examples. A client's overlay normally lives in its ow
 repository holds examples and demos only. Read these before writing anything:
 
 - `docs/customizing.md` §2 (overlays), "A kind of another type", §8 (upgrades)
+- Definition files carry no `#` comments (the loader refuses them, naming the file and line): explain a table with
+  `remark = "..."` on it (`docs/overlays.md`, "No comments: `remark`"). The `#` after a line in the examples below is
+  for you; in the file it is a remark.
 - `docs/overlays.md`: the `pack.toml` reference (`requires`, `[organization]`, `[[subjects]]`, roles, data classes, grants,
   members, `[types.X]`, `[role_words.X]`, `[connectors.X]`, `scripts/`, `replaces_types`)
 - `nova/pack.py`: the module docstring, `_layers` (what is refused) and `_overlaid` (how the files merge);

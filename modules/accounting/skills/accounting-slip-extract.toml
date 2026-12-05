@@ -80,14 +80,18 @@ name = "summary"
 type = "text"
 required = true
 
-# A photo is read first, when the agent has a model made to read documents (its profile's reading_model): its words go
-# in text, as read, and a T4's boxes are read one by one, each key named for what it holds, and go in the answer as
-# read (answer): the agent is not asked them, so it cannot copy one into another box, and the slip's checks hold them
-# against words it did not write. The boxes a reading model reads best come first; those it seldom misses come last.
 [reading]
+remark = '''
+A photo is read first, when the agent has a model made to read documents (its profile's reading_model): its words go
+in text, as read, and a T4's boxes are read one by one, each key named for what it holds, and go in the answer as
+read (answer): the agent is not asked them, so it cannot copy one into another box, and the slip's checks hold them
+against words it did not write. The boxes a reading model reads best come first; those it seldom misses come last.'''
 words = "text"
 
 [[reading.form]]
+remark = '''
+Every T4 has these: one left out with the rest is asked for again, alone (asked again for all it left out, a reading
+model fills boxes the slip does not have).'''
 says = ["Statement of Remuneration Paid", "T4"]
 fields = ["year", "employer_name", "employee_last_name", "employee_first_name", "social_insurance_number",
           "employer_account_number", "box_14_employment_income", "box_16_employee_cpp_contributions",
@@ -97,8 +101,6 @@ fields = ["year", "employer_name", "employee_last_name", "employee_first_name", 
           "other_information_box_40_amount", "other_information_box_85_amount", "box_10_province_of_employment",
           "box_28_exempt_cpp_qpp", "box_28_exempt_ei", "box_28_exempt_ppip", "box_29_employment_code",
           "box_50_rpp_registration_number"]
-# Every T4 has these: one left out with the rest is asked for again, alone (asked again for all it left out, a reading
-# model fills boxes the slip does not have).
 always = ["year", "employer_name", "box_14_employment_income", "box_24_ei_insurable_earnings",
           "box_26_cpp_pensionable_earnings"]
 
@@ -108,7 +110,8 @@ issuer = "employer_name"
 amount = "box_14_employment_income"
 tax_deducted = "box_22_income_tax_deducted"
 
-[reading.form.answer.boxes]  # a line for each box read: 16: 3269.50 (28 CPP: X, an exemption marked)
+[reading.form.answer.boxes]
+remark = "a line for each box read: 16: 3269.50 (28 CPP: X, an exemption marked)"
 "10" = "box_10_province_of_employment"
 "16" = "box_16_employee_cpp_contributions"
 "16A" = "box_16A_employee_second_cpp_contributions"

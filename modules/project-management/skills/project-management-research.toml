@@ -1,6 +1,7 @@
+remark = "organization_rules: wiki work is in no trade's words: the organization's own rules for its agents are about its trade"
 id = "project-management-research"
 title = "Research a question for a wiki page"
-organization_rules = false   # wiki work is in no trade's words: the organization's own rules for its agents are about its trade
+organization_rules = false
 instructions = """
 Research the question you are given and write one wiki page that answers it, for a person to read, check and keep or
 drop. You only draft: the person decides, and nothing is kept on the page until they say so.

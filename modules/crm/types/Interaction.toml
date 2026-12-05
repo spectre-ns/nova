@@ -1,11 +1,12 @@
-# A call, meeting, email, letter or visit with a contact or an organisation. Part of the one it was with, so it is
-# added from, and shows on, that record's page. Business data only: the summary is of the business conversation,
-# never health information about anyone.
-#
-# Its status is its follow-up, walked by the crm-follow-up workflow: making one starts it (it notes who logged it), it
-# waits for the follow-up date, and the follow-up is one pass; followed up, the next run waits for the next date (an
-# email the hub refuses leaves it Not sent, for its owner to follow up another way or say it is not needed). The
-# daily crm-follow-up-due sweep only marks a date that has come (follow_up_asked), which that wait watches.
+remark = '''
+A call, meeting, email, letter or visit with a contact or an organisation. Part of the one it was with, so it is
+added from, and shows on, that record's page. Business data only: the summary is of the business conversation,
+never health information about anyone.
+
+Its status is its follow-up, walked by the crm-follow-up workflow: making one starts it (it notes who logged it), it
+waits for the follow-up date, and the follow-up is one pass; followed up, the next run waits for the next date (an
+email the hub refuses leaves it Not sent, for its owner to follow up another way or say it is not needed). The
+daily crm-follow-up-due sweep only marks a date that has come (follow_up_asked), which that wait watches.'''
 id = "Interaction"
 key = "INTR"
 label = "Interaction"
@@ -26,11 +27,12 @@ target = ["Person", "Organization"]
 required = true
 
 [[field]]
+remark = "labels: its title says these"
 name = "kind"
 label = "Kind"
 type = "choice"
 choices = ["call", "meeting", "email", "letter", "visit"]
-labels = { call = "Call", meeting = "Meeting", email = "Email", letter = "Letter", visit = "Visit" }   # its title says these
+labels = { call = "Call", meeting = "Meeting", email = "Email", letter = "Letter", visit = "Visit" }
 required = true
 
 [[field]]
@@ -87,14 +89,16 @@ choices = ["logged", "follow-up", "to-send", "not-sent"]
 advanced = true
 
 [lifecycle]
+remark = "abandoned: a follow-up cancelled: it waits for its next date"
 field = "status"
 initial = "logged"
-abandoned = { "follow-up" = "logged", "to-send" = "logged", "not-sent" = "logged" }   # a follow-up cancelled: it waits for its next date
+abandoned = { "follow-up" = "logged", "to-send" = "logged", "not-sent" = "logged" }
 
 [[lifecycle.transition]]
+remark = '''
+to: its follow-up date came (its workflow), or a person follows it up now
+The moves its follow-up makes (drafted, followed up) are the crm-follow-up workflow's edges; where a follow-up
+cancelled part way leaves it is abandoned, above.'''
 from = ["logged"]
-to = "follow-up"           # its follow-up date came (its workflow), or a person follows it up now
+to = "follow-up"
 label = "Follow up now"
-
-# The moves its follow-up makes (drafted, followed up) are the crm-follow-up workflow's edges; where a follow-up
-# cancelled part way leaves it is abandoned, above.

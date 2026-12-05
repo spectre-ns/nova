@@ -15,18 +15,17 @@ request of its own), puts them on the waitlist (they are told), or declines them
 starters = ["clinic-front-desk", "clinic-intake-coordinator", "clinic-patient-portal"]
 event = "patient.registered"
 
-# Started on the person (the portal's form, or the desk's "start intake"), the run files their registration form.
 [new_record]
+remark = "Started on the person (the portal's form, or the desk's \"start intake\"), the run files their registration form."
 status = "completed"
 questionnaire = "registration"
 authored = "{{run.today}}"
 registration = "received"
 
-# ---------------------------------------------------------------------------------------------------------------
-# Written as the registration's states (where it waits, and the work done there) and the edges between them (what the
-# person working it chose, with the automations that run on the way). See nova/states.py.
-
 [start]
+remark = '''
+Written as the registration's states (where it waits, and the work done there) and the edges between them (what the
+person working it chose, with the automations that run on the way). See nova/states.py.'''
 to = "received"
 label = "Registered"
 
@@ -79,9 +78,10 @@ meanings = { waitlist = "I put this patient on the waitlist", decline = "I decli
 context = ["record:clinic-demographics", "record:clinic-intake", "review"]
 instructions = "Read the intake agent's summary and flags. The roster has room unless the practice manager has said otherwise."
 
-# A patient who registered online is a request until now: accepted, they may sign in and book. Their first visit is
-# asked for once they are taken in (a visit request of its own).
 [[edge]]
+remark = '''
+A patient who registered online is a request until now: accepted, they may sign in and book. Their first visit is
+asked for once they are taken in (a visit request of its own).'''
 id = "accept"
 label = "Accept"
 from = "checked"

@@ -1,4 +1,7 @@
-# A completed intake form.
+remark = '''
+A completed intake form.
+A registration (a person asking to join the organization) is walked by the new-patient intake until it is accepted,
+waitlisted or declined; any other form starts nothing.'''
 id = "QuestionnaireResponse"
 key = "INT"
 label = "Intake form"
@@ -11,8 +14,6 @@ active = "record.status != 'entered-in-error'"
 order = 95
 summary = "A completed intake form."
 part_of = "subject"
-# A registration (a person asking to join the organization) is walked by the new-patient intake until it is accepted,
-# waitlisted or declined; any other form starts nothing.
 workflow = { id = "clinic-new-patient-intake", when = "record.registration == 'received'" }
 
 [[field]]
@@ -58,10 +59,11 @@ type = "choice"
 choices = ["received", "checked", "accepted", "waitlisted", "declined", "withdrawn"]
 help = "on a registration form only: where the organization's intake of the person is"
 
-# The registration: its states and the moves between them are the new-patient intake's (written as states and edges),
-# not listed here. A registration whose intake is cancelled is withdrawn (the person stays inactive: never taken in
-# silently).
 [lifecycle]
+remark = '''
+The registration: its states and the moves between them are the new-patient intake's (written as states and edges),
+not listed here. A registration whose intake is cancelled is withdrawn (the person stays inactive: never taken in
+silently).'''
 field = "registration"
 initial = "received"
 abandoned = { received = "withdrawn", checked = "withdrawn" }

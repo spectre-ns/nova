@@ -1,8 +1,10 @@
-# A rate the firm's work is figured with: a year's income tax brackets (federal, or a province's), CPP, CPP2 or EI for
-# a year, or a sales tax (HST) from the day it applies. Rates are records, not code: a partner or manager enters next
-# year's when the governments publish them, and every estimate and invoice reads the one in force for its year or day.
-# A year with no rates on file is never guessed: the return goes to a person (the comparison flags it), and an invoice
-# waits for a person to enter the rate.
+remark = '''
+A rate the firm's work is figured with: a year's income tax brackets (federal, or a province's), CPP, CPP2 or EI for
+a year, or a sales tax (HST) from the day it applies. Rates are records, not code: a partner or manager enters next
+year's when the governments publish them, and every estimate and invoice reads the one in force for its year or day.
+A year with no rates on file is never guessed: the return goes to a person (the comparison flags it), and an invoice
+waits for a person to enter the rate.
+one rate per kind and place for a year (income tax, CPP, EI), or from a day (a sales tax)'''
 id = "TaxRate"
 key = "RATE"
 label = "Tax rate"
@@ -11,7 +13,6 @@ data_class = "accounting-rates"
 strict = true
 title = "{kind} · {jurisdiction}[ {year}][ from {effective_from}]"
 order = 90
-# one rate per kind and place for a year (income tax, CPP, EI), or from a day (a sales tax)
 unique = [["kind", "jurisdiction", "year"], ["kind", "jurisdiction", "effective_from"]]
 summary = "What a tax or contribution is, for a year or from a day."
 

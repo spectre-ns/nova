@@ -1,5 +1,6 @@
-# A minimal domain module for the base-organization tests (tests/test_base_org.py): one subject type, a role, a data
-# class and its grants. Invented, and neutral on purpose.
+remark = '''
+A minimal domain module for the base-organization tests (tests/test_base_org.py): one subject type, a role, a data
+class and its grants. Invented, and neutral on purpose.'''
 
 [module]
 requires_core = "1"

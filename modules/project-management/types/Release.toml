@@ -1,12 +1,14 @@
-# A release of a project: the date a set of its issues goes out. It is released only when no issue that names it is
-# still open, and the project lead signs it (a signed move, so the History keeps who released it and what was open).
-# What is released stays as it was; it is then archived when it is old.
+remark = '''
+A release of a project: the date a set of its issues goes out. It is released only when no issue that names it is
+still open, and the project lead signs it (a signed move, so the History keeps who released it and what was open).
+What is released stays as it was; it is then archived when it is old.
+owner: a component, release or sprint is one project's; it takes the project's scope'''
 id = "Release"
 key = "RLS"
 label = "Release"
 plural = "Releases"
 data_class = "project-management"
-owner = "Project"   # a component, release or sprint is one project's; it takes the project's scope
+owner = "Project"
 object_references = true
 date = "on"
 flag = "status"
@@ -59,12 +61,13 @@ tones = { unreleased = "active", released = "done", archived = "ended" }
 locked = ["released", "archived"]
 
 [[lifecycle.transition]]
+remark = "writes: notes kept earlier are composed again from the issues as they are now"
 from = ["unreleased"]
 to = "released"
 label = "Release"
 sign = "I release this version: nothing open is left in it"
 stamp = ["released_by", "released_on"]
-writes = "project-management.release-notes"   # notes kept earlier are composed again from the issues as they are now
+writes = "project-management.release-notes"
 [[lifecycle.transition.check]]
 must = "count(linked.Issue.release.*, it.record.status != 'done' and it.record.status != 'wont-do') == 0"
 message = "every issue that names it is done or won't do first"

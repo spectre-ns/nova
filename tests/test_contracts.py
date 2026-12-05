@@ -20,7 +20,7 @@ from types import SimpleNamespace
 import pytest
 
 from conftest import item_for, openteams_demo, quiet, snapshot_hub
-from nova import keep, web_access, workflows
+from nova import keep, remarks, web_access, workflows
 from nova.agents.runner import run_all_local
 from nova.hub import Denied, Invalid, member_ref
 from nova.web.server import App, make_handler
@@ -55,8 +55,8 @@ allow_domains = []
 provider = "searxng"
 url = "http://127.0.0.1:8260"
 
-# the firm chooses its own record keys and words for the module's types (nova/pack.py, _apply_type_words)
 [types.ContractBatch]
+remark = "the firm chooses its own record keys and words for the module's types (nova/pack.py, _apply_type_words)"
 key = "SBIRB"
 label = "SBIR batch"
 plural = "SBIR batches"
@@ -292,7 +292,7 @@ def test_the_module_loads_and_its_workflows_lead_the_agent_s_drafts_to_a_person(
 
 
 def test_its_class_is_read_by_people_s_roles_and_never_by_the_role_an_agent_holds():
-    doc = tomllib.loads((MODULE / "module.toml").read_text())
+    doc = remarks.loads((MODULE / "module.toml").read_text())
     readers = sorted(r for r, g in doc["grants"].items() if "contracts" in g.get("read", []) + g.get("write", []))
     assert readers == ["contracts-lead", "contracts-manager", "contracts-sme"]
     assert doc["grants"]["contracts-analyst"] == {"read": ["wiki"]}   # the company's own pages, and nothing of a batch or a proposal
@@ -1456,10 +1456,10 @@ def test_a_workflow_that_lets_the_agent_s_draft_write_before_a_person_decides_is
     text = (MODULE / "workflows" / "contracts-batch.toml").read_text()
     firm.check_workflow(text)
     # the person's decision is no longer a person's alone
-    assert refused(lambda: firm.check_workflow(text.replace('persons_only = true\nassign_to = "{{record.keeper}}"\nskill = "contracts-review"   # for its guard: keeping',
-                                                          'role = "contracts-analyst"\nskill = "contracts-review"   # for its guard: keeping', 1)), workflows.DefinitionError)
+    assert refused(lambda: firm.check_workflow(text.replace('persons_only = true\nassign_to = "{{record.keeper}}"\nskill = "contracts-review"\ncontext = ["review"]',
+                                                          'role = "contracts-analyst"\nskill = "contracts-review"\ncontext = ["review"]', 1)), workflows.DefinitionError)
     # the agent's edge saves something
-    assert refused(lambda: firm.check_workflow(text.replace('id = "drafted"\nlabel = "Reviewed"', 'id = "drafted"\nlabel = "Reviewed"\n[[edge.do]]\nid = "w"\naction = "record.update"\n[edge.do.params]\nref = "{{run.record}}"\n[edge.do.params.set]\noutcome = "{{review.title}}"\n#', 1)), workflows.DefinitionError)
+    assert refused(lambda: firm.check_workflow(text.replace('id = "drafted"\nlabel = "Reviewed"', 'id = "drafted"\nlabel = "Reviewed"\n[[edge.do]]\nid = "w"\naction = "record.update"\n[edge.do.params]\nref = "{{run.record}}"\n[edge.do.params.set]\noutcome = "{{review.title}}"', 1)), workflows.DefinitionError)
     # the state it leads to is a status of the batch: finishing the agent's work would move the record
     assert refused(lambda: firm.check_workflow(text.replace('from = "drafting"\nto = "to-keep"', 'from = "drafting"\nto = "under-review"', 1)), workflows.DefinitionError)
 

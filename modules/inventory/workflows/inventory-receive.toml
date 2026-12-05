@@ -1,3 +1,11 @@
+remark = '''
+The GoodsReceipt type names this workflow: making a receipt starts it, and its status is this work's position.
+Written as the receipt's states and the edges between them (nova/states.py), listed in the order a pass goes
+through them. Refused when it is received, it goes back to draft with the reason, which ends the pass; the next run
+walks it again. A release refused (a test voided or failed since it was offered, the lot held since) leaves it in
+inspection, which also ends the pass: the next run starts there. The lot is posted by inventory.receive and released
+or held by inventory.release-receipt and inventory.reject-receipt, each a posted stock move with this receipt as its
+authority: the only way a lot leaves inspection.'''
 id = "inventory-receive"
 title = "Receive a delivery"
 summary = """A goods receipt is checked against the policy in force (its order line placed, its supplier approved in
@@ -6,14 +14,6 @@ comes in (regulated) the lot waits in inspection: its tests are recorded on it, 
 required test has passed (someone other than whoever received it, when the policy asks for a second person), or
 rejects it and it is held. Below that the lot is in use as soon as it is received."""
 record = "GoodsReceipt"
-
-# The GoodsReceipt type names this workflow: making a receipt starts it, and its status is this work's position.
-# Written as the receipt's states and the edges between them (nova/states.py), listed in the order a pass goes
-# through them. Refused when it is received, it goes back to draft with the reason, which ends the pass; the next run
-# walks it again. A release refused (a test voided or failed since it was offered, the lot held since) leaves it in
-# inspection, which also ends the pass: the next run starts there. The lot is posted by inventory.receive and released
-# or held by inventory.release-receipt and inventory.reject-receipt, each a posted stock move with this receipt as its
-# authority: the only way a lot leaves inspection.
 
 [start]
 to = "draft"
@@ -62,10 +62,13 @@ title = "Check the delivery and post its lot into stock"
 action = "inventory.receive"
 
 [[edge.do]]
+remark = '''
+when: inventory.receive wrote why on the receipt
+to: back with whoever wrote it: the next pass is the next run's'''
 id = "refused"
 title = "Send the receipt back: it cannot be received as it is"
-when = "not receiving.ok"       # inventory.receive wrote why on the receipt
-to = "draft"                    # back with whoever wrote it: the next pass is the next run's
+when = "not receiving.ok"
+to = "draft"
 
 [[edge.do]]
 id = "in-use"
@@ -78,9 +81,10 @@ id = "inspection"
 label = "In inspection"
 tone = "attention"
 
-# Two alternative pieces of work, as the policy's sign-off says: by someone other than whoever received it (second),
-# or by them too (one person who still inspects what comes in). A gate nobody may take would block for good.
 [[state.work]]
+remark = '''
+Two alternative pieces of work, as the policy's sign-off says: by someone other than whoever received it (second),
+or by them too (one person who still inspects what comes in). A gate nobody may take would block for good.'''
 id = "release"
 title = "Release or reject the lot"
 kind = "gate"
@@ -113,11 +117,12 @@ its certificate and its condition, and record each of its tests on the lot. Rele
 passed; reject it (say why) and it is held."""
 
 [[edge]]
+remark = "when: offered only once every required test has a recorded pass"
 id = "release"
 label = "Release for use"
 from = "inspection"
 to = "released"
-when = "record.tests_passed"    # offered only once every required test has a recorded pass
+when = "record.tests_passed"
 
 [[edge.do]]
 id = "releasing"
@@ -125,10 +130,13 @@ title = "Release the lot into stock"
 action = "inventory.release-receipt"
 
 [[edge.do]]
+remark = '''
+when: inventory.release-receipt wrote why on the receipt
+to: ends the pass: the next run starts in inspection'''
 id = "not-released"
 title = "Keep it in inspection: it can no longer be released"
-when = "not releasing.ok"       # inventory.release-receipt wrote why on the receipt
-to = "inspection"               # ends the pass: the next run starts in inspection
+when = "not releasing.ok"
+to = "inspection"
 
 [[edge]]
 id = "reject"
@@ -141,8 +149,9 @@ id = "rejecting"
 title = "Hold the lot"
 action = "inventory.reject-receipt"
 [edge.do.params]
+remark = "reported_by: the nonconformance it opens (nc_required) was found by them"
 reason = "{{release.comment}}{{release-own.comment}}"
-reported_by = "{{release.by}}{{release-own.by}}"   # the nonconformance it opens (nc_required) was found by them
+reported_by = "{{release.by}}{{release-own.by}}"
 
 [[state]]
 id = "released"

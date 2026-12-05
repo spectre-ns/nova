@@ -397,8 +397,9 @@ The agent says **what to change**, and Nova's code writes the text (`nova/config
 `add_field`, `set_field`, `add_choice`, `add_state` and `add_move` for a record type, `add_state`, `add_edge`, `add_work`,
 `remove_edge`, `remove_state` and `set_edge` for a workflow, and `set_key` for the top-level words of a type, view, skill or
 workflow. Each step is checked on its own and a wrong one is told exactly (the state it names is not there, the field is
-inherited from the parent type), then edited into the text in force at the right place, with its comments and order
-kept, so the difference holds only the intended lines. A small model need not copy exact text; `edits` (replace this text
+inherited from the parent type), then edited into the text in force at the right place, with its remarks and order
+kept, so the difference holds only the intended lines. The agent reads the text without its remarks (a remark is for
+people, and never steers an agent), and the remarks stay in the text it changes. A small model need not copy exact text; `edits` (replace this text
 by that) and `source` (a whole new definition) stay for what a step cannot say.
 
 The **person files it** (Propose on the card), in their own name: Nova checks again then that they are a policy owner or
@@ -616,6 +617,8 @@ in no overlay or module: it is a record of this organization.
 ## 4. Records, workflows and views
 
 These are the three definitions you will change most. Each can be edited in the browser or shipped as a file.
+
+A definition's text carries no `#` comment: one is refused, naming the line. To explain a table, give it `remark = "..."` (any table; more than one line is fine). A remark is read by nothing that runs and by no agent, and a change to remarks alone needs no approval (`docs/overlays.md`, "No comments: `remark`"). In the examples here, a `#` after a line is for the reader.
 
 ### A record type
 

@@ -11,8 +11,8 @@ name = "year"
 type = "number"
 required = true
 
-# Written as states and edges (see nova/states.py). A client has no state field: the run keeps where it is.
 [start]
+remark = "Written as states and edges (see nova/states.py). A client has no state field: the run keeps where it is."
 to = "preparing"
 
 [[state]]

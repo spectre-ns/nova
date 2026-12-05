@@ -61,9 +61,10 @@ id = "responded"
 label = "Answered"
 tone = "done"
 
-# The presumption of revenue fraud rebutted (a move by hand from the task, with its reasons): the audit plan lists it
-# that way when it is sent for review.
 [[state]]
+remark = '''
+The presumption of revenue fraud rebutted (a move by hand from the task, with its reasons): the audit plan lists it
+that way when it is sent for review.'''
 id = "rebutted"
 label = "Presumption rebutted"
 tone = "done"

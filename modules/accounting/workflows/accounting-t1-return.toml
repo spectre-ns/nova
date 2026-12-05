@@ -29,25 +29,26 @@ starters = ["accounting-partner", "accounting-manager", "accounting-senior", "ac
 within = "26w"
 escalate_to = "accounting-partner"
 
-# Written as the return's states and the edges between them (see nova/states.py). The review and filing are
-# signed moves on the return's page: each is the one way on from its state, so making it does that state's task.
-
 [start]
+remark = '''
+Written as the return's states and the edges between them (see nova/states.py). The review and filing are
+signed moves on the return's page: each is the one way on from its state, so making it does that state's task.'''
 to = "organizer"
 label = "Opened"
 
-# A return back at comparing is on its next pass: reopened for changes, it is compared and drafted again (what the
-# client authorised was the return as it was, so their authorisation, T183, is cleared); or its last slip came while
-# staff were to call the client about it, and it is compared and drafted for the first time.
 [[start.do]]
+remark = '''
+A return back at comparing is on its next pass: reopened for changes, it is compared and drafted again (what the
+client authorised was the return as it was, so their authorisation, T183, is cleared); or its last slip came while
+staff were to call the client about it, and it is compared and drafted for the first time.'''
 id = "reopen"
 title = "Back to be compared and drafted"
 action = "accounting.t1-reopen"
 when = "record.status == 'comparing'"
 to = "comparing"
 
-# --------------------------------------------------------------------------------------------- gathering the slips
 [[state]]
+remark = "gathering the slips"
 id = "organizer"
 label = "Writing the organizer"
 tone = "active"
@@ -169,12 +170,13 @@ label = "Slips missing"
 tone = "attention"
 
 [[state.work]]
+remark = "when: the last slip came before the call: nothing to call about"
 id = "follow-up"
 title = "Call the client about the missing slips"
 kind = "task"
 role = "accounting-staff"
 persons_only = true
-when = "record.status == 'slips-missing'"   # the last slip came before the call: nothing to call about
+when = "record.status == 'slips-missing'"
 moves = ["comparing"]
 due = "3d"
 escalate_to = "accounting-manager"
@@ -207,9 +209,10 @@ action = "record.update"
 [edge.do.params.set]
 note = "Withdrawn after the slips did not come: {{follow-up.notes}}"
 
-# ------------------------------------------------------------------------------------------------------ preparing
-# The risk line: deterministic, in pack.py (accounting.t1-compare), never the agent's judgement.
 [[state]]
+remark = '''
+preparing
+The risk line: deterministic, in pack.py (accounting.t1-compare), never the agent's judgement.'''
 id = "comparing"
 label = "Comparing with last year"
 tone = "active"
@@ -261,20 +264,23 @@ label = "Ready for review"
 from = "preparing"
 to = "in-review"
 
-# ------------------------------------------------------------------------------------------------------ the review
 [[state]]
+remark = "the review"
 id = "in-review"
 label = "In review"
 tone = "attention"
 
 [[state.work]]
+remark = '''
+not_by: whoever drafted it does not review it
+when: a slip that came late took it back to be drafted again: nothing to review'''
 id = "review"
 title = "Review the return"
 kind = "task"
 role = "accounting-manager"
 persons_only = true
-not_by = ["draft", "draft-flagged"]   # whoever drafted it does not review it
-when = "record.status == 'in-review'"   # a slip that came late took it back to be drafted again: nothing to review
+not_by = ["draft", "draft-flagged"]
+when = "record.status == 'in-review'"
 moves = ["comparing"]
 due = "5d"
 escalate_to = "accounting-partner"
@@ -294,20 +300,21 @@ label = "Approve the review"
 from = "in-review"
 to = "client-approval"
 
-# ------------------------------------------------------------------------------------------------------ the client
 [[state]]
+remark = "the client"
 id = "client-approval"
 label = "Summary for the client"
 tone = "active"
 
 [[state.work]]
+remark = "when: a slip that came late took it back: no summary of the old figures"
 id = "client-letter"
 title = "Write the client's summary"
 kind = "task"
 role = "accounting-tax-preparer"
 skill = "accounting-t1-client-letter"
 risk = "medium"
-when = "record.status == 'client-approval'"   # a slip that came late took it back: no summary of the old figures
+when = "record.status == 'client-approval'"
 moves = ["comparing"]
 due = "1d"
 people_role = "accounting-staff"
@@ -341,9 +348,10 @@ kind = "wait"
 until = "record.t183_signed_on != null or record.status in ['client-signed', 'comparing']"
 timeout = "14d"
 
-# Reopened for changes while the client had it (on the return's page, or by a slip that came late): this pass ends,
-# and the next one compares and drafts it again.
 [[edge]]
+remark = '''
+Reopened for changes while the client had it (on the return's page, or by a slip that came late): this pass ends,
+and the next one compares and drafts it again.'''
 id = "reopened-with-client"
 label = "Reopened for changes"
 from = "with-client"
@@ -369,12 +377,13 @@ label = "T183 not signed yet"
 tone = "attention"
 
 [[state.work]]
+remark = "when: reopened for changes: there is nothing to authorise yet"
 id = "t183-chase"
 title = "Get the client's authorisation (T183)"
 kind = "task"
 role = "accounting-admin"
 persons_only = true
-when = "record.status == 't183-overdue'"   # reopened for changes: there is nothing to authorise yet
+when = "record.status == 't183-overdue'"
 moves = ["comparing"]
 due = "5d"
 escalate_to = "accounting-manager"
@@ -397,22 +406,24 @@ label = "Client authorised"
 from = "t183-overdue"
 to = "client-signed"
 
-# ------------------------------------------------------------------------------------------------------ filing
 [[state]]
+remark = "filing"
 id = "client-signed"
 label = "Client authorised (T183)"
 tone = "attention"
 
 [[state.work]]
+remark = '''
+separation of duties: the partner who files did not draft, review or change the return (a one-partner firm says
+otherwise in its own pack)
+when: reopened for changes: there is nothing to file yet'''
 id = "file"
 title = "File the return and record it"
 kind = "task"
 role = "accounting-partner"
 persons_only = true
-# separation of duties: the partner who files did not draft, review or change the return (a one-partner firm says
-# otherwise in its own pack)
 not_by = ["draft", "draft-flagged", "review", "record.editors"]
-when = "record.status == 'client-signed'"   # reopened for changes: there is nothing to file yet
+when = "record.status == 'client-signed'"
 moves = ["comparing"]
 due = "3d"
 context = ["record:accounting-tax", "compare"]
@@ -437,9 +448,10 @@ label = "Record the filing"
 from = "client-signed"
 to = "filing"
 
-# The hub checks what was recorded (a partner's signature, the client's authorisation, the confirmation number and
-# the date); it transmits nothing.
 [[state]]
+remark = '''
+The hub checks what was recorded (a partner's signature, the client's authorisation, the confirmation number and
+the date); it transmits nothing.'''
 id = "filing"
 label = "Checking the filing record"
 tone = "active"
@@ -461,8 +473,8 @@ id = "invoice"
 title = "Invoice the client"
 action = "accounting.t1-invoice"
 
-# ------------------------------------------------------------------------------------------------------ assessment
 [[state]]
+remark = "assessment"
 id = "filed"
 label = "Filed"
 tone = "done"
@@ -473,8 +485,8 @@ title = "Wait for the notice of assessment"
 kind = "wait"
 until = "record.noa_received == true"
 
-# Assessed as filed, the year's engagement closes; a difference goes to a manager first.
 [[edge]]
+remark = "Assessed as filed, the year's engagement closes; a difference goes to a manager first."
 id = "noa-received"
 label = "Notice of assessment received"
 from = "filed"

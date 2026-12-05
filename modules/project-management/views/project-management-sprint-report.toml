@@ -3,9 +3,10 @@ title = "Sprint report"
 summary = "How the sprint went: the points left each day against a straight line to zero, and the summary."
 of = "Sprint"
 
-# the days are the sprint's own, from the day it was started (else its planned start) to its end; a sprint with no dates
-# says it needs them. What was carried over when it was completed still counts as left on the days after (kept)
 [[widget]]
+remark = '''
+the days are the sprint's own, from the day it was started (else its planned start) to its end; a sprint with no dates
+says it needs them. What was carried over when it was completed still counts as left on the days after (kept)'''
 kind = "history"
 title = "Burndown: points left"
 type = "Issue"

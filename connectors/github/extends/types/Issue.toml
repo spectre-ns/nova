@@ -1,9 +1,10 @@
-# What the github module adds to every issue: where its pull requests stand, rolled up over all of them. Written by the
-# github workflows alone (the sync's follow-up settles it), never by hand; shown only once an issue has a pull request.
-# Merged means no pull request for the issue is open or draft and at least one is merged; a closed pull request that was
-# not merged never holds it back and, alone, gives closed; otherwise the most urgent open one is what it says
-# (changes requested, then review requested, then approved, then open, then draft).
 [[field]]
+remark = '''
+What the github module adds to every issue: where its pull requests stand, rolled up over all of them. Written by the
+github workflows alone (the sync's follow-up settles it), never by hand; shown only once an issue has a pull request.
+Merged means no pull request for the issue is open or draft and at least one is merged; a closed pull request that was
+not merged never holds it back and, alone, gives closed; otherwise the most urgent open one is what it says
+(changes requested, then review requested, then approved, then open, then draft).'''
 name = "github_state"
 label = "Pull request state"
 type = "choice"

@@ -1,4 +1,7 @@
-# A billable service, from the fee schedule.
+remark = '''
+A billable service, from the fee schedule.
+A visit's charge is made when its note is signed (planned), and walked by one workflow: coded by billing, then the
+claim submitted (billable) or held for billing staff (on-hold). Its status is where that work is.'''
 id = "ChargeItem"
 key = "CHG"
 label = "Charge"
@@ -8,8 +11,6 @@ standard = "fhir-r4"
 strict = true
 date = "occurrenceDateTime"
 active = "record.status in ['planned', 'coded', 'on-hold', 'billable']"
-# A visit's charge is made when its note is signed (planned), and walked by one workflow: coded by billing, then the
-# claim submitted (billable) or held for billing staff (on-hold). Its status is where that work is.
 workflow = { id = "clinic-visit-claim", when = "record.status == 'planned'" }
 order = 120
 summary = "A billable service, from the fee schedule."
@@ -86,9 +87,10 @@ name = "note"
 type = "list"
 
 [lifecycle]
+remark = "abandoned: its work cancelled: the charge is too"
 field = "status"
 initial = "planned"
-abandoned = { planned = "aborted", coded = "aborted" }   # its work cancelled: the charge is too
+abandoned = { planned = "aborted", coded = "aborted" }
 tones = { not-billable = "ended", aborted = "ended", billed = "done", entered-in-error = "ended" }
 [[lifecycle.transition]]
 from = ["*"]

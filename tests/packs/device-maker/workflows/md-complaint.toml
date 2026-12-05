@@ -18,8 +18,8 @@ starters = ["complaint-handler", "regulatory-affairs", "management"]
 to = "triage"
 label = "Received"
 
-# a complaint sent back (or its work cancelled) is walked again from where it is
 [[start.do]]
+remark = "a complaint sent back (or its work cancelled) is walked again from where it is"
 id = "from-reportability"
 title = "Walk it from the reportability decision"
 when = "record.status == 'reportability'"
@@ -40,8 +40,8 @@ title = "Walk it from its close"
 when = "record.status == 'closing'"
 to = "closing"
 
-# ---------------------------------------------------------------------------------------------------------- triage
 [[state]]
+remark = "triage"
 id = "triage"
 label = "Triage"
 tone = "active"
@@ -72,14 +72,15 @@ id = "write-triage"
 title = "Write what triage read"
 action = "record.update"
 [edge.do.params.set]
+remark = "triage_note: why it may be reportable: the complaint's own summary is on it already"
 category = "{{read.category}}"
 injury = "{{read.injury}}"
 malfunction = "{{read.malfunction}}"
 may_be_reportable = "{{read.may_be_reportable}}"
-triage_note = "{{read.reason}}"  # why it may be reportable: the complaint's own summary is on it already
+triage_note = "{{read.reason}}"
 
-# --------------------------------------------------------------------------------------------------- reportability
 [[state]]
+remark = "reportability"
 id = "reportability"
 label = "Reportability"
 tone = "attention"
@@ -118,9 +119,10 @@ label = "Why"
 type = "text"
 required = true
 
-# the decision opens a report for each regulator it is reportable to, due as its rule says counting from the day the
-# complaint was received (the FDA's five days are work days: five calendar days is never later)
 [[edge]]
+remark = '''
+the decision opens a report for each regulator it is reportable to, due as its rule says counting from the day the
+complaint was received (the FDA's five days are work days: five calendar days is never later)'''
 id = "decided"
 label = "Reportability decided"
 from = "reportability"
@@ -214,8 +216,8 @@ when = "record.ca_report == 'hc-30' and not record.hc_report"
 set = { hc_report = "{{open-hc-30.reference}}" }
 append = { reports = "{{open-hc-30.reference}}" }
 
-# --------------------------------------------------------------------------------------------------- investigation
 [[state]]
+remark = "investigation"
 id = "investigation"
 label = "Investigation"
 tone = "active"
@@ -269,15 +271,15 @@ investigation = "{{investigate.investigation}}"
 root_cause = "{{investigate.root_cause}}"
 capa_needed = "{{investigate.capa_needed}}"
 reply = "{{investigate.reply}}"
-# a complaint reported to a regulator waits for its reports to be filed (or withdrawn) before it is closed
 [[edge.do]]
+remark = "a complaint reported to a regulator waits for its reports to be filed (or withdrawn) before it is closed"
 id = "to-reporting"
 title = "Wait for its reports"
 when = "count(record.reports.*) > 0"
 to = "reporting"
 
-# ------------------------------------------------------------------------------------------------------- reporting
 [[state]]
+remark = "reporting"
 id = "reporting"
 label = "Reporting"
 tone = "active"
@@ -297,8 +299,8 @@ label = "Reports filed"
 from = "reporting"
 to = "closing"
 
-# --------------------------------------------------------------------------------------------------------- closing
 [[state]]
+remark = "closing"
 id = "closing"
 label = "Closing"
 tone = "attention"
@@ -338,10 +340,11 @@ action = "record.create"
 [edge.do.params]
 type = "CAPA"
 [edge.do.params.data]
+remark = "source: raised from this complaint: its page lists the CAPA"
 title = "From complaint: {{record.summary}}"
 kind = "corrective"
 opened = "{{run.today}}"
-source = "{{run.record}}"       # raised from this complaint: its page lists the CAPA
+source = "{{run.record}}"
 problem = "{{record.description}} Investigation: {{record.investigation}} Root cause: {{record.root_cause}}"
 [[edge.do]]
 id = "link-capa"

@@ -1,9 +1,10 @@
-# A build: stock of an assembly made from the parts its bill of materials names (InvenTree's build). It names the
-# inventory-build workflow, which posts it as one change to the ledger: each component lot it uses goes down, and the
-# lot or serials it makes come into stock, knowing the build and what went into them. The bill used is the one last
-# approved, copied onto the build, so a later revision of the part never changes what a build says it used. Which
-# component lots go in is the build's own choice (consume) or, for the rest, the first to expire. One that cannot be
-# built (short of a part, a lot that may not be used) goes back to its author with every reason.
+remark = '''
+A build: stock of an assembly made from the parts its bill of materials names (InvenTree's build). It names the
+inventory-build workflow, which posts it as one change to the ledger: each component lot it uses goes down, and the
+lot or serials it makes come into stock, knowing the build and what went into them. The bill used is the one last
+approved, copied onto the build, so a later revision of the part never changes what a build says it used. Which
+component lots go in is the build's own choice (consume) or, for the rest, the first to expire. One that cannot be
+built (short of a part, a lot that may not be used) goes back to its author with every reason.'''
 id = "Build"
 key = "BUILD"
 label = "Build"
@@ -290,19 +291,23 @@ type = "choice"
 choices = ["draft", "submitted", "posted", "rejected"]
 
 [lifecycle]
+remark = '''
+abandoned: a sign-off that is cancelled hands the build back
+locked: once sent for posting, people change nothing but the state'''
 field = "status"
 initial = "draft"
-abandoned = { "submitted" = "draft" }   # a sign-off that is cancelled hands the build back
-locked = ["submitted", "posted"]        # once sent for posting, people change nothing but the state
+abandoned = { "submitted" = "draft" }
+locked = ["submitted", "posted"]
 
 [[lifecycle.transition]]
 from = ["draft"]
 to = "submitted"
 label = "Submit for posting"
 
-# Posting it and sending it back are the inventory-build workflow's edges; only the moves people make by hand are
-# listed here.
 [[lifecycle.transition]]
+remark = '''
+Posting it and sending it back are the inventory-build workflow's edges; only the moves people make by hand are
+listed here.'''
 from = ["rejected"]
 to = "draft"
 label = "Revise"

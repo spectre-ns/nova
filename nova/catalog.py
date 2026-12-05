@@ -20,13 +20,14 @@ import re
 import threading
 import tomllib
 
+from . import remarks
 from . import defaults, expr, schema
 from . import reach as reachmod
 from . import views as viewmod
 from . import views_history, views_query
 from .pack import parse_skill
 from .store import DESC
-from .workflows import DefinitionError
+from .workflows import DefinitionError, no_comments
 
 
 def _plain(v) -> str:
@@ -204,7 +205,7 @@ class CatalogMixin:
         key = ("extends", hashlib.sha256(source.encode()).hexdigest())
         if key not in self._defs:
             try:
-                ext = tomllib.loads(source).get("extends")
+                ext = remarks.loads(source).get("extends")
             except tomllib.TOMLDecodeError:
                 ext = None
             self._defs[key] = ext if isinstance(ext, str) else None
@@ -1163,7 +1164,7 @@ class CatalogMixin:
         parent = self.record_type(rt.extends) if rt.extends and rt.extends not in schema.bases() else None
         had = {x["rel"]: x for x in parent.links} if parent else {}
         added = {rel: mid for mid, text in schema.module_additions(rt.source)
-                 for rel in schema.link_rels(tomllib.loads(schema.links_as_tables(text)))}
+                 for rel in schema.link_rels(remarks.loads(schema.links_as_tables(text)))}
         out = []
         for x in rt.links:
             old = had.get(x["rel"])
@@ -1594,10 +1595,14 @@ class CatalogMixin:
         table, col, _ = DEFINITIONS[kind]
         return self.db[table].find({col: did}, sort=[("version", DESC)])
 
-    def check_definition(self, kind: str, source: str):
-        """Parse a definition and check it against this organization; raises DefinitionError with every problem."""
+    def check_definition(self, kind: str, source: str, *, legacy: bool = False):
+        """Parse a definition and check it against this organization; raises DefinitionError with every problem. A text
+        with a ``#`` comment is refused (``remark = "..."`` says it instead), unless ``legacy``: a text already in
+        force or already proposed, which an earlier Nova let carry comments, is read as it is."""
+        if not legacy:
+            no_comments(source)
         if kind == "workflow":
-            return self.check_workflow(source)
+            return self.check_workflow(source, legacy=True)
         if kind == "block":
             from . import blocks as blockmod
             return blockmod.parse(source, self.pack)
@@ -1609,7 +1614,7 @@ class CatalogMixin:
         only: a module's lines change with the module)."""
         from .hub import Invalid
         try:
-            did = tomllib.loads(schema.own_text(source)).get("id")
+            did = remarks.loads(schema.own_text(source)).get("id")
         except (tomllib.TOMLDecodeError, AttributeError):
             did = None
         row = self.db[DEFINITIONS[kind][0]].find_one({DEFINITIONS[kind][1]: did, "status": "active"}) \
@@ -1641,7 +1646,7 @@ class CatalogMixin:
         from .hub import Invalid
         row = self._approvable(kind, actor, did, version)
         try:
-            d = self.check_definition(kind, row["source"])
+            d = self.check_definition(kind, row["source"], legacy=True)
         except DefinitionError as exc:
             raise Invalid(f"the {DEFINITIONS[kind][2]} no longer validates", exc.problems) from None
         noun = DEFINITIONS[kind][2]

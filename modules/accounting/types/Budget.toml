@@ -1,5 +1,6 @@
-# A client's budget for a fiscal year: an amount a year for each revenue and expense account it covers. The monthly
-# management report sets the year to date against it (the year's amount by the months gone).
+remark = '''
+A client's budget for a fiscal year: an amount a year for each revenue and expense account it covers. The monthly
+management report sets the year to date against it (the year's amount by the months gone).'''
 id = "Budget"
 key = "BUD"
 label = "Budget"

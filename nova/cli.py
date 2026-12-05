@@ -920,6 +920,7 @@ def cmd_module_plan(args):
              "needs a review by a policy owner" if plan["needs_review"] else "as installed"))
     _say_unread(plan.get("unread"))
     for key, what in (("clashes", "refused: not this module's"), ("new", "added, active"),
+                      ("remarked", "remarks only: put in force, no approval"),
                       ("changed", "proposed for approval"), ("kept", "proposed: the organization had changed it"),
                       ("pending", "already proposed, waiting"), ("removed", "retired: no longer in the module"),
                       ("roles", "new role"), ("data_classes", "new data class"),

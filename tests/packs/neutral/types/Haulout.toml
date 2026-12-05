@@ -1,4 +1,4 @@
-# Time booked to lift a boat out. It extends the core's Booking: the calendar, free times and booking.book keep it.
+remark = "Time booked to lift a boat out. It extends the core's Booking: the calendar, free times and booking.book keep it."
 id = "Haulout"
 label = "Haul-out"
 plural = "Haul-outs"

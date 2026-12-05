@@ -1,19 +1,20 @@
-# The file of one assurance engagement (a compilation, a review or an audit of a client's financial statements for a
-# year): its working papers (WorkingPaper, part of it), the trial balance and the statements it reports on, and the
-# report the engagement partner signs. Part of its client; opened when its engagement is signed, and its team, basis
-# and intended use are copied from it. It is planned, its work is done and reviewed paper by paper, it is completed
-# (no review note left open, management's acknowledgement of the statements on file) and the engagement partner signs
-# its report, which goes to the client with the statements. Within 60 days of the report (CAS 230, CSQM 1) a manager
-# assembles and archives it: it is final, and a working paper added after that is a dated addendum. A review (1.23)
-# plans its materiality (code works it out from the benchmark and share the manager chooses), has management's
-# written representations signed (RepresentationLetter), and its report says the conclusion chosen at completion.
-# An audit (1.25) also plans performance materiality and what is clearly trivial (CAS 320, 450), answers each risk on
-# the file (AuditRisk, CAS 315 and 240) from the firm's approved library of procedures before the work, has its balances
-# confirmed (BalanceConfirmation, CAS 505), its samples selected (CAS 530) and its journal entries tested (CAS 240) in code,
-# weighs the misstatements not corrected (Misstatement, CAS 450) against materiality before the opinion, writes to
-# those charged with governance (CAS 260, 265) and, where the firm's policy says (every audit), has its engagement
-# quality review completed (QualityReview, CSQM 2) by a reviewer off the team before the report is dated. Its
-# report is the opinion chosen at completion, in CAS 700, 705 or 706's words.
+remark = '''
+The file of one assurance engagement (a compilation, a review or an audit of a client's financial statements for a
+year): its working papers (WorkingPaper, part of it), the trial balance and the statements it reports on, and the
+report the engagement partner signs. Part of its client; opened when its engagement is signed, and its team, basis
+and intended use are copied from it. It is planned, its work is done and reviewed paper by paper, it is completed
+(no review note left open, management's acknowledgement of the statements on file) and the engagement partner signs
+its report, which goes to the client with the statements. Within 60 days of the report (CAS 230, CSQM 1) a manager
+assembles and archives it: it is final, and a working paper added after that is a dated addendum. A review (1.23)
+plans its materiality (code works it out from the benchmark and share the manager chooses), has management's
+written representations signed (RepresentationLetter), and its report says the conclusion chosen at completion.
+An audit (1.25) also plans performance materiality and what is clearly trivial (CAS 320, 450), answers each risk on
+the file (AuditRisk, CAS 315 and 240) from the firm's approved library of procedures before the work, has its balances
+confirmed (BalanceConfirmation, CAS 505), its samples selected (CAS 530) and its journal entries tested (CAS 240) in code,
+weighs the misstatements not corrected (Misstatement, CAS 450) against materiality before the opinion, writes to
+those charged with governance (CAS 260, 265) and, where the firm's policy says (every audit), has its engagement
+quality review completed (QualityReview, CSQM 2) by a reviewer off the team before the report is dated. Its
+report is the opinion chosen at completion, in CAS 700, 705 or 706's words.'''
 id = "EngagementFile"
 key = "FILE"
 label = "Engagement file"
@@ -382,10 +383,10 @@ roles = ["accounting-partner"]
 states = ["report"]
 
 [lifecycle]
+remark = "what the partner signs is the report and what it is on: back to the work to change it"
 field = "status"
 initial = "planning"
 final = ["archived"]
-# what the partner signs is the report and what it is on: back to the work to change it
 locked = ["report", "issued"]
 
 [[lifecycle.transition]]

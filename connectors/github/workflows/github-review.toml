@@ -8,18 +8,19 @@ findings are checked, twice, before they are sent, and only for a pull request s
 they cannot be posted (no token, a refusal, a limit), the project lead is given them to send as their own comment, or drop."""
 record = "GitHubPullRequest"
 
-# Started when the sync BECOMES wanted (review_wanted turns on: the trigger's ``when`` reads ``before``, so a later write of the
-# record, whether the poll's, the follow's or a person's comment, starts nothing while the review stays wanted). nova's github
-# module: lib/review.py ``wanted``: the repository opted in with review = "comment", a review is asked for, it is not a draft or
-# closed, it is within the size caps, under three reviews and not this head already, and under the hour's cap. Ended without a
-# trace when it no longer is. Started by hand ("Review again") by a project lead only while the pull request still wants one.
-#
-# The agent's step is OUTSIDE WORK (its context names the provider of words strangers wrote), so the core checks this
-# workflow's shape: the state has exactly one edge, which carries exactly one automation, the one that sends the agent's
-# words unread (github.post-review, which takes the findings and the verdict and nothing else, re-checks the words, and
-# posts only to the pull request's own comments address with the review agent's own token). What comes after reads that
-# automation's output and never the agent's. If it cannot post, on_fail goes to a person's own work.
 [trigger]
+remark = '''
+Started when the sync BECOMES wanted (review_wanted turns on: the trigger's ``when`` reads ``before``, so a later write of the
+record, whether the poll's, the follow's or a person's comment, starts nothing while the review stays wanted). nova's github
+module: lib/review.py ``wanted``: the repository opted in with review = "comment", a review is asked for, it is not a draft or
+closed, it is within the size caps, under three reviews and not this head already, and under the hour's cap. Ended without a
+trace when it no longer is. Started by hand ("Review again") by a project lead only while the pull request still wants one.
+
+The agent's step is OUTSIDE WORK (its context names the provider of words strangers wrote), so the core checks this
+workflow's shape: the state has exactly one edge, which carries exactly one automation, the one that sends the agent's
+words unread (github.post-review, which takes the findings and the verdict and nothing else, re-checks the words, and
+posts only to the pull request's own comments address with the review agent's own token). What comes after reads that
+automation's output and never the agent's. If it cannot post, on_fail goes to a person's own work.'''
 event = "record.updated:GitHubPullRequest"
 where = "record.review_wanted"
 when = "record.review_wanted and not before.review_wanted"

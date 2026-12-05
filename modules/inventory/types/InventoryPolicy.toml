@@ -1,10 +1,11 @@
-# How much control the organization's stock is under: basic (a corner store: nothing is signed), tracked (a small clinic:
-# adjustments, write-offs and releases are signed) or regulated (ISO 13485 / 21 CFR 820: parts and suppliers are
-# approved, deliveries inspected and released, held stock leaves only by a nonconformance). A switch left empty takes
-# its level's setting (its form and page say "As its level sets", each switch's help what each level sets); one
-# set may be stricter than the level, never looser. As it is sent for signing, its workflow
-# writes the level's setting into each switch left empty, so the policy signed (and its page) shows every control in
-# force. With no policy signed, basic holds.
+remark = '''
+How much control the organization's stock is under: basic (a corner store: nothing is signed), tracked (a small clinic:
+adjustments, write-offs and releases are signed) or regulated (ISO 13485 / 21 CFR 820: parts and suppliers are
+approved, deliveries inspected and released, held stock leaves only by a nonconformance). A switch left empty takes
+its level's setting (its form and page say "As its level sets", each switch's help what each level sets); one
+set may be stricter than the level, never looser. As it is sent for signing, its workflow
+writes the level's setting into each switch left empty, so the policy signed (and its page) shows every control in
+force. With no policy signed, basic holds.'''
 id = "InventoryPolicy"
 key = "IPOL"
 label = "Inventory policy"
@@ -119,9 +120,10 @@ label = "Why it was sent back"
 type = "text"
 by = "workflow"
 
-# The switches its level filled in as it was sent for signing (inventory.policy-fill): emptied again when it is
-# revised, so a revision takes its level's settings, whichever level it is given then.
 [[field]]
+remark = '''
+The switches its level filled in as it was sent for signing (inventory.policy-fill): emptied again when it is
+revised, so a revision takes its level's settings, whichever level it is given then.'''
 name = "from_level"
 label = "Set by its level"
 type = "list"
@@ -145,10 +147,10 @@ from = ["draft"]
 to = "in-review"
 label = "Submit for signing"
 
-# Putting it in force and sending it back are the inventory-policy workflow's edges; only the moves people make by
-# hand and its retiring (by the next policy's run) are listed here. Where cancelled work leaves it is abandoned, above.
-
 [[lifecycle.transition]]
+remark = '''
+Putting it in force and sending it back are the inventory-policy workflow's edges; only the moves people make by
+hand and its retiring (by the next policy's run) are listed here. Where cancelled work leaves it is abandoned, above.'''
 from = ["in-force"]
 to = "draft"
 label = "Revise"

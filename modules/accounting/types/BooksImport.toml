@@ -1,16 +1,17 @@
-# A file from the client's own bookkeeping software (QuickBooks Online, Xero or Sage 50), brought into their books
-# here: their chart of accounts, a trial balance as of a day, or their journal (books-import).
-#
-# Code reads the file: which program made it and which report it is, each of their accounts (matched to the client's
-# chart: by a name the hub knows it by, by its number and name, by its name), and the entries it makes. The
-# bookkeeping agent says where each account the chart does not have goes (its group, and a corporation's GIFI code;
-# account-map); a bookkeeper confirms the whole map, signed. Then, in one transaction, the new accounts are made and
-# the entries are imported as that bookkeeper (each entry's checks, the client's closed months and its transaction's
-# key ``their_ref`` hold) and posted: all of it, or none.
-#
-# A journal gives an entry for each of its transactions. A trial balance gives one entry, dated its day: the
-# difference between it and the books (the year's revenue and expenses to that day; the balance of the others).
-# The same file imported again writes nothing new.
+remark = '''
+A file from the client's own bookkeeping software (QuickBooks Online, Xero or Sage 50), brought into their books
+here: their chart of accounts, a trial balance as of a day, or their journal (books-import).
+
+Code reads the file: which program made it and which report it is, each of their accounts (matched to the client's
+chart: by a name the hub knows it by, by its number and name, by its name), and the entries it makes. The
+bookkeeping agent says where each account the chart does not have goes (its group, and a corporation's GIFI code;
+account-map); a bookkeeper confirms the whole map, signed. Then, in one transaction, the new accounts are made and
+the entries are imported as that bookkeeper (each entry's checks, the client's closed months and its transaction's
+key ``their_ref`` hold) and posted: all of it, or none.
+
+A journal gives an entry for each of its transactions. A trial balance gives one entry, dated its day: the
+difference between it and the books (the year's revenue and expenses to that day; the balance of the others).
+The same file imported again writes nothing new.'''
 id = "BooksImport"
 key = "BKI"
 label = "Books import"
@@ -208,9 +209,9 @@ roles = ["accounting-bookkeeper", "accounting-manager", "accounting-partner"]
 states = ["confirming"]
 
 [lifecycle]
+remark = "what is confirmed is what is imported"
 field = "status"
 initial = "received"
-# what is confirmed is what is imported
 locked = ["importing", "imported", "withdrawn"]
 abandoned = { received = "received", mapping = "mapping", importing = "confirming" }
 tones = { withdrawn = "ended" }
@@ -234,9 +235,10 @@ label = "Withdraw"
 asks = ["note"]
 requires = ["note"]
 
-# Not imported: what the record says of the file is put right (its dates, its day, a closed month reopened), and
-# it is read again
 [[lifecycle.transition]]
+remark = '''
+Not imported: what the record says of the file is put right (its dates, its day, a closed month reopened), and
+it is read again'''
 from = ["refused"]
 to = "received"
 label = "Read it again"

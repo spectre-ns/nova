@@ -1,6 +1,7 @@
-# A thin root: only the organization itself (its words, people, portal, calendar and the subjects its work is about). Its
-# trade (types, roles, data classes, grants, workflows, code) is the module it requires, kit. Invented, and neutral.
-# tests/test_thin_root.py loads it with the module found in tests/packs/thin-modules.
+remark = '''
+A thin root: only the organization itself (its words, people, portal, calendar and the subjects its work is about). Its
+trade (types, roles, data classes, grants, workflows, code) is the module it requires, kit. Invented, and neutral.
+tests/test_thin_root.py loads it with the module found in tests/packs/thin-modules.'''
 
 base = "base"
 
@@ -24,8 +25,8 @@ registered_event = "widget.registered"
 register_label = "Register a widget"
 search_hint = "name or serial"
 
-# The root grants on the module's roles and data classes too: the desk reads the shop's messages.
 [grants.kit-desk]
+remark = "The root grants on the module's roles and data classes too: the desk reads the shop's messages."
 read = ["kit-notes"]
 
 [record_labels]

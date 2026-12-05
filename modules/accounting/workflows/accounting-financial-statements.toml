@@ -78,12 +78,13 @@ label = "In review"
 tone = "attention"
 
 [[state.work]]
+remark = "when: reopened or withdrawn on its page: nothing to sign"
 id = "review"
 title = "Review the statements, sign them and send them to the client"
 kind = "task"
 role = "accounting-partner"
 persons_only = true
-when = "record.status == 'review'"   # reopened or withdrawn on its page: nothing to sign
+when = "record.status == 'review'"
 moves = ["figures", "withdrawn"]
 due = "1w"
 escalate_to = "accounting-partner"
@@ -150,12 +151,13 @@ label = "Approval overdue"
 tone = "attention"
 
 [[state.work]]
+remark = "when: reopened: nothing to approve yet"
 id = "chase"
 title = "Get the client's approval of the statements"
 kind = "task"
 role = "accounting-manager"
 persons_only = true
-when = "record.status == 'approval-overdue'"   # reopened: nothing to approve yet
+when = "record.status == 'approval-overdue'"
 moves = ["figures"]
 due = "5d"
 escalate_to = "accounting-partner"

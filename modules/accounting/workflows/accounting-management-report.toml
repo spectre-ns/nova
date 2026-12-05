@@ -75,12 +75,13 @@ label = "In review"
 tone = "attention"
 
 [[state.work]]
+remark = "when: sent back on its page: nothing to send"
 id = "review"
 title = "Review the report and send it to the client"
 kind = "task"
 role = "accounting-manager"
 persons_only = true
-when = "record.status == 'review'"   # sent back on its page: nothing to send
+when = "record.status == 'review'"
 moves = ["figures"]
 due = "3d"
 escalate_to = "accounting-partner"

@@ -5,20 +5,21 @@ reviewed and approved again (the dms module's review), a quality manager who did
 action worked. Not effective: the next pass takes further action and is verified again."""
 record = "CAPA"
 
-# The CAPA type names this workflow: making a CAPA starts it, and the CAPA's status is its position. Written as the
-# CAPA's states and the edges between them (nova/states.py), listed in the order a pass goes through them. A
-# CAPA found not effective goes back to further action, which ends the pass; the next run walks the next one: whoever
-# investigated or took the action, in any pass, does not verify it. Each run is walked from where the CAPA is when it
-# starts. A quality manager may also start it by hand on a CAPA nothing walks (one whose work was cancelled).
 [trigger]
+remark = '''
+The CAPA type names this workflow: making a CAPA starts it, and the CAPA's status is its position. Written as the
+CAPA's states and the edges between them (nova/states.py), listed in the order a pass goes through them. A
+CAPA found not effective goes back to further action, which ends the pass; the next run walks the next one: whoever
+investigated or took the action, in any pass, does not verify it. Each run is walked from where the CAPA is when it
+starts. A quality manager may also start it by hand on a CAPA nothing walks (one whose work was cancelled).'''
 starters = ["quality-manager"]
 
 [start]
 to = "open"
 label = "Opened"
 
-# a pass after one found not effective (or one handed on part way) is walked from where the CAPA is
 [[start.do]]
+remark = "a pass after one found not effective (or one handed on part way) is walked from where the CAPA is"
 id = "from-further-action"
 title = "Walk it from further action"
 when = "record.status in ['further-action', 'actions']"
@@ -36,12 +37,13 @@ label = "Open"
 tone = "active"
 
 [[state.work]]
+remark = "moves: started on its page (naming its owner), or cancelled: that ends the work"
 id = "investigate"
 title = "Investigate the root cause and plan the action"
 kind = "task"
 role = "quality-manager"
 when = "record.status in ['open', 'investigating']"
-moves = ["investigating", "cancelled"]   # started on its page (naming its owner), or cancelled: that ends the work
+moves = ["investigating", "cancelled"]
 context = ["record:quality", "record:documents", "provider:controlled-documents"]
 due = "5d"
 escalate_to = "quality-manager"
@@ -56,11 +58,12 @@ label = "Action plan"
 type = "text"
 required = true
 [[state.work.fields]]
+remark = "default: those the CAPA names already, ticked"
 name = "documents"
 label = "Documents affected"
 type = "list"
 choices_from = "provider_controlled-documents"
-default = "{{record.documents}}"   # those the CAPA names already, ticked
+default = "{{record.documents}}"
 help = "the controlled documents the action changes: each one in force is opened for revision as the plan is agreed"
 
 [[edge]]
@@ -83,16 +86,21 @@ documents = "{{investigate.documents}}"
 actions = "{{run.today}}, {{investigate.by_name}}: {{investigate.plan}}"
 
 [[edge.do]]
+remark = '''
+after: the documents the investigation named, written on the CAPA
+for_each: the first pass: every document it names
+where: a draft or one already in review is left as it is'''
 id = "revise-documents"
 title = "Open the affected documents for revision"
 action = "record.update"
-after = ["record-plan"]             # the documents the investigation named, written on the CAPA
-for_each = "{{record.documents}}"   # the first pass: every document it names
-where = "each_record.status == 'released'"  # a draft or one already in review is left as it is
+after = ["record-plan"]
+for_each = "{{record.documents}}"
+where = "each_record.status == 'released'"
 [edge.do.params]
 ref = "{{each}}"
 [edge.do.params.set]
-status = "draft"   # a move the document's own workflow waits on (it numbers the revision); its owner revises it
+remark = "status: a move the document's own workflow waits on (it numbers the revision); its owner revises it"
+status = "draft"
 
 [[state]]
 id = "further-action"
@@ -139,10 +147,11 @@ plan = "{{act.plan}}"
 actions = "{{run.today}}, {{act.by_name}}: {{act.plan}}"
 
 [[edge.do]]
+remark = "for_each: a later pass: only the ones its action names"
 id = "revise-named"
 title = "Open the documents the further action changes"
 action = "record.update"
-for_each = "{{act.reopen}}"   # a later pass: only the ones its action names
+for_each = "{{act.reopen}}"
 where = "each in record.documents and each_record.status == 'released'"
 [edge.do.params]
 ref = "{{each}}"
@@ -176,6 +185,7 @@ label = "Verification"
 tone = "attention"
 
 [[state.work]]
+remark = "not_by: in this pass or an earlier one"
 id = "verify"
 title = "Did the action work?"
 kind = "gate"
@@ -186,7 +196,7 @@ signer = "person"
 meaning = "I have checked this action and found it effective"
 meanings = { "not-effective" = "I have checked this action and found it not effective" }
 context = ["record:quality", "record:documents"]
-not_by = ["investigate", "act"]   # in this pass or an earlier one
+not_by = ["investigate", "act"]
 instructions = """Check whether the action worked. Not effective: say why in your comment; it is written on the CAPA
 for whoever takes the further action."""
 
@@ -206,10 +216,11 @@ ref = "{{run.record}}"
 not_effective_because = ""
 
 [[edge]]
+remark = "to: the next pass is the next run's"
 id = "not-effective"
 label = "Not effective"
 from = "verification"
-to = "further-action"         # the next pass is the next run's
+to = "further-action"
 
 [[edge.do]]
 id = "reopen"

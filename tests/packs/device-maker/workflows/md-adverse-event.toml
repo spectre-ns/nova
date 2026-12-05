@@ -68,13 +68,14 @@ label = "Review"
 tone = "attention"
 
 [[state.work]]
+remark = "due: the report's own due date, less the two days its filing may take"
 id = "check-draft"
 title = "Review the draft report"
 kind = "gate"
 signer = "person"
 role = "regulatory-affairs"
 priority = "urgent"
-due = "{{record.due}} - 2d"  # the report's own due date, less the two days its filing may take
+due = "{{record.due}} - 2d"
 escalate_to = "management"
 meaning = "I reviewed this report: it is accurate and complete as far as is known, and ready to file"
 meanings = { redraft = "This report's draft needs more work before it is filed" }
@@ -112,13 +113,14 @@ label = "Filing"
 tone = "attention"
 
 [[state.work]]
+remark = "due: filed by the report's due date, the regulator's"
 id = "file"
 title = "File the report and record it"
 kind = "task"
 role = "regulatory-affairs"
 persons_only = true
 priority = "urgent"
-due = "{{record.due}}"  # filed by the report's due date, the regulator's
+due = "{{record.due}}"
 escalate_to = "management"
 context = ["record:complaints", "record:devices"]
 instructions = """Nova sends nothing to a regulator. File the report as it was reviewed: to the FDA through eMDR, to

@@ -1,10 +1,11 @@
-# The engagement quality review (CSQM 2): an objective evaluation of the significant judgements the team made and the
-# conclusions it reached, by a partner who is not on the team, completed before the report is dated. Part of its
-# engagement file; made when the work is complete, for a kind of engagement the firm's policy names ([organization.accounting.assurance]
-# quality_review: every audit). The reviewer answers its checklist and signs it completed, and the report is not dated
-# until they have. Whoever is on the engagement team is not the reviewer: the file refuses a reviewer on its team, the
-# review refuses to be signed by one, and the report is not signed unless the reviewer is off the team as it stands.
-# Sent back to the work, the review is opened again and done again.
+remark = '''
+The engagement quality review (CSQM 2): an objective evaluation of the significant judgements the team made and the
+conclusions it reached, by a partner who is not on the team, completed before the report is dated. Part of its
+engagement file; made when the work is complete, for a kind of engagement the firm's policy names ([organization.accounting.assurance]
+quality_review: every audit). The reviewer answers its checklist and signs it completed, and the report is not dated
+until they have. Whoever is on the engagement team is not the reviewer: the file refuses a reviewer on its team, the
+review refuses to be signed by one, and the report is not signed unless the reviewer is off the team as it stands.
+Sent back to the work, the review is opened again and done again.'''
 id = "QualityReview"
 key = "EQR"
 label = "Engagement quality review"
@@ -120,9 +121,9 @@ states = ["reviewing"]
 not_by = ["record.team", "record.engagement_partner"]
 
 [lifecycle]
+remark = "what the reviewer signed is what is on it: reviewed again to change it"
 field = "status"
 initial = "reviewing"
-# what the reviewer signed is what is on it: reviewed again to change it
 locked = ["completed"]
 
 [[lifecycle.transition]]

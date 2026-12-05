@@ -1,7 +1,8 @@
-# One of the firm's standard charts of accounts: for a sole proprietor, a corporation (a CCPC, with each account's
-# GIFI code) or a landlord. A client's own chart is copied from one when their bookkeeping engagement opens, and is
-# theirs from then on: a change here changes no client's chart. Charts are records, not code: a partner or manager
-# changes the firm's, and the pack seeds the three it ships with.
+remark = '''
+One of the firm's standard charts of accounts: for a sole proprietor, a corporation (a CCPC, with each account's
+GIFI code) or a landlord. A client's own chart is copied from one when their bookkeeping engagement opens, and is
+theirs from then on: a change here changes no client's chart. Charts are records, not code: a partner or manager
+changes the firm's, and the pack seeds the three it ships with.'''
 id = "StandardChart"
 key = "CHART"
 label = "Standard chart of accounts"

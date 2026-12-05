@@ -4,12 +4,13 @@ summary = "The project's issues by status, a column for each state they can be i
 of = "Project"
 lead = true
 
-# The first tab on each project's page, the one it opens on (lead): the board is the page, the project's details are
-# the next tab, and the Open count sits under it. The issues whose Project is this one (via), a column for each state
-# of the workflow the project's issues walk (a project on project-management-simple has no In review: its column is left out,
-# as one no card can reach is; Drafting stories and Reviewing stories are an epic's, and are drawn while an epic is in one). A card opens its issue, where the work in its state is done. In progress says how many of 5 it holds, said and never enforced.
-# A card ends with what it is part of (its Parent: a story's epic, a task's story), by key and title.
 [[widget]]
+remark = '''
+The first tab on each project's page, the one it opens on (lead): the board is the page, the project's details are
+the next tab, and the Open count sits under it. The issues whose Project is this one (via), a column for each state
+of the workflow the project's issues walk (a project on project-management-simple has no In review: its column is left out,
+as one no card can reach is; Drafting stories and Reviewing stories are an epic's, and are drawn while an epic is in one). A card opens its issue, where the work in its state is done. In progress says how many of 5 it holds, said and never enforced.
+A card ends with what it is part of (its Parent: a story's epic, a task's story), by key and title.'''
 kind = "count"
 title = "Open"
 type = "Issue"

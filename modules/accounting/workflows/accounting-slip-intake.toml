@@ -11,11 +11,12 @@ goes to the office.
 [trigger]
 starters = ["accounting-partner", "accounting-manager", "accounting-senior", "accounting-staff", "accounting-bookkeeper", "accounting-admin", "accounting-client-portal"]
 
-# Written as the slip's states and the edges between them (see nova/states.py). Received, the documents agent
-# reads it (or a person records what it says, on the slip's page); read, it counts on the client's return. A slip's
-# words are read from its file when it is attached (a PDF's text); a photo is shown to the agent's model for pictures,
-# which writes its words as printed, and what it read is checked against them.
 [start]
+remark = '''
+Written as the slip's states and the edges between them (see nova/states.py). Received, the documents agent
+reads it (or a person records what it says, on the slip's page); read, it counts on the client's return. A slip's
+words are read from its file when it is attached (a PDF's text); a photo is shown to the agent's model for pictures,
+which writes its words as printed, and what it read is checked against them.'''
 to = "received"
 label = "Received"
 

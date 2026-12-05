@@ -152,8 +152,9 @@ def source_hits() -> dict[tuple[str, str], list[int]]:
     for p in sorted((CORE / "base").glob("*.toml")):
         def values(v):
             if isinstance(v, dict):
-                for x in v.values():
-                    yield from values(x)
+                for k, x in v.items():
+                    if k != "remark":   # a remark is what a comment was: for people, read by nothing, so no word of it is said
+                        yield from values(x)
             elif isinstance(v, list):
                 for x in v:
                     yield from values(x)

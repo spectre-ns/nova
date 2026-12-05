@@ -1,10 +1,11 @@
-# A risk of material misstatement an audit plans for (CAS 315): in one area, for the assertions it touches, with its
-# inherent risk and whether it is significant. Part of its engagement file. A fraud risk (CAS 240) is significant;
-# code puts the two the standard presumes on every audit file when it is planned (improper revenue recognition, and
-# management overriding controls). Each risk is answered before the work starts: by the response planned for it and
-# the procedures that carry it out (chosen from the firm's reviewed library, AuditProcedure), or (revenue recognition
-# only, never management override) by the reasons the presumption is rebutted. The audit plan (a working paper)
-# lists each risk against its procedures, and code makes a paper for each procedure once the file takes the year.
+remark = '''
+A risk of material misstatement an audit plans for (CAS 315): in one area, for the assertions it touches, with its
+inherent risk and whether it is significant. Part of its engagement file. A fraud risk (CAS 240) is significant;
+code puts the two the standard presumes on every audit file when it is planned (improper revenue recognition, and
+management overriding controls). Each risk is answered before the work starts: by the response planned for it and
+the procedures that carry it out (chosen from the firm's reviewed library, AuditProcedure), or (revenue recognition
+only, never management override) by the reasons the presumption is rebutted. The audit plan (a working paper)
+lists each risk against its procedures, and code makes a paper for each procedure once the file takes the year.'''
 id = "AuditRisk"
 key = "RISK"
 label = "AuditRisk"

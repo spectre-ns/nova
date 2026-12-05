@@ -26,6 +26,7 @@ label = "In production"
 tone = "active"
 
 [[state.work]]
+remark = "moves: quality may reject the lot here, signed (Reject the lot); that ends the work"
 id = "complete"
 title = "Complete the production record"
 kind = "task"
@@ -33,7 +34,7 @@ role = "production"
 assign_to = "{{record.builder}}"
 persons_only = true
 due = "3d"
-moves = ["rejected"]   # quality may reject the lot here, signed (Reject the lot); that ends the work
+moves = ["rejected"]
 context = ["record:production", "record:devices", "record:documents"]
 instructions = """Complete the lot's record on its page: every acceptance test with its result and the equipment used
 (in calibration), the UDI on its label, and every deviation from the master record with who approved it (none, if

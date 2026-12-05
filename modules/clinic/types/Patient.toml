@@ -1,20 +1,24 @@
-# A patient of the organization: who the organization's work is about.
+remark = '''
+A patient of the organization: who the organization's work is about.
+extends: the core's subject: work, calendars and modules (a CAPA, a document) point at it
+short_title: tab, breadcrumbs, headings, tooltips: the card number stays on the chart'''
 id = "Patient"
 key = "PAT"
 label = "Patient"
 plural = "Patients"
 data_class = "clinic-demographics"
 standard = "fhir-r4"
-extends = "Subject"           # the core's subject: work, calendars and modules (a CAPA, a document) point at it
+extends = "Subject"
 title = "{name}[ (born {birthDate})][ · card {health_card}]"
-short_title = "{name}[ (born {birthDate})]"   # tab, breadcrumbs, headings, tooltips: the card number stays on the chart
+short_title = "{name}[ (born {birthDate})]"
 strict = true
 date = "birthDate"
 active = "record.active != false"
 order = 0
 summary = "A person registered with the organization."
 
-[base]                        # where a patient keeps what the core's Subject has
+[base]
+remark = "where a patient keeps what the core's Subject has"
 name = ["given", "family"]
 identifier = "health_card"
 contact = "phone"
@@ -43,11 +47,12 @@ advanced = true
 help = "FHIR HumanName list: [{given: [...], family}]"
 
 [[field]]
+remark = "match: with the name, how a second registration of the same person is noticed"
 name = "birthDate"
 label = "Date of birth"
 type = "date"
 required = true
-match = true                  # with the name, how a second registration of the same person is noticed
+match = true
 
 [[field]]
 name = "gender"
@@ -160,9 +165,10 @@ roles = ["clinic-physician"]
 rel = "physician"
 help = "the patient's own physician at the organization"
 
-# Screens: which fields each form shows, in what parts and order. What a field is (required, help, choices) stays
-# with the field above. Registration is the create screen; a module adds a part with extends/types/Patient.toml.
 [[screen]]
+remark = '''
+Screens: which fields each form shows, in what parts and order. What a field is (required, help, choices) stays
+with the field above. Registration is the create screen; a module adds a part with extends/types/Patient.toml.'''
 id = "register"
 on = ["create"]
 [[screen.tab]]

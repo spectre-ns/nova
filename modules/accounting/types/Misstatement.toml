@@ -1,9 +1,10 @@
-# A misstatement an audit found (CAS 450): factual (an error found), judgemental (an estimate the auditor disagrees
-# with) or projected (a sample's errors projected to its population). Part of its engagement file. Code records one
-# for each sample item that differs, and the projection, when a paper is sent for review; a person may add others.
-# Management corrects it (the adjusting entry named) or leaves it uncorrected (with its reason): code works out the
-# file's total of what is not corrected from them, gross, and the file weighs it against materiality (and clearly
-# trivial: below it a misstatement is not gathered, CAS 450.5) before the opinion is chosen.
+remark = '''
+A misstatement an audit found (CAS 450): factual (an error found), judgemental (an estimate the auditor disagrees
+with) or projected (a sample's errors projected to its population). Part of its engagement file. Code records one
+for each sample item that differs, and the projection, when a paper is sent for review; a person may add others.
+Management corrects it (the adjusting entry named) or leaves it uncorrected (with its reason): code works out the
+file's total of what is not corrected from them, gross, and the file weighs it against materiality (and clearly
+trivial: below it a misstatement is not gathered, CAS 450.5) before the opinion is chosen.'''
 id = "Misstatement"
 key = "MIS"
 label = "Misstatement"

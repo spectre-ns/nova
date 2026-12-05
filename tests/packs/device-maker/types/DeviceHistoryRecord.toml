@@ -1,9 +1,10 @@
-# The production record of one lot or serial built (ISO 13485 7.5.1, 7.5.8, 7.5.9, 8.2.6; 21 CFR 820 as the QMSR
-# keeps it; before the QMSR it was the device history record, hence its id and key): what was built, when and how
-# many, which build made it (its genealogy is the build's: inventory), the master record's documents as they stood,
-# every acceptance test and its result, the label and UDI, and any deviation. Production completes it; quality, who
-# did not build it, releases the lot or rejects it. A lot is released only when every acceptance test passed; one
-# that failed a test and cannot be reworked, quality rejects while it is still in production.
+remark = '''
+The production record of one lot or serial built (ISO 13485 7.5.1, 7.5.8, 7.5.9, 8.2.6; 21 CFR 820 as the QMSR
+keeps it; before the QMSR it was the device history record, hence its id and key): what was built, when and how
+many, which build made it (its genealogy is the build's: inventory), the master record's documents as they stood,
+every acceptance test and its result, the label and UDI, and any deviation. Production completes it; quality, who
+did not build it, releases the lot or rejects it. A lot is released only when every acceptance test passed; one
+that failed a test and cannot be reworked, quality rejects while it is still in production.'''
 id = "DeviceHistoryRecord"
 key = "DHR"
 label = "Production record"
@@ -134,8 +135,8 @@ locked = ["release-review", "released", "rejected"]
 final = ["released", "rejected"]
 abandoned = { "in-production" = "in-production", "release-review" = "in-production" }
 
-# what goes for release: every acceptance test recorded and passed, the label's UDI, the deviations said
 [[lifecycle.transition]]
+remark = "what goes for release: every acceptance test recorded and passed, the label's UDI, the deviations said"
 from = ["in-production"]
 to = "release-review"
 by = "workflow"
@@ -151,9 +152,10 @@ message = "a lot with a failed acceptance test is not submitted for release: rec
 must = "count(record.documents.*) > 0"
 message = "name the master record documents it was built to"
 
-# a lot that cannot be reworked is rejected by quality while it is still in production (md-dhr's complete lets it
-# through), signed as a rejection at release review is; its builder's work ends with it
 [[lifecycle.transition]]
+remark = '''
+a lot that cannot be reworked is rejected by quality while it is still in production (md-dhr's complete lets it
+through), signed as a rejection at release review is; its builder's work ends with it'''
 from = ["in-production"]
 to = "rejected"
 label = "Reject the lot"
@@ -161,17 +163,18 @@ sign = "I reviewed this lot's production record: the lot is rejected"
 asks = ["rejected_because"]
 requires = ["rejected_because"]
 
-# released by quality's signed decision (md-dhr): whoever signed it is stamped as its releaser
 [[lifecycle.transition]]
+remark = "released by quality's signed decision (md-dhr): whoever signed it is stamped as its releaser"
 from = ["release-review"]
 to = "released"
 by = "workflow"
 label = "Release"
 stamp = ["released_by", "released_on"]
 
-# quality, who did not build it or write its record, rejects a lot in production (release review's own decision is
-# md-dhr's signed gate, whose rejection means the same)
 [[signature]]
+remark = '''
+quality, who did not build it or write its record, rejects a lot in production (release review's own decision is
+md-dhr's signed gate, whose rejection means the same)'''
 meaning = "I reviewed this lot's production record: the lot is rejected"
 roles = ["quality-manager"]
 not_by = ["record.builder", "record.editors"]

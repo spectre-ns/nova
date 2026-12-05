@@ -31,8 +31,8 @@ sponsor = "lee"
 roles = []
 profile = { model = "standin", max_risk = "low", skills = [] }
 
-# the project-management module's research workflow names a web step: an agent with internet access holds its role
 [[members]]
+remark = "the project-management module's research workflow names a web step: an agent with internet access holds its role"
 id = "researcher-bot"
 kind = "agent"
 name = "Research agent"
@@ -40,9 +40,9 @@ sponsor = "lee"
 roles = ["project-management-researcher"]
 profile = { model = "standin", max_risk = "low", skills = [] }
 
-# the supported set-up: the agent that reads a stranger's pull request has internet access (and so writes nothing); the
-# server's own switch (NOVA_ALLOW_INTERNET) stays off, as the step names no internet tool
 [internet]
+remark = """the supported set-up: the agent that reads a stranger's pull request has internet access (and so writes nothing); the
+server's own switch (NOVA_ALLOW_INTERNET) stays off, as the step names no internet tool"""
 agents = ["reviewer-bot", "researcher-bot"]
 '''
 SETTINGS_REVIEW = {"github": {**SETTINGS["github"], "repo": [{"name": WEB, "project": "WEB"},

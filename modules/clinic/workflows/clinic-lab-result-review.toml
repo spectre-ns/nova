@@ -25,9 +25,10 @@ again (corrected) is reviewed again, from the start. The lab's own status stays 
 starters = ["clinic-lab-interface", "clinic-nurse", "clinic-physician"]
 event = "lab.result"
 
-# Sent for the patient without the result filed yet, the run files it: a lab result on the chart, waiting for review.
-# Sent naming the result the lab filed (input.observation), the run walks that one instead.
 [new_record]
+remark = '''
+Sent for the patient without the result filed yet, the run files it: a lab result on the chart, waiting for review.
+Sent naming the result the lab filed (input.observation), the run walks that one instead.'''
 status = "preliminary"
 category_text = "laboratory"
 test = "{{input.test}}"
@@ -56,26 +57,26 @@ type = "string"
 name = "range"
 label = "Reference range"
 type = "string"
-# As the lab sent it, whatever it sent: never a reason to refuse a result. The check reads it (flag.band).
 [[input]]
+remark = "As the lab sent it, whatever it sent: never a reason to refuse a result. The check reads it (flag.band)."
 name = "flag"
 label = "Lab flag"
 type = "string"
 help = "as the lab sent it: normal, abnormal, critical, a code (N, H, L, A, AA, HH, LL) or nothing"
 [[input]]
+remark = '''
+Written as the result's states (where it stops, and the work done there) and the edges between them (what the
+person working it chose, with the automations that run on the way). See nova/states.py.'''
 name = "observation"
 label = "Result record"
 type = "reference"
 target = ["Observation"]
 help = "The result the lab filed for this patient, if it filed one (another patient's is refused); else one is filed"
 
-# ---------------------------------------------------------------------------------------------------------------
-# Written as the result's states (where it stops, and the work done there) and the edges between them (what the
-# person working it chose, with the automations that run on the way). See nova/states.py.
-
-# Filed (or sent again, corrected): checked against its range, by code. A critical one pages the physicians and goes
-# straight to review; any other is sorted first.
 [start]
+remark = '''
+Filed (or sent again, corrected): checked against its range, by code. A critical one pages the physicians and goes
+straight to review; any other is sorted first.'''
 to = "checking"
 label = "Filed by the lab"
 
@@ -84,9 +85,10 @@ id = "checking"
 label = "Checking"
 tone = "active"
 
-# What the flag says, in code: critical (HH, LL, AA, critical, panic), abnormal (H, L, A), normal (N), or unknown (no
-# flag, or one this does not know). It reads the flag sent and the codes on the result the lab filed.
 [[state.work]]
+remark = '''
+What the flag says, in code: critical (HH, LL, AA, critical, panic), abnormal (H, L, A), normal (N), or unknown (no
+flag, or one this does not know). It reads the flag sent and the codes on the result the lab filed.'''
 id = "flag"
 title = "Read the lab's flag"
 kind = "automation"
@@ -122,9 +124,10 @@ to = "role:clinic-physician"
 subject = "CRITICAL result"
 body = "Critical {{input.test}} {{input.value}} {{input.unit}} for {{run.subject}} ({{check.reason}}). Review now."
 
-# The page waits for the connector; each physician on duty is also told on the board at once. The notice names no
-# test, value or patient (a notice's title shows where the record is withheld); it shows the page and its status.
 [[edge.do]]
+remark = '''
+The page waits for the connector; each physician on duty is also told on the board at once. The notice names no
+test, value or patient (a notice's title shows where the record is withheld); it shows the page and its status.'''
 id = "tell-physicians"
 title = "Tell every physician on the board"
 action = "clinic.notice-send"
@@ -354,10 +357,11 @@ action = "workflow.start"
 workflow = "clinic-appointment-request"
 record = "{{run.subject}}"
 [edge.do.params.input]
+remark = "asked_by: not held, the visit goes back to the physician who asked for it"
 reason = "Follow-up on {{input.test}} result"
 urgency = "soon"
 because_of = "{{run.record}}"
-asked_by = "{{review.by}}"       # not held, the visit goes back to the physician who asked for it
+asked_by = "{{review.by}}"
 
 [[edge.do]]
 id = "book-critical"

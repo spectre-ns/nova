@@ -1,3 +1,8 @@
+remark = '''
+The TestResult type names this workflow: recording a result starts it, and voiding one starts it once more (the lot
+is counted without it). Written as the result's states and the edges between them (nova/states.py). A result
+that cannot be judged as it is (no value, a test of another part, its evidence missing, its equipment out of service
+or out of calibration) waits in entered with the reason; recording it again walks the edge.'''
 id = "inventory-result"
 title = "Record a test result"
 summary = """A test result on a lot is judged against its test's limits as it is recorded (a measured value within
@@ -6,11 +11,6 @@ of service, or whose calibration was due before the day it was tested, is not re
 then counts its tests again: its release is offered once every required test has a recorded pass. A recorded result is
 never edited. A wrong one is voided, with the reason, and the receipt counts its tests again without it."""
 record = "TestResult"
-
-# The TestResult type names this workflow: recording a result starts it, and voiding one starts it once more (the lot
-# is counted without it). Written as the result's states and the edges between them (nova/states.py). A result
-# that cannot be judged as it is (no value, a test of another part, its evidence missing, its equipment out of service
-# or out of calibration) waits in entered with the reason; recording it again walks the edge.
 
 [start]
 to = "recorded"
@@ -22,9 +22,10 @@ title = "Judge the result against its test's limits"
 action = "inventory.judge"
 
 [[start.do]]
+remark = "when: inventory.judge wrote why on it"
 id = "not-yet"
 title = "Keep it entered: it cannot be judged as it is"
-when = "not judge.ok and not judge.voided"   # inventory.judge wrote why on it
+when = "not judge.ok and not judge.voided"
 to = "entered"
 
 [[start.do]]

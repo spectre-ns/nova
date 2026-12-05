@@ -1,5 +1,6 @@
-# A second minimal module for the base-organization tests: it builds on `gadgets` (version 2 or later) and adds a type
-# of its own that extends only the core's types.
+remark = '''
+A second minimal module for the base-organization tests: it builds on `gadgets` (version 2 or later) and adds a type
+of its own that extends only the core's types.'''
 
 [module]
 requires_core = "1"

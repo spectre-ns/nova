@@ -1,12 +1,13 @@
-# Clinic: a family medicine organization's clinical work. Its record types are FHIR R4 resources (Patient, Encounter,
-# Observation...), so they can move to Medplum unchanged; its workflows walk those records (a visit from booking to
-# the claim, a lab result from the lab's feed to the patient, a renewal, a referral, a patient's question, a new
-# patient's intake, a privacy request); its agents (intake, scheduling, scribe, clinical admin, billing) do the
-# administrative work and a clinician decides and signs. It knows no one clinic: the organization's name, people, hours,
-# portal and demo are an overlay's or a pack's.
-#
-# Version 1 is the clinical content of the general-practice pack as it stood at its version 5.6 (the pack's history is in
-# git); the pack is now the thin root of one organization.
+remark = '''
+Clinic: a family medicine organization's clinical work. Its record types are FHIR R4 resources (Patient, Encounter,
+Observation...), so they can move to Medplum unchanged; its workflows walk those records (a visit from booking to
+the claim, a lab result from the lab's feed to the patient, a renewal, a referral, a patient's question, a new
+patient's intake, a privacy request); its agents (intake, scheduling, scribe, clinical admin, billing) do the
+administrative work and a clinician decides and signs. It knows no one clinic: the organization's name, people, hours,
+portal and demo are an overlay's or a pack's.
+
+Version 1 is the clinical content of the general-practice pack as it stood at its version 5.6 (the pack's history is in
+git); the pack is now the thin root of one organization.'''
 
 [module]
 requires_core = "1.1"
@@ -22,10 +23,10 @@ it before."""
 summary = "A family medicine organization: patients, visits, results, prescriptions, referrals, messages, claims, and the agents that prepare them."
 requires = ["correspondence"]
 
-# ------------------------------------------------------------------------------------------------------------ roles
-# A role is held by people, agents or both. Workflows name roles, never people.
-
 [[roles]]
+remark = '''
+roles
+A role is held by people, agents or both. Workflows name roles, never people.'''
 id = "clinic-physician"
 name = "Physician"
 description = "Sees patients, writes and signs notes, prescribes, reviews results, refers."
@@ -86,10 +87,10 @@ id = "clinic-lab-interface"
 name = "Lab interface"
 description = "The laboratory feed: files results and starts their review. A service, not a worker."
 
-# ----------------------------------------------------------------------------------------------------- data classes
-# Permissions are granted per data class. Record types are FHIR R4 resources, so they can move to Medplum unchanged.
-
 [[data_classes]]
+remark = '''
+data classes
+Permissions are granted per data class. Record types are FHIR R4 resources, so they can move to Medplum unchanged.'''
 id = "clinic-demographics"
 name = "Demographics and contact"
 record_types = ["Patient", "RelatedPerson", "Coverage"]
@@ -120,16 +121,18 @@ id = "clinic-privacy"
 name = "Consent directives (what a patient asked to have withheld)"
 record_types = ["Consent"]
 
-# ----------------------------------------------------------------------------------------------------------- grants
-# Writing a class implies reading it.
-
 [grants.clinic-physician]
+remark = '''
+grants
+Writing a class implies reading it.
+break_glass: may open what a patient asked to withhold, in an emergency, with a reason (reviewed)'''
 write = ["clinic-clinical", "clinic-visits", "correspondence"]
 read = ["clinic-demographics", "clinic-intake", "clinic-billing"]
-break_glass = true               # may open what a patient asked to withhold, in an emergency, with a reason (reviewed)
+break_glass = true
 
 [grants.clinic-nurse]
-write = ["clinic-clinical", "clinic-visits", "correspondence", "clinic-intake"]   # a nurse checks patients in and triages
+remark = "write: a nurse checks patients in and triages"
+write = ["clinic-clinical", "clinic-visits", "correspondence", "clinic-intake"]
 read = ["clinic-demographics"]
 break_glass = true
 
@@ -138,15 +141,17 @@ write = ["clinic-demographics", "clinic-visits", "correspondence"]
 read = ["clinic-intake"]
 
 [grants.clinic-scheduler]
+remark = "read: never clinical: a scheduling agent does not read notes"
 write = ["clinic-visits"]
-read = ["clinic-demographics"]          # never clinical: a scheduling agent does not read notes
+read = ["clinic-demographics"]
 
 [grants.clinic-intake-coordinator]
 write = ["clinic-intake"]
 read = ["clinic-demographics", "clinic-visits"]
 
 [grants.clinic-documentation-assistant]
-read = ["clinic-clinical", "clinic-intake", "clinic-demographics", "clinic-visits"]   # drafts go back to the physician, never into the chart
+remark = "read: drafts go back to the physician, never into the chart"
+read = ["clinic-clinical", "clinic-intake", "clinic-demographics", "clinic-visits"]
 
 [grants.clinic-clinical-assistant]
 read = ["clinic-clinical", "clinic-demographics", "clinic-intake", "clinic-visits"]
@@ -157,23 +162,24 @@ write = ["clinic-billing"]
 read = ["clinic-visits", "clinic-demographics"]
 
 [grants.clinic-practice-manager]
+remark = "write: the privacy officer: records and changes a patient's consent directive"
 read = ["clinic-demographics", "clinic-billing", "clinic-visits"]
-write = ["clinic-privacy"]              # the privacy officer: records and changes a patient's consent directive
+write = ["clinic-privacy"]
 
 [grants.clinic-medical-director]
 read = ["clinic-clinical", "clinic-visits", "clinic-demographics", "clinic-privacy"]
 
 [grants.clinic-patient-portal]
-# visits: written, never read, and only by a move the visit's own workflow waits on (a patient cancelling online)
+remark = "visits: written, never read, and only by a move the visit's own workflow waits on (a patient cancelling online)"
 write = ["clinic-demographics", "clinic-intake", "correspondence", "clinic-visits"]
 
 [grants.clinic-lab-interface]
 write = ["clinic-clinical"]
 
-# ----------------------------------------------------------------------------------------------------------- events
-# Every event the organization's workflows listen for, with the fields it carries (they become the run's input).
-
 [[events]]
+remark = '''
+events
+Every event the organization's workflows listen for, with the fields it carries (they become the run's input).'''
 id = "patient.registered"
 label = "A patient registered (desk or portal)"
 fields = []

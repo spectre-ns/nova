@@ -1,15 +1,15 @@
+remark = '''
+A companion, started by the clock: the supplier's status belongs to inventory-supplier and to the moves people make.
+Its states are none of the supplier's statuses: they are this run's own stops (the run keeps where it is). Starting,
+it notes the approval date it was asked for (review_asked), so each approval is reviewed once; a renewal moves that
+date on a year, and the next review comes sixty days before it. Suspending is the supplier's own hand move, made
+here with the reason.'''
 id = "inventory-supplier-review"
 title = "Review a supplier before its approval lapses"
 summary = """Sixty days before an approved supplier's approval lapses, a purchaser evaluates it (its deliveries, what
 was rejected, its certificate) and quality renews it for another year or suspends it. One nobody reviews in time
 lapses on its date all the same: nothing more is ordered or received from it."""
 record = "Supplier"
-
-# A companion, started by the clock: the supplier's status belongs to inventory-supplier and to the moves people make.
-# Its states are none of the supplier's statuses: they are this run's own stops (the run keeps where it is). Starting,
-# it notes the approval date it was asked for (review_asked), so each approval is reviewed once; a renewal moves that
-# date on a year, and the next review comes sixty days before it. Suspending is the supplier's own hand move, made
-# here with the reason.
 
 [trigger]
 schedule = "daily 07:00"
@@ -77,9 +77,10 @@ id = "decide"
 label = "Evaluated"
 tone = "attention"
 
-# Two alternative pieces of work, as the policy's sign-off says: by someone other than whoever evaluated it (second),
-# or by them too (one person).
 [[state.work]]
+remark = '''
+Two alternative pieces of work, as the policy's sign-off says: by someone other than whoever evaluated it (second),
+or by them too (one person).'''
 id = "renew"
 title = "Renew or suspend the supplier's approval"
 kind = "gate"

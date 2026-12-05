@@ -1,6 +1,7 @@
-# A reviewer's question on a working paper: raised while it is in review, answered by whoever the reviewer names
-# (usually its preparer), and cleared by the reviewer when the answer does. No paper is signed reviewed, and no
-# report is signed, while a note on the file is open.
+remark = '''
+A reviewer's question on a working paper: raised while it is in review, answered by whoever the reviewer names
+(usually its preparer), and cleared by the reviewer when the answer does. No paper is signed reviewed, and no
+report is signed, while a note on the file is open.'''
 id = "ReviewNote"
 key = "RN"
 label = "Review note"

@@ -408,7 +408,7 @@ def test_the_record_structure_is_drawn_and_each_change_is_a_proposal_another_pol
     assert code == 303
     ver = hub.definition_versions("type", "ServiceRequest")[0]
     assert ver["status"] == "proposed" and "[[link]]" in ver["source"] and 'rel = "follow-up-visit"' in ver["source"]
-    assert "# A referral to a specialist" in ver["source"]  # an added link keeps the text's comments
+    assert "A referral to a specialist" in ver["source"]  # an added link keeps the text's remarks
     assert hub.record_type("ServiceRequest").link("follow-up-visit") is None  # not before it is approved
     hub.approve(M(hub, "dr-amara"), "type", "ServiceRequest", ver["version"])
     x = hub.record_type("ServiceRequest").link("follow-up-visit")

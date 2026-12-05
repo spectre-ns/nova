@@ -1,3 +1,10 @@
+remark = '''
+The Enquiry type names this workflow: an enquiry made by hand, through the portal's enquiry form, or by the
+crm-enquiry-in workflow (an event from the organization's website) starts it, and its status is this work's position.
+Written as the enquiry's states and the edges between them (nova/states.py). The agent only suggests: what it
+read is written on the enquiry for the person who answers it, and it decides nothing. Spam is a suggestion: only a
+person marks it lost. Lost is a move by hand, open from every stage before the end to the person whose work it is
+then (moves = ["lost"]; never the agent's); it ends the work.'''
 id = "crm-enquiry"
 title = "Answer an enquiry"
 summary = """An enquiry is read first by an agent: what kind it is, which of the organization's services it is about, how
@@ -5,13 +12,6 @@ soon it should be answered, whether it looks like spam, whom on file it matches,
 they send the reply (through the outbox, only if the enquirer may be written to), and mark it qualified, won or lost.
 Won opens what the organization sets up (its [organization.crm] won), or records what it became by hand."""
 record = "Enquiry"
-
-# The Enquiry type names this workflow: an enquiry made by hand, through the portal's enquiry form, or by the
-# crm-enquiry-in workflow (an event from the organization's website) starts it, and its status is this work's position.
-# Written as the enquiry's states and the edges between them (nova/states.py). The agent only suggests: what it
-# read is written on the enquiry for the person who answers it, and it decides nothing. Spam is a suggestion: only a
-# person marks it lost. Lost is a move by hand, open from every stage before the end to the person whose work it is
-# then (moves = ["lost"]; never the agent's); it ends the work.
 
 [start]
 to = "new"
@@ -23,6 +23,7 @@ label = "New"
 tone = "waiting"
 
 [[state.work]]
+remark = "moves: when the agent gives it back to people (people_role), they may mark it lost instead"
 id = "read"
 title = "Read the enquiry"
 kind = "task"
@@ -32,7 +33,7 @@ risk = "low"
 due = "1d"
 escalate_to = "relationship-manager"
 people_role = "relationship-manager"
-moves = ["lost"]              # when the agent gives it back to people (people_role), they may mark it lost instead
+moves = ["lost"]
 context = ["record:relationships", "provider:crm-services", "provider:crm-on-file"]
 own_record_only = true
 instructions = """Read what they asked and say what kind of enquiry it is, which of the organization's services it is
@@ -40,8 +41,8 @@ about (one it offers), how soon it should be answered, whether it looks like spa
 whom on file it matches, if anyone. Draft a short reply that thanks them and says someone will be in touch. Never
 promise a price, a date or an outcome, and never say anything was sent: a person reads the draft and sends it."""
 
-# what was read is written on the enquiry (the person who answers it sees it there), and it goes to be answered
 [[edge]]
+remark = "what was read is written on the enquiry (the person who answers it sees it there), and it goes to be answered"
 id = "read"
 label = "Read"
 from = "new"
@@ -77,26 +78,30 @@ label = "To answer"
 tone = "attention"
 
 [[state.work]]
+remark = '''
+assign_to: its owner, when it has one; else anyone with the role
+moves: not one for the organization (spam, not work it does): lost, saying why'''
 id = "reply"
 title = "Answer the enquiry"
 kind = "task"
 role = "relationship-manager"
-assign_to = "{{record.owner}}"   # its owner, when it has one; else anyone with the role
+assign_to = "{{record.owner}}"
 review_of = "read"
 persons_only = true
 due = "2d"
 escalate_to = "relationship-manager"
-moves = ["lost"]              # not one for the organization (spam, not work it does): lost, saying why
+moves = ["lost"]
 context = ["record:relationships", "read"]
 instructions = """Read what they asked and what the agent made of it (its suggestions are on the enquiry). Say who
 owns the enquiry from now on: they answer it and see it through. Then change the draft as needed and send it by email
 (it goes only if they may be written to: Nova checks, and a reply it refuses comes back as Not sent), or say you
 answered another way (a call). If it is spam or not work the organization does, mark it Lost instead, saying why."""
 [[state.work.fields]]
+remark = "roles: only a relationship manager is offered, and only one is taken"
 name = "owner"
 label = "Owner"
 type = "member"
-roles = ["relationship-manager"]   # only a relationship manager is offered, and only one is taken
+roles = ["relationship-manager"]
 required = true
 help = "the relationship manager who answers it and sees it through"
 [[state.work.fields]]
@@ -122,15 +127,17 @@ ref = "{{run.record}}"
 owner = "{{reply.owner}}"
 
 [[edge.do]]
+remark = "on_fail: refused (they asked not to be written to, or no address): its owner answers another way"
 id = "email"
 title = "Email the reply"
 action = "message.send"
-on_fail = "not-sent"          # refused (they asked not to be written to, or no address): its owner answers another way
+on_fail = "not-sent"
 after = ["owned"]
 [edge.do.params]
+remark = "to: the address they gave (Enquiry contact = \"email\"), if their consent holds"
 channel = "email"
 purpose = "commercial"
-to = "{{run.record}}"         # the address they gave (Enquiry contact = "email"), if their consent holds
+to = "{{run.record}}"
 subject = "{{reply.subject}}"
 body = "{{reply.body}}"
 
@@ -149,9 +156,10 @@ ref = "{{run.record}}"
 [edge.do.params.set]
 owner = "{{reply.owner}}"
 
-# the reply was refused when it was queued, so the outbox has no row for it: why is beside "Email the reply" (the
-# work's block, and the History), and its owner answers another way or marks it lost
 [[state]]
+remark = '''
+the reply was refused when it was queued, so the outbox has no row for it: why is beside "Email the reply" (the
+work's block, and the History), and its owner answers another way or marks it lost'''
 id = "not-sent"
 label = "Not sent"
 tone = "attention"
@@ -189,9 +197,10 @@ id = "contacted"
 label = "Contacted"
 tone = "active"
 
-# a week to qualify it and a month to win it, so an enquiry that stalls after the first reply is chased: past either,
-# the other relationship managers are told
 [[state.work]]
+remark = '''
+a week to qualify it and a month to win it, so an enquiry that stalls after the first reply is chased: past either,
+the other relationship managers are told'''
 id = "qualify"
 title = "Qualify the enquiry"
 kind = "task"
@@ -253,18 +262,20 @@ label = "What it became"
 type = "reference"
 help = "only where the organization opens nothing for a won enquiry, or it became a record already on file"
 
-# won: what the organization sets up for a won enquiry ([organization.crm] won) is opened, and Became points at it; with
-# nothing set up, Became is what the person said it became
 [[edge]]
+remark = '''
+won: what the organization sets up for a won enquiry ([organization.crm] won) is opened, and Became points at it; with
+nothing set up, Became is what the person said it became'''
 id = "won"
 label = "Won"
 from = "qualified"
 to = "won"
 
 [[edge.do]]
+remark = "when: picked on the Won screen, the move wrote it already"
 id = "picked"
 title = "Note what it became"
-when = "win.became and not record.became"   # picked on the Won screen, the move wrote it already
+when = "win.became and not record.became"
 action = "record.update"
 [edge.do.params]
 ref = "{{run.record}}"

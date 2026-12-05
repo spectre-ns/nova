@@ -91,7 +91,7 @@ def test_the_overlay_s_digest_covers_the_base_too(tmp_path, monkeypatch):
     shutil.copytree(ROOT / "base", base)
     monkeypatch.setattr(packmod, "BASE_DIR", base)
     assert packmod.digest(d) == before
-    (base / "base.toml").write_text((ROOT / "base" / "base.toml").read_text() + "\n# changed\n")
+    (base / "base.toml").write_text((ROOT / "base" / "base.toml").read_text() + "\n\n")  # changed
     assert packmod.digest(d) != before
 
 

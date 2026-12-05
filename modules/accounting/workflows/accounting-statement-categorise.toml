@@ -12,11 +12,12 @@ them on the portal. A statement of a client with neither is kept, read, for noth
 [trigger]
 starters = ["accounting-partner", "accounting-manager", "accounting-senior", "accounting-staff", "accounting-bookkeeper", "accounting-admin", "accounting-client-portal"]
 
-# Written as the statement's states and the edges between them (see nova/states.py). Received, it is checked
-# (accounting.t1-statement-check, in code): a client with no business or rental keeps it, read. Otherwise the bookkeeping agent
-# places its lines (a bookkeeper, when the agent cannot), and the placing is written on the statement
-# (accounting.t1-statement-categorised): the client's questions are sent, and a return already drafted is drafted again.
 [start]
+remark = '''
+Written as the statement's states and the edges between them (see nova/states.py). Received, it is checked
+(accounting.t1-statement-check, in code): a client with no business or rental keeps it, read. Otherwise the bookkeeping agent
+places its lines (a bookkeeper, when the agent cannot), and the placing is written on the statement
+(accounting.t1-statement-categorised): the client's questions are sent, and a return already drafted is drafted again.'''
 to = "received"
 label = "Received"
 
@@ -50,6 +51,7 @@ label = "Categorising"
 tone = "active"
 
 [[state.work]]
+remark = "own_record_only: this statement alone: a client's others would not all fit what a model holds at once"
 id = "categorise"
 title = "Put each line on the return"
 kind = "task"
@@ -59,7 +61,7 @@ risk = "medium"
 due = "2d"
 people_role = "accounting-bookkeeper"
 context = ["record:accounting-books", "check", "provider:accounting-t1-placed-before"]
-own_record_only = true  # this statement alone: a client's others would not all fit what a model holds at once
+own_record_only = true
 
 [[edge]]
 id = "categorised"

@@ -43,16 +43,22 @@ working it chose, with the automations that run on the way): see nova/states.py.
 """
 
 [trigger]
+remark = '''
+one_open_per: the same submission twice (a double press, two people taking one call) starts one:
+one_open_same: ...the same reason...
+one_open_within: ...a moment ago. Any other request is a new concern: its own visit, always screened
+one_open_while: ...and not booked yet'''
 starters = ["clinic-front-desk", "clinic-scheduler", "clinic-nurse", "clinic-physician", "clinic-patient-portal"]
 event = "appointment.requested"
-one_open_per = "subject"   # the same submission twice (a double press, two people taking one call) starts one:
-one_open_same = ["input.reason"]   # ...the same reason...
-one_open_within = "10m"   # ...a moment ago. Any other request is a new concern: its own visit, always screened
-one_open_while = "record.status in ['requested', 'reading', 'callback', 'not-reached']"   # ...and not booked yet
+one_open_per = "subject"
+one_open_same = ["input.reason"]
+one_open_within = "10m"
+one_open_while = "record.status in ['requested', 'reading', 'callback', 'not-reached']"
 
-# Started on the patient (the portal, the front desk taking a call), the run asks for the visit: it is made at once,
-# requested, on the patient's chart, and this run works it from then on.
 [new_record]
+remark = '''
+Started on the patient (the portal, the front desk taking a call), the run asks for the visit: it is made at once,
+requested, on the patient's chart, and this run works it from then on.'''
 status = "requested"
 class = { system = "http://terminology.hl7.org/CodeSystem/v3-ActCode", code = "AMB", display = "ambulatory" }
 reason_text = "{{input.reason}}"
@@ -77,9 +83,10 @@ choices = ["check-up", "follow-up", "new-concern", "prescription-renewal", "test
 help = "what the visit is for, as everyone who books may see it (the reason stays with the clinical team)"
 
 [[input]]
+remark = "hidden: filled by the calendar when the front desk picks a slot, never typed"
 name = "slot"
 type = "string"
-hidden = true   # filled by the calendar when the front desk picks a slot, never typed
+hidden = true
 help = "the slot the front desk picked on the calendar: booked at once only for a plainly routine reason"
 
 [[input]]
@@ -91,18 +98,20 @@ default = "routine"
 required = true
 
 [[input]]
+remark = "hidden: set by the workflow that asks for the visit (a reviewed result, a renewal), never typed"
 name = "because_of"
 label = "Because of"
 type = "reference"
 target = ["Observation", "Condition", "MedicationRequest"]
-hidden = true   # set by the workflow that asks for the visit (a reviewed result, a renewal), never typed
+hidden = true
 help = "the result, problem or prescription the visit was asked for"
 
 [[input]]
+remark = "hidden: set by the workflow that asks for the visit: who decided the patient should be seen, never typed"
 name = "asked_by"
 label = "Asked for by"
 type = "member"
-hidden = true   # set by the workflow that asks for the visit: who decided the patient should be seen, never typed
+hidden = true
 help = "the clinician who asked for the visit: if it is not held, what happens now is theirs to decide"
 
 [[input]]
@@ -111,13 +120,13 @@ type = "string"
 help = "days, times or physician the patient prefers"
 
 
-# ---------------------------------------------------------------------------------------------------------------
-# Asked for: screened by code for red flags, and the patient told at once what to do in an emergency. A request marked
-# urgent, a red flag or a reason the screen is unsure of goes to a nurse to call back; one plainly about paperwork or a
-# check-up goes to the scheduler (or, from a slot the front desk picked, is booked in it at once); anything else is
-# read by a nurse first. If the screen cannot run, a nurse calls back: no reason goes unread because the screen failed.
-# A visit that starts booked (the calendar), checked in (a walk-in) or under way (filed after the fact) is not screened.
 [start]
+remark = '''
+Asked for: screened by code for red flags, and the patient told at once what to do in an emergency. A request marked
+urgent, a red flag or a reason the screen is unsure of goes to a nurse to call back; one plainly about paperwork or a
+check-up goes to the scheduler (or, from a slot the front desk picked, is booked in it at once); anything else is
+read by a nurse first. If the screen cannot run, a nurse calls back: no reason goes unread because the screen failed.
+A visit that starts booked (the calendar), checked in (a walk-in) or under way (filed after the fact) is not screened.'''
 to = "reading"
 label = "Asked for"
 
@@ -140,11 +149,12 @@ when = "run.start_state == 'in-progress'"
 to = "in-progress"
 
 [[start.do]]
+remark = "on_fail: fail closed: a nurse calls the patient back"
 id = "screen"
 title = "Screen the reason for red flags"
 when = "run.start_state == 'requested'"
 block = "clinic-patient-message-screen"
-on_fail = "callback"   # fail closed: a nurse calls the patient back
+on_fail = "callback"
 [start.do.params]
 question = "{{input.reason}}"
 
@@ -159,20 +169,25 @@ to = "{{run.subject}}"
 subject = "We have your request"
 body = "{{screen.advice}}"
 
-# from a slot the front desk picked: booked at once only for a plainly routine reason
 [[start.do]]
+remark = '''
+from a slot the front desk picked: booked at once only for a plainly routine reason
+action: the core's: written through the Booking fields a visit keeps'''
 id = "book-chosen"
 title = "Book the slot the front desk picked"
 when = "run.start_state == 'requested' and input.slot != null and input.urgency != 'urgent' and screen.red_flag == false and screen.unsure == false and screen.routine == true"
-action = "booking.book"          # the core's: written through the Booking fields a visit keeps
+action = "booking.book"
 [start.do.params]
-ref = "{{run.record}}"           # the visit asked for: it is booked, the same record
+remark = '''
+ref: the visit asked for: it is booked, the same record
+defaults: a booked visit'''
+ref = "{{run.record}}"
 slot = "{{input.slot}}"
 subject = "{{run.subject}}"
 reason = "{{input.reason}}"
 kind = "{{input.kind}}"
 priority = "{{input.urgency}}"
-defaults = { status = "planned", class = { system = "http://terminology.hl7.org/CodeSystem/v3-ActCode", code = "AMB", display = "ambulatory" } }   # a booked visit
+defaults = { status = "planned", class = { system = "http://terminology.hl7.org/CodeSystem/v3-ActCode", code = "AMB", display = "ambulatory" } }
 
 [[start.do]]
 id = "confirm-chosen"
@@ -197,16 +212,15 @@ title = "Have a slot proposed (paperwork or a check-up)"
 when = "run.start_state == 'requested' and input.slot == null and input.urgency != 'urgent' and screen.red_flag == false and screen.unsure == false and screen.routine == true"
 to = "requested"
 
-# last, so an urgent request or a red flag wins over anything else the screen said
 [[start.do]]
+remark = "last, so an urgent request or a red flag wins over anything else the screen said"
 id = "call-back"
 title = "Have a nurse call back (urgent, a red flag, or unsure)"
 when = "run.start_state == 'requested' and (input.urgency == 'urgent' or screen.red_flag == true or screen.unsure == true)"
 to = "callback"
 
-# --- any other reason: a nurse reads it before a slot is booked -------------------------------------------------
-
 [[state]]
+remark = "any other reason: a nurse reads it before a slot is booked"
 id = "reading"
 label = "Being read"
 tone = "waiting"
@@ -282,9 +296,8 @@ from = "reading"
 to = "requested"
 help = "you call the patient and pick the slot yourself next"
 
-# --- urgent, a red flag, or the screen could not run: a nurse calls back within the hour --------------------------
-
 [[state]]
+remark = "urgent, a red flag, or the screen could not run: a nurse calls back within the hour"
 id = "callback"
 label = "To call back"
 tone = "attention"
@@ -318,8 +331,8 @@ from = "callback"
 to = "requested"
 help = "you pick the slot next"
 
-# Handled on the phone: a contact that took place, so the request is completed, not cancelled.
 [[edge]]
+remark = "Handled on the phone: a contact that took place, so the request is completed, not cancelled."
 id = "patient-reached"
 label = "Reached: handled on the phone"
 from = "callback"
@@ -331,8 +344,8 @@ label = "Could not reach"
 from = "callback"
 to = "not-reached"
 
-# Nobody reached: a physician decides. Reaching the patient completes the request; otherwise it is closed (cancelled).
 [[state]]
+remark = "Nobody reached: a physician decides. Reaching the patient completes the request; otherwise it is closed (cancelled)."
 id = "not-reached"
 label = "Not reached"
 tone = "attention"
@@ -379,9 +392,8 @@ label = "No further action"
 from = "not-reached"
 to = "cancelled"
 
-# --- to book: the scheduler proposes a slot, or the nurse who called (or said she would) picks one -----------------
-
 [[state]]
+remark = "to book: the scheduler proposes a slot, or the nurse who called (or said she would) picks one"
 id = "requested"
 label = "Requested"
 tone = "waiting"
@@ -399,8 +411,8 @@ when = "nurse-call.outcome != 'book-a-visit' and triage.outcome != 'i-will-call-
 context = ["record:clinic-demographics", "provider:free-slots", "input.urgency", "input.preferences", "screen.admin_reason",
            "triage.outcome", "triage.note_for_scheduler"]
 
-# A request a nurse called about, or said she would call and book: she picks the slot herself.
 [[state.work]]
+remark = "A request a nurse called about, or said she would call and book: she picks the slot herself."
 id = "nurse-book"
 title = "Book the visit"
 kind = "task"
@@ -423,13 +435,14 @@ id = "book"
 title = "Book the visit"
 action = "booking.book"
 [edge.do.params]
+remark = "defaults: a booked visit"
 ref = "{{run.record}}"
 slot = "{{propose.slot}}{{nurse-book.slot}}"
 subject = "{{run.subject}}"
 reason = "{{input.reason}}"
 kind = "{{input.kind}}"
 priority = "{{input.urgency}}"
-defaults = { status = "planned", class = { system = "http://terminology.hl7.org/CodeSystem/v3-ActCode", code = "AMB", display = "ambulatory" } }   # a booked visit
+defaults = { status = "planned", class = { system = "http://terminology.hl7.org/CodeSystem/v3-ActCode", code = "AMB", display = "ambulatory" } }
 
 [[edge.do]]
 id = "confirm"
@@ -441,9 +454,10 @@ to = "{{run.subject}}"
 subject = "Your appointment"
 body = "You are booked on {{book.when}} with {{book.member_name}} at Harbourview Family Medicine. Reply to change or cancel."
 
-# A slot proposed later (not the one picked on the calendar, which is said back at once): whoever took the request is
-# told on the board, with the visit to open. No reason, nothing clinical: the time and the physician.
 [[edge.do]]
+remark = '''
+A slot proposed later (not the one picked on the calendar, which is said back at once): whoever took the request is
+told on the board, with the visit to open. No reason, nothing clinical: the time and the physician.'''
 id = "tell-booked"
 title = "Tell whoever took the request that it is booked"
 action = "clinic.notice-send"
@@ -452,17 +466,17 @@ to = "{{run.started_by}}"
 text = "Booked for {{book.when}} with {{book.member_name}}"
 link = "{{book.reference}}"
 
-# the record moves on once the slot is booked (the booking gives it its time); a slot taken in the meantime leaves it
-# here, with the failure told to the organization
 [[edge.do]]
+remark = '''
+the record moves on once the slot is booked (the booking gives it its time); a slot taken in the meantime leaves it
+here, with the failure told to the organization'''
 id = "on-the-calendar"
 title = "Booked: wait for the visit"
 when = "book.reference != null"
 to = "planned"
 
-# --- booked: the visit's own page checks the patient in and starts the visit; the run waits on them -----------------
-
 [[state]]
+remark = "booked: the visit's own page checks the patient in and starts the visit; the run waits on them"
 id = "planned"
 label = "Booked"
 tone = "waiting"
@@ -475,11 +489,12 @@ kind = "wait"
 until = "record.status in ['arrived', 'triaged', 'in-progress', 'onleave', 'finished', 'cancelled', 'noshow', 'entered-in-error']"
 
 [[state.work]]
+remark = "moves: a nurse takes the vitals first: still waiting for the visit to start"
 id = "seen"
 title = "Wait for the visit to start"
 kind = "wait"
 until = "record.status in ['in-progress', 'onleave', 'finished', 'cancelled', 'noshow', 'entered-in-error']"
-moves = ["triaged"]  # a nurse takes the vitals first: still waiting for the visit to start
+moves = ["triaged"]
 
 [[edge]]
 id = "booked-in-error"
@@ -488,15 +503,16 @@ from = "planned"
 to = "entered-in-error"
 when = "record.status == 'entered-in-error'"
 
-# Missed (a no-show) or cancelled, before the visit started or after checking in: the policy counts the patient's
-# earlier missed appointments in the year before this one (no-shows and late cancellations).
-#
-# Cancelled by the patient: late (less than the policy's notice before the time it was booked for), the patient is
-# told under the missed-appointment policy; with notice, nothing is due and nothing is sent. The notice is worked out
-# from when it was cancelled (the check-in wait's end) to the time it was booked for. One cancelled after checking in
-# (the patient left before being seen) is late: the wait ended at the check-in, two hours before at most.
-# Cancelled by the organization, no policy applies: the patient is told and asked to rebook.
 [[edge]]
+remark = '''
+Missed (a no-show) or cancelled, before the visit started or after checking in: the policy counts the patient's
+earlier missed appointments in the year before this one (no-shows and late cancellations).
+
+Cancelled by the patient: late (less than the policy's notice before the time it was booked for), the patient is
+told under the missed-appointment policy; with notice, nothing is due and nothing is sent. The notice is worked out
+from when it was cancelled (the check-in wait's end) to the time it was booked for. One cancelled after checking in
+(the patient left before being seen) is late: the wait ended at the check-in, two hours before at most.
+Cancelled by the organization, no policy applies: the patient is told and asked to rebook.'''
 id = "not-held"
 label = "Missed or cancelled"
 from = "planned"
@@ -575,10 +591,11 @@ to = "{{run.subject}}"
 subject = "Your appointment is cancelled"
 body = "We are sorry: we had to cancel your appointment on {{record.plannedStartDate}}. There is no charge. Reply to rebook."
 
-# A visit a clinician asked for (to follow up a result, a call that reached nobody, a renewal) goes back to a clinician
-# when it is not held, whoever cancelled it and whether or not the policy applies: a follow-up of its own, about the
-# same result, for the one who asked (any physician, if the request does not say who or they are no longer here).
 [[edge.do]]
+remark = '''
+A visit a clinician asked for (to follow up a result, a call that reached nobody, a renewal) goes back to a clinician
+when it is not held, whoever cancelled it and whether or not the policy applies: a follow-up of its own, about the
+same result, for the one who asked (any physician, if the request does not say who or they are no longer here).'''
 id = "not-held-how"
 title = "Note how the visit ended"
 when = "(input.because_of != null and input.because_of != '') or (input.asked_by != null and input.asked_by != '')"
@@ -604,8 +621,8 @@ visit_reason = "{{input.reason}}"
 asked_by = "{{input.asked_by}}"
 note = "{{not-held-how.words}}"
 
-# a no-show stays a no-show
 [[edge.do]]
+remark = "a no-show stays a no-show"
 id = "missed"
 title = "Keep it a no-show"
 when = "record.status == 'noshow'"
@@ -617,8 +634,8 @@ label = "Visit started"
 from = "planned"
 to = "in-progress"
 
-# A walk-in: checked in already, with no booking to miss; the run waits for the visit to start.
 [[state]]
+remark = "A walk-in: checked in already, with no booking to miss; the run waits for the visit to start."
 id = "arrived"
 label = "Checked in"
 tone = "active"
@@ -651,15 +668,15 @@ label = "Visit started"
 from = "arrived"
 to = "in-progress"
 
-# --- seen: the physician ends the visit with the transcript ------------------------------------------------------
-
 [[state]]
+remark = "seen: the physician ends the visit with the transcript"
 id = "in-progress"
 label = "In progress"
 tone = "active"
 help = "the visit is under way: the physician ends it with the transcript"
 
 [[state.work]]
+remark = "moves: the physician steps out and back while the visit is open"
 id = "end"
 title = "End the visit"
 kind = "task"
@@ -667,7 +684,7 @@ role = "clinic-physician"
 due = "1d"
 escalate_to = "clinic-medical-director"
 persons_only = true
-moves = ["onleave", "in-progress"]  # the physician steps out and back while the visit is open
+moves = ["onleave", "in-progress"]
 context = ["record:clinic-clinical", "input.reason"]
 instructions = """The visit is under way. When it ends, give the transcript (or your notes of it), what kind of visit it
 was and how long it took: the scribe agent drafts the note from it, for you to edit and sign."""
@@ -802,9 +819,10 @@ meanings_if_did = { edit = "I am the author of this note and it is accurate" }
 meanings = { discard = "I discard this draft note" }
 context = ["edit"]
 
-# Signed: the visit is completed, with when it took place; the note is filed, what it orders is made, and its charge is
-# made for billing to code and submit (a record of its own: the visit does not wait for it).
 [[edge]]
+remark = '''
+Signed: the visit is completed, with when it took place; the note is filed, what it orders is made, and its charge is
+made for billing to code and submit (a record of its own: the visit does not wait for it).'''
 id = "sign"
 label = "Sign"
 from = "signing"
@@ -826,7 +844,8 @@ action = "record.update"
 [edge.do.params]
 ref = "{{run.record}}"
 [edge.do.params.set]
-participant = [{ individual = { reference = "Practitioner/{{end.by}}" } }]   # who ran the visit, not the reviewer
+remark = "participant: who ran the visit, not the reviewer"
+participant = [{ individual = { reference = "Practitioner/{{end.by}}" } }]
 type = [{ text = "{{end.visit_type}}" }]
 period = { start = "{{timing.start}}", end = "{{timing.end}}" }
 length = { value = "{{end.minutes}}", unit = "min" }
@@ -837,17 +856,20 @@ id = "file-note"
 title = "File the note in the chart"
 action = "record.create"
 [edge.do.params]
+remark = "attest: the note filed is the one the physician signed: its signature shows on the note"
 type = "Composition"
-attest = "sign"   # the note filed is the one the physician signed: its signature shows on the note
+attest = "sign"
 [edge.do.params.data]
+remark = '''
+author: who wrote the note (edited the draft)
+who signed it, with what their signature means (the reviewer: "I reviewed this note"; the author: "I am the author")'''
 status = "final"
 type = { text = "Visit note" }
 title = "Visit note"
 date = "{{timing.now}}"
 subject = { reference = "{{run.subject}}" }
 encounter = { reference = "{{run.record}}" }
-author = [{ reference = "Practitioner/{{edit.by}}" }]   # who wrote the note (edited the draft)
-# who signed it, with what their signature means (the reviewer: "I reviewed this note"; the author: "I am the author")
+author = [{ reference = "Practitioner/{{edit.by}}" }]
 attester = [{ mode = { coding = [{ system = "http://hl7.org/fhir/composition-attestation-mode", code = "legal" }], text = "{{sign.meaning}}" }, time = "{{timing.now}}", party = { reference = "Practitioner/{{sign.by}}" } }]
 section = [
   { title = "Subjective", text = "{{edit.subjective}}" },
@@ -857,9 +879,10 @@ section = [
   { title = "Follow-up", text = "{{edit.follow_up}}" },
 ]
 
-# Each referral written in the note is a record of its own (a sub-record of the visit, about the same patient), walked
-# by the referral workflow from draft to the specialist's report. The visit does not wait for them.
 [[edge.do]]
+remark = '''
+Each referral written in the note is a record of its own (a sub-record of the visit, about the same patient), walked
+by the referral workflow from draft to the specialist's report. The visit does not wait for them.'''
 id = "refer"
 title = "Make the referrals in the note"
 for_each = "{{edit.referrals}}"
@@ -878,9 +901,10 @@ specialty = "{{each}}"
 reason = "{{edit.assessment}}"
 urgency = "routine"
 
-# Each prescription written in the note is a prescription of its own (a sub-record of the visit), written (draft) for
-# the physician to check and issue on its page: the note's signature does not issue a prescription.
 [[edge.do]]
+remark = '''
+Each prescription written in the note is a prescription of its own (a sub-record of the visit), written (draft) for
+the physician to check and issue on its page: the note's signature does not issue a prescription.'''
 id = "prescribe"
 title = "Write the prescriptions in the note"
 for_each = "{{edit.prescriptions}}"
@@ -894,9 +918,10 @@ medication = "{{each}}"
 requester = "Practitioner/{{edit.by}}"
 reason_text = "{{edit.assessment}}"
 
-# Each lab test ordered in the signed note is a lab order of its own (a sub-record of the visit), sent: the note it is
-# ordered in is signed.
 [[edge.do]]
+remark = '''
+Each lab test ordered in the signed note is a lab order of its own (a sub-record of the visit), sent: the note it is
+ordered in is signed.'''
 id = "order-labs"
 title = "Order the lab tests in the note"
 for_each = "{{edit.lab_orders}}"
@@ -912,9 +937,10 @@ referral_to = "{{each}}"
 requester = "Practitioner/{{edit.by}}"
 reason_text = "{{edit.assessment}}"
 
-# The visit's charge: a sub-record of the visit, planned until billing codes it and submits the claim (the
-# clinic-visit-claim workflow walks it). Billing is given what the visit summary says, never the note.
 [[edge.do]]
+remark = '''
+The visit's charge: a sub-record of the visit, planned until billing codes it and submits the claim (the
+clinic-visit-claim workflow walks it). Billing is given what the visit summary says, never the note.'''
 id = "bill"
 title = "Make the visit's charge for billing"
 action = "record.child"
@@ -929,10 +955,11 @@ visit_type = "{{end.visit_type}}"
 minutes = "{{end.minutes}}"
 diagnosis_codes = "{{edit.diagnosis_codes}}"
 
-# Discarded: the visit still took place, so it is never left in progress, but it is not plain Completed either: it is
-# Completed: no note, flagged for the physician, who is asked to write the note on the visit (a task on their work, due
-# like the edit). No note is filed and the visit is not billed from the discarded draft.
 [[edge]]
+remark = '''
+Discarded: the visit still took place, so it is never left in progress, but it is not plain Completed either: it is
+Completed: no note, flagged for the physician, who is asked to write the note on the visit (a task on their work, due
+like the edit). No note is filed and the visit is not billed from the discarded draft.'''
 id = "discard"
 label = "Discard"
 from = "signing"
@@ -947,9 +974,10 @@ to = "{{sign.by}}"
 text = "You discarded the draft note: this visit has no note (Completed: no note). Write one on the visit."
 link = "{{run.record}}"
 
-# Once the physician has written it, the visit is completed; a visit that needs none (the wrong patient's transcript)
-# stays Completed: no note, with their reason on the track.
 [[state]]
+remark = '''
+Once the physician has written it, the visit is completed; a visit that needs none (the wrong patient's transcript)
+stays Completed: no note, with their reason on the track.'''
 id = "undocumented"
 label = "Completed: no note"
 tone = "attention"
@@ -1004,9 +1032,10 @@ id = "entered-in-error"
 label = "Entered in error"
 tone = "ended"
 
-# Its work cancelled before the visit was held (the request never booked, or the booking dropped with its run): a visit
-# a clinician asked for goes back to them all the same, as when it is missed. A visit that took place is not chased.
 [[on_cancel]]
+remark = '''
+Its work cancelled before the visit was held (the request never booked, or the booking dropped with its run): a visit
+a clinician asked for goes back to them all the same, as when it is missed. A visit that took place is not chased.'''
 id = "cancelled-follow-up"
 title = "Ask the clinician who asked for the visit what happens now"
 when = "((input.because_of != null and input.because_of != '') or (input.asked_by != null and input.asked_by != '')) and record.status in ['requested', 'reading', 'callback', 'not-reached', 'planned'] and input.urgency != 'urgent'"

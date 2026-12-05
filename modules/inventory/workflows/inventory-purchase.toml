@@ -1,3 +1,9 @@
+remark = '''
+The PurchaseOrder type names this workflow: making an order starts it, and its status is this work's position.
+Written as the order's states and the edges between them (nova/states.py), listed in the order a pass goes
+through them. Sent back (refused by the check, not approved, or its supplier lapsed before it was placed), it goes
+to draft, which ends the pass; the next run walks it again. Below the regulated level an order needs no approval:
+checked, it is ready to place.'''
 id = "inventory-purchase"
 title = "Order stock"
 summary = """A purchase order submitted is checked (the supplier and the parts may be bought from, the purchasing
@@ -5,12 +11,6 @@ requirements are written when the policy asks for them) and its lines frozen. Un
 approved orders (regulated) someone other than its author approves it; then a purchaser places it with the supplier.
 Goods receipts against its lines count what comes in: it completes when every line has, or is closed short."""
 record = "PurchaseOrder"
-
-# The PurchaseOrder type names this workflow: making an order starts it, and its status is this work's position.
-# Written as the order's states and the edges between them (nova/states.py), listed in the order a pass goes
-# through them. Sent back (refused by the check, not approved, or its supplier lapsed before it was placed), it goes
-# to draft, which ends the pass; the next run walks it again. Below the regulated level an order needs no approval:
-# checked, it is ready to place.
 
 [start]
 to = "draft"
@@ -54,10 +54,13 @@ after = ["policy"]
 action = "inventory.order-check"
 
 [[edge.do]]
+remark = '''
+when: inventory.order-check wrote why on the order
+to: back with its author: the next pass is the next run's'''
 id = "refused"
 title = "Send the order back: it cannot go to the supplier as it is"
-when = "not check.ok"           # inventory.order-check wrote why on the order
-to = "draft"                    # back with its author: the next pass is the next run's
+when = "not check.ok"
+to = "draft"
 
 [[edge.do]]
 id = "no-approval"
@@ -70,9 +73,10 @@ id = "in-approval"
 label = "In approval"
 tone = "attention"
 
-# Two alternative pieces of work, as the policy's sign-off says: by someone other than its author (second), or by its
-# author too (one person).
 [[state.work]]
+remark = '''
+Two alternative pieces of work, as the policy's sign-off says: by someone other than its author (second), or by its
+author too (one person).'''
 id = "approve"
 title = "Approve the order"
 kind = "gate"
@@ -107,10 +111,11 @@ from = "in-approval"
 to = "approved"
 
 [[edge]]
+remark = "to: back with its author: the next pass is the next run's"
 id = "send-back"
 label = "Send back"
 from = "in-approval"
-to = "draft"                    # back with its author: the next pass is the next run's
+to = "draft"
 
 [[edge.do]]
 id = "sent-back"
@@ -155,9 +160,10 @@ action = "inventory.order-place"
 supplier_reference = "{{place.supplier_reference}}"
 
 [[edge.do]]
+remark = "when: inventory.order-place wrote why on the order"
 id = "lapsed"
 title = "Send the order back: its supplier may no longer be ordered from"
-when = "not placing.ok"         # inventory.order-place wrote why on the order
+when = "not placing.ok"
 to = "draft"
 
 [[state]]

@@ -1,6 +1,7 @@
-# A boatyard, to show the core assumes no business: not a clinic, not a firm, not a factory. Fictional.
-# tests/test_core_is_neutral.py renders every page of the core for this organization and reads what the pages say:
-# a word of another organization (a patient, a tax slip, a visit) on any of them is a leak in the core.
+remark = '''
+A boatyard, to show the core assumes no business: not a clinic, not a firm, not a factory. Fictional.
+tests/test_core_is_neutral.py renders every page of the core for this organization and reads what the pages say:
+a word of another organization (a patient, a tax slip, a visit) on any of them is a leak in the core.'''
 
 base = "base"
 
@@ -23,8 +24,8 @@ registered_event = "holder.joined"
 register_label = "Start a new berth holder"
 search_hint = "name or berth"
 
-# A second subject: the yard's work is about boats as much as about who keeps them.
 [[subjects]]
+remark = "A second subject: the yard's work is about boats as much as about who keeps them."
 type = "Vessel"
 label = "Vessel"
 plural = "Vessels"
@@ -77,9 +78,10 @@ write = ["berths", "yardwork"]
 [grants.online-desk]
 write = ["yardwork"]
 
-# The portal: a berth holder signs in with their berth and a code sent to their phone. The yard asks nothing else
-# (no [portal.identity] check), and, having two subjects, says which of them signs in.
 [portal]
+remark = '''
+The portal: a berth holder signs in with their berth and a code sent to their phone. The yard asks nothing else
+(no [portal.identity] check), and, having two subjects, says which of them signs in.'''
 member = "dock-portal"
 subject = "Holder"
 title = "Tidewater Boatyard: berth holders"

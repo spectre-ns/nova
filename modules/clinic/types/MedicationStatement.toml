@@ -1,4 +1,4 @@
-# A medication the patient says they take (over the counter, from another prescriber).
+remark = "A medication the patient says they take (over the counter, from another prescriber)."
 id = "MedicationStatement"
 key = "MED"
 label = "Medication taken"

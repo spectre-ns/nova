@@ -49,9 +49,10 @@ label = "Corrected"
 from = "open"
 to = "corrected"
 
-# Left uncorrected, or withdrawn (moves by hand from the task): no work. The file's total not corrected is worked out in
-# code from the misstatements themselves whenever it is read: the opinion's check, the letters.
 [[state]]
+remark = '''
+Left uncorrected, or withdrawn (moves by hand from the task): no work. The file's total not corrected is worked out in
+code from the misstatements themselves whenever it is read: the opinion's check, the letters.'''
 id = "corrected"
 label = "Corrected"
 tone = "done"

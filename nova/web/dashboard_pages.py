@@ -11,9 +11,9 @@ view. The script is ``DASH_JS`` in ``assets.py``; it builds a document, never co
 from __future__ import annotations
 
 import json
-import re
 from html import escape as e
 
+from .. import remarks
 from .. import schema
 from .. import views as viewmod
 from ..workflows import DefinitionError
@@ -112,8 +112,8 @@ class DashboardPages:
                                              problems=list(problems or []) + exc.problems)
         for w, g in zip(doc["widget"], viewmod.placed(doc["widget"])):
             w["grid"] = g
-        notice = ("This view's text has comments. The canvas writes the text afresh, without them; to keep them, "
-                  "edit it as text." if re.search(r"^\s*#", source, re.M) else "")
+        notice = ("This view's text has remarks. The canvas writes the text afresh, without them; to keep them, "
+                  "edit it as text." if remarks.remark_spans(source) else "")
         boot = json.dumps({"doc": doc, "spec": viewmod.editor_spec(), "catalog": self._dashboard_catalog(),
                            "locked_id": bool(did), "problems": problems or []}, default=str).replace("</", "<\\/")
         probs = ('<div class="flash error" role="alert"><p>It was not proposed. Fix these first:</p><ul>'
@@ -224,7 +224,7 @@ class DashboardPages:
 def _widgets_of(source: str) -> list:
     import tomllib
     try:
-        ws = tomllib.loads(source).get("widget", [])
+        ws = remarks.loads(source).get("widget", [])
     except tomllib.TOMLDecodeError:
         return []
     return ws if isinstance(ws, list) else []

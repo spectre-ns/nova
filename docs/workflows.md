@@ -8,6 +8,8 @@ depends on who holds the role and on the rules below.
 
 > A list of `[[steps]]` with `after` is not a way to write a workflow, and is refused wherever one is read. Write states
 > and edges.
+>
+> A workflow's text has no `#` comments (one is refused): explain a state, an edge or its work with `remark = "..."`. The `#` after a line in the examples below is for the reader.
 > Nova still compiles a workflow to steps internally (`nova/states.py`, `compile_states`), so runs, their
 > history, analytics and the BPMN export read as before.
 
@@ -414,8 +416,9 @@ from = "in-review"
 to = "on-hold"
 ```
 
-The additions are merged into the workflow's authored text (between `# >>> added by the <module> module` and
-`# <<< <module>`) before it is compiled, so the result compiles and runs like any workflow; taking the module out
+The additions are merged into the workflow's authored text (between the two lines `# >>> added by the <module> module`
+and `# <<< <module>`, which the hub writes: the one thing that looks like a comment and is not read as one, and nothing an
+author writes may look like them) before it is compiled, so the result compiles and runs like any workflow; taking the module out
 takes them out again, and the organization's own later versions of the workflow keep them on. Anything else is refused
 when the module is installed: keys of the workflow's own (`title`, `[start]`, `[[steps]]`), a state or edge id the
 workflow already has, work or an automation id it already has, and anything on `state = ...` or `edge = ...` but its

@@ -1,5 +1,6 @@
-# Hours worked on an issue, part of that issue and shown on its page. Making one starts project-management-log-hours, which adds the hours to
-# the issue's Logged, so the issue's total is only ever what its logs add up to.
+remark = '''
+Hours worked on an issue, part of that issue and shown on its page. Making one starts project-management-log-hours, which adds the hours to
+the issue's Logged, so the issue's total is only ever what its logs add up to.'''
 id = "WorkLog"
 key = "WLOG"
 label = "Work log"

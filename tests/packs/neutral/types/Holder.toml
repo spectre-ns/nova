@@ -1,4 +1,4 @@
-# Whoever keeps a boat at the yard. It extends the core's Subject, so the core's pages and pickers see it.
+remark = "Whoever keeps a boat at the yard. It extends the core's Subject, so the core's pages and pickers see it."
 id = "Holder"
 label = "Berth holder"
 plural = "Berth holders"

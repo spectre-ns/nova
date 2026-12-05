@@ -1,8 +1,9 @@
-# A correction or removal of devices already distributed: a recall (21 CFR 806; Canada's Medical Devices Regulations,
-# s. 63 to 65.1; ISO 13485 8.3.3, the advisory notices). Regulatory affairs assesses the health hazard and which lots,
-# management decides whether to act, the regulators and the consignees are told, and quality closes it once it was
-# effective. A correction or removal done to reduce a risk to health is reported to the FDA within ten working days of
-# starting it (806.10), and a recall to Health Canada on or before the day it starts (s. 64).
+remark = '''
+A correction or removal of devices already distributed: a recall (21 CFR 806; Canada's Medical Devices Regulations,
+s. 63 to 65.1; ISO 13485 8.3.3, the advisory notices). Regulatory affairs assesses the health hazard and which lots,
+management decides whether to act, the regulators and the consignees are told, and quality closes it once it was
+effective. A correction or removal done to reduce a risk to health is reported to the FDA within ten working days of
+starting it (806.10), and a recall to Health Canada on or before the day it starts (s. 64).'''
 id = "FieldAction"
 key = "FA"
 label = "Field action"
@@ -73,8 +74,8 @@ type = "reference"
 target = ["DeviceHistoryRecord"]
 rel = "recalls"
 
-# regulatory affairs' assessment, written by the workflow
 [[field]]
+remark = "regulatory affairs' assessment, written by the workflow"
 name = "health_hazard"
 label = "Health hazard"
 type = "text"
@@ -101,8 +102,8 @@ type = "text"
 by = "workflow"
 show = true
 
-# what was told to whom
 [[field]]
+remark = "what was told to whom"
 name = "notified"
 label = "Notified"
 type = "list"
@@ -139,8 +140,8 @@ locked = ["closed", "no-action"]
 final = ["closed", "no-action"]
 abandoned = { evaluation = "evaluation", decision = "evaluation", notifying = "notifying", effectiveness = "notifying" }
 
-# reported before it is checked: the regulators' references are asked for with the notices
 [[lifecycle.transition]]
+remark = "reported before it is checked: the regulators' references are asked for with the notices"
 from = ["notifying"]
 to = "effectiveness"
 by = "workflow"

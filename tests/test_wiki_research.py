@@ -17,7 +17,7 @@ from types import SimpleNamespace
 import pytest
 
 from conftest import a_space, item_for, quiet, snapshot_hub
-from nova import keep, web_access, workflows
+from nova import keep, remarks, web_access, workflows
 from nova.agents.runner import run_all_local
 from nova.hub import Denied, Invalid, member_ref
 from test_internet_isolation import Blocked, InternetError, head, own_events
@@ -222,7 +222,7 @@ def test_the_module_installs_with_the_wiki_and_its_workflow_passes_the_core_s_ch
 
 
 def test_its_role_is_given_no_data_class_and_it_says_what_installing_it_allows():
-    doc = tomllib.loads((MODULE / "module.toml").read_text())
+    doc = remarks.loads((MODULE / "module.toml").read_text())
     assert doc["module"]["requires"] == ["wiki"] and doc["module"]["requires_core"] == "1.12"
     assert "project-management-researcher" in [r["id"] for r in doc["roles"]]
     assert doc["grants"]["project-management-researcher"] == {"read": []}  # no data class, no write

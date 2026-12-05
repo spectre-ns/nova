@@ -17,8 +17,8 @@ them, or decides nothing more is needed.
 [trigger]
 starters = ["clinic-physician", "clinic-nurse"]
 
-# Started on the patient (by a review, or a physician), the run makes the follow-up first.
 [new_record]
+remark = "Started on the patient (by a review, or a physician), the run makes the follow-up first."
 status = "requested"
 intent = "order"
 what = "{{input.what}}"
@@ -50,8 +50,8 @@ target = ["Observation", "Condition", "MedicationRequest"]
 name = "note"
 label = "What the physician said"
 type = "text"
-# Set by a visit's own workflow when a visit a clinician asked for is not held, never typed.
 [[input]]
+remark = "Set by a visit's own workflow when a visit a clinician asked for is not held, never typed."
 name = "visit"
 label = "Visit not held"
 type = "reference"
@@ -70,18 +70,19 @@ type = "member"
 hidden = true
 help = "the clinician who asked (for the visit that was not held): the follow-up is theirs first"
 
-# A follow-up is a call, to a nurse, unless it is about a visit that was not held: that one goes first to the clinician
-# who asked for the visit, who decides before anyone calls.
-# The call is written as the diversion and the visit not held as the start's own way on, though the call is the
-# usual one: when a decision starts a follow-up, the hub asks who does the work of the first state the start can
-# send it to (Engine.assignments_needed takes the first, whatever its when), and that must stay the nurse's call,
-# so "Call the patient" still asks which nurse.
 [start]
+remark = '''
+A follow-up is a call, to a nurse, unless it is about a visit that was not held: that one goes first to the clinician
+who asked for the visit, who decides before anyone calls.
+The call is written as the diversion and the visit not held as the start's own way on, though the call is the
+usual one: when a decision starts a follow-up, the hub asks who does the work of the first state the start can
+send it to (Engine.assignments_needed takes the first, whatever its when), and that must stay the nurse's call,
+so "Call the patient" still asks which nurse.'''
 to = "visit-missed"
 label = "Asked for"
 
-# Asked for by a workflow on a clinician's decision, the follow-up names that clinician, not the workflow.
 [[start.do]]
+remark = "Asked for by a workflow on a clinician's decision, the follow-up names that clinician, not the workflow."
 id = "asked-by"
 title = "Note who asked for it"
 when = "input.asked_by != null and input.asked_by != ''"
@@ -95,9 +96,8 @@ title = "A call: a nurse calls the patient"
 when = "input.visit == null or input.visit == ''"
 to = "to-call"
 
-# --- a visit booked to follow something up was not held: the clinician who asked for it decides -------------------
-
 [[state]]
+remark = "a visit booked to follow something up was not held: the clinician who asked for it decides"
 id = "visit-missed"
 label = "Visit not held"
 tone = "attention"
@@ -183,9 +183,8 @@ label = "Nothing more needed"
 from = "visit-missed"
 to = "done"
 
-# --- a call: a nurse calls ------------------------------------------------------------------------------------------
-
 [[state]]
+remark = "a call: a nurse calls"
 id = "to-call"
 label = "To call"
 tone = "active"
@@ -288,10 +287,11 @@ action = "workflow.start"
 workflow = "clinic-appointment-request"
 record = "{{run.subject}}"
 [edge.do.params.input]
+remark = "asked_by: not held, the visit goes back to the physician who asked for it"
 reason = "{{input.what}}"
 urgency = "{{input.urgency}}"
 because_of = "{{input.because_of}}"
-asked_by = "{{not-reached.by}}"    # not held, the visit goes back to the physician who asked for it
+asked_by = "{{not-reached.by}}"
 
 [[edge]]
 id = "no-further-action"

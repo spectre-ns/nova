@@ -41,6 +41,7 @@ import re
 import secrets
 from datetime import date, datetime, timedelta, timezone
 
+from . import remarks
 from . import expr, filetext, schema
 
 KINDS_KEYS = {"label", "description", "mode", "workflow", "roles", "minutes", "horizon_days", "slot", "slot_input",
@@ -186,12 +187,12 @@ def _type_doc(pack, tid: str) -> dict:
         src = p.type_sources.get(tid)
         if src:
             try:
-                doc = tomllib.loads(src)
+                doc = remarks.loads(src)
             except tomllib.TOMLDecodeError:
                 return {}
             for q in pack.all_parts():
                 try:
-                    also = tomllib.loads(getattr(q, "extensions", {}).get(("type", tid)) or "").get("also") or {}
+                    also = remarks.loads(getattr(q, "extensions", {}).get(("type", tid)) or "").get("also") or {}
                 except tomllib.TOMLDecodeError:
                     continue
                 doc = {**{k: v for k, v in also.items() if isinstance(k, str)}, **doc}

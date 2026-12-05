@@ -8,14 +8,15 @@ withdrawn, with a reason, at any of those stages. The proposal's status is where
 text a stranger wrote, so nothing is written or moved before the SME decides."""
 record = "ContractProposal"
 
-# Started when the proposal is made (the type names this workflow), in `open`: the analyst's draft. A pass that ends where it
-# came back to an earlier state (management's send-back) starts again in SME review, by the diversion below.
-#
-# The analyst's steps (draft, redo) read words strangers wrote (the provider contracts-topic is listed in OUTSIDE): each is a low-risk
-# plain skill task whose state has exactly one way out, with no condition and nothing on it, to a state that is none of the
-# proposal's statuses and whose work is a person's alone, shown the draft. Only that decision and the edges out of it read what
-# the agent wrote and make the page or the move (web_access.work_problems).
 [start]
+remark = '''
+Started when the proposal is made (the type names this workflow), in `open`: the analyst's draft. A pass that ends where it
+came back to an earlier state (management's send-back) starts again in SME review, by the diversion below.
+
+The analyst's steps (draft, redo) read words strangers wrote (the provider contracts-topic is listed in OUTSIDE): each is a low-risk
+plain skill task whose state has exactly one way out, with no condition and nothing on it, to a state that is none of the
+proposal's statuses and whose work is a person's alone, shown the draft. Only that decision and the edges out of it read what
+the agent wrote and make the page or the move (web_access.work_problems).'''
 to = "open"
 label = "Picked from a batch"
 
@@ -25,20 +26,20 @@ title = "Sent back to the SME"
 when = "record.status == 'sme-review'"
 to = "sme-review"
 
-# ------------------------------------------------------------------------------------------------ the analyst's draft
 [[state]]
+remark = "the analyst's draft"
 id = "open"
 label = "Drafting"
 tone = "active"
 
 [[state.work]]
+remark = "no `internet`: the company's pages are in the context and must not leave in a search"
 id = "draft"
 title = "Draft the application for the topic"
 kind = "task"
 role = "contracts-analyst"
 skill = "contracts-application"
 risk = "low"
-# no `internet`: the company's pages are in the context and must not leave in a search
 context = ["provider:contracts-topic", "provider:contracts-pages"]
 due = "2h"
 escalate_to = "contracts-manager"
@@ -52,20 +53,21 @@ label = "Drafted"
 from = "open"
 to = "to-keep"
 
-# ------------------------------------------------------------------------------------------------ the SME keeps it
 [[state]]
+remark = "the SME keeps it"
 id = "to-keep"
 label = "To keep or drop"
 tone = "attention"
 
 [[state.work]]
+remark = "skill: for its guard: keeping is refused once the proposal's body is kept"
 id = "read"
 title = "Read the draft application, then keep it, ask for another draft, or drop it"
 kind = "task"
 role = "contracts-sme"
 persons_only = true
 assign_to = "{{record.sme}}"
-skill = "contracts-application"   # for its guard: keeping is refused once the proposal's body is kept
+skill = "contracts-application"
 context = ["draft"]
 due = "3d"
 escalate_to = "contracts-manager"
@@ -170,8 +172,8 @@ action = "contracts.tell"
 ref = "{{run.record}}"
 reason = "{{read.reason}}"
 
-# ------------------------------------------------------------------------------------------------ one more draft
 [[state]]
+remark = "one more draft"
 id = "redrafting"
 label = "Being redrafted"
 tone = "active"
@@ -299,8 +301,8 @@ action = "contracts.tell"
 ref = "{{run.record}}"
 reason = "{{read-again.reason}}"
 
-# ------------------------------------------------------------------------------------------------ SME review
 [[state]]
+remark = "SME review"
 id = "sme-review"
 label = "SME review"
 tone = "active"
@@ -356,8 +358,8 @@ action = "contracts.tell"
 ref = "{{run.record}}"
 reason = "{{sme.reason}}"
 
-# ------------------------------------------------------------------------------------------------ management review
 [[state]]
+remark = "management review"
 id = "management-review"
 label = "Management review"
 tone = "attention"
@@ -415,8 +417,8 @@ submitted_on = "{{manage.submitted_on}}"
 confirmation = "{{manage.confirmation}}"
 manager = "{{manage.by}}"
 
-# an edge back to SME review ends this pass; the next one starts there (the diversion in [start])
 [[edge]]
+remark = "an edge back to SME review ends this pass; the next one starts there (the diversion in [start])"
 id = "send-back"
 label = "Send back to the SME"
 from = "management-review"
@@ -463,8 +465,8 @@ action = "contracts.tell"
 ref = "{{run.record}}"
 reason = "{{manage.reason}}"
 
-# ------------------------------------------------------------------------------------------------ the agency's answer
 [[state]]
+remark = "the agency's answer"
 id = "submitted"
 label = "Submitted"
 tone = "waiting"

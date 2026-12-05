@@ -1,6 +1,7 @@
-# A client that is a business: a corporation, a partnership, a sole proprietorship or a not-for-profit, whose books,
-# year-end (T2), GST/HST and payroll the firm keeps. It is a kind of Client, so it has everything a client has and its
-# CLI key and TW number, and it adds what only a business has. Who owns it is a Relationship.
+remark = '''
+A client that is a business: a corporation, a partnership, a sole proprietorship or a not-for-profit, whose books,
+year-end (T2), GST/HST and payroll the firm keeps. It is a kind of Client, so it has everything a client has and its
+CLI key and TW number, and it adds what only a business has. Who owns it is a Relationship.'''
 id = "Business"
 extends = "Client"
 label = "Business"

@@ -1,8 +1,9 @@
-# A test a part's received stock is put through (InvenTree's part test template): what is checked, how, and the limits
-# a measured value must fall within. It is part of the part, and the part's approval covers it: while the part is in
-# review its tests do not change, and one changed after the part was approved leaves that approval not current. Each
-# lot a goods receipt brings in waits in inspection until every required test has a recorded pass on it (and no
-# recorded fail): only then is its release offered.
+remark = '''
+A test a part's received stock is put through (InvenTree's part test template): what is checked, how, and the limits
+a measured value must fall within. It is part of the part, and the part's approval covers it: while the part is in
+review its tests do not change, and one changed after the part was approved leaves that approval not current. Each
+lot a goods receipt brings in waits in inspection until every required test has a recorded pass on it (and no
+recorded fail): only then is its release offered.'''
 id = "TestTemplate"
 key = "TT"
 label = "Test"

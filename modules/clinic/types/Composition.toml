@@ -1,4 +1,4 @@
-# A signed clinical note. Notes enter the chart only once a physician signs them.
+remark = "A signed clinical note. Notes enter the chart only once a physician signs them."
 id = "Composition"
 key = "NOTE"
 label = "Note"
@@ -98,9 +98,10 @@ on = ["create"]
 fields = ["subject", "title", "note_type", "date", "authors", "encounter", "body"]
 
 [lifecycle]
+remark = "locked: a signed note changes only by amending it"
 field = "status"
 initial = "preliminary"
-locked = ["final", "entered-in-error"]   # a signed note changes only by amending it
+locked = ["final", "entered-in-error"]
 [[lifecycle.transition]]
 from = ["preliminary"]
 to = "final"

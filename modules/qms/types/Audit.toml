@@ -1,5 +1,8 @@
-# An internal audit (ISO 13485 8.2.4, ISO 9001 9.2): what it covers, what it audits against (controlled documents,
-# dms), who leads it and whose work it audits, and what it found, one row per finding.
+remark = '''
+An internal audit (ISO 13485 8.2.4, ISO 9001 9.2): what it covers, what it audits against (controlled documents,
+dms), who leads it and whose work it audits, and what it found, one row per finding.
+Every audit is worked from planned to closed by one workflow: prepared and carried out by its lead auditor, who then
+signs its report; closing it opens a CAPA for each nonconformity it found. Its status is where that work is.'''
 id = "Audit"
 key = "AUD"
 label = "Internal audit"
@@ -8,8 +11,6 @@ data_class = "quality"
 date = "planned"
 flag = "status"
 order = 21
-# Every audit is worked from planned to closed by one workflow: prepared and carried out by its lead auditor, who then
-# signs its report; closing it opens a CAPA for each nonconformity it found. Its status is where that work is.
 workflow = { id = "qms-audit", when = "record.status in ['planned', 'in-progress', 'reporting']" }
 summary = "An internal audit: its scope and criteria, who led it, and what it found."
 
@@ -92,8 +93,8 @@ label = "Audit summary"
 type = "markdown"
 help = "what was audited, how, and what the audit concluded"
 
-# the audit programme: each audit, as it closes, plans the next one of its scope
 [[field]]
+remark = "the audit programme: each audit, as it closes, plans the next one of its scope"
 name = "next_audit"
 label = "Next audit of this scope"
 type = "date"
@@ -108,38 +109,43 @@ rel = "follows"
 help = "the audit of the same scope before this one"
 
 [[field]]
+remark = "by: the lead auditor's comment when the report goes back for more fieldwork"
 name = "returned_because"
 label = "Returned because"
 type = "text"
-by = "workflow"   # the lead auditor's comment when the report goes back for more fieldwork
+by = "workflow"
 show = true
 
 [[field]]
+remark = "by: given as the cancel move is made, never in a plain edit"
 name = "cancel_reason"
 label = "Why it was cancelled"
 type = "text"
 show = true
-by = "move"  # given as the cancel move is made, never in a plain edit
+by = "move"
 
 [[field]]
 name = "status"
 type = "choice"
 choices = ["planned", "in-progress", "reporting", "closed", "cancelled"]
 
-# auditors do not audit their own work (8.2.4)
 [[check]]
+remark = "auditors do not audit their own work (8.2.4)"
 when = "record.lead_auditor != null and record.auditee != null"
 must = "record.lead_auditor != record.auditee"
 message = "the lead auditor is not the auditee: auditors do not audit their own work"
 
 [lifecycle]
+remark = '''
+locked: the report signed is the audit as it was reported
+abandoned: a report not signed goes back to fieldwork, which a person may cancel'''
 field = "status"
 initial = "planned"
-locked = ["reporting", "closed", "cancelled"]   # the report signed is the audit as it was reported
-abandoned = { "reporting" = "in-progress" }      # a report not signed goes back to fieldwork, which a person may cancel
+locked = ["reporting", "closed", "cancelled"]
+abandoned = { "reporting" = "in-progress" }
 
-# the qms-audit workflow's edges are its other moves; these two do its open work on the audit's page
 [[lifecycle.transition]]
+remark = "the qms-audit workflow's edges are its other moves; these two do its open work on the audit's page"
 from = ["planned"]
 to = "in-progress"
 label = "Start the audit"
@@ -153,7 +159,8 @@ label = "Report the findings"
 requires = ["summary"]
 
 [[lifecycle.transition]]
-from = ["planned", "in-progress"]   # once it is reported, its workflow closes it or a quality manager cancels the run
+remark = "from: once it is reported, its workflow closes it or a quality manager cancels the run"
+from = ["planned", "in-progress"]
 to = "cancelled"
 label = "Cancel"
 asks = ["cancel_reason"]

@@ -1,6 +1,7 @@
-# A client who is a person: what the firm files for them is their personal tax (T1). It is a kind of Client, so it has
-# everything a client has (its name, client number, contacts, services and partner) and its CLI key and TW number, and
-# it adds what only a person has. An overlay's own kind of person (a farmer, a student) extends this type.
+remark = '''
+A client who is a person: what the firm files for them is their personal tax (T1). It is a kind of Client, so it has
+everything a client has (its name, client number, contacts, services and partner) and its CLI key and TW number, and
+it adds what only a person has. An overlay's own kind of person (a farmer, a student) extends this type.'''
 id = "Individual"
 extends = "Client"
 label = "Individual"
@@ -31,8 +32,9 @@ fact = true
 help = "With business or professional income, or their spouse has: the T1 is due June 15, the balance April 30"
 
 [[field]]
+remark = "data_class: only those who read payroll and identity numbers see it"
 name = "sin"
 label = "Social insurance number"
 type = "string"
-data_class = "accounting-payroll"       # only those who read payroll and identity numbers see it
+data_class = "accounting-payroll"
 help = "Never written in a message"

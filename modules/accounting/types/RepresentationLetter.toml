@@ -1,11 +1,12 @@
-# Management's written representations for a review or an audit (CSRE 2400, CAS 580): a letter code writes once
-# the work is done, in the standard's words (management's responsibility for the statements, all information given and
-# all transactions recorded, related parties, subsequent events, fraud, claims, laws and regulations, going concern,
-# the answers to the firm's inquiries), sent to the client on the portal to sign. Part of its engagement file; signed,
-# the day goes on the file, and the report is not drafted without it. Not signed in two weeks, the office follows up
-# and records a signature given on paper. An audit's (1.25, CAS 580 and 450) adds management's acknowledgement of its
-# responsibility for fraud prevention and detection, and that the effects of the misstatements not corrected are
-# immaterial, with them listed in the letter; the total is kept, and the file's report waits if it grows after.
+remark = '''
+Management's written representations for a review or an audit (CSRE 2400, CAS 580): a letter code writes once
+the work is done, in the standard's words (management's responsibility for the statements, all information given and
+all transactions recorded, related parties, subsequent events, fraud, claims, laws and regulations, going concern,
+the answers to the firm's inquiries), sent to the client on the portal to sign. Part of its engagement file; signed,
+the day goes on the file, and the report is not drafted without it. Not signed in two weeks, the office follows up
+and records a signature given on paper. An audit's (1.25, CAS 580 and 450) adds management's acknowledgement of its
+responsibility for fraud prevention and detection, and that the effects of the misstatements not corrected are
+immaterial, with them listed in the letter; the total is kept, and the file's report waits if it grows after.'''
 id = "RepresentationLetter"
 key = "RL"
 label = "Representation letter"
@@ -111,10 +112,10 @@ label = "Note"
 type = "text"
 
 [lifecycle]
+remark = "what management signs is the letter as sent: withdrawn and written again to change it"
 field = "status"
 initial = "with-client"
 final = ["signed", "withdrawn"]
-# what management signs is the letter as sent: withdrawn and written again to change it
 locked = ["with-client", "overdue"]
 
 [[lifecycle.transition]]

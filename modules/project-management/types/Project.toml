@@ -1,13 +1,14 @@
-# A project: the place issues are kept and worked, and the scope that gives them their keys and their workflow. Its code
-# starts every issue's key (a project coded WEB has WEB-1, WEB-2; one coded OPS has OPS-1), and the workflow it chooses
-# is the one each of its issues walks: a simple one (To do, In progress, Done) or one with a review, done by someone
-# other than whoever did the work. A project's code stays once an issue carries it; its workflow may be switched, and an
-# issue then walks the new one from where it is.
-#
-# It is also the scope of who sees what (version 9): a project lists its members, and a private one, with every issue,
-# component, release and sprint in it, is seen only by them and by project admins. Its lead is one of its members and
-# answers for it; only the lead or a project admin changes the members, who the lead is, or whether it is private. A project made before version 9 has no one on
-# its list and is not private, so it stays open to everyone who may read projects until someone switches it on.
+remark = '''
+A project: the place issues are kept and worked, and the scope that gives them their keys and their workflow. Its code
+starts every issue's key (a project coded WEB has WEB-1, WEB-2; one coded OPS has OPS-1), and the workflow it chooses
+is the one each of its issues walks: a simple one (To do, In progress, Done) or one with a review, done by someone
+other than whoever did the work. A project's code stays once an issue carries it; its workflow may be switched, and an
+issue then walks the new one from where it is.
+
+It is also the scope of who sees what (version 9): a project lists its members, and a private one, with every issue,
+component, release and sprint in it, is seen only by them and by project admins. Its lead is one of its members and
+answers for it; only the lead or a project admin changes the members, who the lead is, or whether it is private. A project made before version 9 has no one on
+its list and is not private, so it stays open to everyone who may read projects until someone switches it on.'''
 id = "Project"
 key = "PRJ"
 label = "Project"

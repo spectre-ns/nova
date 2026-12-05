@@ -1,7 +1,8 @@
-# Who stock is bought from. Below the regulated level a supplier is only listed: its name and how to reach it. Under a
-# policy that buys from approved suppliers only (regulated, ISO 13485 7.4.1), quality approves it for a scope and the
-# parts its sources list, until a date; an order or a delivery from one not approved, or past that date, is refused.
-# Its approval is reviewed on the clock before it lapses (inventory-supplier-review): renewed for a year, or suspended.
+remark = '''
+Who stock is bought from. Below the regulated level a supplier is only listed: its name and how to reach it. Under a
+policy that buys from approved suppliers only (regulated, ISO 13485 7.4.1), quality approves it for a scope and the
+parts its sources list, until a date; an order or a delivery from one not approved, or past that date, is refused.
+Its approval is reviewed on the clock before it lapses (inventory-supplier-review): renewed for a year, or suspended.'''
 id = "Supplier"
 key = "SUP"
 label = "Supplier"
@@ -95,11 +96,12 @@ type = "date"
 by = "workflow"
 
 [[field]]
+remark = "note: its periodic review's notes, not what was approved: the approval stays on this version"
 name = "review_asked"
 label = "Review asked for"
 type = "date"
 by = "workflow"
-note = true   # its periodic review's notes, not what was approved: the approval stays on this version
+note = true
 help = "the approval date its last periodic review was asked for (so it is asked once)"
 
 [[field]]
@@ -117,16 +119,18 @@ type = "text"
 by = "workflow"
 
 [[field]]
+remark = "by: given only in the move that asks for it: never on the edit form"
 name = "suspend_reason"
 label = "Why it is suspended"
 type = "text"
-by = "move"   # given only in the move that asks for it: never on the edit form
+by = "move"
 
 [[field]]
+remark = "by: given only in the move that asks for it: never on the edit form"
 name = "disqualify_reason"
 label = "Why it is disqualified"
 type = "text"
-by = "move"   # given only in the move that asks for it: never on the edit form
+by = "move"
 
 [[field]]
 name = "notes"
@@ -151,10 +155,10 @@ to = "proposed"
 label = "Propose for approval"
 requires = ["scope", "approved_until"]
 
-# The moves its workflow makes (approve, send back) are the inventory-supplier workflow's edges; only the moves people
-# make by hand are listed here. A suspension is a hand move with a reason (the periodic review makes the same move).
-
 [[lifecycle.transition]]
+remark = '''
+The moves its workflow makes (approve, send back) are the inventory-supplier workflow's edges; only the moves people
+make by hand are listed here. A suspension is a hand move with a reason (the periodic review makes the same move).'''
 from = ["approved"]
 to = "listed"
 label = "Revise"

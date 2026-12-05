@@ -5,19 +5,20 @@ auditee, signs the report. Closing it opens a CAPA for each major or minor nonco
 to the audit, and plans the next audit of the same scope when one is asked for."""
 record = "Audit"
 
-# The Audit type names this workflow: making an audit starts it, and the audit's status is its position. Written as
-# the audit's states and the edges between them (nova/states.py). A report sent back goes back to fieldwork,
-# which ends the pass; the next run walks the next one from where the audit is. A quality manager may also start it
-# by hand on an audit nothing walks (one whose work was cancelled).
 [trigger]
+remark = '''
+The Audit type names this workflow: making an audit starts it, and the audit's status is its position. Written as
+the audit's states and the edges between them (nova/states.py). A report sent back goes back to fieldwork,
+which ends the pass; the next run walks the next one from where the audit is. A quality manager may also start it
+by hand on an audit nothing walks (one whose work was cancelled).'''
 starters = ["quality-manager"]
 
 [start]
 to = "planned"
 label = "Planned"
 
-# a pass after a report sent back (or one handed on part way) is walked from where the audit is
 [[start.do]]
+remark = "a pass after a report sent back (or one handed on part way) is walked from where the audit is"
 id = "from-in-progress"
 title = "Walk it from fieldwork"
 when = "record.status == 'in-progress'"
@@ -35,13 +36,16 @@ label = "Planned"
 tone = "active"
 
 [[state.work]]
+remark = '''
+assign_to: its lead auditor, when one is named and holds the role
+moves: started on its page (naming who leads it and whose work it audits), or cancelled'''
 id = "prepare"
 title = "Prepare the audit"
 kind = "task"
 role = "internal-auditor"
-assign_to = "{{record.lead_auditor}}"   # its lead auditor, when one is named and holds the role
+assign_to = "{{record.lead_auditor}}"
 when = "record.status == 'planned'"
-moves = ["in-progress", "cancelled"]    # started on its page (naming who leads it and whose work it audits), or cancelled
+moves = ["in-progress", "cancelled"]
 context = ["record:quality", "record:documents"]
 instructions = """Agree the scope and the criteria (the controlled documents it audits against) with the auditee, and
 plan the audit. Start it on its page, naming the lead auditor and the auditee: auditors do not audit their own work."""
@@ -62,13 +66,14 @@ label = "Fieldwork"
 tone = "active"
 
 [[state.work]]
+remark = "moves: reported on its page once its findings and summary are written"
 id = "fieldwork"
 title = "Carry out the audit and record its findings"
 kind = "task"
 role = "internal-auditor"
 assign_to = "{{record.lead_auditor}}"
 when = "record.status == 'in-progress'"
-moves = ["reporting", "cancelled"]      # reported on its page once its findings and summary are written
+moves = ["reporting", "cancelled"]
 context = ["record:quality", "record:documents"]
 due = "30d"
 escalate_to = "quality-manager"
@@ -92,17 +97,20 @@ label = "Report"
 tone = "attention"
 
 [[state.work]]
+remark = '''
+assign_to: the lead auditor signs what the audit found
+not_by: whoever's work was audited never signs its report'''
 id = "report"
 title = "Sign the audit report"
 kind = "gate"
 role = "internal-auditor"
-assign_to = "{{record.lead_auditor}}"   # the lead auditor signs what the audit found
+assign_to = "{{record.lead_auditor}}"
 due = "14d"
 escalate_to = "quality-manager"
 signer = "person"
 meaning = "I report the findings of this audit"
 meanings = { "return" = "I return this audit for more fieldwork" }
-not_by = ["record.auditee"]             # whoever's work was audited never signs its report
+not_by = ["record.auditee"]
 context = ["record:quality", "record:documents"]
 instructions = """Check the findings and the summary as they are written on the audit: they are what you sign. Report
 and close: each major or minor nonconformity opens its own CAPA, linked back to this audit. More fieldwork is needed:
@@ -124,19 +132,21 @@ ref = "{{run.record}}"
 returned_because = ""
 
 [[edge.do]]
+remark = "where: an observation or an opportunity for improvement opens none"
 id = "open-capas"
 title = "Open a CAPA for each nonconformity found"
 action = "record.create"
 for_each = "{{record.findings}}"
-where = "each.grade in ['major', 'minor']"   # an observation or an opportunity for improvement opens none
+where = "each.grade in ['major', 'minor']"
 [edge.do.params]
 type = "CAPA"
 [edge.do.params.data]
+remark = "source: raised from this audit: its page lists the CAPAs it opened"
 title = "{{record.meta.key}} finding {{each.number}}: {{record.title}}"
 kind = "corrective"
 problem = "{{each.finding}} ({{each.grade}} nonconformity against {{each.clause}}, found by internal audit {{record.meta.key}})"
 opened = "{{run.today}}"
-source = "{{run.record}}"       # raised from this audit: its page lists the CAPAs it opened
+source = "{{run.record}}"
 
 [[edge.do]]
 id = "plan-next"
@@ -146,19 +156,21 @@ when = "record.next_audit != null"
 [edge.do.params]
 type = "Audit"
 [edge.do.params.data]
+remark = "lead_auditor: its preparation goes to them by name; starting it may name another"
 title = "{{record.title}}"
 scope = "{{record.scope}}"
 criteria = "{{record.criteria}}"
 planned = "{{record.next_audit}}"
-lead_auditor = "{{record.lead_auditor}}"   # its preparation goes to them by name; starting it may name another
+lead_auditor = "{{record.lead_auditor}}"
 auditee = "{{record.auditee}}"
 previous = "{{run.record}}"
 
 [[edge]]
+remark = "to: the next pass is the next run's"
 id = "return"
 label = "More fieldwork"
 from = "reporting"
-to = "in-progress"            # the next pass is the next run's
+to = "in-progress"
 
 [[edge.do]]
 id = "returned"

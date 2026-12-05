@@ -2190,7 +2190,7 @@ def test_a_version_in_force_that_a_newer_rule_refuses_stops_only_its_own_work(hu
         hub.propose_workflow(rana, bad, "as it was")
     assert any("step setting, not a parameter" in p for p in no.value.problems)
     # a version that passes is the way back
-    p = hub.propose_workflow(rana, src.replace("\n", "\n# as it should be\n", 1), "put right")
+    p = hub.propose_workflow(rana, src + "\n", "put right")
     hub.approve_workflow(M(hub, "dr-amara"), "clinic-appointment-request", p["version"])
     assert "clinic-appointment-request" in [w["workflow"].id for w in hub.workflows()]
 
@@ -3060,9 +3060,9 @@ def test_an_approved_pack_change_to_access_takes_effect(tmp_path, monkeypatch):
     for name in ("clinic", "correspondence"):
         shutil.copytree(packmod.MODULES_DIR / name, mods / name, ignore=shutil.ignore_patterns("__pycache__"))
     mt = mods / "clinic" / "module.toml"
-    given = '[grants.clinic-scheduler]\nwrite = ["clinic-visits"]\nread = ["clinic-demographics"]'
-    assert given in mt.read_text()
-    mt.write_text(mt.read_text().replace(given, '[grants.clinic-scheduler]\nwrite = ["clinic-visits"]'))
+    given = 'write = ["clinic-visits"]\nread = ["clinic-demographics"]'
+    assert '[grants.clinic-scheduler]\nremark = "' in mt.read_text() and mt.read_text().count(given) == 1
+    mt.write_text(mt.read_text().replace(given, 'write = ["clinic-visits"]'))
     monkeypatch.setattr(packmod, "MODULES_DIR", mods)
     copy = Path(clinic_overlay(tmp_path))
     toml = copy / "pack.toml"
@@ -3612,7 +3612,7 @@ def test_a_forged_approval_does_not_make_a_changed_workflow_run(hub):
 def test_a_version_switched_back_on_outside_change_control_does_not_run(hub):
     rana, amara = M(hub, "rana"), M(hub, "dr-amara")
     v1 = hub.workflow("clinic-referral")[1]["version"]
-    src = hub.workflow("clinic-referral")[1]["source"] + "\n# version 2\n"
+    src = hub.workflow("clinic-referral")[1]["source"] + "\n"
     v2 = hub.propose_workflow(rana, src, "clearer")["version"]
     hub.approve_workflow(amara, "clinic-referral", v2)
     old = hub.db.workflow_versions.find_one({"workflow_id": "clinic-referral", "version": v1})

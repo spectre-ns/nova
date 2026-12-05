@@ -3,10 +3,11 @@ title = "Wiki"
 summary = "Every space and its pages, what changed lately, and the pages flagged as out of date."
 
 [[widget]]
+remark = "every_kind: a tree of kinds: the batches and proposals the reader may read sit in it too"
 kind = "tree"
 title = "Spaces and pages"
 type = "WikiPage"
-every_kind = true       # a tree of kinds: the batches and proposals the reader may read sit in it too
+every_kind = true
 where = "record.status != 'archived'"
 columns = ["status"]
 

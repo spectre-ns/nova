@@ -1,7 +1,8 @@
-# Measuring and test equipment (ISO 13485 7.6; 21 CFR 820 as the QMSR keeps it): each gauge, fixture or instrument used
-# to accept a device, with when its calibration falls due. Equipment in service is always calibrated: when its date
-# comes, its calibration is asked for (md-calibration-due). One found out of tolerance is taken out of service and quality
-# judges what it measured since its last good calibration.
+remark = '''
+Measuring and test equipment (ISO 13485 7.6; 21 CFR 820 as the QMSR keeps it): each gauge, fixture or instrument used
+to accept a device, with when its calibration falls due. Equipment in service is always calibrated: when its date
+comes, its calibration is asked for (md-calibration-due). One found out of tolerance is taken out of service and quality
+judges what it measured since its last good calibration.'''
 id = "Equipment"
 key = "EQ"
 label = "Equipment"
@@ -49,10 +50,11 @@ label = "Calibration due"
 type = "date"
 
 [[field]]
+remark = "by: the due date a calibration was last asked for: asked once per due date"
 name = "calibration_asked"
 label = "Calibration asked for"
 type = "date"
-by = "workflow"   # the due date a calibration was last asked for: asked once per due date
+by = "workflow"
 
 [[field]]
 name = "last_calibrated"

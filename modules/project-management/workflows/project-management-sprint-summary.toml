@@ -1,13 +1,13 @@
+remark = '''
+Started by the sprint's completion (project-management-sprint) when an agent can draft it, or by hand by a project lead. A
+companion of the sprint's own workflow: it moves nothing, and only writes the sprint's Summary. Nova lists the issues
+(project-management.sprint-summary, from each issue's own state); the agent's part is the narrative above the lists.'''
 id = "project-management-sprint-summary"
 title = "Summarise a sprint"
 summary = """When a sprint is completed, Nova lists what was done, dropped and carried over from its issues, and an agent
 writes a short account of how it went against its goal; the project lead reads both, changes them and keeps them on the
 sprint. The agent decides nothing and names no issue."""
 record = "Sprint"
-
-# Started by the sprint's completion (project-management-sprint) when an agent can draft it, or by hand by a project lead. A
-# companion of the sprint's own workflow: it moves nothing, and only writes the sprint's Summary. Nova lists the issues
-# (project-management.sprint-summary, from each issue's own state); the agent's part is the narrative above the lists.
 
 [trigger]
 starters = ["project-management-lead"]

@@ -1,6 +1,7 @@
-# A domain module for a thin root (tests/packs/thin-root): the whole of a small trade's work, with no organization of its
-# own: who it is about (a Widget), the roles, data classes and grants that go with it, and one workflow. The root
-# only names these. Invented, and neutral on purpose; tests/test_thin_root.py walks them.
+remark = '''
+A domain module for a thin root (tests/packs/thin-root): the whole of a small trade's work, with no organization of its
+own: who it is about (a Widget), the roles, data classes and grants that go with it, and one workflow. The root
+only names these. Invented, and neutral on purpose; tests/test_thin_root.py walks them.'''
 
 [module]
 requires_core = "1"

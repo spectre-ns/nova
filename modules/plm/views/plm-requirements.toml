@@ -9,9 +9,10 @@ type = "Requirement"
 group_by = "status"
 columns = ["title", "kind", "revision"]
 
-# the trace: each requirement, what it derives from, what satisfies it, how it is verified, by which verification and
-# how that ended, and where it is (verified: a verification of it passed and was reviewed)
 [[widget]]
+remark = '''
+the trace: each requirement, what it derives from, what satisfies it, how it is verified, by which verification and
+how that ended, and where it is (verified: a verification of it passed and was reviewed)'''
 kind = "tree"
 title = "Requirements, each under the one it derives from"
 type = "Requirement"

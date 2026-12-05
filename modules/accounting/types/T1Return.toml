@@ -1,20 +1,23 @@
-# A person's income tax return (T1) for one year. It is part of its client, made when the year's T1 engagement is
-# signed, and walked by the t1-return workflow (its states and edges) from gathering the slips to the notice of
-# assessment.
-#
-# Two moves are signed by a person and never made by an agent or a workflow: the review ("I reviewed this return...",
-# a manager or partner) and filing ("I authorise filing...", a partner). The hub transmits nothing to the CRA: the
-# partner files the return from the firm's certified tax software, then records that here, signing with the CRA's
-# confirmation number and the date. The client's own authorisation (T183) comes in through the portal, or is recorded
-# from paper by the office.
-#
-# What was reviewed is what the client authorises and what is filed: from the review on the return is locked (nobody
-# edits its figures), and the only way to change it is to send it back or reopen it, which takes it back to be
-# compared, drafted, reviewed and authorised again. The return keeps the slips it was drafted from, each as it was then
-# (`slips`): a signature on it covers them too.
-#
-# Separation of duties: each move says who made it (`prepared_by`, `reviewed_by`, `filed_by`), the reviewer did not
-# draft it, and the partner who files it neither drafted, reviewed nor changed it (the t1-return workflow's not_by).
+remark = '''
+A person's income tax return (T1) for one year. It is part of its client, made when the year's T1 engagement is
+signed, and walked by the t1-return workflow (its states and edges) from gathering the slips to the notice of
+assessment.
+
+Two moves are signed by a person and never made by an agent or a workflow: the review ("I reviewed this return...",
+a manager or partner) and filing ("I authorise filing...", a partner). The hub transmits nothing to the CRA: the
+partner files the return from the firm's certified tax software, then records that here, signing with the CRA's
+confirmation number and the date. The client's own authorisation (T183) comes in through the portal, or is recorded
+from paper by the office.
+
+What was reviewed is what the client authorises and what is filed: from the review on the return is locked (nobody
+edits its figures), and the only way to change it is to send it back or reopen it, which takes it back to be
+compared, drafted, reviewed and authorised again. The return keeps the slips it was drafted from, each as it was then
+(`slips`): a signature on it covers them too.
+
+Separation of duties: each move says who made it (`prepared_by`, `reviewed_by`, `filed_by`), the reviewer did not
+draft it, and the partner who files it neither drafted, reviewed nor changed it (the t1-return workflow's not_by).
+one return per client per year: a reopen is the same return, walked again
+A return reopened for changes (back at comparing) is walked again from there: the next pass, a run of its own.'''
 id = "T1Return"
 key = "T1"
 label = "T1 return"
@@ -27,17 +30,16 @@ date = "due_date"
 flag = "attention"
 part_of = "client"
 order = 10
-# one return per client per year: a reopen is the same return, walked again
 unique = [["client", "year"]]
 summary = "A personal income tax return, from the slips to the notice of assessment."
-# A return reopened for changes (back at comparing) is walked again from there: the next pass, a run of its own.
 workflow = { id = "accounting-t1-return", when = "record.status in ['gathering', 'comparing']" }
 
 [[field]]
+remark = "target: a T1 is an individual's personal tax"
 name = "client"
 label = "Client"
 type = "reference"
-target = ["Individual"]      # a T1 is an individual's personal tax
+target = ["Individual"]
 rel = "subject"
 required = true
 
@@ -84,10 +86,11 @@ name = "self_employed"
 label = "Self-employed"
 type = "boolean"
 
-# ---- the client's year, as they answered on the portal (t1-questions) or told the office: what the calculation
-# needs beyond the slips and statements, and what sends the return to a person (another province, a move, foreign
-# property). A person corrects any of it before the review.
 [[field]]
+remark = '''
+the client's year, as they answered on the portal (t1-questions) or told the office: what the calculation
+needs beyond the slips and statements, and what sends the return to a person (another province, a move, foreign
+property). A person corrects any of it before the review.'''
 name = "marital_status"
 label = "Marital status on December 31"
 type = "choice"
@@ -389,10 +392,11 @@ type = "decimal"
 scale = 2
 by = "workflow"
 
-# ---- the return worked out line by line, in code (accounting.t1-compare, from the slips, the statements and the client's
-# answers): each line's amount, the rule that gave it, and the record it came from. The agent and the reviewer read
-# them; neither writes them.
 [[field]]
+remark = '''
+the return worked out line by line, in code (accounting.t1-compare, from the slips, the statements and the client's
+answers): each line's amount, the rule that gave it, and the record it came from. The agent and the reviewer read
+them; neither writes them.'''
 name = "lines"
 label = "Lines"
 type = "table"
@@ -627,14 +631,15 @@ roles = ["accounting-partner"]
 states = ["client-signed"]
 
 [lifecycle]
+remark = '''
+What was reviewed is what the client authorises and what is filed: from the review on, people change nothing on the
+return but its state (a move still writes what it asks for). "Back with review points" and "Reopen for changes" are
+the ways back.
+Its work cancelled while the filing it recorded is being checked, it waits for a partner again; cancelled while an
+assessment that differs is being looked at, it stays there.'''
 field = "status"
 initial = "gathering"
-# What was reviewed is what the client authorises and what is filed: from the review on, people change nothing on the
-# return but its state (a move still writes what it asks for). "Back with review points" and "Reopen for changes" are
-# the ways back.
 locked = ["in-review", "client-approval", "with-client", "t183-overdue", "client-signed", "filing", "filed", "assessment-differs", "assessed", "withdrawn"]
-# Its work cancelled while the filing it recorded is being checked, it waits for a partner again; cancelled while an
-# assessment that differs is being looked at, it stays there.
 abandoned = { filing = "client-signed", assessment-differs = "assessment-differs" }
 
 [[lifecycle.transition]]
@@ -651,16 +656,16 @@ requires = ["total_income", "net_refund", "draft_summary"]
 stamp = ["prepared_by"]
 
 [[lifecycle.transition]]
+remark = "the reviewer approves the figures as drafted, or sends them back: a review does not change them"
 from = ["in-review"]
 to = "client-approval"
 label = "Approve the review"
-# the reviewer approves the figures as drafted, or sends them back: a review does not change them
 asks = ["review_notes"]
 sign = "I reviewed this return and it is ready for the client"
 stamp = ["reviewed_by", "reviewed_on"]
 
-# Not ready: back to be compared and drafted again, with what the next draft must answer.
 [[lifecycle.transition]]
+remark = "Not ready: back to be compared and drafted again, with what the next draft must answer."
 from = ["in-review"]
 to = "comparing"
 label = "Back with review points"
@@ -674,8 +679,8 @@ label = "Record the client's authorisation (T183)"
 asks = ["t183_signed_on", "t183_how"]
 requires = ["t183_signed_on", "t183_how"]
 
-# The hub does not transmit: the partner files from the firm's tax software first, then records it here.
 [[lifecycle.transition]]
+remark = "The hub does not transmit: the partner files from the firm's tax software first, then records it here."
 from = ["client-signed"]
 to = "filing"
 label = "Record the filing"
@@ -684,23 +689,25 @@ asks = ["efile_confirmation", "filed_on"]
 requires = ["efile_confirmation", "filed_on"]
 stamp = ["filed_by"]
 confirm = "Nova sends nothing to the CRA. Sign only once the return has been transmitted from the firm's tax software and accepted: you are recording the CRA's confirmation number and the date it was filed."
-# the client's authorisation is a precondition, not something this move asks for (and so could overwrite)
 [[lifecycle.transition.check]]
+remark = "the client's authorisation is a precondition, not something this move asks for (and so could overwrite)"
 must = "record.t183_signed_on != null"
 message = "the client's authorisation (T183) is not on the return"
 
-# The way back once the review is signed: the return is compared and drafted again from the slips on file, and needs
-# the review signature and the client's authorisation (T183) again before it can be filed. Whoever holds the work
-# where it waits makes the move; a slip that comes late makes it too (the slip's own run).
 [[lifecycle.transition]]
+remark = '''
+The way back once the review is signed: the return is compared and drafted again from the slips on file, and needs
+the review signature and the client's authorisation (T183) again before it can be filed. Whoever holds the work
+where it waits makes the move; a slip that comes late makes it too (the slip's own run).'''
 from = ["with-client", "t183-overdue", "client-signed"]
 to = "comparing"
 label = "Reopen for changes"
 comment = true
 
-# A slip that came after the review, before a person could reopen it: only the slip's run makes this move (in review,
-# it goes back with the slip as its review point).
 [[lifecycle.transition]]
+remark = '''
+A slip that came after the review, before a person could reopen it: only the slip's run makes this move (in review,
+it goes back with the slip as its review point).'''
 from = ["client-approval"]
 to = "comparing"
 by = "workflow"

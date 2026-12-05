@@ -17,9 +17,10 @@ are imported as that bookkeeper and posted. A transaction imported before is ski
 [trigger]
 starters = ["accounting-partner", "accounting-manager", "accounting-bookkeeper"]
 
-# Written as the import's states and the edges between them (see nova/states.py). Importing it is a signed
-# move on the import's page. Not imported, it is put right and read again (a pass of its own).
 [start]
+remark = '''
+Written as the import's states and the edges between them (see nova/states.py). Importing it is a signed
+move on the import's page. Not imported, it is put right and read again (a pass of its own).'''
 to = "received"
 label = "Received"
 
@@ -60,6 +61,7 @@ label = "Accounts to map"
 tone = "active"
 
 [[state.work]]
+remark = "own_record_only: this import alone"
 id = "map"
 title = "Say where each new account goes"
 kind = "task"
@@ -69,7 +71,7 @@ risk = "medium"
 due = "2d"
 people_role = "accounting-bookkeeper"
 context = ["record:accounting-books", "read"]
-own_record_only = true  # this import alone
+own_record_only = true
 
 [[edge]]
 id = "mapped"
@@ -91,12 +93,13 @@ label = "To confirm"
 tone = "attention"
 
 [[state.work]]
+remark = "when: withdrawn on its page: nothing to import"
 id = "confirm"
 title = "Check the map and import the file"
 kind = "task"
 role = "accounting-bookkeeper"
 persons_only = true
-when = "record.status == 'confirming'"   # withdrawn on its page: nothing to import
+when = "record.status == 'confirming'"
 moves = ["withdrawn"]
 due = "3d"
 escalate_to = "accounting-manager"

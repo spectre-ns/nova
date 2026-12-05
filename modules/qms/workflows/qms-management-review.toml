@@ -4,10 +4,11 @@ summary = """Gather the review's inputs, with the quality records' figures for i
 write its outputs; top management approves and signs them. Sent back, the review is prepared again."""
 record = "ManagementReview"
 
-# The ManagementReview type names this workflow: making a review starts it, and the review's status is its position.
-# Outputs sent back go back to preparing, which ends the pass; the next run walks the next one from where the review
-# is. A quality manager may also start it by hand on a review nothing walks (one whose work was cancelled).
 [trigger]
+remark = '''
+The ManagementReview type names this workflow: making a review starts it, and the review's status is its position.
+Outputs sent back go back to preparing, which ends the pass; the next run walks the next one from where the review
+is. A quality manager may also start it by hand on a review nothing walks (one whose work was cancelled).'''
 starters = ["quality-manager"]
 
 [start]
@@ -15,21 +16,21 @@ to = "preparing"
 label = "Preparing"
 
 [[start.do]]
+remark = "CAPAs and internal audits, whichever this organization has, and the records its [[organization.qms.review_figures]] name"
 id = "count"
 title = "Count the quality records for the period"
-# CAPAs and internal audits, whichever this organization has, and the records its [[organization.qms.review_figures]] name
 action = "qms.review-figures"
 when = "record.status == 'preparing'"
 
 [[start.do]]
+remark = "a row for each input the organization names ([organization.qms] review_inputs_required) the review has none for yet"
 id = "inputs"
 title = "Lay out the inputs every review covers"
-# a row for each input the organization names ([organization.qms] review_inputs_required) the review has none for yet
 action = "qms.review-inputs"
 when = "record.status == 'preparing'"
 
-# a pass handed on part way is walked from where the review is
 [[start.do]]
+remark = "a pass handed on part way is walked from where the review is"
 id = "from-held"
 title = "Walk it from its approval"
 when = "record.status == 'held'"
@@ -41,12 +42,13 @@ label = "Preparing"
 tone = "active"
 
 [[state.work]]
+remark = "moves: recorded as held on its page once it is held and its outputs written, or cancelled"
 id = "prepare"
 title = "Prepare the management review"
 kind = "task"
 role = "quality-manager"
 when = "record.status == 'preparing'"
-moves = ["held", "cancelled"]   # recorded as held on its page once it is held and its outputs written, or cancelled
+moves = ["held", "cancelled"]
 context = ["record:quality", "record:documents"]
 instructions = """Write each input the review looks at, and what it showed: the figures counted for the period are on
 the review, and a row is laid out for each input this organization has every review cover. Hold the meeting with top management, write its outputs (each decision or action, with its owner and when
@@ -63,9 +65,10 @@ from = "preparing"
 to = "held"
 
 [[edge.do]]
+remark = "action: the figures it was held on, kept with the outputs that are approved"
 id = "count-again"
 title = "Count the quality records for the period again"
-action = "qms.review-figures"   # the figures it was held on, kept with the outputs that are approved
+action = "qms.review-figures"
 
 [[state]]
 id = "held"
@@ -102,10 +105,11 @@ ref = "{{run.record}}"
 returned_because = ""
 
 [[edge]]
+remark = "to: the next pass is the next run's"
 id = "return"
 label = "Back to preparing"
 from = "held"
-to = "preparing"              # the next pass is the next run's
+to = "preparing"
 
 [[edge.do]]
 id = "returned"

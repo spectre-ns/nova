@@ -32,11 +32,11 @@ from __future__ import annotations
 
 import json
 import re
-import tomllib
 import xml.etree.ElementTree as ET
 import xml.parsers.expat
 from dataclasses import dataclass, field
 
+from . import remarks
 from . import workflows as wfmod
 from .states import compile_states
 from . import decimals
@@ -250,7 +250,7 @@ def dumps_toml(doc: dict) -> str:
 def _raw(workflow) -> tuple[dict, wfmod.Workflow]:
     source = workflow.source if isinstance(workflow, wfmod.Workflow) else str(workflow)
     wf = workflow if isinstance(workflow, wfmod.Workflow) else wfmod.parse(source)
-    return tomllib.loads(source), wf
+    return remarks.loads(source), wf
 
 
 def _ext(parent, tag: str, data=None, **attrs):

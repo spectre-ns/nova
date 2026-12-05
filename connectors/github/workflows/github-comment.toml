@@ -8,21 +8,24 @@ says so."""
 record = "GitHubPullRequest"
 
 [trigger]
+remark = '''
+A comment is a person's: an agent (which holds project-management-member) is refused at the start, in words, as is a person who
+may not read pull requests, and a draft that would be refused when it is sent (lib/review.py ``comment_start``).'''
 starters = ["project-management-member", "project-management-lead", "project-management-admin"]
-# A comment is a person's: an agent (which holds project-management-member) is refused at the start, in words, as is a person who
-# may not read pull requests, and a draft that would be refused when it is sent (lib/review.py ``comment_start``).
 start_guard = "github-comment.start"
 
 [[input]]
+remark = "max_length: the comment holds 10000 characters with its signature (lib/send.py ``room``): never cut, so never over"
 name = "body"
 label = "What to say"
 type = "text"
-max_length = 9897   # the comment holds 10000 characters with its signature (lib/send.py ``room``): never cut, so never over
+max_length = 9897
 help = "a draft: you read and change it before it is sent. No link outside this repository, no @ mention, no line that starts with a slash, no token or key. At most 9897 characters: the line that says you sent it takes the rest of the 10000 a comment holds"
 
-# The words are the starter's own work (no role: nobody takes it over), so an agent may draft them in the start form but
-# only a person sends them. The edge's automation sends as that person and signs the comment with their name.
 [start]
+remark = '''
+The words are the starter's own work (no role: nobody takes it over), so an agent may draft them in the start form but
+only a person sends them. The edge's automation sends as that person and signs the comment with their name.'''
 to = "writing"
 label = "Comment begun"
 
@@ -32,13 +35,15 @@ label = "Waiting for you to send it"
 tone = "active"
 
 [[state.work]]
+remark = '''
+skill: only for its guard (GUARDS): the words are checked as they are given; no agent is given this work
+the words are read as the pull request is: those who may not read it see "content needs access to: github" for this
+work in the track, not the comment (data class github)'''
 id = "compose"
 title = "Read the comment and send it"
 kind = "task"
 assign_to = "{{run.started_by}}"
-skill = "github-comment"   # only for its guard (GUARDS): the words are checked as they are given; no agent is given this work
-# the words are read as the pull request is: those who may not read it see "content needs access to: github" for this
-# work in the track, not the comment (data class github)
+skill = "github-comment"
 context = ["record:github"]
 instructions = """Read the comment once more, change it if you like, and choose Send to GitHub. Nothing is sent before
 you do. It appears on GitHub under Nova's account, with a line saying you sent it."""
@@ -72,8 +77,8 @@ ref = "{{run.record}}"
 text = "{{compose.body}}"
 signed = "{{compose.signed}}"
 
-# a comment that did not reach GitHub ends as "Not sent", not as "Sent": the words are kept on the pull request's page
 [[edge.do]]
+remark = "a comment that did not reach GitHub ends as \"Not sent\", not as \"Sent\": the words are kept on the pull request's page"
 id = "kept"
 title = "It did not reach GitHub"
 when = "not post.sent"

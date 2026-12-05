@@ -1,9 +1,10 @@
-# A device's risk management file (ISO 14971:2019, which ISO 13485 7.1 asks for). It holds the plan and its criteria
-# for acceptable risk, and one row per hazard: the hazardous situation, the harm, how severe and how likely before any
-# control, the control, whether that control was verified, and the risk left after it. Scores are 1 to 5, and their
-# product is the risk. Under the plan's criteria a risk of 10 or more is not acceptable without a control, and every
-# control is verified before the file is approved. Management accepts the residual risk by signing the file, once its
-# benefits are weighed against it. A change after approval sends it back to draft and it is signed again.
+remark = '''
+A device's risk management file (ISO 14971:2019, which ISO 13485 7.1 asks for). It holds the plan and its criteria
+for acceptable risk, and one row per hazard: the hazardous situation, the harm, how severe and how likely before any
+control, the control, whether that control was verified, and the risk left after it. Scores are 1 to 5, and their
+product is the risk. Under the plan's criteria a risk of 10 or more is not acceptable without a control, and every
+control is verified before the file is approved. Management accepts the residual risk by signing the file, once its
+benefits are weighed against it. A change after approval sends it back to draft and it is signed again.'''
 id = "RiskFile"
 key = "RISK"
 label = "Risk management file"
@@ -107,8 +108,8 @@ name = "status"
 type = "choice"
 choices = ["draft", "in-review", "approved"]
 
-# under the plan's criteria: 10 or more is not acceptable without a control that brings it under 10
 [[check]]
+remark = "under the plan's criteria: 10 or more is not acceptable without a control that brings it under 10"
 when = "record.status != 'draft'"
 must = "count(record.hazards.*, it.severity * it.probability >= 10 and not it.control) == 0"
 message = "every hazard scored 10 or more (severity times probability) has a risk control"

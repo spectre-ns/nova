@@ -1,5 +1,6 @@
-# Core base type: time held with members for a subject (an appointment, a machine slot, a hearing).
-# The calendar, free slots, double-booking checks and ``booking.book`` read and write bookings through these fields.
+remark = '''
+Core base type: time held with members for a subject (an appointment, a machine slot, a hearing).
+The calendar, free slots, double-booking checks and ``booking.book`` read and write bookings through these fields.'''
 id = "Booking"
 label = "Booking"
 abstract = true

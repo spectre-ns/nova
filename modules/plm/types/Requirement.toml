@@ -1,17 +1,18 @@
-# A requirement: one thing a product (inventory's part), or any other record, must do or be, said so it can be checked.
-# Requirements form a tree: one derives from another (a need, then what the product must do to meet it). Each names
-# what satisfies it (parts and controlled documents) and how it is verified. It names the plm-requirement workflow,
-# which walks it from draft through review: a change board member who did not write it approves it, or returns it to
-# its author with why. Approved, it is locked: it changes only under a change order, which holds it in draft for its
-# next revision and approves it again at that revision when the change is released, without the verification that
-# ended on the revision before. A verification of it that passes and is reviewed makes it verified; one that fails
-# makes it approved (unverified) again.
-#
-# Another type finds its requirements by their "Of" field (or "Product", for a part), and a move of it can check them:
-#
-#   [[lifecycle.transition.check]]
-#   must = "count(linked.Requirement.of.*, it.record.status != 'verified' and it.record.status != 'obsolete') == 0"
-#   message = "every requirement of it is verified"
+remark = '''
+A requirement: one thing a product (inventory's part), or any other record, must do or be, said so it can be checked.
+Requirements form a tree: one derives from another (a need, then what the product must do to meet it). Each names
+what satisfies it (parts and controlled documents) and how it is verified. It names the plm-requirement workflow,
+which walks it from draft through review: a change board member who did not write it approves it, or returns it to
+its author with why. Approved, it is locked: it changes only under a change order, which holds it in draft for its
+next revision and approves it again at that revision when the change is released, without the verification that
+ended on the revision before. A verification of it that passes and is reviewed makes it verified; one that fails
+makes it approved (unverified) again.
+
+Another type finds its requirements by their "Of" field (or "Product", for a part), and a move of it can check them:
+
+  [[lifecycle.transition.check]]
+  must = "count(linked.Requirement.of.*, it.record.status != 'verified' and it.record.status != 'obsolete') == 0"
+  message = "every requirement of it is verified"'''
 id = "Requirement"
 key = "REQ"
 label = "Requirement"
@@ -106,9 +107,10 @@ type = "choice"
 choices = ["draft", "in-review", "approved", "verified", "obsolete"]
 
 [[field]]
+remark = "by: one up at each approval: its own, or the release of a change that held it"
 name = "revision"
 type = "number"
-by = "workflow"   # one up at each approval: its own, or the release of a change that held it
+by = "workflow"
 
 [[field]]
 name = "held_by"
@@ -119,17 +121,19 @@ rel = "held-by"
 by = "workflow"
 help = "the change order that holds it in draft: it is approved again at its next revision when that change is released, not on its own"
 
-# the trace's verification column: written by plm-verification as each verification of it is planned, run and
-# reviewed, so a requirement says by which verification it stands and how that verification ended. A change that
-# releases it at its next revision clears a verification that ended (plm.release): that was of the revision before;
-# one still under way is kept and writes how it ends.
 [[field]]
+remark = '''
+the trace's verification column: written by plm-verification as each verification of it is planned, run and
+reviewed, so a requirement says by which verification it stands and how that verification ended. A change that
+releases it at its next revision clears a verification that ended (plm.release): that was of the revision before;
+one still under way is kept and writes how it ends.
+note: the trace its verification writes, not what was approved: the approval stays on this version'''
 name = "verification"
 label = "Verification"
 type = "reference"
 target = ["Verification"]
 by = "workflow"
-note = true   # the trace its verification writes, not what was approved: the approval stays on this version
+note = true
 help = "the latest verification of it: planned, run, then passed or failed when it is reviewed; one that ended is cleared when a change releases it at its next revision, which is verified again"
 
 [[field]]
@@ -149,17 +153,21 @@ by = "workflow"
 show = true
 
 [[field]]
+remark = "by: given only in the move that asks for it: never on the edit form"
 name = "obsolete_reason"
 label = "Why it is obsolete"
 type = "text"
-by = "move"   # given only in the move that asks for it: never on the edit form
+by = "move"
 
 [lifecycle]
+remark = '''
+abandoned: a review cancelled part way: back to its author
+locked: what was approved is what is verified'''
 field = "status"
 initial = "draft"
 in_use = "approved"
-abandoned = { "in-review" = "draft" }   # a review cancelled part way: back to its author
-locked = ["in-review", "approved", "verified", "obsolete"]   # what was approved is what is verified
+abandoned = { "in-review" = "draft" }
+locked = ["in-review", "approved", "verified", "obsolete"]
 
 [[lifecycle.transition]]
 from = ["draft"]
@@ -170,18 +178,19 @@ requires = ["statement"]
 must = "not record.held_by"
 message = "a change order holds it: it is approved again when that change is released"
 
-# Approving and returning it are the plm-requirement workflow's edges. The moves below are made from outside its own
-# run: a change order holds it (approved or verified, back to draft) and lets it go (a release is its edge); a
-# verification passes or fails.
-
 [[lifecycle.transition]]
+remark = '''
+Approving and returning it are the plm-requirement workflow's edges. The moves below are made from outside its own
+run: a change order holds it (approved or verified, back to draft) and lets it go (a release is its edge); a
+verification passes or fails.'''
 from = ["approved", "verified"]
 to = "draft"
 label = "Held for revision by a change order"
 by = "workflow"
 
 [[lifecycle.transition]]
-from = ["approved", "draft"]   # a verification passes; a change that held it lets it go as it was
+remark = "from: a verification passes; a change that held it lets it go as it was"
+from = ["approved", "draft"]
 to = "verified"
 label = "Verified"
 by = "workflow"

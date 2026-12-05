@@ -2,13 +2,14 @@
 
 A small model cannot reproduce exact text, but it can say what to change: "add a state on-hold", "add a choice
 cancelled to the status field". ``apply_ops`` takes the text in force and a list of such operations, and writes the text
-by editing it at the right place, as a person would: comments and the order of everything else are kept, and only the
+by editing it at the right place, as a person would: remarks and the order of everything else are kept, and only the
 lines of the change are added, replaced or removed (the diff the card shows is computed from the result, never given).
 
-The text is edited line by line, not parsed and written out again (TOML has no writer that keeps comments here). Tables
-are found by their headers (``[[state]]``, ``[lifecycle]``), a table's own lines run to the next header, and the lines
-of a comment directly above a header belong to it. Every step is checked: the result must still be TOML, and an
-operation that cannot be done says exactly why, and the text is not kept.
+The text is edited line by line, not parsed and written out again (TOML has no writer that keeps its layout). Tables
+are found by their headers (``[[state]]``, ``[lifecycle]``), and a table's own lines run to the next header: its keys,
+a ``remark`` among them (a remark is an ordinary key: what an operation does not change stays, and goes with its table
+when the table is removed; the text has no comments, ``nova/remarks.py``). Every step is checked: the result must still
+be TOML, and an operation that cannot be done says exactly why, and the text is not kept.
 
 The words are those of the definitions (state, edge, field, move) and carry nothing of a trade.
 """
@@ -112,14 +113,14 @@ def lit(v) -> str:
 
 
 # ------------------------------------------------------------------------------------------------------- tables
-_HEAD = re.compile(r"^\s*(\[\[?)\s*([^\[\]#=]+?)\s*(\]\]?)\s*(?:#.*)?$")
+_HEAD = re.compile(r"^\s*(\[\[?)\s*([^\[\]#=]+?)\s*(\]\]?)\s*$")
 _TRIPLE = re.compile(r"\"\"\"|'''")
 _KEYLINE = re.compile(r"^\s*(\"[^\"]+\"|[A-Za-z0-9_-]+)\s*=")
 
 
 class Block:
-    def __init__(self, path, array, lead, head):
-        self.path, self.array, self.lead, self.head, self.end = path, array, lead, head, 0
+    def __init__(self, path, array, head):
+        self.path, self.array, self.head, self.end = path, array, head, 0
 
 
 def _in_string(ln: str, ml):
@@ -139,8 +140,8 @@ def _in_string(ln: str, ml):
 
 
 def blocks(lines: list[str]) -> list[Block]:
-    """Every table header with where its lines run: ``lead`` (its comment lines above), ``head``, ``end`` (the next
-    table's lead). Headers inside a multi-line string are not headers."""
+    """Every table header with where its lines run: ``head`` (the header's line) and ``end`` (the next header's line).
+    Headers inside a multi-line string are not headers."""
     heads, ml = [], None
     for i, ln in enumerate(lines):
         if ml is None:
@@ -149,14 +150,10 @@ def blocks(lines: list[str]) -> list[Block]:
                 heads.append((i, re.sub(r"\s+", "", m.group(2)), len(m.group(1)) == 2))
         ml = _in_string(ln, ml)
     out = []
-    for k, (i, path, arr) in enumerate(heads):
-        lead = i
-        floor = heads[k - 1][0] if k else -1
-        while lead - 1 > floor and lines[lead - 1].lstrip().startswith("#"):
-            lead -= 1
-        out.append(Block(path, arr, lead, i))
+    for i, path, arr in heads:
+        out.append(Block(path, arr, i))
     for k, b in enumerate(out):
-        b.end = out[k + 1].lead if k + 1 < len(out) else len(lines)
+        b.end = out[k + 1].head if k + 1 < len(out) else len(lines)
     return out
 
 
@@ -168,7 +165,7 @@ def _family(bs: list[Block], i: int) -> tuple[int, int]:
             end = b.end
         else:
             break
-    return bs[i].lead, end
+    return bs[i].head, end
 
 
 def _body(bs: list[Block], i: int, lines) -> tuple[int, int]:
@@ -177,7 +174,7 @@ def _body(bs: list[Block], i: int, lines) -> tuple[int, int]:
 
 
 def _root(bs: list[Block], lines) -> tuple[int, int]:
-    return 0, bs[0].lead if bs else len(lines)
+    return 0, bs[0].head if bs else len(lines)
 
 
 def _doc_of(lines, a: int, b: int) -> dict:
@@ -245,26 +242,15 @@ def keys_in(lines, a: int, b: int) -> list[tuple[str, int, int]]:
     return out
 
 
-def _comment_of(line: str) -> str:
-    """The trailing comment of a one-line key, with the space before it ('' when none)."""
-    for m in re.finditer(r"\s+#", line):
-        try:
-            tomllib.loads(line[:m.start()])
-            return line[m.start():]
-        except tomllib.TOMLDecodeError:
-            continue
-    return ""
-
-
 def set_key(lines, a: int, b: int, key: str, value) -> None:
-    """Write key = value in the lines a..b: in place when it is there (a trailing comment is kept), else after the last
-    key. ``None`` takes the key away."""
+    """Write key = value in the lines a..b: in place when it is there, else after the last key. ``None`` takes the key
+    away."""
     for k, i, j in keys_in(lines, a, b):
         if k == key:
             if value is None:
                 del lines[i:j + 1]
             else:
-                lines[i:j + 1] = [f"{_key(key)} = {lit(value)}" + (_comment_of(lines[i]) if i == j else "")]
+                lines[i:j + 1] = [f"{_key(key)} = {lit(value)}"]
             return
     if value is None:
         return
@@ -436,7 +422,7 @@ def _add_field(kind, lines, op, i, name):
     new = _new_table("field", pairs)
     if fields:
         _, end = _family(bs, fields[-1][0])
-        insert_after(lines, end, new, bs[fields[-1][0]].lead)
+        insert_after(lines, end, new, bs[fields[-1][0]].head)
     else:
         insert_after(lines, len(lines), new)
 
@@ -620,7 +606,7 @@ def _add_state_workflow(kind, lines, op, i, name):
     states = [k for k, b in enumerate(bs) if b.path == "state" and b.array]
     if states:
         start, end = _family(bs, states[-1])
-        insert_after(lines, end, new, bs[states[-1]].lead)
+        insert_after(lines, end, new, bs[states[-1]].head)
     else:
         insert_after(lines, len(lines), new)
 
@@ -637,7 +623,7 @@ def _add_work(kind, lines, op, i, name):
     _need(op, i, name, "id")
     k = _state_index(lines, bs, op["id"], i, name)
     start, end = _family(bs, k)
-    if any(b.path == "state.work" for b in bs[k + 1:] if start <= b.lead < end):
+    if any(b.path == "state.work" for b in bs[k + 1:] if start <= b.head < end):
         raise OpError(f"op {i} ({name}): the state {op['id']!r} has work already: change it with edits")
     label = element(lines, bs, k).get("label") or op["id"]
     new = _work_lines(op["id"], op, lines, bs, i, name, str(label))

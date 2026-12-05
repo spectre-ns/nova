@@ -1,5 +1,6 @@
-# A connector for the tests (tests/test_connectors.py): invented, and neutral. It works on widgets, which the kit module
-# (tests/packs/thin-modules/kit) holds, and reads "beacons" from somewhere outside Nova.
+remark = '''
+A connector for the tests (tests/test_connectors.py): invented, and neutral. It works on widgets, which the kit module
+(tests/packs/thin-modules/kit) holds, and reads "beacons" from somewhere outside Nova.'''
 
 [connector]
 requires_core = "1"

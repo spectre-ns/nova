@@ -1,4 +1,4 @@
-# A subtask: a step of a story, always part of one.
+remark = "A subtask: a step of a story, always part of one."
 id = "Subtask"
 extends = "Issue"
 label = "Subtask"

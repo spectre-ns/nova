@@ -22,6 +22,7 @@ import re
 import tomllib
 from dataclasses import dataclass, field
 
+from . import remarks
 from .fields import check_spec, normalize
 from .sandbox import check_code
 from .workflows import DefinitionError, TEMPLATE
@@ -72,7 +73,7 @@ def known_skills(catalog) -> dict:
 def parse(source: str, catalog=None) -> Block:
     """Parse and check a block. ``catalog`` (a Pack) checks the skill a prompt block extends."""
     try:
-        doc = tomllib.loads(source)
+        doc = remarks.loads(source)
     except tomllib.TOMLDecodeError as exc:
         raise DefinitionError([f"The block is not valid TOML: {exc}"]) from None
     problems: list[str] = []

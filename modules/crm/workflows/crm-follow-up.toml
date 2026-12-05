@@ -1,3 +1,10 @@
+remark = '''
+The Interaction type names this workflow: logging an interaction starts it, and its status is this work's position.
+Written as the interaction's states and the edges between them (nova/states.py). One run is one follow-up:
+it notes who logged it, waits for its follow-up date (marked by the daily crm-follow-up-due sweep, which never moves
+the status), and follows it up; followed up, it is back where it began, which ends the run, and the next run waits
+for the next date. An email the hub refuses does not end it: the record goes to Not sent (``on_fail``) for its
+owner to answer. It replaces crm-interaction-logged, which only noted who logged it.'''
 id = "crm-follow-up"
 title = "Follow up an interaction"
 summary = """An interaction whose follow-up date has come goes to its owner (the contact's or organisation's, else who
@@ -5,13 +12,6 @@ logged it). An agent may draft the message; a person reads it and sends it, or f
 message goes only to a contact whose consent to it holds (CASL): Nova refuses it otherwise, and the follow-up is
 then Not sent until its owner follows it up another way or says it is not needed."""
 record = "Interaction"
-
-# The Interaction type names this workflow: logging an interaction starts it, and its status is this work's position.
-# Written as the interaction's states and the edges between them (nova/states.py). One run is one follow-up:
-# it notes who logged it, waits for its follow-up date (marked by the daily crm-follow-up-due sweep, which never moves
-# the status), and follows it up; followed up, it is back where it began, which ends the run, and the next run waits
-# for the next date. An email the hub refuses does not end it: the record goes to Not sent (``on_fail``) for its
-# owner to answer. It replaces crm-interaction-logged, which only noted who logged it.
 
 [start]
 to = "logged"
@@ -41,8 +41,8 @@ and record.follow_up_done != record.follow_up)"""
 instructions = """Nothing to do until its follow-up date: set one on the interaction, and on that day it goes to its
 owner."""
 
-# its date came, or a person followed it up now (a move by hand its wait takes)
 [[edge]]
+remark = "its date came, or a person followed it up now (a move by hand its wait takes)"
 id = "asked"
 label = "Follow up"
 from = "logged"
@@ -55,7 +55,8 @@ action = "record.update"
 [edge.do.params]
 ref = "{{run.record}}"
 [edge.do.params.set]
-follow_up_done = "{{record.follow_up}}"   # so a follow-up cancelled part way waits for the next date, as Not needed does
+remark = "follow_up_done: so a follow-up cancelled part way waits for the next date, as Not needed does"
+follow_up_done = "{{record.follow_up}}"
 
 [[edge.do]]
 id = "who"
@@ -110,19 +111,21 @@ type = "string"
 name = "body"
 type = "text"
 
-# how it went is the edge chosen: each ends the follow-up, back where it began (the next run waits for its next
-# date), except an email the hub refuses, which leaves it Not sent for its owner to answer
 [[edge]]
+remark = '''
+how it went is the edge chosen: each ends the follow-up, back where it began (the next run waits for its next
+date), except an email the hub refuses, which leaves it Not sent for its owner to answer'''
 id = "emailed"
 label = "Send it by email"
 from = "to-send"
 to = "logged"
 
 [[edge.do]]
+remark = "on_fail: refused (no consent, no address): not followed up, and its owner says what now"
 id = "email"
 title = "Email the contact"
 action = "message.send"
-on_fail = "not-sent"          # refused (no consent, no address): not followed up, and its owner says what now
+on_fail = "not-sent"
 [edge.do.params]
 channel = "email"
 purpose = "commercial"
@@ -131,10 +134,11 @@ subject = "{{send.subject}}"
 body = "{{send.body}}"
 
 [[edge.do]]
+remark = "after: only once the email is queued"
 id = "done"
 title = "Mark it followed up"
 action = "record.update"
-after = ["email"]             # only once the email is queued
+after = ["email"]
 [edge.do.params]
 ref = "{{run.record}}"
 [edge.do.params.set]
@@ -170,9 +174,10 @@ ref = "{{run.record}}"
 [edge.do.params.set]
 follow_up_done = "{{record.follow_up}}"
 
-# the email was refused when it was queued, so the outbox has no row for it: why is beside "Email the contact" (the
-# work's block, and the History), and the owner follows it up another way or says it is not needed
 [[state]]
+remark = '''
+the email was refused when it was queued, so the outbox has no row for it: why is beside "Email the contact" (the
+work's block, and the History), and the owner follows it up another way or says it is not needed'''
 id = "not-sent"
 label = "Not sent"
 tone = "attention"

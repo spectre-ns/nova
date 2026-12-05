@@ -409,6 +409,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import NamedTuple
 
+from . import remarks
 from . import decimals, expr, ranks
 from .workflows import NAMED_EDITORS, NAMED_MEMBERS, DefinitionError
 
@@ -1130,7 +1131,7 @@ def parse(source: str, catalog=None, *, base_ok: bool = False, parent: RecordTyp
     data class. ``numbers``: the organization's patterns for number series by type id (default: the catalog's pack's).
     Every problem is a DefinitionError, whatever shape the document has."""
     try:
-        doc = tomllib.loads(source)
+        doc = remarks.loads(source)
     except tomllib.TOMLDecodeError as exc:
         raise DefinitionError([f"The record type is not valid TOML: {exc}"]) from None
     try:
@@ -2969,7 +2970,7 @@ def parse_all(sources: dict[str, str]) -> dict[str, RecordType]:
     docs: dict[str, tuple[str, object]] = {}
     for name, src in sources.items():
         try:
-            doc = tomllib.loads(src)
+            doc = remarks.loads(src)
         except tomllib.TOMLDecodeError as exc:
             raise DefinitionError([f"{name}: not valid TOML: {exc}"]) from None
         docs[str(doc.get("id", name))] = (src, doc.get("extends"))
@@ -3139,7 +3140,7 @@ def bases() -> dict[str, RecordType]:
     if _BASES is None:
         out = {}
         for p in sorted(BASE_DIR.glob("*.toml")):
-            rt = parse(p.read_text(), base_ok=True)
+            rt = parse(remarks.read(p), base_ok=True)
             out[rt.id] = rt
         _BASES = out
     return _BASES
@@ -3728,7 +3729,7 @@ def links_as_tables(fragment: str) -> str:
     """A module's addition written with ``[links]`` as ``[[link]]`` tables instead: added after a type's own text,
     which may hold a ``[links]`` of its own, it would be that table twice."""
     try:
-        doc = tomllib.loads(fragment)
+        doc = remarks.loads(fragment)
     except tomllib.TOMLDecodeError:
         return fragment
     if not isinstance(doc.get("links"), dict):
@@ -4002,7 +4003,7 @@ def with_additions(own: str, additions: list[tuple[str, str]]) -> str:
 
 def _added_names(text: str) -> dict[str, set]:
     try:
-        doc = tomllib.loads(text)
+        doc = remarks.loads(text)
     except tomllib.TOMLDecodeError:
         return {}
     pick = lambda key, k: {str(x.get(k)) for x in doc.get(key, []) if isinstance(x, dict) and x.get(k)}  # noqa: E731

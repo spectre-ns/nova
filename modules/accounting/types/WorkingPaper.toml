@@ -1,16 +1,17 @@
-# One working paper on an engagement file: a memo, a lead sheet, a checklist, an analysis, a letter. Part of its file
-# (EngagementFile). Code makes the lead sheets from the file's trial balance (each area's accounts, this year and
-# last, the change flagged over a threshold); the assurance agent drafts a memo's words, with no figure in them; a
-# person completes a checklist or a procedure. Whoever prepared it does not review it (CAS 220, CSQM 1): the reviewer
-# signs it reviewed, or raises review notes (ReviewNote) and sends it back. Reviewed, it is locked; reopened, it is
-# prepared and reviewed again. Once its file is archived it is not reopened: a paper added after that is an addendum,
-# dated. A review's analytical procedures (1.23) are code's figures and ratios; the agent words a question for each
-# flag (no figure in it), asked of the client, and a flag the answer does not explain gets a paper of its own. An
-# audit's papers (1.25) add the audit plan (each risk against the procedures that answer it, listed in code), the
-# procedure papers with a sample code selected (CAS 530: by monetary unit or at random, from a seed it records, so it
-# is selected again the same) and the paper of journal entries code picked out by its criteria (CAS 240); each item
-# tested says whether it agrees, and an item that differs becomes a misstatement (Misstatement) when the paper is sent
-# for review, with the sample's projection.
+remark = '''
+One working paper on an engagement file: a memo, a lead sheet, a checklist, an analysis, a letter. Part of its file
+(EngagementFile). Code makes the lead sheets from the file's trial balance (each area's accounts, this year and
+last, the change flagged over a threshold); the assurance agent drafts a memo's words, with no figure in them; a
+person completes a checklist or a procedure. Whoever prepared it does not review it (CAS 220, CSQM 1): the reviewer
+signs it reviewed, or raises review notes (ReviewNote) and sends it back. Reviewed, it is locked; reopened, it is
+prepared and reviewed again. Once its file is archived it is not reopened: a paper added after that is an addendum,
+dated. A review's analytical procedures (1.23) are code's figures and ratios; the agent words a question for each
+flag (no figure in it), asked of the client, and a flag the answer does not explain gets a paper of its own. An
+audit's papers (1.25) add the audit plan (each risk against the procedures that answer it, listed in code), the
+procedure papers with a sample code selected (CAS 530: by monetary unit or at random, from a seed it records, so it
+is selected again the same) and the paper of journal entries code picked out by its criteria (CAS 240); each item
+tested says whether it agrees, and an item that differs becomes a misstatement (Misstatement) when the paper is sent
+for review, with the sample's projection.'''
 id = "WorkingPaper"
 key = "WP"
 label = "Working paper"
@@ -394,20 +395,21 @@ states = ["review"]
 not_by = ["record.prepared_by", "record.drafted_by"]
 
 [lifecycle]
+remark = "what the reviewer signs is what is on file: reopened to change it"
 field = "status"
 initial = "preparing"
-# what the reviewer signs is what is on file: reopened to change it
 locked = ["review", "reviewed"]
 abandoned = { drafting = "preparing", asking = "preparing" }
 
 [[lifecycle.transition]]
+remark = "writes: the audit plan lists the risks as they are when it is sent for review"
 from = ["preparing"]
 to = "review"
 label = "Prepared: send for review"
 asks = ["conclusion", "reviewer"]
 requires = ["conclusion", "reviewer"]
 stamp = ["prepared_by", "prepared_on"]
-writes = "accounting.assurance-plan-rows"   # the audit plan lists the risks as they are when it is sent for review
+writes = "accounting.assurance-plan-rows"
 [[lifecycle.transition.check]]
 must = "record.body != null or record.figures != null or record.checklist != null or record.plan != null or record.sample != null"
 message = "the paper says something first: its words, its figures, its checklist, its plan or the items it tested"

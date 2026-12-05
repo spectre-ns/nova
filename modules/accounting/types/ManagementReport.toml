@@ -1,7 +1,8 @@
-# A month's management report for a client the firm keeps books for, made when the month closes (when the
-# bookkeeping engagement says the client has them): each revenue and expense account this month, last month, the
-# same month last year, the year to date and its budget, worked out in code; the commentary drafted by the
-# bookkeeping agent in words with no figure; reviewed by a manager and sent on the portal.
+remark = '''
+A month's management report for a client the firm keeps books for, made when the month closes (when the
+bookkeeping engagement says the client has them): each revenue and expense account this month, last month, the
+same month last year, the year to date and its budget, worked out in code; the commentary drafted by the
+bookkeeping agent in words with no figure; reviewed by a manager and sent on the portal.'''
 id = "ManagementReport"
 key = "MRPT"
 label = "Management report"

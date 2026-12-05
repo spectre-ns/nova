@@ -1,4 +1,4 @@
-# A problem on the problem list, or a diagnosis.
+remark = "A problem on the problem list, or a diagnosis."
 id = "Condition"
 key = "PROB"
 label = "Problem"

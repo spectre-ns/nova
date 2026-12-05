@@ -1,3 +1,8 @@
+remark = '''
+The ChangeOrder type names this workflow: making a change order starts it, and its status is this work's position.
+Written as the change order's states and the edges between them (nova/states.py), listed in the order a pass
+goes through them. One pass is one run: an edge back to an earlier state (rejected, returned) ends the run there,
+the next run walks the next pass, and who reviewed it before still does not release it. Nothing else starts it.'''
 id = "plm-change"
 title = "Make a change"
 summary = """A change order from draft to released: its author writes it and sends it for review; the change board
@@ -8,17 +13,12 @@ requirements back to approved, at their next revision. Rejected or returned, it 
 pass walks it again."""
 record = "ChangeOrder"
 
-# The ChangeOrder type names this workflow: making a change order starts it, and its status is this work's position.
-# Written as the change order's states and the edges between them (nova/states.py), listed in the order a pass
-# goes through them. One pass is one run: an edge back to an earlier state (rejected, returned) ends the run there,
-# the next run walks the next pass, and who reviewed it before still does not release it. Nothing else starts it.
-
 [start]
 to = "draft"
 label = "Raised"
 
-# a pass may start rejected (with its author), under review, approved or to release: it is walked from there
 [[start.do]]
+remark = "a pass may start rejected (with its author), under review, approved or to release: it is walked from there"
 id = "from-rejected"
 title = "Walk it from rejected"
 when = "record.status == 'rejected'"
@@ -48,10 +48,11 @@ label = "Rejected"
 tone = "attention"
 
 [[state.work]]
+remark = "until: revised (back to draft), or cancelled"
 id = "revise"
 title = "Revise the change, or cancel it"
 kind = "wait"
-until = "record.status != 'rejected'"   # revised (back to draft), or cancelled
+until = "record.status != 'rejected'"
 instructions = """The board rejected it: its note says what is missing. Revise it on its page and send it again, or
 cancel it."""
 
@@ -80,10 +81,11 @@ label = "Draft"
 tone = "active"
 
 [[state.work]]
+remark = "until: sent for review (or cancelled)"
 id = "submit"
 title = "Write the change and send it for review"
 kind = "wait"
-until = "record.status != 'draft'"   # sent for review (or cancelled)
+until = "record.status != 'draft'"
 instructions = """Say why it changes, which parts, requirements and documents it changes and what else it touches,
 then send it for review on its page. Rejected, the board's note says what is missing: revise it and send it again, or cancel it.
 Whoever writes it does not review it."""
@@ -103,8 +105,9 @@ to = "cancelled"
 when = "record.status == 'cancelled'"
 
 [[edge.do]]
+remark = "title: returned at release, it still holds them"
 id = "let-go"
-title = "Let go of the parts and requirements it holds, as they were"   # returned at release, it still holds them
+title = "Let go of the parts and requirements it holds, as they were"
 action = "plm.unhold"
 
 [[state]]
@@ -113,12 +116,13 @@ label = "Review"
 tone = "attention"
 
 [[state.work]]
+remark = "not_by: whoever wrote the change does not approve it"
 id = "review"
 title = "Review the change"
 kind = "gate"
 role = "change-board"
 signer = "person"
-not_by = ["record.editors"]   # whoever wrote the change does not approve it
+not_by = ["record.editors"]
 meaning = "I approve this change order"
 meanings = { reject = "I reject this change order and return it to its author" }
 context = ["record:products", "record:inventory", "record:documents", "record:quality"]
@@ -134,13 +138,15 @@ label = "Approve"
 from = "review"
 to = "approved"
 
-# The parts and requirements are held first: one another change holds (or one in its own review) refuses the
-# approval, holding nothing, and the change goes back to its author with why. Held, each waits in draft for this
-# change alone.
 [[edge.do]]
+remark = '''
+The parts and requirements are held first: one another change holds (or one in its own review) refuses the
+approval, holding nothing, and the change goes back to its author with why. Held, each waits in draft for this
+change alone.
+action: holds each part and requirement it names; lets go, as they were, of any it held and no longer names'''
 id = "hold"
 title = "Hold each part and requirement for its next revision"
-action = "plm.hold"   # holds each part and requirement it names; lets go, as they were, of any it held and no longer names
+action = "plm.hold"
 
 [[edge.do]]
 id = "approve"
@@ -163,23 +169,26 @@ ref = "{{run.record}}"
 decision = "Not approved: {{hold.problem}}"
 
 [[edge.do]]
+remark = "to: back with its author: the next pass is the next run's"
 id = "refused"
 title = "Return the change to its author"
 when = "not hold.ok"
 after = ["not-free"]
-to = "rejected"               # back with its author: the next pass is the next run's
+to = "rejected"
 
 [[edge.do]]
+remark = "when: a change returned and sent again does not revise its documents again"
 id = "revise-documents"
 title = "Open each released document for revision"
-when = "hold.ok and record.opened != true"   # a change returned and sent again does not revise its documents again
+when = "hold.ok and record.opened != true"
 action = "record.update"
 for_each = "{{record.documents}}"
 where = "each_record.status == 'released'"
 [edge.do.params]
 ref = "{{each}}"
 [edge.do.params.set]
-status = "draft"   # a move the document's own workflow waits on: its author revises it and sends it for review
+remark = "status: a move the document's own workflow waits on: its author revises it and sends it for review"
+status = "draft"
 
 [[edge.do]]
 id = "mark-opened"
@@ -192,10 +201,11 @@ ref = "{{run.record}}"
 opened = true
 
 [[edge]]
+remark = "to: back with its author: the next pass is the next run's"
 id = "reject"
 label = "Reject"
 from = "review"
-to = "rejected"               # back with its author: the next pass is the next run's
+to = "rejected"
 
 [[edge.do]]
 id = "reject"
@@ -233,13 +243,14 @@ label = "To release"
 tone = "attention"
 
 [[state.work]]
+remark = '''
+the board member who approved it (in this pass or one before) does not release it, nor whoever revised a part or
+requirement it names since it was last in use: the release is a second person's check of the new revision'''
 id = "release"
 title = "Release the new revisions"
 kind = "gate"
 role = "product-owner"
 signer = "person"
-# the board member who approved it (in this pass or one before) does not release it, nor whoever revised a part or
-# requirement it names since it was last in use: the release is a second person's check of the new revision
 not_by = ["review", "record.parts.editors", "record.requirements.editors"]
 meaning = "I release the new revisions this change order makes"
 meanings = { return = "I return this change order without releasing it" }
@@ -258,15 +269,17 @@ from = "releasing"
 to = "implemented"
 
 [[edge.do]]
+remark = "action: the parts and requirements this change holds: in use (approved), revision up by one"
 id = "release-parts"
 title = "Put the parts back in use, and the requirements back to approved, at their next revision"
-action = "plm.release"   # the parts and requirements this change holds: in use (approved), revision up by one
+action = "plm.release"
 
 [[edge]]
+remark = "to: the next pass is the next run's"
 id = "return"
 label = "Return to its author"
 from = "releasing"
-to = "draft"                  # the next pass is the next run's
+to = "draft"
 
 [[edge.do]]
 id = "returned"

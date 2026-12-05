@@ -1,7 +1,8 @@
-# A corporation's tax figures for a fiscal year, from its final trial balance (pinned), for keying into the firm's
-# certified tax software: the GIFI's Schedules 100 (balance sheet) and 125 (income statement), Schedule 8 (capital
-# cost allowance, from the fixed-asset register) and Schedule 1 (net income for tax). Worked out in code; a manager
-# or partner reviews them and marks them ready, signed. The hub files nothing with the CRA.
+remark = '''
+A corporation's tax figures for a fiscal year, from its final trial balance (pinned), for keying into the firm's
+certified tax software: the GIFI's Schedules 100 (balance sheet) and 125 (income statement), Schedule 8 (capital
+cost allowance, from the fixed-asset register) and Schedule 1 (net income for tax). Worked out in code; a manager
+or partner reviews them and marks them ready, signed. The hub files nothing with the CRA.'''
 id = "T2Figures"
 key = "T2F"
 label = "T2 figures"
@@ -314,8 +315,8 @@ stamp = ["approved_by", "approved_on"]
 must = "record.problems == null"
 message = "a problem stops them (on their page): clear it first"
 
-# The opening UCC entered or changed, they are worked out again
 [[lifecycle.transition]]
+remark = "The opening UCC entered or changed, they are worked out again"
 from = ["review"]
 to = "figuring"
 label = "Work them out again"

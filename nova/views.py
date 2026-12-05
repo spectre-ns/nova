@@ -210,6 +210,7 @@ import tomllib
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
+from . import remarks
 from . import expr
 from . import schema
 from . import views_query
@@ -854,7 +855,7 @@ def _numbers_problems(w: dict, kind: str, src, where: str) -> list[str]:
 
 def parse(source: str, catalog=None) -> View:
     try:
-        doc = tomllib.loads(source)
+        doc = remarks.loads(source)
     except tomllib.TOMLDecodeError as exc:
         raise DefinitionError([f"The view is not valid TOML: {exc}"]) from None
     problems = []
@@ -1007,7 +1008,7 @@ def doc_of(source: str) -> dict:
     """The editor's document from a view's text (the organization's own part): its keys as written, each widget's
     filter as pickers when its condition is one they can show. Invalid TOML raises DefinitionError."""
     try:
-        doc = tomllib.loads(schema.own_text(source) if source.strip() else "")
+        doc = remarks.loads(schema.own_text(source) if source.strip() else "")
     except tomllib.TOMLDecodeError as exc:
         raise DefinitionError([f"The view is not valid TOML: {exc}"]) from None
     out = {k: doc[k] for k in doc if k != "widget"}

@@ -1,11 +1,12 @@
-# A request to someone outside the client to confirm a balance (CAS 505): its bank, a lender, a customer, a supplier,
-# its lawyer. Part of its engagement file. Code drafts one for each bank and loan account with a balance when the
-# file takes the year; the team adds others. A senior names the party and their address and sends it for approval;
-# a partner or manager who did not prepare it signs its release, and only then does code write the request on the
-# firm's letterhead and send it, by email through the outbox, to the party's own address (never the client's, and
-# never through the client). A request sent on paper is the same: the signed release makes the letter, and the team
-# posts it. Their reply is recorded on its page (by email or from paper): a balance that differs says why. With no
-# reply, the alternative procedures done are recorded instead (CAS 505.12).
+remark = '''
+A request to someone outside the client to confirm a balance (CAS 505): its bank, a lender, a customer, a supplier,
+its lawyer. Part of its engagement file. Code drafts one for each bank and loan account with a balance when the
+file takes the year; the team adds others. A senior names the party and their address and sends it for approval;
+a partner or manager who did not prepare it signs its release, and only then does code write the request on the
+firm's letterhead and send it, by email through the outbox, to the party's own address (never the client's, and
+never through the client). A request sent on paper is the same: the signed release makes the letter, and the team
+posts it. Their reply is recorded on its page (by email or from paper): a balance that differs says why. With no
+reply, the alternative procedures done are recorded instead (CAS 505.12).'''
 id = "BalanceConfirmation"
 key = "CONF"
 label = "BalanceConfirmation"
@@ -167,10 +168,10 @@ states = ["approval"]
 not_by = ["record.prepared_by"]
 
 [lifecycle]
+remark = "what is approved is the request as it stands: back to draft to change it"
 field = "status"
 initial = "draft"
 final = ["replied", "no-reply", "withdrawn"]
-# what is approved is the request as it stands: back to draft to change it
 locked = ["approval", "sent"]
 
 [[lifecycle.transition]]

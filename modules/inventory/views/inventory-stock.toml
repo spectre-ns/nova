@@ -18,10 +18,10 @@ group_by = "status"
 columns = ["part", "lot", "serial", "quantity", "location", "expiry"]
 
 [[widget]]
+remark = "a part being revised, or held by a change, is still stocked as last approved: it runs low all the same"
 kind = "table"
 title = "Running low"
 type = "Part"
-# a part being revised, or held by a change, is still stocked as last approved: it runs low all the same
 where = "record.status != 'obsolete' and record.minimum_stock != null and record.available <= record.minimum_stock"
 columns = ["code", "name", "available", "minimum_stock", "reorder_quantity", "status"]
 

@@ -1,6 +1,7 @@
+remark = "organization_rules: a comment on a pull request is in no trade's words"
 id = "github-comment"
 title = "Comment on a pull request"
-organization_rules = false   # a comment on a pull request is in no trade's words
+organization_rules = false
 instructions = """
 This skill belongs to the person's own work, not to an agent: the person who started "Comment on this pull request"
 reads their comment and sends it. It is named only so that the comment is checked as it is given (no link outside the

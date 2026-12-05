@@ -1,8 +1,9 @@
-# Core base type: a limit the person a file is about puts on who sees what of it (a consent directive, a lockbox, a
-# staff member's own chart masked from colleagues). The core reads a restriction through these fields only
-# (``nova/restrictions.py``): while it is active, what it masks of its subject's file is withheld from every
-# member it does not allow, on every page, list, search, export, MCP call and agent context, and the reader is told
-# that something is withheld. A member whose role may override (``break_glass``) opens it with a reason, on the track.
+remark = '''
+Core base type: a limit the person a file is about puts on who sees what of it (a consent directive, a lockbox, a
+staff member's own chart masked from colleagues). The core reads a restriction through these fields only
+(``nova/restrictions.py``): while it is active, what it masks of its subject's file is withheld from every
+member it does not allow, on every page, list, search, export, MCP call and agent context, and the reader is told
+that something is withheld. A member whose role may override (``break_glass``) opens it with a reason, on the track.'''
 id = "Restriction"
 label = "Restriction"
 abstract = true

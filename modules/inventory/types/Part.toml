@@ -1,7 +1,11 @@
-# A part: something kept in stock, as the catalogue names it (InvenTree's part). Its stock is held as lots (stock
-# items), one quantity of it in one place. What it has on hand, available and held is summed from its lots whenever a
-# stock move or a build posts, never typed in. A part with a bill of materials is an assembly: a build makes it from
-# the parts its bill names, and the bill is approved with the part (a build uses the bill last approved).
+remark = '''
+A part: something kept in stock, as the catalogue names it (InvenTree's part). Its stock is held as lots (stock
+items), one quantity of it in one place. What it has on hand, available and held is summed from its lots whenever a
+stock move or a build posts, never typed in. A part with a bill of materials is an assembly: a build makes it from
+the parts its bill names, and the bill is approved with the part (a build uses the bill last approved).
+covers: its approval covers its tests: they do not change while it is in review
+A new part is in use at once, unless the policy in force asks for each part to be approved first (regulated): then
+it waits in draft, is submitted, and quality signs it. A part being revised keeps being used as last approved.'''
 id = "Part"
 key = "PART"
 label = "Part"
@@ -11,9 +15,7 @@ title = "{code} {name}"
 flag = "status"
 order = 39
 unique = ["code"]
-covers = ["TestTemplate"]   # its approval covers its tests: they do not change while it is in review
-# A new part is in use at once, unless the policy in force asks for each part to be approved first (regulated): then
-# it waits in draft, is submitted, and quality signs it. A part being revised keeps being used as last approved.
+covers = ["TestTemplate"]
 workflow = { id = "inventory-part", when = "record.status in ['draft', 'in-review']" }
 summary = "Something kept in stock: what it is, how it is tracked, and how much of it there is."
 
@@ -131,12 +133,13 @@ rel = "specified-by"
 help = "the documents that say what it must be: a drawing, a specification, a standard"
 
 [[field]]
+remark = "note: the stock moves' count, not what was approved: the part's approval stays on this version"
 name = "on_hand"
 label = "On hand"
 type = "decimal"
 scale = 3
 by = "workflow"
-note = true   # the stock moves' count, not what was approved: the part's approval stays on this version
+note = true
 help = "every lot with stock in it, held or not: summed when a stock move or a build posts"
 
 [[field]]
@@ -166,10 +169,11 @@ name = "notes"
 type = "text"
 
 [[field]]
+remark = "by: given only in the move that asks for it: never on the edit form"
 name = "obsolete_reason"
 label = "Why it is obsolete"
 type = "text"
-by = "move"   # given only in the move that asks for it: never on the edit form
+by = "move"
 
 [[field]]
 name = "held_by"
@@ -203,10 +207,10 @@ from = ["draft"]
 to = "in-review"
 label = "Submit for approval"
 
-# The moves its workflow makes (in use at once, approve, send back) are the inventory-part workflow's edges; only the
-# moves people make by hand are listed here. Where cancelled work leaves it is abandoned, above.
-
 [[lifecycle.transition]]
+remark = '''
+The moves its workflow makes (in use at once, approve, send back) are the inventory-part workflow's edges; only the
+moves people make by hand are listed here. Where cancelled work leaves it is abandoned, above.'''
 from = ["active"]
 to = "draft"
 label = "Revise"

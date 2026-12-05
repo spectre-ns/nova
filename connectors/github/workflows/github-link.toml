@@ -28,8 +28,8 @@ labels = { link = "Link it", unlink = "Remove a link made by hand" }
 default = "link"
 required = true
 
-# Only acts: the pull request is not changed but for its link, which is the workflow's to write (nobody else may).
 [start]
+remark = "Only acts: the pull request is not changed but for its link, which is the workflow's to write (nobody else may)."
 label = "Link changed"
 
 [[start.do]]

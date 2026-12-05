@@ -1,12 +1,13 @@
-# A nonconformance (ISO 13485 8.3, 21 CFR 820 via the QMSR): stock found not to conform, wherever it was found (at
-# receiving, in production, from a complaint), held until its fate is decided and signed. It names the
-# inventory-nonconformance workflow: starting it holds every lot it names at once (containment needs no signature),
-# then whoever investigates proposes a disposition (use as is, under a written concession; rework; return to the
-# supplier, under its return authorisation; scrap; or not nonconforming after all), quality signs it (never whoever
-# reported it, when the policy asks for a second person), and the held stock is released, returned or written off by
-# posted moves that name it as their authority. Reworked stock stays held until the rework is verified. It is closed
-# once verified, with a corrective action linked when one was opened. Under a policy that asks for one
-# (nc_required: regulated), held stock leaves quarantine only by its nonconformance's disposition.
+remark = '''
+A nonconformance (ISO 13485 8.3, 21 CFR 820 via the QMSR): stock found not to conform, wherever it was found (at
+receiving, in production, from a complaint), held until its fate is decided and signed. It names the
+inventory-nonconformance workflow: starting it holds every lot it names at once (containment needs no signature),
+then whoever investigates proposes a disposition (use as is, under a written concession; rework; return to the
+supplier, under its return authorisation; scrap; or not nonconforming after all), quality signs it (never whoever
+reported it, when the policy asks for a second person), and the held stock is released, returned or written off by
+posted moves that name it as their authority. Reworked stock stays held until the rework is verified. It is closed
+once verified, with a corrective action linked when one was opened. Under a policy that asks for one
+(nc_required: regulated), held stock leaves quarantine only by its nonconformance's disposition.'''
 id = "Nonconformance"
 key = "NC"
 label = "Nonconformance"
@@ -194,39 +195,43 @@ type = "text"
 by = "workflow"
 
 [[field]]
+remark = "by: given only in the move that asks for it: never on the edit form"
 name = "void_reason"
 label = "Why it was voided"
 type = "text"
-by = "move"   # given only in the move that asks for it: never on the edit form
+by = "move"
 
 [[field]]
 name = "status"
 type = "choice"
 choices = ["open", "disposition", "rework", "verification", "closed", "void"]
 
-# The corrective action opened for it (a CAPA, or whatever record an organization keeps one in): linked before it is closed
-# with a corrective action.
 [[link]]
+remark = '''
+The corrective action opened for it (a CAPA, or whatever record an organization keeps one in): linked before it is closed
+with a corrective action.'''
 rel = "corrective-action"
 label = "Corrective action"
 to = ["Record"]
 help = "the corrective action opened for it"
 back = "Nonconformance it corrects"
 
-# Once its disposition is signed, it is what was signed: verification is open only so its corrective action can be
-# linked and its verification written.
 [[check]]
+remark = '''
+Once its disposition is signed, it is what was signed: verification is open only so its corrective action can be
+linked and its verification written.'''
 when = "record.status in ['rework', 'verification', 'closed']"
 must = "record.disposition == record.disposed"
 message = "the disposition is the one that was signed: send it back to change it"
 
 [lifecycle]
+remark = '''
+its work cancelled (only once it holds no stock): proposed again from open; reworked or in verification, it stays
+there and is walked again from there'''
 field = "status"
 initial = "open"
 locked = ["disposition", "rework"]
 final = ["closed", "void"]
-# its work cancelled (only once it holds no stock): proposed again from open; reworked or in verification, it stays
-# there and is walked again from there
 abandoned = { disposition = "open", rework = "rework", verification = "verification" }
 
 [[lifecycle.transition]]
@@ -246,10 +251,10 @@ when = "record.disposition == 'return'"
 must = "record.rma != null and record.rma != ''"
 message = "a return needs the supplier's return authorisation (RMA)"
 
-# The moves its workflow makes (to rework, to verification, closed, sent back) are the inventory-nonconformance
-# workflow's edges; only the moves people make by hand are listed here.
-
 [[lifecycle.transition]]
+remark = '''
+The moves its workflow makes (to rework, to verification, closed, sent back) are the inventory-nonconformance
+workflow's edges; only the moves people make by hand are listed here.'''
 from = ["open"]
 to = "void"
 label = "Void it"

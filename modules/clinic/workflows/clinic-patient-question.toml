@@ -17,14 +17,18 @@ or a draft the front desk will not send, goes to a nurse, and the nurse's answer
 """
 
 [trigger]
+remark = '''
+one_open_per: the same submission twice (a double press, two people typing in one call)...
+one_open_same: ...with the same words...
+one_open_within: ...a moment ago starts one; any other message is its own'''
 starters = ["clinic-front-desk", "clinic-nurse", "clinic-physician", "clinic-patient-portal"]
 event = "patient.question"
-one_open_per = "subject"           # the same submission twice (a double press, two people typing in one call)...
-one_open_same = ["input.question"] # ...with the same words...
-one_open_within = "10m"            # ...a moment ago starts one; any other message is its own
+one_open_per = "subject"
+one_open_same = ["input.question"]
+one_open_within = "10m"
 
-# Started on the patient (the portal, the desk), the run files the message on the chart and handles it.
 [new_record]
+remark = "Started on the patient (the portal, the desk), the run files the message on the chart and handles it."
 status = "in-progress"
 direction = "in"
 channel = "portal"
@@ -33,18 +37,18 @@ body = "{{input.question}}"
 handling = "received"
 
 [[input]]
+remark = '''
+Written as the message's states (where it waits, and the work done there) and the edges between them (what the
+person working it chose, with the automations that run on the way). See nova/states.py.'''
 name = "question"
 type = "text"
 label = "The patient's message"
 required = true
 
-# ---------------------------------------------------------------------------------------------------------------
-# Written as the message's states (where it waits, and the work done there) and the edges between them (what the
-# person working it chose, with the automations that run on the way). See nova/states.py.
-
-# Received: screened by code for red flags, and the patient told at once what to do in an emergency. A red flag goes
-# to a nurse to call now; a message plainly about paperwork to an agent's draft; anything else to a nurse.
 [start]
+remark = '''
+Received: screened by code for red flags, and the patient told at once what to do in an emergency. A red flag goes
+to a nurse to call now; a message plainly about paperwork to an agent's draft; anything else to a nurse.'''
 to = "with-nurse"
 label = "Received"
 
@@ -71,16 +75,15 @@ title = "Have a reply drafted (paperwork only)"
 when = "screen.routine == true"
 to = "drafting"
 
-# last, so a red flag wins over anything else the screen said
 [[start.do]]
+remark = "last, so a red flag wins over anything else the screen said"
 id = "red-flag"
 title = "Have a nurse call now (red flag)"
 when = "screen.red_flag == true"
 to = "to-call"
 
-# --- a red flag: a nurse calls now ------------------------------------------------------------------------------
-
 [[state]]
+remark = "a red flag: a nurse calls now"
 id = "to-call"
 label = "To call now"
 tone = "attention"
@@ -126,8 +129,8 @@ label = "Could not reach"
 from = "to-call"
 to = "not-reached"
 
-# Nobody reached: a physician decides. Reached, the message is answered; otherwise it is closed with what they did.
 [[state]]
+remark = "Nobody reached: a physician decides. Reached, the message is answered; otherwise it is closed with what they did."
 id = "not-reached"
 label = "Could not reach"
 tone = "attention"
@@ -191,9 +194,8 @@ action = "record.update"
 [edge.do.params.set]
 status = "completed"
 
-# --- paperwork: an agent drafts, the front desk checks and sends ---------------------------------------------
-
 [[state]]
+remark = "paperwork: an agent drafts, the front desk checks and sends"
 id = "drafting"
 label = "Reply being drafted"
 tone = "active"
@@ -212,8 +214,8 @@ context = ["record:clinic-demographics", "input.question"]
 question = "{{input.question}}"
 tone = "warm"
 
-# A draft the agent says needs a clinician goes to a nurse instead of the front desk.
 [[edge]]
+remark = "A draft the agent says needs a clinician goes to a nurse instead of the front desk."
 id = "drafted"
 label = "Drafted"
 from = "drafting"
@@ -264,9 +266,8 @@ label = "Needs a clinician"
 from = "to-check"
 to = "with-nurse"
 
-# --- anything else: a nurse answers ------------------------------------------------------------------------------
-
 [[state]]
+remark = "anything else: a nurse answers"
 id = "with-nurse"
 label = "With a nurse"
 tone = "active"
@@ -302,9 +303,8 @@ to = "{{run.subject}}"
 subject = "Your question"
 body = "{{clinician.answer}}"
 
-# --- answered, then closed -----------------------------------------------------------------------------------------
-
 [[state]]
+remark = "answered, then closed"
 id = "answered"
 label = "Answered"
 tone = "done"

@@ -1,17 +1,18 @@
-# An account of a client's books: its number and name, what kind of account it is (an asset, a liability, equity,
-# revenue or an expense), the group it is shown in on the statements, and its GIFI code (the CRA's code for it on a
-# corporation's T2, checked against its kind's range). The line of the client's return it stands for (``category``,
-# the same words a statement's line is placed with) ties the books to the T1: a line placed on "office" is posted to
-# the office account, and the return reads the account's total.
-#
-# A client's chart is copied from one of the firm's standard charts when their bookkeeping engagement opens
-# (StandardChart). A bank account or a credit card is added the first time one of its statements is posted, by its
-# last four digits (never its full number), with its opening balance. An account with entries is closed, never
-# deleted: a closed account takes no new entries.
-#
-# For a client whose books are kept in their own software, an account is also known by that software's name and
-# number for it (``known_as``, ``their_number``): a file imported from it is matched by them, and an entry exported
-# to it is named by them (BooksImport, BooksExport).
+remark = '''
+An account of a client's books: its number and name, what kind of account it is (an asset, a liability, equity,
+revenue or an expense), the group it is shown in on the statements, and its GIFI code (the CRA's code for it on a
+corporation's T2, checked against its kind's range). The line of the client's return it stands for (``category``,
+the same words a statement's line is placed with) ties the books to the T1: a line placed on "office" is posted to
+the office account, and the return reads the account's total.
+
+A client's chart is copied from one of the firm's standard charts when their bookkeeping engagement opens
+(StandardChart). A bank account or a credit card is added the first time one of its statements is posted, by its
+last four digits (never its full number), with its opening balance. An account with entries is closed, never
+deleted: a closed account takes no new entries.
+
+For a client whose books are kept in their own software, an account is also known by that software's name and
+number for it (``known_as``, ``their_number``): a file imported from it is matched by them, and an entry exported
+to it is named by them (BooksImport, BooksExport).'''
 id = "Account"
 key = "ACCT"
 label = "Account"

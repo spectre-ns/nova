@@ -126,6 +126,7 @@ import re
 import tomllib
 from dataclasses import dataclass, field
 
+from . import remarks
 from . import expr
 from .expr import shift_date  # noqa: F401 - date arithmetic in {{...}}, as in conditions
 from .fields import check_spec, normalize
@@ -205,6 +206,14 @@ class DefinitionError(ValueError):
     def __init__(self, problems: list[str]):
         super().__init__("\n".join(problems))
         self.problems = problems
+
+
+def no_comments(source: str, where: str = "") -> None:
+    """Refuse a definition's text that carries a ``#`` comment: ``remark = "..."`` says what a comment would
+    (``nova/remarks.py``). A ``DefinitionError`` naming the lines."""
+    problems = remarks.comment_problems(source, where)
+    if problems:
+        raise DefinitionError(problems)
 
 
 def _requires_links(raw, where: str) -> tuple[list[dict], list[str]]:
@@ -354,7 +363,7 @@ def parse(source: str, catalog=None) -> Workflow:
     version is read by the same rules, whenever it was approved: one in force that a newer rule refuses is not read
     (``Hub.workflows`` leaves it out and says why) until a version that passes is approved."""
     try:
-        doc = tomllib.loads(source)
+        doc = remarks.loads(source)
     except tomllib.TOMLDecodeError as exc:
         raise DefinitionError([f"The workflow is not valid TOML: {exc}"]) from None
     problems: list[str] = []

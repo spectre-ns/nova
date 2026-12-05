@@ -1,3 +1,8 @@
+remark = '''
+The Supplier type names this workflow: a supplier moved to proposed is walked by it, and its status is this work's
+position. Written as the supplier's states and the edges between them (nova/states.py), listed in the order a
+pass goes through them. Sent back, it is listed again, which ends the pass; proposed again, the next run walks it.
+A suspension, a revision and a disqualification are moves people make by hand, outside this work.'''
 id = "inventory-supplier"
 title = "Approve a supplier"
 summary = """A supplier proposed for approval is checked (it says what it is approved for and until when, and the
@@ -5,11 +10,6 @@ parts its sources list are written on it), then quality signs it: approved for t
 date, by someone other than whoever wrote it when the policy asks for a second person. One sent back is listed again,
 with the reason. Below the regulated level nothing asks for it: a supplier is just listed."""
 record = "Supplier"
-
-# The Supplier type names this workflow: a supplier moved to proposed is walked by it, and its status is this work's
-# position. Written as the supplier's states and the edges between them (nova/states.py), listed in the order a
-# pass goes through them. Sent back, it is listed again, which ends the pass; proposed again, the next run walks it.
-# A suspension, a revision and a disqualification are moves people make by hand, outside this work.
 
 [start]
 to = "proposed"
@@ -26,9 +26,10 @@ title = "Check the proposal and list the parts it covers"
 action = "inventory.supplier-check"
 
 [[start.do]]
+remark = "when: inventory.supplier-check wrote why on the supplier"
 id = "refused"
 title = "List it again: it cannot be approved as it is"
-when = "not check.ok"           # inventory.supplier-check wrote why on the supplier
+when = "not check.ok"
 to = "listed"
 
 [[state]]
@@ -41,10 +42,11 @@ id = "proposed"
 label = "Proposed"
 tone = "attention"
 
-# Two alternative pieces of work, as the policy's sign-off says: by someone other than whoever wrote the supplier as it
-# stands (second), or by them too (a one-person shop that still approves its suppliers). A gate nobody may take would
-# block for good.
 [[state.work]]
+remark = '''
+Two alternative pieces of work, as the policy's sign-off says: by someone other than whoever wrote the supplier as it
+stands (second), or by them too (a one-person shop that still approves its suppliers). A gate nobody may take would
+block for good.'''
 id = "approve"
 title = "Approve the supplier"
 kind = "gate"
@@ -90,10 +92,11 @@ approved_on = "{{run.today}}"
 return_reason = ""
 
 [[edge]]
+remark = "to: listed again: proposed again, the next run walks it"
 id = "send-back"
 label = "Send back"
 from = "proposed"
-to = "listed"                   # listed again: proposed again, the next run walks it
+to = "listed"
 
 [[edge.do]]
 id = "sent-back"

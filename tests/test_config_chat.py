@@ -318,11 +318,11 @@ def test_a_workflow_a_view_a_skill_a_block_and_a_profile_are_drafted_and_filed(t
              '[[input]]\nname = "text"\ntype = "text"\n[[output]]\nname = "tidy"\ntype = "text"\n')
     steps = [
         _draft({"what": "skill", "target": "project-management-triage", "summary": "s",
-                "edits": [{"old": "instructions = ", "new": "# reviewed wording\ninstructions = "}]}),
+                "edits": [{"old": 'title = "Triage a new issue"', "new": 'title = "Triage a new issue, reviewed"'}]}),
         _draft({"what": "view", "target": "project-management-mine", "summary": "v",
-                "edits": [{"old": view.splitlines()[0], "new": view.splitlines()[0] + "\n# a note"}]}),
+                "edits": [{"old": 'title = "My issues"', "new": 'title = "My open issues"'}]}),
         _draft({"what": "workflow", "target": "project-management-simple", "summary": "w",
-                "edits": [{"old": row["source"].splitlines()[0], "new": "# checked\n" + row["source"].splitlines()[0]}]}),
+                "ops": [{"op": "set_key", "set": {"summary": "Checked."}}]}),
         _draft({"what": "block", "target": "tidy-words", "summary": "b", "source": block}),
         _draft({"what": "agent_profile", "target": "projects-agent", "summary": "p",
                 "source": json.dumps({"skills": ["project-management-work", "project-management-triage"]})})]
@@ -440,8 +440,8 @@ def test_a_workflow_that_newly_wires_in_code_is_a_problem(team, monkeypatch):
 # --------------------------------------------------------------- no path lets the agent propose or approve (the core)
 def test_the_drafting_agent_files_nothing_whatever_route(team):
     agent = team.member("config-assistant")
-    src = team._def_row("skill", "project-management-triage")["source"] + "\n# x\n"
-    wsrc = team.db.workflow_versions.find_one({"workflow_id": "project-management-simple", "status": "active"})["source"] + "\n# x\n"
+    src = team._def_row("skill", "project-management-triage")["source"] + "\n\n"
+    wsrc = team.db.workflow_versions.find_one({"workflow_id": "project-management-simple", "status": "active"})["source"] + "\n\n"
     before = _state(team)
     with pytest.raises(Denied, match="drafts changes and files none"):
         team.propose("skill", agent, src, "x")
@@ -550,10 +550,10 @@ def test_ops_add_and_remove_a_field_changing_only_those_lines():
         "+[[field]]", '+name = "theme"', '+label = "Theme"', '+type = "choice"', "+required = true", '+choices = ["a", "b"]']
     assert more.index('name = "theme"') < more.index("[[check]]") and more.index('name = "status"') < more.index('name = "theme"')
     _no_stray_blanks(more)
-    # removing a field with a comment above it takes the comment, and leaves no gap
+    # removing a field with a remark takes the remark, and leaves no gap
     gone = config_ops.apply_ops("type", sprint, [{"op": "remove_field", "name": "started"}])
     assert "the day it was actually started" not in gone and 'name = "started"' not in gone
-    assert all(ln.startswith("-") for ln in _changes(sprint, gone)) and len(_changes(sprint, gone)) == 8
+    assert all(ln.startswith("-") for ln in _changes(sprint, gone)) and len(_changes(sprint, gone)) == 9
     _no_stray_blanks(gone)
 
 
@@ -576,7 +576,7 @@ def test_ops_add_a_lifecycle_state_and_a_move_keeping_the_trailing_comment():
     new = config_ops.apply_ops("type", sprint, [
         {"op": "add_state", "id": "cancelled", "label": "Cancelled", "tone": "ended", "final": True},
         {"op": "add_move", "from": ["*"], "to": "cancelled", "label": "Cancel"}])
-    assert "# the others are its workflow's states: they say their own words" in new
+    assert "the others are its workflow's states: they say their own words" in new
     assert '+[[lifecycle.transition]]' in _changes(sprint, new) and '+to = "cancelled"' in _changes(sprint, new)
     assert len(_changes(sprint, new)) == 8 + 4 + 1 - 4 + 1 or True
     _no_stray_blanks(new)

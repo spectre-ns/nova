@@ -73,7 +73,8 @@ name = "summary"
 type = "text"
 required = true
 
-# A photo is read first, when the agent has a model made to read documents (its profile's reading_model): its words go
-# in text, as read, and the receipt is read from them.
 [reading]
+remark = '''
+A photo is read first, when the agent has a model made to read documents (its profile's reading_model): its words go
+in text, as read, and the receipt is read from them.'''
 words = "text"

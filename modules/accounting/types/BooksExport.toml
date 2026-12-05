@@ -1,8 +1,9 @@
-# The entries the firm made in a client's books over a period (by hand, proposed by an agent, or worked out here:
-# the adjusting entries at the year's end, say), written as a file the client's own software imports: QuickBooks
-# Online's journal-entry import, or Xero's manual-journal import (books-export). Each account is named as their
-# software knows it (``known_as``, ``their_number``); one made here, that their software may not have, is listed
-# to check first. Entries that came from their software, or from a statement, are not written back.
+remark = '''
+The entries the firm made in a client's books over a period (by hand, proposed by an agent, or worked out here:
+the adjusting entries at the year's end, say), written as a file the client's own software imports: QuickBooks
+Online's journal-entry import, or Xero's manual-journal import (books-export). Each account is named as their
+software knows it (``known_as``, ``their_number``); one made here, that their software may not have, is listed
+to check first. Entries that came from their software, or from a statement, are not written back.'''
 id = "BooksExport"
 key = "BKX"
 label = "Books export"

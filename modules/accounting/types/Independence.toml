@@ -1,9 +1,10 @@
-# One member of an assurance engagement's team saying whether they are independent of the client (CSQM 1, CAS 220,
-# the CPA Code's independence rules): any threat they see (a financial interest, a family or business relationship,
-# having kept the books they would review), and the safeguards against it. Part of the engagement. Made for each of
-# the team (and the quality reviewer) as the engagement waits to be accepted; a manager adds one for anyone who joins
-# the team later. Each declares their own, signed: nobody declares for another. A partner does not accept the
-# engagement until all of them have (a review or an audit only when all are independent).
+remark = '''
+One member of an assurance engagement's team saying whether they are independent of the client (CSQM 1, CAS 220,
+the CPA Code's independence rules): any threat they see (a financial interest, a family or business relationship,
+having kept the books they would review), and the safeguards against it. Part of the engagement. Made for each of
+the team (and the quality reviewer) as the engagement waits to be accepted; a manager adds one for anyone who joins
+the team later. Each declares their own, signed: nobody declares for another. A partner does not accept the
+engagement until all of them have (a review or an audit only when all are independent).'''
 id = "Independence"
 key = "IND"
 label = "Independence declaration"
@@ -88,10 +89,10 @@ roles = ["accounting-partner", "accounting-manager", "accounting-senior", "accou
 states = ["asked"]
 
 [lifecycle]
+remark = "what each declared is theirs: nobody changes it (a manager may still withdraw it)"
 field = "status"
 initial = "asked"
 final = ["withdrawn"]
-# what each declared is theirs: nobody changes it (a manager may still withdraw it)
 locked = ["declared", "not-independent"]
 
 [[lifecycle.transition]]
@@ -119,8 +120,8 @@ stamp = ["declared_by", "declared_on"]
 must = "record.declared_by == record.member"
 message = "each says so of themselves: only the member it names does"
 
-# a manager's correction, whoever's declaration it is: they left the team, or were never on it
 [[lifecycle.transition]]
+remark = "a manager's correction, whoever's declaration it is: they left the team, or were never on it"
 from = ["asked", "declared", "not-independent"]
 to = "withdrawn"
 label = "Withdraw (not on the team)"

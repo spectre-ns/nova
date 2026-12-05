@@ -1,9 +1,10 @@
-# A verification: one run of a test, inspection, analysis or demonstration that shows whether requirements are met.
-# It names the requirements it verifies, the protocol it follows (a controlled document, or its own steps) and what
-# this run must show. It names the plm-verification workflow: the person it is planned for runs it and records the
-# result and evidence; a second person, never whoever ran it, reviews it and signs it passed (its approved
-# requirements become verified), failed (its verified requirements are approved, unverified, again), or to be run
-# again. A failed verification starts nothing: what to do about it (a change order, a CAPA) is a person's call.
+remark = '''
+A verification: one run of a test, inspection, analysis or demonstration that shows whether requirements are met.
+It names the requirements it verifies, the protocol it follows (a controlled document, or its own steps) and what
+this run must show. It names the plm-verification workflow: the person it is planned for runs it and records the
+result and evidence; a second person, never whoever ran it, reviews it and signs it passed (its approved
+requirements become verified), failed (its verified requirements are approved, unverified, again), or to be run
+again. A failed verification starts nothing: what to do about it (a change order, a CAPA) is a person's call.'''
 id = "Verification"
 key = "VER"
 label = "Verification"
@@ -116,10 +117,13 @@ must = "record.deviation != null and record.deviation != ''"
 message = "a result with a deviation says what the deviation was"
 
 [lifecycle]
+remark = '''
+abandoned: a review cancelled part way: it is run again
+locked: what was reviewed is what was run'''
 field = "status"
 initial = "planned"
-abandoned = { "executed" = "planned" }   # a review cancelled part way: it is run again
-locked = ["executed", "passed", "failed"]   # what was reviewed is what was run
+abandoned = { "executed" = "planned" }
+locked = ["executed", "passed", "failed"]
 
 [[lifecycle.transition]]
 from = ["planned"]
@@ -129,10 +133,10 @@ asks = ["result", "findings", "deviation"]
 requires = ["result", "findings"]
 stamp = ["executed_by", "executed_on"]
 
-# Passing, failing and running it again are the plm-verification workflow's edges; only the move people make by hand
-# is listed here, and what passing it needs.
-
 [[lifecycle.transition]]
+remark = '''
+Passing, failing and running it again are the plm-verification workflow's edges; only the move people make by hand
+is listed here, and what passing it needs.'''
 from = ["executed"]
 to = "passed"
 label = "Passed"

@@ -1,19 +1,25 @@
-# A proposal for one solicitation topic (an SBIR or STTR one, for instance) the lead picked from a batch, a page in the wiki tree under that batch. Its application is
-# drafted by the analyst agent, kept by its SME as the page's own body, reviewed by the SME and a manager, submitted to the
-# agency and closed by the agency's answer, or withdrawn. Its status is where the proposal's own workflow, contracts-proposal, has it. The
-# topic's words are copied from the batch's row as they were read: written by a stranger, shown to people, and to an agent only
-# through the module's provider. Its class is contracts, so a reader who may not read the contracts class sees it nowhere in the tree.
+remark = '''
+A proposal for one solicitation topic (an SBIR or STTR one, for instance) the lead picked from a batch, a page in the wiki tree under that batch. Its application is
+drafted by the analyst agent, kept by its SME as the page's own body, reviewed by the SME and a manager, submitted to the
+agency and closed by the agency's answer, or withdrawn. Its status is where the proposal's own workflow, contracts-proposal, has it. The
+topic's words are copied from the batch's row as they were read: written by a stranger, shown to people, and to an agent only
+through the module's provider. Its class is contracts, so a reader who may not read the contracts class sees it nowhere in the tree.
+extends: a kind of Page, not of WikiPage: it keeps its own class, states and workflow
+owner: the batch it was picked from owns it; it sits under it
+key: the organization chooses its own (the overlay says [types.ContractProposal] key = "SBIR", say)
+label: and its own words, in the overlay: [types.ContractProposal] label, plural, summary
+parent: it sits under the batch it was picked from'''
 id = "ContractProposal"
-extends = "Page"        # a kind of Page, not of WikiPage: it keeps its own class, states and workflow
-owner = "ContractBatch"     # the batch it was picked from owns it; it sits under it
-key = "CP"             # the organization chooses its own (the overlay says [types.ContractProposal] key = "SBIR", say)
-label = "Contract proposal"   # and its own words, in the overlay: [types.ContractProposal] label, plural, summary
+extends = "Page"
+owner = "ContractBatch"
+key = "CP"
+label = "Contract proposal"
 plural = "Contract proposals"
 data_class = "contracts"
 flag = "status"
 order = 51
 title = "{topic_number} {title}"
-parent = "batch"        # it sits under the batch it was picked from
+parent = "batch"
 workflow = { id = "contracts-proposal" }
 summary = "A proposal for one solicitation topic: its application, SME and management review, submission and the agency's answer."
 
@@ -22,10 +28,12 @@ parent = "batch"
 keeper = "sme"
 
 [navigator]
-hide = ["withdrawn"]    # its own states only: the wiki gives the tops
+remark = "hide: its own states only: the wiki gives the tops"
+hide = ["withdrawn"]
 
 [[check]]
-code = "contracts.owned-in-tree"   # owned by the batch it sits under
+remark = "code: owned by the batch it sits under"
+code = "contracts.owned-in-tree"
 
 [[field]]
 name = "batch"
@@ -149,17 +157,18 @@ type = "text"
 by = "workflow"
 show = true
 
-# The ids stay (accepted, rejected), so data and expressions keep working; the words are the agency's and the owner's.
 [lifecycle]
+remark = "The ids stay (accepted, rejected), so data and expressions keep working; the words are the agency's and the owner's."
 field = "status"
 initial = "open"
 final = ["accepted", "rejected", "withdrawn"]
 abandoned = { open = "open", redrafting = "redrafting", "sme-review" = "sme-review", "management-review" = "management-review", submitted = "submitted" }
 
-# Every stop of the proposal's workflow is a status but the two where the SME reads an agent's draft (to-keep, to-keep-again), which
-# must not be one (web_access.work_problems: the edge out of the agent's work may not move the record). The proposal stays Open or
-# Being redrafted while the SME reads, and the edges out of those stops are made by the workflow from where it is.
 [[lifecycle.transition]]
+remark = '''
+Every stop of the proposal's workflow is a status but the two where the SME reads an agent's draft (to-keep, to-keep-again), which
+must not be one (web_access.work_problems: the edge out of the agent's work may not move the record). The proposal stays Open or
+Being redrafted while the SME reads, and the edges out of those stops are made by the workflow from where it is.'''
 from = ["open"]
 to = "redrafting"
 by = "workflow"

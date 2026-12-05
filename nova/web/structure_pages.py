@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import html
 import re
-import tomllib
 import urllib.parse
 
+from .. import remarks
 from .. import schema
 from .definitions_pages import _tk, _tv, toml_dumps
 
@@ -286,7 +286,7 @@ class StructurePages:
         rt = rts[t]
         versions = hub.definition_versions("type", t)
         src = schema.own_text(next((v for v in versions if v["status"] == "active"), versions[0])["source"])
-        doc = tomllib.loads(src)
+        doc = remarks.loads(src)
         if op == "add-link":
             label = str(one("label")).strip()
             rel = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")
@@ -300,7 +300,7 @@ class StructurePages:
                 link["many"] = False
             if str(one("help")).strip():
                 link["help"] = str(one("help")).strip()
-            # added as a table at the end: the rest of the text, its comments too, stays as it was
+            # added as a table at the end: the rest of the text, its remarks too, stays as it was
             extra = "\n[[link]]\n" + "".join(f"{_tk(k)} = {_tv(v)}\n" for k, v in link.items())
             return src.rstrip() + "\n" + extra, f"Add the link {label} to {rt.plural.lower()}"
         if op == "drop-link":

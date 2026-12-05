@@ -1,5 +1,9 @@
-# A management review (ISO 13485 5.6, ISO 9001 9.3): top management's review of the quality system over a period,
-# what it reviewed (its inputs) and what it decided (its outputs), approved and signed by top management.
+remark = '''
+A management review (ISO 13485 5.6, ISO 9001 9.3): top management's review of the quality system over a period,
+what it reviewed (its inputs) and what it decided (its outputs), approved and signed by top management.
+Every review is worked from preparing to approved by one workflow: its inputs gathered (and the quality records'
+figures for its period counted), the meeting held and its outputs written, and those outputs approved by top
+management. Its status is where that work is.'''
 id = "ManagementReview"
 key = "MR"
 label = "Management review"
@@ -8,9 +12,6 @@ data_class = "quality"
 date = "held_on"
 flag = "status"
 order = 22
-# Every review is worked from preparing to approved by one workflow: its inputs gathered (and the quality records'
-# figures for its period counted), the meeting held and its outputs written, and those outputs approved by top
-# management. Its status is where that work is.
 workflow = { id = "qms-management-review", when = "record.status in ['preparing', 'held']" }
 summary = "A management review: the period it covers, what it reviewed, and what top management decided."
 
@@ -56,15 +57,17 @@ labels = { feedback = "Feedback", complaints = "Complaint handling", regulatory-
 required = true
 
 [[field.column]]
+remark = "type: left to write on the rows laid out as it is prepared; recording it as held needs each one written"
 name = "summary"
 label = "What it showed"
-type = "text"   # left to write on the rows laid out as it is prepared; recording it as held needs each one written
+type = "text"
 
 [[field]]
+remark = "by: counted from the quality records for the period as the review is prepared and as it is held"
 name = "figures"
 label = "Figures for the period"
 type = "table"
-by = "workflow"   # counted from the quality records for the period as the review is prepared and as it is held
+by = "workflow"
 show = true
 
 [[field.column]]
@@ -119,18 +122,20 @@ rel = "follows"
 help = "the review before this one, whose actions this one follows up"
 
 [[field]]
+remark = "by: top management's comment when the outputs go back for more preparation"
 name = "returned_because"
 label = "Returned because"
 type = "text"
-by = "workflow"   # top management's comment when the outputs go back for more preparation
+by = "workflow"
 show = true
 
 [[field]]
+remark = "by: given as the cancel move is made, never in a plain edit"
 name = "cancel_reason"
 label = "Why it was cancelled"
 type = "text"
 show = true
-by = "move"  # given as the cancel move is made, never in a plain edit
+by = "move"
 
 [[field]]
 name = "status"
@@ -143,27 +148,34 @@ must = "record.period_through >= record.period_from"
 message = "the period ends on or after the day it starts"
 
 [lifecycle]
+remark = '''
+locked: what top management approves is the review as it was held
+abandoned: outputs not approved go back to preparing, which a person may cancel'''
 field = "status"
 initial = "preparing"
-locked = ["held", "approved", "cancelled"]   # what top management approves is the review as it was held
-abandoned = { "held" = "preparing" }          # outputs not approved go back to preparing, which a person may cancel
+locked = ["held", "approved", "cancelled"]
+abandoned = { "held" = "preparing" }
 
-# the qms-management-review workflow's edges are its other moves; this one does its open work on the review's page
 [[lifecycle.transition]]
+remark = '''
+the qms-management-review workflow's edges are its other moves; this one does its open work on the review's page
+today: most are recorded the day they are held: its screen starts there, for changing'''
 from = ["preparing"]
 to = "held"
 label = "Record as held"
 asks = ["held_on", "attendees"]
 requires = ["held_on", "attendees", "inputs", "outputs"]
-today = ["held_on"]           # most are recorded the day they are held: its screen starts there, for changing
+today = ["held_on"]
 
-# each input it reviewed says what it showed, and it reviewed each one the organization has every review cover
-# (review_inputs_required in [organization.qms]: for ISO 13485, the inputs 5.6.2 lists); the refusal names those not yet
 [[lifecycle.transition.check]]
+remark = '''
+each input it reviewed says what it showed, and it reviewed each one the organization has every review cover
+(review_inputs_required in [organization.qms]: for ISO 13485, the inputs 5.6.2 lists); the refusal names those not yet'''
 code = "qms.review-inputs"
 
 [[lifecycle.transition]]
-from = ["preparing"]          # once it is held, its workflow approves it or a quality manager cancels the run
+remark = "from: once it is held, its workflow approves it or a quality manager cancels the run"
+from = ["preparing"]
 to = "cancelled"
 label = "Cancel"
 asks = ["cancel_reason"]

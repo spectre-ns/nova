@@ -1,8 +1,11 @@
-# A patient's consent directive (PHIA lets a patient limit or revoke consent to the collection, use or disclosure of
-# their personal health information). While it is active, what it names is withheld from everyone it does not allow,
-# everywhere (the core's Restriction): the chart says "information withheld at the patient's request". A physician or
-# nurse may open it in an emergency, giving a reason that the privacy officer reviews.
-# Only the privacy officer (the practice manager: grants.practice-manager writes "clinic-privacy") records or changes one.
+remark = '''
+A patient's consent directive (PHIA lets a patient limit or revoke consent to the collection, use or disclosure of
+their personal health information). While it is active, what it names is withheld from everyone it does not allow,
+everywhere (the core's Restriction): the chart says "information withheld at the patient's request". A physician or
+nurse may open it in an emergency, giving a reason that the privacy officer reviews.
+Only the privacy officer (the practice manager: grants.practice-manager writes "clinic-privacy") records or changes one.
+A directive the patient asks for (requested) is walked by its own workflow until it is in force or refused; one the
+privacy officer records straight away (active) starts none.'''
 id = "Consent"
 key = "CONS"
 label = "Consent directive"
@@ -16,8 +19,6 @@ active = "record.status == 'active'"
 order = 5
 part_of = "patient"
 summary = "A patient's limit on who sees what of their file: what is withheld, and who is still allowed."
-# A directive the patient asks for (requested) is walked by its own workflow until it is in force or refused; one the
-# privacy officer records straight away (active) starts none.
 workflow = { id = "clinic-privacy-request", when = "record.status == 'requested'" }
 
 [base]
@@ -107,13 +108,15 @@ on = ["create", "edit"]
 fields = ["patient", "status", "received", "request", "withhold_classes", "withhold_records", "withhold_types",
           "allow_members", "allow_roles", "told"]
 
-# The clinic-privacy-request workflow (written as states and edges) reviews a request and puts it in force or refuses it: its
-# moves are the workflow's, not listed here. The privacy officer lifts one in force (and may put a lifted one back). A
-# request whose work is cancelled is withdrawn, never silently refused or put in force.
 [lifecycle]
+remark = '''
+The clinic-privacy-request workflow (written as states and edges) reviews a request and puts it in force or refuses it: its
+moves are the workflow's, not listed here. The privacy officer lifts one in force (and may put a lifted one back). A
+request whose work is cancelled is withdrawn, never silently refused or put in force.
+starts: the privacy officer records one the patient signed on paper straight in force'''
 field = "status"
 initial = "requested"
-starts = ["active"]   # the privacy officer records one the patient signed on paper straight in force
+starts = ["active"]
 abandoned = { requested = "withdrawn" }
 [[lifecycle.transition]]
 from = ["active"]

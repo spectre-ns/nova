@@ -6,10 +6,10 @@ record = "WorkLog"
 [trigger]
 event = "record.created:WorkLog"
 
-# Making a work log starts it (a log has no lifecycle, so its type names no workflow, as an event starts this one). It only acts: it adds the hours (a decimal, exact to the
-# hundredth) to the issue and ends; the log is not moved.
-
 [start]
+remark = '''
+Making a work log starts it (a log has no lifecycle, so its type names no workflow, as an event starts this one). It only acts: it adds the hours (a decimal, exact to the
+hundredth) to the issue and ends; the log is not moved.'''
 label = "Logged"
 
 [[start.do]]

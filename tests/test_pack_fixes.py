@@ -26,7 +26,7 @@ def test_a_module_whose_definitions_changed_on_disk_is_not_loaded(tmp_path, monk
     cli.approve_module_code(M(cli, "dr-amara"), "dms")
     cli.install_module(M(cli, "rana"), "dms")
     wf = d / "workflows" / "dms-document.toml"
-    wf.write_text(wf.read_text() + "\n# edited after the review\n")
+    wf.write_text(wf.read_text() + "\n\n")  # edited after the review
     st = served.module_status("dms")
     assert st["state"] == "not_running" and "reviewed" in st["why"]
     assert "dms" not in {m.id for m in served.pack.modules}

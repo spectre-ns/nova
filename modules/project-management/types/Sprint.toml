@@ -1,13 +1,15 @@
-# A sprint: a stretch of a project's work with a goal, a start and an end, that its issues are put in. It is planned,
-# started by its project's lead (a project has one active sprint at a time: starting a second is refused) and
-# completed, which asks where the issues it did not finish go and moves them, then asks an agent, if there is one, to
-# draft a summary for the lead to read and keep. A completed sprint is archived by hand once it is read.
+remark = '''
+A sprint: a stretch of a project's work with a goal, a start and an end, that its issues are put in. It is planned,
+started by its project's lead (a project has one active sprint at a time: starting a second is refused) and
+completed, which asks where the issues it did not finish go and moves them, then asks an agent, if there is one, to
+draft a summary for the lead to read and keep. A completed sprint is archived by hand once it is read.
+owner: a component, release or sprint is one project's; it takes the project's scope'''
 id = "Sprint"
 key = "SPR"
 label = "Sprint"
 plural = "Sprints"
 data_class = "project-management"
-owner = "Project"   # a component, release or sprint is one project's; it takes the project's scope
+owner = "Project"
 object_references = true
 date = "starts"
 flag = "status"
@@ -38,23 +40,24 @@ name = "ends"
 label = "Ends"
 type = "date"
 
-# the day it was actually started (written by the workflow's start): a sprint started early or late is reported from
-# then, and from its planned start when it records none
 [[field]]
+remark = '''
+the day it was actually started (written by the workflow's start): a sprint started early or late is reported from
+then, and from its planned start when it records none'''
 name = "started"
 label = "Started on"
 type = "date"
 by = "workflow"
 
-# written by project-management-sprint-summary once the lead has read and changed what the agent drafted
 [[field]]
+remark = "written by project-management-sprint-summary once the lead has read and changed what the agent drafted"
 name = "summary"
 label = "Summary"
 type = "markdown"
 by = "workflow"
 
-# the issues completing it moved on, so its summary can say what was carried over
 [[field]]
+remark = "the issues completing it moved on, so its summary can say what was carried over"
 name = "carried"
 label = "Carried over"
 type = "reference"
@@ -63,8 +66,8 @@ list = true
 rel = "carried"
 by = "workflow"
 
-# where they went, as it was when the sprint was completed (empty with some carried: the backlog)
 [[field]]
+remark = "where they went, as it was when the sprint was completed (empty with some carried: the backlog)"
 name = "carried_to"
 label = "Carried over to"
 type = "reference"
@@ -84,15 +87,16 @@ must = "record.ends >= record.starts"
 message = "a sprint ends on or after the day it starts"
 
 [lifecycle]
+remark = "labels: the others are its workflow's states: they say their own words"
 field = "status"
 initial = "planned"
 final = ["archived"]
 abandoned = { "planned" = "planned", "active" = "active" }
-labels = { archived = "Archived" }   # the others are its workflow's states: they say their own words
+labels = { archived = "Archived" }
 tones = { archived = "ended" }
 
-# starting is the workflow's edge; what the type adds is that a project has one active sprint at a time
 [[lifecycle.transition]]
+remark = "starting is the workflow's edge; what the type adds is that a project has one active sprint at a time"
 from = ["planned"]
 to = "active"
 by = "workflow"

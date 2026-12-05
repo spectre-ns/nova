@@ -1,3 +1,10 @@
+remark = '''
+The StockMove type names this workflow: making a stock move starts it, and its status is this work's position.
+Written as the move's states and the edges between them (nova/states.py), listed in the order a pass goes
+through them. A move sent back (refused by the check, not signed, or the stock changed since it was checked) goes to
+rejected, which ends the pass; the next run walks it again once revised. Every check runs before anyone signs, and
+the post checks again: a signature covers only the stock it was checked against. A move that needs no signature
+under the policy in force posts on the way out of draft, so a one-person shop never waits on anyone.'''
 id = "inventory-post"
 title = "Post a stock move"
 summary = """A submitted stock move is checked against the stock and the policy in force, and posted: the lots it moves
@@ -5,13 +12,6 @@ change, and the move keeps what changed. Under a policy that asks for it, an adj
 release or a count beyond its tolerance is signed first (by someone other than its author when the policy says
 second). A move that cannot post goes back to its author with the reason."""
 record = "StockMove"
-
-# The StockMove type names this workflow: making a stock move starts it, and its status is this work's position.
-# Written as the move's states and the edges between them (nova/states.py), listed in the order a pass goes
-# through them. A move sent back (refused by the check, not signed, or the stock changed since it was checked) goes to
-# rejected, which ends the pass; the next run walks it again once revised. Every check runs before anyone signs, and
-# the post checks again: a signature covers only the stock it was checked against. A move that needs no signature
-# under the policy in force posts on the way out of draft, so a one-person shop never waits on anyone.
 
 [start]
 to = "draft"
@@ -54,9 +54,10 @@ kind = "wait"
 until = "record.status != 'draft'"
 instructions = """Say what moved, how many and why, then submit it on its page."""
 
-# Submitted: checked against the stock and the policy in force. Refused, it goes back; with no signature needed it
-# posts at once; otherwise it waits in submitted for one.
 [[edge]]
+remark = '''
+Submitted: checked against the stock and the policy in force. Refused, it goes back; with no signature needed it
+posts at once; otherwise it waits in submitted for one.'''
 id = "submit"
 label = "Submit for posting"
 from = "draft"
@@ -74,10 +75,13 @@ after = ["policy"]
 action = "inventory.check"
 
 [[edge.do]]
+remark = '''
+when: inventory.check wrote why on the move
+to: back with its author: the next pass is the next run's'''
 id = "refused"
 title = "Send the move back: it cannot post"
-when = "not check.ok"           # inventory.check wrote why on the move
-to = "rejected"                 # back with its author: the next pass is the next run's
+when = "not check.ok"
+to = "rejected"
 
 [[edge.do]]
 id = "post-now"
@@ -102,9 +106,10 @@ id = "submitted"
 label = "Submitted"
 tone = "attention"
 
-# Two alternative pieces of work, one per sign-off setting: the policy says whether its author may sign it (self) or
-# only someone else (second). A gate nobody may take would block for good, so not_by rides only on the second.
 [[state.work]]
+remark = '''
+Two alternative pieces of work, one per sign-off setting: the policy says whether its author may sign it (self) or
+only someone else (second). A gate nobody may take would block for good, so not_by rides only on the second.'''
 id = "sign-own"
 title = "Sign the stock change"
 kind = "gate"
@@ -145,16 +150,18 @@ title = "Post the move"
 action = "inventory.post"
 
 [[edge.do]]
+remark = "when: inventory.post wrote why on the move"
 id = "stale"
 title = "Send the move back: the stock changed"
-when = "not post-signed.ok"     # inventory.post wrote why on the move
+when = "not post-signed.ok"
 to = "rejected"
 
 [[edge]]
+remark = "to: back with its author: the next pass is the next run's"
 id = "reject"
 label = "Reject"
 from = "submitted"
-to = "rejected"                 # back with its author: the next pass is the next run's
+to = "rejected"
 
 [[edge.do]]
 id = "not-signed"

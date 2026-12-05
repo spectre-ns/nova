@@ -17,8 +17,8 @@ and the specialist's report closes the referral.
 [trigger]
 starters = ["clinic-physician"]
 
-# Started on the patient, the run makes the referral: a draft order for the specialty asked for.
 [new_record]
+remark = "Started on the patient, the run makes the referral: a draft order for the specialty asked for."
 status = "draft"
 intent = "order"
 priority = "{{input.urgency}}"
@@ -44,11 +44,10 @@ type = "choice"
 choices = ["routine", "urgent"]
 default = "routine"
 
-# ---------------------------------------------------------------------------------------------------------------
-# Written as the referral's stages (where it waits, and the work done there) and the edges between them (what the
-# person working it chose, with the automations that run on the way). See nova/states.py.
-
 [start]
+remark = '''
+Written as the referral's stages (where it waits, and the work done there) and the edges between them (what the
+person working it chose, with the automations that run on the way). See nova/states.py.'''
 to = "drafting"
 label = "Asked for"
 
@@ -122,8 +121,8 @@ meanings = { cancel = "I cancel this referral" }
 not_by = []
 context = ["finalize"]
 
-# Signed: the referral is the order sent, with the signed letter on it, and the patient is told.
 [[edge]]
+remark = "Signed: the referral is the order sent, with the signed letter on it, and the patient is told."
 id = "send"
 label = "Send"
 from = "signing"
@@ -143,9 +142,10 @@ priority = "{{input.urgency}}"
 authoredOn = "{{timing.now}}"
 requester = { reference = "Practitioner/{{sign.by}}" }
 note = [{ text = "{{finalize.letter}}" }, { text = "Sent with: {{finalize.attachments}}" }]
-# Sent by fax when the specialist was named; a referral made from a visit note names only the specialty, and the
-# front desk finds the specialist and sends the signed letter itself (the booked work says so).
 [[edge.do]]
+remark = '''
+Sent by fax when the specialist was named; a referral made from a visit note names only the specialty, and the
+front desk finds the specialist and sends the signed letter itself (the booked work says so).'''
 id = "send"
 title = "Send to the specialist"
 when = "input.specialist != null and input.specialist != ''"
@@ -222,6 +222,7 @@ label = "Booked with the specialist"
 tone = "waiting"
 
 [[state.work]]
+remark = "requires_links: the referral is closed only with the specialist's report linked to it"
 id = "report"
 title = "File the specialist's report"
 kind = "task"
@@ -231,7 +232,7 @@ escalate_to = "clinic-physician"
 persons_only = true
 context = ["record:clinic-clinical", "input", "booked"]
 instructions = "When the specialist's report arrives, file it on the chart, link it to the referral as its report, and summarize it here; this closes the referral."
-requires_links = ["report"]   # the referral is closed only with the specialist's report linked to it
+requires_links = ["report"]
 [[state.work.fields]]
 name = "summary"
 type = "text"
@@ -291,8 +292,8 @@ id = "cancelled"
 label = "Cancelled"
 tone = "ended"
 
-# Its work cancelled, a referral not yet sent is revoked; one already sent stays sent (the specialist has it).
 [[on_cancel]]
+remark = "Its work cancelled, a referral not yet sent is revoked; one already sent stays sent (the specialist has it)."
 id = "revoke-unsent"
 title = "Close the referral (not sent)"
 when = "record.status == 'draft'"

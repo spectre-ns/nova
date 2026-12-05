@@ -14,6 +14,7 @@ import tomllib
 import urllib.parse
 from html import escape as e
 
+from .. import remarks
 from .. import schema
 from .. import views as viewmod
 from .. import decimals
@@ -45,6 +46,12 @@ HELP = {
     "skill": ('<li><code>instructions</code>: what an agent with this skill does; <code>[[output]]</code>: the shape of '
               'its answer, checked like any answer.</li>'),
 }
+
+
+# said under every kind's help: the text has no comments, and a table is explained in a remark of its own
+HELP_REMARK = ('<li>No <code>#</code> comments: a text that has one is refused. To explain a table, give it '
+               '<code>remark = "..."</code> (any table: a type, a field, a state, a widget; more than one line is fine). '
+               'A remark is for people: it is read by nothing that runs, and by no agent.</li>')
 
 
 class DefinitionPages:
@@ -198,7 +205,7 @@ class DefinitionPages:
         parts = []
         for mid, text in additions:
             try:
-                doc = tomllib.loads(text)
+                doc = remarks.loads(text)
             except tomllib.TOMLDecodeError:
                 doc = {}
             fields = "".join(f'<li><b>{e(str(f.get("label") or schema.default_label(str(f.get("name", "")))))}</b> '
@@ -221,9 +228,9 @@ class DefinitionPages:
         additions = schema.module_additions(in_force or "")
         if kind == "type" and source is None and req["query"].get("as") != "toml":
             own = schema.own_text(in_force) if in_force else ""
-            doc = tomllib.loads(own) if own.strip() else {}
-            notice = ("This type's text has comments. The form writes the text afresh, without them; to keep them, "
-                      "edit it as TOML." if re.search(r"^\s*#", own, re.M) else "")
+            doc = remarks.loads(own) if own.strip() else {}
+            notice = ("This type's text has remarks. The form writes the text afresh, without them; to keep them, "
+                      "edit it as TOML." if remarks.remark_spans(own) else "")
             return self._builder(req, did, doc, note=note, notice=notice)
         if source is None:
             source = schema.own_text(in_force) if in_force else ""
@@ -244,7 +251,7 @@ class DefinitionPages:
                   f'<div class="actions"><button class="primary">Propose</button>{to_form}</div></form>')
         body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it '
                 f'before the organization uses it.</p>{probs}'
-                f'<details class="card"><summary>How to write a {e(noun)}</summary><ul>{HELP[kind]}</ul></details>'
+                f'<details class="card"><summary>How to write a {e(noun)}</summary><ul>{HELP[kind]}{HELP_REMARK}</ul></details>'
                 + (f'<div class="fb-layout">{editor}{self._module_aside(additions)}</div>' if additions else editor))
         crumbs = [(f"/define/{kinds}", title)] + ([(f"/define/{kinds}/{did}", did)] if did else [])
         return self.layout(req, f"Propose a change: {did}" if did else f"New {noun}", body, crumbs=crumbs)
@@ -271,7 +278,7 @@ class DefinitionPages:
             out = self.hub.propose(kind, req["me"], f.get("source", ""), f.get("note", ""))
         except Invalid as exc:
             try:
-                did = tomllib.loads(schema.own_text(f.get("source", ""))).get("id")
+                did = remarks.loads(schema.own_text(f.get("source", ""))).get("id")
             except tomllib.TOMLDecodeError:
                 did = f.get("did")
             did = did if isinstance(did, str) and self.hub.definition_versions(kind, did) else None
@@ -292,7 +299,7 @@ class DefinitionPages:
         if op == "form":  # from the text editor
             src = _one(f, "source")
             try:
-                doc = tomllib.loads(schema.own_text(src))
+                doc = remarks.loads(schema.own_text(src))
             except tomllib.TOMLDecodeError as exc:
                 return self.page_definition_edit(req, "types", did, source=src, note=note,
                                                  problems=[f"The record type is not valid TOML: {exc}"])
@@ -415,7 +422,7 @@ def _json(v: str) -> dict:
 
 def _toml(text: str) -> dict:
     try:
-        return tomllib.loads(text)
+        return remarks.loads(text)
     except tomllib.TOMLDecodeError:
         return {}
 

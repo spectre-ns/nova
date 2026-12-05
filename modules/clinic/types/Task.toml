@@ -1,7 +1,9 @@
-# Something to do for a patient that a review set going: calling them about a lab result. Its own record, so the
-# result it came from is closed once the call is asked for, and the call is worked, and found, on its own.
-# A visit a clinician asked for that was not held (missed or cancelled) comes back as one too, naming the visit: it
-# waits first on the clinician who asked for the visit (visit-missed), who decides what happens now.
+remark = '''
+Something to do for a patient that a review set going: calling them about a lab result. Its own record, so the
+result it came from is closed once the call is asked for, and the call is worked, and found, on its own.
+A visit a clinician asked for that was not held (missed or cancelled) comes back as one too, naming the visit: it
+waits first on the clinician who asked for the visit (visit-missed), who decides what happens now.
+A follow-up is walked by its own workflow from asked for to done: its stage is where that work is.'''
 id = "Task"
 key = "FU"
 label = "Follow-up"
@@ -15,7 +17,6 @@ part_of = "subject"
 order = 45
 summary = "A call to a patient (or other follow-up) that a physician's review asked for."
 short_title = "{what}"
-# A follow-up is walked by its own workflow from asked for to done: its stage is where that work is.
 workflow = { id = "clinic-patient-follow-up", when = "record.stage == 'to-call'" }
 
 [[field]]
@@ -95,9 +96,10 @@ path = "businessStatus.text"
 type = "choice"
 choices = ["to-call", "not-reached", "visit-missed", "done"]
 
-# Its stages and the moves between them are the clinic-patient-follow-up workflow's (written as states and edges).
 [lifecycle]
+remark = '''
+Its stages and the moves between them are the clinic-patient-follow-up workflow's (written as states and edges).
+its work cancelled, a follow-up stays where it is: the call is still to make'''
 field = "stage"
 initial = "to-call"
-# its work cancelled, a follow-up stays where it is: the call is still to make
 abandoned = { to-call = "to-call", not-reached = "not-reached", visit-missed = "visit-missed" }

@@ -26,10 +26,11 @@ starters = ["accounting-partner", "accounting-manager", "accounting-bookkeeper"]
 within = "4w"
 escalate_to = "accounting-manager"
 
-# Written as the month's states and the edges between them (see nova/states.py). Ready for review, the close
-# and a reopen are signed moves on the month's page. Back at reconciling (sent back by the reviewer) or reopened, the
-# month walks again from there, a pass of its own.
 [start]
+remark = '''
+Written as the month's states and the edges between them (see nova/states.py). Ready for review, the close
+and a reopen are signed moves on the month's page. Back at reconciling (sent back by the reviewer) or reopened, the
+month walks again from there, a pass of its own.'''
 to = "gathering"
 label = "Opened"
 
@@ -47,8 +48,8 @@ action = "accounting.books-month-again"
 when = "record.status == 'reconciling'"
 to = "reconciling"
 
-# ------------------------------------------------------------------------------------------- gathering the statements
 [[state]]
+remark = "gathering the statements"
 id = "gathering"
 label = "Gathering statements"
 tone = "active"
@@ -125,8 +126,8 @@ label = "Called the client"
 from = "chasing"
 to = "gathering"
 
-# ------------------------------------------------------------------------------------------------------ reopened
 [[state]]
+remark = "reopened"
 id = "reopened"
 label = "Reopened"
 tone = "attention"
@@ -154,8 +155,8 @@ label = "Corrected: post the month again"
 from = "reopened"
 to = "posting"
 
-# ------------------------------------------------------------------------------------------ posting and reconciling
 [[state]]
+remark = "posting and reconciling"
 id = "posting"
 label = "Posting"
 tone = "active"
@@ -201,19 +202,20 @@ label = "Ready for review"
 from = "reconciling"
 to = "review"
 
-# ------------------------------------------------------------------------------------------------------ the review
 [[state]]
+remark = "the review"
 id = "review"
 label = "In review"
 tone = "attention"
 
 [[state.work]]
+remark = "when: sent back on its page: nothing to close"
 id = "review"
 title = "Review the month and close it"
 kind = "task"
 role = "accounting-manager"
 persons_only = true
-when = "record.status == 'review'"   # sent back on its page: nothing to close
+when = "record.status == 'review'"
 moves = ["reconciling"]
 due = "5d"
 escalate_to = "accounting-partner"

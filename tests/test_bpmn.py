@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from conftest import M
-from nova import bpmn, cli
+from nova import bpmn, cli, remarks
 from nova import workflows as wfmod
 from nova.hub import Denied, Invalid
 from nova.web.records_pages import Download
@@ -41,7 +41,7 @@ def test_every_shipped_workflow_round_trips(path):
     out = bpmn.import_bpmn(xml)
     assert out.problems == []
     assert same(wf, wfmod.parse(out.source))
-    assert tomllib.loads(out.source) == tomllib.loads(src)  # nothing lost, not even a default left out
+    assert remarks.loads(out.source) == remarks.loads(src)  # nothing lost, not even a default left out (a remark is no data)
 
 
 def test_the_export_maps_each_kind_of_step():

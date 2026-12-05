@@ -1,4 +1,4 @@
-# A bug: something that does not work as it should, raised in a project.
+remark = "A bug: something that does not work as it should, raised in a project."
 id = "Bug"
 extends = "Issue"
 label = "Bug"

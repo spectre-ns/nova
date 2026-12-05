@@ -1,10 +1,11 @@
-# A device's design and development, and its design history file (ISO 13485 7.3, 4.2.5; 21 CFR 820 as the QMSR
-# keeps it). One project takes a design from its plan through its inputs, its outputs, their verification and
-# validation, to its transfer into production. Each phase ends in a design review by someone with no direct
-# responsibility for it (7.3.5): not its lead, and not anyone who wrote the project as it stands. A review that asks
-# for more work sends the phase back. What the project says it did is checked as it moves: inputs and outputs named,
-# every requirement verified, the validation and the transfer written down. A change to a design once it is in
-# production is a change order (plm), not a new phase here.
+remark = '''
+A device's design and development, and its design history file (ISO 13485 7.3, 4.2.5; 21 CFR 820 as the QMSR
+keeps it). One project takes a design from its plan through its inputs, its outputs, their verification and
+validation, to its transfer into production. Each phase ends in a design review by someone with no direct
+responsibility for it (7.3.5): not its lead, and not anyone who wrote the project as it stands. A review that asks
+for more work sends the phase back. What the project says it did is checked as it moves: inputs and outputs named,
+every requirement verified, the validation and the transfer written down. A change to a design once it is in
+production is a change order (plm), not a new phase here.'''
 id = "DesignProject"
 key = "DP"
 label = "Design project"
@@ -101,10 +102,11 @@ type = "text"
 help = "how the outputs were shown fit for production before it starts: process validation, first builds (7.3.8)"
 
 [[field]]
+remark = "by: one entry per review: when, by whom, the phase, and what they found"
 name = "reviews"
 label = "Design reviews"
 type = "list"
-by = "workflow"   # one entry per review: when, by whom, the phase, and what they found
+by = "workflow"
 show = true
 
 [[field]]
@@ -122,15 +124,15 @@ choices = ["planning", "plan-review", "inputs", "inputs-review", "outputs", "out
            "cancelled"]
 
 [lifecycle]
+remark = "under review, what is reviewed is what was submitted: people change nothing but the state"
 field = "status"
 initial = "planning"
-# under review, what is reviewed is what was submitted: people change nothing but the state
 locked = ["plan-review", "inputs-review", "outputs-review", "verification-review", "validation-review",
           "transfer-review", "transferred", "cancelled"]
 abandoned = { "plan-review" = "planning", "inputs-review" = "inputs", "outputs-review" = "outputs", "verification-review" = "verification", "validation-review" = "validation", "transfer-review" = "transfer" }
 
-# what each phase must have written down before its review
 [[lifecycle.transition]]
+remark = "what each phase must have written down before its review"
 from = ["planning"]
 to = "plan-review"
 by = "workflow"
@@ -145,8 +147,8 @@ label = "Submit the inputs for review"
 [[lifecycle.transition.check]]
 must = "count(record.inputs.*) > 0"
 message = "name the controlled documents that hold the design inputs"
-# each input is a requirement of the project (plm), reviewed and approved on its own before the inputs are (7.3.3)
 [[lifecycle.transition.check]]
+remark = "each input is a requirement of the project (plm), reviewed and approved on its own before the inputs are (7.3.3)"
 must = "count(linked.Requirement.of.*) > 0"
 message = "write the design inputs as requirements of this project"
 [[lifecycle.transition.check]]
@@ -168,8 +170,8 @@ to = "verification-review"
 by = "workflow"
 requires = ["verification"]
 label = "Submit the verification for review"
-# every requirement verified: a verification of it passed, reviewed by someone who did not run it (7.3.6)
 [[lifecycle.transition.check]]
+remark = "every requirement verified: a verification of it passed, reviewed by someone who did not run it (7.3.6)"
 must = "count(linked.Requirement.of.*, it.record.status != 'verified' and it.record.status != 'obsolete') == 0"
 message = "every requirement of this project is verified before its verification is reviewed"
 
@@ -186,9 +188,10 @@ to = "transfer-review"
 by = "workflow"
 requires = ["transfer"]
 label = "Submit the transfer for review"
-# the risk management file approved, management accepting the residual risk, before production makes it (ISO 14971
-# clause 9; 7.1): device-maker.risk-file-approved in the overlay's scripts
 [[lifecycle.transition.check]]
+remark = '''
+the risk management file approved, management accepting the residual risk, before production makes it (ISO 14971
+clause 9; 7.1): device-maker.risk-file-approved in the overlay's scripts'''
 code = "device-maker.risk-file-approved"
 
 [[lifecycle.transition]]

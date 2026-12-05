@@ -1,7 +1,8 @@
-# A device the company makes, and its device master record (ISO 13485 4.2.3, the medical device file; 21 CFR 820 as
-# the QMSR keeps it): what it is for, its classes in each market, the part it is built as, and the controlled
-# documents that say how it is made, inspected, labelled and serviced. Everything about a device is filed under it:
-# its design project, its risk file, its complaints and the history records of what was built.
+remark = '''
+A device the company makes, and its device master record (ISO 13485 4.2.3, the medical device file; 21 CFR 820 as
+the QMSR keeps it): what it is for, its classes in each market, the part it is built as, and the controlled
+documents that say how it is made, inspected, labelled and serviced. Everything about a device is filed under it:
+its design project, its risk file, its complaints and the history records of what was built.'''
 id = "Device"
 extends = "Subject"
 key = "DEV"
@@ -106,10 +107,11 @@ type = "member"
 help = "who answers for the device"
 
 [[field]]
+remark = "by: set by its design project's last review: the design is in production's hands"
 name = "design_transferred"
 label = "Design transferred"
 type = "boolean"
-by = "workflow"   # set by its design project's last review: the design is in production's hands
+by = "workflow"
 show = true
 
 [[field]]

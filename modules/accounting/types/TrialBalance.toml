@@ -1,11 +1,12 @@
-# A client's trial balance at their fiscal year's end, kept: each account's balance worked out in code from the posted
-# entries, last year's beside it. Made at the year's end (month-open, for the month that ends the year) for a client
-# with a chart of accounts, or by hand for a day of the firm's choosing.
-#
-# Adjusting, code drafts the year's adjusting entries (each fixed asset's amortization), each for a manager's approval
-# (its own journal-entry workflow); accruals are entered by hand. The figures are worked out again as entries post.
-# The bookkeeper sends it for review; a manager or partner who did not prepare it makes it final, signed. Final, what
-# is made from it (the financial statements, a corporation's tax figures) pins it: it is not written again.
+remark = '''
+A client's trial balance at their fiscal year's end, kept: each account's balance worked out in code from the posted
+entries, last year's beside it. Made at the year's end (month-open, for the month that ends the year) for a client
+with a chart of accounts, or by hand for a day of the firm's choosing.
+
+Adjusting, code drafts the year's adjusting entries (each fixed asset's amortization), each for a manager's approval
+(its own journal-entry workflow); accruals are entered by hand. The figures are worked out again as entries post.
+The bookkeeper sends it for review; a manager or partner who did not prepare it makes it final, signed. Final, what
+is made from it (the financial statements, a corporation's tax figures) pins it: it is not written again.'''
 id = "TrialBalance"
 key = "TB"
 label = "Trial balance"
@@ -206,10 +207,10 @@ states = ["review"]
 not_by = ["record.prepared_by"]
 
 [lifecycle]
+remark = "what the reviewer reviews is what is made final: back to adjusting to change it"
 field = "status"
 initial = "adjusting"
 final = ["final"]
-# what the reviewer reviews is what is made final: back to adjusting to change it
 locked = ["review"]
 abandoned = { taking = "adjusting" }
 

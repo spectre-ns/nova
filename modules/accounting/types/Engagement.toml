@@ -1,15 +1,17 @@
-# What the firm agreed to do for a client: one service for one year (a T1 for 2025, the 2025 bookkeeping, a T2 for
-# the year ending 2025-12-31). It is part of its client. A partner accepts it for the firm first, signed (CSQM 1: the
-# firm takes on, or keeps, only work it can do and a client it can act for), every year: no letter goes out before.
-# The engagement workflow then sends the letter, waits for the client's signature (on the portal, or recorded from
-# paper), opens the work (for a T1, the year's T1 return) and, once the work is done, closes and plans next year's,
-# which waits for its season and is accepted again.
-#
-# An assurance engagement (a compilation, a review or an audit of a year's financial statements) names its team, its
-# engagement partner and (for an audit the firm's policy says needs one) a quality reviewer from outside the team; the
-# basis of accounting and what the statements are for are agreed in its letter. Each member of the team declares their
-# independence of the client (Independence, part of the engagement) before a partner can accept it (CSQM 1, CAS 220).
-# Once signed it opens the engagement file (EngagementFile), where the work is done.
+remark = '''
+What the firm agreed to do for a client: one service for one year (a T1 for 2025, the 2025 bookkeeping, a T2 for
+the year ending 2025-12-31). It is part of its client. A partner accepts it for the firm first, signed (CSQM 1: the
+firm takes on, or keeps, only work it can do and a client it can act for), every year: no letter goes out before.
+The engagement workflow then sends the letter, waits for the client's signature (on the portal, or recorded from
+paper), opens the work (for a T1, the year's T1 return) and, once the work is done, closes and plans next year's,
+which waits for its season and is accepted again.
+
+An assurance engagement (a compilation, a review or an audit of a year's financial statements) names its team, its
+engagement partner and (for an audit the firm's policy says needs one) a quality reviewer from outside the team; the
+basis of accounting and what the statements are for are agreed in its letter. Each member of the team declares their
+independence of the client (Independence, part of the engagement) before a partner can accept it (CSQM 1, CAS 220).
+Once signed it opens the engagement file (EngagementFile), where the work is done.
+one engagement per service per year for a client: next year's is its own'''
 id = "Engagement"
 key = "ENG"
 label = "Engagement"
@@ -21,7 +23,6 @@ short_title = "{service} {year}[ · {client_name}]"
 date = "sent_on"
 part_of = "client"
 order = 30
-# one engagement per service per year for a client: next year's is its own
 unique = [["client", "service", "year"]]
 summary = "One service for one year, as the client signed it."
 workflow = { id = "accounting-engagement", when = "record.status in ['acceptance', 'planned', 'independence']" }
@@ -212,8 +213,8 @@ name = "note"
 label = "Note"
 type = "text"
 
-# The team, for an assurance engagement: its engagement partner is on it, and its quality reviewer is not.
 [[check]]
+remark = "The team, for an assurance engagement: its engagement partner is on it, and its quality reviewer is not."
 when = "record.engagement_partner != null"
 must = "record.team != null and record.engagement_partner in record.team"
 message = "the engagement partner is one of the team"
@@ -232,10 +233,11 @@ states = ["acceptance", "independence"]
 field = "status"
 initial = "acceptance"
 
-# A partner accepts it, signed, and the letter is written; or does not, and that is the end of it. A compilation,
-# review or audit names its team first and asks each of them to declare their independence (code asks: an
-# Independence for each); a partner accepts it once they have.
 [[lifecycle.transition]]
+remark = '''
+A partner accepts it, signed, and the letter is written; or does not, and that is the end of it. A compilation,
+review or audit names its team first and asks each of them to declare their independence (code asks: an
+Independence for each); a partner accepts it once they have.'''
 from = ["acceptance"]
 to = "drafting"
 label = "Accept the engagement"
@@ -274,8 +276,8 @@ stamp = ["accepted_by", "accepted_on"]
 [[lifecycle.transition.check]]
 must = "record.engagement_partner != null and record.team != null and record.basis != null"
 message = "a compilation, review or audit names its engagement partner, its team and the basis of accounting first"
-# a compilation may go ahead when someone is not independent (its report says so); a review or an audit may not
 [[lifecycle.transition.check]]
+remark = "a compilation may go ahead when someone is not independent (its report says so); a review or an audit may not"
 when = "record.service == 'compilation'"
 must = """count(parts.Independence.*, it.record.status in ['declared', 'not-independent'] \
 and it.record.member in record.team) == count(record.team.*)"""

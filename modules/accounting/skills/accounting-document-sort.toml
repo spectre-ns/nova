@@ -33,7 +33,8 @@ name = "summary"
 type = "text"
 required = true
 
-# The pages are read first, by the agent's model for reading documents (its profile's reading_model, on the premises):
-# their words go in text, page after page, and the agent sorts the pages from them.
 [reading]
+remark = '''
+The pages are read first, by the agent's model for reading documents (its profile's reading_model, on the premises):
+their words go in text, page after page, and the agent sorts the pages from them.'''
 words = "text"

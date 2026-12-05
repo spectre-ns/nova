@@ -21,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import tomllib
 
+from .. import remarks
 from .. import blocks as blockmod
 from .. import expr
 from .. import listing
@@ -72,7 +73,7 @@ from .analytics_pages import AnalyticsPages
 from .assets import CSS, ICONS, JS
 from .bpmn_pages import BpmnPages
 from .dashboard_pages import DashboardPages
-from .definitions_pages import DefinitionPages
+from .definitions_pages import HELP_REMARK, DefinitionPages
 from .flow_details import FlowDetails
 from .structure_pages import StructurePages
 from .calendar_pages import CalendarPages
@@ -726,7 +727,9 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
 
     def api_check_block(self, req):
         try:
-            blockmod.parse(str(self.body_json(req).get("source", "")), self.hub.pack)
+            source = str(self.body_json(req).get("source", ""))
+            wfmod.no_comments(source)
+            blockmod.parse(source, self.hub.pack)
             return {"ok": True, "problems": []}
         except wfmod.DefinitionError as exc:
             return {"ok": False, "problems": exc.problems}
@@ -3174,7 +3177,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         if req["query"].get("plain"):
             return self.layout(req, "Edit workflow", self._propose_form(source, note, problems))
         try:
-            data = tomllib.loads(source)
+            data = tomllib.loads(source)  # with its remarks: the diagram carries them as any key it has no control for
         except tomllib.TOMLDecodeError:
             data = None
         old = is_old_form(data)  # a list of steps: the diagram edits states and edges, so it is never converted
@@ -3225,7 +3228,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             out = self.hub.propose_workflow(req["me"], source, f.get("note", ""))
         except Invalid as exc:
             try:
-                wid = tomllib.loads(source).get("id")
+                wid = remarks.loads(source).get("id")
             except tomllib.TOMLDecodeError:
                 wid = None
             wid = wid if isinstance(wid, str) and self.hub.versions(wid) else None
@@ -3243,7 +3246,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         else:
             source = str(body.get("source", ""))
         try:
-            data = tomllib.loads(source)
+            data = tomllib.loads(source)  # with its remarks, which the editor carries like any key it has no control for
         except tomllib.TOMLDecodeError as exc:
             return {"ok": False, "problems": [f"The workflow is not valid TOML: {exc}"], "data": None,
                     "source": source}
@@ -3269,7 +3272,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         details (``FlowDetails``: built here, from the compiled workflow, and put in the page with the graph). On a
         wide window they open in the element ``slot`` names (the page's right-hand column), else under the graph.
         ``uid`` tells two graphs of one page apart (the proposed versions are drawn under the active one)."""
-        data = tomllib.loads(source)
+        data = remarks.loads(source)
         boot = json.dumps({"data": data, "catalog": self._catalog(), "problems": [], "words": condition_words(data),
                            "old": False, "readonly": True, "agent_work": sorted(self._agent_work(wf)),
                            "details": self.flow_details(wf)},
@@ -4278,7 +4281,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             'workflow reads from the run stay data: the prompt points at them instead of quoting them. Give it '
             '<code>[[output]]</code> fields or <code>extends</code> an existing skill.</li>'
             '<li><b>Engine</b>: <code>engine = "webhook"</code> or <code>"kestra"</code> and a <code>target</code> '
-            '(for Kestra, <code>namespace/flow-id</code>). The engine receives the inputs only.</li></ul></details>')
+            '(for Kestra, <code>namespace/flow-id</code>). The engine receives the inputs only.</li>'
+            + HELP_REMARK + '</ul></details>')
         title = f"Edit block: {bid}" if bid else "Create block"
         crumbs = [("/blocks", "Blocks")] + ([(f"/blocks/{bid}", bid)] if bid else [])
         body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it '
@@ -4305,7 +4309,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             out = self.hub.propose_block(req["me"], f.get("source", ""), f.get("note", ""))
         except Invalid as exc:
             try:
-                bid = tomllib.loads(f.get("source", "")).get("id")
+                bid = remarks.loads(f.get("source", "")).get("id")
             except tomllib.TOMLDecodeError:
                 bid = None
             bid = bid if isinstance(bid, str) and self.hub.block_versions(bid) else None

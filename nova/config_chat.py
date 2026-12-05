@@ -23,6 +23,9 @@ module lets a person ask for such a change in their own words, to an agent whose
   code, or a workflow that newly wires one in, is refused. An agent profile is drafted only for its skills, highest risk,
   models and thinking levels: never for what lets an agent change records or draft configuration, and never the
   drafting agent's own.
+* **No remarks.** A definition's remarks (``remark = "..."``, ``nova/remarks.py``) are for people: the agent reads the text
+  without them (:func:`seen_by_agent`), so one never steers it. Its ``ops`` and ``edits`` are made on the text with its
+  remarks, so every remark of what it does not change stays, and a draft that carries a ``#`` comment is invalid.
 * **Who sees what.** The configuration pages (``/define``, ``/workflows``, ``/blocks``, ``/team``) are read by every
   signed-in member ("View only" in the settings); the read tools give the same to the person talking, and no more. The
   draft tool exists only for a person who may propose.
@@ -32,6 +35,7 @@ module lets a person ask for such a change in their own words, to an agent whose
 
 from __future__ import annotations
 
+import bisect
 import difflib
 import hashlib
 import json
@@ -40,11 +44,11 @@ import secrets
 import tomllib
 
 from . import blocks as blockmod
-from . import config_ops, mcp, schema
+from . import config_ops, mcp, remarks, schema
 from .catalog import DEFINITIONS
 from .db import utcnow
 from .hub import PROPOSED_VIA, Denied, HubError, Invalid, NotFound
-from .workflows import DefinitionError
+from .workflows import DefinitionError, no_comments
 
 KINDS = ("type", "view", "skill", "workflow", "block", "agent_profile")
 NOUN = {"type": "record type", "view": "view", "skill": "skill", "workflow": "workflow", "block": "prompt block",
@@ -171,16 +175,24 @@ def in_force(hub, what: str, target: str) -> tuple[str | None, int | None]:
 
 
 def _editable(what: str, full: str | None) -> str | None:
-    """The text a person (or the agent) edits: for a type, view or skill, the organization's own text (what modules added
-    is kept as it is, and is not the organization's to change)."""
+    """The text a person edits, remarks and all: for a type, view or skill, the organization's own text (what modules
+    added is kept as it is, and is not the organization's to change). A draft is made on this text, so the remarks of
+    what the agent does not change stay."""
     if full is None:
         return None
     return schema.own_text(full) if what in DEFINITIONS else full
 
 
+def seen_by_agent(what: str, full: str | None) -> str | None:
+    """The text the agent reads: the editable text without its remarks. Remarks are for people; an agent is never steered
+    by one (nor does it need to copy one: ``ops`` and ``edits`` are made on the text with its remarks and leave them)."""
+    text = _editable(what, full)
+    return None if text is None else remarks.without_remarks(text)
+
+
 def _title_of(source: str, target: str) -> str:
     try:
-        doc = tomllib.loads(source)
+        doc = remarks.loads(source)
     except tomllib.TOMLDecodeError:
         return target
     return str(doc.get("label") or doc.get("title") or target)
@@ -200,7 +212,7 @@ def _walk(node):
 def _no_code(what: str, source: str) -> None:
     """Refuse a text that is, or carries, a block that runs code or calls another engine: code is written by a person."""
     try:
-        doc = tomllib.loads(source)
+        doc = remarks.loads(source)
     except tomllib.TOMLDecodeError:
         return   # the checks name the problem
     if what == "block":
@@ -222,7 +234,7 @@ def _dry_run(hub, drafter: dict, what: str, target: str, own: str) -> dict:
         return _profile_dry_run(hub, drafter, target, own, out)
     _no_code(what, own)
     try:
-        did = tomllib.loads(schema.own_text(own) if what in DEFINITIONS else own).get("id")
+        did = remarks.loads(schema.own_text(own) if what in DEFINITIONS else own).get("id")
     except tomllib.TOMLDecodeError:
         did = None
     if what in DEFINITIONS:
@@ -242,6 +254,7 @@ def _dry_run(hub, drafter: dict, what: str, target: str, own: str) -> dict:
             problems += _new_code_blocks(hub, wf, full)
             problems += [p for p in hub.workflow_scope_problems(wf) if p not in problems]
         else:
+            no_comments(out["final"])
             b = blockmod.parse(out["final"], hub.pack)
             out["title"] = b.title or target
     except DefinitionError as exc:
@@ -262,7 +275,7 @@ def _new_code_blocks(hub, wf, in_force_text: str | None) -> list[str]:
     """A workflow draft may use the blocks the organization has approved; one that newly wires in a block that runs code or
     calls an engine is for a person to write."""
     try:
-        old = {s.block for s in hub.check_workflow(in_force_text).steps} if in_force_text else set()
+        old = {s.block for s in hub.check_workflow(in_force_text, legacy=True).steps} if in_force_text else set()
     except Exception:  # noqa: BLE001 - what is in force does not parse today: every block counts as new
         old = set()
     out = []
@@ -329,6 +342,56 @@ def _diff(base: str | None, final: str) -> str:
     return text if len(text) <= MAX_DIFF else text[:MAX_DIFF] + "\n... (the rest of the diff is cut)"
 
 
+def _unseen_lines(text: str) -> tuple[list[int], list[str]]:
+    """The start of each line of ``text`` as the agent reads it (without remarks), as a place in ``text``, and the lines
+    of the remarks that stand before each of those lines."""
+    spans = remarks.remark_spans(text)
+    lines = text.split("\n")
+    at, starts, hidden, pos = {}, [], [], 0
+    for k, ln in enumerate(lines):
+        at[k] = pos
+        pos += len(ln) + 1
+    drop = {k for a, b in spans for k in range(a, b + 1)}
+    pending: list[str] = []
+    for k, ln in enumerate(lines):
+        if k in drop:
+            pending.append(ln)
+            continue
+        starts.append(at[k])
+        hidden.append(pending)
+        pending = []
+    return starts, hidden
+
+
+def _replace_seen(text: str, old: str, new: str) -> tuple[str, int]:
+    """``text`` with ``old`` (copied from what the agent read: no remarks) replaced by ``new``, and how many times ``old``
+    stands in what it read. A remark between the lines of ``old`` is kept: it follows the first line of ``new``, or goes
+    with the lines when ``new`` is empty."""
+    seen = remarks.without_remarks(text)
+    n = seen.count(old)
+    if n != 1:
+        return text, n
+    a = seen.index(old)
+    b = a + len(old)
+    starts, hidden = _unseen_lines(text)
+    seen_starts, pos = [], 0
+    for ln in seen.split("\n"):
+        seen_starts.append(pos)
+        pos += len(ln) + 1
+
+    def place(p: int) -> int:   # a place in the text the agent read, as a place in the whole text
+        k = bisect.bisect_right(seen_starts, p) - 1
+        return starts[k] + (p - seen_starts[k])
+
+    first, last = place(a), place(b - 1) + 1 if b > a else place(a)
+    inner = [ln for k in range(bisect.bisect_right(seen_starts, a), bisect.bisect_right(seen_starts, b - 1))
+             if k < len(hidden) for ln in hidden[k]] if b > a else []
+    if not inner or not new.strip():
+        return text[:first] + new + text[last:], 1
+    head, nl, rest = new.partition("\n")
+    return text[:first] + head + "\n" + "\n".join(inner) + (nl + rest if nl else "") + text[last:], 1
+
+
 def _apply_edits(base: str, edits: list) -> str:
     text = base
     for i, e in enumerate(edits, 1):
@@ -338,16 +401,15 @@ def _apply_edits(base: str, edits: list) -> str:
                 raise Problem(f"edit {i}: give old (text to replace) or new (text to add at the end)")
             text = text.rstrip("\n") + "\n\n" + new.strip("\n") + "\n"
             continue
-        n = text.count(old)
+        text, n = _replace_seen(text, old, new)
         if n == 0:
             first = next((ln for ln in old.splitlines() if ln.strip()), "")
-            near = difflib.get_close_matches(first, text.splitlines(), n=2, cutoff=0.5)
+            near = difflib.get_close_matches(first, remarks.without_remarks(text).splitlines(), n=2, cutoff=0.5)
             hint = (" The closest lines in the text are: " + " / ".join(repr(x) for x in near) + ".") if near else ""
             raise Problem(f"edit {i}: the text in old is not in the definition. Copy it exactly (every space and line) "
                           f"from read_definition, and keep old short (one or two whole lines).{hint}")
         if n > 1:
             raise Problem(f"edit {i}: the text in old occurs {n} times: add a neighbouring line to it so it occurs once")
-        text = text.replace(old, new, 1)
     return text
 
 
@@ -533,7 +595,7 @@ class ConfigChat:
         full, version = in_force(hub, what, target)
         if full is None:
             raise Problem(f"there is no {NOUN[what]} {target!r} in force: use list_definitions for the ids")
-        text = _editable(what, full)
+        text = seen_by_agent(what, full)
         cut = ""
         if len(text) > READ_LIMIT:
             text, cut = text[:READ_LIMIT], "\n... (cut: the text is longer; edits may use only what you saw)"

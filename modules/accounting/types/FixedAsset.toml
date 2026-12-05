@@ -1,6 +1,7 @@
-# One capital asset of a client's: what it cost, when it was bought and sold, how the books amortize it, and its CCA
-# class for the tax figures. Code drafts each year's amortization from it at the year's end (TrialBalance), and works
-# out Schedule 8 (T2Figures) from the register. Buying or selling it is an entry in the books, made by hand.
+remark = '''
+One capital asset of a client's: what it cost, when it was bought and sold, how the books amortize it, and its CCA
+class for the tax figures. Code drafts each year's amortization from it at the year's end (TrialBalance), and works
+out Schedule 8 (T2Figures) from the register. Buying or selling it is an entry in the books, made by hand.'''
 id = "FixedAsset"
 key = "FXA"
 label = "Fixed asset"

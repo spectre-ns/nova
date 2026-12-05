@@ -4,6 +4,7 @@ data classes, grants, workflows and code. Every setting of the root that names a
 workflow may name the module's, the module's ``facts`` answers for its own subjects, and a root with no code of its own
 is reviewed, installed and upgraded as one with code is. The fixtures: tests/packs/thin-root (marina) over tests/packs/thin-modules/kit."""
 
+import re
 import shutil
 from pathlib import Path
 
@@ -221,7 +222,7 @@ def test_a_grant_the_root_gives_a_module_s_role_is_taken_back_when_a_reviewed_up
     copy = tmp_path / "thin"
     shutil.copytree(THIN, copy)
     toml = copy / "pack.toml"
-    toml.write_text(toml.read_text().replace('[grants.kit-desk]\nread = ["kit-notes"]\n', ""))
+    toml.write_text(re.sub(r'\[grants\.kit-desk\]\nremark = "[^"]*"\nread = \["kit-notes"\]\n', "", toml.read_text()))
     marina.db.set_setting("pack", str(copy))
     marina.review_pack(lee)
     marina.upgrade_pack(kai)

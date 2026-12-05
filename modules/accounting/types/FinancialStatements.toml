@@ -1,9 +1,10 @@
-# A client's financial statements for a fiscal year, from its final trial balance (pinned: what they are made from
-# is not written again). Code works out the balance sheet, the income statement, retained earnings (or the owner's
-# equity) and cash flows by the indirect method, each year beside the last; the notes come from their templates, the
-# bookkeeping agent drafting the words for the nature of operations and the revenue policy (no figure: code writes
-# every amount). A partner who did not keep the books reviews them and signs; the client approves them on the
-# portal.
+remark = '''
+A client's financial statements for a fiscal year, from its final trial balance (pinned: what they are made from
+is not written again). Code works out the balance sheet, the income statement, retained earnings (or the owner's
+equity) and cash flows by the indirect method, each year beside the last; the notes come from their templates, the
+bookkeeping agent drafting the words for the nature of operations and the revenue policy (no figure: code writes
+every amount). A partner who did not keep the books reviews them and signs; the client approves them on the
+portal.'''
 id = "FinancialStatements"
 key = "FS"
 label = "Financial statements"
@@ -221,10 +222,10 @@ states = ["review"]
 not_by = ["record.books_by"]
 
 [lifecycle]
+remark = "what the partner signs is what the client approves: reopened to change it"
 field = "status"
 initial = "figures"
 final = ["approved", "withdrawn"]
-# what the partner signs is what the client approves: reopened to change it
 locked = ["review", "with-client", "approval-overdue"]
 tones = { withdrawn = "ended" }
 abandoned = { figures = "figures", notes = "figures" }

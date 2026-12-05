@@ -1,4 +1,4 @@
-# A vaccine given to a patient, here or elsewhere.
+remark = "A vaccine given to a patient, here or elsewhere."
 id = "Immunization"
 key = "IMM"
 label = "Immunization"

@@ -17,16 +17,22 @@ is told, as for a renewal. Every way a request ends tells the patient.
 """
 
 [trigger]
+remark = '''
+one_open_per: the same submission twice (a double press, the pharmacy faxing twice)...
+one_open_same: ...for the same medication...
+one_open_within: ...a moment ago starts one; any other request is its own
+one_open_while: ...while that one is still open'''
 starters = ["clinic-front-desk", "clinic-nurse", "clinic-physician", "clinic-clinical-assistant", "clinic-patient-portal"]
 event = "renewal.requested"
-one_open_per = "subject"              # the same submission twice (a double press, the pharmacy faxing twice)...
-one_open_same = ["input.medication"]  # ...for the same medication...
-one_open_within = "10m"               # ...a moment ago starts one; any other request is its own
-one_open_while = "not record.status in ['active', 'cancelled', 'entered-in-error']"   # ...while that one is still open
+one_open_per = "subject"
+one_open_same = ["input.medication"]
+one_open_within = "10m"
+one_open_while = "not record.status in ['active', 'cancelled', 'entered-in-error']"
 
-# Started on the patient (the portal, the pharmacy's fax, the desk), the run makes the request: a proposal for the
-# medication asked for, on the patient's chart, and this run works it from then on.
 [new_record]
+remark = '''
+Started on the patient (the portal, the pharmacy's fax, the desk), the run makes the request: a proposal for the
+medication asked for, on the patient's chart, and this run works it from then on.'''
 status = "draft"
 intent = "proposal"
 medication = "{{input.medication}}"
@@ -44,14 +50,13 @@ label = "Pharmacy"
 type = "string"
 help = "name and fax of the pharmacy"
 
-# ---------------------------------------------------------------------------------------------------------------
-# Written as the request's states (where it stops, and the work done there) and the edges between them (what the
-# person working it chose, with the automations that run on the way). See nova/states.py. Preparing, To
-# decide, Issuing, Not on the chart, Writing and To sign are stops FHIR's status has no code for: the request's type
-# lists them as values of its status all the same, so the record says where it is until an edge makes it the active
-# order or closes it (cancelled).
-
 [start]
+remark = '''
+Written as the request's states (where it stops, and the work done there) and the edges between them (what the
+person working it chose, with the automations that run on the way). See nova/states.py. Preparing, To
+decide, Issuing, Not on the chart, Writing and To sign are stops FHIR's status has no code for: the request's type
+lists them as values of its status all the same, so the record says where it is until an edge makes it the active
+order or closes it (cancelled).'''
 to = "preparing"
 label = "Asked for"
 
@@ -113,9 +118,10 @@ action = "workflow.start"
 workflow = "clinic-appointment-request"
 record = "{{run.subject}}"
 [edge.do.params.input]
+remark = "because_of: the request: not held, the visit goes back to the physician who asked for it"
 reason = "Medication review ({{input.medication}})"
 urgency = "soon"
-because_of = "{{run.record}}"    # the request: not held, the visit goes back to the physician who asked for it
+because_of = "{{run.record}}"
 asked_by = "{{decide.by}}"
 
 [[edge.do]]
@@ -143,9 +149,10 @@ to = "{{run.subject}}"
 subject = "Your renewal request"
 body = "Your physician has not renewed {{input.medication}}. Please call the office to talk about your medication."
 
-# Renewed: the patient's details for the pharmacy are looked up, and the medication is renewed only if its current
-# order is on the chart; otherwise the physician writes one.
 [[state]]
+remark = '''
+Renewed: the patient's details for the pharmacy are looked up, and the medication is renewed only if its current
+order is on the chart; otherwise the physician writes one.'''
 id = "issuing"
 label = "Issuing"
 tone = "active"
@@ -180,9 +187,10 @@ requester = { reference = "Practitioner/{{decide.by}}" }
 note = [{ text = "Renewal of {{prepare.current_order}}. {{decide.comment}}" }]
 
 [[edge.do]]
+remark = "after: only once the renewal is the order: the chart never shows the patient without one"
 id = "replace-prior"
 title = "Mark the previous order completed"
-after = ["prescribe"]   # only once the renewal is the order: the chart never shows the patient without one
+after = ["prescribe"]
 action = "record.update"
 [edge.do.params]
 ref = "{{prepare.current_order}}"
@@ -311,9 +319,10 @@ label = "Written"
 from = "writing"
 to = "signing"
 
-# The prescription written here is signed as written by the physician who prescribes it: that signature, not the
-# renewal's "as prepared", covers what is issued.
 [[state]]
+remark = '''
+The prescription written here is signed as written by the physician who prescribes it: that signature, not the
+renewal's "as prepared", covers what is issued.'''
 id = "signing"
 label = "To sign"
 tone = "attention"

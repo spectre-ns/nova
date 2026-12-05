@@ -1,12 +1,13 @@
-# A bank account or card reconciled to its statement at a month's end. Drafted in code when the month's entries are
-# posted (month-end): the statement's balance at the month's last day, the account's balance in the books, what is in
-# the books but not on the statement yet (``outstanding``: an entry made by hand, a cheque not cashed) and what is on
-# the statement but not in the books yet (``unrecorded``: a line not posted). In the statement's own terms (a card's
-# balance is what is owed on it):
-#
-#     difference = statement balance + outstanding - unrecorded - balance in the books
-#
-# It is signed as reconciled only at a difference of nothing. It pins the statement it was reconciled to.
+remark = '''
+A bank account or card reconciled to its statement at a month's end. Drafted in code when the month's entries are
+posted (month-end): the statement's balance at the month's last day, the account's balance in the books, what is in
+the books but not on the statement yet (``outstanding``: an entry made by hand, a cheque not cashed) and what is on
+the statement but not in the books yet (``unrecorded``: a line not posted). In the statement's own terms (a card's
+balance is what is owed on it):
+
+    difference = statement balance + outstanding - unrecorded - balance in the books
+
+It is signed as reconciled only at a difference of nothing. It pins the statement it was reconciled to.'''
 id = "BankReconciliation"
 key = "REC"
 label = "Bank reconciliation"
@@ -183,8 +184,8 @@ stamp = ["reconciled_by", "reconciled_on"]
 must = "record.difference == 0"
 message = "it reconciles only at a difference of nothing"
 
-# The month's books changed after it was reconciled (a statement placed again, an entry posted): drafted again
 [[lifecycle.transition]]
+remark = "The month's books changed after it was reconciled (a statement placed again, an entry posted): drafted again"
 from = ["reconciled"]
 to = "draft"
 by = "workflow"

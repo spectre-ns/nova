@@ -30,12 +30,13 @@ label = "Calibration due"
 tone = "attention"
 
 [[state.work]]
+remark = "due: by the equipment's own calibration date, not two weeks from being asked"
 id = "calibrate"
 title = "Calibrate it"
 kind = "task"
 role = "production"
 persons_only = true
-due = "{{record.calibration_due}}"  # by the equipment's own calibration date, not two weeks from being asked
+due = "{{record.calibration_due}}"
 escalate_to = "quality-manager"
 context = ["record:production"]
 instructions = """Calibrate the equipment against a standard traceable to a national one (or have the laboratory do

@@ -1,10 +1,10 @@
+remark = '''
+What is outstanding is a training record still waiting to be read (assigned, or overdue). A matrix of documents
+against roles is not something a view draws: the boards by document and by role, and the table sorted by
+document, are its rows and its columns.'''
 id = "dms-training"
 title = "Training"
 summary = "Who still has to read which controlled document, by person, by document and by role, and every reading signed."
-
-# What is outstanding is a training record still waiting to be read (assigned, or overdue). A matrix of documents
-# against roles is not something a view draws: the boards by document and by role, and the table sorted by
-# document, are its rows and its columns.
 
 [[widget]]
 kind = "count"
@@ -46,9 +46,10 @@ group_by = "document_title"
 columns = [{ label = "Who", path = "trainee_name" }, { label = "Asked as", path = "asked_as" },
            { label = "Due", path = "due_on" }, { label = "Status", path = "status" }]
 
-# Every record, read or not: what each one came to. When one is due is said where it is still owed (the boards
-# above); a record read or withdrawn owes nothing, so its due date is not shown as if it did.
 [[widget]]
+remark = '''
+Every record, read or not: what each one came to. When one is due is said where it is still owed (the boards
+above); a record read or withdrawn owes nothing, so its due date is not shown as if it did.'''
 kind = "table"
 title = "Training records, by document"
 type = "TrainingRecord"

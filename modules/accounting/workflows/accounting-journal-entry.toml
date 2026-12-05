@@ -17,9 +17,10 @@ month is written.
 [trigger]
 starters = ["accounting-partner", "accounting-manager", "accounting-bookkeeper"]
 
-# Written as the entry's states and the edges between them (see nova/states.py). Approving is a signed move on
-# the entry's page; so is sending it back. Sent back and changed, it walks again from the check (a pass of its own).
 [start]
+remark = '''
+Written as the entry's states and the edges between them (see nova/states.py). Approving is a signed move on
+the entry's page; so is sending it back. Sent back and changed, it walks again from the check (a pass of its own).'''
 to = "draft"
 label = "Written"
 
@@ -66,19 +67,20 @@ label = "Not right"
 from = "draft"
 to = "returned"
 
-# ---------------------------------------------------------------------------------------------------- the approval
 [[state]]
+remark = "the approval"
 id = "approval"
 label = "For approval"
 tone = "attention"
 
 [[state.work]]
+remark = "when: sent back on its page: nothing to approve"
 id = "approve"
 title = "Approve the entry"
 kind = "task"
 role = "accounting-manager"
 persons_only = true
-when = "record.status == 'approval'"   # sent back on its page: nothing to approve
+when = "record.status == 'approval'"
 moves = ["returned"]
 due = "3d"
 escalate_to = "accounting-partner"
@@ -102,19 +104,20 @@ id = "approved-posted"
 title = "The month's books see it"
 action = "accounting.books-entry-posted"
 
-# ------------------------------------------------------------------------------------------------------ sent back
 [[state]]
+remark = "sent back"
 id = "returned"
 label = "Sent back"
 tone = "attention"
 
 [[state.work]]
+remark = "when: withdrawn on its page: nothing to change"
 id = "change"
 title = "Change the entry"
 kind = "task"
 role = "accounting-bookkeeper"
 persons_only = true
-when = "record.status == 'returned'"   # withdrawn on its page: nothing to change
+when = "record.status == 'returned'"
 moves = ["withdrawn"]
 due = "3d"
 escalate_to = "accounting-manager"

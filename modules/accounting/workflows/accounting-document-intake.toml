@@ -14,13 +14,14 @@ read its pages on the premises. A document the agent cannot sort goes to the off
 [trigger]
 starters = ["accounting-partner", "accounting-manager", "accounting-senior", "accounting-staff", "accounting-bookkeeper", "accounting-admin", "accounting-client-portal"]
 
-# Written as the document's states and the edges between them (see nova/states.py). Received, it is checked
-# (accounting.t1-document-check, in code): a file already on file goes no further, and one whose pages say what they are is
-# sorted then and there. The rest (a scan of several pages, a PDF whose words leave it unsure) is sorted by the
-# documents agent; one it cannot read here (pages of words and pages that are pictures, too long, locked) by a
-# person. Sorted, each part that is a slip is made a slip of its own (accounting.t1-document-split), and the document is done:
-# the slips go on to be read.
 [start]
+remark = '''
+Written as the document's states and the edges between them (see nova/states.py). Received, it is checked
+(accounting.t1-document-check, in code): a file already on file goes no further, and one whose pages say what they are is
+sorted then and there. The rest (a scan of several pages, a PDF whose words leave it unsure) is sorted by the
+documents agent; one it cannot read here (pages of words and pages that are pictures, too long, locked) by a
+person. Sorted, each part that is a slip is made a slip of its own (accounting.t1-document-split), and the document is done:
+the slips go on to be read.'''
 to = "received"
 label = "Received"
 

@@ -1,9 +1,10 @@
-# One test's result on one lot or serial (InvenTree's stock item test result): the value measured or what was seen,
-# who recorded it and when (its history), the equipment it was measured with and the evidence. It is part of the lot.
-# Its workflow (inventory-result) judges it against its test's limits as it is recorded (refusing one measured with
-# equipment out of service or out of calibration on the day tested), and the lot's goods receipt
-# then knows whether every required test has passed. Once recorded it is never edited: a wrong result is voided, with
-# the reason, and a new one recorded.
+remark = '''
+One test's result on one lot or serial (InvenTree's stock item test result): the value measured or what was seen,
+who recorded it and when (its history), the equipment it was measured with and the evidence. It is part of the lot.
+Its workflow (inventory-result) judges it against its test's limits as it is recorded (refusing one measured with
+equipment out of service or out of calibration on the day tested), and the lot's goods receipt
+then knows whether every required test has passed. Once recorded it is never edited: a wrong result is voided, with
+the reason, and a new one recorded.'''
 id = "TestResult"
 key = "TR"
 label = "Test result"
@@ -47,10 +48,11 @@ type = "choice"
 choices = ["pass", "fail"]
 help = "for a check with no limits: whether it passed"
 
-# The equipment it was measured with, as a record: inventory keeps no equipment of its own and installs alone, so this
-# names any record (as Part's specs do), and its workflow refuses one that is not equipment kept with a calibration due
-# date, one not in service, or one whose calibration was due before the day it was tested (ISO 13485 7.6).
 [[field]]
+remark = '''
+The equipment it was measured with, as a record: inventory keeps no equipment of its own and installs alone, so this
+names any record (as Part's specs do), and its workflow refuses one that is not equipment kept with a calibration due
+date, one not in service, or one whose calibration was due before the day it was tested (ISO 13485 7.6).'''
 name = "instrument"
 label = "Equipment"
 type = "reference"
@@ -85,10 +87,11 @@ max_length = 200
 by = "workflow"
 
 [[field]]
+remark = "tones: a pass is not drawn as an alarm; a failure wants someone's eye"
 name = "result"
 type = "choice"
 choices = ["pass", "fail"]
-tones = { pass = "done", fail = "attention" }   # a pass is not drawn as an alarm; a failure wants someone's eye
+tones = { pass = "done", fail = "attention" }
 by = "workflow"
 help = "judged against the test's limits as it was recorded"
 
@@ -105,10 +108,11 @@ type = "text"
 by = "workflow"
 
 [[field]]
+remark = "by: given only in the move that asks for it: never on the edit form"
 name = "void_reason"
 label = "Why it was voided"
 type = "text"
-by = "move"   # given only in the move that asks for it: never on the edit form
+by = "move"
 
 [[field]]
 name = "status"
@@ -116,12 +120,13 @@ type = "choice"
 choices = ["entered", "recorded", "voided"]
 
 [lifecycle]
+remark = "locked: voided is kept as it was, and its workflow runs once more: the lot is counted without it"
 field = "status"
 initial = "entered"
-locked = ["recorded", "voided"]   # voided is kept as it was, and its workflow runs once more: the lot is counted without it
+locked = ["recorded", "voided"]
 
-# Recording it is the inventory-result workflow's edge, once it is judged; voiding it is a move people make by hand.
 [[lifecycle.transition]]
+remark = "Recording it is the inventory-result workflow's edge, once it is judged; voiding it is a move people make by hand."
 from = ["entered"]
 to = "recorded"
 label = "Record the result"

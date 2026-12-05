@@ -1,10 +1,10 @@
+remark = '''
+Every widget of issues here is by the epic's own tree field (via = "owned_by"), so each reads the epic's whole subtree, at
+every level, as the outline does: the bars, the counts, the charts, the points and the tree always agree.'''
 id = "project-management-epic"
 title = "Epic"
 summary = "How far an epic is: a bar of what is done, in progress and to do (by issue and by story points), every issue under it at every level (a story, the task under it, the bug under that) counted and charted by status, and listed as an outline with its status, assignee and points."
 of = "Epic"
-
-# Every widget of issues here is by the epic's own tree field (via = "owned_by"), so each reads the epic's whole subtree, at
-# every level, as the outline does: the bars, the counts, the charts, the points and the tree always agree.
 
 [[widget]]
 kind = "chart"
@@ -108,9 +108,10 @@ group_by = "status"
 measure = "sum(points)"
 grid = { x = 6, y = 2, w = 6, h = 1 }
 
-# The outline: each issue's key and title, its status, who has it and its points. "Add a story" opens the usual create
-# screen with this epic as its parent (its project follows from the epic); the person makes it.
 [[widget]]
+remark = '''
+The outline: each issue's key and title, its status, who has it and its points. "Add a story" opens the usual create
+screen with this epic as its parent (its project follows from the epic); the person makes it.'''
 kind = "tree"
 title = "Its issues"
 type = "Issue"

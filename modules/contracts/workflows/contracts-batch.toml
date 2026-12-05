@@ -8,20 +8,21 @@ topic; or rejects the whole batch. The batch's status is where this
 work is. The agent only drafts: its words are text a stranger wrote, so nothing is written, made or moved before the lead decides."""
 record = "ContractBatch"
 
-# Started when the batch is made (the type names this workflow). Written as the batch's states and the edges between them, in the
-# order a pass goes through them: an edge back to an earlier state ends the pass, so the redraft is a second round forward
-# (redrafting, then to-keep-again), never a loop.
-#
-# The analyst's steps (review, redo) read words strangers wrote (the provider contracts-batch is listed in OUTSIDE), so the core
-# checks this workflow's shape (web_access.work_problems): each is a low-risk plain skill task whose state has exactly one way
-# out, with no condition and nothing on it, to a state that is none of the batch's statuses and whose work is a person's alone,
-# shown the draft (context). Only that decision and the edges out of it read what the agent wrote and make a page or a move.
 [start]
+remark = '''
+Started when the batch is made (the type names this workflow). Written as the batch's states and the edges between them, in the
+order a pass goes through them: an edge back to an earlier state ends the pass, so the redraft is a second round forward
+(redrafting, then to-keep-again), never a loop.
+
+The analyst's steps (review, redo) read words strangers wrote (the provider contracts-batch is listed in OUTSIDE), so the core
+checks this workflow's shape (web_access.work_problems): each is a low-risk plain skill task whose state has exactly one way
+out, with no condition and nothing on it, to a state that is none of the batch's statuses and whose work is a person's alone,
+shown the draft (context). Only that decision and the edges out of it read what the agent wrote and make a page or a move.'''
 to = "pending"
 label = "Batch opened"
 
-# ------------------------------------------------------------------------------------------------ collecting
 [[state]]
+remark = "collecting"
 id = "pending"
 label = "Collecting topics"
 tone = "waiting"
@@ -33,17 +34,18 @@ kind = "wait"
 until = "record.snapshot != null or record.fetch_error != null"
 timeout = "3d"
 
-# the clock could not read SBIR.gov three times in a row (it says so on the batch), or nothing was read in three days: the lead
-# attaches the month's export
 [[edge]]
+remark = '''
+the clock could not read SBIR.gov three times in a row (it says so on the batch), or nothing was read in three days: the lead
+attaches the month's export'''
 id = "unread"
 label = "The topics were not read"
 from = "pending"
 to = "to-load"
 when = "collect.timed_out or record.fetch_error != null"
 
-# nothing read in three days: the batch is given a true error, so the clock stops asking and a late page cannot write topics on it
 [[edge.do]]
+remark = "nothing read in three days: the batch is given a true error, so the clock stops asking and a late page cannot write topics on it"
 id = "stop"
 title = "Stop asking SBIR.gov for this batch"
 action = "contracts.stop-collecting"
@@ -70,20 +72,21 @@ label = "Topics collected"
 from = "pending"
 to = "drafting"
 
-# ------------------------------------------------------------------------------------------------ the export
 [[state]]
+remark = "the export"
 id = "to-load"
 label = "Waiting for the export"
 tone = "attention"
 
 [[state.work]]
+remark = "skill: for its guard: loading is refused, in words, when no export is attached or it holds nothing new"
 id = "load"
 title = "Attach the month's export to the batch, then load it"
 kind = "task"
 role = "contracts-lead"
 persons_only = true
 assign_to = "{{record.keeper}}"
-skill = "contracts-review"   # for its guard: loading is refused, in words, when no export is attached or it holds nothing new
+skill = "contracts-review"
 due = "3d"
 escalate_to = "contracts-manager"
 instructions = """SBIR.gov could not be read by the clock (the batch says why). Export the month's open solicitations from SBIR.gov
@@ -124,29 +127,31 @@ action = "record.update"
 [edge.do.params]
 ref = "{{run.record}}"
 [edge.do.params.set]
+remark = "nothing was reviewed, so nothing was held: a topic read and never reviewed comes up again in the next month's batch"
 outcome = "Closed without topics: {{load.reason}}"
-# nothing was reviewed, so nothing was held: a topic read and never reviewed comes up again in the next month's batch
 topics = []
 topic_count = 0
 
-# ------------------------------------------------------------------------------------------------ the analyst's review
 [[state]]
+remark = "the analyst's review"
 id = "drafting"
 label = "Being reviewed"
 tone = "active"
 
 [[state.work]]
+remark = '''
+no `internet`: the company's pages are in the context and must not leave in a search
+people_role: the clock started this run, so there is no starter to fall back to'''
 id = "review"
 title = "Review the month's topics against what the company has done"
 kind = "task"
 role = "contracts-analyst"
 skill = "contracts-review"
 risk = "low"
-# no `internet`: the company's pages are in the context and must not leave in a search
 context = ["provider:contracts-batch", "provider:contracts-pages"]
 due = "2h"
 escalate_to = "contracts-lead"
-people_role = "contracts-lead"   # the clock started this run, so there is no starter to fall back to
+people_role = "contracts-lead"
 instructions = """Measure each topic against the company's capability and past-performance pages and say which are worth a
 proposal. You only draft: the lead reads your review and keeps it, asks for another, or drops it."""
 
@@ -156,20 +161,21 @@ label = "Reviewed"
 from = "drafting"
 to = "to-keep"
 
-# ------------------------------------------------------------------------------------------------ the lead keeps it
 [[state]]
+remark = "the lead keeps it"
 id = "to-keep"
 label = "To keep or drop"
 tone = "attention"
 
 [[state.work]]
+remark = "skill: for its guard: keeping is refused once the batch's body is kept"
 id = "look"
 title = "Read the review, then keep it, ask for another draft, or drop it"
 kind = "task"
 role = "contracts-lead"
 persons_only = true
 assign_to = "{{record.keeper}}"
-skill = "contracts-review"   # for its guard: keeping is refused once the batch's body is kept
+skill = "contracts-review"
 context = ["review"]
 due = "3d"
 escalate_to = "contracts-manager"
@@ -228,8 +234,8 @@ action = "contracts.keep-review"
 [edge.do.params]
 blank = true
 
-# ------------------------------------------------------------------------------------------------ one more draft
 [[state]]
+remark = "one more draft"
 id = "redrafting"
 label = "Being redrafted"
 tone = "active"
@@ -310,20 +316,21 @@ action = "contracts.keep-review"
 [edge.do.params]
 blank = true
 
-# ------------------------------------------------------------------------------------------------ the lead assigns
 [[state]]
+remark = "the lead assigns"
 id = "under-review"
 label = "Assigning topics"
 tone = "active"
 
 [[state.work]]
+remark = "skill: for its guard: at least one topic assigned on this page, each to an SME, none twice"
 id = "assign"
 title = "Assign the topics on this page, then accept the batch"
 kind = "task"
 role = "contracts-lead"
 persons_only = true
 assign_to = "{{record.keeper}}"
-skill = "contracts-review"   # for its guard: at least one topic assigned on this page, each to an SME, none twice
+skill = "contracts-review"
 due = "7d"
 escalate_to = "contracts-manager"
 instructions = """In the table at the end of this page ("Assign the topics"), type an @person in Assignee for each topic worth a proposal (an SME). Then
@@ -340,9 +347,10 @@ name = "comment"
 label = "Note"
 type = "text"
 
-# the batch's own body is read as it stands when the lead accepts: each row whose Assignee holds an @person becomes a proposal,
-# and the proposals' keys are written back into its table
 [[edge]]
+remark = '''
+the batch's own body is read as it stands when the lead accepts: each row whose Assignee holds an @person becomes a proposal,
+and the proposals' keys are written back into its table'''
 id = "accept"
 label = "Accept the batch"
 from = "under-review"

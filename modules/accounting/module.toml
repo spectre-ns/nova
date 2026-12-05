@@ -1,26 +1,30 @@
-# Accounting: what a chartered accounting office does for its clients, as one module. Personal tax (T1), monthly
-# bookkeeping with the client's books kept here, corporate year-ends (T2), GST/HST returns, payroll, and the assurance
-# engagements (compilation, review, audit). The core knows nothing about tax; everything about accounting is here.
-#
-# How work is split: agents categorise, reconcile, chase missing slips and documents, and draft returns and client
-# messages. People review returns and anything over a risk line, and sign what is filed. An agent never signs and never
-# files. Nor does Nova: it has no EFILE connector and sends nothing to the CRA. A partner files a return from the
-# firm's certified tax software, then records it on the return's own page, a signed move that asks for the CRA's
-# confirmation number and the date filed.
-#
-# What a firm says for itself is the organization's, not the module's: its name (``[organization.accounting] firm``), where it
-# is (``place``), how a slip read from a photo is checked (``slips``), which assurance engagements get a quality review
-# (``assurance``), its fees (``fees``), its people, agents and portal. A client is the crm module's Client: an Individual
-# or a Business is a kind of it, with the number series CL-0001 (an organization says its own pattern, ``[types.Client]
-# number``) and the accounting fields (services, partner in charge is the Client's ``responsible``).
-#
-# It requires crm (Client) and correspondence (Communication, and its data class). Ids carry the module's name:
-# workflows, views, skills, roles, data classes and actions (``accounting.<verb>``).
-#
-# The tax tables it carries (seed_rates) are federal and Nova Scotia's, for 2024 and 2025; a firm in another province
-# enters its own as TaxRate records.
+remark = '''
+Accounting: what a chartered accounting office does for its clients, as one module. Personal tax (T1), monthly
+bookkeeping with the client's books kept here, corporate year-ends (T2), GST/HST returns, payroll, and the assurance
+engagements (compilation, review, audit). The core knows nothing about tax; everything about accounting is here.
+
+How work is split: agents categorise, reconcile, chase missing slips and documents, and draft returns and client
+messages. People review returns and anything over a risk line, and sign what is filed. An agent never signs and never
+files. Nor does Nova: it has no EFILE connector and sends nothing to the CRA. A partner files a return from the
+firm's certified tax software, then records it on the return's own page, a signed move that asks for the CRA's
+confirmation number and the date filed.
+
+What a firm says for itself is the organization's, not the module's: its name (``[organization.accounting] firm``), where it
+is (``place``), how a slip read from a photo is checked (``slips``), which assurance engagements get a quality review
+(``assurance``), its fees (``fees``), its people, agents and portal. A client is the crm module's Client: an Individual
+or a Business is a kind of it, with the number series CL-0001 (an organization says its own pattern, ``[types.Client]
+number``) and the accounting fields (services, partner in charge is the Client's ``responsible``).
+
+It requires crm (Client) and correspondence (Communication, and its data class). Ids carry the module's name:
+workflows, views, skills, roles, data classes and actions (``accounting.<verb>``).
+
+The tax tables it carries (seed_rates) are federal and Nova Scotia's, for 2024 and 2025; a firm in another province
+enters its own as TaxRate records.'''
 
 [module]
+remark = '''
+roles
+The people of the firm.'''
 requires_core = "1.1"
 id = "accounting"
 name = "Accounting"
@@ -33,12 +37,8 @@ summary = "Tax returns (T1, T2), bookkeeping, GST/HST, payroll and assurance eng
 requires = ["crm", "correspondence"]
 shortcuts = ["T1Return", "Engagement"]
 
-# ------------------------------------------------------------------------------------------------------------ roles
-# The people of the firm.
-
-# FOUNDATION roles: the people of the firm.
-
 [[roles]]
+remark = "FOUNDATION roles: the people of the firm."
 id = "accounting-partner"
 name = "Partner (CPA)"
 description = "Owns client relationships, signs engagements and returns, and files. The firm's policy owner."
@@ -73,9 +73,8 @@ id = "accounting-admin"
 name = "Office administrator"
 description = "Front desk: client files, engagement letters, invoices, messages and the phone."
 
-# Agent roles: narrower than any person's, each for one kind of work.
-
 [[roles]]
+remark = "Agent roles: narrower than any person's, each for one kind of work."
 id = "accounting-document-clerk"
 name = "Document clerk"
 description = "Sends organizers, reads incoming slips, chases what is missing, records notices of assessment."
@@ -95,19 +94,18 @@ id = "accounting-assurance-assistant"
 name = "Assurance assistant (drafts)"
 description = "Drafts the words of working papers on an engagement file, with no figure in them. Never concludes or signs."
 
-# Services.
-
 [[roles]]
+remark = "Services."
 id = "accounting-client-portal"
 name = "Client portal"
 description = "The online portal: clients upload slips, approve returns (T183) and sign engagements. A service."
 
-# ----------------------------------------------------------------------------------------------------- data classes
-# Permissions are granted per data class. A record type's own data_class (types/*.toml) is what governs it; the
-# record_types here say the same, for anyone reading this file. A client's profile (Individual, Business, and their
-# Relationship) is the crm module's class, crm-clients.
-
 [[data_classes]]
+remark = '''
+data classes
+Permissions are granted per data class. A record type's own data_class (types/*.toml) is what governs it; the
+record_types here say the same, for anyone reading this file. A client's profile (Individual, Business, and their
+Relationship) is the crm module's class, crm-clients.'''
 id = "accounting-client-documents"
 name = "Client documents: slips, receipts, notices of assessment"
 record_types = ["TaxSlip", "Receipt"]
@@ -125,9 +123,10 @@ record_types = ["Statement", "Account", "JournalEntry", "PeriodClose", "BankReco
                 "SalesTaxReturn"]
 
 [[data_classes]]
+remark = "record_types: fields of their own class: Individual.sin, Business.bn"
 id = "accounting-payroll"
 name = "Payroll and identity numbers: pay, SINs, business numbers"
-record_types = []      # fields of their own class: Individual.sin, Business.bn
+record_types = []
 
 [[data_classes]]
 id = "accounting-engagement"
@@ -145,11 +144,11 @@ id = "accounting-rates"
 name = "Tax rates: brackets, CPP, EI and HST, by year or from a day"
 record_types = ["TaxRate", "StandardChart"]
 
-# ----------------------------------------------------------------------------------------------------------- grants
-# Writing a class implies reading it. Least privilege: an agent reads what its work needs and writes nothing (its
-# answers go in through its workflow steps); the portal writes what a client gives and reads nothing it did not.
-
 [grants.accounting-partner]
+remark = '''
+grants
+Writing a class implies reading it. Least privilege: an agent reads what its work needs and writes nothing (its
+answers go in through its workflow steps); the portal writes what a client gives and reads nothing it did not.'''
 write = ["crm-clients", "accounting-client-documents", "accounting-tax", "accounting-books", "accounting-payroll", "accounting-engagement", "accounting-engagement-file", "correspondence", "accounting-rates"]
 
 [grants.accounting-manager]
@@ -171,10 +170,11 @@ read = ["crm-clients", "accounting-engagement", "accounting-rates"]
 write = ["accounting-payroll", "correspondence"]
 read = ["crm-clients", "accounting-engagement", "accounting-rates"]
 
-# The office administrator reads tax records: they take the document clerk's work when the agent cannot do it (the
-# organizer, chasing slips), chase the client's T183 from the return's own page, and sponsor that agent, so they
-# reach what it reaches. They change nothing on a return: preparing and reviewing stay with the accountants.
 [grants.accounting-admin]
+remark = '''
+The office administrator reads tax records: they take the document clerk's work when the agent cannot do it (the
+organizer, chasing slips), chase the client's T183 from the return's own page, and sponsor that agent, so they
+reach what it reaches. They change nothing on a return: preparing and reviewing stay with the accountants.'''
 write = ["crm-clients", "accounting-client-documents", "accounting-engagement", "correspondence"]
 read = ["accounting-tax", "accounting-rates"]
 

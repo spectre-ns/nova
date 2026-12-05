@@ -1,8 +1,9 @@
-# A lot: one quantity of one part in one place (InvenTree's stock item). A serial-tracked part has one per serial
-# number. Nobody writes one by hand, not even a manager: only a posted stock move or build makes or changes it, and the
-# move or build keeps what it changed. So every number here has its history in the ledger. A lot a build made knows
-# the build and the lots that went into it (contains), so a recall traces forward from a component lot to every unit
-# it went into, and a unit traces back to everything in it, at every level.
+remark = '''
+A lot: one quantity of one part in one place (InvenTree's stock item). A serial-tracked part has one per serial
+number. Nobody writes one by hand, not even a manager: only a posted stock move or build makes or changes it, and the
+move or build keeps what it changed. So every number here has its history in the ledger. A lot a build made knows
+the build and the lots that went into it (contains), so a recall traces forward from a component lot to every unit
+it went into, and a unit traces back to everything in it, at every level.'''
 id = "StockItem"
 key = "STK"
 label = "Stock item"

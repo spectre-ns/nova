@@ -1,5 +1,6 @@
-# A small accounting organization, to show the core knows nothing about medicine. Fictional. An overlay on the base
-# organization (types of its own, no module); its stand-in answer is scripts/standins.py.
+remark = '''
+A small accounting organization, to show the core knows nothing about medicine. Fictional. An overlay on the base
+organization (types of its own, no module); its stand-in answer is scripts/standins.py.'''
 base = "base"
 
 [organization]

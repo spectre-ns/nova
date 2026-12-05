@@ -49,8 +49,8 @@ title = "Put the planning papers on the file"
 action = "accounting.assurance-plan"
 when = "record.status == 'planning'"
 
-# sent back to the work (from completion, or from its report): the work is done again
 [[start.do]]
+remark = "sent back to the work (from completion, or from its report): the work is done again"
 id = "back"
 title = "Back to the work"
 action = "accounting.assurance-again"

@@ -20,9 +20,10 @@ starters = ["accounting-partner", "accounting-manager", "accounting-bookkeeper"]
 within = "8w"
 escalate_to = "accounting-manager"
 
-# Written as the year's states and the edges between them (see nova/states.py). Sending it for review and
-# making it final are moves on its page. Sent back, or not ready, it is adjusted again: a pass of its own.
 [start]
+remark = '''
+Written as the year's states and the edges between them (see nova/states.py). Sending it for review and
+making it final are moves on its page. Sent back, or not ready, it is adjusted again: a pass of its own.'''
 to = "adjusting"
 label = "Opened"
 
@@ -91,12 +92,13 @@ label = "In review"
 tone = "attention"
 
 [[state.work]]
+remark = "when: sent back on its page: nothing to make final"
 id = "review"
 title = "Review the year and make it final"
 kind = "task"
 role = "accounting-manager"
 persons_only = true
-when = "record.status == 'review'"   # sent back on its page: nothing to make final
+when = "record.status == 'review'"
 moves = ["adjusting"]
 due = "1w"
 escalate_to = "accounting-partner"

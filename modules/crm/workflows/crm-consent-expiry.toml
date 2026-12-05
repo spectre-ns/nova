@@ -1,13 +1,13 @@
+remark = '''
+A scheduled companion: a contact has no lifecycle (Person is no workflow's record to walk), so this sweep starts on
+its schedule and writes only consent fields. Written as states and edges (nova/states.py): with no state field
+on a contact, the run keeps where it is itself and moves nothing on the record.'''
 id = "crm-consent-expiry"
 title = "Implied consent lapsing"
 summary = """A contact whose implied consent to commercial messages lapses within 30 days is flagged, and their owner
 is asked to get express consent, note a new dealing that renews it, or let it lapse. Once it lapses, Nova refuses
 commercial messages to them."""
 record = "Person"
-
-# A scheduled companion: a contact has no lifecycle (Person is no workflow's record to walk), so this sweep starts on
-# its schedule and writes only consent fields. Written as states and edges (nova/states.py): with no state field
-# on a contact, the run keeps where it is itself and moves nothing on the record.
 
 [trigger]
 schedule = "daily 07:00"
@@ -36,21 +36,21 @@ label = "To renew"
 tone = "attention"
 
 [[state.work]]
+remark = "due as it lapses: by the end of its last day (it lapses on the day two years on, when the hub refuses it)"
 id = "renew"
 title = "Renew consent, or let it lapse"
 kind = "task"
 role = "relationship-manager"
 assign_to = "{{record.account_owner}}"
 persons_only = true
-# due as it lapses: by the end of its last day (it lapses on the day two years on, when the hub refuses it)
 due = "{{record.consent_date + 2y}} - 1d"
 escalate_to = "relationship-manager"
 context = ["record:directory"]
 instructions = """This contact's implied consent to commercial messages lapses in under 30 days, two years after it
 was given. Ask them for express consent and record when and how they gave it, or note a new business dealing that
 implies it afresh (its date and what it was), or let it lapse: after that, Nova sends them no commercial message."""
-# asked, and required, only when it is renewed: letting it lapse records nothing
 [[state.work.fields]]
+remark = "asked, and required, only when it is renewed: letting it lapse records nothing"
 name = "date"
 label = "Given on"
 type = "date"

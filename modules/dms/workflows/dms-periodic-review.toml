@@ -1,14 +1,14 @@
+remark = '''
+A companion, started by the clock: the document's status belongs to dms-document, which walks it. This never moves
+the status; choosing revise sets revise_asked, and the document's own workflow opens the revision and numbers it.
+Written as states and edges (nova/states.py) whose states are none of the document's statuses: they are this
+run's own stops (the run keeps where it is), and the document stays as it is. The review is asked only while the
+document is in force: revised or superseded before it is decided, the review is withdrawn and the run ends.'''
 id = "dms-periodic-review"
 title = "Review a controlled document that is due"
 summary = """A controlled document in force past its review date goes to its owner: confirm it is still right (signed), or
 ask for a revision."""
 record = "Document"
-
-# A companion, started by the clock: the document's status belongs to dms-document, which walks it. This never moves
-# the status; choosing revise sets revise_asked, and the document's own workflow opens the revision and numbers it.
-# Written as states and edges (nova/states.py) whose states are none of the document's statuses: they are this
-# run's own stops (the run keeps where it is), and the document stays as it is. The review is asked only while the
-# document is in force: revised or superseded before it is decided, the review is withdrawn and the run ends.
 
 [trigger]
 schedule = "daily 07:00"
@@ -34,10 +34,11 @@ label = "Due for review"
 tone = "attention"
 
 [[state.work]]
+remark = "when: in force (a proposal to supersede it may be kept)"
 id = "review"
 title = "Review the document"
 kind = "gate"
-when = "record.status in ['released', 'retiring']"   # in force (a proposal to supersede it may be kept)
+when = "record.status in ['released', 'retiring']"
 role = "document-author"
 assign_to = "{{record.keeper}}"
 signer = "person"
@@ -78,7 +79,8 @@ action = "record.update"
 [edge.do.params]
 ref = "{{run.record}}"
 [edge.do.params.set]
-revise_asked = true   # the document's own workflow opens the revision
+remark = "revise_asked: the document's own workflow opens the revision"
+revise_asked = true
 
 [[state]]
 id = "review-confirmed"

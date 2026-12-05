@@ -75,8 +75,8 @@ agent_criteria = "code.amount <= 80 and code.fee_code in ['minor-assessment', 'c
 not_by = ["code"]
 context = ["record:clinic-visits", "code"]
 
-# Submitted: the charge says what was billed, and is billable.
 [[edge]]
+remark = "Submitted: the charge says what was billed, and is billable."
 id = "submit"
 label = "Submit"
 from = "coded"

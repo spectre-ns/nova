@@ -10,8 +10,8 @@ A client in their first year with the firm has nothing on file from last year: t
 asks for every slip and receipt they received for the year.
 """
 
-# Not required: a first-year client has no slips from last year, and the return then waits for its first income slip.
 [[output]]
+remark = "Not required: a first-year client has no slips from last year, and the return then waits for its first income slip."
 name = "expected_slips"
 label = "Slips expected"
 type = "list"

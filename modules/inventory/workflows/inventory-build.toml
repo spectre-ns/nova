@@ -1,3 +1,9 @@
+remark = '''
+The Build type names this workflow, as StockMove names inventory-post, and it has the same shape: the same actions
+(inventory.check and inventory.post take whichever record the run walks), the same states and the same sign-off.
+A build sent back (refused by the check, not signed, or the stock changed since it was checked) goes to rejected,
+which ends the pass; the next run walks it again once revised. A build that needs no signature under the policy in
+force posts on the way out of draft, so a one-person shop never waits on anyone.'''
 id = "inventory-build"
 title = "Post a build"
 summary = """A submitted build is checked against the stock and the policy in force, and posted: the component lots
@@ -5,12 +11,6 @@ it uses go down, and the lot or serials it makes come into stock knowing what we
 inspects what comes into stock, it is signed first (by someone other than its author when the policy says second).
 A build that cannot post goes back to its author with every reason."""
 record = "Build"
-
-# The Build type names this workflow, as StockMove names inventory-post, and it has the same shape: the same actions
-# (inventory.check and inventory.post take whichever record the run walks), the same states and the same sign-off.
-# A build sent back (refused by the check, not signed, or the stock changed since it was checked) goes to rejected,
-# which ends the pass; the next run walks it again once revised. A build that needs no signature under the policy in
-# force posts on the way out of draft, so a one-person shop never waits on anyone.
 
 [start]
 to = "draft"
@@ -54,9 +54,10 @@ until = "record.status != 'draft'"
 instructions = """Say what it makes and how many, and which component lots to use (or leave it to the lots that
 expire first), then submit it on its page."""
 
-# Submitted: checked against the stock and the policy in force. Refused, it goes back; with no signature needed it
-# posts at once; otherwise it waits in submitted for one.
 [[edge]]
+remark = '''
+Submitted: checked against the stock and the policy in force. Refused, it goes back; with no signature needed it
+posts at once; otherwise it waits in submitted for one.'''
 id = "submit"
 label = "Submit for posting"
 from = "draft"
@@ -74,10 +75,13 @@ after = ["policy"]
 action = "inventory.check"
 
 [[edge.do]]
+remark = '''
+when: inventory.check wrote why on the build
+to: back with its author: the next pass is the next run's'''
 id = "refused"
 title = "Send the build back: it cannot post"
-when = "not check.ok"           # inventory.check wrote why on the build
-to = "rejected"                 # back with its author: the next pass is the next run's
+when = "not check.ok"
+to = "rejected"
 
 [[edge.do]]
 id = "post-now"
@@ -102,9 +106,10 @@ id = "submitted"
 label = "Submitted"
 tone = "attention"
 
-# Two alternative pieces of work, one per sign-off setting: the policy says whether its author may sign it (self) or
-# only someone else (second). A gate nobody may take would block for good, so not_by rides only on the second.
 [[state.work]]
+remark = '''
+Two alternative pieces of work, one per sign-off setting: the policy says whether its author may sign it (self) or
+only someone else (second). A gate nobody may take would block for good, so not_by rides only on the second.'''
 id = "sign-own"
 title = "Sign the build"
 kind = "gate"
@@ -145,16 +150,18 @@ title = "Post the build"
 action = "inventory.post"
 
 [[edge.do]]
+remark = "when: inventory.post wrote why on the build"
 id = "stale"
 title = "Send the build back: the stock changed"
-when = "not post-signed.ok"     # inventory.post wrote why on the build
+when = "not post-signed.ok"
 to = "rejected"
 
 [[edge]]
+remark = "to: back with its author: the next pass is the next run's"
 id = "reject"
 label = "Reject"
 from = "submitted"
-to = "rejected"                 # back with its author: the next pass is the next run's
+to = "rejected"
 
 [[edge.do]]
 id = "not-signed"

@@ -1,6 +1,8 @@
-# Someone related to a patient: a parent, a substitute decision-maker, a caregiver.
+remark = '''
+Someone related to a patient: a parent, a substitute decision-maker, a caregiver.
+key: not REL: modules' keys are unique, and the accounting module's Relationship has REL'''
 id = "RelatedPerson"
-key = "RELP"   # not REL: modules' keys are unique, and the accounting module's Relationship has REL
+key = "RELP"
 label = "Related person"
 plural = "Related people"
 data_class = "clinic-demographics"

@@ -1,11 +1,12 @@
-# A receipt a client sent for something bought for their business or rental: a store's or a supplier's, a photo or a
-# PDF. It is part of the client. The documents agent reads it (receipt-intake): the shop, the day, the total and its
-# GST/HST, how it was paid and what was bought. Read, it is matched in code to a line of the client's bank or card
-# statements (the same amount, paid that day or within the week after, on the same card when both say which): a
-# receipt that is a statement's line is that line's, and counts there, never twice. One no statement has (paid in
-# cash, or on a card whose statements the firm does not have) is placed by the bookkeeping agent on the return, as a
-# statement's line is, and the return counts it. A receipt of a client with no business or rental is kept, read, for
-# nothing on their return. A slip the documents agent read as a receipt (a photo sent as one) becomes one of these.
+remark = '''
+A receipt a client sent for something bought for their business or rental: a store's or a supplier's, a photo or a
+PDF. It is part of the client. The documents agent reads it (receipt-intake): the shop, the day, the total and its
+GST/HST, how it was paid and what was bought. Read, it is matched in code to a line of the client's bank or card
+statements (the same amount, paid that day or within the week after, on the same card when both say which): a
+receipt that is a statement's line is that line's, and counts there, never twice. One no statement has (paid in
+cash, or on a card whose statements the firm does not have) is placed by the bookkeeping agent on the return, as a
+statement's line is, and the return counts it. A receipt of a client with no business or rental is kept, read, for
+nothing on their return. A slip the documents agent read as a receipt (a photo sent as one) becomes one of these.'''
 id = "Receipt"
 key = "RCPT"
 label = "Receipt"
@@ -161,11 +162,12 @@ label = "Note"
 type = "text"
 
 [lifecycle]
+remark = '''
+Read, a receipt is what the books count: people change nothing on it. One read or placed wrongly is read again
+(back to received), the note saying what to change.'''
 field = "status"
 initial = "received"
 tones = { rejected = "ended" }
-# Read, a receipt is what the books count: people change nothing on it. One read or placed wrongly is read again
-# (back to received), the note saying what to change.
 locked = ["categorised", "matched", "kept", "rejected"]
 abandoned = { received = "rejected", read = "kept", categorising = "kept" }
 

@@ -1,10 +1,12 @@
-# The accounting fixture organization with the relationships module (crm) installed with it, for the tests that need both.
-# A copy of the accounting fixture (its ids start with this overlay's name, so a script cannot be shared), with crm.
+remark = '''
+The accounting fixture organization with the relationships module (crm) installed with it, for the tests that need both.
+A copy of the accounting fixture (its ids start with this overlay's name, so a script cannot be shared), with crm.'''
 base = "base"
 
 [organization]
+remark = "requires: the relationships module installs first; this organization's own Client replaces the module's"
 requires_core = "1"
-requires = ["crm"]   # the relationships module installs first; this organization's own Client replaces the module's
+requires = ["crm"]
 id = "lighthouse"
 kind = "accounting"
 name = "Lighthouse Accounting"

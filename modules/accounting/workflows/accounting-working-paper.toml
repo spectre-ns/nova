@@ -26,16 +26,16 @@ id = "open"
 title = "Say what the paper is for, and how it is prepared"
 action = "accounting.assurance-paper-open"
 
-# a memo with nothing on it yet: the agent drafts it first
 [[start.do]]
+remark = "a memo with nothing on it yet: the agent drafts it first"
 id = "to-draft"
 title = "The assurance agent drafts it"
 action = "accounting.assurance-again"
 when = "open.draft == true"
 to = "drafting"
 
-# a review's analytics with flags and no questions asked yet: the agent words them first
 [[start.do]]
+remark = "a review's analytics with flags and no questions asked yet: the agent words them first"
 id = "to-ask"
 title = "The assurance agent words the questions for management"
 action = "accounting.assurance-again"

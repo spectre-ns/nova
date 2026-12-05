@@ -5,9 +5,10 @@ its own workflow, “Review a month's new topics”, and waits for the topics to
 attaches), has the analyst review them, and asks the lead to keep the review and assign the topics to pursue on its page. A lead may also
 start it by hand, from Start work; a month has one batch, so a second start is refused in words."""
 
-# A sweep about no record (see nova/states.py): the clock starts it, and its one automation makes the month's batch. The batch
-# makes its own run. Same pattern as the accounting office's month-open and dms-training-ask.
 [trigger]
+remark = '''
+A sweep about no record (see nova/states.py): the clock starts it, and its one automation makes the month's batch. The batch
+makes its own run. Same pattern as the accounting office's month-open and dms-training-ask.'''
 starters = ["contracts-lead"]
 schedule = "monthly 1 09:00"
 start_guard = "contracts.start"

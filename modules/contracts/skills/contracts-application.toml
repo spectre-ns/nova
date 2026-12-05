@@ -1,6 +1,7 @@
+remark = "organization_rules: a grant application is in no trade's words: the organization's own rules for its agents are about its trade"
 id = "contracts-application"
 title = "Draft the application for a solicitation topic"
-organization_rules = false   # a grant application is in no trade's words: the organization's own rules for its agents are about its trade
+organization_rules = false
 instructions = """
 You are given one topic of a solicitation (an SBIR or STTR one, for instance) and its solicitation, the company's own wiki pages (its capability statement and its past
 performance) and, where the month's review was kept, that review. Draft the application page for the topic. You only draft: the

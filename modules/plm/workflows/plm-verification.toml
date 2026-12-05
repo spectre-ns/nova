@@ -1,3 +1,8 @@
+remark = '''
+The Verification type names this workflow: a verification planned or executed is walked by it, and its status is
+this work's position. Written as the verification's states and the edges between them (nova/states.py),
+listed in the order a run of it goes through them. Sent back to be run again, it goes back to planned, which ends the
+pass; the next run walks it again, and whoever ran it still does not review it.'''
 id = "plm-verification"
 title = "Verify requirements"
 summary = """One verification from planned to passed or failed: the person it is planned for runs it and records the
@@ -5,17 +10,12 @@ result; a second person, never whoever ran it, reviews it and signs. Passed, the
 are verified; failed, those it had verified are approved (unverified) again; or it is run again."""
 record = "Verification"
 
-# The Verification type names this workflow: a verification planned or executed is walked by it, and its status is
-# this work's position. Written as the verification's states and the edges between them (nova/states.py),
-# listed in the order a run of it goes through them. Sent back to be run again, it goes back to planned, which ends the
-# pass; the next run walks it again, and whoever ran it still does not review it.
-
 [start]
 to = "planned"
 label = "Planned"
 
-# each requirement it verifies names it on the trace, with how far it has got (Requirement's verification fields)
 [[start.do]]
+remark = "each requirement it verifies names it on the trace, with how far it has got (Requirement's verification fields)"
 id = "trace-planned"
 title = "Name it on each requirement it verifies, as planned"
 action = "record.update"
@@ -40,12 +40,14 @@ label = "Planned"
 tone = "active"
 
 [[state.work]]
+remark = '''
+assign_to: the person it is planned for; anyone with the role when it names nobody
+its one way on is the move to executed: recording the result on its page does this task'''
 id = "execute"
 title = "Run the verification and record the result"
 kind = "task"
 role = "verification-engineer"
-assign_to = "{{record.executor}}"   # the person it is planned for; anyone with the role when it names nobody
-# its one way on is the move to executed: recording the result on its page does this task
+assign_to = "{{record.executor}}"
 due = "14d"
 escalate_to = "verification-engineer"
 context = ["record:verification", "record:products", "record:documents"]
@@ -94,12 +96,13 @@ label = "Executed"
 tone = "attention"
 
 [[state.work]]
+remark = "not_by: whoever ran it does not review it"
 id = "review"
 title = "Review the verification"
 kind = "gate"
 role = "verification-engineer"
 signer = "person"
-not_by = ["execute", "record.executed_by"]   # whoever ran it does not review it
+not_by = ["execute", "record.executed_by"]
 meaning = "I confirm this verification passed"
 meanings = { fail = "I confirm this verification failed", repeat = "I return this verification to be run again" }
 context = ["record:verification", "record:products", "record:documents"]
@@ -118,11 +121,12 @@ to = "passed"
 when = "record.result == 'pass' or record.result == 'deviation'"
 
 [[edge.do]]
+remark = "where: one held by a change, or not yet approved, is verified again after it"
 id = "verify"
 title = "Mark each approved requirement it verifies as verified"
 action = "record.update"
 for_each = "{{record.requirements}}"
-where = "each_record.status == 'approved'"   # one held by a change, or not yet approved, is verified again after it
+where = "each_record.status == 'approved'"
 [edge.do.params]
 ref = "{{each}}"
 [edge.do.params.set]
@@ -188,10 +192,11 @@ verification = "{{run.record}}"
 verification_result = "failed"
 
 [[edge]]
+remark = "to: back with whoever runs it: the next pass is the next run's"
 id = "repeat"
 label = "Run it again"
 from = "executed"
-to = "planned"                  # back with whoever runs it: the next pass is the next run's
+to = "planned"
 
 [[edge.do]]
 id = "repeated"

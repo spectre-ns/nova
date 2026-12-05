@@ -1,6 +1,7 @@
-# Where a part is bought: one supplier's offer of it (InvenTree's supplier part, with its manufacturer part folded
-# in). It is part of the part. When the policy buys from approved suppliers only, a supplier is approved for the
-# parts its sources list as it is proposed; a source added later waits for the supplier's next approval.
+remark = '''
+Where a part is bought: one supplier's offer of it (InvenTree's supplier part, with its manufacturer part folded
+in). It is part of the part. When the policy buys from approved suppliers only, a supplier is approved for the
+parts its sources list as it is proposed; a source added later waits for the supplier's next approval.'''
 id = "SupplierPart"
 key = "SRC"
 label = "Source"

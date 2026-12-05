@@ -14,8 +14,8 @@ schedule = "monthly 1 09:00"
 for_each = "Engagement"
 where = "record.service == 'bookkeeping' and record.status == 'active' and (record.books_kept == null or record.books_kept == 'here')"
 
-# A sweep: it only acts (see nova/states.py), and never moves the engagement
 [start]
+remark = "A sweep: it only acts (see nova/states.py), and never moves the engagement"
 label = "The month ended"
 
 [[start.do]]

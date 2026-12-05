@@ -88,9 +88,13 @@ Hard rules the loader enforces (`load`, `add_module` in `nova/pack.py`):
 
 ## 3. module.toml
 
-Follow the shipped headers: a comment block saying what the module is, that it knows nothing about any one organization,
-and what it must never hold (crm: "NO PERSONAL HEALTH INFORMATION"). Below it, one comment line per version saying
-what changed.
+Follow the shipped headers: a `remark = """..."""` at the top saying what the module is, that it knows nothing about any one
+organization, and what it must never hold (crm: "NO PERSONAL HEALTH INFORMATION"), and in it one line per version saying
+what changed. **There are no `#` comments in a definition file** (the loader refuses them, with the file and line): to
+explain a table, give it `remark = "..."` (any table: a type, a field, a state, an edge, a widget; several lines are
+fine). A remark is plain data that nothing which runs and no agent reads. Never write `note`, `comment` or `description`
+for this: they mean something to the definitions that have them. A change to remarks alone upgrades with no approval.
+Every example below shows `#` after a line for you; in the file it is a `remark`.
 
 ```toml
 [module]
@@ -211,7 +215,7 @@ The old `[[steps]]` form is abandoned. Write every workflow as the record's stat
 
 ## 7. Changing a module that is already installed
 
-Raise `version`, add its comment line, rewrite `changes`. A type that still has records, or a workflow with work
+Raise `version`, add its line to the `remark`, rewrite `changes`. A type that still has records, or a workflow with work
 under way, cannot be removed by an upgrade. What the new version does to records the old one left is an `UPGRADES`
 entry in `pack.py`. Workflow versions already running keep running as they were. An upgrade proposes the changes to what
 was already installed; a module that builds on this one cannot be installed until a policy owner has approved them.

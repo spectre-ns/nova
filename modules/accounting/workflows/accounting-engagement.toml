@@ -16,10 +16,11 @@ Each service opens its own work: pack.py's ENGAGEMENT_STARTERS, one entry per se
 [trigger]
 starters = ["accounting-partner", "accounting-manager", "accounting-admin"]
 
-# Written as the engagement's states and the edges between them (see nova/states.py). A new engagement has its
-# partner's acceptance first; a planned one (next year's, made when this year's closes) waits for its season, then
-# is accepted again.
 [start]
+remark = '''
+Written as the engagement's states and the edges between them (see nova/states.py). A new engagement has its
+partner's acceptance first; a planned one (next year's, made when this year's closes) waits for its season, then
+is accepted again.'''
 to = "acceptance"
 label = "Opened"
 
@@ -30,9 +31,10 @@ action = "accounting.engagement-renewal-date"
 when = "record.status == 'planned'"
 to = "planned"
 
-# a compilation, review or audit whose partner asked its team for their independence (a move by hand from the
-# acceptance task): each of them is asked, and a partner accepts it once they have declared
 [[start.do]]
+remark = '''
+a compilation, review or audit whose partner asked its team for their independence (a move by hand from the
+acceptance task): each of them is asked, and a partner accepts it once they have declared'''
 id = "independence"
 title = "Ask the team to declare their independence"
 action = "accounting.assurance-independence"
@@ -242,8 +244,8 @@ title = "Wait for the work to be done"
 kind = "wait"
 until = "record.completed_on != null or record.status == 'closed'"
 
-# Next year's engagement is its own record, planned now: this one closes.
 [[edge]]
+remark = "Next year's engagement is its own record, planned now: this one closes."
 id = "work-done"
 label = "Work done"
 from = "active"
@@ -266,8 +268,8 @@ id = "declined"
 label = "Declined"
 tone = "ended"
 
-# The partner did not accept it (a move by hand from the acceptance task): the work ends here.
 [[state]]
+remark = "The partner did not accept it (a move by hand from the acceptance task): the work ends here."
 id = "not-accepted"
 label = "Not accepted by the firm"
 tone = "ended"

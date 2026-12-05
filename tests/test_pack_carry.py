@@ -41,7 +41,7 @@ def _earlier(tmp_path, monkeypatch, name):
     hub.install(str(copy))
     old = _as_installed_before(hub)
     toml = copy / "pack.toml"
-    toml.write_text(toml.read_text() + "\n# a later version, on disk\n")
+    toml.write_text(toml.read_text() + "\n\n")  # a later version, on disk
     return state, copy, old
 
 

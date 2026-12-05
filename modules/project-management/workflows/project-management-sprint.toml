@@ -1,3 +1,8 @@
+remark = '''
+The Sprint type names this workflow: its status is this work's position. Written as the sprint's states and the edges
+between them (nova/states.py). Starting checks that no other sprint of the project is active (project-management.one-active-sprint,
+a check of the type's move); completing moves the open issues (project-management.close-sprint) and asks for the summary
+(project-management-sprint-summary) when an agent can draft it.'''
 id = "project-management-sprint"
 title = "Run a sprint"
 summary = """A sprint is planned, started by its project's lead and completed by them. A project has one active sprint at
@@ -5,11 +10,6 @@ a time: starting another is refused. Completing it asks where the issues it did 
 project, or the backlog) and moves them there; the issues done stay with the sprint. Then, if the organization has an
 agent for it, a summary is drafted for the lead to read."""
 record = "Sprint"
-
-# The Sprint type names this workflow: its status is this work's position. Written as the sprint's states and the edges
-# between them (nova/states.py). Starting checks that no other sprint of the project is active (project-management.one-active-sprint,
-# a check of the type's move); completing moves the open issues (project-management.close-sprint) and asks for the summary
-# (project-management-sprint-summary) when an agent can draft it.
 
 [start]
 to = "planned"
@@ -54,12 +54,13 @@ label = "Active"
 tone = "active"
 
 [[state.work]]
+remark = "assign_to: whoever started the sprint completes it (another project lead when they are not one): not asked at the start"
 id = "complete"
 title = "Complete the sprint"
 kind = "task"
 role = "project-management-lead"
 persons_only = true
-assign_to = "{{start.by}}"   # whoever started the sprint completes it (another project lead when they are not one): not asked at the start
+assign_to = "{{start.by}}"
 context = ["provider:project-management-sprints"]
 instructions = """Complete the sprint. The issues in it that are not done or won't do go to the sprint you choose below, or
 back to the backlog when you choose that; the ones that are done stay with this sprint."""

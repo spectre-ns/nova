@@ -7,14 +7,15 @@ is posted out; reworked, it stays held until the rework is verified. It is close
 action linked when one was opened."""
 record = "Nonconformance"
 
-# The Nonconformance type names this workflow: making one starts it, and its status is this work's position. Written
-# as its states and the edges between them (nova/states.py), listed in the order a pass goes through them. Its
-# stock changes only by posted stock moves that name it as their authority (inventory.nc-contain, inventory.nc-dispose,
-# inventory.nc-close): under a policy that asks for one (nc_required), the only way held stock leaves quarantine. A
-# disposition that cannot be carried out (the stock changed since, a lot expired, no place to release it into) sends it
-# back to open with the reason, which ends the pass; the next run walks it again. Sent back at its signature or its
-# verification, it goes back to open too. It is not cancelled while it holds stock.
 [start]
+remark = '''
+The Nonconformance type names this workflow: making one starts it, and its status is this work's position. Written
+as its states and the edges between them (nova/states.py), listed in the order a pass goes through them. Its
+stock changes only by posted stock moves that name it as their authority (inventory.nc-contain, inventory.nc-dispose,
+inventory.nc-close): under a policy that asks for one (nc_required), the only way held stock leaves quarantine. A
+disposition that cannot be carried out (the stock changed since, a lot expired, no place to release it into) sends it
+back to open with the reason, which ends the pass; the next run walks it again. Sent back at its signature or its
+verification, it goes back to open too. It is not cancelled while it holds stock.'''
 to = "open"
 label = "Reported"
 
@@ -24,9 +25,10 @@ title = "Read the inventory policy in force"
 action = "inventory.policy"
 
 [[start.do]]
+remark = "when: reworked or disposed of already: what it held stays as it is"
 id = "contain"
 title = "Hold the stock it names"
-when = "record.status in ['open', 'disposition']"   # reworked or disposed of already: what it held stays as it is
+when = "record.status in ['open', 'disposition']"
 action = "inventory.nc-contain"
 
 [[start.do]]
@@ -68,8 +70,8 @@ from = "open"
 to = "void"
 when = "record.status == 'void'"
 
-# Anything else that ends the wait is a disposition proposed.
 [[edge]]
+remark = "Anything else that ends the wait is a disposition proposed."
 id = "propose"
 label = "Disposition proposed"
 from = "open"
@@ -81,19 +83,23 @@ title = "Hold what it names since, and check the disposition can be carried out"
 action = "inventory.nc-check"
 
 [[edge.do]]
+remark = '''
+when: inventory.nc-check wrote why on it
+to: ends the pass: the next run starts in open'''
 id = "refused"
 title = "Send it back: its disposition cannot be carried out"
-when = "not checking.ok"        # inventory.nc-check wrote why on it
-to = "open"                     # ends the pass: the next run starts in open
+when = "not checking.ok"
+to = "open"
 
 [[state]]
 id = "disposition"
 label = "Disposition"
 tone = "attention"
 
-# Two alternative pieces of work, as the policy's sign-off says: by someone other than whoever reported it (second),
-# or by them too (one person who still records what does not conform). A gate nobody may take would block for good.
 [[state.work]]
+remark = '''
+Two alternative pieces of work, as the policy's sign-off says: by someone other than whoever reported it (second),
+or by them too (one person who still records what does not conform). A gate nobody may take would block for good.'''
 id = "dispose"
 title = "Sign the disposition"
 kind = "gate"
@@ -138,9 +144,10 @@ title = "Carry out the disposition"
 action = "inventory.nc-dispose"
 
 [[edge.do]]
+remark = "when: inventory.nc-dispose wrote why on it"
 id = "not-disposed"
 title = "Send it back: its disposition can no longer be carried out"
-when = "not disposing.ok"       # inventory.nc-dispose wrote why on it
+when = "not disposing.ok"
 to = "open"
 
 [[edge.do]]
@@ -204,9 +211,10 @@ id = "verification"
 label = "Verification"
 tone = "active"
 
-# Verified by quality: reworked stock is inspected again here (someone other than whoever reworked it) and released
-# only once it is closed. Closed with a corrective action only once one is linked.
 [[state.work]]
+remark = '''
+Verified by quality: reworked stock is inspected again here (someone other than whoever reworked it) and released
+only once it is closed. Closed with a corrective action only once one is linked.'''
 id = "verify"
 title = "Verify and close it"
 kind = "gate"
@@ -240,9 +248,10 @@ instructions = """Check its disposition was carried out: what was released, retu
 stock inspected again. Close it; close it with a corrective action once the corrective action is linked on its page; or
 reopen it (say why)."""
 
-# Closing releases stock only when it was reworked (inventory.nc-close); released, returned or written off, it was
-# moved at its disposition and closing writes only the day. One automation for each, so its block says what was done.
 [[edge]]
+remark = '''
+Closing releases stock only when it was reworked (inventory.nc-close); released, returned or written off, it was
+moved at its disposition and closing writes only the day. One automation for each, so its block says what was done.'''
 id = "close"
 label = "Close"
 from = "verification"
@@ -261,10 +270,13 @@ when = "record.disposed == 'rework'"
 action = "inventory.nc-close"
 
 [[edge.do]]
+remark = '''
+when: inventory.nc-close wrote why on it
+to: ends the pass: the next run starts in verification'''
 id = "not-closed"
 title = "Keep it in verification: the reworked stock cannot be released"
-when = "record.disposed == 'rework' and not releasing.ok"   # inventory.nc-close wrote why on it
-to = "verification"             # ends the pass: the next run starts in verification
+when = "record.disposed == 'rework' and not releasing.ok"
+to = "verification"
 
 [[edge]]
 id = "close-with-ca"
@@ -315,8 +327,8 @@ id = "void"
 label = "Void"
 tone = "ended"
 
-# A nonconformance that holds stock is not cancelled: the stock would be held with nothing to dispose of it.
 [[on_cancel]]
+remark = "A nonconformance that holds stock is not cancelled: the stock would be held with nothing to dispose of it."
 id = "still-holds"
 title = "Keep its held stock held"
 when = "record.holds_stock"

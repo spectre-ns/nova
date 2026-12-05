@@ -53,6 +53,7 @@ import types
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import remarks
 from . import overlay_scripts
 from .fields import check_spec, normalize
 
@@ -320,7 +321,7 @@ def parse_skill(source: str) -> Skill:
     from .workflows import DefinitionError
 
     try:
-        s = tomllib.loads(source)
+        s = remarks.loads(source)
     except tomllib.TOMLDecodeError as exc:
         raise DefinitionError([f"The skill is not valid TOML: {exc}"]) from None
     if "practice_rules" in s and "organization_rules" not in s:  # the older name of the key, in a skill kept as written
@@ -540,8 +541,8 @@ def subjects_from_pinned(old: dict) -> list[dict]:
 def _sources(d: Path) -> dict[str, str]:
     out = {}
     for p in sorted(d.glob("*.toml")) if d.is_dir() else []:
-        src = p.read_text()
-        out[str(tomllib.loads(src)["id"])] = src
+        src = remarks.read(p)
+        out[str(remarks.loads(src)["id"])] = src
     return out
 
 
@@ -562,8 +563,8 @@ def _extensions(d: Path) -> dict:
     out = {}
     for sub, kind in EXTENDS.items():
         for p in sorted((d / "extends" / sub).glob("*.toml")) if (d / "extends" / sub).is_dir() else []:
-            src = p.read_text()
-            doc = tomllib.loads(src)
+            src = remarks.without_head_remark(remarks.read(p))  # a head remark would land in the table before it
+            doc = remarks.loads(src)
             def additions(v):
                 return isinstance(v, list) and all(isinstance(x, dict) for x in v)
             def link_table(k, v):  # a type's [links]: links.budget = ["Document"], or one with its own table
@@ -651,7 +652,7 @@ def check_base_dir(d: Path) -> None:
             raise ValueError(f"the base organization ({d}) brings no {name if name != 'pack.py' else 'code'}: "
                              f"{name}{'/' if (d / name).is_dir() else ''} is not allowed there; types come from "
                              f"modules, and an overlay requires them")
-    doc = tomllib.loads((d / "base.toml").read_text())
+    doc = remarks.loads(remarks.read(d / "base.toml"))
     for k in ("subjects", "subject", "modules"):
         if k in doc:
             raise ValueError(f"the base organization ({d}) names no {k}: who the work is about is the overlay's "
@@ -685,9 +686,12 @@ def load_base() -> BaseOrg:
     needs = _merged_requires([doc], "the base organization")
     skills = {}
     for p in sorted((d / "skills").glob("*.toml")):
-        sk = parse_skill(p.read_text())
+        sk = parse_skill(remarks.read(p))
         skills[sk.id] = sk
-    workflows = {tomllib.loads(p.read_text())["id"]: p.read_text() for p in sorted((d / "workflows").glob("*.toml"))}
+    workflows = {}
+    for p in sorted((d / "workflows").glob("*.toml")):
+        src = remarks.read(p)
+        workflows[remarks.loads(src)["id"]] = src
     return BaseOrg(dir=d, version=str(doc.get("version") or doc["organization"].get("version", "0")),
                    organization=doc["organization"], roles=list(doc.get("roles", [])), members=list(doc.get("members", [])),
                    requires=[r for r, _ in needs], requires_version={r: v for r, v in needs if v},
@@ -699,10 +703,10 @@ def _layer_doc(d: Path, kind: str) -> dict:
     """One layer's toml: a pack's ``pack.toml`` or a module's ``module.toml`` as it is, the base organization's
     ``base.toml`` with its ``[base]`` table read as ``[organization]``, which is how the layers are laid over each other."""
     if kind == "organization" and (d / "base.toml").exists():
-        doc = tomllib.loads((d / "base.toml").read_text())
+        doc = remarks.loads(remarks.read(d / "base.toml"))
         doc["organization"] = doc.pop("base", {})
         return doc
-    doc = tomllib.loads((d / UNIT_FILES[kind]).read_text())
+    doc = remarks.loads(remarks.read(d / UNIT_FILES[kind]))
     return older_table_name(doc, d.name) if kind == "organization" else doc
 
 
@@ -737,7 +741,7 @@ def _layers(pack_dir: Path, kind: str) -> list[Path]:
     (``base = "base"``: ``find_base``); a module or connector is itself alone."""
     if kind != "organization":
         return [pack_dir]
-    base = tomllib.loads((pack_dir / "pack.toml").read_text()).get("base")
+    base = remarks.loads(remarks.read(pack_dir / "pack.toml")).get("base")
     if not base:
         raise ValueError(f"the organization {pack_dir.name}: it names no base: an organization is an overlay on the base "
                          f"organization, so its pack.toml says base = \"{BASE_ID}\"")
@@ -831,16 +835,18 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
     skills = {}
     for p in [p for d in layers for p in sorted((d / "skills").glob("*.toml"))]:
         try:
-            sk = parse_skill(p.read_text())
+            sk = parse_skill(remarks.read(p))
         except ValueError as exc:
             raise ValueError(f"skill {p.name}: {exc}") from None
         skills[sk.id] = sk
     workflows = {}
     for p in [p for d in layers for p in sorted((d / "workflows").glob("*.toml"))]:
-        workflows[tomllib.loads(p.read_text())["id"]] = p.read_text()
+        src = remarks.read(p)
+        workflows[remarks.loads(src)["id"]] = src
     blocks = {}
     for p in [p for d in layers for p in sorted((d / "blocks").glob("*.toml"))]:
-        blocks[tomllib.loads(p.read_text())["id"]] = p.read_text()
+        src = remarks.read(p)
+        blocks[remarks.loads(src)["id"]] = src
     pack_id = doc["organization"].get("id") if kind != "organization" \
         else doc["organization"].get("kind", pack_dir.name)
     pack_id = pack_id or pack_dir.name
@@ -968,25 +974,28 @@ def type_with_words(src: str, words: dict, where: str) -> str:
     written on one line, in place of the line it had, or after ``id`` when it had none). Everything else in the text is
     kept as it is. The result must read back as the same type with exactly those values, or this raises."""
     lines, head_end = src.splitlines(), None
+    inside = remarks.string_lines(src)  # a line of a multi-line string (a remark) is text, never a key or a header
+    held = [i not in inside for i in range(len(lines))]
     for i, ln in enumerate(lines):
-        if ln.lstrip().startswith("["):
+        if held[i] and ln.lstrip().startswith("["):
             head_end = i
             break
     head_end = len(lines) if head_end is None else head_end
     for name, value in words.items():
         line = f"{name} = {_toml_string(value)}"
-        at = next((i for i in range(head_end) if re.match(rf"{name}\s*=", lines[i])), None)
+        at = next((i for i in range(head_end) if held[i] and re.match(rf"{name}\s*=", lines[i])), None)
         if at is not None:
             lines[at] = line
             continue
-        after = next((i for i in range(head_end) if re.match(r"id\s*=", lines[i])), None)
+        after = next((i for i in range(head_end) if held[i] and re.match(r"id\s*=", lines[i])), None)
         if after is None:
             raise ValueError(f"{where}: the type has no id line")
         lines.insert(after + 1, line)
+        held.insert(after + 1, True)
         head_end += 1
     out = "\n".join(lines) + ("\n" if src.endswith("\n") else "")
     try:
-        doc = tomllib.loads(out)
+        doc = remarks.loads(out)
     except tomllib.TOMLDecodeError as exc:
         raise ValueError(f"{where}: its {', '.join(words)} cannot be set this way ({exc}); replace the type by id "
                          f"(types/<Id>.toml) instead") from None
@@ -1104,7 +1113,7 @@ def _apply_type_words(pack: Pack, table, where: str) -> None:
                                  f"families would have the same keys")
             keys[words["key"]] = tid
         if NUMBER_WORD in words:
-            numbered = any("number" in (tomllib.loads(src).get("also") or {}) or "number" in tomllib.loads(src)
+            numbered = any("number" in (remarks.loads(src).get("also") or {}) or "number" in remarks.loads(src)
                            for m in pack.modules
                            for src in ([m.type_sources[tid]] if tid in m.type_sources else [])
                            + [t for (kind, did), t in m.extensions.items() if kind == "type" and did == tid])

@@ -1,14 +1,15 @@
-# Correspondence: what passed between the organization and the one it is about (a client, a patient, a member, whoever the
-# organization's subject is): a message, a letter, a call, in or out, on the subject's own file. It is the shared home of
-# the one record type, Communication, and of its data class, correspondence, so an organization's handling of a message (who
-# may read it, who may write it, what the outbox shows) is said once, whichever trade it is in. It knows no trade: a
-# domain module adds its own fields to Communication (extends/types/Communication.toml, additions only) or its own
-# kind of it, and its own workflows over it.
-#
-# A message is owned by the subject it is about (owner = "Subject"): it is reached through that subject's file, takes its
-# scope, and never exists without one. What the organization sends is also queued on the outbox for delivery; the record is
-# what was said.
 [module]
+remark = '''
+Correspondence: what passed between the organization and the one it is about (a client, a patient, a member, whoever the
+organization's subject is): a message, a letter, a call, in or out, on the subject's own file. It is the shared home of
+the one record type, Communication, and of its data class, correspondence, so an organization's handling of a message (who
+may read it, who may write it, what the outbox shows) is said once, whichever trade it is in. It knows no trade: a
+domain module adds its own fields to Communication (extends/types/Communication.toml, additions only) or its own
+kind of it, and its own workflows over it.
+
+A message is owned by the subject it is about (owner = "Subject"): it is reached through that subject's file, takes its
+scope, and never exists without one. What the organization sends is also queued on the outbox for delivery; the record is
+what was said.'''
 requires_core = "1.1"
 id = "correspondence"
 name = "Correspondence"

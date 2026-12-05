@@ -1,12 +1,12 @@
+remark = '''
+A sweep, not the interaction's lifecycle: it only acts. Its [start] has automations and no state to enter, so the
+run ends once they have run, and the record never moves. It writes only follow_up_asked, a field the owner's wait
+watches. A wait cannot watch the calendar on its own, so the sweep is what turns a date into a change.'''
 id = "crm-follow-up-due"
 title = "Follow-up dates that have come"
 summary = """Each morning, an interaction whose follow-up date has come is marked as asked for; the interaction's own
 follow-up (the crm-follow-up workflow) is waiting for that mark and takes it to its owner."""
 record = "Interaction"
-
-# A sweep, not the interaction's lifecycle: it only acts. Its [start] has automations and no state to enter, so the
-# run ends once they have run, and the record never moves. It writes only follow_up_asked, a field the owner's wait
-# watches. A wait cannot watch the calendar on its own, so the sweep is what turns a date into a change.
 
 [trigger]
 schedule = "daily 07:00"

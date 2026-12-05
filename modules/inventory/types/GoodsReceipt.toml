@@ -1,10 +1,11 @@
-# One lot received (InvenTree's receive action, as a record of its own): what came in, against which order line, its
-# lot and the supplier's lot, its expiry, the packing slip and certificate. One receipt per lot, so each lot's fate
-# (released, rejected) is signed on its own. It names the inventory-receive workflow: receiving it checks it (the
-# order line placed, the supplier approved in date for the part, nothing over what was ordered, as the policy in force
-# asks) and posts the lot. Under a policy that inspects what comes in (regulated) the lot waits in inspection: its
-# tests are recorded on it, and quality releases it (someone other than whoever received it) once every required test
-# has passed, or rejects it. Below that the lot is in use as soon as it is received.
+remark = '''
+One lot received (InvenTree's receive action, as a record of its own): what came in, against which order line, its
+lot and the supplier's lot, its expiry, the packing slip and certificate. One receipt per lot, so each lot's fate
+(released, rejected) is signed on its own. It names the inventory-receive workflow: receiving it checks it (the
+order line placed, the supplier approved in date for the part, nothing over what was ordered, as the policy in force
+asks) and posts the lot. Under a policy that inspects what comes in (regulated) the lot waits in inspection: its
+tests are recorded on it, and quality releases it (someone other than whoever received it) once every required test
+has passed, or rejects it. Below that the lot is in use as soon as it is received.'''
 id = "GoodsReceipt"
 key = "GR"
 label = "Goods receipt"
@@ -192,10 +193,11 @@ type = "text"
 by = "workflow"
 
 [[field]]
+remark = "by: given only in the move that asks for it: never on the edit form"
 name = "cancel_reason"
 label = "Why it was cancelled"
 type = "text"
-by = "move"   # given only in the move that asks for it: never on the edit form
+by = "move"
 
 [[field]]
 name = "status"
@@ -203,11 +205,12 @@ type = "choice"
 choices = ["draft", "inspection", "released", "rejected", "cancelled"]
 
 [lifecycle]
+remark = "abandoned: its stock stays in inspection: only its workflow releases or rejects it"
 field = "status"
 initial = "draft"
 locked = ["inspection"]
 final = ["released", "rejected", "cancelled"]
-abandoned = { inspection = "inspection" }   # its stock stays in inspection: only its workflow releases or rejects it
+abandoned = { inspection = "inspection" }
 
 [[lifecycle.transition]]
 from = ["draft"]
@@ -215,10 +218,10 @@ to = "inspection"
 label = "Receive"
 stamp = ["received_by"]
 
-# The moves its workflow makes (released at once, released or rejected at inspection, sent back) are the
-# inventory-receive workflow's edges; only the moves people make by hand are listed here.
-
 [[lifecycle.transition]]
+remark = '''
+The moves its workflow makes (released at once, released or rejected at inspection, sent back) are the
+inventory-receive workflow's edges; only the moves people make by hand are listed here.'''
 from = ["draft"]
 to = "cancelled"
 label = "Cancel the receipt"

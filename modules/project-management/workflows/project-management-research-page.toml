@@ -6,12 +6,13 @@ opens its sources, then keeps it (the page gets the text, a note saying who draf
 Sources, and stays a draft) or drops it. The agent decides nothing, and nothing is written on the page until the person keeps it."""
 record = "WikiPage"
 
-# Started by hand on a wiki page (its page offers it to a wiki editor), and only while the page has no text and is not
-# archived, and while the server's internet access is on (the start guard says so in words, and no run is made). The question is a start input, because a step reads the run's inputs and never the page: the agent is shown
-# the question alone, and nothing else of Nova, since a search leaves the organization. The agent's step is outside work:
-# its answer is only a draft, its one edge saves, sends and starts nothing, and it leads to a person's own decision,
-# which is shown the draft. Only that decision, and the edges out of it, read what the agent wrote.
 [trigger]
+remark = '''
+Started by hand on a wiki page (its page offers it to a wiki editor), and only while the page has no text and is not
+archived, and while the server's internet access is on (the start guard says so in words, and no run is made). The question is a start input, because a step reads the run's inputs and never the page: the agent is shown
+the question alone, and nothing else of Nova, since a search leaves the organization. The agent's step is outside work:
+its answer is only a draft, its one edge saves, sends and starts nothing, and it leads to a person's own decision,
+which is shown the draft. Only that decision, and the edges out of it, read what the agent wrote.'''
 starters = ["wiki-editor"]
 one_open_per = "record"
 where = "(record.body == null or record.body == '') and record.status != 'archived'"
@@ -27,9 +28,10 @@ help = "Asked of a search engine outside the organization, so leave out names, n
 to = "drafting"
 label = "Asked for research"
 
-# The question is the person's words, else the page's own title: said back in the run's result, so the person sees what
-# was sent outside. The agent is shown this and nothing else.
 [[start.do]]
+remark = '''
+The question is the person's words, else the page's own title: said back in the run's result, so the person sees what
+was sent outside. The agent is shown this and nothing else.'''
 id = "ask"
 title = "Settle the question"
 action = "project-management.research-question"
@@ -68,12 +70,13 @@ label = "To keep or drop"
 tone = "attention"
 
 [[state.work]]
+remark = "skill: for its guard: keeping the draft is refused once the page has text (see keep_problems)"
 id = "approve"
 title = "Read the draft and its sources, then keep or drop it"
 kind = "task"
 persons_only = true
 assign_to = "{{run.started_by}}"
-skill = "project-management-research"   # for its guard: keeping the draft is refused once the page has text (see keep_problems)
+skill = "project-management-research"
 context = ["draft"]
 due = "3d"
 instructions = """Read the draft and open its sources before you keep it: an agent wrote it after reading the web, and
@@ -101,10 +104,11 @@ to = "kept"
 id = "file"
 title = "Write the draft on the page, with its note and sources"
 action = "project-management.research-file"
-# draft.by_name is who wrote the draft, as their name (the hub puts it on every step's answer). draft.outside is the hub's
-# mark on a draft an agent wrote from outside words ({web = calls made, kind = "web"}); a person's own draft has none,
-# and a placeholder over a key that is not there renders to nothing, so the action reads "no mark" and adds no warning.
 [edge.do.params]
+remark = '''
+draft.by_name is who wrote the draft, as their name (the hub puts it on every step's answer). draft.outside is the hub's
+mark on a draft an agent wrote from outside words ({web = calls made, kind = "web"}); a person's own draft has none,
+and a placeholder over a key that is not there renders to nothing, so the action reads "no mark" and adds no warning.'''
 title = "{{approve.title}}"
 draft_title = "{{draft.title}}"
 body = "{{draft.body}}"

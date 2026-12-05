@@ -17,8 +17,8 @@ care. To lift or change it later, the privacy officer edits the directive on the
 [trigger]
 starters = ["clinic-front-desk", "clinic-nurse", "clinic-physician", "clinic-practice-manager", "clinic-medical-director"]
 
-# Started on the patient, the run files the request, in their words: a directive asked for, not yet in force.
 [new_record]
+remark = "Started on the patient, the run files the request, in their words: a directive asked for, not yet in force."
 status = "requested"
 received = "{{run.today}}"
 request = "{{input.request}}"
@@ -30,11 +30,10 @@ label = "What the patient asks, in their words"
 required = true
 help = "what they want withheld (a result, their mental-health notes, everything clinical) and from whom"
 
-# ---------------------------------------------------------------------------------------------------------------
-# Written as the directive's states (where it stops, and the work done there) and the edges between them (what the
-# privacy officer chose, with the automations that run on the way). See nova/states.py.
-
 [start]
+remark = '''
+Written as the directive's states (where it stops, and the work done there) and the edges between them (what the
+privacy officer chose, with the automations that run on the way). See nova/states.py.'''
 to = "requested"
 label = "Asked for"
 

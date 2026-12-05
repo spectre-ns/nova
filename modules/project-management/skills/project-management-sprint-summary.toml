@@ -1,6 +1,7 @@
+remark = "organization_rules: project work is in no trade's words: the organization's own rules for its agents are about its trade"
 id = "project-management-sprint-summary"
 title = "Summarise a sprint"
-organization_rules = false   # project work is in no trade's words: the organization's own rules for its agents are about its trade
+organization_rules = false
 instructions = """
 Write two or three plain sentences on how a completed sprint went against its goal, for the project lead to read and
 change before it is kept. You only write this short account. You do not list issues and you do not name them: Nova

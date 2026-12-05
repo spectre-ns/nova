@@ -1,6 +1,7 @@
-# One calibration of a piece of equipment: as found and as left, against what standard, and its certificate. Final
-# once recorded: a calibration is a record of what was found, not changed after. One found out of tolerance carries
-# quality's assessment of what the equipment accepted since its last good calibration (ISO 13485 7.6).
+remark = '''
+One calibration of a piece of equipment: as found and as left, against what standard, and its certificate. Final
+once recorded: a calibration is a record of what was found, not changed after. One found out of tolerance carries
+quality's assessment of what the equipment accepted since its last good calibration (ISO 13485 7.6).'''
 id = "Calibration"
 key = "CAL"
 label = "Calibration"
@@ -37,12 +38,13 @@ label = "Against"
 help = "the reference standard or the outside laboratory, traceable to a national standard"
 
 [[field]]
+remark = "tones: out of tolerance wants quality's eye"
 name = "result"
 label = "As found"
 type = "choice"
 choices = ["in-tolerance", "out-of-tolerance"]
 labels = { in-tolerance = "In tolerance", out-of-tolerance = "Out of tolerance" }
-tones = { "in-tolerance" = "done", "out-of-tolerance" = "attention" }   # out of tolerance wants quality's eye
+tones = { "in-tolerance" = "done", "out-of-tolerance" = "attention" }
 required = true
 
 [[field]]

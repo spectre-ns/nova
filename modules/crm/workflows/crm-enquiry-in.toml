@@ -1,12 +1,12 @@
+remark = '''
+It only acts: it files the enquiry and ends. The enquiry it files is walked by its own workflow, which its type names.
+The portal's enquiry form files one directly ([portal.asks.enquiry] in module.toml); this is the way in for any other
+sender: POST /api/events {"type": "crm.enquiry", "data": {...}} with the sender's token.'''
 id = "crm-enquiry-in"
 title = "An enquiry comes in"
 summary = """An enquiry sent to Nova from outside (the organization's own website form, a mail connector) as the event
 crm.enquiry, by a service member that holds the enquiry-intake role: it is filed as an enquiry, with who asked, how to
 reach them, what they asked, when, and whether they may be written to. Filing it starts its own work (crm-enquiry)."""
-
-# It only acts: it files the enquiry and ends. The enquiry it files is walked by its own workflow, which its type names.
-# The portal's enquiry form files one directly ([portal.asks.enquiry] in module.toml); this is the way in for any other
-# sender: POST /api/events {"type": "crm.enquiry", "data": {...}} with the sender's token.
 
 [trigger]
 starters = ["enquiry-intake"]
@@ -40,8 +40,8 @@ label = "What they asked"
 type = "text"
 required = true
 
-# implied: they asked, so a reply may go; express: they also asked for the organization's news; none: do not email them
 [[input]]
+remark = "implied: they asked, so a reply may go; express: they also asked for the organization's news; none: do not email them"
 name = "consent"
 label = "May we write to them"
 type = "choice"

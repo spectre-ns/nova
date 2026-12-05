@@ -4374,7 +4374,9 @@ class RecordPages:
             return self.layout(req, f"Module {mid}", "".join(out), crumbs=[("/modules", "Modules")])
         rows = [("unread", "Its code sends an agent's words unread, or reads words strangers wrote"),
                 ("clashes", "Refused: these belong to someone else, so the module cannot change them"),
-                ("new", "Arrive active"), ("changed", "Proposed, for another policy owner to approve"),
+                ("new", "Arrive active"),
+                ("remarked", "Only their remarks or layout differ: put in force as they are, with no approval"),
+                ("changed", "Proposed, for another policy owner to approve"),
                 ("kept", "Proposed: the organization had changed these itself, so compare before approving"),
                 ("pending", "Already proposed, waiting for approval"),
                 ("removed", "Retired: this version no longer has them"),

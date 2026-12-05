@@ -1,9 +1,10 @@
-# One audit procedure in the firm's library (CAS 330, 500, 530): what to do to answer a risk in an area, and how it is
-# done: a sample code selects (by monetary unit or at random, CAS 530), balances confirmed with someone outside the
-# client (CAS 505), the journal entries code picks out (CAS 240), an inquiry, or any other procedure a person
-# performs. An audit plan links each risk to procedures drawn from here; only an approved one can be linked. The
-# library is records, not code: a partner or manager approves a procedure, signed, never whoever wrote or last
-# changed it, and the pack's own (seed_procedures) wait for that review as any other.
+remark = '''
+One audit procedure in the firm's library (CAS 330, 500, 530): what to do to answer a risk in an area, and how it is
+done: a sample code selects (by monetary unit or at random, CAS 530), balances confirmed with someone outside the
+client (CAS 505), the journal entries code picks out (CAS 240), an inquiry, or any other procedure a person
+performs. An audit plan links each risk to procedures drawn from here; only an approved one can be linked. The
+library is records, not code: a partner or manager approves a procedure, signed, never whoever wrote or last
+changed it, and the pack's own (seed_procedures) wait for that review as any other.'''
 id = "AuditProcedure"
 key = "PROC"
 label = "Audit procedure"
@@ -104,11 +105,11 @@ states = ["draft"]
 not_by = ["record.editors"]
 
 [lifecycle]
+remark = "what a partner approved is what an audit plan links: revised as a draft, and approved again"
 field = "status"
 initial = "draft"
 in_use = "approved"
 final = ["retired"]
-# what a partner approved is what an audit plan links: revised as a draft, and approved again
 locked = ["approved"]
 
 [[lifecycle.transition]]

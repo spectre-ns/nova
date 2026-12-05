@@ -38,6 +38,29 @@ module. Set one up with `nova init --overlay <path or example name>`; an example
 directories of `$NOVA_OVERLAYS` (a path list), and a name found in more than one place is refused. Add `--demo` for demo
 records and open work.
 
+## No comments: `remark`
+
+A definition's text (every `.toml` of a module, an overlay, the base organization and a connector: `pack.toml`,
+`module.toml`, types, workflows, views, skills, blocks) carries no `#` comment, and one that does is refused when it is
+loaded, proposed or edited (`nova/remarks.py`; the message names the file and line). A comment could change what Nova does
+(an upgrade compared the raw text, so a comment alone looked like a change to approve; an agent read the text and was
+steered by it). To explain a table, give it a `remark`:
+
+```toml
+[[field]]
+remark = "Set by the intake workflow; people never type it."
+name = "channel"
+type = "string"
+```
+
+`remark` is a string (more than one line is fine) on any table: a type, a field, a state, an edge, a widget, a manifest,
+`[organization]`. It is read and dropped where the text is parsed, so no check, page, agent or compiled definition ever
+sees it, and the keys `note`, `comment` and `description`, which mean something to the definition that has them, are not
+`remark`. A change to remarks or layout alone says the same thing, so an upgrade that brings one puts it in force with no
+approval (a `<kind>.remarked` event on the track, `type.remarked` for a type); a change to what the text says is proposed as ever.
+`scripts/comments_to_remarks.py` turns an older overlay's comments into remarks. In this page and the others, a `#` after
+an example line is for the reader; in a real file it is a remark.
+
 What an overlay says:
 
 - **`base = "base"`**: the base organization it stands on. The base brings no types; it adapts to whatever the modules

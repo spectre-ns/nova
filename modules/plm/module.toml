@@ -1,45 +1,47 @@
-# Product lifecycle (PLM): change control over what the organization makes, assembles or supplies. The item is
-# inventory's part, with its bill of materials and the controlled documents (dms) that specify it; PLM adds the change
-# order: reviewed and signed by the change board, then each part it names is held in draft (stock and builds keep using
-# the revision last released) and each document is opened for revision; the documents go through document control
-# again, and a product owner releases the change, putting the parts back in use at their next revision. It also keeps
-# requirements (what a product, or any record, must do or be, derived one from another, each satisfied by parts and
-# documents) under the same change control, and the verifications that show they are met, each reviewed by a second
-# person.
-# A sub-module of quality (qms): a change order may come from a CAPA, and the CAPA shows it on its Linked tab.
-# It knows nothing about any one organization.
-
-# 3: The change board's comment on its decision is written on the change order (Board's note), and its review has its
-#  own meanings for approval and rejection. Changed documents are numbered by their own workflow, not by the change
-#  order. The record's own signature meaning, which repeated the review's, is removed.
-# 4: The change order's workflow is written as its states and edges; the moves it makes are its edges, no longer
-#  listed on the change order type. Versions approved before keep running as they were.
+remark = '''
+Product lifecycle (PLM): change control over what the organization makes, assembles or supplies. The item is
+inventory's part, with its bill of materials and the controlled documents (dms) that specify it; PLM adds the change
+order: reviewed and signed by the change board, then each part it names is held in draft (stock and builds keep using
+the revision last released) and each document is opened for revision; the documents go through document control
+again, and a product owner releases the change, putting the parts back in use at their next revision. It also keeps
+requirements (what a product, or any record, must do or be, derived one from another, each satisfied by parts and
+documents) under the same change control, and the verifications that show they are met, each reviewed by a second
+person.
+A sub-module of quality (qms): a change order may come from a CAPA, and the CAPA shows it on its Linked tab.
+It knows nothing about any one organization.
+3: The change board's comment on its decision is written on the change order (Board's note), and its review has its
+ own meanings for approval and rejection. Changed documents are numbered by their own workflow, not by the change
+ order. The record's own signature meaning, which repeated the review's, is removed.
+4: The change order's workflow is written as its states and edges; the moves it makes are its edges, no longer
+ listed on the change order type. Versions approved before keep running as they were.'''
 
 [module]
+remark = '''
+5: each record is keyed in its type, as an issue is in its project (ECO...): ECO-12 is the 12th, and work on
+ it shows that key.
+6: the product is inventory's part. The Product type is removed: a change order changes parts, whose bill of
+ materials is the product's structure; approved, it holds them in draft, and its release puts them back in use.
+7: requirements (REQ) and verifications (VER), with their workflows, a verification engineer role, a verification
+ data class and a requirements view; a change order also changes requirements, held and released as its parts are.
+8: the trace names each requirement's verification and how it ended: a requirement keeps the latest
+ verification of it and its result (planned, run, passed, failed), written by plm-verification.
+9: a change order, a requirement and a verification are named without their state; it is shown beside them;
+ why a requirement is made obsolete or a change cancelled is given in that move, not on the edit form.
+10: a change order's release clears a requirement's verification that ended on the revision before, so the new
+ revision is verified again. A requirement's verification and its result are notes, so tracing them leaves its
+ approval on its version. The change workflow is "Make a change", and its release signs "I release the new
+ revisions this change order makes".
+11: the data class says it holds nothing about the people the organization serves (was "No patient information"), and a
+ change order's impact names "people already given the product", not patients.
+requires: inventory 7 has the bill of materials and the held part'''
 requires_core = "1.0"
 id = "plm"
 name = "Product lifecycle"
-# 5: each record is keyed in its type, as an issue is in its project (ECO...): ECO-12 is the 12th, and work on
-#  it shows that key.
-# 6: the product is inventory's part. The Product type is removed: a change order changes parts, whose bill of
-#  materials is the product's structure; approved, it holds them in draft, and its release puts them back in use.
-# 7: requirements (REQ) and verifications (VER), with their workflows, a verification engineer role, a verification
-#  data class and a requirements view; a change order also changes requirements, held and released as its parts are.
-# 8: the trace names each requirement's verification and how it ended: a requirement keeps the latest
-#  verification of it and its result (planned, run, passed, failed), written by plm-verification.
-# 9: a change order, a requirement and a verification are named without their state; it is shown beside them;
-#  why a requirement is made obsolete or a change cancelled is given in that move, not on the edit form.
-# 10: a change order's release clears a requirement's verification that ended on the revision before, so the new
-#  revision is verified again. A requirement's verification and its result are notes, so tracing them leaves its
-#  approval on its version. The change workflow is "Make a change", and its release signs "I release the new
-#  revisions this change order makes".
-# 11: the data class says it holds nothing about the people the organization serves (was "No patient information"), and a
-#  change order's impact names "people already given the product", not patients.
 version = "11"
 changes = """The product data class says it holds nothing about the people the organization serves, where it said "No patient information", and a change order's Impact help says "people already given the product", not patients. Nothing else changes."""
 summary = "Change orders that take parts, their bills of materials and requirements to a new revision, and the verifications that show requirements are met."
 shortcuts = ["ChangeOrder", "Part", "Requirement", "Verification"]
-requires = ["dms", "qms", "inventory>=7"]   # inventory 7 has the bill of materials and the held part
+requires = ["dms", "qms", "inventory>=7"]
 
 [[roles]]
 id = "product-owner"
@@ -66,10 +68,12 @@ id = "verification"
 name = "Verification"
 description = "Verifications: how requirements were checked, their results and evidence."
 
-[grants.everyone]   # everyone who works here may see what is changing, and why
+[grants.everyone]
+remark = "everyone who works here may see what is changing, and why"
 read = ["products"]
 
-[grants.product-owner]   # parts are inventory's: the product owner revises them while a change holds them
+[grants.product-owner]
+remark = "parts are inventory's: the product owner revises them while a change holds them"
 read = ["products", "documents", "quality", "inventory", "verification"]
 write = ["products", "documents", "inventory"]
 
@@ -77,6 +81,7 @@ write = ["products", "documents", "inventory"]
 read = ["products", "documents", "quality", "verification"]
 write = ["products"]
 
-[grants.verification-engineer]   # runs and reviews verifications; reads what they verify, writes only verifications
+[grants.verification-engineer]
+remark = "runs and reviews verifications; reads what they verify, writes only verifications"
 read = ["products", "documents", "inventory", "verification"]
 write = ["verification"]

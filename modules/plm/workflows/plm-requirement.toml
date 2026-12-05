@@ -1,3 +1,9 @@
+remark = '''
+The Requirement type names this workflow: a requirement in draft or in review is walked by it, and its status is
+this work's position. Written as the requirement's states and the edges between them (nova/states.py), listed
+in the order a revision goes through them. Returned, it goes back to draft, which ends the pass; the next run walks
+it again, and who wrote it still does not approve it. Approved or verified, nothing walks it: a change order holding
+it starts this again from draft, and a verification moves it between approved and verified.'''
 id = "plm-requirement"
 title = "Approve a requirement"
 summary = """A requirement from draft to approved: its author writes it and sends it for review; a change board member
@@ -5,12 +11,6 @@ who did not write it approves it (and signs), and its revision goes up, or retur
 only under a change order: held by one, it waits in draft until that change is released, and is not sent for review
 on its own."""
 record = "Requirement"
-
-# The Requirement type names this workflow: a requirement in draft or in review is walked by it, and its status is
-# this work's position. Written as the requirement's states and the edges between them (nova/states.py), listed
-# in the order a revision goes through them. Returned, it goes back to draft, which ends the pass; the next run walks
-# it again, and who wrote it still does not approve it. Approved or verified, nothing walks it: a change order holding
-# it starts this again from draft, and a verification moves it between approved and verified.
 
 [start]
 to = "draft"
@@ -28,10 +28,11 @@ label = "Draft"
 tone = "active"
 
 [[state.work]]
+remark = "until: sent for review, put back by the change that held it, or made obsolete"
 id = "write"
 title = "Write the requirement and send it for review"
 kind = "wait"
-until = "record.status != 'draft'"   # sent for review, put back by the change that held it, or made obsolete
+until = "record.status != 'draft'"
 instructions = """Say what it must do or be, where it comes from, what satisfies it and how it is verified, then send
 it for review on its page; whoever writes it does not approve it. Returned, its page says why. A requirement a change
 order holds is revised under that change: it is approved again at its next revision when the change is released."""
@@ -70,12 +71,13 @@ label = "In review"
 tone = "attention"
 
 [[state.work]]
+remark = "not_by: whoever wrote it does not approve it"
 id = "approve"
 title = "Approve the requirement"
 kind = "gate"
 role = "change-board"
 signer = "person"
-not_by = ["record.editors"]   # whoever wrote it does not approve it
+not_by = ["record.editors"]
 meaning = "I approve this requirement"
 meanings = { return = "I return this requirement to its author" }
 context = ["record:products", "record:inventory", "record:documents"]
@@ -103,10 +105,11 @@ revision = 1
 returned_because = ""
 
 [[edge]]
+remark = "to: back with its author: the next pass is the next run's"
 id = "return"
 label = "Return to its author"
 from = "in-review"
-to = "draft"                    # back with its author: the next pass is the next run's
+to = "draft"
 
 [[edge.do]]
 id = "returned"

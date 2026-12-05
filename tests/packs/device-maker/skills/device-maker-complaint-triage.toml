@@ -1,8 +1,9 @@
+remark = '''
+written for a small local model: what each field means and the values it takes, the one rule for may_be_reportable,
+the words to use, and that answering here decides nothing (a person decides next), so it answers rather than hands
+over whenever the complaint says what happened'''
 id = "device-maker-complaint-triage"
 title = "Read a complaint as it comes in"
-# written for a small local model: what each field means and the values it takes, the one rule for may_be_reportable,
-# the words to use, and that answering here decides nothing (a person decides next), so it answers rather than hands
-# over whenever the complaint says what happened
 instructions = """
 A complaint about one of the company's medical devices has come in. Read the complaint this work is about, as the
 reporter told it, with the device it names. Other complaints, reports and the risk file in the context are background

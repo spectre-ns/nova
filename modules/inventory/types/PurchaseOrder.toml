@@ -1,8 +1,9 @@
-# An order for stock from one supplier: what is ordered (its lines) and what the supplier must meet (its purchasing
-# requirements, ISO 13485 7.4.2). It names the inventory-purchase workflow: submitting it checks it (the supplier and
-# the parts may be bought, under the policy in force) and freezes its lines; under a policy that orders through
-# approved orders (regulated), someone other than its author approves it; then it is placed, and the goods receipts
-# against its lines count what has come in. It completes when every line has come in, or is closed short.
+remark = '''
+An order for stock from one supplier: what is ordered (its lines) and what the supplier must meet (its purchasing
+requirements, ISO 13485 7.4.2). It names the inventory-purchase workflow: submitting it checks it (the supplier and
+the parts may be bought, under the policy in force) and freezes its lines; under a policy that orders through
+approved orders (regulated), someone other than its author approves it; then it is placed, and the goods receipts
+against its lines count what has come in. It completes when every line has come in, or is closed short.'''
 id = "PurchaseOrder"
 key = "PO"
 label = "Purchase order"
@@ -51,11 +52,14 @@ above = 0
 help = "in the part's own unit"
 
 [[field.column]]
+remark = '''
+by: counted by the hub, never typed: not on the order's form
+note: the receipts' count, not what was approved: the order's approval stays on this version'''
 name = "received"
 type = "decimal"
 scale = 3
-by = "workflow"   # counted by the hub, never typed: not on the order's form
-note = true       # the receipts' count, not what was approved: the order's approval stays on this version
+by = "workflow"
+note = true
 help = "counted by the goods receipts against the line (set to nothing when the order is submitted): what came in and was not rejected"
 
 [[field.column]]
@@ -124,16 +128,18 @@ type = "text"
 by = "workflow"
 
 [[field]]
+remark = "by: given only in the move that asks for it: never on the edit form"
 name = "close_reason"
 label = "Why it was closed short"
 type = "text"
-by = "move"   # given only in the move that asks for it: never on the edit form
+by = "move"
 
 [[field]]
+remark = "by: given only in the move that asks for it: never on the edit form"
 name = "cancel_reason"
 label = "Why it was cancelled"
 type = "text"
-by = "move"   # given only in the move that asks for it: never on the edit form
+by = "move"
 
 [[field]]
 name = "status"
@@ -152,10 +158,10 @@ from = ["draft"]
 to = "in-approval"
 label = "Submit"
 
-# The moves its workflow makes (approve, send back, place, complete) are the inventory-purchase workflow's edges; only
-# the moves people make by hand are listed here.
-
 [[lifecycle.transition]]
+remark = '''
+The moves its workflow makes (approve, send back, place, complete) are the inventory-purchase workflow's edges; only
+the moves people make by hand are listed here.'''
 from = ["draft"]
 to = "cancelled"
 label = "Cancel the order"

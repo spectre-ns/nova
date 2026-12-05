@@ -1,7 +1,8 @@
-# The pull requests under an epic: its issues (at every level) by where their pull requests stand, and the same issues
-# with that state beside them. The epic's own widgets are project management's (the tree there has no such column), so this one
-# adds only the state and the assignee to each row's name.
 [[widget]]
+remark = '''
+The pull requests under an epic: its issues (at every level) by where their pull requests stand, and the same issues
+with that state beside them. The epic's own widgets are project management's (the tree there has no such column), so this one
+adds only the state and the assignee to each row's name.'''
 kind = "chart"
 title = "Issues by pull request state"
 type = "Issue"

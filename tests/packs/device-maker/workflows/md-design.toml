@@ -5,12 +5,13 @@ with no direct responsibility for it reviews it (ISO 13485 7.3.5). Approved, it 
 its lead works on it again. The last review transfers the design to production."""
 record = "DesignProject"
 
-# The DesignProject type names this workflow: making a project starts it, and the project's status is its position.
-# Written as the project's states and edges (nova/states.py). Each phase is a state with its lead's task and a
-# review state with its gate; a review reads the project as submitted (it is locked under review). Whoever wrote the
-# project, its lead, and whoever did the phase's task never review it. A run started on a project nothing walks (one
-# whose run was cancelled) is walked from where it is.
 [trigger]
+remark = '''
+The DesignProject type names this workflow: making a project starts it, and the project's status is its position.
+Written as the project's states and edges (nova/states.py). Each phase is a state with its lead's task and a
+review state with its gate; a review reads the project as submitted (it is locked under review). Whoever wrote the
+project, its lead, and whoever did the phase's task never review it. A run started on a project nothing walks (one
+whose run was cancelled) is walked from where it is.'''
 starters = ["design-engineer"]
 
 [start]
@@ -83,20 +84,21 @@ title = "Walk it from the transfer review"
 when = "record.status == 'transfer-review'"
 to = "transfer-review"
 
-# ---------------------------------------------------------------- planning
 [[state]]
+remark = "planning"
 id = "planning"
 label = "Planning"
 tone = "active"
 
 [[state.work]]
+remark = "moves: its lead may cancel the project here (saying why); that ends the work"
 id = "write-plan"
 title = "Write the design and development plan"
 kind = "task"
 role = "design-engineer"
 assign_to = "{{record.lead}}"
 persons_only = true
-moves = ["cancelled"]   # its lead may cancel the project here (saying why); that ends the work
+moves = ["cancelled"]
 context = ["record:devices", "record:documents"]
 instructions = """Write the plan on the project (Design and development plan): its phases and their reviews, who is responsible
 for what, how the teams involved work together, and how the design is verified, validated and transferred. Open the
@@ -120,6 +122,7 @@ label = "Planning review"
 tone = "attention"
 
 [[state.work]]
+remark = "not_by: no one directly responsible for it (7.3.5)"
 id = "review-plan"
 title = "Review the design and development plan"
 kind = "gate"
@@ -127,7 +130,7 @@ role = "design-engineer"
 signer = "person"
 meaning = "I have reviewed the design and development plan and approve it"
 meanings = { "rework-planning" = "I have reviewed the design and development plan and it needs more work" }
-not_by = ["record.lead", "record.editors", "write-plan"]   # no one directly responsible for it (7.3.5)
+not_by = ["record.lead", "record.editors", "write-plan"]
 context = ["record:devices", "record:documents"]
 due = "14d"
 escalate_to = "management"
@@ -164,20 +167,21 @@ ref = "{{run.record}}"
 [edge.do.params.append]
 reviews = "{{run.today}}, {{review-plan.by_name}}: the design and development plan sent back. {{review-plan.comment}}"
 
-# ---------------------------------------------------------------- design inputs
 [[state]]
+remark = "design inputs"
 id = "inputs"
 label = "Design inputs"
 tone = "active"
 
 [[state.work]]
+remark = "moves: its lead may cancel the project here (saying why); that ends the work"
 id = "define-inputs"
 title = "Define the design inputs"
 kind = "task"
 role = "design-engineer"
 assign_to = "{{record.lead}}"
 persons_only = true
-moves = ["cancelled"]   # its lead may cancel the project here (saying why); that ends the work
+moves = ["cancelled"]
 context = ["record:devices", "record:documents"]
 instructions = """Write the design inputs as requirements of this project (Requirements, with the project as what each is
 of): the user needs from the intended use, and under them the functional, performance, usability and safety
@@ -203,6 +207,7 @@ label = "Design inputs review"
 tone = "attention"
 
 [[state.work]]
+remark = "not_by: no one directly responsible for it (7.3.5)"
 id = "review-inputs"
 title = "Review the design inputs"
 kind = "gate"
@@ -210,7 +215,7 @@ role = "design-engineer"
 signer = "person"
 meaning = "I have reviewed the design inputs and approve it"
 meanings = { "rework-inputs" = "I have reviewed the design inputs and it needs more work" }
-not_by = ["record.lead", "record.editors", "define-inputs"]   # no one directly responsible for it (7.3.5)
+not_by = ["record.lead", "record.editors", "define-inputs"]
 context = ["record:devices", "record:documents"]
 due = "14d"
 escalate_to = "management"
@@ -247,20 +252,21 @@ ref = "{{run.record}}"
 [edge.do.params.append]
 reviews = "{{run.today}}, {{review-inputs.by_name}}: the design inputs sent back. {{review-inputs.comment}}"
 
-# ---------------------------------------------------------------- design outputs
 [[state]]
+remark = "design outputs"
 id = "outputs"
 label = "Design outputs"
 tone = "active"
 
 [[state.work]]
+remark = "moves: its lead may cancel the project here (saying why); that ends the work"
 id = "make-outputs"
 title = "Produce the design outputs"
 kind = "task"
 role = "design-engineer"
 assign_to = "{{record.lead}}"
 persons_only = true
-moves = ["cancelled"]   # its lead may cancel the project here (saying why); that ends the work
+moves = ["cancelled"]
 context = ["record:devices", "record:documents"]
 instructions = """Name the design outputs on the project (Design outputs): the drawings, specifications, software and
 procedures that make the device, each a controlled document. They meet the inputs, give what purchasing, production
@@ -284,6 +290,7 @@ label = "Design outputs review"
 tone = "attention"
 
 [[state.work]]
+remark = "not_by: no one directly responsible for it (7.3.5)"
 id = "review-outputs"
 title = "Review the design outputs"
 kind = "gate"
@@ -291,7 +298,7 @@ role = "design-engineer"
 signer = "person"
 meaning = "I have reviewed the design outputs and approve it"
 meanings = { "rework-outputs" = "I have reviewed the design outputs and it needs more work" }
-not_by = ["record.lead", "record.editors", "make-outputs"]   # no one directly responsible for it (7.3.5)
+not_by = ["record.lead", "record.editors", "make-outputs"]
 context = ["record:devices", "record:documents"]
 due = "14d"
 escalate_to = "management"
@@ -328,20 +335,21 @@ ref = "{{run.record}}"
 [edge.do.params.append]
 reviews = "{{run.today}}, {{review-outputs.by_name}}: the design outputs sent back. {{review-outputs.comment}}"
 
-# ---------------------------------------------------------------- verification
 [[state]]
+remark = "verification"
 id = "verification"
 label = "Verification"
 tone = "active"
 
 [[state.work]]
+remark = "moves: its lead may cancel the project here (saying why); that ends the work"
 id = "verify"
 title = "Verify the design"
 kind = "task"
 role = "design-engineer"
 assign_to = "{{record.lead}}"
 persons_only = true
-moves = ["cancelled"]   # its lead may cancel the project here (saying why); that ends the work
+moves = ["cancelled"]
 context = ["record:devices", "record:documents"]
 instructions = """Verify that the outputs meet the inputs: by test, inspection or analysis, to the plan, with the methods and
 acceptance criteria written down. Each requirement of the project is verified by a verification (plm) that passed: run
@@ -365,6 +373,7 @@ label = "Verification review"
 tone = "attention"
 
 [[state.work]]
+remark = "not_by: no one directly responsible for it (7.3.5)"
 id = "review-verification"
 title = "Review the design verification"
 kind = "gate"
@@ -372,7 +381,7 @@ role = "quality-manager"
 signer = "person"
 meaning = "I have reviewed the design verification and approve it"
 meanings = { "rework-verification" = "I have reviewed the design verification and it needs more work" }
-not_by = ["record.lead", "record.editors", "verify"]   # no one directly responsible for it (7.3.5)
+not_by = ["record.lead", "record.editors", "verify"]
 context = ["record:devices", "record:documents"]
 due = "14d"
 escalate_to = "management"
@@ -409,20 +418,21 @@ ref = "{{run.record}}"
 [edge.do.params.append]
 reviews = "{{run.today}}, {{review-verification.by_name}}: the design verification sent back. {{review-verification.comment}}"
 
-# ---------------------------------------------------------------- validation
 [[state]]
+remark = "validation"
 id = "validation"
 label = "Validation"
 tone = "active"
 
 [[state.work]]
+remark = "moves: its lead may cancel the project here (saying why); that ends the work"
 id = "validate"
 title = "Validate the design"
 kind = "task"
 role = "design-engineer"
 assign_to = "{{record.lead}}"
 persons_only = true
-moves = ["cancelled"]   # its lead may cancel the project here (saying why); that ends the work
+moves = ["cancelled"]
 context = ["record:devices", "record:documents"]
 instructions = """Validate that the device meets its intended use, on initial production units or their equivalent: the
 clinical evaluation, the usability (human factors) validation, and anything the regulations ask for. Say on the project
@@ -445,6 +455,7 @@ label = "Validation review"
 tone = "attention"
 
 [[state.work]]
+remark = "not_by: no one directly responsible for it (7.3.5)"
 id = "review-validation"
 title = "Review the design validation"
 kind = "gate"
@@ -452,7 +463,7 @@ role = "quality-manager"
 signer = "person"
 meaning = "I have reviewed the design validation and approve it"
 meanings = { "rework-validation" = "I have reviewed the design validation and it needs more work" }
-not_by = ["record.lead", "record.editors", "validate"]   # no one directly responsible for it (7.3.5)
+not_by = ["record.lead", "record.editors", "validate"]
 context = ["record:devices", "record:documents"]
 due = "14d"
 escalate_to = "management"
@@ -489,20 +500,21 @@ ref = "{{run.record}}"
 [edge.do.params.append]
 reviews = "{{run.today}}, {{review-validation.by_name}}: the design validation sent back. {{review-validation.comment}}"
 
-# ---------------------------------------------------------------- transfer
 [[state]]
+remark = "transfer"
 id = "transfer"
 label = "Transfer"
 tone = "active"
 
 [[state.work]]
+remark = "moves: its lead may cancel the project here (saying why); that ends the work"
 id = "transfer-design"
 title = "Transfer the design to production"
 kind = "task"
 role = "design-engineer"
 assign_to = "{{record.lead}}"
 persons_only = true
-moves = ["cancelled"]   # its lead may cancel the project here (saying why); that ends the work
+moves = ["cancelled"]
 context = ["record:devices", "record:documents"]
 instructions = """Show that the outputs are fit for production before it starts: the processes validated, the first builds
 made to the device master record, the inspections in place. Say on the project (Transfer to production) what was
@@ -526,6 +538,7 @@ label = "Transfer review"
 tone = "attention"
 
 [[state.work]]
+remark = "not_by: no one directly responsible for it (7.3.5)"
 id = "review-transfer"
 title = "Review the transfer to production"
 kind = "gate"
@@ -533,7 +546,7 @@ role = "quality-manager"
 signer = "person"
 meaning = "I have reviewed the transfer to production and approve it"
 meanings = { "rework-transfer" = "I have reviewed the transfer to production and it needs more work" }
-not_by = ["record.lead", "record.editors", "transfer-design"]   # no one directly responsible for it (7.3.5)
+not_by = ["record.lead", "record.editors", "transfer-design"]
 context = ["record:devices", "record:documents"]
 due = "14d"
 escalate_to = "management"
@@ -580,8 +593,8 @@ ref = "{{run.record}}"
 [edge.do.params.append]
 reviews = "{{run.today}}, {{review-transfer.by_name}}: the transfer to production sent back. {{review-transfer.comment}}"
 
-# ---------------------------------------------------------------- the end
 [[state]]
+remark = "the end"
 id = "transferred"
 label = "Transferred"
 tone = "done"

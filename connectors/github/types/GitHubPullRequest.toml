@@ -1,11 +1,12 @@
-# A pull request, as GitHub has it: read from the repository by the sync (every field below is written by the sync or by
-# a workflow, never by hand; the type has no New and no edit), kept in the project the repository belongs to, and linked
-# to the stories its title, branch or description names. It keeps no description (what a stranger wrote stays on
-# GitHub); its title has control characters taken out and is cut at 200 characters, and the link to GitHub is built here
-# from the repository's name and the number, never from an address GitHub sent.
-#
-# A story follows its pull requests (github-follow); the comments sent from Nova (github-comment) are kept here, with
-# when, by whom, the text, and whether it really went to GitHub.
+remark = '''
+A pull request, as GitHub has it: read from the repository by the sync (every field below is written by the sync or by
+a workflow, never by hand; the type has no New and no edit), kept in the project the repository belongs to, and linked
+to the stories its title, branch or description names. It keeps no description (what a stranger wrote stays on
+GitHub); its title has control characters taken out and is cut at 200 characters, and the link to GitHub is built here
+from the repository's name and the number, never from an address GitHub sent.
+
+A story follows its pull requests (github-follow); the comments sent from Nova (github-comment) are kept here, with
+when, by whom, the text, and whether it really went to GitHub.'''
 id = "GitHubPullRequest"
 key = "GHPR"
 label = "Pull request"
@@ -18,10 +19,11 @@ title = "#{number} {title}"
 summary = "A pull request read from GitHub: who opened it, its review and checks, and the stories it is for."
 
 [access]
-scope = "project"   # seen only by the members of its project, when the project is private
+remark = "scope: seen only by the members of its project, when the project is private"
+scope = "project"
 
-# the project whose repository it is in; the sync gives it, and only keys of this project's code link it
 [[field]]
+remark = "the project whose repository it is in; the sync gives it, and only keys of this project's code link it"
 name = "project"
 label = "Project"
 type = "reference"
@@ -49,8 +51,8 @@ by = "workflow"
 max_length = 200
 help = "as GitHub has it, with control characters taken out and cut at 200 characters"
 
-# a link built from the repository's name and the number (https://github.com/openteams/web/pull/12), never from a field GitHub returned
 [[field]]
+remark = "a link built from the repository's name and the number (https://github.com/openteams/web/pull/12), never from a field GitHub returned"
 name = "on_github"
 label = "On GitHub"
 type = "markdown"
@@ -76,16 +78,16 @@ type = "member"
 by = "workflow"
 help = "the first mapped person whose review is asked for, else who last reviewed it"
 
-# the GitHub account behind the reviewer, as the pull request's panel says who acted ("Reviewed as dana-r (Ana Roy)")
 [[field]]
+remark = "the GitHub account behind the reviewer, as the pull request's panel says who acted (\"Reviewed as dana-r (Ana Roy)\")"
 name = "reviewer_login"
 label = "Reviewer's GitHub account"
 by = "workflow"
 max_length = 100
 show = "record.reviewer_login != null and record.reviewer_login != ''"
 
-# who merged it, when GitHub says (a pull request read singly names it; the demo's stand-in always does)
 [[field]]
+remark = "who merged it, when GitHub says (a pull request read singly names it; the demo's stand-in always does)"
 name = "merged_by_login"
 label = "Merged by (GitHub account)"
 by = "workflow"
@@ -106,8 +108,8 @@ label = "Branch"
 by = "workflow"
 max_length = 200
 
-# the commit the checks were last read for (a 40-character hash), so the checks of an open pull request can be read again
 [[field]]
+remark = "the commit the checks were last read for (a 40-character hash), so the checks of an open pull request can be read again"
 name = "head_sha"
 label = "Commit"
 by = "workflow"
@@ -123,8 +125,8 @@ labels = { draft = "Draft", open = "Open", merged = "Merged", closed = "Closed w
 tones = { draft = "waiting", open = "active", merged = "done", closed = "ended" }
 by = "workflow"
 
-# a review asked for (a request, a re-request too) comes before changes requested, which comes before approved
 [[field]]
+remark = "a review asked for (a request, a re-request too) comes before changes requested, which comes before approved"
 name = "review"
 label = "Review"
 type = "choice"
@@ -148,9 +150,10 @@ label = "Merged on"
 type = "date"
 by = "workflow"
 
-# the stories it is for: those its title, branch or description names (keyed) and those a person linked by hand. A
-# story of its own project only; the sync and github-link keep that, since a list of references cannot say "same".
 [[field]]
+remark = '''
+the stories it is for: those its title, branch or description names (keyed) and those a person linked by hand. A
+story of its own project only; the sync and github-link keep that, since a list of references cannot say "same".'''
 name = "stories"
 label = "Stories"
 type = "reference"
@@ -159,8 +162,8 @@ list = true
 rel = "pull-request-for"
 by = "workflow"
 
-# the part of the stories that came from the text (as the sync last read it), kept so a hand link can be taken off again
 [[field]]
+remark = "the part of the stories that came from the text (as the sync last read it), kept so a hand link can be taken off again"
 name = "keyed"
 label = "Named by its key"
 list = true
@@ -177,10 +180,11 @@ rel = "linked-by-hand"
 by = "workflow"
 show = "record.hand_linked != null and record.hand_linked != []"
 
-# issues the pull request names that Nova did not link: it was opened by someone Nova does not know (not mapped in
-# [connectors.github.logins], and GitHub does not say the repository knows them), or it names too many. They stay as they
-# are; the project lead is told once and may link them by hand ("Link this pull request to an issue").
 [[field]]
+remark = '''
+issues the pull request names that Nova did not link: it was opened by someone Nova does not know (not mapped in
+[connectors.github.logins], and GitHub does not say the repository knows them), or it names too many. They stay as they
+are; the project lead is told once and may link them by hand ("Link this pull request to an issue").'''
 name = "held_back"
 label = "Issues named but not linked"
 list = true
@@ -194,9 +198,10 @@ by = "workflow"
 max_length = 600
 show = "record.held_why != null and record.held_why != ''"
 
-# what github-follow has already told the project lead about (so the same news is not told at every poll): one entry for
-# each story and kind of news that holds now
 [[field]]
+remark = '''
+what github-follow has already told the project lead about (so the same news is not told at every poll): one entry for
+each story and kind of news that holds now'''
 name = "told"
 label = "Already told"
 list = true
@@ -236,9 +241,10 @@ name = "note"
 label = "What happened"
 type = "string"
 
-# the size GitHub gives the pull request (the review agent reads only a change within the organization's caps), and whether its
-# repository is private. Never the change itself.
 [[field]]
+remark = '''
+the size GitHub gives the pull request (the review agent reads only a change within the organization's caps), and whether its
+repository is private. Never the change itself.'''
 name = "additions"
 label = "Lines added"
 type = "number"
@@ -266,11 +272,12 @@ type = "boolean"
 by = "workflow"
 show = false
 
-# the review agent: whether it is to review this pull request now (the sync works it out, in one place: lib/review.py), why
-# not in words when a review was asked for and it is not, the version it last reviewed, how many times it has, and where its
-# comment is. NEVER what it found: its words are in the review run's History and on GitHub, and in no record (but for the
-# demo's stand-in: nothing reaches GitHub there, so the comment is kept in Comments from Nova, marked as not sent).
 [[field]]
+remark = '''
+the review agent: whether it is to review this pull request now (the sync works it out, in one place: lib/review.py), why
+not in words when a review was asked for and it is not, the version it last reviewed, how many times it has, and where its
+comment is. NEVER what it found: its words are in the review run's History and on GitHub, and in no record (but for the
+demo's stand-in: nothing reaches GitHub there, so the comment is kept in Comments from Nova, marked as not sent).'''
 name = "review_wanted"
 label = "Waiting for the review agent"
 type = "boolean"
@@ -313,7 +320,7 @@ label = "Last change on GitHub"
 type = "datetime"
 by = "workflow"
 
-# only the sync and its workflows make one: this rule asks for what a person never gives, so nothing offers New
 [[check]]
+remark = "only the sync and its workflows make one: this rule asks for what a person never gives, so nothing offers New"
 must = "record.repo != null and record.number != null"
 message = "a pull request is read from GitHub by the sync, never made by hand"

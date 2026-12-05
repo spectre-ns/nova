@@ -45,12 +45,13 @@ label = "In review"
 tone = "attention"
 
 [[state.work]]
+remark = "when: worked out again on its page"
 id = "review"
 title = "Review the GST/HST return"
 kind = "task"
 role = "accounting-manager"
 persons_only = true
-when = "record.status == 'review'"   # worked out again on its page
+when = "record.status == 'review'"
 moves = ["figuring"]
 due = "1w"
 escalate_to = "accounting-partner"

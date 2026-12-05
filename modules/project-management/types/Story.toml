@@ -1,10 +1,12 @@
-# A story: something a user of the project's product gets, usually part of an epic.
+remark = '''
+A story: something a user of the project's product gets, usually part of an epic.
+adds: the kinds its page offers to add under it: the ones a story owns'''
 id = "Story"
 extends = "Issue"
 label = "Story"
 plural = "Stories"
 owner = "Epic"
-adds = ["Subtask"]   # the kinds its page offers to add under it: the ones a story owns
+adds = ["Subtask"]
 summary = "Something a user gets, usually part of an epic."
 
 [[field]]

@@ -1,4 +1,4 @@
-# A meeting with a client. It extends the core's Booking: the core's schedule, free slots and booking.book keep it.
+remark = "A meeting with a client. It extends the core's Booking: the core's schedule, free slots and booking.book keep it."
 id = "Meeting"
 label = "Meeting"
 plural = "Meetings"

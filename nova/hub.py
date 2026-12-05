@@ -23,6 +23,7 @@ from . import blocks as blockmod
 from . import clock
 from . import filetext
 from . import markup
+from . import remarks
 from . import schema
 from . import ranks
 from .natural import natural_key
@@ -627,7 +628,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                       data={"words": dict(words), "was": {k: row.get(k) for k in words}})
             # the pack's types, workflows, views, skills and blocks: a new one arrives active, as on install; a
             # changed one is proposed, for a policy owner other than the one upgrading to approve
-            added_defs, proposed = [], []
+            added_defs, proposed, remarked = [], [], []
             for kind, did, src in self._module_definitions(p):
                 row = self._active_row(kind, did)
                 if row is None and not self.db[self.KINDS[kind][0]].exists({self.KINDS[kind][1]: did}):
@@ -635,8 +636,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     self._put_version(actor, kind, did, src, f"Added with the organization pack {p.version}", "", root,
                                       f"{kind}.installed")
                     if kind == "workflow":
-                        self._sync_starters(self.check_workflow(src))
+                        self._sync_starters(self.check_workflow(src, legacy=True))
                     added_defs.append(f"{kind} {did}")
+                elif row is not None and row["source"] != src and remarks.same_meaning(row["source"], src):
+                    self._remarked(actor, kind, did, src, f"Remarks and layout only, with the organization pack "
+                                                           f"{p.version}", row, root)
+                    remarked.append(f"{kind} {did}")
                 elif row is not None and row["source"] != src and not self.db[self.KINDS[kind][0]].exists(
                         {self.KINDS[kind][1]: did, "status": "proposed", "source": src}):
                     proposed.append({"kind": kind, "id": did, **self._propose(
@@ -648,6 +653,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         # upgrade stands whether or not they finish here, and what they did not finish goes on at the next start
         self._upgrades_after(actor)
         return {"pack": p.id, "version": p.version, "restart": True, "added": added_defs, "proposed": proposed,
+                "remarked": remarked,
                 "unread": web_access.unread_list(self.pack),
                 **reach}
 
@@ -1803,7 +1809,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except ValueError as exc:
             connectors.add_connector(self.pack, old)
             raise Invalid(str(exc)) from None
-        proposed, added = [], []
+        proposed, added, remarked = [], [], []
         try:
             with self.db:
                 root = self.track.append(actor, "connector.upgraded", f"connector:{cid}",
@@ -1841,8 +1847,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         self._put_version(actor, kind, did, src, f"Installed with the {cid} connector {new.version}",
                                           cid, root, f"{kind}.installed")
                         if kind == "workflow":
-                            self._sync_starters(self.check_workflow(src))
+                            self._sync_starters(self.check_workflow(src, legacy=True))
                         added.append(f"{kind} {did}")
+                    elif row is not None and row["source"] != src and remarks.same_meaning(row["source"], src):
+                        self._remarked(actor, kind, did, src, f"Remarks and layout only, with the {cid} connector "
+                                                              f"{new.version}", row, root)
+                        remarked.append(f"{kind} {did}")
                     elif row is not None and row["source"] != src and not self.db[self.KINDS[kind][0]].exists(
                             {self.KINDS[kind][1]: did, "status": "proposed", "source": src}):
                         proposed.append({"kind": kind, "id": did, **self._propose(
@@ -1858,7 +1868,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             connectors.add_connector(self.pack, old)
             self._defs_reset()
             raise
-        return {"connector": cid, "version": new.version, "added": added, "proposed": proposed,
+        return {"connector": cid, "version": new.version, "added": added, "proposed": proposed, "remarked": remarked,
                 **({"retyped": retyped} if retyped else {}), "unread": web_access.unread_list(new), **reach}
 
     def module_code_reviewers(self, mid: str, digest: str) -> list[str]:
@@ -2016,6 +2026,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._defs_reset()
         return version
 
+    def _remarked(self, actor: dict, kind: str, did: str, source: str, note: str, row: dict, cause: int | None) -> int:
+        """A definition whose new text differs from the one in force only in its remarks or its layout (it says the same
+        data): the new text is put in force as a version of its own, with no proposal and no approval, for nothing it
+        does is changed. It is an event of the track (``<kind>.remarked``, sealed as the other versions are), so the
+        history has every text that was in force."""
+        return self._put_version(actor, kind, did, source, note[:1].upper() + note[1:], row.get("module") or "", cause,
+                                 f"{kind}.remarked")
+
     def _active_row(self, kind: str, did: str) -> dict | None:
         table, col = self.KINDS[kind]
         return self.db[table].find_one({col: did, "status": "active"})
@@ -2069,7 +2087,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _check_source(self, kind: str, did: str, source: str) -> None:
         try:
-            self.check_definition(kind, source)
+            self.check_definition(kind, source, legacy=True)
         except wfmod.DefinitionError as exc:
             raise Invalid(f"the {kind} {did} would have problems", exc.problems) from None
 
@@ -2081,10 +2099,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if not row:
                 raise Invalid(f"the module {m.id} adds to the {kind} {did}, which this organization does not have")
             if kind == "workflow":
-                import tomllib
                 from .states import extension_problems
-                redefined = extension_problems(tomllib.loads(self._extended_source(row["source"], m.id, None)),
-                                               tomllib.loads(fragment))
+                redefined = extension_problems(remarks.loads(self._extended_source(row["source"], m.id, None)),
+                                               remarks.loads(fragment))
                 if redefined:
                     raise Invalid(f"the module {m.id} would change the workflow {did}, not only add to it", redefined)
             src = self._extended_source(row["source"], m.id, fragment)
@@ -2113,16 +2130,30 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _text_sha(src: str | None) -> str:
         return hashlib.sha256((src or "").strip().encode()).hexdigest()
 
+    @classmethod
+    def _text_against(cls, src: str | None) -> dict:
+        """What an overlay's replacement is written against, for ``src`` (a module's text): the hash of the text, and of
+        what it says (``remarks.meaning_sha256``), so a module that only changed its remarks is no newer text."""
+        return {"base_sha256": cls._text_sha(src), "base_meaning_sha256": remarks.meaning_sha256(src or "")}
+
+    @classmethod
+    def _moved_on(cls, src: str | None, held: dict) -> bool:
+        """The module's text ``src`` says something other than what the overlay's replacement was written against.
+        An older record (the hash of the text only) is compared as it was."""
+        if held.get("base_meaning_sha256"):
+            return remarks.meaning_sha256(src or "") != held["base_meaning_sha256"]
+        return cls._text_sha(src) != held["base_sha256"]
+
     def _replace_by_overlay(self, installer: dict, kind: str, did: str, src: str, module: str, root: int) -> None:
         """The overlay's own definition goes in over a module's, by id: a new version owned by the organization. What it
         replaced is recorded (the module, its version, the hash of the module's text it was written against), so a
         later upgrade of the module leaves the replacement alone and says the module has a newer version."""
-        base = self._text_sha(self._module_text(module, kind, did) or self._active_row(kind, did)["source"])
+        base = self._text_against(self._module_text(module, kind, did) or self._active_row(kind, did)["source"])
         self._put_version(installer, kind, did, src, f"Replaces the {module} module's {kind}", "", root,
                           f"{kind}.overridden")
         held = dict(self.db.get_setting(self.OVERRIDES, {}) or {})
         held[f"{kind}:{did}"] = {"module": module, "module_version": self.module_version(module),
-                                 "base_sha256": base}
+                                 **base}
         self.db.set_setting(self.OVERRIDES, held)
 
     def overlay_overrides(self) -> list[dict]:
@@ -2132,7 +2163,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for key, v in sorted((self.db.get_setting(self.OVERRIDES, {}) or {}).items()):
             kind, did = key.split(":", 1)
             now = self._module_text(v["module"], kind, did)
-            newer = now is not None and self._text_sha(now) != v["base_sha256"]
+            newer = now is not None and self._moved_on(now, v)
             out.append({"kind": kind, "id": did, "module": v["module"], "module_version": v.get("module_version"),
                         "newer": newer, "note": (f"overridden by the overlay, the {v['module']} module has a newer "
                                                  f"version" if newer else "overridden by the overlay")})
@@ -2151,7 +2182,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         now = self._module_text(v["module"], kind, did)
         with self.db:
             held[f"{kind}:{did}"] = {**v, "module_version": self.module_version(v["module"]),
-                                     "base_sha256": self._text_sha(now) if now is not None else v["base_sha256"]}
+                                     **(self._text_against(now) if now is not None else
+                                        {k: v[k] for k in ("base_sha256", "base_meaning_sha256") if k in v})}
             self.db.set_setting(self.OVERRIDES, held)
             self.track.append(actor, f"{kind}.override_kept", f"{kind}:{did}",
                               data={"module": v["module"], "module_version": self.module_version(v["module"])})
@@ -2162,7 +2194,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         upgrade, for a second policy owner), ones the organization changed itself, and whether its code changed."""
         m = packmod.load_module(name, run_code=False)
         plan = {"module": m.id, "version": m.version, "new": [], "changed": [], "kept": [], "same": [],
-                "pending": [], "removed": [], "clashes": [], "overridden": [], "overridden_newer": [],
+                "pending": [], "removed": [], "clashes": [], "overridden": [], "overridden_newer": [], "remarked": [],
                 "code_changed": m.module_sha256 != (self._module_code_sha(m.id) or ""), "roles": [],
                 "data_classes": [], "grants_added": [], "grants_removed": [],
                 "retyped": [f"{old} becomes {new}" for new, old in m.replaces_types.items()
@@ -2188,7 +2220,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if ov and ov["module"] == m.id and (kind, did) not in m.extensions:
                 # the overlay replaced it: the upgrade leaves the replacement alone, and says the module moved on
                 plan["overridden"].append(f"{kind} {did}")
-                if self._text_sha(self._module_text_of(m, kind, did)) != ov["base_sha256"]:
+                if self._moved_on(self._module_text_of(m, kind, did), ov):
                     plan["overridden_newer"].append(f"{kind} {did}")
                 continue
             if (kind, did) not in m.extensions and owner not in (None, m.id):
@@ -2205,7 +2237,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 plan["changed"].append(f"{kind} {did}")  # retired here: coming back is a change, proposed
             elif active["source"] == src:
                 plan["same"].append(f"{kind} {did}")
-            elif shipped and self._own_text(active["source"], m.id) != self._own_text(shipped["source"], m.id):
+            elif remarks.same_meaning(active["source"], src):
+                plan["remarked"].append(f"{kind} {did}")  # only its remarks or its layout differ: put in force as it is
+            elif shipped and not remarks.same_meaning(self._own_text(active["source"], m.id),
+                                                      self._own_text(shipped["source"], m.id)):
                 plan["kept"].append(f"{kind} {did}")  # the organization changed it: the module's text is proposed
             else:
                 plan["changed"].append(f"{kind} {did}")
@@ -2360,7 +2395,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         self._put_version(actor, kind, did, src, f"Installed with the {new.id} module {new.version}",
                                           new.id, root, f"{kind}.installed")
                         if kind == "workflow":
-                            self._sync_starters(self.check_workflow(src))
+                            self._sync_starters(self.check_workflow(src, legacy=True))
+                    elif label in plan["remarked"]:
+                        self._remarked(actor, kind, did, src,
+                                       f"Remarks and layout only, with the {new.id} module {new.version}",
+                                       self._active_row(kind, did), root)
                     elif label in plan["changed"] or label in plan["kept"]:
                         note = (f"The {new.id} module {new.version}" +
                                 (" (the organization had changed this: compare before approving)"
@@ -8154,7 +8193,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
              "type": ("type_versions", "type_id"), "view": ("view_versions", "view_id"),
              "skill": ("skill_versions", "skill_id")}
 
-    SEALS = ("approved", "installed", "extended", "unextended", "upgraded", "overridden")
+    SEALS = ("approved", "installed", "extended", "unextended", "upgraded", "overridden", "remarked")
 
     def sealed_sha(self, kind: str, did: str, version: int) -> str | None:
         """The source hash the track recorded when this version was approved, installed or extended: the last such
@@ -8354,10 +8393,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                   {"$set": {"status": "withdrawn"}})
             self.track.append(actor, f"{kind}.withdrawn", f"{kind}:{did}", data={"version": version, "reason": reason})
 
-    def check_workflow(self, source: str, *, approving: bool = False) -> wfmod.Workflow:
+    def check_workflow(self, source: str, *, approving: bool = False, legacy: bool = False) -> wfmod.Workflow:
         """Parse a workflow and check it against this organization: the pack's roles, skills and actions, and the blocks
         it uses. Raises DefinitionError with every problem. A text approved before is checked like any other: going
-        back to an earlier version is a proposal, by today's rules."""
+        back to an earlier version is a proposal, by today's rules. A text with a ``#`` comment is refused (``remark``
+        says what a comment would), unless it is ``approving`` or ``legacy``: a text already in force or proposed,
+        which an earlier Nova let carry comments, is read as it is."""
+        if not (approving or legacy):
+            wfmod.no_comments(source)
         problems: list[str] = []
         try:
             wf = wfmod.parse(source, self.pack)
@@ -8624,6 +8667,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if actor.get("status") != "active":
             raise Denied("an inactive member cannot propose changes")
         try:
+            wfmod.no_comments(source)
             b = blockmod.parse(source, self.pack)
         except wfmod.DefinitionError as exc:
             raise Invalid("the block has problems", exc.problems) from None
