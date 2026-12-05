@@ -2,7 +2,7 @@
 
 A platform for running an organization's work, where **AI agents are members of the team**. Agents hold roles, take
 work from the same inbox as people, have an accountable sponsor and a kill switch, and leave the same signed audit
-trail. The organization (Nova calls it a **organization**) writes down how it works as **workflows** and changes them
+trail. The **organization** writes down how it works as **workflows** and changes them
 through change control.
 
 The core knows nothing about any one line of work. Nova is built in layers, each written on the one before:
