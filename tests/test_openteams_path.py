@@ -230,7 +230,7 @@ def test_the_researcher_plans_reading_the_web_and_its_last_answer_is_the_page_a_
     assert st in (302, 303), out[:300]
     page = one(team, "WikiPage", title="Plan: a status page")
     assert page["status"] == "draft" and page["keeper"] == ETHAN
-    assert page["body"].startswith("> Kept from a conversation with Project researcher on ")
+    assert page["body"].startswith("> Kept from a conversation with Project researcher agent on ")
     assert keep.CHECK_WORDS in page["body"] and page["body"].count("## Sources") == 1
     for heading in ("Goal", "Design", "Stages", "Out of scope", "Risks", "Open questions", "Verification", "Sources"):
         assert f"## {heading}" in page["body"], heading
@@ -480,7 +480,7 @@ def test_the_demo_has_a_researchers_kept_answer_as_a_draft_page(team):
     page = one(team, "WikiPage", title=RESEARCH)
     assert page["status"] == "draft" and page["keeper"] in {m["id"] for m in team.members("person")}
     body = page["body"]
-    assert body.startswith("> Kept from a conversation with Project researcher on ")
+    assert body.startswith("> Kept from a conversation with Project researcher agent on ")
     assert "check what it says before you rely on it" in body        # it read the web
     assert body.count("https://") == 3 and "## Sources" in body
     assert "docs.example.org/plugins/entry-points" in body
@@ -494,7 +494,7 @@ def test_the_demo_has_the_researchers_plan_kept_by_the_lead_from_its_answer(team
     assert [e["actor"] for e in team.db.events.find({"subject": ref_of(page), "action": "record.created"})] == [OLIVIA]
     mark = team.records.read("WikiPage", page["id"])["meta"]["kept"]
     assert mark["by"] == RESEARCHER and mark["outside"] is True              # kept from the researcher, after the web
-    assert page["body"].startswith("> Kept from a conversation with Project researcher on ")
+    assert page["body"].startswith("> Kept from a conversation with Project researcher agent on ")
     assert keep.CHECK_WORDS in page["body"] and "# Plan" not in page["body"]
     for heading in ("Goal", "Design", "Stages", "Out of scope", "Risks", "Open questions", "Verification", "Sources"):
         assert f"## {heading}" in page["body"], heading

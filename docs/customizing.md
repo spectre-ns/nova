@@ -1112,7 +1112,7 @@ To bring a running hub up to an overlay that has gained modules and agents (the 
    direct writes are proposed, like any change):
 
    ```sh
-   nova member add pr-reviewer "Pull request reviewer" --kind agent --sponsor daniel --role pr-reviewer --role github-reviewer --as <member admin>
+   nova member add pr-reviewer "Pull request reviewer agent" --kind agent --sponsor daniel --role pr-reviewer --role github-reviewer --as <member admin>
    nova member approve-roles pr-reviewer --as <another owner>      # when it says a second owner approves the roles
    nova member profile pr-reviewer --skill github-review --skill pr-reviewer --max-risk low --as <owner>
    nova member approve-profile pr-reviewer <version> --as <another owner>   # the version the last command printed

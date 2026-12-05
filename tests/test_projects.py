@@ -1766,6 +1766,15 @@ def test_a_work_log_made_on_its_form_adds_its_hours_to_an_issue_made_on_its_form
     assert all(r["status"] == "completed" for r in firm.engine.runs() if r["workflow_id"] == "project-management-log-hours")
 
 
+def test_an_hours_field_shows_a_plain_example_and_its_unit_beside_the_box(firm, web):
+    """The estimate is a measure, not an amount: its example is 0.00 (never 1234.50) and its h sits in the same line
+    as the box, not under it."""
+    code, page = call(web, "GET", "/records/Epic/new", token(firm, "lee"))
+    assert code == 200
+    assert '<span class="with-unit"><input type="text" inputmode="decimal" name="estimate"' in page
+    assert 'placeholder="0.00"><span class="unit">h</span></span>' in page and "1234.50" not in page
+
+
 def test_an_epic_made_on_its_form_is_broken_into_stories_in_its_project(firm, web):
     lee = firm.member("lee")
     assistant(firm)

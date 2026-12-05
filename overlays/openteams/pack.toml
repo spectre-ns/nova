@@ -341,7 +341,7 @@ roles = ["team-member", "project-management-lead", "project-management-member", 
 [[members]]
 id = "project-management-assistant"
 kind = "agent"
-name = "Project assistant"
+name = "Project assistant agent"
 title = "Triages issues and drafts stories, release notes and sprint summaries"
 sponsor = "daniel"
 roles = ["project-management-assistant"]
@@ -363,7 +363,7 @@ profile = { max_risk = "low", skills = ["project-management-work"] }
 [[members]]
 id = "config-assistant"
 kind = "agent"
-name = "Configuration assistant"
+name = "Configuration assistant agent"
 title = "Explains how the organisation is set up and drafts changes to it"
 sponsor = "daniel"
 roles = []
@@ -383,7 +383,7 @@ profile = { max_risk = "low", skills = ["config-assistant", "config-drafting"], 
 [[members]]
 id = "projects-researcher"
 kind = "agent"
-name = "Project researcher"
+name = "Project researcher agent"
 title = "Looks things up on the web and in Nova, plans work with you, and answers here"
 sponsor = "jacob"   # a sponsor reaches as far as the agent does: the client directory and relationships are jacob's too
 roles = ["projects-researcher", "project-management-researcher"]
@@ -396,7 +396,7 @@ profile = { model = "anthropic/claude-opus-5-5", max_risk = "low", skills = ["pr
 [[members]]
 id = "contracts-analyst"
 kind = "agent"
-name = "SBIR analyst"
+name = "SBIR analyst agent"
 title = "Reviews each month's new SBIR topics against what the company has done, and drafts applications"
 sponsor = "sophie"
 roles = ["contracts-analyst"]
@@ -409,7 +409,7 @@ profile = { model = "anthropic/claude-opus-5-5", max_risk = "low", skills = ["co
 [[members]]
 id = "pr-reviewer"
 kind = "agent"
-name = "Pull request reviewer"
+name = "Pull request reviewer agent"
 title = "Reads a pull request you name and says what it found"
 sponsor = "daniel"
 roles = ["pr-reviewer", "github-reviewer"]

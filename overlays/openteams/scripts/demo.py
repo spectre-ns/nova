@@ -111,7 +111,7 @@ def _projects(hub, make, people, owners, client) -> None:
     mid = leads[1] if len(leads) > 2 else boss  # a third who leads (the community release)
     mate = else_than(1, other)  # reviews the private project's lead's work, and is reviewed by them
     p0, p1 = other, mate or other
-    assistant = _agent(hub, "project-management-assistant", "project-management-assistant", "Project assistant",
+    assistant = _agent(hub, "project-management-assistant", "project-management-assistant", "Project assistant agent",
                        ["project-management-triage", "project-management-breakdown", "project-management-release-notes", "project-management-sprint-summary"],
                        boss)
     agent = _agent(hub, "project-management-member", "projects-agent", "Project agent", ["project-management-work"], boss)
@@ -591,7 +591,7 @@ install time is the quickest to start, and the hardest for a person to see why a
 Most of the libraries read agree on two points: a plugin that fails to load is named in the error, and loads are in a
 fixed order so two runs behave alike. None of the pages said how to load plugins in parallel safely, so that is not
 settled here."""
-        title, body = keep.compose(answer, agent_name=(researcher or {}).get("name") or "Project researcher",
+        title, body = keep.compose(answer, agent_name=(researcher or {}).get("name") or "Project researcher agent",
                                    date=shift_date(today, "-", 3, "d"), outside=True,
                                    sources=["https://docs.example.org/plugins/loading-by-folder",
                                             "https://docs.example.org/plugins/entry-points",
@@ -681,7 +681,7 @@ and a plugin taken out of the list is not loaded.
         keeper_agent = hub.db.members.get("projects-researcher")
         with hub.as_of(2, "11:00"):
             if keeper_agent and keeper_agent.get("status") == "active":
-                title, body = keep.compose(plan, agent_name=keeper_agent.get("name") or "Project researcher",
+                title, body = keep.compose(plan, agent_name=keeper_agent.get("name") or "Project researcher agent",
                                            date=shift_date(today, "-", 2, "d"), outside=True, sources=[])
                 plan_page = page(keeper, title, body)
                 keep.mark_kept(hub, f"WikiPage/{plan_page['id']}", by=keeper_agent["id"], outside=True)

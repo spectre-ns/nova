@@ -3775,17 +3775,23 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                     if helps else out)
         elif typ == "decimal":  # text, so no digit is lost on the way; the hub rounds it to its places
             shown = decimals.text(val) if isinstance(val, decimals.Decimal) else str(val if val is not None else "")
-            unit = f'<span class="unit">{e(f["unit"])}</span>' if f.get("unit") else ""
-            ctl = (f'<input type="text" inputmode="decimal" name="{e(name)}"{ids} value="{e(shown)}" '
-                   f'placeholder="{e(f.get("empty") or decimals.example(f.get("scale") or 0))}"{req}>{unit}')
+            scale = f.get("scale") or 0
+            # a measure with a unit (hours, a percent) is not an amount: its example is a plain 0.00, its unit sits beside the box
+            example = ("0" + ("." + "0" * scale if scale else "")) if f.get("unit") else decimals.example(scale)
+            ctl = self._with_unit(f'<input type="text" inputmode="decimal" name="{e(name)}"{ids} value="{e(shown)}" '
+                                  f'placeholder="{e(f.get("empty") or example)}"{req}>', f.get("unit"))
         else:
             kind = {"number": "number", "date": "date", "datetime": "datetime-local"}.get(typ, "text")
             step = ' step="any"' if typ == "number" else ""
-            unit = f'<span class="unit">{e(f["unit"])}</span>' if typ == "number" and f.get("unit") else ""
             empty = f' placeholder="{e(f["empty"])}"' if f.get("empty") and kind in ("number", "text") else ""
-            ctl = (f'<input type="{kind}" name="{e(name)}"{ids} value="{e(str(val if val is not None else ""))}"'
-                   f'{empty}{req}{step}>{unit}')
+            ctl = self._with_unit(f'<input type="{kind}" name="{e(name)}"{ids} value="{e(str(val if val is not None else ""))}"'
+                                  f'{empty}{req}{step}>', f.get("unit") if typ == "number" else None)
         return self._labelled(f, ctl, cid, helps)
+
+    @staticmethod
+    def _with_unit(control: str, unit) -> str:
+        """An input with its unit (h, %) on the same line, just after the box, not under it."""
+        return f'<span class="with-unit">{control}<span class="unit">{e(unit)}</span></span>' if unit else control
 
     def _several(self, f, choices, val, cid, ids, req, helps) -> str:
         """A list field (``list = true``, or a step's ``list`` of choices) of members or choices: every one it holds

@@ -1616,7 +1616,7 @@ def demo(hub) -> None:
     mate = else_than(1, other)  # the one other person in OPS, who reviews its lead's work and is reviewed by them
     p0, p1 = other, mate or other     # (none when there is only one person: nothing is then sent for review)
     ops_members = list(dict.fromkeys([other, *([mate] if mate else []), "project-management-assistant"]))
-    for mid, row in (("project-management-assistant", {"name": "Project assistant", "roles": ["project-management-assistant"],
+    for mid, row in (("project-management-assistant", {"name": "Project assistant agent", "roles": ["project-management-assistant"],
                                              "profile": {"max_risk": "low", "skills": [
                                                  "project-management-triage", "project-management-breakdown", "project-management-release-notes",
                                                  "project-management-sprint-summary"]}}),

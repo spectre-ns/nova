@@ -601,6 +601,7 @@ fieldset.grid>small.help{display:block;font-size:12px;line-height:16px;color:var
 fieldset.grid td>:is(select,input[type=date],input[type=datetime-local]){width:auto;min-width:100%}}
 table.rows td.num,table.rows th.num{text-align:right;font-variant-numeric:tabular-nums}
 .unit{color:var(--subtle);margin-left:4px}
+.with-unit{display:flex;align-items:center;gap:4px}.with-unit input{flex:1 1 auto;min-width:0}.with-unit .unit{margin-left:0;flex:none}
 fieldset.slot-picker>legend{padding:0;margin:0 0 4px;font-size:12px;line-height:16px;font-weight:600;color:var(--subtle)}
 .slot-filters{display:flex;flex-wrap:wrap;gap:0 12px}.slot-filters label{flex:1 1 160px;margin-top:0}
 /* a screen's tabs: every part stays in the form (a required field is never hidden); the tab links jump to a part */
