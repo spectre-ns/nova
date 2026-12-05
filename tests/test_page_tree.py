@@ -2,7 +2,7 @@
 ancestors, the navigator, ``[[Title]]`` links, searches and counts run across the kinds, and a reader who lacks a kind's
 data class finds that kind nowhere (no row, no gap, no count, no link).
 
-Two kinds of page on the neutral practice (a boatyard): a Notice, in the berths class, and a Bulletin, in the yard-work
+Two kinds of page on the neutral organization (a boatyard): a Notice, in the berths class, and a Bulletin, in the yard-work
 class. Bo reads both; the berth holders' portal reads yard work only."""
 
 import pytest

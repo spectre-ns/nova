@@ -33,7 +33,7 @@ def _items(hub, run):
 
 
 def _at_the_visit(hub, ref, minutes=0):
-    """The practice's clock at the time the visit is booked for (``minutes`` after it): a check-in opens two hours
+    """The organization's clock at the time the visit is booked for (``minutes`` after it): a check-in opens two hours
     before, a no-show at its time."""
     from datetime import datetime, timedelta
     start = datetime.fromisoformat(hub.records.read(*ref.split("/", 1))["plannedStartDate"][:16])
@@ -292,7 +292,7 @@ def test_a_visit_is_checked_in_from_two_hours_before_and_marked_a_no_show_only_o
 ])
 def test_cancelling_a_visit_asks_who_cancelled_and_works_out_the_notice(hub, who, hours, late, told):
     """Cancel the visit asks who cancelled and says how much notice that is; only the patient's late cancellation runs
-    the missed-appointment policy, from the visit's own run. One the practice made tells the patient, with no fee."""
+    the missed-appointment policy, from the visit's own run. One the organization made tells the patient, with no fee."""
     from nova.web.server import App
     jo = M(hub, "jo")
     run = hub.engine.start(jo, "clinic-appointment-request", record=_pat(hub, "MacLeod"), inputs={
@@ -303,7 +303,7 @@ def test_cancelling_a_visit_asks_who_cancelled_and_works_out_the_notice(hub, who
     assert "Cancel the visit…</a>" in page
     screen = App(hub, dev=False).page_move({"me": jo, "query": {"to": "cancelled"}, "path": f"/records/{ref}/move"},
                                            *ref.split("/", 1))
-    assert 'name="cancelled_by"' in screen and "The patient" in screen and "The practice" in screen
+    assert 'name="cancelled_by"' in screen and "The patient" in screen and "The organization" in screen
     import html
     assert f"that is {hours} hours' notice" in html.unescape(screen) and "11:00 slot is freed" in screen
     hub.update_record(jo, ref, {"status": "cancelled", **({"cancelled_by": who} if who else {})})
@@ -321,7 +321,7 @@ def test_cancelling_a_visit_asks_who_cancelled_and_works_out_the_notice(hub, who
 # ---------------------------------------------------------------------- visit: cancelled after check-in, missed count
 def test_a_visit_cancelled_after_check_in_is_a_late_cancellation(hub):
     """The patient checked in and left before being seen: cancelled by the patient, it falls under the policy as a
-    late cancellation (the run no longer ends with nothing applied); one the practice cancels tells the patient."""
+    late cancellation (the run no longer ends with nothing applied); one the organization cancels tells the patient."""
     jo = M(hub, "jo")
     for who, late_tell in (("patient", "tell-late-cancel"), ("practice", "tell-practice-cancelled")):
         run = hub.engine.start(jo, "clinic-appointment-request", record=_pat(hub, "MacLeod"), inputs={
@@ -399,11 +399,11 @@ def _visit_asked_for_after_a_result(hub, by="dr-liam"):
 @pytest.mark.parametrize("status,who,how", [
     ("noshow", None, "the patient did not come"),
     ("cancelled", "patient", "the patient cancelled"),
-    ("cancelled", "practice", "the practice cancelled"),   # no fee, and still an abnormal result nobody has seen to
+    ("cancelled", "practice", "the organization cancelled"),   # no fee, and still an abnormal result nobody has seen to
 ])
 def test_a_visit_a_clinician_asked_for_that_is_not_held_goes_back_to_them(hub, status, who, how):
     """A physician reviews an abnormal result with "Book a visit": the result closes on the visit asked for. If that
-    visit is missed, or cancelled by the patient or by the practice, the visit still closes, and a follow-up of its
+    visit is missed, or cancelled by the patient or by the organization, the visit still closes, and a follow-up of its
     own, about the same result and naming the visit, goes to the physician who asked (by name, not to the
     physicians' group), who decides what happens now. Booked again, the new visit is asked for the same way."""
     result, vrun = _visit_asked_for_after_a_result(hub, by="dr-liam")

@@ -42,7 +42,7 @@ spec:
     spec:
       securityContext: { fsGroup: 10001, runAsUser: 10001, runAsNonRoot: true }
       initContainers:
-        # set the practice up on first install; on later starts the database already has it, and this does nothing
+        # set the organization up on first install; on later starts the database already has it, and this does nothing
         - name: init
           image: {{ include "ph.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}

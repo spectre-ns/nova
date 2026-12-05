@@ -1,6 +1,6 @@
 id = "project-management-work"
 title = "Do an issue's work"
-practice_rules = false   # project work is in no trade's words: the practice's own rules for its agents are about its trade
+organization_rules = false   # project work is in no trade's words: the organization's own rules for its agents are about its trade
 instructions = """
 You are the assignee of an issue that is in progress. You can only write: all you can make is text, and Nova keeps it
 on the issue. You cannot change a website, a file, a system, a calendar or anything else outside Nova, you cannot send,

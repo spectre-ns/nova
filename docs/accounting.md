@@ -3,7 +3,7 @@
 The accounting module (`modules/accounting`) holds what Nova does for a chartered accounting office: personal tax (T1),
 monthly bookkeeping with the client's books kept in Nova, corporate year-ends (T2), GST/HST returns, payroll, and
 assurance engagements (a compilation under CSRS 4200, a review under CSRE 2400, an audit under CAS). The core knows
-nothing of tax. The module names no firm: a firm's name, its people, agents, portal and demo are its practice's own
+nothing of tax. The module names no firm: a firm's name, its people, agents, portal and demo are its organization's own
 (the `overlays/tidewater` overlay is Tidewater Chartered Professional Accountants, a fictional office).
 
 It builds on two modules (`requires = ["crm", "correspondence"]`): a client is the crm module's `Client`, and a message
@@ -37,26 +37,26 @@ service), the data classes (`accounting-tax`, `accounting-books`, `accounting-cl
 `accounting-engagement-file`, `accounting-payroll`, `accounting-rates`; a client's profile is crm's `crm-clients`) and
 the actions (`accounting.t1-compare`, `accounting.books-month-post`...).
 
-## What the practice says: `[practice.accounting]`
+## What the organization says: `[organization.accounting]`
 
 | Setting | Is |
 |---|---|
-| `firm` | the firm's name as it signs letters and reports (else the practice's name) |
+| `firm` | the firm's name as it signs letters and reports (else the organization's name) |
 | `place` | where it is, under its name on a report or a letter (left out when empty) |
 | `fees` | a table, fee by service (`t1`, `bookkeeping`, `t2`, `gst-hst`, `payroll`, `compilation`, `review`, `audit`), for an engagement that names none |
 | `slips.t4_full_year` | true holds every T4 read from a photo to a full year of regular pay, for a firm whose clients' T4s all are; any other goes to a person |
 | `assurance.quality_review` | the kinds of engagement given an engagement quality review (CSQM 2), by a partner who is not on the team, signed before the report is dated (default: every audit) |
 
-The practice also gives the firm's filing dates in `[[calendar.deadlines]]` (T1 filing, self-employed filing, balance
+The organization also gives the firm's filing dates in `[[calendar.deadlines]]` (T1 filing, self-employed filing, balance
 owing), the client number series (below), the portal (`[portal]`, workflows `accounting-client-sign` and
-`accounting-t1-questions`), and what a won enquiry opens (`[practice.crm]`).
+`accounting-t1-questions`), and what a won enquiry opens (`[organization.crm]`).
 
 ## A client number
 
 A client number names one client: it is on their letters and is how they sign in to the portal. The hub gives it, the
 next in a series (`CL-0001`), when an Individual or a Business is made, one series for both. The module's own addition to the crm module's `Client` (`extends/types/Client.toml`, its `[also]`) says the series,
 `unique` and that a Client is abstract (each is an Individual or a Business); the kinds share Client's key (`CLI`) and
-series. A firm that wants another prefix says it in its overlay, without replacing the type: `[types.Client] number = "TW-{seq:04}"` (Tidewater's), and `[types.Invoice] number = "TW-{year}-{seq:04}"` for its invoices (the module's are `INV-2026-0001`); see [overlays.md](overlays.md#a-practices-words-for-a-modules-type-typestypeid).
+series. A firm that wants another prefix says it in its overlay, without replacing the type: `[types.Client] number = "TW-{seq:04}"` (Tidewater's), and `[types.Invoice] number = "TW-{year}-{seq:04}"` for its invoices (the module's are `INV-2026-0001`); see [overlays.md](overlays.md#an-organizations-words-for-a-modules-type-typestypeid).
 
 ## Tests
 

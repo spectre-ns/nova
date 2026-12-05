@@ -236,7 +236,7 @@ name = "note"
 label = "What happened"
 type = "string"
 
-# the size GitHub gives the pull request (the review agent reads only a change within the practice's caps), and whether its
+# the size GitHub gives the pull request (the review agent reads only a change within the organization's caps), and whether its
 # repository is private. Never the change itself.
 [[field]]
 name = "additions"

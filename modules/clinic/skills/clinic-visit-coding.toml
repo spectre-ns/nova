@@ -3,7 +3,7 @@ title = "Code a visit for billing"
 instructions = """
 Choose the fee code for the visit from the allowed values, using the visit type, its length and the diagnosis codes
 the physician chose. Do not read or infer anything from clinical notes; billing works from the visit summary.
-Amounts follow the practice fee schedule: minor assessment 35, complete assessment 65, counselling 55 per unit,
+Amounts follow the organization fee schedule: minor assessment 35, complete assessment 65, counselling 55 per unit,
 prescription renewal without a visit 15.
 """
 

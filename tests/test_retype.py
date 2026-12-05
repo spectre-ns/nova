@@ -69,7 +69,7 @@ rel = "about"
 
 
 def version_one(modules_dir):  # noqa: F811
-    d = make_module(modules_dir, "alpha", type="Holder")  # the practice's subject, which stays
+    d = make_module(modules_dir, "alpha", type="Holder")  # the organization's subject, which stays
     (d / "module.toml").write_text((d / "module.toml").read_text().replace('["Holder"]', '["Holder", "Alpha", "Note"]'))
     (d / "types" / "Alpha.toml").write_text(OLD)
     (d / "types" / "Note.toml").write_text(NOTE.replace("{target}", "Alpha"))
@@ -90,7 +90,7 @@ def root(tmp_path, words: str = ""):
     d = tmp_path / "root"
     d.mkdir(exist_ok=True)
     (d / "pack.toml").write_text(
-        'base = "base"\nmodules = ["alpha"]\n[practice]\nrequires_core = "1"\nid = "order"\nkind = "order"\nname = "Order"\n'
+        'base = "base"\nmodules = ["alpha"]\n[organization]\nrequires_core = "1"\nid = "order"\nkind = "order"\nname = "Order"\n'
         'timezone = "America/Halifax"\nrequires = ["alpha"]\n\n[[members]]\nid = "lee"\nname = "Lee Fraser"\n'
         'roles = ["alpha-lead"]\nowner = true\n[[members]]\nid = "kai"\nname = "Kai Murray"\n'
         'roles = ["alpha-lead"]\nowner = true\n\n[[subjects]]\ntype = "Holder"\nlabel = "Thing"\nplural = "Things"\n'

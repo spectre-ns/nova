@@ -1,5 +1,5 @@
-"""A practice that is none of the shipped ones (tests/packs/neutral, a boatyard) runs on the core as it stands: what
-the core used to take from the clinic (a role, a data class, a word) it now takes from the practice."""
+"""An organization that is none of the shipped ones (tests/packs/neutral, a boatyard) runs on the core as it stands: what
+the core used to take from the clinic (a role, a data class, a word) it now takes from the organization."""
 
 import pytest
 
@@ -11,8 +11,8 @@ def _app(hub):
     return App(hub, dev=True)
 
 
-def test_a_new_workflow_starts_in_the_practice_s_own_words(hub, yard):  # noqa: F811
-    """The workflow a new one starts from names this practice's subject, a role its author holds, the role that
+def test_a_new_workflow_starts_in_the_organization_s_own_words(hub, yard):  # noqa: F811
+    """The workflow a new one starts from names this organization's subject, a role its author holds, the role that
     hears when work is stuck and the subject's data class, and it is a workflow the hub accepts as written."""
     boatyard, _ = yard
     source = _app(boatyard)._new_workflow(boatyard.member("mel"))
@@ -27,8 +27,8 @@ def test_a_new_workflow_starts_in_the_practice_s_own_words(hub, yard):  # noqa: 
         assert other not in source
 
 
-def test_the_outbox_is_read_under_the_practice_s_own_message_class(hub, yard):  # noqa: F811
-    """Who reads the outbox is who reads the data class the practice files messages under ([practice]
+def test_the_outbox_is_read_under_the_organization_s_own_message_class(hub, yard):  # noqa: F811
+    """Who reads the outbox is who reads the data class the organization files messages under ([organization]
     message_class), whatever it is called: the core names no class of its own."""
     boatyard, _ = yard
     assert boatyard.message_class == "messages" and hub.message_class == "correspondence"
@@ -39,7 +39,7 @@ def test_the_outbox_is_read_under_the_practice_s_own_message_class(hub, yard):  
     assert _app(hub)._may_open_outbox(hub.member("jo"))   # the front desk reads the clinic's correspondence
 
 
-def test_setting_up_a_practice_names_its_overlay():
+def test_setting_up_an_organization_names_its_overlay():
     """``init`` has no overlay it assumes."""
     from nova import cli
     with pytest.raises(SystemExit) as stopped:
@@ -52,7 +52,7 @@ FORM = {"content-type": "application/x-www-form-urlencoded"}
 
 
 def test_each_subject_has_its_own_pages_under_its_own_path(yard):  # noqa: F811
-    """A practice says who and what its work is about ([[subjects]]): each has its list, its register form and its
+    """An organization says who and what its work is about ([[subjects]]): each has its list, its register form and its
     file's page under its own path, an entry in the sidebar with its own words, and the first is the one the top bar
     searches."""
     hub, ids = yard
@@ -129,14 +129,14 @@ def test_a_pack_s_subjects_are_checked_when_it_is_read(tmp_path, edit, why):
 
 
 def test_a_module_names_no_subject_of_its_own(tmp_path):
-    """Who the work is about is the practice's to say: a module that declares a subject is refused."""
+    """Who the work is about is the organization's to say: a module that declares a subject is refused."""
     import shutil
     from pathlib import Path
     from nova import pack as packmod
     shutil.copytree(Path(packmod.MODULES_DIR) / "wiki", tmp_path / "wiki")
     f = tmp_path / "wiki" / "module.toml"
     f.write_text(f.read_text() + '\n[[subjects]]\ntype = "Page"\n')
-    with pytest.raises(ValueError, match="the practice's \\[\\[subjects\\]\\] say who its work is about"):
+    with pytest.raises(ValueError, match="the organization's \\[\\[subjects\\]\\] say who its work is about"):
         packmod.load_module(str(tmp_path / "wiki"), run_code=False)
 
 
@@ -159,8 +159,8 @@ def test_no_subject_s_path_can_be_an_address_of_the_core(yard):  # noqa: F811
 
 
 # ------------------------------------------------------------------------------------------- the portal
-def test_a_portal_asks_only_what_its_practice_says_to_sign_in(hub, yard):  # noqa: F811
-    """What a person gives with their identifier is the practice's to say ([portal.identity] check). The boatyard
+def test_a_portal_asks_only_what_its_organization_says_to_sign_in(hub, yard):  # noqa: F811
+    """What a person gives with their identifier is the organization's to say ([portal.identity] check). The boatyard
     asks nothing more than the berth and the code it sends; the clinic asks a date of birth, as a date of birth."""
     from nova.portal import Portal
     from test_core_is_neutral import portal_walk
@@ -180,7 +180,7 @@ def test_a_portal_asks_only_what_its_practice_says_to_sign_in(hub, yard):  # noq
         [("birthDate", "Date of birth", "bday")]
 
 
-def test_a_person_is_found_by_everything_the_practice_asks(yard):  # noqa: F811
+def test_a_person_is_found_by_everything_the_organization_asks(yard):  # noqa: F811
     """With no check the identifier finds the one active record that holds it, typed in any case; with a check,
     only the record that holds that too."""
     import dataclasses
@@ -198,7 +198,7 @@ def test_a_person_is_found_by_everything_the_practice_asks(yard):  # noqa: F811
 
 
 @pytest.mark.parametrize("edit, why", [
-    (lambda t: t.replace('subject = "Holder"\n', ""), "which of the practice's subjects signs in here \\(Holder, Vessel\\)"),
+    (lambda t: t.replace('subject = "Holder"\n', ""), "which of the organization's subjects signs in here \\(Holder, Vessel\\)"),
     (lambda t: t.replace('subject = "Holder"\n', 'subject = "Job"\n'), "signs in here \\(Holder, Vessel\\), not 'Job'"),
     (lambda t: t.replace('identifier_label = "Berth"', 'identifier_label = "Berth"\ncheck = [{ field = "asked" }]'),
      "Holder has no field 'asked'"),

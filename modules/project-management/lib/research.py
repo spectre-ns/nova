@@ -66,7 +66,7 @@ OFF = ("Internet access is off on this server, so an agent cannot research this 
 
 def question_asked(engine, run, step, params, actor):
     """``project-management.research-question``: the question the agent is shown: the one the person asked, else the page's own title
-    (read as that person, who asked). Asked of a search outside the practice, so what it is is said back in the run's
+    (read as that person, who asked). Asked of a search outside the organization, so what it is is said back in the run's
     own words. (While the server's internet access is off the start itself is refused: ``start_allowed``.)"""
     given = " ".join(str(params.get("question") or "").split())
     if not given:
@@ -85,7 +85,7 @@ def question_asked(engine, run, step, params, actor):
 def _note(agent: str, date: str, person: str, kind: str) -> str:
     """The note that heads a page an agent drafted and a person kept: who drafted it, when, from what, and who kept it
     (nothing here was said in a conversation). ``kind`` is the hub's mark on the draft: ``web``, ``words`` or none."""
-    source = {"web": " from the web", "words": " from words written outside the practice"}.get(kind, "")
+    source = {"web": " from the web", "words": " from words written outside the organization"}.get(kind, "")
     kept = f", and kept by {person}" if person else ""
     return f"Drafted by {agent} on {date}{source}{kept}."
 

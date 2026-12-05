@@ -223,11 +223,11 @@ class RecordWork:
     # ------------------------------------------------------------------------------- a draft from outside words
     @staticmethod
     def outside_words(mark: dict, by: str | None = None, *, said: bool = False) -> str:
-        """What is said of a draft an agent wrote from words the practice did not write (``Engine._outside_marked``),
+        """What is said of a draft an agent wrote from words the organization did not write (``Engine._outside_marked``),
         in the words of ``config_chat._outside_words``'s rule: who wrote it, from what, and, on the task, that it is
         to be read before it is decided on. ``said``: of work that is finished (History), where only that is told."""
         web = (mark or {}).get("kind") == "web"
-        what = "the web" if web else "text written outside the practice"
+        what = "the web" if web else "text written outside the organization"
         if said:
             return f"Written by {by or 'an agent'} after reading {what}."
         who = ("An agent" if not by else by if names_an_agent(by) else f"{by}, an agent,")

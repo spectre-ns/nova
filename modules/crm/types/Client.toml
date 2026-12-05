@@ -1,10 +1,10 @@
-# Who the practice's work is for: a client, one of the organisation's own teams, a community. It extends the core's
+# Who the organization's work is for: a client, one of the organisation's own teams, a community. It extends the core's
 # Subject, so the core's pages, pickers and every module see it as the one the work is about, and it is the general
 # client: a trade adds to it (a client number, the services it does for them, the partner who answers for them) in an
 # extension (extends/types/Client.toml: fields) or in kinds of its own under it (an individual, a business), which share
 # its key (CLI) and its data class.
 #
-# What the core's Subject fields are here: name (the client's name), identifier (the client number, when the practice
+# What the core's Subject fields are here: name (the client's name), identifier (the client number, when the organization
 # gives one), contact (set to email: how to reach them) and responsible (the member who answers for the relationship).
 id = "Client"
 key = "CLI"
@@ -30,7 +30,7 @@ match = true
 name = "identifier"
 label = "Client number"
 type = "string"
-help = "the number the practice knows them by, when it gives one"
+help = "the number the organization knows them by, when it gives one"
 
 [[field]]
 name = "kind"

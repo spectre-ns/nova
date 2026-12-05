@@ -390,11 +390,11 @@ class LivePages:
                   f'rows="2" required data-at="{e(ref)}"></textarea></label><button>Reply</button></form></details>'
                   f'{act}</li>')
 
-    OUTSIDE_NOTE = ("An agent wrote it after reading words written outside the practice: check what it says before "
+    OUTSIDE_NOTE = ("An agent wrote it after reading words written outside the organization: check what it says before "
                     "you rely on it.")
 
     def _outside_note(self, x) -> str:
-        """The note under a comment or reply an agent wrote after reading words from outside the practice."""
+        """The note under a comment or reply an agent wrote after reading words from outside the organization."""
         return f'<p class="muted c-outside">{e(self.OUTSIDE_NOTE)}</p>' if x.get("outside") else ""
 
     def _comment_text(self, body: str, plain: bool = False) -> str:

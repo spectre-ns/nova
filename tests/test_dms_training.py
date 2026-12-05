@@ -127,7 +127,7 @@ def test_a_document_says_how_long_its_readers_have(dms):
 
 def test_a_reading_is_due_by_its_training_records_due_date(dms):
     """The reading's work is due when its record says (dms-training's read: ``due = "{{record.due_on}}"``), at the end
-    of that day in the practice: Your work and the record's page show when it is due, and that it is late after."""
+    of that day in the organization: Your work and the record's page show when it is due, and that it is late after."""
     from nova import clock
     from nova import workflows as wfmod
     hub = dms

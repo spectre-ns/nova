@@ -8,7 +8,7 @@ what happens instead: they reach the patient themselves, write to them, call the
 (a visit request is started), or decide nothing more is needed. An urgent follow-up (a critical result) is called
 within the hour.
 
-A visit a clinician asked for that was not held (missed, or cancelled by the patient or the practice) comes back the
+A visit a clinician asked for that was not held (missed, or cancelled by the patient or the organization) comes back the
 same way, as a follow-up about the same result: it goes first to the clinician who asked for the visit (any physician,
 if nobody is named or they are no longer here), who has the patient called, books them in again, reaches or writes to
 them, or decides nothing more is needed.

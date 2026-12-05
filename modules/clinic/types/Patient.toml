@@ -1,4 +1,4 @@
-# A patient of the practice: who the practice's work is about.
+# A patient of the organization: who the organization's work is about.
 id = "Patient"
 key = "PAT"
 label = "Patient"
@@ -12,7 +12,7 @@ strict = true
 date = "birthDate"
 active = "record.active != false"
 order = 0
-summary = "A person registered with the practice."
+summary = "A person registered with the organization."
 
 [base]                        # where a patient keeps what the core's Subject has
 name = ["given", "family"]
@@ -57,7 +57,7 @@ choices = ["male", "female", "other", "unknown"]
 [[field]]
 name = "active"
 type = "boolean"
-help = "false once the patient has left the practice"
+help = "false once the patient has left the organization"
 
 [[field]]
 name = "health_card"
@@ -158,7 +158,7 @@ type = "reference"
 target = ["Practitioner"]
 roles = ["clinic-physician"]
 rel = "physician"
-help = "the patient's own physician at the practice"
+help = "the patient's own physician at the organization"
 
 # Screens: which fields each form shows, in what parts and order. What a field is (required, help, choices) stays
 # with the field above. Registration is the create screen; a module adds a part with extends/types/Patient.toml.

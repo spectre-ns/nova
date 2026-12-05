@@ -22,7 +22,7 @@
 ## Scene 2: The same job, as records with a workflow
 
 - sign in as: june (June Pyke, Design engineer)
-- page: Practice > Requirements (/records/Requirement)
+- page: Organization > Requirements (/records/Requirement)
 - shots:
   1. The Requirements list: the SpiroLite Mini's four design inputs, each with its key and its status (three Approved, one Draft), in the order the list gives them (latest change first).
   2. Hold on the Status column.
@@ -46,7 +46,7 @@
 ## Scene 4: Draft, then In review
 
 - sign in as: june (June Pyke, Design engineer)
-- page: Practice > Requirements > Create (/records/Requirement/new), then the new requirement's page (/REQ-5)
+- page: Organization > Requirements > Create (/records/Requirement/new), then the new requirement's page (/REQ-5)
 - shots:
   1. The stage strip lights Draft. The empty "Create a requirement" form.
   2. Typed at speed: Title "Runs a day of visits on one charge"; Requirement "The device shall complete at least 30 tests on one battery charge."; Kind: Product; Derived from: Carried on a home visit; Why "On home visits there is nowhere to recharge between patients."; Acceptance criteria "Five prototypes each complete 30 tests from a full charge."; Verified by: Test; Product: SL-200 SpiroLite Mini; Of: DP-1; Satisfies it: SL-200 SpiroLite Mini and SPEC-301; Owner: June Pyke.
@@ -81,7 +81,7 @@
 ## Scene 6: Planned: the test names itself on the requirement
 
 - sign in as: june (June Pyke, Verification engineer): the switch from Omar is a cut
-- page: Practice > Verifications > Create (/records/Verification/new), then the new verification's page (/VER-2), then Views > Requirements (/views/plm-requirements)
+- page: Organization > Verifications > Create (/records/Verification/new), then the new verification's page (/VER-2), then Views > Requirements (/views/plm-requirements)
 - shots:
   1. The stage strip changes to the verification's (Planned, Executed, Passed) and lights Planned. The "Create a verification" form, filled in a cut: Title "Count tests on one charge, five prototypes"; Requirement verified: "Runs a day of visits on one charge" ticked; Method: Test; Steps (three lines: charge each unit fully, run tests until it shuts down, record the count); Acceptance criteria "Each of the five completes 30 tests or more."; To be run by: June Pyke. Click Create.
   2. The page reads "VER-2 PLANNED at Run the verification and record the result, June Pyke given, not yet taken, Due in 14d". "After “Planned”, June Pyke, 1 automation ran": "Name it on each requirement it verifies, as planned: ✓ done".

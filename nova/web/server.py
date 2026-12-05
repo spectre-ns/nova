@@ -1,7 +1,7 @@
 """The hub's web server: a JSON API (agents, integrations) and plain HTML pages (people). Standard library only.
 
 Everyone signs in as a member. The API takes ``Authorization: Bearer nova_...``; the pages take the same token in a
-cookie. In dev mode (``--dev``) ``/login?as=<member>`` signs in without a token, for trying the practice out.
+cookie. In dev mode (``--dev``) ``/login?as=<member>`` signs in without a token, for trying the organization out.
 
 Every request acts as the signed-in member and goes through the same hub calls; the server adds no permissions.
 """
@@ -231,8 +231,9 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         R("GET", r"/start/(?P<wid>[a-z][a-z0-9-]*)", self.page_start_one)
         R("GET", r"/team/new", self.page_team_new)
         R("GET", r"/settings", self.page_admin)
-        R("GET", r"/settings/practice", self.page_practice)
-        R("POST", r"/settings/practice", self.post_practice)
+        R("GET", r"/settings/organization", self.page_organization)
+        R("GET", r"/settings/practice", self.page_practice_moved)  # the older address of the organization's settings
+        R("POST", r"/settings/organization", self.post_organization)
         R("GET", r"/team", self.page_team)
         R("GET", r"/team/(?P<mid>[\w-]+)", self.page_member)
         R("POST", r"/team", self.post_team_add)
@@ -264,7 +265,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         R("GET", rf"/(?P<key>{KEY_PATH})", self.page_key)  # last: every page with a name of its own first
 
     def subject_cfg(self, type_or_ref) -> dict | None:
-        """What the practice says of a subject (its words, its path): for a record type or a record's reference that
+        """What the organization says of a subject (its words, its path): for a record type or a record's reference that
         is one of its ``[[subjects]]`` or a type under one (an individual, where the subject is a Client), else None."""
         t = str(type_or_ref or "").split("/", 1)[0]
         return next((sd for sd in self.subjects if t and self.hub.is_a(t, sd["type"])), None) if self.hub.pack else None
@@ -529,7 +530,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
     # ================================================================================================ API
     def api_me(self, req):
         me = req["me"]
-        return {**me, "practice": self.hub.practice.get("name"), "pack": self.hub.pack.id if self.hub.pack else None,
+        return {**me, "organization": self.hub.organization.get("name"), "pack": self.hub.pack.id if self.hub.pack else None,
                 "hosted_models": self.hub.hosted_models(me["id"]),
                 **({"web_agent": True} if self.hub.is_web_agent(me) else {})}
 
@@ -794,7 +795,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         ``bleed``: the page fills the window under the top bar, with no heading row and no padding (the full-window
         chat, which brings its own); ``dock``: the floating chat button (off where the page is the chat)."""
         me = req.get("me")
-        p = self.hub.practice
+        p = self.hub.organization
         name = p.get("name", "Nova")
         prefs = self.hub.preferences(me["id"]) if me else {}
         theme = f' data-theme="{e(prefs["theme"])}"' if prefs.get("theme") in ("light", "dark") else ""
@@ -819,7 +820,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                f'<button type="button" class="menu-toggle" aria-label="Menu" aria-expanded="false" aria-controls="side">'
                f'<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" '
                f'stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>'
-               + self._practice_menu(me, mark) +
+               + self._organization_menu(me, mark) +
                f'<form class="search" action="/{e(self.main["path"])}" method="get"><input name="q" type="search" '
                f'placeholder="Search records or open a key" aria-label="Search records or open a key"></form>'
                f'<span class="spacer"></span>'
@@ -833,14 +834,14 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 f'{self.chat_dock(me) if dock else ""}</body></html>')
 
     def _settings(self, me) -> list[tuple[str, list[tuple[str, str, str, str]]]]:
-        """The practice's settings, grouped: how it works (set up) and what it did (audit), each link with an icon. The
+        """The organization's settings, grouped: how it works (set up) and what it did (audit), each link with an icon. The
         admin ribbon and the settings landing list them; the work sidebar keeps to the work."""
         owner = bool(me and self.hub.is_policy_owner(me))
-        setup = ([("/settings/practice", "Practice", "its name, code, contact details and time zone", "settings")]
+        setup = ([("/settings/organization", "Organization", "its name, code, contact details and time zone", "settings")]
                  if owner else []) + [("/team", "Team", "who works here, their roles and sponsors", "team"),
-                 ("/modules", "Modules", "what the practice has installed", "module"),
+                 ("/modules", "Modules", "what the organization has installed", "module"),
                  ("/workflows", "Workflows", "how work moves, step by step", "flow"),
-                 ("/define/types", "Record types", "what the practice keeps records of", "records"),
+                 ("/define/types", "Record types", "what the organization keeps records of", "records"),
                  ("/define/structure", "Record structure", "what is part of what, and the links between records",
                   "records"),
                  ("/define/views", "Views", "boards and tables of records", "board"),
@@ -859,10 +860,10 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         setup = setup if owner else [x for x in setup if x[0] == "/team"]
         return [g for g in (("Set up", setup), ("View only", view), ("Audit", audit)) if g[1]]
 
-    SETTINGS_GROUPS = {"Set up": "How the practice works: its people, what it keeps and how work moves.",
-                       "View only": "How the practice is set up. A policy owner installs and approves changes to "
+    SETTINGS_GROUPS = {"Set up": "How the organization works: its people, what it keeps and how work moves.",
+                       "View only": "How the organization is set up. A policy owner installs and approves changes to "
                                     "these; you may read them, and propose a change where a page offers one.",
-                       "Audit": "What the practice did, and who may see what."}
+                       "Audit": "What the organization did, and who may see what."}
     # pages that open in the admin shell (the settings), not in the work layout
     ADMIN_PREFIXES = ("/settings", "/team", "/modules", "/workflows", "/define", "/blocks", "/track", "/access",
                       "/outbox")
@@ -899,22 +900,22 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         return (f'{top}<div class="admin-shell">{ribbon}<main id="main" tabindex="-1">{page}</main></div>'
                 f'{self.chat_dock(me)}</body></html>')
 
-    def _practice_menu(self, me, mark: str) -> str:
-        """Top left: the practice, and the way to its settings (a screen of their own) and home."""
-        p = self.hub.practice
+    def _organization_menu(self, me, mark: str) -> str:
+        """Top left: the organization, and the way to its settings (a screen of their own) and home."""
+        p = self.hub.organization
         item = lambda href, words: f'<a role="menuitem" href="{e(href)}">{e(words)}</a>'
-        return (f'<div class="avatar-menu practice-menu"><button type="button" aria-haspopup="menu" aria-expanded="false" '
-                f'aria-controls="practice-menu" class="logo" aria-label="{e(p.get("name", "Nova"))}: settings">'
+        return (f'<div class="avatar-menu organization-menu"><button type="button" aria-haspopup="menu" aria-expanded="false" '
+                f'aria-controls="organization-menu" class="logo" aria-label="{e(p.get("name", "Nova"))}: settings">'
                 f'{mark}<span>{e(p.get("name", "Nova"))}</span><svg class="chev" width="12" height="12" '
                 f'viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5">'
-                f'<path d="M6 9l6 6 6-6"/></svg></button><div role="menu" id="practice-menu" aria-label="Practice" '
+                f'<path d="M6 9l6 6 6-6"/></svg></button><div role="menu" id="organization-menu" aria-label="Organization" '
                 f'hidden><div class="menu-head"><b>{e(p.get("name", "Nova"))}</b>'
-                f'<span>{e(p.get("kind", "").replace("-", " "))}</span></div>' + item("/settings", "Practice settings")
+                f'<span>{e(p.get("kind", "").replace("-", " "))}</span></div>' + item("/settings", "Organization settings")
                 + item("/", "Home") + '</div></div>')
 
     def page_admin(self, req):
         """The settings landing: each group in a line, and its items as cards."""
-        me, p = req["me"], self.hub.practice
+        me, p = req["me"], self.hub.organization
         body = []
         for g, links in self._settings(me):
             body.append(f'<section class="admin-group"><h2>{e(g)}</h2><p class="muted">{e(self.SETTINGS_GROUPS.get(g, ""))}'
@@ -926,30 +927,33 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                  ("Privacy law", p.get("privacy_law")), *self._residency_facts(p)]
         rows = "".join(f"<tr><th>{e(k)}</th><td>{e(v)}</td></tr>" for k, v in facts if v)
         if rows:
-            edit = (' <a href="/settings/practice">Change the practice\'s settings</a>'
+            edit = (' <a href="/settings/organization">Change the organization\'s settings</a>'
                     if self.hub.is_policy_owner(me) else "")
-            body.append('<section class="admin-group"><h2>Practice</h2><p class="muted">Who the practice is comes from '
+            body.append('<section class="admin-group"><h2>Organization</h2><p class="muted">Who the organization is comes from '
                         f'its pack.{edit}</p><table class="kv">{rows}</table></section>')
         return self.layout(req, "Settings", "".join(body))
 
-    PRACTICE_FIELDS = (("name", "Name", "text", "what the practice is called, on every page and message"),
+    ORGANIZATION_FIELDS = (("name", "Name", "text", "what the organization is called, on every page and message"),
                        ("code", "Short code", "text", "2 to 6 capital letters: the mark top left and the start of every "
                                                        "work item's key, like HFM-12; empty uses the name's initials"),
-                       ("phone", "Phone", "tel", ""), ("email", "Email", "email", "the practice's own address"),
+                       ("phone", "Phone", "tel", ""), ("email", "Email", "email", "the organization's own address"),
                        ("address", "Address", "textarea", ""), ("website", "Website", "url", "starting https://"),
                        ("timezone", "Time zone", "text", "a name like America/Halifax: when the day starts and ends"))
 
-    def page_practice(self, req, error: str = "", done: bool = False, kept: dict | None = None):
-        """The practice's own settings, for its policy owners: its name and contact details, who hears when work is
-        stuck, and the shortcuts on the work sidebar. Who the practice is (its law, where data stays) is shown, fixed."""
+    def page_practice_moved(self, req):
+        raise Redirect("/settings/organization")
+
+    def page_organization(self, req, error: str = "", done: bool = False, kept: dict | None = None):
+        """The organization's own settings, for its policy owners: its name and contact details, who hears when work is
+        stuck, and the shortcuts on the work sidebar. Who the organization is (its law, where data stays) is shown, fixed."""
         me = req["me"]
         if not self.hub.is_policy_owner(me):
-            raise Denied("only a policy owner changes the practice's settings")
-        p = {**self.hub.practice, **(kept or {})}
+            raise Denied("only a policy owner changes the organization's settings")
+        p = {**self.hub.organization, **(kept or {})}
         err = f'<div class="error" role="alert" tabindex="-1">{e(error)}</div>' if error else ""
-        ok = '<div class="ok" role="status">The practice\'s settings are saved.</div>' if done else ""
+        ok = '<div class="ok" role="status">The organization\'s settings are saved.</div>' if done else ""
         inputs = []
-        for k, label, kind, help_ in self.PRACTICE_FIELDS:
+        for k, label, kind, help_ in self.ORGANIZATION_FIELDS:
             hid = f' aria-describedby="h-{k}"' if help_ else ""
             hint = f'<small class="help" id="h-{k}">{e(help_)}</small>' if help_ else ""
             v = p.get(k) or ""
@@ -979,8 +983,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         reasons = self.module_reasons()
         mods = "".join(f'<tr><th scope="row">{e(name)} <span class="muted">({e(mid)})</span></th><td>{e(why)}</td></tr>'
                        for mid, (name, why) in reasons.items())
-        body = (f'{ok}{err}<form method="post" action="/settings/practice" class="card settings stack" style="max-width:760px">'
-                f'<h2>The practice</h2>{"".join(inputs)}<datalist id="tz-list">{tzs}</datalist>'
+        body = (f'{ok}{err}<form method="post" action="/settings/organization" class="card settings stack" style="max-width:760px">'
+                f'<h2>The organization</h2>{"".join(inputs)}<datalist id="tz-list">{tzs}</datalist>'
                 f'<h2>When work is stuck</h2><div class="field"><label>Who hears<select name="escalation_role" '
                 f'aria-describedby="h-esc">{roles}</select></label><small class="help" id="h-esc">the role told when a '
                 f'step fails, is overdue with no one to escalate to, or a message cannot be sent</small></div>'
@@ -989,26 +993,26 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 f'</fieldset>' + (f'<fieldset class="choices options"><legend>Start work</legend>{starts}</fieldset>'
                                   if starts else "")
                 + '<input type="hidden" name="_shortcuts" value="1"><div class="filters"><button class="primary">'
-                f'Save the practice\'s settings</button><a class="btn" href="/settings">Cancel</a></div></form>'
-                f'<section class="admin-group"><h2>Who the practice is</h2><p class="muted">From its pack: these change '
+                f'Save the organization\'s settings</button><a class="btn" href="/settings">Cancel</a></div></form>'
+                f'<section class="admin-group"><h2>Who the organization is</h2><p class="muted">From its pack: these change '
                 f'only when a policy owner reviews a pack upgrade and another puts it into force.</p>'
                 f'<table class="kv">{rows}</table>'
-                + (f'<h3>Its modules, and why each is here</h3><table class="kv" id="practice-modules">{mods}</table>'
+                + (f'<h3>Its modules, and why each is here</h3><table class="kv" id="organization-modules">{mods}</table>'
                    if mods else "") + '</section>')
-        return self.layout(req, "Practice", body, crumbs=[("/settings", "Settings"), (None, "Practice")])
+        return self.layout(req, "Organization", body, crumbs=[("/settings", "Settings"), (None, "Organization")])
 
-    def post_practice(self, req):
+    def post_organization(self, req):
         f = self.form(req)
-        changes = {k: f.get(k, "") for k, *_ in self.PRACTICE_FIELDS}
+        changes = {k: f.get(k, "") for k, *_ in self.ORGANIZATION_FIELDS}
         changes["escalation_role"] = f.get("escalation_role", "")
         if f.get("_shortcuts"):
             got = f.get("shortcuts", [])
             changes["shortcuts"] = got if isinstance(got, list) else [got]
         try:
-            self.hub.set_practice(req["me"], changes)
+            self.hub.set_organization(req["me"], changes)
         except Invalid as exc:
-            raise Rendered(422, self.page_practice(req, error=str(exc), kept=changes)) from None
-        return self.page_practice(req, done=True)
+            raise Rendered(422, self.page_organization(req, error=str(exc), kept=changes)) from None
+        return self.page_organization(req, done=True)
 
     def _me_menu(self, me) -> str:
         """The signed-in member's menu, top right: their profile, their settings, signing out."""
@@ -1047,7 +1051,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
 
     def _sidebar_views(self, me) -> list:
         """The views the sidebar lists. A generated list of a type (the base organization's ``base-<type>-list``) is
-        left out where the type already has its entry: a subject's own, or a shortcut of the practice, a module or a
+        left out where the type already has its entry: a subject's own, or a shortcut of the organization, a module or a
         connector (a type under one is covered by it, as the subject's page lists its whole family)."""
         if not me:
             return []
@@ -1081,11 +1085,11 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             return (f'<a class="nav{" on" if on else ""}" href="{h}"{cur}><svg viewBox="0 0 24 24" aria-hidden="true">'
                     f'{ICONS[icon]}</svg>{e(label)}{n}</a>')
 
-        p = self.hub.practice
+        p = self.hub.organization
         parts = ['<aside class="side" id="side">',
                  '<nav aria-label="Main">', nav("/", "Your work", "inbox", len(mine), urgent), nav("/board", "Board", "board"), nav("/runs", "All work", "list"),
                  *([nav("/chat", "Chat", "chat")] if me and me.get("kind") == "person" else []),
-                 '<div class="sec">Practice</div>',
+                 '<div class="sec">Organization</div>',
                  *(nav(f'/{sd["path"]}', sd["plural"], sd["icon"]) for sd in self.subjects)]
         if me and self.hub.of_base("Booking"):  # everyone opens the calendar; what they may not read shows as Busy
             parts.append(nav("/schedule", "Schedule", "calendar"))
@@ -1103,12 +1107,12 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             parts += [f'<a class="nav" href="{e(k["href"])}"><svg viewBox="0 0 24 24" aria-hidden="true">'
                       f'{ICONS["records"]}</svg>{e(k["name"])}</a>' for k in kept]
         legal = " · ".join(x for x in (p.get("privacy_law"), self._residency_line(p)) if x)
-        parts += ['</nav>',  # set up and audit live in the practice menu, top left (and /settings)
+        parts += ['</nav>',  # set up and audit live in the organization menu, top left (and /settings)
                   f'<p class="legal">{e(legal)}</p></aside>' if legal else '</aside>']
         return "".join(parts)
 
     def _off_premises(self) -> dict[str, list[str]]:
-        """Who works on practice data off the premises, and for which agents, by what the practice has listed (its
+        """Who works on organization data off the premises, and for which agents, by what the organization has listed (its
         pack's ``[[models.hosted]]``, and what a second policy owner approved on an agent's profile: reviewed
         settings): ``{"Anthropic, outside Canada": [agent ids]}``, once each. A record's values go there, never a
         file. The hub's own policy is read, never a guess: it is the one place that knows both lists."""
@@ -1131,7 +1135,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             return mid
 
     def _pack_facts(self) -> list[tuple[str, str]]:
-        """The overlay the practice runs, on the base organization."""
+        """The overlay the organization runs, on the base organization."""
         pack = self.hub.pack
         if pack is None:
             return []
@@ -1146,7 +1150,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         pack = self.hub.pack
         if pack is None:
             return {}
-        names = {m.id: m.practice.get("name", m.id) for m in pack.modules}
+        names = {m.id: m.organization.get("name", m.id) for m in pack.modules}
         return {mid: (names.get(mid, mid),
                       "; ".join(self.MODULE_REASONS[w].format(names.get(who, who) if w == "module" else who)
                                 for w, who in why) or "a policy owner installed it here")
@@ -1154,7 +1158,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
 
     def _residency_facts(self, p: dict) -> list[tuple[str, str]]:
         """The settings rows on where the data is: where it stays, and (only when a model off the premises is listed)
-        which agents' words go to whom, naming nothing the practice has not said: no row for what it did not state."""
+        which agents' words go to whom, naming nothing the organization has not said: no row for what it did not state."""
         away = self._off_premises()
         where = p.get("data_residency")
         if not away:
@@ -1164,7 +1168,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 ("Worked on off the premises by", f"{sent}. A record's values go there, never a file, which is read here.")]
 
     def _residency_line(self, p: dict) -> str:
-        """The sidebar's small line on where the data is. A practice whose pack names no ``data_residency`` makes no
+        """The sidebar's small line on where the data is. An organization whose pack names no ``data_residency`` makes no
         claim about it: nothing is said unless a model off the premises works on its values."""
         where = p.get("data_residency")
         away = self._read_off_premises()
@@ -1180,8 +1184,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             return False
 
     def _code(self) -> str:
-        """The practice's short code (``Hub.practice_code``)."""
-        return self.hub.practice_code()
+        """The organization's short code (``Hub.organization_code``)."""
+        return self.hub.organization_code()
 
     @staticmethod
     def _initials(name: str) -> str:
@@ -1208,7 +1212,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 f'{e(self._initials(m["name"])[:2])}</span>')
 
     def _key(self, iid: str) -> str:
-        """A work item's key: its record's (T1-12), or the practice's code and its number (``Hub.item_key``)."""
+        """A work item's key: its record's (T1-12), or the organization's code and its number (``Hub.item_key``)."""
         return self.hub.item_key(iid)
 
     ITEM_STATUS = {"open": ("To do", ""), "claimed": ("In progress", "prog"), "held": ("Waiting for sponsor", "wait"),
@@ -1318,14 +1322,14 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         return re.sub(r"(?<![\w@/&#;])@([a-z0-9][a-z0-9_.-]*[a-z0-9])", one, out)
 
     def _at(self, ts: str) -> str:
-        """A time as pages show it: in the practice's time zone (``clock.shown``; the track keeps instants in UTC)."""
+        """A time as pages show it: in the organization's time zone (``clock.shown``; the track keeps instants in UTC)."""
         from .. import clock
         return e(clock.shown(ts, self.hub.engine.zone()))
 
     def _urgency(self, it) -> str:
         """Urgent and overdue marks, and when it is due: shown wherever a piece of work is listed. The time left is
         to the nearest minute, hour or day (``_time_left``), by the hub's clock, so work given two days reads "Due in
-        2d" as it opens; on hover, when it is due, in the practice's time (``_at``), not the track's UTC."""
+        2d" as it opens; on hover, when it is due, in the organization's time (``_at``), not the track's UTC."""
         out = ""
         if it.get("priority") == "urgent" and it.get("kind") != "notice":
             out += ' <span class="badge urgent">Urgent</span>'
@@ -1812,7 +1816,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                         f'value="step"><label>One workflow, by step <select name="workflow">{opts}</select></label>'
                         f'<button class="secondary">Show</button></form>')
         return self.layout(req, "Board", filters + self._board_legend() + "".join(out),
-                           crumbs=[("/", "Practice"), ("", "Board")],
+                           crumbs=[("/", "Organization"), ("", "Board")],
                            actions='<a class="btn secondary" href="/runs">All work</a>')
 
     BOARD_COLS = [("todo", "To do", ""), ("prog", "In progress", "prog"), ("wait", "Waiting", "wait"),
@@ -1950,7 +1954,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         table = (f'<table class="list"><tr><th>Work</th><th>Workflow</th><th>Now at</th><th>Status</th><th>Started by</th>'
                  f'<th>Updated</th></tr>{"".join(rows)}</table>' if rows else
                  '<div class="empty-state">No work matches.</div>')
-        return self.layout(req, "All work", filt + table, crumbs=[("/", "Practice"), ("", "All work")],
+        return self.layout(req, "All work", filt + table, crumbs=[("/", "Organization"), ("", "All work")],
                            actions='<a class="btn" href="/start">Start work</a>')
 
     def page_start(self, req):
@@ -1980,11 +1984,11 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         body = ("<div data-modal-body>"
                 + (f'<h2 class="pick-head">Create a record</h2><p class="muted">Choose what you are adding; its form '
                    f'opens here.</p>{create}' if create else "")
-                + (f'<h2 class="pick-head">Or start a workflow</h2><p class="muted">Each one runs the practice\'s '
+                + (f'<h2 class="pick-head">Or start a workflow</h2><p class="muted">Each one runs the organization\'s '
                    f'approved workflow.</p><ul class="pick">{"".join(cards)}</ul>' if cards else "")
                 + ("" if create or cards else '<div class="empty-state">There is nothing you may create or start.</div>')
                 + "</div>")
-        return self.layout(req, "Start work", body, crumbs=[("/", "Practice"), ("", "Start work")])
+        return self.layout(req, "Start work", body, crumbs=[("/", "Organization"), ("", "Start work")])
 
     def page_start_one(self, req, wid, kept: dict | None = None, error: Exception | None = None):
         me, hub, q = req["me"], self.hub, req["query"]
@@ -2028,7 +2032,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 f'<a class="btn secondary" href="{e(self.record_href(about)) if about else "/start"}" data-modal-close>'
                 f'Cancel</a>' + ("" if about else '<a class="btn subtle back" href="/start" data-modal>← Back</a>')
                 + '</div></form></div>')
-        return self.layout(req, wf.title, body, crumbs=[("/", "Practice"), ("/start", "Start work"), ("", wf.title)])
+        return self.layout(req, wf.title, body, crumbs=[("/", "Organization"), ("/start", "Start work"), ("", wf.title)])
 
     @staticmethod
     def _brief(text: str, limit: int = 300) -> str:
@@ -3097,11 +3101,11 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         skills = "".join(f'<details class="card"><summary><b>{e(s.title)}</b> <code>{e(s.id)}</code></summary>'
                          f'<pre class="wrap">{e(s.instructions)}</pre>{self._values({f["name"]: f["type"] for f in s.output})}'
                          f'</details>' for s in (self.hub.pack.all_skills().values() if self.hub.pack else []))
-        body = (f'<p class="muted">How this practice works, written down. Anyone may propose a change; a policy owner who '
+        body = (f'<p class="muted">How this organization works, written down. Anyone may propose a change; a policy owner who '
                 f'did not write it approves it, and every approval is signed.</p><table class="list"><tr><th>Workflow</th>'
                 f'<th>Version</th><th>Steps</th><th>Agent steps</th><th>Started by</th><th></th></tr>{"".join(rows)}</table>'
                 f'<h2>Skills agents can be given</h2>{skills}')
-        return self.layout(req, "Workflows", body, crumbs=[("/", "Practice"), ("", "Workflows")],
+        return self.layout(req, "Workflows", body, crumbs=[("/", "Organization"), ("", "Workflows")],
                            actions='<a class="btn" href="/workflows/new">Create workflow</a>' + self.bpmn_import_form())
 
     def _propose_form(self, source, note="", problems=None) -> str:
@@ -3141,13 +3145,13 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         return self.page_workflow_edit(req, None)
 
     def _new_workflow(self, me) -> str:
-        """The workflow a new one starts from, in this practice's words: about its subject, started and done by a
+        """The workflow a new one starts from, in this organization's words: about its subject, started and done by a
         role the author holds, approved by the role that hears when work is stuck, reading the subject's data
         class."""
         hub = self.hub
         mine = hub.roles_of(me["id"])
         starter = mine[0] if mine else next((r["id"] for r in hub.roles()), "everyone")
-        approver = hub.practice.get("escalation_role") or starter
+        approver = hub.organization.get("escalation_role") or starter
         rt = hub.record_types().get(self.main["type"])
         source = NEW_WORKFLOW
         for word, value in (("SUBJECT", self.main["type"]), ("STARTER", starter), ("APPROVER", approver),
@@ -3308,7 +3312,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 dl.insert(4, ("On schedule", e(schedule_text(wf.schedule))))
             if getattr(wf, "deadline", None):
                 names = {r["id"]: r["name"] for r in hub.roles()}
-                who = wf.deadline_escalate_to or hub.practice.get("escalation_role")
+                who = wf.deadline_escalate_to or hub.organization.get("escalation_role")
                 dl.append(("Deadline", e(f"done within {duration_text(wf.deadline)}"
                                          + (f"; if not, {names.get(who, who)} is told" if who else ""))))
         rows = []
@@ -3633,7 +3637,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         """Values as a person reads them. With the ``fields`` they answer (a draft's: ``draft_fields``), each is
         said under its field's label, and a choice by its words (Kind of job: Deep clean). A ``summary`` (a step's own
         sentence) reads as on the record's page: each record named in it a link (``_said_html``). A draft that carries
-        the ``outside`` mark (an agent wrote it after reading words from outside the practice) is read as the person
+        the ``outside`` mark (an agent wrote it after reading words from outside the organization) is read as the person
         will decide on it: its text is formatted by the same safe renderer as any page (never raw HTML), an http(s)
         address is a link that opens in a new tab, and the mark itself is not a row (the note above it says it)."""
         if me is not None and not pruned:
@@ -4166,7 +4170,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         return f"Open the {schema.mid_sentence(rt.label)}" if rt else "See the request"
 
     def _action_name(self, action: str) -> str:
-        """An event's name in words: the label its practice or module declares for it (``[[events]]`` with an ``id`` and
+        """An event's name in words: the label its organization or module declares for it (``[[events]]`` with an ``id`` and
         a ``label``), else the key as words (``record.created`` -> Record created)."""
         pack = self.hub.pack
         return (pack.event_label(action) if pack is not None else None) or self.human(action.replace(".", " "))
@@ -4232,7 +4236,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             f'{'<span class="badge active">ready</span>' if x.configured() else '<span class="badge">not set up</span>'}'
             f'</td><td class="muted">{e(x.describe())}</td></tr>' for x in engines())
         body = (
-            '<p class="muted">Blocks are steps the practice builds once and drops into any workflow, with parameters. '
+            '<p class="muted">Blocks are steps the organization builds once and drops into any workflow, with parameters. '
             'Python blocks are deterministic code run in a sandbox; prompt blocks are instructions an agent carries out; '
             'engine blocks run on an automation engine under Nova. Every block is approved and signed like a '
             'workflow, and runs keep the version they started with.</p>'
@@ -4243,7 +4247,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             f'<table class="list"><tr><th>Engine</th><th>Status</th><th></th></tr>{engine_rows}</table>')
         new = "".join(f'<a class="btn{" secondary" if i else ""}" href="/blocks/new?runtime={r}">New {lbl.lower()} block</a> '
                       for i, (r, lbl) in enumerate(self.RUNTIME_LABEL.items()))
-        return self.layout(req, "Blocks", body, crumbs=[("/", "Practice"), ("", "Blocks")], actions=new)
+        return self.layout(req, "Blocks", body, crumbs=[("/", "Organization"), ("", "Blocks")], actions=new)
 
     def page_block_new(self, req):
         runtime = req["query"].get("runtime", "python")
@@ -4416,7 +4420,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 return ""
             return '<div class="lozenge danger">nobody on duty</div>'
         lone = hub.member_admin_warning()
-        if lone and (hub.can(me, "member_admin", "practice:main") or hub.is_policy_owner(me)):
+        if lone and (hub.can(me, "member_admin", "organization:main") or hub.is_policy_owner(me)):
             parts.insert(0, f'<div class="warn" role="status">{e(lone)}</div>')
         empty = hub.empty_roles()
         if empty:
@@ -4424,7 +4428,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                          + e(self._role_words(empty)) + ". It is raised with the escalation role or a policy owner "
                          "until someone holds the role.</div>")
         out_of_reach = getattr(hub, "sponsors_out_of_reach", None)
-        if out_of_reach and (hub.can(me, "member_admin", "practice:main") or hub.is_policy_owner(me)):
+        if out_of_reach and (hub.can(me, "member_admin", "organization:main") or hub.is_policy_owner(me)):
             far = out_of_reach() or []
             if far:
                 parts.insert(0, '<div class="warn" role="status"><p><b>Sponsors who no longer reach what their agent '
@@ -4438,17 +4442,17 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                         for r in hub.roles())
         parts.append(f"<h2>Roles</h2><table>{roles}</table>")
         add = ""
-        if hub.can(me, "member_admin", "practice:main"):
+        if hub.can(me, "member_admin", "organization:main"):
             add = '<a class="btn primary" href="/team/new" data-modal>Add people</a>'
         else:
             admins = [m for m in hub.members("person") if m["status"] == "active"
-                      and hub.can(m, "member_admin", "practice:main")]
+                      and hub.can(m, "member_admin", "organization:main")]
             parts.insert(0, '<p class="muted">To add someone, ask '
                          + (", ".join(self.who(m["id"]) for m in admins[:5]) or "a policy owner") + ".</p>")
         return self.layout(req, "Team", "".join(parts), actions=add)
 
     def page_team_new(self, req, kept: dict | None = None, error: Exception | None = None):
-        if not self.hub.can(req["me"], "member_admin", "practice:main"):
+        if not self.hub.can(req["me"], "member_admin", "organization:main"):
             raise Denied(f"{req['me']['name']} may not add members")
         err = f'<div class="flash error" role="alert"><p>{e(str(error))}</p></div>' if error else ""
         return self.layout(req, "Add people", f'<div data-modal-body>{err}{self._add_member_form(kept or {}, req["me"])}</div>',
@@ -4468,7 +4472,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             if rel in ("reader", "writer") and obj.startswith("data_class:") and obj[11:] in rclasses:
                 found.setdefault(role, {}).setdefault(self._class_name(obj[11:]), []).append(
                     "reads" if rel == "reader" else "writes")
-            elif rel == "break_glass" and obj == "practice:main":
+            elif rel == "break_glass" and obj == "organization:main":
                 found.setdefault(role, {}).setdefault("withheld files in an emergency", []).append("opens")
         out = {}
         for role, classes in found.items():
@@ -4509,7 +4513,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         if reasons is None:
             reasons = {r: "a second policy owner approves"
                        for r in (self.hub.privileged_roles() if held is None else held)}
-        roles = sorted(self.hub.roles(), key=lambda r: r["id"] in reasons)  # stable: the practice's order within
+        roles = sorted(self.hub.roles(), key=lambda r: r["id"] in reasons)  # stable: the organization's order within
         waiting = any(r["id"] in reasons for r in roles)
         out = []
         for i, r in enumerate(roles):
@@ -4591,7 +4595,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             info.update(model=m["profile"].get("model"), max_risk=m["profile"].get("max_risk"),
                         skills=", ".join(m["profile"].get("skills", [])))
         actions = []
-        can_admin = hub.can(me, "member_admin", "practice:main")
+        can_admin = hub.can(me, "member_admin", "organization:main")
         off_form = ""
         if m["status"] == "active" and m["id"] != me["id"]:
             if can_admin or m["sponsor"] == me["id"]:
@@ -4734,7 +4738,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
 
     def _successor_roles(self, d: dict) -> str:
         """What someone needs to sponsor this agent or service, in words: what its roles reach of restricted
-        information, and the roles of the practice that give each of it."""
+        information, and the roles of the organization that give each of it."""
         hub, rclasses = self.hub, self.hub.restricted_classes()
         needs: dict[tuple[str, str], set[str]] = {}
         for obj, rel, sub in hub.authz.read():
@@ -4783,14 +4787,14 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
 
     GROUPS = {"ollama": "On this server", "litellm": "On this server (through LiteLLM)", "standin": "No model"}
     SERVERS = {"ollama": "Ollama", "litellm": "LiteLLM"}  # how a server that did not answer is named
-    NOT_LISTED = "Not yet allowed for this agent: the practice must list it ([[models.hosted]])"
+    NOT_LISTED = "Not yet allowed for this agent: the organization must list it ([[models.hosted]])"
 
     def _model_picks(self, mid: str, prof: dict) -> str:
         """The profile form's three model dropdowns, of the models the hub can reach now (``ModelGateway.offered``):
         any for its words, one that takes pictures for a photo or scan. The agent's own stays offered when it is not
         among them (its server down, the model removed), so changing something else does not change its model.
-        A hosted provider's models are a group of their own, outside the practice, shown even when none can be picked,
-        with one line saying why. One the practice has not listed for this agent may be picked when the server holds
+        A hosted provider's models are a group of their own, outside the organization, shown even when none can be picked,
+        with one line saying why. One the organization has not listed for this agent may be picked when the server holds
         the provider's key (a second policy owner's approval of the change lists it); otherwise it is shown, not
         pickable, and says what is missing."""
         got = self.hub.models.offered()
@@ -4834,7 +4838,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                     if mid in where["agents"]:
                         body += f'<option value="{e(spec)}"{sel}>{e(label(r, False))}</option>'
                     elif hostable(spec):
-                        asks = (f"This sends the agent's work to {where['provider']}, outside the practice. "
+                        asks = (f"This sends the agent's work to {where['provider']}, outside the organization. "
                                 f"A second policy owner must approve it.")
                         body += (f'<option value="{e(spec)}"{sel} data-asks="{e(asks)}">{e(label(r, False))} · a '
                                  f'second policy owner must approve it</option>')
@@ -4842,7 +4846,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                         body += f'<option disabled>{e(label(r, False))}: {e(self.NOT_LISTED)}</option>'
                 if not rows and not h["why"]:
                     body = f'<option disabled>{e(h["provider"])} lists no models for this key</option>'
-                out += f'<optgroup label="{e(h["provider"])} (hosted, outside the practice)">{body}</optgroup>'
+                out += f'<optgroup label="{e(h["provider"])} (hosted, outside the organization)">{body}</optgroup>'
             return out
 
         model = prof.get("model", "")
@@ -4888,7 +4892,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
     def _profile_forms(self, me, m) -> list[str]:
         """An agent's profile: the version in force, a proposed one waiting for a second person, the history."""
         hub, mid, out = self.hub, m["id"], []
-        admin = hub.can(me, "member_admin", "practice:main")
+        admin = hub.can(me, "member_admin", "organization:main")
         prof = {"max_risk": "low", "skills": [], **m["profile"]}
         prop = hub.agent_profile_proposal(mid)
         if prop:
@@ -4917,7 +4921,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 rows.append(("Settles its questions before answering", words(prof.get("settle")),
                              words(new.get("settle"))))
             if bool(new.get("drafts_config")) != bool(prof.get("drafts_config")):
-                words = lambda on: ("Yes: in a chat it drafts changes to the practice's set-up; a person files them"
+                words = lambda on: ("Yes: in a chat it drafts changes to the organization's set-up; a person files them"
                                     if on else "No")
                 rows.append(("Drafts configuration changes", words(prof.get("drafts_config")),
                              words(new.get("drafts_config"))))
@@ -4933,7 +4937,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 who = (getattr(hub.models, "hostable", lambda spec: None)(away) or {}).get("provider", "its provider")
                 table += (f'<tr><th scope="row">Where its work goes</th><td>—</td><td>Approving lists '
                           f'{e(away.partition("/")[2])} for {e(m["name"])}: its work goes to {e(who)}, outside the '
-                          f'practice.</td></tr>')
+                          f'organization.</td></tr>')
             btns = ""
             if hub.is_policy_owner(me) and me["kind"] == "person" and me["id"] != prop["author"]:
                 btns += (f'<form method="post" action="/team/{e(mid)}/approve-profile" class="inline"><input '
@@ -5005,7 +5009,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
 
     def _member_admin_forms(self, me, m) -> list[str]:
         hub, mid, out = self.hub, m["id"], []
-        admin = hub.can(me, "member_admin", "practice:main")
+        admin = hub.can(me, "member_admin", "organization:main")
         owner_path = not admin and me["kind"] == "person" and hub.is_policy_owner(me)  # two policy owners together
         pending = hub.role_request(mid)
         if pending:
@@ -5483,7 +5487,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                         f'<td>{"<a href=" + e(self.run_href(r["run_id"])) + ">the work</a>" if r["run_id"] else ""}</td>'
                         f'<td>{self._message_status(r)}{note}{self._deliver_form(me, r)}</td></tr>')
         body = "".join(body)
-        return self.layout(req, "Outbox", flash + "<p class='muted'>Messages the practice has queued to send (portal, "
+        return self.layout(req, "Outbox", flash + "<p class='muted'>Messages the organization has queued to send (portal, "
                            "fax, pages). A delivery connector sends each one and reports it sent or failed; one still "
                            "waiting past its channel's deadline is escalated, and a page is given to a person to phone. "
                            "Whoever reads a message may mark it delivered by hand, saying how. A commercial message "
@@ -5610,7 +5614,7 @@ required = true
 """,
 }
 
-# A workflow to start from. SUBJECT, STARTER, APPROVER and CLASS are the practice's own (App._new_workflow).
+# A workflow to start from. SUBJECT, STARTER, APPROVER and CLASS are the organization's own (App._new_workflow).
 NEW_WORKFLOW = '''id = "my-workflow"
 title = "My workflow"
 record = "SUBJECT"

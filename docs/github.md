@@ -9,7 +9,7 @@ how the review works, and what it will never do. GitHub comes from outside Nova,
 (or a `[connectors.github]` table, which also holds its settings), and it needs the project-management module in the
 overlay's `requires` (`needs = ["project-management>=15"]` in its `connector.toml`). It needs core 1.10, for the clock work it
 polls with, the outside client it reads with, the action that moves a story by its own workflow and a page of its own (the
-demo's stand-in page). It assumes no kind of practice. Its files are reviewed by digest as a module's are: a change on disk
+demo's stand-in page). It assumes no kind of organization. Its files are reviewed by digest as a module's are: a change on disk
 is not run until a policy owner has reviewed it (`nova overlay review`) and another has put it into force (`nova overlay
 upgrade`); `nova overlay status` lists it. The record type is `GitHubPullRequest` (a connector's type ids start with its name;
 it was `PullRequest`: `replaces_types = { GitHubPullRequest = "PullRequest" }` in its `connector.toml` makes the upgrade turn each stored pull request into the new type in place, keeping its id, key GHPR and links), its workflows, views and skills start with `github-`. A connector the overlay names after the hub
@@ -50,8 +50,8 @@ spaces, soft hyphens, tag characters) and are cut short.
 ## Settings: `[connectors.github]`
 
 The overlay says which repositories to read, and with which tokens, under `[connectors.github]` in its `pack.toml` (they
-were `[practice.github]`; the connector's code reads them with `connectors.settings(hub.pack, "github")`). They change by a
-reviewed overlay upgrade, as any practice setting does: take `[connectors.github]` out of the overlay and upgrade, and the
+were `[organization.github]`; the connector's code reads them with `connectors.settings(hub.pack, "github")`). They change by a
+reviewed overlay upgrade, as any organization setting does: take `[connectors.github]` out of the overlay and upgrade, and the
 connector names no repository and polls nothing.
 
 ```toml
@@ -127,7 +127,7 @@ the setting `github_sync`. The poll runs on the clock's thread and the stand-in 
 that setting is one load, change and save under one lock, never held while a follow runs: a follow that is slow does not
 write back an old copy over what another thread did meanwhile. A slow or refusing repository does not stop the others. A rate limit sets a back-off and says nothing while
 it lasts. Anything else is raised once at the end, so the core logs it as `tick.failed` on the track and, on the third
-failure in a row, gives the practice's escalation role one notice that the next success clears. Calls are on the track
+failure in a row, gives the organization's escalation role one notice that the next success clears. Calls are on the track
 as `outside.called` (a poll that finds nothing changed leaves none): the service, the method, the path without its query and the
 status, never a header, a token or a body.
 
@@ -135,7 +135,7 @@ status, never a header, a token or a body.
 
 Matching is narrow on purpose: a wrong match costs a story moved on.
 
-- **Only a pull request from someone Nova knows is matched.** Its author's GitHub login must be one the practice mapped
+- **Only a pull request from someone Nova knows is matched.** Its author's GitHub login must be one the organization mapped
   (`[connectors.github.logins]`), or GitHub must say the repository's own people know them (`author_association` `OWNER`,
   `MEMBER` or `COLLABORATOR`). A pull request that names issues but was opened by anyone else is still recorded as a pull
   request, its issues are left alone, and the project lead is told once: "Pull request owner/name#12 names WEB-3 but was
@@ -309,14 +309,14 @@ failing checks, closed, and one for a story already finished), and they go throu
 the late one, so that each pull request agrees with its story: a done story's is merged, one in progress has one open or a
 draft, one still to do has none. The one exception it keeps on purpose, to show the lead's notice, is a story still To do
 whose pull request was closed without merging; the story's own description says so.)
-A caller may also name a story for a ninth, `stranger`: a pull request from a login the practice has not mapped and the
+A caller may also name a story for a ninth, `stranger`: a pull request from a login the organization has not mapped and the
 repository does not know, which names that story and moves nothing (the lead is told how to link it). A comment "sent" is
 kept on the pull request and marked as not really sent, and the page says so. The review agent's comment is also linked
 from the On GitHub panel as it is in production ("The review's comment on GitHub"), its comment id the review's own count. Nothing leaves Nova and no token is needed.
 The stand-in's held pull requests are in a setting of their own, `github_stand_in`, apart from the poll's `github_sync`: the
 poll only reads them and the page's acts and `demo_pulls` only write them, so a click on the page while a poll is following
 is never lost. A demo built when they were kept in `github_sync` is moved to the new setting the first time they are read.
-Pointing a practice at real GitHub is a configuration step: take `stand_in` out, and set the tokens in the server's
+Pointing an organization at real GitHub is a configuration step: take `stand_in` out, and set the tokens in the server's
 environment.
 
 **Each pull request has a change of its own.** A canned pull request carries a small change made from what it is called (a
@@ -336,12 +336,12 @@ requests (a project lead) can:
 
 | Act | What it does to the stand-in's pull request |
 |---|---|
-| Open a pull request | Makes a new open one: repository, title, branch (made from the title when empty), the author's GitHub login and, if wanted, a diff to paste (otherwise the stand-in makes a small one from the title and branch). A login the practice has not mapped is a stranger's pull request, which moves nothing |
+| Open a pull request | Makes a new open one: repository, title, branch (made from the title when empty), the author's GitHub login and, if wanted, a diff to paste (otherwise the stand-in makes a small one from the title and branch). A login the organization has not mapped is a stranger's pull request, which moves nothing |
 | Mark ready, Mark draft | Sets the draft flag |
-| Request review, Approve, Request changes | Asks a reviewer (as the author, or the login named in **Asked by**), or adds that reviewer's decision (a reviewer is one of the practice's mapped logins, never the author); an approval or a request for changes ends the request. A reviewer who asks for changes and is asked again is asked afresh: a review asked for shows over the earlier decision, as on GitHub |
+| Request review, Approve, Request changes | Asks a reviewer (as the author, or the login named in **Asked by**), or adds that reviewer's decision (a reviewer is one of the organization's mapped logins, never the author); an approval or a request for changes ends the request. A reviewer who asks for changes and is asked again is asked afresh: a review asked for shows over the earlier decision, as on GitHub |
 | Push a commit | Pushes to an open (or draft) pull request, as the author or the login named in **Pushed by**: its head becomes a new sha, its change becomes the diff pasted (or a small one the stand-in makes from the commit message), its checks start again (running) and nothing else changes: the reviews stay as they were, as on GitHub, until the author asks for a review again |
 | Set checks | Passing, failing or pending |
-| Merge | Merges an open pull request that is not a draft, as the login named in **Merged by** (a field on the button, filled in with the login the practice mapped to the person pressing it, else whoever approved the pull request last, else a mapped login that is not the author's; refused in words when there is none) |
+| Merge | Merges an open pull request that is not a draft, as the login named in **Merged by** (a field on the button, filled in with the login the organization mapped to the person pressing it, else whoever approved the pull request last, else a mapped login that is not the author's; refused in words when there is none) |
 | Close without merging | Closes it |
 | Sync now | Runs the sync as the clock would |
 
@@ -360,7 +360,7 @@ Pull requests list and in a story's Development panel.
 
 **A stand-in says it is one.** An overlay copied from `openteams` keeps `stand_in = true` until a reviewed overlay upgrade
 removes it; while it is set the poll reads nothing. On a hub that is not a demo (`Hub.is_demo`: it was not set up with
-`init --demo`) the first poll tells the practice's escalation role, once: “GitHub is not connected here: Nova reads nothing from
+`init --demo`) the first poll tells the organization's escalation role, once: “GitHub is not connected here: Nova reads nothing from
 GitHub and sends no comment while `stand_in = true` is in [connectors.github]. An overlay upgrade that takes it out connects it.” A demo says nothing.
 
 ## Review by an agent

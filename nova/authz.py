@@ -30,7 +30,7 @@ type role
   relations
     define assignee: [member]
 
-type practice
+type organization
   relations
     define owner: [member]
     define policy_owner: [member, role#assignee] or owner
@@ -53,8 +53,8 @@ type channel
 
 # relation -> relations on the same object that imply it ("or writer")
 IMPLIED = {
-    ("practice", "policy_owner"): ["owner"],
-    ("practice", "member_admin"): ["owner"],
+    ("organization", "policy_owner"): ["owner"],
+    ("organization", "member_admin"): ["owner"],
     ("data_class", "reader"): ["writer"],
 }
 
@@ -90,6 +90,21 @@ class LocalAuthorizer:
         return [(r["object"], r["relation"], r["subject"])
                 for r in self.db.tuples.find(flt, sort=["object", "relation", "subject"],
                                              fields=["object", "relation", "subject"])]
+
+    def rename_object_type(self, old: str, new: str) -> int:
+        """Tuples written under an object type's older name (``practice:main``, now ``organization:main``) are
+        written again under the new one and the old ones removed: the same tuple, only its object's type named
+        anew. Idempotent; returns how many it moved."""
+        import re
+        rows = self.db.tuples.find({"object": {"$regex": f"^{re.escape(old)}:"}})
+        if not rows:
+            return 0
+        with self.db:
+            for r in rows:
+                obj = new + r["object"][len(old):]
+                self.write([(obj, r["relation"], r["subject"])])
+                self.db.tuples.delete({"_id": r["_id"]})
+        return len(rows)
 
     def check(self, user: str, relation: str, obj: str, _depth: int = 0) -> bool:
         if _depth > 8:
@@ -194,7 +209,7 @@ def model_json() -> dict:
         "type_definitions": [
             {"type": "member", "relations": {"sponsor": this()}, "metadata": {"relations": {"sponsor": direct("member")}}},
             {"type": "role", "relations": {"assignee": this()}, "metadata": {"relations": {"assignee": direct("member")}}},
-            {"type": "practice",
+            {"type": "organization",
              "relations": {"owner": this(), "policy_owner": union(this(), computed("owner")),
                            "member_admin": union(this(), computed("owner")), "break_glass": this()},
              "metadata": {"relations": {"owner": direct("member"), "policy_owner": direct("member", "role#assignee"),

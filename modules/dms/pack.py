@@ -29,7 +29,7 @@ def _ref(v) -> str:
 
 
 def _today(engine) -> date:
-    """The practice's date now: the clock's own day while a tick runs (the morning that found it overdue)."""
+    """The organization's date now: the clock's own day while a tick runs (the morning that found it overdue)."""
     from nova import clock
     return clock.local(engine.instant(), engine.zone()).date()
 
@@ -285,7 +285,7 @@ ACTIONS = {"dms.ask-trainees": act_ask_trainees, "dms.withdraw-training": act_wi
 
 
 def demo(hub) -> None:
-    """Demo only: the practice's policy owners hold the module's roles, and there is one released procedure."""
+    """Demo only: the organization's policy owners hold the module's roles, and there is one released procedure."""
     from nova.hub import member_ref
 
     owners = [m for m in hub.members("person") if hub.is_policy_owner(m)]

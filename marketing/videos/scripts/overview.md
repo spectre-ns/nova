@@ -186,16 +186,16 @@
 ## Scene 12: One core, packs and modules
 
 - sign in as: omar
-- page: Settings > Practice (/settings/practice), scrolled to its foot; then Modules (/modules)
+- page: Settings > Organization (/settings/organization), scrolled to its foot; then Modules (/modules)
 - shots:
-  1. The Practice page, scrolled down past its settings to "Who the practice is": Kind "medical device", Pack "medical-device, version 2", Jurisdiction "Nova Scotia, Canada", Data stays in "Canada"; under it "Its modules, and why each is here": Document control (dms), Quality (qms), Inventory, Product lifecycle (plm).
-  2. The Modules page: those four "installed, running"; Relationships and Wiki offered, "Review and install". Lower third: "You validate it for your own use." (On the Practice page, at its foot, the lower third would sit over the pack's rows.) The lower third comes down as the card comes up.
+  1. The Organization page, scrolled down past its settings to "Who the organization is": Kind "medical device", Pack "medical-device, version 2", Jurisdiction "Nova Scotia, Canada", Data stays in "Canada"; under it "Its modules, and why each is here": Document control (dms), Quality (qms), Inventory, Product lifecycle (plm).
+  2. The Modules page: those four "installed, running"; Relationships and Wiki offered, "Review and install". Lower third: "You validate it for your own use." (On the Organization page, at its foot, the lower third would sit over the pack's rows.) The lower third comes down as the card comes up.
   3. A closing line on a card over the page: "The same core runs an accounting office."
 - callouts:
-  - [Rule] "One pack: the kind of business" on "Who the practice is"
+  - [Rule] "One pack: the kind of business" on "Who the organization is"
   - [Rule] "Modules add the parts it needs" on the Modules page's table (four installed, running)
 - narration: "And none of this was built for one company. Under it is one core. A pack makes it a kind of business: this one's a medical device maker, written to ISO 13485 [I-S-O thirteen four eighty-five] and 21 CFR 820 [twenty-one C-F-R eight-twenty]. Modules add what it needs. And the same core runs an accounting office."
-- backed by: packs/medical-device/pack.toml ([practice] kind, requires = dms, qms, inventory, plm; lines 1-5: written to ISO 13485:2016 and 21 CFR 820; nothing here is regulatory advice); modules/*/module.toml; the Practice page (nova/web/server.py `page_practice`) and the Modules page (nova/web/records_pages.py `page_modules`); packs/accounting-office/pack.toml lines 6-8; docs/packs.md. Seen on the walk: pages/50, 51.
+- backed by: packs/medical-device/pack.toml ([organization] kind, requires = dms, qms, inventory, plm; lines 1-5: written to ISO 13485:2016 and 21 CFR 820; nothing here is regulatory advice); modules/*/module.toml; the Organization page (nova/web/server.py `page_organization`) and the Modules page (nova/web/records_pages.py `page_modules`); packs/accounting-office/pack.toml lines 6-8; docs/packs.md. Seen on the walk: pages/50, 51.
 
 ## Scene 13: Close
 
@@ -221,7 +221,7 @@
 - The agent's draft is all free text (Event description, Patient outcome, Device problem, Manufacturer's evaluation, Not yet known): scene 8 passes over it and boxes the row's name. Nothing in the hub checks that "Not yet known" lists anything; the skill tells the agent to, and the field must be answered.
 - Neither a report's page nor Your work says who is told when work is late. The device's page does, on each open step ("late: Management is told"): scene 8 says it without a frame for it.
 - Process analytics shows "Deadlines missed" only for a workflow with a deadline of its own (Adverse event report: "0 of 4"), not for Complaint handling. A walk done in minutes shows times in minutes and nothing overdue, and its "Most time is spent waiting for ‘…’" line names a different step from take to take: scene 10 boxes the section, not its words.
-- A dialog reads "Loading…" for about a second after its button is clicked. "Who the practice is" is at the foot of a long Practice page.
+- A dialog reads "Loading…" for about a second after its button is clicked. "Who the organization is" is at the foot of a long Organization page.
 
 ## Open questions
 

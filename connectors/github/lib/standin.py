@@ -19,7 +19,7 @@ FIRST_NUMBER = 101
 TITLES = {"draft": "Draft the form", "review": "Ready for a look", "changes": "First pass", "approved": "Final touches",
           "merged": "The whole change", "failing": "Try the new totals", "closed": "A different approach",
           "finished": "A late follow-up", "stranger": "A fix from outside"}
-STRANGER = "visiting-dev"   # a GitHub login the practice has not mapped, whose pull request the repository does not know
+STRANGER = "visiting-dev"   # a GitHub login the organization has not mapped, whose pull request the repository does not know
 WORDS = "The demo's stand-in for GitHub: nothing left Nova"
 
 

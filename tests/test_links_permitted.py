@@ -154,7 +154,7 @@ def test_any_type_is_not_a_module_links_target(hub, mods):
     _module(mods, "lk-star", {"Wild": '[[link]]\nrel = "sees"\nto = ["*"]\n'})
     with pytest.raises(Invalid) as exc:
         install(hub, "lk-star")
-    assert any('"*"' in p and "practice's own" in p for p in exc.value.problems), exc.value.problems
+    assert any('"*"' in p and "organization's own" in p for p in exc.value.problems), exc.value.problems
 
 
 def test_a_module_that_adds_a_link_to_a_type_it_does_not_own_reaches_as_far_as_it_does(hub, mods):
@@ -176,7 +176,7 @@ def test_a_module_that_adds_a_link_to_a_type_it_does_not_own_reaches_as_far_as_i
     assert any("Document is the dms module's" in p for p in exc.value.problems), exc.value.problems
 
 
-def test_a_practices_own_type_may_point_anywhere_and_a_child_of_a_modules_type_may_add_a_link_to_a_module_it_uses(hub, mods):
+def test_an_organizations_own_type_may_point_anywhere_and_a_child_of_a_modules_type_may_add_a_link_to_a_module_it_uses(hub, mods):
     install(hub, "dms")
     _module(mods, "lk-anchor", {"Anchor": '[links]\nsees = ["Anchor"]\n'})
     install(hub, "lk-anchor")

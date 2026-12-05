@@ -3,7 +3,7 @@ title = "Review new-patient paperwork"
 instructions = """
 Read the patient's registration and intake form. Check that the paperwork is complete: health card number,
 date of birth, a phone number or email, an emergency contact, current medications (or "none"), allergies (or "none"),
-and consent to the practice's privacy notice.
+and consent to the organization's privacy notice.
 
 List what is missing in plain words the front desk can send to the patient. Flag anything a person should look at
 before the patient is accepted, quoting the form: a stated urgent problem, a request to transfer from another

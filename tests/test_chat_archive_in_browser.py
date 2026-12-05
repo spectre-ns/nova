@@ -134,7 +134,7 @@ def test_archive_from_the_list_asks_first_and_show_archived_brings_it_back():
     assert len(got["before"]) == 2 and got["labels"][1] == "Archive Another"
     assert got["confirm"] == {"title": "Archive this conversation?",
                               "body": "It leaves your list. Nova keeps it, and a record of what the agent read in it, "
-                                      "for the practice.",
+                                      "for the organization.",
                               "buttons": ["Cancel", "Archive"], "danger": False}
     assert got["afterCancel"] == {"calls": 0, "rows": got["before"]}   # Cancel sends nothing
     assert got["archived"] == ["/api/chats/ch-aaaaaaaaaaaa/archive"]

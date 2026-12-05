@@ -1,8 +1,8 @@
-# A small accounting practice, to show the core knows nothing about medicine. Fictional. An overlay on the base
+# A small accounting organization, to show the core knows nothing about medicine. Fictional. An overlay on the base
 # organization (types of its own, no module); its stand-in answer is scripts/standins.py.
 base = "base"
 
-[practice]
+[organization]
 requires_core = "1"
 id = "lighthouse"
 kind = "accounting"
@@ -23,7 +23,7 @@ register_label = "Start onboarding"
 [[roles]]
 id = "partner"
 name = "Partner"
-description = "Signs returns and owns the practice's procedures."
+description = "Signs returns and owns the organization's procedures."
 
 [[roles]]
 id = "preparer"

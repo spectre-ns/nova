@@ -4,8 +4,8 @@
 # them (to In progress, to In review, back, and to Done once its pull request is merged). A person may also send a
 # comment to a pull request from Nova.
 #
-# It builds on projects and knows nothing about any one practice. Nova reads GitHub with a token the server holds in an
-# environment variable the practice names (never a value in git, the track or a record), asks nothing it does not need,
+# It builds on projects and knows nothing about any one organization. Nova reads GitHub with a token the server holds in an
+# environment variable the organization names (never a value in git, the track or a record), asks nothing it does not need,
 # and stores no pull request's description, only its title, who, the review and the checks. What it posts is a comment
 # on the pull request, signed with the name of the person who sent it: it never approves, requests changes or merges.
 # For a demo it ships a stand-in for GitHub (no network, no token), as a model has a stand-in.
@@ -27,14 +27,14 @@ requires_core = "1.19"
 id = "github"
 name = "GitHub"
 version = "9"
-changes = """Version 9: GitHub is a connector, not a module: it comes from outside Nova and the overlay attaches it (connectors = ["github"]), with its settings in the overlay's [connectors.github] (they were [practice.github]). The record type PullRequest is GitHubPullRequest (key GHPR kept: a connector's type ids start with its name; replaces_types carries the stored pull requests over), and what it needs of the overlay is project-management (needs, not requires).
+changes = """Version 9: GitHub is a connector, not a module: it comes from outside Nova and the overlay attaches it (connectors = ["github"]), with its settings in the overlay's [connectors.github] (they were [organization.github]). The record type PullRequest is GitHubPullRequest (key GHPR kept: a connector's type ids start with its name; replaces_types carries the stored pull requests over), and what it needs of the overlay is project-management (needs, not requires).
 
 Version 8: it builds on project-management (15), whose issues are owned (an epic by a project, a story by an epic): an issue's project is the one at the root of its owners, there is no Project field to read, and the epic page's extension reads everything below an epic by its owner. A link by hand names an issue of the pull request's own project, said in words when it is another's.
 
-Version 7 and before: New. Pull requests (GHPR) of the repositories a practice names, read from GitHub by polling with a read-only
+Version 7 and before: New. Pull requests (GHPR) of the repositories an organization names, read from GitHub by polling with a read-only
 token held in an environment variable (named in [connectors.github], never in git). Each is linked to the stories its
 title, branch or description names (a key of the repository's own project; in the description only on a line that
-starts Closes, Fixes, Resolves, For or Story), but only when Nova knows who opened it (a login the practice mapped, or one
+starts Closes, Fixes, Resolves, For or Story), but only when Nova knows who opened it (a login the organization mapped, or one
 GitHub says the repository's own people know) and it names at most five; any other is kept as a pull request whose issues
 are left alone, and the project lead is told once how to link them. A person may link or unlink one by hand (for any
 author); a review counts only from the same kind of reviewer. A story shows GitHub State
@@ -77,7 +77,7 @@ Version 4: the track names the stand-in's acts in plain words ("GitHub stand-in:
 pull requests synced"), each declared as an event of the module ([[events]]), not as the key it is kept under.
 Version 5: the stand-in records which GitHub login each act was done as, not only the member who pressed it (the real
 actor on the stand-in, still the one the track names): opening a pull request is done as its author, approving and asking
-for changes as the reviewer, and merging as the login named in "Merged by" on the Merge button (the login the practice
+for changes as the reviewer, and merging as the login named in "Merged by" on the Merge button (the login the organization
 mapped to the person pressing it, else whoever approved it last, else a mapped login that is not the author's; a
 merge with none to name is refused in words). The track says it ("Done: merged as hannah-ot (Hannah Roy)", with the person
 the login is mapped to in [connectors.github.logins], and the login itself), the stand-in's page says it under each pull
@@ -163,7 +163,7 @@ fields = []
 [[data_classes]]
 id = "github"
 name = "GitHub"
-description = "Pull requests read from GitHub: their title, who opened them, their review and checks, and the comments sent to them from Nova. The title and branch name are written by whoever opened the pull request: read by people only, never given to an agent (see the role github-reader). Nothing about the people the practice serves."
+description = "Pull requests read from GitHub: their title, who opened them, their review and checks, and the comments sent to them from Nova. The title and branch name are written by whoever opened the pull request: read by people only, never given to an agent (see the role github-reader). Nothing about the people the organization serves."
 
 # The class is read by PEOPLE: the core cannot limit a grant to people, so it is given to a role of its own that a pack
 # gives to people only (never to an agent: what a stranger wrote in a title could steer an agent that reads it), and not

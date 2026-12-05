@@ -1,5 +1,5 @@
 """An overlay may say a module's type's key, label, plural and summary (``[types.<TypeId>]`` in its pack.toml) without
-replacing the type: the practice chooses the "ID" (the prefix of its records' keys) and the words, the module's text is
+replacing the type: the organization chooses the "ID" (the prefix of its records' keys) and the words, the module's text is
 otherwise kept. It is installed as the overlay's replacement of the type (flagged, left alone by a module upgrade); a
 key another family has, or a bad one, or a change of the key once records hold the old one, is refused."""
 
@@ -23,7 +23,7 @@ WORDS = '''[types.Alpha]
 key = "ALP"
 label = "Alpha thing"
 plural = "Alpha things"
-summary = "What the practice calls it."
+summary = "What the organization calls it."
 '''
 
 
@@ -36,9 +36,9 @@ def hub(tmp_path, modules_dir):  # noqa: F811
     return h
 
 
-def test_the_practice_chooses_the_key_the_label_the_plural_and_the_summary(hub):
+def test_the_organization_chooses_the_key_the_label_the_plural_and_the_summary(hub):
     rt = hub.record_type("Alpha")
-    assert (rt.key, rt.label, rt.plural, rt.summary) == ("ALP", "Alpha thing", "Alpha things", "What the practice calls it.")
+    assert (rt.key, rt.label, rt.plural, rt.summary) == ("ALP", "Alpha thing", "Alpha things", "What the organization calls it.")
     a = hub.create_record(M(hub, "lee"), "Alpha", {"name": "First"})
     b = hub.create_record(M(hub, "lee"), "Alpha", {"name": "Second"})
     assert [hub.key_of(f"Alpha/{r['id']}") for r in (a, b)] == ["ALP-1", "ALP-2"]
@@ -93,7 +93,7 @@ def test_only_some_of_the_words_may_be_set(tmp_path, modules_dir):  # noqa: F811
 
 
 @pytest.mark.parametrize("types, message", [
-    ('[types.Alpa]\nkey = "AA"\n', r"no module the practice builds on brings a type of that id \(did you mean 'Alpha'\?\)"),
+    ('[types.Alpa]\nkey = "AA"\n', r"no module the organization builds on brings a type of that id \(did you mean 'Alpha'\?\)"),
     ('[types.Alpha]\nextends = "Subject"\n', r"say key, label, plural, summary, number \(not extends\)"),
     ('[types.Alpha]\n', r"say key, label, plural, summary, number"),
     ('[types.Alpha]\nkey = "alp"\n', r"key is one to eight capital letters and digits"),
@@ -119,11 +119,11 @@ def test_two_types_may_not_be_given_one_key(tmp_path, modules_dir):  # noqa: F81
         packmod.load(str(root), run_code=False)
 
 
-def test_a_type_the_practice_defines_itself_is_changed_in_its_file(tmp_path, modules_dir):  # noqa: F811
+def test_a_type_the_organization_defines_itself_is_changed_in_its_file(tmp_path, modules_dir):  # noqa: F811
     make_module(modules_dir, "alpha")
     text = (modules_dir / "alpha" / "types" / "Alpha.toml").read_text()
     root = overlay(tmp_path, '[types.Alpha]\nkey = "AA"\n', extra_files={"Alpha.toml": text})
-    with pytest.raises(ValueError, match=r"the practice defines Alpha itself \(types/Alpha.toml\)"):
+    with pytest.raises(ValueError, match=r"the organization defines Alpha itself \(types/Alpha.toml\)"):
         packmod.load(str(root), run_code=False)
 
 
@@ -184,7 +184,7 @@ def _serials(h, n=2):
     return [h.create_record(M(h, "lee"), "Alpha", {"name": f"N{i}"})["serial"] for i in range(n)]
 
 
-def test_the_practice_says_the_pattern_of_a_module_s_number_series(tmp_path, modules_dir):  # noqa: F811
+def test_the_organization_says_the_pattern_of_a_module_s_number_series(tmp_path, modules_dir):  # noqa: F811
     _numbered(modules_dir)
     plain = make_root(tmp_path / "a", ["alpha"], requires=["alpha"])
     h = Hub(None, pack=str(plain))
@@ -194,7 +194,7 @@ def test_the_practice_says_the_pattern_of_a_module_s_number_series(tmp_path, mod
     h = Hub(None, pack=str(root))
     h.install(str(root))
     assert _serials(h) == ["TW-0001", "TW-0002"]
-    # only the pattern is the practice's: the type is not replaced, and nothing is flagged as overridden
+    # only the pattern is the organization's: the type is not replaced, and nothing is flagged as overridden
     assert h.overlay_overrides() == [] and h.record_type("Alpha").number["pattern"] == "TW-{seq:04}"
 
 
@@ -221,14 +221,14 @@ def test_the_pattern_of_a_series_a_module_adds_to_another_s_type(tmp_path, modul
     h = Hub(state, pack=str(root))
     h.install(str(root))
     assert _serials(h) == ["TW-0001", "TW-0002"]
-    again = Hub(state)  # a reopened hub: the pattern is pinned with the practice
+    again = Hub(state)  # a reopened hub: the pattern is pinned with the organization
     assert _serials(again, 1) == ["TW-0003"]
 
 
 def test_a_type_with_no_number_series_has_no_pattern_to_set(tmp_path, modules_dir):  # noqa: F811
     make_module(modules_dir, "alpha")
     root = overlay(tmp_path, '[types.Alpha]\nnumber = "TW-{seq:04}"\n')
-    with pytest.raises(ValueError, match=r"number: no module the practice builds on gives Alpha a number series"):
+    with pytest.raises(ValueError, match=r"number: no module the organization builds on gives Alpha a number series"):
         packmod.load(str(root), run_code=False)
 
 

@@ -1,7 +1,7 @@
 """Record types: the object model, as data.
 
 A record type is a TOML document, versioned and approved like a workflow (change control ``kind = "type"``). A pack
-or module ships the first versions in ``types/*.toml``; a practice changes them from the UI (``/types``). Every
+or module ships the first versions in ``types/*.toml``; an organization changes them from the UI (``/types``). Every
 record the hub writes is checked against its type, whoever writes it: a person's form, an automation, an agent's
 answer that becomes a record, an engine calling the API.
 
@@ -137,7 +137,7 @@ answer that becomes a record, an engine calling the API.
                                   #   a list and beside its title): waiting | active | attention | done | ended; one
                                   #   it gives none reads as a state of that word does (quiet where the hub has none)
     # choices_from = "services"   # in place of choices and labels: a provider of the pack's (pack.py PROVIDERS) gives
-                                  #   both ([{value, label}]) as the practice has them now; a form offers them, and
+                                  #   both ([{value, label}]) as the organization has them now; a form offers them, and
                                   #   a value it no longer gives is kept (catalog _with_provided_choices)
     required = true
 
@@ -160,7 +160,7 @@ answer that becomes a record, an engine calling the API.
     # key_code = true             # a required string of one value: the code that starts the keys of the records a type
                                   #   keys ``from`` this one (WEB for WEB-12). One to eight capital letters and digits,
                                   #   starting with a letter; no two records share one, and it is never a type's key or
-                                  #   the practice's code. Writing it claims it at once. It changes only while no record
+                                  #   the organization's code. Writing it claims it at once. It changes only while no record
                                   #   is keyed by it
     # data_class = "clinical"     # a field of its own data class: only who may read that class sees it (on every
                                   #   page, list, export and history), only who may write it sets it. The type's class
@@ -189,7 +189,7 @@ answer that becomes a record, an engine calling the API.
                                   #   a plain value) as this one. Checked by every write that adds the reference or
                                   #   changes the scope, whoever writes; one kept from before is taken as it was
     # default = "today"           # what a new record's form starts the field with: "today" (a date or datetime field: the
-                                  #   practice's today) or "me" (a member field: whoever is making the record, when a
+                                  #   organization's today) or "me" (a member field: whoever is making the record, when a
                                   #   person). The form only: a record made another way takes what it is given, and
                                   #   an edit shows what the record holds
     # change_by = { fields = ["lead"], roles = ["admin"] }
@@ -275,7 +275,7 @@ answer that becomes a record, an engine calling the API.
     # writes = "<module>.<writes>"   # code that works out fields the move writes, in its own write (so a signature
                                   #   that makes it covers them): WRITES in a pack's or module's pack.py, given the
                                   #   record as it would be once moved (a move made by hand). Not loaded, it refuses
-    # today = ["amended_on"]      # dates it asks for that its screen starts at the practice's today while the
+    # today = ["amended_on"]      # dates it asks for that its screen starts at the organization's today while the
                                   #   record holds none: the mover may change them (one a mover may not: stamp)
     # only_by = { fields = ["owner"], roles = ["admin"] }   # a person makes it only if named in one of these member
                                   #   fields (as the record stands before the move) or holding one of these roles; a
@@ -291,7 +291,7 @@ answer that becomes a record, an engine calling the API.
                                   #   {record, signed} too (``count(linked.Task.project.*, it.record.status != 'done')``).
                                   #   Both are read for the hub, whatever the mover may see; the refusal says only the
                                   #   message. A task whose move it refuses is not done
-    # [[lifecycle.transition.check]]   # or code, for a rule a condition cannot say (one that reads the practice's
+    # [[lifecycle.transition.check]]   # or code, for a rule a condition cannot say (one that reads the organization's
     # code = "<module>.<check>"   #   settings): CHECKS in a pack's or module's pack.py, which says what does not
                                   #   hold itself (no must or message; when still limits it). Not loaded, it refuses
     # [lifecycle.labels]          # a state's words, where its code is not words: onleave = "On leave"
@@ -322,7 +322,7 @@ A path may use ``*`` for every item of a list (``participant.*.actor``).
 
 Inheritance. A type may extend another (``extends = "<Type>"``): one of the core's base types, or any type of the
 hub. The core ships abstract base types (``nova/base/*.toml``: ``Subject``, ``Booking``, ``Page``) that say what the
-core and its modules need from a record, and nothing about any practice. A type that extends one says which of its fields
+core and its modules need from a record, and nothing about any organization. A type that extends one says which of its fields
 holds each of the base's fields:
 
     id = "Appointment"
@@ -338,7 +338,7 @@ holds each of the base's fields:
 The core reads such a record only through ``project`` (the base fields, as the base declares them) and writes one
 through ``compose``. That is the contract between core and pack (``contract.py`` exports it as Avro schemas).
 
-A type may extend any of the hub's own types as well: a module's, the practice's or an overlay's. A chain runs from a
+A type may extend any of the hub's own types as well: a module's, the organization's or an overlay's. A chain runs from a
 type that extends nothing (so is under ``Record``, the root of every type) or a core base, through at most eight
 types counting from Record, and never loops; a module's types extend only
 the core's, the module's own and those of the modules it requires. A type under another is its parent and more: its
@@ -910,7 +910,7 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
             problems.append(f"{where}: choices is a list of words, e.g. [\"draft\", \"final\"]")
         elif len(set(choices)) != len(choices):
             problems.append(f"{where}: choices lists {next(c for c in choices if choices.count(c) > 1)!r} twice")
-    provided = raw.get("choices_from")  # a provider of the pack's (pack.py PROVIDERS): its list, as the practice has it
+    provided = raw.get("choices_from")  # a provider of the pack's (pack.py PROVIDERS): its list, as the organization has it
     if provided is not None and not (isinstance(provided, str) and re.fullmatch(r"[a-z][a-z0-9_-]*", provided)):
         problems.append(f"{where}: choices_from names a provider of the pack's (pack.py PROVIDERS), e.g. \"services\"")
     elif provided is not None and (typ != "choice" or choices is not None or "labels" in raw):
@@ -1127,7 +1127,7 @@ def parse(source: str, catalog=None, *, base_ok: bool = False, parent: RecordTyp
     """Parse and check a record type. ``catalog`` (the hub) checks the data class and reference targets exist, and
     gives the type it extends when that is one of the hub's. ``parent``: that type, given (read as in force, or
     another version of it being checked). ``base_ok``: the core's own base types, which keep no records and need no
-    data class. ``numbers``: the practice's patterns for number series by type id (default: the catalog's pack's).
+    data class. ``numbers``: the organization's patterns for number series by type id (default: the catalog's pack's).
     Every problem is a DefinitionError, whatever shape the document has."""
     try:
         doc = tomllib.loads(source)
@@ -1221,8 +1221,8 @@ def _with_also(doc: dict, problems: list) -> dict:
 
 
 def _number_words(doc: dict, catalog, numbers: dict | None) -> dict:
-    """The pattern of the type's number series the practice chose (``[types.<TypeId>] number`` in its overlay, pinned
-    with the practice: ``Pack.type_numbers``, handed over by the hub as ``numbers``, or read from the catalog's pack),
+    """The pattern of the type's number series the organization chose (``[types.<TypeId>] number`` in its overlay, pinned
+    with the organization: ``Pack.type_numbers``, handed over by the hub as ``numbers``, or read from the catalog's pack),
     in place of the one the type (or a module's ``[also.number]``) says."""
     if numbers is None:
         numbers = getattr(getattr(catalog, "pack", None), "type_numbers", None)
@@ -2254,7 +2254,7 @@ def _check_checks(rt: RecordType, raw, where: str, *, parts: bool = False) -> tu
         message = "the total is the amount and its lines"
 
     A check, a move's or a record's, may instead name code (``code = "<id>"``): a check in the pack.py of a pack or
-    module (``CHECKS``), for a rule a condition cannot say, such as one that reads the practice's settings or another
+    module (``CHECKS``), for a rule a condition cannot say, such as one that reads the organization's settings or another
     record. It says what does not hold itself, so it has no ``must`` or ``message``; ``when`` still limits it. A
     record's is given the record as it would be written and, as ``before``, the record as it was (none for a new one),
     so it can judge a change and leave what is already there.
@@ -2454,7 +2454,7 @@ def _named_values(rt: RecordType, rec: dict) -> dict:
 
 def _check_booking(rt: RecordType, b) -> list[str]:
     """``[booking]``: how the calendar books a record of a type that extends ``Booking``. Its words and roles are the
-    practice's; the core only applies them. Sets ``rt.booking`` when sound.
+    organization's; the core only applies them. Sets ``rt.booking`` when sound.
 
         marked = ["urgent"]                 # the priorities (base field priority) the calendar marks on a booking
         overbook = ["physician"]            # the roles that may book over another booking, saying why
@@ -2655,14 +2655,14 @@ def _check_standard(rt: RecordType, std) -> list[str]:
         out.append(f"standard: {rt.id!r} is not a FHIR resource name (letters only, a capital first)")
     if not rt.strict:
         out.append("standard: a FHIR resource holds only FHIR's elements; say strict = true")
-    return out  # a field of the practice's own (plan_code) goes out as a FHIR extension
+    return out  # a field of the organization's own (plan_code) goes out as a FHIR extension
 
 
 def _screens(doc: dict, fields: list[dict], base_map: dict, lc: dict | None, problems: list) -> dict:
     """``[[screen]]``: which fields a form shows, in what tabs and order, for an operation (``on = ["create"]``) or a
     lifecycle move (``screen = "<id>"`` on the transition). The field's own settings (required, help, choices) stay
     with the field. Two screens of the same id are one: a module's ``extends/types/<Type>.toml`` adds a tab to the
-    practice's screen that way. A screen may name a base field (``subject``) for the field that holds it."""
+    organization's screen that way. A screen may name a base field (``subject``) for the field that holds it."""
     byname = {f["name"]: f for f in fields}
 
     def resolve(n):
@@ -2783,7 +2783,7 @@ def _stamp_fields(t: dict, names: list[str], byname: dict, problems: list) -> li
 
 
 def _today_fields(t: dict, names: list[str], byname: dict, problems: list) -> list[str]:
-    """``today``: dates the move asks for that its screen starts at the practice's today while the record holds none
+    """``today``: dates the move asks for that its screen starts at the organization's today while the record holds none
     (a meeting recorded as held the day it was). Only the screen's start: the mover may change one, and nothing is
     written unless the move is made. Each is one date field the move asks for."""
     out = []
@@ -2825,7 +2825,7 @@ def _transition_opens(value, where: str, problems: list) -> dict | None:
 
 
 def opens_at(rt: "RecordType", t: dict, rec: dict):
-    """When a move with ``opens`` opens for this record, as the practice's wall time (None: it does not wait for a
+    """When a move with ``opens`` opens for this record, as the organization's wall time (None: it does not wait for a
     time, or the record keeps no such time)."""
     from datetime import datetime, timedelta
     o = t.get("opens")
@@ -3055,7 +3055,7 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
 
 def _link_narrowing(parent: RecordType, own: dict, old: dict, x: dict, catalog) -> list[str]:
     """What a type under ``parent`` says of a link its parent has that would widen it: it may point at fewer of the
-    types its parent's does (or at one under them: the type itself, or one the practice has), and may make a link a
+    types its parent's does (or at one under them: the type itself, or one the organization has), and may make a link a
     single one, not the other way round. Read without a catalog (a pack's files), a name it cannot place is left to
     the check the hub makes when the type is installed."""
     out, rel = [], old.get("rel")
@@ -3154,7 +3154,7 @@ def tree_base(rt: RecordType) -> RecordType | None:
 
 def provided_problems(rt: RecordType, rec: dict, before: dict | None) -> list[str]:
     """A choice whose list a provider gives (``choices_from``) takes a value from that list when a write gives it one
-    it did not have: a value kept from before (a service the practice has since dropped) still saves. With no list
+    it did not have: a value kept from before (a service the organization has since dropped) still saves. With no list
     (its provider not there, or failing), it takes what it is given."""
     out = []
 
@@ -3518,7 +3518,7 @@ def _check_value(f: dict, v, members=None, is_a=None) -> str | None:
             datetime.fromisoformat(v.replace("Z", "+00:00")) if "T" in v else date.fromisoformat(v)
         except ValueError:
             return f"{label}: {str(v)[:30]!r} is not a date and time"
-    elif t == "choice":  # a provided list (choices_from) changes with the practice's settings: a value it no longer
+    elif t == "choice":  # a provided list (choices_from) changes with the organization's settings: a value it no longer
         # gives (a kind of job since dropped) is kept, said as it is; a write adding a new one is held to the list
         # (provided_problems), and a form offers only the list's
         if not f.get("choices_from") and str(v) not in [str(c) for c in f["choices"]]:
@@ -3974,8 +3974,8 @@ def is_active(rt: RecordType | None, rec: dict) -> bool:
 
 
 # ------------------------------------------------------------------------------------------- module additions
-# What a module adds to a type (or view, or workflow) another part of the practice owns sits in the text between
-# these lines (``hub._extended_source`` writes them). The practice's own text is what lies outside them; a practice's
+# What a module adds to a type (or view, or workflow) another part of the organization owns sits in the text between
+# these lines (``hub._extended_source`` writes them). The organization's own text is what lies outside them; an organization's
 # change never adds, alters or removes what is inside, and the module's lines are put back after its text on save.
 ADDED = re.compile(r"# >>> added by the ([a-z][a-z0-9-]*) module\n(.*?)\n# <<< \1(?:\n|$)", re.S)
 ADDED_LINE = re.compile(r"^[ \t]*# (>>>|<<<)", re.M)
@@ -3987,13 +3987,13 @@ def module_additions(source: str) -> list[tuple[str, str]]:
 
 
 def own_text(source: str) -> str:
-    """A definition's text without what modules added to it: what the practice owns and edits."""
+    """A definition's text without what modules added to it: what the organization owns and edits."""
     out = ADDED.sub("", source or "")
     return re.sub(r"\n{3,}", "\n\n", out).strip() + "\n"
 
 
 def with_additions(own: str, additions: list[tuple[str, str]]) -> str:
-    """The practice's text followed by each module's additions, marked as ``hub._extended_source`` marks them."""
+    """The organization's text followed by each module's additions, marked as ``hub._extended_source`` marks them."""
     src = (own or "").rstrip() + "\n"
     for mid, text in additions:
         src += f"\n# >>> added by the {mid} module\n{text.strip()}\n# <<< {mid}\n"
@@ -4011,16 +4011,16 @@ def _added_names(text: str) -> dict[str, set]:
 
 
 def keep_module_additions(source: str, in_force: str | None) -> tuple[str, list[str]]:
-    """A practice's proposed text, with what modules added to the version in force put back after it.
+    """An organization's proposed text, with what modules added to the version in force put back after it.
 
-    The practice owns only its own text: a proposal may leave the modules' marked lines out (they are re-applied) or
+    The organization owns only its own text: a proposal may leave the modules' marked lines out (they are re-applied) or
     carry them exactly as they are in force; one that adds, changes or removes them, or that defines in its own text
     a field (signature, column, widget) a module added, is refused. Returns (the text to propose, problems)."""
     sent, have = module_additions(source), module_additions(in_force or "")
     own, problems = own_text(source), []
     for n, line in enumerate(own.splitlines(), 1):
         if ADDED_LINE.match(line):
-            problems.append(f"line {n}: {line.strip()!r} marks where a module's additions start or end; the practice's "
+            problems.append(f"line {n}: {line.strip()!r} marks where a module's additions start or end; the organization's "
                             f"text does not carry it (leave the module's lines out: they are kept as they are)")
     held = dict(have)
     for mid, text in sent:
@@ -4029,7 +4029,7 @@ def keep_module_additions(source: str, in_force: str | None) -> tuple[str, list[
                             f"version in force does not have; only the module adds them (install or upgrade it)")
         elif text != held[mid]:
             problems.append(f"the {mid} module: what it added cannot be changed here; it changes with the module "
-                            f"(upgrade it), and the practice's own fields go outside its marked lines")
+                            f"(upgrade it), and the organization's own fields go outside its marked lines")
     if sent:
         for mid in held:
             if mid not in dict(sent):
@@ -4039,7 +4039,7 @@ def keep_module_additions(source: str, in_force: str | None) -> tuple[str, list[
     for mid, text in have:
         for what, names in _added_names(text).items():
             for nm in sorted(names & mine.get(what, set())):
-                problems.append(f"{what} {nm}: added by the {mid} module, so the practice's text does not define it "
+                problems.append(f"{what} {nm}: added by the {mid} module, so the organization's text does not define it "
                                 f"again (to change it, change the module)")
     if have:
         return with_additions(own, have), problems

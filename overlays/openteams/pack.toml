@@ -46,11 +46,11 @@ requires = ["wiki>=14", "contracts>=7", "project-management>=15", "dms>=11", "cr
 
 # What the overlay attaches from outside Nova: GitHub, with its settings below ([connectors.github]).
 
-# The practice decided to run the researcher (which plans too), the assistant and the pull request reviewer on
+# The organization decided to run the researcher (which plans too), the assistant and the pull request reviewer on
 # Anthropic's Opus (Claude, hosted outside Canada). The table names exactly the agents that use it. The
 # server must allow it too: NOVA_ALLOW_EXTERNAL_MODELS=1, with ANTHROPIC_API_KEY in its environment. Without either, the
 # overlay still loads and the demo still builds (it needs no model), but these agents do not answer: a chat says "my model
-# is not set up on this server" (or "is not one the practice allows me") and names what to set, and a workflow step the
+# is not set up on this server" (or "is not one the organization allows me") and names what to set, and a workflow step the
 # assistant has is handed to a person with the same words. Nothing is sent, and no other model is used in its place.
 [[models.hosted]]
 provider = "Anthropic"
@@ -58,7 +58,7 @@ region = "outside Canada"
 models = ["anthropic/claude-opus-5-5"]
 agents = ["projects-researcher", "project-management-assistant", "pr-reviewer", "contracts-analyst"]
 
-[practice]
+[organization]
 id = "openteams"
 name = "OpenTeams"
 escalation_role = "director"
@@ -81,18 +81,18 @@ register_label = "Set up a client"
 
 # The relationships module reads these for an enquiry: the services one may be about, and what a won enquiry opens (a
 # client of the organisation, named for whoever asked).
-[practice.crm]
+[organization.crm]
 services = [
   { value = "delivery", label = "A project delivered for us" },
   { value = "support", label = "Support and maintenance" },
   { value = "training", label = "Training" },
 ]
 
-[[practice.crm.won]]
+[[organization.crm.won]]
 id = "client"
 type = "Client"
 when = "record.organisation"
-[practice.crm.won.values]
+[organization.crm.won.values]
 name = "{{record.organisation}}"
 kind = "client"
 contact_name = "{{record.name}}"
@@ -101,10 +101,10 @@ active = true
 notes = """Came to us as the enquiry {{enquiry.reference}}, from {{record.name}} of {{record.organisation}}, won \
 {{run.today}}. They asked: {{record.message}}"""
 
-[[practice.crm.won]]
+[[organization.crm.won]]
 id = "client"
 type = "Client"
-[practice.crm.won.values]
+[organization.crm.won.values]
 name = "{{record.name}}"
 kind = "client"
 contact_name = "{{record.name}}"
@@ -116,7 +116,7 @@ notes = """Came to us as the enquiry {{enquiry.reference}}, won {{run.today}}. T
 # The pull requests of the company's repositories, followed on their stories. THE DEMO FAKES THE CONNECTION: with
 # stand_in = true Nova makes no call to GitHub and needs no token; the connector makes canned pull requests (in every state a
 # pull request can be in, each agreeing with the story it names: a done story's is merged) through the code the real poll uses, and a comment "sent" is kept on its pull request, marked
-# as not really sent. A real practice sets stand_in = false (or leaves it out), names the environment variables that hold
+# as not really sent. A real organization sets stand_in = false (or leaves it out), names the environment variables that hold
 # its tokens (read_env: reads pull requests, review_env: posts the review agent's comment, write_env: posts a person's
 # own comment; the variables hold the tokens, this file never does) and lists its own repositories and people.
 #
@@ -391,7 +391,7 @@ profile = { model = "anthropic/claude-opus-5-5", max_risk = "low", skills = ["pr
 
 # The SBIR analyst: drafts a month's review of new SBIR topics against the company's capability and past-performance pages, and
 # an application for each topic picked (role contracts-analyst, skills contracts-review and contracts-application: the contracts module's). It
-# reads words strangers wrote (the topics), so it is one of the practice's web agents and only drafts: its role reads the wiki and
+# reads words strangers wrote (the topics), so it is one of the organization's web agents and only drafts: its role reads the wiki and
 # nothing of a batch or a proposal, and a person reads each draft and keeps it, asks for another, or drops it. Thinking high.
 [[members]]
 id = "contracts-analyst"
@@ -415,7 +415,7 @@ sponsor = "daniel"
 roles = ["pr-reviewer", "github-reviewer"]
 profile = { model = "anthropic/claude-opus-5-5", max_risk = "low", skills = ["github-review", "pr-reviewer"] }
 
-# The practice's own words for the contracts module's types, set without replacing them: the key is the "ID" (SBIR-1, SBIRB-1).
+# The organization's own words for the contracts module's types, set without replacing them: the key is the "ID" (SBIR-1, SBIRB-1).
 [types.ContractBatch]
 key = "SBIRB"
 label = "SBIR batch"
@@ -431,14 +431,14 @@ summary = "A proposal for one SBIR topic: its application, SME and management re
 # ------------------------------------------------------------------------------------------------------ the contracts module
 # SBIR.gov's open solicitations, checked once a month. THE DEMO FAKES THE CONNECTION: with stand_in = true Nova makes no call to
 # SBIR.gov; the module makes invented topics (their numbers start DEMO, none is a real solicitation) through the code the real
-# collection uses. A real practice sets stand_in = false (or leaves it out): SBIR.gov's public API needs no key, and when it does
+# collection uses. A real organization sets stand_in = false (or leaves it out): SBIR.gov's public API needs no key, and when it does
 # not answer (it has refused automated reads) the lead attaches the month's export (JSON or CSV) to the batch.
 #
 # agencies: the agencies asked of the API (and kept from an export); programs: SBIR and/or STTR; keywords: a topic must name one;
 # max_topics: the most a batch holds; lead: who keeps each month's review and picks the topics; space: the wiki page each month's batch
 # goes under (its proposals go under the batch; the company's pages go under it too); company_pages: the published wiki pages (by title or key) the analyst measures a topic against.
 # The pages named here are made by the demo, with sample text in general terms about invented projects for invented clients.
-[practice.contracts]
+[organization.contracts]
 name = "SBIR"            # begins each batch's title: "SBIR topics: December 2026"
 stand_in = true
 api = "https://api.www.sbir.gov/public/api"
@@ -455,7 +455,7 @@ company_pages = [
   "Past performance: Machine learning for sensor and image data",
 ]
 
-# The practice's own words for the contracts module's roles (name and description only; the ids and the grants are the module's):
+# The organization's own words for the contracts module's roles (name and description only; the ids and the grants are the module's):
 # [role_words.<role id>] (not [roles.*]: the overlay has [[roles]] of its own). They show on the members page and wherever a person is picked for the work.
 [role_words.contracts-lead]
 name = "SBIR lead"

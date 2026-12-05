@@ -783,7 +783,7 @@ def test_a_member_picker_offers_people_and_a_field_that_allows_agents_offers_the
     attendees = ([v for v in re.findall(r'name="attendees" value="([^"]*)"', screen) if v]
                  or _options(screen, "attendees"))
     assert "ruth" in attendees and set(attendees) <= people and "complaint-agent" not in attendees
-    # a module's member field on another practice's hub: the enquiry's owner is a person
+    # a module's member field on another organization's hub: the enquiry's owner is a person
     from test_crm import drafter
     drafter(firm)
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(firm, dev=False)))
@@ -967,7 +967,7 @@ def test_a_review_approved_tells_its_preparation_done_and_its_signature_with_its
     hub, web = company_web
     omar, ruth = hub.member("omar"), hub.member("ruth")
     mr = _first(hub, "ManagementReview", status="preparing")
-    laid_out = hub.records.read(*mr.split("/")).get("inputs") or []  # a row for each input the practice names
+    laid_out = hub.records.read(*mr.split("/")).get("inputs") or []  # a row for each input the organization names
     inputs = [{**row, "summary": row.get("summary") or f"Reviewed: nothing new on {row['topic']}."} for row in laid_out]
     inputs = [r for r in inputs if r["topic"] != "complaints"] + [{"topic": "complaints",
                                                                    "summary": "Two received; one reportable."}]

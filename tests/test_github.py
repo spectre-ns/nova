@@ -1,7 +1,7 @@
 """The github module, installed on the accounting firm with projects: pull requests of two repositories (openteams/web, on
 the project WEB whose issues walk a review; openteams/ops, on OPS whose issues walk the simple flow) read through a fake of
 GitHub's API, linked to stories by their keys, and followed: a story moves only by its own project's workflow. The fake
-(tests/fake_github.py) takes the place of the hub's outside client; the module's own code runs as it does at a practice."""
+(tests/fake_github.py) takes the place of the hub's outside client; the module's own code runs as it does at an organization."""
 
 import json
 from datetime import datetime, timedelta, timezone

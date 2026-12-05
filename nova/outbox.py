@@ -15,14 +15,14 @@ type says (two years), with its date and source on record, and not withdrawn. ``
 is checked when the message is queued and again when it is delivered, so a withdrawal in between stops it (the
 message is *refused*). A message to a record that declares consent must say its purpose; nothing is assumed.
 
-A message may go to someone outside the practice (a bank asked to confirm a balance): a record whose type names the
+A message may go to someone outside the organization (a bank asked to confirm a balance): a record whose type names the
 field that holds its address (``contact``). The address is copied onto the message when it is queued, so the message
 says where it went, and a message to such a record with no address on the channel is refused. A message may carry
 files (``files``: a signed letter), read by the connector that claimed it while it sends it, or by a person who may
 deliver it by hand; each read is on the track. Such a message is about the client its work was about, not the
 outside party, so the client's directives still keep it from whom they keep the client's file.
 
-Deadlines and who delivers by hand come from the practice's ``[practice.outbox.<channel>]`` settings:
+Deadlines and who delivers by hand come from the organization's ``[organization.outbox.<channel>]`` settings:
 ``deadline_minutes``, ``urgent``, ``deliver_role``, ``task`` (the work's wording; ``{to}`` is the recipient).
 """
 
@@ -196,7 +196,7 @@ class OutboxMixin:
 
     # ------------------------------------------------------------------ configuration
     def channel_settings(self, channel: str) -> dict:
-        conf = (self.practice.get("outbox") or {}) if isinstance(self.practice.get("outbox"), dict) else {}
+        conf = (self.organization.get("outbox") or {}) if isinstance(self.organization.get("outbox"), dict) else {}
         base = {**DEFAULTS["default"], **(conf.get("default") or {})}
         out = {**base, **DEFAULTS.get(channel, {}), **(conf.get(channel) or {})}
         try:
@@ -208,9 +208,9 @@ class OutboxMixin:
 
     @property
     def message_class(self) -> str:
-        """The data class a message of fixed wording is read under (``[practice] message_class``): who reads it
+        """The data class a message of fixed wording is read under (``[organization] message_class``): who reads it
         reads the outbox."""
-        return (self.pack.practice if self.pack else {}).get("message_class") or "messages"
+        return (self.pack.organization if self.pack else {}).get("message_class") or "messages"
 
     def message_classes_of(self, row: dict) -> list[str]:
         """The data classes a message's words come from (``engine.message_classes``): never none."""
@@ -282,7 +282,7 @@ class OutboxMixin:
     def grant_channel(self, actor: dict, mid: str, channel: str, *, revoke: bool = False) -> None:
         """A member admin lets a service deliver on a channel (or stops it)."""
         from .hub import Invalid, member_ref
-        self.require(actor, "member_admin", "practice:main", "grant delivery channels")
+        self.require(actor, "member_admin", "organization:main", "grant delivery channels")
         target = self.member(mid)
         channel = str(channel or "").strip()
         if not channel or not channel.replace("-", "").replace("_", "").isalnum():
@@ -445,14 +445,14 @@ class OutboxMixin:
         to = self._to_words(row["recipient"])
         out = self.engine.alert(run, None, f"{'Urgent: ' if conf['urgent'] else ''}{row['channel']} message "
                                            f"#{row['id']} to {to} was not delivered: {why}.",
-                                role=conf.get("escalate_to") or self.practice.get("escalation_role"), cause=cause,
+                                role=conf.get("escalate_to") or self.organization.get("escalation_role"), cause=cause,
                                 priority=prio, about=f"outbox:{row['id']}")
         if urgent:
             task = str(conf.get("task") or DEFAULTS["default"]["task"])
             title = task.replace("{to}", to).replace("{channel}", row["channel"])
             out += self.engine.alert(run, None, f"{title}: {row['channel']} message #{row['id']} ({why}). "
                                                 f"Deliver it, then mark it delivered.",
-                                     role=conf.get("deliver_role") or self.practice.get("escalation_role"),
+                                     role=conf.get("deliver_role") or self.organization.get("escalation_role"),
                                      cause=cause, priority="urgent", about=f"outbox:{row['id']}")
         return out
 

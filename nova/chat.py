@@ -292,7 +292,7 @@ class Chat:
 
     def archive(self, person: dict, cid: str) -> dict:
         """The person archives their own conversation: it leaves their list, and nothing of it is deleted (its
-        messages, the changes drafted in it and the records its agent read are kept, for the practice). ``archived``
+        messages, the changes drafted in it and the records its agent read are kept, for the organization). ``archived``
         says when and by whom; the track gains ``chat.archived`` (the chat, its person, how many messages). Only its
         person archives it (anyone else, an agent too, is told there is none), and not while its agent is answering."""
         c = self.get(person, cid)  # NotFound unless it is the person's own; a turn a stopped hub left is closed here
@@ -366,7 +366,7 @@ class Chat:
 
     def _reads(self, person: dict, agent: dict, cid: str, tool: str, refs: list[str], seq: int) -> None:
         """The records a chat's call showed its agent, on the track as ids (``chat.records_read``: the chat, its
-        person, the tool, the refs; caused by the ``mcp.called``), so the practice can say what was read in it."""
+        person, the tool, the refs; caused by the ``mcp.called``), so the organization can say what was read in it."""
         if refs:
             self.hub.track.append(agent, "chat.records_read", f"chat:{cid}", cause=seq,
                                   data={"chat": cid, "person": person["id"], "tool": tool, "refs": list(refs)})
@@ -441,7 +441,7 @@ class Chat:
                 raise Invalid("choose low, medium, high or max thinking, or the agent's default")
             got = self.thinking_choices(agent)
             if got["cap"] and THINKING_LEVELS.index(level) > THINKING_LEVELS.index(got["cap"]):
-                raise Invalid(f"This agent's thinking is limited to {got['cap']} by the practice.")
+                raise Invalid(f"This agent's thinking is limited to {got['cap']} by the organization.")
             if not got["levels"]:
                 raise Invalid(f"{agent['name']}'s model has no thinking setting: it thinks as it does by default.")
             if level not in got["levels"]:
@@ -465,7 +465,7 @@ class Chat:
 
     def _sent(self, agent: dict, cid: str, cause: int):
         """Writes on the track what a model off the premises was sent in this chat (``chat.model_used``: the model,
-        who served it, the tokens it used), so the practice can say what went where."""
+        who served it, the tokens it used), so the organization can say what went where."""
         def told(data: dict) -> None:
             usage = {k: v for k, v in (data.get("usage") or {}).items() if isinstance(v, int)}
             self.hub.track.append(agent, "chat.model_used", f"chat:{cid}", cause=cause,
@@ -504,7 +504,7 @@ class Chat:
                 offer.pages = pages
                 offered = self.tools(offer)
                 tools = offered if made < MAX_CALLS else []
-                system = chat_system(agent, person, self.hub.practice.get("name") or "the practice",
+                system = chat_system(agent, person, self.hub.organization.get("name") or "the organization",
                                      self._rules(agent, offer), self._menu(offer))
                 thought = _Thought(self, cid)
                 attached.bind(person, agent, offer, self.room(spec))
@@ -572,8 +572,8 @@ class Chat:
         except Exception as exc:  # noqa: BLE001 - however the turn fails, the person is told, and the track has it
             if isinstance(exc, Looped):
                 why = "my model's thinking went round in a loop, so it was stopped"
-            elif isinstance(exc, NotAllowed):  # nothing was sent; the rule is the practice's to change
-                why = f"my model is not one the practice allows me: {exc}"
+            elif isinstance(exc, NotAllowed):  # nothing was sent; the rule is the organization's to change
+                why = f"my model is not one the organization allows me: {exc}"
             elif isinstance(exc, NotReady):  # nothing was sent; the server's owner has a key to set
                 why = f"my model is not set up on this server: {exc}"
             elif isinstance(exc, ModelError):
@@ -607,7 +607,7 @@ class Chat:
 
     def _rules(self, agent: dict | None = None, offer: Offer | None = None) -> list[str]:
         pack = self.hub.pack
-        rules = list((pack.practice.get("agent_rules") if pack else None) or [])
+        rules = list((pack.organization.get("agent_rules") if pack else None) or [])
         if agent is not None and self.hub.is_web_agent(agent):  # what it reads is untrusted; it writes only here
             rules += web_access.system_rules(self.hub, agent)
         if agent is not None:
@@ -883,7 +883,7 @@ class Chat:
                 why = ("you have no internet access: you cannot search or read the web" if not self.hub.is_web_agent(agent)
                        else f"internet access is off on this server ({web_access.ENV} is not set)"
                        if not web_access.server_allows() else f"{str(name)[:60]} is not an internet tool the "
-                                                                "practice approved for you")
+                                                                "organization approved for you")
                 return web_access.refused(self.hub, agent, person, cid, name, args, cause, why)
             return {"body": f"there is no tool called {str(name)[:60]!r}: use one of the tools you were given",
                     "error": True}

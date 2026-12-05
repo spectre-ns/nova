@@ -175,7 +175,7 @@ def _parts():
 
 def _steps():
     """Every step of every shipped workflow that asks for fields, with the fields it asks (the steps a model answers
-    are among them), where a choice read from the practice has a few values, or none."""
+    are among them), where a choice read from the organization has a few values, or none."""
     for name, parts in _parts():
         skills = {sid: sk for part in parts for sid, sk in part.skills.items()}
         for part in parts:

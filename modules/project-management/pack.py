@@ -1,5 +1,5 @@
 """Project management: issues kept in projects, each walking its project's workflow. Business data only, and nothing here
-knows any one practice: a project is a code, a lead and the workflow its issues walk, and an issue is raised, worked
+knows any one organization: a project is a code, a lead and the workflow its issues walk, and an issue is raised, worked
 and done.
 
 What it holds: ``summarize`` (one line for each record, for search and the lists) and ``demo`` (two projects on

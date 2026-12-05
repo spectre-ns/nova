@@ -71,7 +71,7 @@ def shelf(tmp_path, monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     mods = tmp_path / "modules"
     (mods / "shelf" / "workflows").mkdir(parents=True)
-    for real in packmod.MODULES_DIR.iterdir():  # the shipped modules the practice requires stay findable
+    for real in packmod.MODULES_DIR.iterdir():  # the shipped modules the organization requires stay findable
         if real.is_dir() and not (mods / real.name).exists():
             (mods / real.name).symlink_to(real)
     (mods / "shelf" / "module.toml").write_text(MODULE_TOML)
@@ -92,7 +92,7 @@ def _look(hub):
 
 
 def test_a_module_an_overlay_lists_brings_its_providers_to_the_hub_that_starts_later(shelf, tmp_path):
-    """The overlay names the module; it is installed with the practice; a hub that opens the state afterwards (as
+    """The overlay names the module; it is installed with the organization; a hub that opens the state afterwards (as
     serve and agents do) has its provider, and a step that reads it gets what it gives."""
     from nova.hub import Hub
     _, overlay = shelf
@@ -106,7 +106,7 @@ def test_a_module_an_overlay_lists_brings_its_providers_to_the_hub_that_starts_l
 
 
 def test_a_module_installed_later_brings_its_providers(shelf, tmp_path):
-    """Installed by `module install` on a practice that did not list it: its provider is in this hub, and in a hub
+    """Installed by `module install` on an organization that did not list it: its provider is in this hub, and in a hub
     that starts afterwards."""
     from nova.hub import Hub
     state = tmp_path / "state"

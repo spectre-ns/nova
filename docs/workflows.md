@@ -1,6 +1,6 @@
 # Writing workflows
 
-A workflow is how the practice does one piece of work, written as TOML. It is about one **record** (a renewal
+A workflow is how the organization does one piece of work, written as TOML. It is about one **record** (a renewal
 request, a lab result, a job), and it is written as that record's **states** (where the record stops, and the work
 done there) and the **edges** between them (the ways on, and the automations that run on the way), the way an issue
 tracker writes a workflow. Work is done by **roles**, never by named people. Whether a person or an agent does it
@@ -259,7 +259,7 @@ to what was selected; selecting the same thing again does too.
 
 What the marks on the graph say:
 
-- **AI** on a piece of work: an active agent of this practice could take it (hover for the agents' names).
+- **AI** on a piece of work: an active agent of this organization could take it (hover for the agents' names).
 - **A 2** on a way out: it runs two automations as it is taken, each drawn as a box on the way.
 - **auto** and a dotted line: a way out of an automated state, taken with no one's click, by the first one whose
   condition holds. A dashed line is a way offered only when its condition holds.
@@ -416,10 +416,10 @@ to = "on-hold"
 
 The additions are merged into the workflow's authored text (between `# >>> added by the <module> module` and
 `# <<< <module>`) before it is compiled, so the result compiles and runs like any workflow; taking the module out
-takes them out again, and the practice's own later versions of the workflow keep them on. Anything else is refused
+takes them out again, and the organization's own later versions of the workflow keep them on. Anything else is refused
 when the module is installed: keys of the workflow's own (`title`, `[start]`, `[[steps]]`), a state or edge id the
 workflow already has, work or an automation id it already has, and anything on `state = ...` or `edge = ...` but its
-work or automations (a label, an edge's `from`, `to` or `when`). A practice changes or removes what another part owns
+work or automations (a label, an edge's `from`, `to` or `when`). An organization changes or removes what another part owns
 through change control, not by a module.
 
 ### What the record page shows of a move
@@ -686,7 +686,7 @@ with a button per edge (unsigned).
 - `assign_to` and no `role`: the work is that one person's own (reading a document they must follow, and signing
   that they understood it). It goes to them when they are an active person. Nobody else takes it, does it or is
   given it, an agent never does, and it has no `escalate_to` or `people_role`. When there is nobody to do it (the
-  member it names is an agent, or is not active), the practice's escalation role is told. A gate always names a role.
+  member it names is an agent, or is not active), the organization's escalation role is told. A gate always names a role.
 - `requires_links = ["report"]` (tasks and gates): the record must have these links before the work is done. On a
   gate, `{ rel = "report", outcomes = ["send"] }` asks for one only before those decisions. The work's page says what
   is still to link, and of which decisions when only some need it ("Before “Send” is decided, the record needs:
@@ -861,7 +861,7 @@ output is `{advanced, why, code}`, and `code` is `None` when it advanced, else:
 A workflow never advances its own run. A move the record's type refuses, or an answer that does not pass, fails the calling
 step, in words, and changes nothing.
 
-#### message.send to someone outside the practice
+#### message.send to someone outside the organization
 
 `message.send` puts a message in the outbox, where a delivery connector sends it. `to` is `role:<id>`,
 `member:<id>` or a record. A record whose type names its address field goes to that address:
@@ -901,7 +901,7 @@ files = "{{record.signed_letter}}"   # an attachment field's value: one file or 
 
 ### An agent that reads outside words
 
-A step an agent does that reads words from outside the practice (it names `internet`, is for a role a web agent holds, or
+A step an agent does that reads words from outside the organization (it names `internet`, is for a role a web agent holds, or
 reads a provider a module lists as text strangers wrote, `OUTSIDE`) is **outside work**. The agent's answer is only that
 step's output, a draft, and Nova checks the workflow's shape so that no edge saves, sends, posts or starts anything before a
 person has decided on it:
@@ -958,7 +958,7 @@ at = "{{input.appointment}} - 1d"       # one placeholder, optionally moved by +
 ```
 
 `at` takes a date (`2026-12-01`: its midnight), a wall time (`2026-12-01T09:30`) or an instant (`...Z`, or with an
-offset). Dates and wall times are the practice's, in its time zone; durations are counted in real time, so a clock
+offset). Dates and wall times are the organization's, in its time zone; durations are counted in real time, so a clock
 change does not move them. A value that is not a date or a time fails the work and asks the escalation role.
 
 With `for_each`, it waits until `until` holds for every item. Its `role`, if given, gets a notice saying what the
@@ -983,7 +983,7 @@ to = "to-file"
 A task or gate may have `due = "2d"` (or `"4h"`, `"30m"`): when it passes, the item is flagged overdue, and with
 `escalate_to = "<role>"` a notice goes to that role. `priority = "urgent"` puts the work at the top of every queue.
 Work that is due by a date the record holds says so, written as a wait's `at` is: `due = "{{record.due}}"` or
-`due = "{{record.due}} - 2d"`. A date is due at the end of that day in the practice's time zone, a time as it is,
+`due = "{{record.due}} - 2d"`. A date is due at the end of that day in the organization's time zone, a time as it is,
 then moved by the duration; it is worked out as the work opens, so the work says the date its record does (a report
 due on the 26th is reviewed by the 24th and filed by the 26th, not "in 2 days"). The placeholder may move the date
 as any may: `due = "{{record.consent_date + 2y}} - 1d"` is due by the end of the last day an implied consent given
@@ -997,7 +997,7 @@ work opens, in real time.
 ```toml
 [deadline]
 within = "5d"                    # a run still open after this is late
-escalate_to = "practice-manager" # told once (else the practice's escalation role)
+escalate_to = "practice-manager" # told once (else the organization's escalation role)
 
 [trigger]
 schedule = "weekly mon,wed,fri 08:00"
@@ -1035,21 +1035,21 @@ record's History shows. A run someone has begun is left alone, and one whose rec
 touched. Needs `where` and a `record`.
 
 A workflow may refuse a start in its own words: `trigger.start_guard = "<guard>"` names a guard in a module's pack.py `GUARDS`
-(the practice's or a module's), a function `(values, ctx)` (and `hub`, if it takes it) that returns a list of
+(the organization's or a module's), a function `(values, ctx)` (and `hub`, if it takes it) that returns a list of
 problems. It is given the start form's values and `ctx` with `run` (`record`, `subject`, `started_by`, `workflow`),
 `input` and `by`. When it returns problems, the start is refused with them and nothing is made: no run, nothing on the
 track; a person who pressed Start on a record's page sees the words on the start form. A guard whose code is not loaded
-refuses every start, and a workflow naming a guard no part of the practice declares is refused when it is proposed or
+refuses every start, and a workflow naming a guard no part of the organization declares is refused when it is proposed or
 installed (core contract 1.7).
 
 A late run is flagged once, `run.deadline_missed` on the track, and keeps `deadline_at` and `deadline_missed_at` (a
 run that finishes late before the tick sees it is marked too). Schedules: `hourly`, `every 15m` to `every 24h`
 (stretches counted from midnight), `daily 07:00`, `weekdays 07:00`, `weekly mon 08:00` or `weekly mon,wed,fri 08:00`,
-`monthly 1 09:00` (day 1 to 28) or `monthly last 17:00`. Each fires once per slot, by the practice's clock.
+`monthly 1 09:00` (day 1 to 28) or `monthly last 17:00`. Each fires once per slot, by the organization's clock.
 
 ## Blocks: reusable, parameterised work
 
-A block is work the practice builds once (on **Blocks** in the sidebar) and uses in any workflow. Work or an edge
+A block is work the organization builds once (on **Blocks** in the sidebar) and uses in any workflow. Work or an edge
 automation names it with `block` and fills its inputs with `params`; the block's outputs become its output, so later
 work reads `<id>.<output>` as usual.
 
@@ -1085,7 +1085,7 @@ tone = "warm"
   about what it changes (new Python code, a new prompt, a new engine call) and which workflows use it.
 - A run keeps the block versions that were active when it started (`run.blocks`).
 - Work that uses a block takes no `action`, `skill` or `fields`: those come from the block. A failing block fails the
-  work and sends a notice to the practice's escalation role, like any automation.
+  work and sends a notice to the organization's escalation role, like any automation.
 - **A python or external block is a job where Nova is served.** `nova serve` runs workers
   (`--job-workers`, 3 by default; the first takes only python blocks, so a quick screen never waits behind a slow
   engine). There a block automation is not run in the request that makes it ready: it is queued, a worker takes it

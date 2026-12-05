@@ -1,6 +1,6 @@
 # The clinic module
 
-`modules/clinic` is what a family medicine practice runs: its patients, visits, results, prescriptions, referrals,
+`modules/clinic` is what a family medicine organization runs: its patients, visits, results, prescriptions, referrals,
 messages and claims, the workflows that walk them, and the agents that prepare the administrative work. A clinician
 decides and signs; no agent signs a clinical decision. It knows no one clinic: `overlays/harbourview` (Harbourview
 Family Medicine, fictional) is an overlay on the base organization that names one, with its hours, portal, people, agents and demo.
@@ -30,14 +30,14 @@ It requires `correspondence` (the shared `Communication` and the data class `cor
 - **Roles**: `clinic-physician`, `-nurse`, `-front-desk`, `-scheduler`, `-intake-coordinator`,
   `-documentation-assistant`, `-clinical-assistant`, `-billing`, `-practice-manager`, `-medical-director`,
   `-patient-portal`, `-lab-interface`. **Data classes**: `clinic-demographics`, `-intake`, `-visits`, `-clinical`,
-  `-billing`, `-privacy` (and `correspondence`, the shared one). Which roles own the practice's policy
-  (`policy_owner`, `member_admin`) is the practice's say, in its overlay's `pack.toml`.
+  `-billing`, `-privacy` (and `correspondence`, the shared one). Which roles own the organization's policy
+  (`policy_owner`, `member_admin`) is the organization's say, in its overlay's `pack.toml`.
 - **Code** (`pack.py`): the actions `clinic.clock-now`, `clinic.lab-flag`, `clinic.notice-send`, `clinic.patient-details`,
-  `clinic.visit-not-held`, `clinic.visits-missed`, the guards on skills' answers, the stand-ins that let the practice
+  `clinic.visit-not-held`, `clinic.visits-missed`, the guards on skills' answers, the stand-ins that let the organization
   run with no model, and the one-line summaries of its records.
 
-## What a practice brings
+## What an organization brings
 
-Its `[practice]` settings (name, time zone, privacy law, outbox rules), `[[subjects]]` (the patient), `[calendar]`
+Its `[organization]` settings (name, time zone, privacy law, outbox rules), `[[subjects]]` (the patient), `[calendar]`
 (hours, slot length), the booking `[portal]`, its members and agents, and its demo. Another clinic is another overlay on
 the base organization (see `overlays/harbourview`) that `requires = ["clinic>=1", "correspondence>=1"]`.

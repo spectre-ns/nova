@@ -142,7 +142,7 @@ def test_the_api_needs_a_token(server):
 def test_agents_work_over_http_with_their_own_tokens(hub, server):
     tok = token(hub, "intake-agent", by="jo")
     me = json.loads(call(server, "GET", "/api/me", tok)[1])
-    assert me["kind"] == "agent" and me["sponsor"] == "jo" and me["practice"] == "Harbourview Family Medicine"
+    assert me["kind"] == "agent" and me["sponsor"] == "jo" and me["organization"] == "Harbourview Family Medicine"
     runner = AgentRunner(HttpClient(server, tok), hub.models, quiet)
     assert runner.work_once() == 1
     run = run_of(hub, "clinic-new-patient-intake")
@@ -327,7 +327,7 @@ def test_a_policy_owner_installs_modules_from_the_modules_page(hub, server):
     assert call(server, "GET", "/modules/no-such-module", token(hub, "rana"))[0] == 404
     _modules(hub, server)
     page = call(server, "GET", "/modules", token(hub, "rana"))[1]
-    assert page.count("installed, running</span>") == 4  # dms and qms, and the clinic and correspondence the practice builds on
+    assert page.count("installed, running</span>") == 4  # dms and qms, and the clinic and correspondence the organization builds on
     code, page = call(server, "GET", "/modules/qms", token(hub, "rana"))
     assert code == 200 and "nothing to upgrade" in page
     code, _ = call(server, "POST", "/modules/dms/remove", token(hub, "rana"), form={"reason": "x"})
@@ -355,13 +355,13 @@ def test_the_words_a_module_lets_go_unread_are_shown_to_whoever_reviews_it_on_th
     assert "outside: contracts-topic" in said
     cli.main(["module", "review", "dms", "--as", "dr-amara"])
     assert "strangers wrote" not in capsys.readouterr().out
-    # the practice pack on disk: its own code is read the same way before the signature
+    # the organization pack on disk: its own code is read the same way before the signature
     from nova import web_access
     seen = []
     monkeypatch.setattr(web_access, "unread_declared", lambda pack: seen.append(pack.id) or ["unread: shop.say (text): says it"])
     cli.main(["pack", "review", "--as", "rana"])
     said = capsys.readouterr().out
-    assert seen and "unread: shop.say" in said and said.index("unread: shop.say") < said.index("reviewed the practice pack")
+    assert seen and "unread: shop.say" in said and said.index("unread: shop.say") < said.index("reviewed the organization pack")
 
 
 def test_connections_are_off_until_a_second_policy_owner_approves_on_the_page(hub, server):
@@ -370,20 +370,20 @@ def test_connections_are_off_until_a_second_policy_owner_approves_on_the_page(hu
     assert "Data stays in" in page and "Ask to switch it on" in page and 'class="loz success">on' not in page
     assert "No server is switched on" in page
     form = {"roles": "clinic-front-desk", "reason": "desk", "acknowledged": "1", "clients": "Desk app | Canada"}
-    code, page = call(server, "POST", "/settings/connections/practice/ask", rana, form={**form, "acknowledged": ""})
+    code, page = call(server, "POST", "/settings/connections/organization/ask", rana, form={**form, "acknowledged": ""})
     assert code == 200 and "confirm that you checked" in page  # the residency check is not skipped
-    assert call(server, "POST", "/settings/connections/practice/ask", jo, form=form)[0] in (200, 403)
-    assert not hub.db.get_setting("mcp_request:practice") or hub.db.get_setting("mcp_request:practice")["by"] != "jo"
-    assert call(server, "POST", "/settings/connections/practice/ask", rana, form=form)[0] == 303
+    assert call(server, "POST", "/settings/connections/organization/ask", jo, form=form)[0] in (200, 403)
+    assert not hub.db.get_setting("mcp_request:organization") or hub.db.get_setting("mcp_request:organization")["by"] != "jo"
+    assert call(server, "POST", "/settings/connections/organization/ask", rana, form=form)[0] == 303
     page = call(server, "GET", "/settings/connections", rana)[1]
-    assert "waiting for a second policy owner" in page and "/practice/approve" not in page  # not the asker's
-    assert "/practice/approve" in call(server, "GET", "/settings/connections", amara)[1]
-    assert call(server, "POST", "/settings/connections/practice/approve", amara)[0] == 303
+    assert "waiting for a second policy owner" in page and "/organization/approve" not in page  # not the asker's
+    assert "/organization/approve" in call(server, "GET", "/settings/connections", amara)[1]
+    assert call(server, "POST", "/settings/connections/organization/approve", amara)[0] == 303
     code, page = call(server, "POST", "/settings/connections/token", jo,
-                      form={"member": "jo", "servers": "practice", "client": "Desk app"})
+                      form={"member": "jo", "servers": "organization", "client": "Desk app"})
     assert code == 200 and "The new MCP token" in page
     code, page = call(server, "POST", "/settings/connections/token", jo,  # an app nobody named is refused
-                      form={"member": "jo", "servers": "practice", "client": "Cloud chat", "runs_in": "Canada"})
+                      form={"member": "jo", "servers": "organization", "client": "Cloud chat", "runs_in": "Canada"})
     assert "The new MCP token" not in page and "not one a policy owner named" in page
 
 
@@ -603,7 +603,7 @@ def test_the_editors_show_what_a_module_added_but_never_let_it_be_changed(hub, s
     assert "added by the dms-site module" in html.unescape(page)
     assert not any(v["status"] == "proposed" for v in hub.definition_versions("type", "Document"))
     code, page = call(server, "POST", "/define/types/build", rana, form=form + [("note", "same"), ("op", "propose")])
-    assert code == 303  # the practice's own part, proposed from the form: the module's part comes back on its own
+    assert code == 303  # the organization's own part, proposed from the form: the module's part comes back on its own
     prop = next(v for v in hub.definition_versions("type", "Document") if v["status"] == "proposed")["source"]
     assert "# >>> added by the dms-site module" in prop and 'name = "site"' in prop
 
@@ -926,7 +926,7 @@ def test_past_a_list_size_people_are_found_by_typing(hub):
 
 
 def test_a_chart_reads_in_words_not_json(hub):
-    """A clinician reads a result as '5.2 mmol/L', a code as its name, a time as a time in the practice's zone (the
+    """A clinician reads a result as '5.2 mmol/L', a code as its name, a time as a time in the organization's zone (the
     lab sends an instant in UTC), and opens the record."""
     app = App(hub, dev=False)
     pat = hub.records.search("Patient")[0]
@@ -1464,9 +1464,9 @@ def test_a_reference_to_any_record_is_typed_as_its_address(hub, server):
         assert code == 422 and "is not a record&#x27;s address" in page, typed
 
 
-def test_start_work_picks_a_record_type_and_settings_live_in_the_practice_menu(hub, server):
+def test_start_work_picks_a_record_type_and_settings_live_in_the_organization_menu(hub, server):
     """Start work opens one choice: a record type (its create screen opens in the same dialog) or a workflow. The
-    practice's settings are in its menu, top left, and on /settings; the sidebar keeps to the work."""
+    organization's settings are in its menu, top left, and on /settings; the sidebar keeps to the work."""
     rana = _modules(hub, server)
     code, page = call(server, "GET", "/start", rana)
     assert code == 200 and "Create a record" in page and 'href="/records/Document/new" data-modal' in page
@@ -1475,7 +1475,7 @@ def test_start_work_picks_a_record_type_and_settings_live_in_the_practice_menu(h
     code, form = call(server, "GET", "/records/Document/new", rana)
     assert code == 200 and "data-modal-body" in form and 'action="/records/Document"' in form
     home = call(server, "GET", "/", rana)[1]
-    assert 'class="avatar-menu practice-menu"' in home and 'href="/define/types">Record types</a>' not in home
+    assert 'class="avatar-menu organization-menu"' in home and 'href="/define/types">Record types</a>' not in home
     side = home.split('<aside class="side"')[1].split("</aside>")[0]
     assert "Set up" not in side and "/define/types" not in side and "/workflows" not in side
     assert 'href="/records/Document"' in side                    # a module's shortcut is in the sidebar
@@ -1603,7 +1603,7 @@ def test_the_type_builder_says_what_a_type_is_a_kind_of_and_whether_it_is_abstra
 
 
 def test_a_subject_type_with_kinds_asks_which_to_register_and_opens_each_at_the_subjects_address(hub, server):
-    """The practice's subject type with a type under it: the register form asks which kind, makes that kind, and
+    """The organization's subject type with a type under it: the register form asks which kind, makes that kind, and
     every kind's page is at the subjects' address; the list shows each with its type."""
     from test_rules import _in_force
     _in_force(hub, 'id = "Resident"\nextends = "Patient"\nlabel = "Resident"\n[[field]]\nname = "farm"\n'
@@ -1686,8 +1686,8 @@ def test_settings_are_a_screen_of_their_own_with_a_ribbon(hub, server):
 
 
 def test_the_ribbon_shows_a_member_only_what_they_may_use(hub, server):
-    """A member who is not a policy owner sees the set up items, and no audit; the practice menu is small: the
-    practice, Settings and Home, the setup items being in the ribbon."""
+    """A member who is not a policy owner sees the set up items, and no audit; the organization menu is small: the
+    organization, Settings and Home, the setup items being in the ribbon."""
     jo = token(hub, "jo")
     page = call(server, "GET", "/settings", jo)[1]
     rib = _ribbon(page)
@@ -1698,35 +1698,43 @@ def test_the_ribbon_shows_a_member_only_what_they_may_use(hub, server):
     full = _ribbon(call(server, "GET", "/settings", token(hub, "rana"))[1])
     assert 'href="/track"' in full and 'href="/access"' in full and "Audit" in full
     home = call(server, "GET", "/", jo)[1]
-    menu = home.split('id="practice-menu"')[1].split("</div></div>")[0]
-    assert 'href="/settings">Practice settings</a>' in menu and 'href="/">Home</a>' in menu
+    menu = home.split('id="organization-menu"')[1].split("</div></div>")[0]
+    assert 'href="/settings">Organization settings</a>' in menu and 'href="/">Home</a>' in menu
     for gone in ("/team", "/modules", "/workflows", "/define/", "/blocks", "/track", "/access", "/outbox"):
         assert f'href="{gone}' not in menu
 
 
-def test_a_policy_owner_changes_the_practice_on_its_settings_page(hub, server):
-    """The practice's name, code, contact details, who hears when work is stuck and its shortcuts are a page in the
-    settings for its policy owners; who the practice is (its law, where data stays) is shown and fixed."""
+def test_the_older_address_of_the_organization_settings_page_goes_to_the_new_one(hub, server):
+    """``/settings/practice`` was the page before the word changed: a bookmark of it is sent on to the new address."""
+    req = urllib.request.Request(server + "/settings/practice", headers={"Authorization": f"Bearer {token(hub, 'rana')}"})
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        opener.open(req)
+    assert exc.value.code == 303 and exc.value.headers["Location"] == "/settings/organization"
+
+
+def test_a_policy_owner_changes_the_organization_on_its_settings_page(hub, server):
+    """The organization's name, code, contact details, who hears when work is stuck and its shortcuts are a page in the
+    settings for its policy owners; who the organization is (its law, where data stays) is shown and fixed."""
     rana, jo = token(hub, "rana"), token(hub, "jo")
-    assert 'href="/settings/practice"' in _ribbon(call(server, "GET", "/settings", rana)[1])
-    assert 'href="/settings/practice"' not in _ribbon(call(server, "GET", "/settings", jo)[1])
-    assert call(server, "GET", "/settings/practice", jo)[0] == 403
-    page = html.unescape(call(server, "GET", "/settings/practice", rana)[1])
-    assert '<nav class="ribbon"' in page and "Who the practice is" in page and "PHIA" in page
+    assert 'href="/settings/organization"' in _ribbon(call(server, "GET", "/settings", rana)[1])
+    assert 'href="/settings/organization"' not in _ribbon(call(server, "GET", "/settings", jo)[1])
+    assert call(server, "GET", "/settings/organization", jo)[0] == 403
+    page = html.unescape(call(server, "GET", "/settings/organization", rana)[1])
+    assert '<nav class="ribbon"' in page and "Who the organization is" in page and "PHIA" in page
     assert 'name="data_residency"' not in page and 'name="privacy_law"' not in page
     form = {"name": "Harbourview Family Health", "code": "HFH", "phone": "902-555-0100", "email": "front@example.org",
             "address": "1 Harbour St", "website": "https://example.org", "timezone": "America/Halifax",
             "escalation_role": "clinic-practice-manager", "_shortcuts": "1", "shortcuts": "Observation"}
-    status, page = call(server, "POST", "/settings/practice", rana, form=form)
+    status, page = call(server, "POST", "/settings/organization", rana, form=form)
     assert status == 200 and "are saved" in page
-    assert hub.practice["name"] == "Harbourview Family Health" and hub.practice["shortcuts"] == ["Observation"]
+    assert hub.organization["name"] == "Harbourview Family Health" and hub.organization["shortcuts"] == ["Observation"]
     home = call(server, "GET", "/", rana)[1]
     assert "Harbourview Family Health" in home and '<span class="mark">HFH</span>' in home
     assert 'href="/records/Encounter"' not in home.split('<nav class="sidebar"')[-1].split("</nav>")[0]
-    status, page = call(server, "POST", "/settings/practice", rana, form={**form, "timezone": "Mars/Base",
+    status, page = call(server, "POST", "/settings/organization", rana, form={**form, "timezone": "Mars/Base",
                                                                           "name": "Kept while refused"})
     assert status == 422 and "Mars/Base" in page and "Kept while refused" in page and "time zone" in page
-    assert hub.practice["name"] == "Harbourview Family Health"
+    assert hub.organization["name"] == "Harbourview Family Health"
 
 
 # ------------------------------------------------------------------------------- parts: records that live in an owner
@@ -1880,8 +1888,8 @@ def test_every_member_opens_the_calendar(hub, server):
         hub.engine.now().weekday() >= 5  # a weekend's week view starts the coming week's open days
 
 
-def test_the_calendar_today_and_now_are_the_practices(hub, server):
-    """A Halifax practice on a UTC server. At 00:30 UTC on Tuesday it is 20:30 on Monday in Halifax: the calendar
+def test_the_calendar_today_and_now_are_the_organizations(hub, server):
+    """A Halifax organization on a UTC server. At 00:30 UTC on Tuesday it is 20:30 on Monday in Halifax: the calendar
     opens on Monday, marks Monday as today, and offers no more of Monday's slots."""
     from datetime import datetime, timezone
     hub.engine._now = datetime(2030, 1, 8, 0, 30, tzinfo=timezone.utc)
@@ -1899,8 +1907,8 @@ def test_the_calendar_today_and_now_are_the_practices(hub, server):
     assert 'class="cal-now" style="grid-row:5;' in page
 
 
-def test_pages_show_times_in_the_practices_zone(hub, server):
-    """Work items and the track keep instants in UTC; a page shows them in the practice's zone (Halifax, -4)."""
+def test_pages_show_times_in_the_organizations_zone(hub, server):
+    """Work items and the track keep instants in UTC; a page shows them in the organization's zone (Halifax, -4)."""
     it = hub.db.items.find_one({"status": "open", "kind": "notice"}) or hub.db.items.find_one({"status": "open"})
     hub.db.items.set(it["id"], {"created_at": "2026-11-23T00:30:00Z", "assignee": "jo"})
     # the item's own page (open work on a record is done on the record's page; this is the page a notice keeps)
@@ -2139,9 +2147,9 @@ def test_a_patients_page_shows_their_upcoming_visits(hub, server):
 def test_the_clinic_keeps_one_booking_type_the_visit(hub, server):
     """The clinic has one record for a booking and the visit it becomes, the Visit; there is no Appointment type."""
     assert hub.pack.version == "6.0" and hub.of_base("Booking") == ["Encounter"]
-    assert hub.record_type("Appointment") is None and "Appointment" not in json.dumps(hub.practice.get("shortcuts"))
+    assert hub.record_type("Appointment") is None and "Appointment" not in json.dumps(hub.organization.get("shortcuts"))
     assert call(server, "GET", "/records/Appointment", token(hub, "jo"))[0] in (404, 422)
-    assert hub.db.get_setting("pack_upgrades_done") == list(hub.pack.upgrades)  # a new practice has none left to run
+    assert hub.db.get_setting("pack_upgrades_done") == list(hub.pack.upgrades)  # a new organization has none left to run
 
 
 def _theme_tokens():
@@ -2674,7 +2682,7 @@ def test_breaking_the_glass_from_the_page_opens_it_under_a_banner(hub, server):
     page = html.unescape(call(server, "GET", f"/records/{cond}", noor)[1])
     assert "Emergency access" in page and "Depressive disorder" in page and "privacy officer reviews it" in page
     banner = page.split('id="override-banner"', 1)[1].split("</div>", 1)[0]
-    assert "UTC" not in banner and re.search(r"Until \d\d:\d\d\.", banner)  # practice time
+    assert "UTC" not in banner and re.search(r"Until \d\d:\d\d\.", banner)  # organization time
     rana = html.unescape(call(server, "GET", "/", token(hub, "rana"))[1])
     assert "Review: Noor Siddiqui used emergency access to" in rana and "Unresponsive" not in rana
 
@@ -2776,7 +2784,7 @@ def test_role_editors_say_why_a_role_waits_and_lead_with_those_given_at_once(hub
         if r["id"] not in beyond and r["id"] not in hub.privileged_roles():
             assert roles.index(f'value="{r["id"]}"') < head, r["id"]
     # an agent's page marks the roles its sponsor does not reach
-    admin = next(m for m in hub.members("person") if hub.can(m, "member_admin", "practice:main"))
+    admin = next(m for m in hub.members("person") if hub.can(m, "member_admin", "organization:main"))
     for agent in hub.members():
         if agent["kind"] == "person" or not agent["sponsor"]:
             continue
@@ -2788,7 +2796,7 @@ def test_role_editors_say_why_a_role_waits_and_lead_with_those_given_at_once(hub
 
 def test_the_sponsor_picker_offers_only_people_who_reach_as_far(hub):
     app = App(hub, dev=False)
-    admin = next(m for m in hub.members("person") if hub.can(m, "member_admin", "practice:main"))
+    admin = next(m for m in hub.members("person") if hub.can(m, "member_admin", "organization:main"))
     left_out = 0
     for m in hub.members():
         if m["kind"] == "person" or m["status"] != "active":
@@ -2806,7 +2814,7 @@ def test_the_sponsor_picker_offers_only_people_who_reach_as_far(hub):
 
 def test_the_switch_off_form_says_who_could_take_each_dependent(hub):
     app = App(hub, dev=False)
-    admin = next(m for m in hub.members("person") if hub.can(m, "member_admin", "practice:main"))
+    admin = next(m for m in hub.members("person") if hub.can(m, "member_admin", "organization:main"))
     seen = 0
     for p in hub.members("person"):
         if p["id"] == admin["id"] or not hub.dependents(p["id"]):
@@ -2910,9 +2918,9 @@ def test_signing_out_clears_the_demo_sign_in_as_cookie_too(server):
     assert any(c.startswith("nova_as=;") and "Max-Age=0" in c for c in got)
 
 
-def test_the_top_bar_names_practice_settings_and_my_settings_apart(hub, server):
+def test_the_top_bar_names_organization_settings_and_my_settings_apart(hub, server):
     page = call(server, "GET", "/", token(hub, "rana"))[1]
-    assert ">Practice settings</a>" in page and ">My settings</a>" in page
+    assert ">Organization settings</a>" in page and ">My settings</a>" in page
     assert ">Settings</a>" not in page
 
 

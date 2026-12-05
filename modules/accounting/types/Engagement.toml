@@ -103,7 +103,7 @@ their independence of the client before it is accepted."""
 name = "quality_reviewer"
 label = "Engagement quality reviewer"
 type = "member"
-help = """For an engagement the firm's policy gives a quality review (every audit, [practice.accounting.assurance] \
+help = """For an engagement the firm's policy gives a quality review (every audit, [organization.accounting.assurance] \
 quality_review; CSQM 2): a partner who is not on the team reviews the \
 engagement before its report is signed. Not one of the team."""
 

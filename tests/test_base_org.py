@@ -22,13 +22,13 @@ def modules_on_offer(monkeypatch):
     monkeypatch.setattr(packmod, "MODULES_DIR", MODS)
 
 
-def _overlay(where: Path, head: str = 'requires = ["gadgets>=2"]\n', practice: str = "", subjects: str = SUBJECT,
+def _overlay(where: Path, head: str = 'requires = ["gadgets>=2"]\n', organization: str = "", subjects: str = SUBJECT,
              name: str = "shopfront") -> Path:
     d = where / name
     d.mkdir(parents=True)
     members = ('\n[[members]]\nid = "ola"\nname = "Ola Reid"\nroles = ["gadget-keeper"]\nowner = true\n')
-    (d / "pack.toml").write_text(f'base = "base"\n{head}\n[practice]\nname = "Shopfront"\ntimezone = "America/Halifax"\n'
-                                 f'escalation_role = "gadget-keeper"\n{practice}{subjects}{members}')
+    (d / "pack.toml").write_text(f'base = "base"\n{head}\n[organization]\nname = "Shopfront"\ntimezone = "America/Halifax"\n'
+                                 f'escalation_role = "gadget-keeper"\n{organization}{subjects}{members}')
     return d
 
 
@@ -37,7 +37,7 @@ def test_the_base_organization_ships_with_nova_and_brings_no_types():
     assert d == ROOT / "base" and (d / "base.toml").exists()
     assert not (d / "types").exists() and not (d / "pack.py").exists()
     b = packmod.load_base()
-    assert b.dir == d and b.version and b.practice["requires_core"] and b.requires == []
+    assert b.dir == d and b.version and b.organization["requires_core"] and b.requires == []
     assert b.digest == packmod.load_base().digest  # the same files read the same
 
 
@@ -76,10 +76,10 @@ def test_a_missing_base_organization_is_named(tmp_path, monkeypatch):
 def test_an_overlay_stands_on_the_base_with_the_modules_it_requires(tmp_path):
     d = _overlay(tmp_path)
     p = packmod.load(str(d), run_code=False)
-    assert p.base == "base" and p.kind == "practice" and p.id == "shopfront"
+    assert p.base == "base" and p.kind == "organization" and p.id == "shopfront"
     assert p.requires == ["gadgets"] and p.requires_version == {"gadgets": "2"}
     assert [m.id for m in p.modules] == ["gadgets"] and p.subject_type == "Gadget"
-    assert p.role_ids() >= {"gadget-keeper"} and p.practice["requires_core"] == "1"  # the base's setting reaches it
+    assert p.role_ids() >= {"gadget-keeper"} and p.organization["requires_core"] == "1"  # the base's setting reaches it
     assert not p.type_sources and "Gadget" in p.modules[0].type_sources  # the types are the module's
     assert p.module is None and p.module_sha256 == ""
 
@@ -95,7 +95,7 @@ def test_the_overlay_s_digest_covers_the_base_too(tmp_path, monkeypatch):
     assert packmod.digest(d) != before
 
 
-def test_requires_merge_with_the_base_s_and_the_practice_table(tmp_path, monkeypatch):
+def test_requires_merge_with_the_base_s_and_the_organization_table(tmp_path, monkeypatch):
     base = tmp_path / "base"
     shutil.copytree(ROOT / "base", base)
     (base / "base.toml").write_text((ROOT / "base" / "base.toml").read_text().replace(
@@ -111,8 +111,8 @@ def test_requires_merge_with_the_base_s_and_the_practice_table(tmp_path, monkeyp
     assert ("requires", "shopfront") in why["tags"] and ("requires", "shopfront") in why["gadgets"]
 
 
-def test_a_requires_in_the_practice_table_is_the_same_as_one_at_the_top(tmp_path):
-    d = _overlay(tmp_path, head="", practice='requires = ["gadgets>=2"]\n')
+def test_a_requires_in_the_organization_table_is_the_same_as_one_at_the_top(tmp_path):
+    d = _overlay(tmp_path, head="", organization='requires = ["gadgets>=2"]\n')
     p = packmod.load(str(d), run_code=False)
     assert p.requires == ["gadgets"] and p.requires_version == {"gadgets": "2"}
 
@@ -191,7 +191,7 @@ def test_a_generated_list_adds_no_second_sidebar_entry_for_a_type_that_has_one(t
     """The base organization's list of every type stays out of the sidebar where a subject or a shortcut already
     gives that type its entry; the types with none keep theirs."""
     from nova.web.server import App
-    d = _overlay(tmp_path, head='requires = ["gadgets>=2", "tags>=1"]\n', practice='shortcuts = ["Tag"]\n')
+    d = _overlay(tmp_path, head='requires = ["gadgets>=2", "tags>=1"]\n', organization='shortcuts = ["Tag"]\n')
     hub = Hub(tmp_path / "state", pack=str(d))
     hub.install(str(d))
     ola = hub.member("ola")

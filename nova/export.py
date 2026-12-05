@@ -143,7 +143,7 @@ def _walk(value, parts: list[str], fn):
 def fhir_resource(hub, rt, rec: dict) -> dict:
     """A record as a FHIR R4 resource: its own elements (the keys its fields declare), ``resourceType``, ``id`` and
     ``meta.versionId``/``meta.lastUpdated``; references as ``{"reference": "Type/id"}``, a member as a reference to
-    the practice's member type, a file the hub keeps as an Attachment (its name, type and size)."""
+    the organization's member type, a file the hub keeps as an Attachment (its name, type and size)."""
     if not is_fhir(rt):
         raise Invalid(f"{rt.label if rt else rec.get('resourceType')} records are not FHIR resources")
     keys = {f["path"].split(".")[0] for f in rt.fields}
@@ -183,7 +183,7 @@ def fhir_resource(hub, rt, rec: dict) -> dict:
             parts = f["path"].split(".")
             if parts[0] in out:
                 out = _walk(out, parts, lambda v, fn=fn: [fn(x) for x in v] if isinstance(v, list) else fn(v))
-    if own:  # the practice's own fields (plan_code): FHIR keeps them as extensions, never as unknown elements
+    if own:  # the organization's own fields (plan_code): FHIR keeps them as extensions, never as unknown elements
         tables = {f["path"] for f in rt.fields if f["type"] == "table"}
         ext = []
         for k in own:
@@ -535,7 +535,7 @@ def _check_format(fmt: str, allowed: list[str], what: str) -> None:
 
 def _stamp(hub, member) -> str:
     return (f"Exported by {member.get('name') or member['id']} on {utcnow()[:16].replace('T', ' ')} UTC from "
-            f"{hub.practice.get('name') or 'the hub'}. Every record in it was recorded as read.")
+            f"{hub.organization.get('name') or 'the hub'}. Every record in it was recorded as read.")
 
 
 def record(hub, member, ref: str, fmt: str) -> Export:
@@ -627,7 +627,7 @@ def records_list(hub, member, rtype: str, fmt: str, *, text: str | None = None, 
         raise NotFound(f"there is no record type {rtype}")
     _check_format(fmt, offered(hub, rtype, "list"), a_label(rt))
     if every:
-        hub.require(member, "policy_owner", "practice:main", f"export every {schema.mid_sentence(rt.label)} record (a bulk export)")
+        hub.require(member, "policy_owner", "organization:main", f"export every {schema.mid_sentence(rt.label)} record (a bulk export)")
     hub.require(member, "reader", f"data_class:{rt.data_class}", f"read {hub.records_words(rtype)}")
     recs = hub.search_records(member, rtype, limit=None if every else limit, text=None if every else (text or None))
     recs = _framed(hub, member, recs)
@@ -661,7 +661,7 @@ def gather(hub, member, ref: str) -> tuple[list[dict], int]:
     are counted, once each. Nothing is logged here: the export that uses it logs what it holds."""
     rtype, _, rid = ref.partition("/")
     if rtype not in hub.subject_types():
-        raise Invalid(f"{rtype} is not what the practice's work is about; export one record instead")
+        raise Invalid(f"{rtype} is not what the organization's work is about; export one record instead")
     hub.require(member, "reader", f"data_class:{hub.class_of(rtype)}", f"read {hub.records_words(rtype)}")
     subject = hub.read_record(member, ref)  # refused when out of their reach, as opening it is
     members = hub.member_types()
@@ -767,9 +767,9 @@ def everything(hub, member, fmt: str = "ndjson") -> tuple[dict[str, bytes], dict
     """The whole hub, for a policy owner: one file per record type the owner may read (FHIR NDJSON for a FHIR type,
     JSON lines in the hub's own shape for the others; or ``csv``), and a manifest in the shape of a FHIR Bulk Data
     export's. Types the owner may not read are left out and counted."""
-    hub.require(member, "policy_owner", "practice:main", "export the whole practice (a bulk export)")
+    hub.require(member, "policy_owner", "organization:main", "export the whole organization (a bulk export)")
     if fmt not in ("ndjson", "csv"):
-        raise Invalid("the whole practice exports as ndjson or csv")
+        raise Invalid("the whole organization exports as ndjson or csv")
     files: dict[str, bytes] = {}
     output, left_out, refs = [], [], []
     for t, rt in hub.record_types().items():
@@ -799,7 +799,7 @@ def everything(hub, member, fmt: str = "ndjson") -> tuple[dict[str, bytes], dict
         refs += [f"{t}/{r['id']}" for r in recs]
     manifest = {"transactionTime": _fhir_instant(utcnow()), "requiresAccessToken": False, "output": output,
                 "error": [], "left_out": left_out, "exported_by": member["id"],
-                "practice": hub.practice.get("name")}
+                "organization": hub.organization.get("name")}
     _log(hub, member, refs, fmt, what="records:*", data={"bulk": True, "scope": "hub",
                                                         "left_out": sum(x["count"] for x in left_out)})
     files["manifest.json"] = json.dumps(manifest, indent=1, default=decimals.jsonable).encode()

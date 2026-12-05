@@ -46,7 +46,7 @@ def test_init_takes_an_overlay_only(scratch, capsys):
 def test_an_overlay_that_does_not_stand_on_the_base_is_refused_before_anything_is_dropped(scratch, tmp_path):
     d = tmp_path / "yard"
     d.mkdir()
-    (d / "pack.toml").write_text('[practice]\nname = "Yard"\ntimezone = "America/Halifax"\n')
+    (d / "pack.toml").write_text('[organization]\nname = "Yard"\ntimezone = "America/Halifax"\n')
     with pytest.raises(SystemExit, match="names no base"):
         cli.main(["--state", str(scratch), "init", "--overlay", str(d), "--force"])
 

@@ -1,4 +1,4 @@
-"""The contracts module, installed with the wiki in a practice that is not a clinic (the accounting firm of tests/packs/accounting, with
+"""The contracts module, installed with the wiki in an organization that is not a clinic (the accounting firm of tests/packs/accounting, with
 one analyst agent that has internet access added): the monthly batch of new SBIR topics (collected by a stand-in or a fake
 SBIR.gov, or read from an export), the analyst's review that a person keeps as a wiki page, the proposals picked from it, and
 each proposal's walk through SME and management review to the agency's answer.
@@ -72,7 +72,7 @@ plural = "SBIR proposals"
 def pack_dir(tmp_path_factory):
     copy = tmp_path_factory.mktemp("contracts") / "accounting"
     shutil.copytree(ACCOUNTING, copy, ignore=shutil.ignore_patterns("__pycache__"))
-    # the practice names its modules, so its [types.*] words reach the module's types
+    # the organization names its modules, so its [types.*] words reach the module's types
     (copy / "pack.toml").write_text('modules = ["wiki", "contracts"]\n' + (copy / "pack.toml").read_text() + INTERNET)
     return str(copy)
 
@@ -84,7 +84,7 @@ def _lib(h):
 @pytest.fixture
 def firm(monkeypatch, pack_dir):
     """The firm with the wiki and contracts. Lee leads (and is a wiki owner and a manager's peer), Kim and Ana are SMEs, Mia is a
-    manager, Pat holds nothing. The analyst agent holds the module's role and skills and is the practice's one web agent. The
+    manager, Pat holds nothing. The analyst agent holds the module's role and skills and is the organization's one web agent. The
     company's pages are published, and the settings say the stand-in is in."""
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.setenv(web_access.ENV, "1")
@@ -104,7 +104,7 @@ def firm(monkeypatch, pack_dir):
                        ("role:contracts-sme", "assignee", member_ref("kim")), ("role:contracts-sme", "assignee", member_ref("ana")),
                        ("role:contracts-analyst", "assignee", member_ref(AGENT))])
         h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["contracts-review", "contracts-application"]}})
-        h.db.set_setting("practice_local", SETTINGS)
+        h.db.set_setting("organization_local", SETTINGS)
         lb = _lib(h)
         me = {"id": "pack:contracts", "kind": "automation", "name": "Demo", "status": "active"}   # a page made published, as a demo does
         home = h.create_record(me, "WikiSpace", {"name": "SBIR opportunities"})
@@ -117,7 +117,7 @@ def firm(monkeypatch, pack_dir):
 
 
 def settings_with(h, **changes):
-    h.db.set_setting("practice_local", {"contracts": {**SETTINGS["contracts"], **changes}})
+    h.db.set_setting("organization_local", {"contracts": {**SETTINGS["contracts"], **changes}})
 
 
 def batches(h):
@@ -314,7 +314,7 @@ def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     for m in members.values():
         if m.get("kind") == "agent":
             assert not set(m.get("roles") or []) & {"contracts-lead", "contracts-manager", "contracts-sme"}, m["id"]
-    assert overlay["practice"]["contracts"]["stand_in"] is True and overlay["practice"]["contracts"]["lead"] in members
+    assert overlay["organization"]["contracts"]["stand_in"] is True and overlay["organization"]["contracts"]["lead"] in members
 
 
 def test_the_overlay_says_its_own_words_for_the_module_s_roles():
@@ -328,8 +328,8 @@ def test_the_overlay_says_its_own_words_for_the_module_s_roles():
 
 # --------------------------------------------------------------------------------------------- the module installs
 def test_the_module_names_no_one_program_in_its_types_roles_views_skills_and_workflows():
-    """The types are keyed CB and CP and labelled Contract batch and Contract proposal until a practice says its own; SBIR is a program
-    the practice follows and SBIR.gov a source the module reads, never a name its types, roles or words carry."""
+    """The types are keyed CB and CP and labelled Contract batch and Contract proposal until an organization says its own; SBIR is a program
+    the organization follows and SBIR.gov a source the module reads, never a name its types, roles or words carry."""
     for tid, key, label in (("ContractBatch", "CB", "Contract batch"), ("ContractProposal", "CP", "Contract proposal")):
         doc = tomllib.loads((MODULE / "types" / f"{tid}.toml").read_text())
         assert (doc["id"], doc["key"], doc["label"]) == (tid, key, label) and "SBIR" not in doc["plural"] + doc["summary"]
@@ -348,9 +348,9 @@ def test_the_firm_chose_its_keys_and_words_in_its_own_pack_and_the_module_s_batc
         ("SBIRB", "SBIR batch"), ("SBIR", "SBIR proposal")]
     assert {(o["kind"], o["id"]) for o in firm.overlay_overrides()} == {("type", "ContractBatch"), ("type", "ContractProposal")}
     assert firm._lib.config.settings(firm)["name"] == "SBIR"
-    firm.db.set_setting("practice_local", {"contracts": {k: v for k, v in SETTINGS["contracts"].items() if k not in ("name", "space")}})
+    firm.db.set_setting("organization_local", {"contracts": {k: v for k, v in SETTINGS["contracts"].items() if k not in ("name", "space")}})
     cfg = firm._lib.config.settings(firm)
-    assert cfg["name"] == "Contract" and cfg["space"] == "Contract opportunities"   # the module's own words when the practice says none
+    assert cfg["name"] == "Contract" and cfg["space"] == "Contract opportunities"   # the module's own words when the organization says none
 
 
 def test_the_module_installs_with_the_wiki_and_its_workflows_pass_the_core_s_checks(firm):
@@ -364,7 +364,7 @@ def test_the_module_installs_with_the_wiki_and_its_workflows_pass_the_core_s_che
     for w in firm.workflows():
         if w["workflow"].id.startswith("contracts-"):
             assert web_access.problems_in(firm, w["workflow"], web_roles) == [], w["workflow"].id
-    assert firm.skill("contracts-review").practice_rules is False and firm.skill("contracts-application").practice_rules is False
+    assert firm.skill("contracts-review").organization_rules is False and firm.skill("contracts-application").organization_rules is False
 
 
 def test_nothing_an_agent_holds_reads_the_class(firm):
@@ -469,7 +469,7 @@ def test_an_export_writes_what_it_was_narrowed_by_too(firm, monkeypatch):
     assert read(firm, ref)["narrowed_to"] == "Agencies: NSF · Programs: SBIR, STTR · Keywords: cloud"
 
 
-def test_the_filters_keep_what_the_practice_follows(firm):
+def test_the_filters_keep_what_the_organization_follows(firm):
     settings_with(firm, programs=["STTR"], keywords=[])
     ref = opened(firm)
     assert [r["topic_number"] for r in read(firm, ref)["topics"]] == ["DEMO-S03-01", "DEMO-S03-02"]
@@ -631,7 +631,7 @@ def test_the_lead_loads_a_csv_export_with_a_topic_on_each_row(firm, monkeypatch)
     assert all(r["link"].startswith("https://") for r in b["topics"])
 
 
-def test_an_export_is_kept_to_the_agencies_the_practice_follows(firm, monkeypatch):
+def test_an_export_is_kept_to_the_agencies_the_organization_follows(firm, monkeypatch):
     ref = to_load(firm, monkeypatch, agencies=["DOE", "NASA"])
     attach(firm, ref, json.dumps(standin_solicitations(firm)).encode())
     decide(firm, "lee", ref, "contracts-batch", "load", "loaded")
@@ -764,7 +764,7 @@ def test_the_analyst_is_shown_the_topics_framed_and_the_companys_pages_and_reads
     assert not firm.db.events.find_one({"actor": AGENT, "action": "outside.called"})   # the call, if any, is Nova's own
 
 
-def test_a_page_the_practice_names_that_is_missing_or_not_published_is_said_so_and_never_read(firm):
+def test_a_page_the_organization_names_that_is_missing_or_not_published_is_said_so_and_never_read(firm):
     settings_with(firm, company_pages=[*COMPANY, "Past performance: nothing here", "SBIR opportunities"])
     firm.update_record(firm.member("lee"), "WikiPage/" + next(p["id"] for p in firm.records.search("WikiPage", limit=None)
                                                               if p["title"] == "Capability statement"), {**next(
@@ -944,7 +944,7 @@ def test_accepting_is_refused_in_words_when_nothing_is_assigned_or_an_assignee_i
     assign_on_page(firm, ref, {"DEMO-C01-01": "pat"})                      # a member who holds nothing
     assert say() == ["@pat (for DEMO-C01-01) does not hold the subject-matter expert role: assign someone who does."]
     assign_on_page(firm, ref, {"DEMO-C01-01": "nobody-here"})
-    assert say() == ["@nobody-here (for DEMO-C01-01) is not an active member of the practice: assign a person who is."]
+    assert say() == ["@nobody-here (for DEMO-C01-01) is not an active member of the organization: assign a person who is."]
     pg = ref
     body = read(firm, pg)["body"]
     clean = re.sub(r" @(pat|nobody-here) \|", "  |", body)
@@ -1443,10 +1443,10 @@ def test_an_agent_not_listed_in_internet_agents_is_refused_the_steps_and_not_rou
     run = run_of(firm, ref, "contracts-batch")
     item = firm.db.items.find_one({"run_id": run["id"], "step_id": "review"})
     ok, why = firm.engine.eligibility(agent, item)
-    assert not ok and "reads words written outside the practice" in why and "only one with internet access" in why
+    assert not ok and "reads words written outside the organization" in why and "only one with internet access" in why
     step = firm.workflow(run["workflow_id"], run["version"])[0].step("review")
     assert not firm.engine.agents_could(step) and web_access.plain_barred(firm, agent, step)
-    with pytest.raises(Denied, match="reads words written outside the practice"):
+    with pytest.raises(Denied, match="reads words written outside the organization"):
         firm.engine.claim(agent, item["id"])
     assert web_access.plain_barred(firm, firm.member("lee"), step) is None                        # people are not affected
     assert run_all_local(firm, log=quiet) == 0 and firm.db.items.get(item["id"])["status"] == "open"
@@ -1512,7 +1512,7 @@ def test_the_demo_makes_the_company_s_pages_and_a_collected_batch_and_does_nothi
     assert not firm.db.events.find_one({"action": "outside.called"})
 
 
-def test_it_names_no_practice_and_holds_nothing_about_the_people_a_practice_serves():
+def test_it_names_no_organization_and_holds_nothing_about_the_people_an_organization_serves():
     words = " ".join(p.read_text().lower() for p in MODULE.rglob("*") if p.suffix in (".toml", ".py") and p.is_file())
     for banned in ("patient", "clinic", "diagnos", "hub-erp"):
         assert banned not in words, banned

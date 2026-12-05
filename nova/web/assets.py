@@ -111,9 +111,9 @@ color:var(--brand-fg);display:grid;place-items:center;font-size:11px;font-weight
 .me{display:flex;align-items:center;gap:8px;white-space:nowrap}
 /* avatar menu: <div class="avatar-menu"><button aria-haspopup="menu" aria-expanded="false">..</button><div role="menu" hidden>..</div></div> */
 .avatar-menu{position:relative}
-.practice-menu>button.logo{padding:4px 8px;height:auto;min-height:32px;font-weight:600}
-.practice-menu>button.logo span{max-width:220px;overflow:hidden;text-overflow:ellipsis}
-.practice-menu [role=menu]{left:0;right:auto}
+.organization-menu>button.logo{padding:4px 8px;height:auto;min-height:32px;font-weight:600}
+.organization-menu>button.logo span{max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.organization-menu [role=menu]{left:0;right:auto}
 .avatar-menu .menu-sec{padding:8px 16px 2px;font-size:11px;line-height:16px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--subtlest)}
 h2.pick-head{font-size:14px;line-height:20px;margin:16px 0 2px}h2.pick-head:first-child{margin-top:0}
 .avatar-menu>button{display:inline-flex;align-items:center;gap:8px;background:transparent;color:var(--fg);padding:0 8px 0 4px;
@@ -156,8 +156,8 @@ color:var(--subtlest);list-style:none;text-align:center}
 .shell{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:calc(100vh - 56px)}
 .side{background:var(--surface);border-right:1px solid var(--border);padding:16px 8px;position:sticky;top:56px;
 height:calc(100vh - 56px);overflow-y:auto}
-.side .practice{display:flex;gap:8px;align-items:center;padding:4px 12px 16px}
-.side .practice b{display:block}.side .practice span{font-size:12px;line-height:16px;color:var(--subtlest)}
+.side .organization{display:flex;gap:8px;align-items:center;padding:4px 12px 16px}
+.side .organization b{display:block}.side .organization span{font-size:12px;line-height:16px;color:var(--subtlest)}
 .side .sec{font-size:12px;line-height:16px;font-weight:600;color:var(--subtlest);margin:16px 12px 4px}
 .side a.nav,.side .nav a{position:relative;display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:3px;
 color:var(--subtle);font-weight:500}
@@ -1028,7 +1028,7 @@ fieldset.fb-chips{margin:0}fieldset.fb-chips[aria-invalid=true]{outline:2px soli
   .issue.wide>.issue-side{order:1}
   .details{position:static}
 }
-/* the practice calendar: a column per member per day, rows of slots; a list on a phone */
+/* the organization calendar: a column per member per day, rows of slots; a list on a phone */
 .cal-bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin:0 0 12px}
 .cal-nav,.cal-views,.cal-who{display:flex;gap:4px;align-items:center;margin:0}
 .cal-who select{width:auto;margin:0}.cal-who label{margin:0}
@@ -1323,7 +1323,7 @@ document.querySelectorAll("textarea[data-check]").forEach((t) => {
   t.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(check, 500); });
   if (t.value.trim() && !s.dataset.checked) check();
 });
-// An agent profile's model: choosing one the practice has not yet listed for the agent says where its work would go.
+// An agent profile's model: choosing one the organization has not yet listed for the agent says where its work would go.
 document.querySelectorAll("select[data-asks-note]").forEach((sel) => {
   const note = document.getElementById(sel.dataset.asksNote);
   const sync = () => {
@@ -2973,7 +2973,7 @@ function editor(root, boot) {
       put(el("fieldset", {}, el("legend", {}, "Where the record goes"),
         owner === wf.start ? null : select("Sends the record instead to", s, "to", stateOptions(), { blank: "nowhere else: it goes where the way goes", rebuild: true,
           help: "only when its condition holds: give it Only when as well" }),
-        select("If it fails, the record goes to", s, "on_fail", stateOptions(), { blank: "nowhere: it waits, and the practice is told", rebuild: true }),
+        select("If it fails, the record goes to", s, "on_fail", stateOptions(), { blank: "nowhere: it waits, and the organization is told", rebuild: true }),
         checks("Also waits for", s, "after", earlier.map((o) => [o.id, stepTitle(o)]), { none: "no earlier automation on this way",
           help: "it already waits for an earlier one whose answers it reads" })));
     }
@@ -3000,7 +3000,7 @@ function editor(root, boot) {
         text("Or on a schedule", wf.trigger, "schedule", { placeholder: "e.g. weekdays 07:00", help: "hourly, every 15m, daily 07:00, weekdays 07:00, weekly mon,wed,fri 08:00, monthly 1 09:00 or monthly last 17:00" })),
       el("fieldset", {}, el("legend", {}, "Deadline"),
         text("Done within", deadlineOf(), "within", { placeholder: "e.g. 5d", help: "a run still open after this is flagged, once" }),
-        select("Then tell", deadlineOf(), "escalate_to", roles, { blank: "the practice's escalation role" })),
+        select("Then tell", deadlineOf(), "escalate_to", roles, { blank: "the organization's escalation role" })),
       fieldsEditor(wf, "input", "What the starter gives"),
       el("p", { class: "muted" }, "Select a state, its work or a way out on the left to change it, or add a state."));
   }
@@ -6766,7 +6766,7 @@ CHAT_JS = r"""
     const top = node("div", "chat-draft-top");
     top.append(node("span", "chat-draft-kind", ["Drafted change", part.what, part.target].filter(Boolean).join(" · ")),
                node("span", "chat-state " + state, STATES[state]));
-    const title = node("p", "chat-draft-title", part.title || "A change to the practice's setup");
+    const title = node("p", "chat-draft-title", part.title || "A change to the organization's setup");
     title.id = "dt-" + String(part.id || "").replace(/[^\w-]/g, "");
     title.tabIndex = -1;
     card.append(top, title);
@@ -7301,7 +7301,7 @@ CHAT_JS = r"""
   // the person archives their own conversation, once they confirm: it leaves their list and is kept (a refusal is
   // said in ``into``); restoring one brings it back. Each is true when done.
   NC.archive = async function (id, trigger, into) {
-    const ok = await window.askConfirm(trigger, "It leaves your list. Nova keeps it, and a record of what the agent read in it, for the practice.",
+    const ok = await window.askConfirm(trigger, "It leaves your list. Nova keeps it, and a record of what the agent read in it, for the organization.",
                                        { title: "Archive this conversation?", label: "Archive" });
     if (!ok) return false;
     try { await ask("POST", `/api/chats/${encodeURIComponent(id)}/archive`); return true; }

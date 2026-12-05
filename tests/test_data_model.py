@@ -10,8 +10,8 @@ from conftest import M, stored_as_written_down
 from nova import db as model
 
 
-def test_everything_a_worked_practice_stores_is_written_down(worked):
-    """The demo practice after its agents have worked: every collection and every field of every document."""
+def test_everything_a_worked_organization_stores_is_written_down(worked):
+    """The demo organization after its agents have worked: every collection and every field of every document."""
     keys = [{"$project": {"k": {"$objectToArray": "$$ROOT"}}}, {"$unwind": "$k"}, {"$group": {"_id": "$k.k"}}]
     found = worked.db.collections()
     assert {"records", "runs", "items", "events", "outbox", "members", "workflow_versions"} <= set(found)

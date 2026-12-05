@@ -45,17 +45,17 @@ import os, tomllib
 from nova import pack as packmod
 
 ov = packmod.load(os.environ["OVERLAY"])
-own = tomllib.loads((ov.dir / "pack.toml").read_text())
+own = packmod.older_table_name(tomllib.loads((ov.dir / "pack.toml").read_text()), ov.dir.name)
 if own.get("base") != "base":
     raise SystemExit(f'{ov.dir}/pack.toml must say base = "base" (the base organization)')
 base = tomllib.loads((packmod.find_base() / "base.toml").read_text())
-print(f"practice: {ov.practice.get('name')} (id {ov.practice.get('id')}), version {ov.version}, on the base organization")
+print(f"organization: {ov.organization.get('name')} (id {ov.organization.get('id')}), version {ov.version}, on the base organization")
 print(f"modules it requires, in install order: {', '.join(m.id for m in ov.modules) or 'none'}")
 print(f"connectors it attaches: {', '.join(c.id for c in ov.connectors) or 'none'}")
-for key in sorted(k for k in own if k not in ("base", "version", "requires", "practice", "connectors", "types", "role_words")):
+for key in sorted(k for k in own if k not in ("base", "version", "requires", "organization", "connectors", "types", "role_words")):
     print(f"replaces the base's whole {key!r}" if key in base else f"sets {key!r}")
-if own.get("practice"):
-    print(f"[practice] keys it sets: {', '.join(sorted(own['practice']))}")
+if own.get("organization"):
+    print(f"[organization] keys it sets: {', '.join(sorted(own['organization']))}")
 if ov.type_words or ov.type_numbers:
     print(f"words or numbers it sets on module types: {', '.join(sorted(set(ov.type_words) | set(ov.type_numbers)))}")
 if ov.role_words:

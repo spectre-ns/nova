@@ -24,7 +24,7 @@ The hub itself (a workflow's automation) is not limited: it acts on the file, an
 A masked record is named neutrally for everyone ("Result, restricted at the patient's request"): a title travels
 (notices, pickers, the track), so it never says what a masked record holds.
 
-The override: a person whose role the practice grants ``break_glass`` may open what a restriction withholds from
+The override: a person whose role the organization grants ``break_glass`` may open what a restriction withholds from
 them, giving a reason. The view is on the track (``record.viewed`` with ``how = "override"`` and the reason, so it is
 in the subject's access report), each policy owner on duty (the privacy officer) is given a notice to review it, and
 for ``OVERRIDE_WINDOW`` the person sees the file with a banner saying that they opened it in an emergency.
@@ -61,7 +61,7 @@ def _iso(t: datetime) -> str:
 
 
 class Restrictions:
-    """The practice's active restrictions, by subject, and what they mask of a record for a member."""
+    """The organization's active restrictions, by subject, and what they mask of a record for a member."""
 
     window = OVERRIDE_WINDOW
 
@@ -114,7 +114,7 @@ class Restrictions:
         return self._rts[rtype]
 
     def subject_of(self, rec: dict) -> str | None:
-        """``Hub.subject_of``, with the practice's subject types read once per ``_TTL``."""
+        """``Hub.subject_of``, with the organization's subject types read once per ``_TTL``."""
         rtype = rec.get("resourceType") or ""
         if rtype in self._subjects:
             return f"{rtype}/{rec['id']}" if rec.get("id") else None
@@ -320,7 +320,7 @@ class Restrictions:
         return out
 
     def problems(self, rt, rec: dict) -> list[str]:
-        """What is wrong with a restriction as written: what it masks must be the practice's own data classes,
+        """What is wrong with a restriction as written: what it masks must be the organization's own data classes,
         record types and roles (a misspelt one would mask nothing, silently), and it must mask something."""
         hub = self.hub
         p = schema.project(rt, rec, hub.member_types())
@@ -330,7 +330,7 @@ class Restrictions:
             bad = [x for x in p.get(what) or [] if x not in known]
             if bad:
                 out.append(f"{rt.label}: {', '.join(map(repr, bad))} {'is' if len(bad) == 1 else 'are'} not a {word} "
-                           f"of this practice (its {word}s: {', '.join(sorted(known))})")
+                           f"of this organization (its {word}s: {', '.join(sorted(known))})")
         if p.get("active") is not False and not (p.get("classes") or p.get("types") or p.get("records")):
             out.append(f"{rt.label}: say what it withholds (data classes, record types or records)")
         subject = p.get("subject")
@@ -342,7 +342,7 @@ class Restrictions:
 
     # ------------------------------------------------------------------ the emergency override
     def may_override(self, member: dict | None) -> bool:
-        return bool(member) and member.get("kind") == "person" and self.hub.can(member, "break_glass", "practice:main")
+        return bool(member) and member.get("kind") == "person" and self.hub.can(member, "break_glass", "organization:main")
 
     def reaches_withheld(self, m: dict, d: dict) -> bool:
         """Whether the member could read some of what the directive withholds, were it not for the directive."""
@@ -359,7 +359,7 @@ class Restrictions:
         """Who reviews an emergency access: the people who record directives (the privacy role), else the policy
         owners, else the member admins; never the member who used it, and never anyone a directive on the file
         excludes from what it withholds (the review would tell them what the patient asked to keep from them, as
-        the reason often does). When nobody fits, nobody in the practice is told: the track records it unreviewed
+        the reason often does). When nobody fits, nobody in the organization is told: the track records it unreviewed
         for the server holder, rather than telling an excluded member."""
         hub = self.hub
         people = [m for m in hub.members("person") if m["status"] == "active" and m["id"] != member["id"]]
@@ -367,7 +367,7 @@ class Restrictions:
         everyone = self.of_subject(ds[0]["subject"]) if ds else []
         pools = ([m for m in people if any(hub.can(m, "writer", f"data_class:{c}") for c in classes)],
                  [m for m in people if hub.is_policy_owner(m)],
-                 [m for m in people if hub.can(m, "member_admin", "practice:main")])
+                 [m for m in people if hub.can(m, "member_admin", "organization:main")])
         for pool in pools:
             fit = [m for m in pool if not self.excluded_by(m, everyone or ds)]
             if fit:
@@ -382,7 +382,7 @@ class Restrictions:
         classes = {hub.class_of(t) for t in (hub.of_base(BASE) if BASE in schema.bases() else [])} - {None, ""}
         for pool in ([m for m in people if any(hub.can(m, "writer", f"data_class:{c}") for c in classes)],
                      [m for m in people if hub.is_policy_owner(m)],
-                     [m for m in people if hub.can(m, "member_admin", "practice:main")]):
+                     [m for m in people if hub.can(m, "member_admin", "organization:main")]):
             if pool:
                 return pool
         return []
@@ -449,7 +449,7 @@ class Restrictions:
             if not owners:
                 hub.track.append(member, "access.unreviewed", ref,
                                  data={"subject": subject, "told": [o["id"] for o in blind],
-                                       "why": "nobody in the practice may see why without seeing what the subject "
+                                       "why": "nobody in the organization may see why without seeing what the subject "
                                               "withheld from them: who opened which file and when is reviewed"})
             for o in blind:
                 # the directive keeps the file from them too: they review who opened it and when, not why

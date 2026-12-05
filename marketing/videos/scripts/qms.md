@@ -20,7 +20,7 @@
 - backed by:
   - the three jobs after an audit are the three workflows this video walks: a finding becomes a CAPA (`modules/qms/workflows/qms-audit.toml` edge `close`, `open-capas`), someone else checks it worked (`modules/qms/workflows/qms-capa.toml` work `verify`), and the review is built from the period's records (`modules/qms/workflows/qms-management-review.toml`).
   - twice a year: the demo's own review covers a half-year (`packs/medical-device/pack.py` `_audit_and_review`: "Management review, <year> second half").
-  - five places: the five kinds of record a review's figures are counted from in this pack: CAPAs, internal audits, complaints, adverse event reports and the previous review's actions (`modules/qms/pack.py` `act_review_figures`: `_capa_rows`, `_audit_rows`, `_previous_rows`, `_other_rows`; `packs/medical-device/pack.toml` `[[practice.qms.review_figures]]`).
+  - five places: the five kinds of record a review's figures are counted from in this pack: CAPAs, internal audits, complaints, adverse event reports and the previous review's actions (`modules/qms/pack.py` `act_review_figures`: `_capa_rows`, `_audit_rows`, `_previous_rows`, `_other_rows`; `packs/medical-device/pack.toml` `[[organization.qms.review_figures]]`).
   - the tracker and the spreadsheet are the series' framing of work done by hand: no product claim.
 
 ## Scene 2: The same job, as workflows you can read
@@ -260,8 +260,8 @@
 - backed by:
   - the review: `packs/medical-device/pack.py` `_audit_and_review` (created by Omar at install: "Management review, <year> second half", from 1 July to the install day, attendees Ruth, Omar and Kayla).
   - two things by itself when it started: `qms-management-review.toml` `[[start.do]]` `count` "Count the quality records for the period" (action `qms.review-figures`) and `inputs` "Lay out the inputs every review covers" (`qms.review-inputs`); `modules/qms/pack.py` `act_review_figures`, `act_review_inputs`.
-  - the twelve inputs ISO 13485 lists: `packs/medical-device/pack.toml` `[practice.qms]` `review_inputs_required` ("The inputs every management review covers (ISO 13485 5.6.2 a) to l))").
-  - the figures: `_capa_rows` (opened, opened from an internal audit, closed, open at the end, for corrective and preventive actions), `_audit_rows` (planned, closed, findings by grade), `_other_rows` with `[[practice.qms.review_figures]]` (complaints received, by where each stands; adverse event reports filed). Counted, never typed: `ManagementReview.toml` field `figures`, `by = "workflow"` (`tests/test_qms.py`: "the figures are counted, never typed").
+  - the twelve inputs ISO 13485 lists: `packs/medical-device/pack.toml` `[organization.qms]` `review_inputs_required` ("The inputs every management review covers (ISO 13485 5.6.2 a) to l))").
+  - the figures: `_capa_rows` (opened, opened from an internal audit, closed, open at the end, for corrective and preventive actions), `_audit_rows` (planned, closed, findings by grade), `_other_rows` with `[[organization.qms.review_figures]]` (complaints received, by where each stands; adverse event reports filed). Counted, never typed: `ManagementReview.toml` field `figures`, `by = "workflow"` (`tests/test_qms.py`: "the figures are counted, never typed").
   - Omar writes the inputs and the decisions: work `prepare` "Prepare the management review" (role quality-manager); `ManagementReview.toml` fields `inputs`, `outputs`.
   - the lower third: the pack is written to ISO 13485:2016 and 21 CFR 820 (`packs/medical-device/pack.toml`, header; `docs/medical-device.md`); nothing here is regulatory advice.
   - seen on the scratch hub (walk.md, moves 16 and 17): the block; twelve rows of dashes; eighteen figures, "corrective actions closed in the period" 0.
@@ -281,7 +281,7 @@
   - [Automation] "The CAPA you just watched close" on the row "corrective actions closed in the period", 1
 - narration: "He records the review as held, and picks who approves it. Ruth is the only choice: only top management may. Nova counts again... so the figures are the ones the meeting saw. Look at this line. Corrective actions closed in the period... one. That's the CAPA you just watched close. Nobody typed that number."
 - backed by:
-  - recorded as held: `modules/qms/types/ManagementReview.toml` transition "Record as held" (asks `held_on`, `attendees`; requires `held_on`, `attendees`, `inputs`, `outputs`; its check `qms.review-inputs`: every input the practice requires says what it showed, `modules/qms/pack.py` `check_review_inputs`).
+  - recorded as held: `modules/qms/types/ManagementReview.toml` transition "Record as held" (asks `held_on`, `attendees`; requires `held_on`, `attendees`, `inputs`, `outputs`; its check `qms.review-inputs`: every input the organization requires says what it showed, `modules/qms/pack.py` `check_review_inputs`).
   - Ruth is the only choice: work `approve` "Approve the outputs of the management review" (gate, role top-management, `signer = "person"`); Ruth alone holds top-management (`pack.toml` member ruth); the required "Who does …" choice offers the active people who hold the role (`docs/workflows.md`; `_assign_fields`).
   - the hub counts again: edge `held`, `count-again` "Count the quality records for the period again" (`qms.review-figures`: "the figures it was held on, kept with the outputs that are approved").
   - closed in the period, one: `_capa_rows` counts a corrective action whose first day in closed is in the period; CAPA-2 closed in scene 12. Seen on the scratch hub (walk.md, move 18): 0 when the review started, 1 when it was held; opened 1 to 2; audits closed 1 to 2.

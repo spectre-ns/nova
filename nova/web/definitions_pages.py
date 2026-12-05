@@ -1,4 +1,4 @@
-"""Pages for the practice's definitions under change control: record types (fields, lifecycles, signature meanings),
+"""Pages for the organization's definitions under change control: record types (fields, lifecycles, signature meanings),
 views (boards, lists, dashboards) and skills. A manager changes them here, without touching files on the server.
 
 Saving is a proposal; a policy owner who did not write it approves and signs it, after reading what it changes.
@@ -83,7 +83,7 @@ class DefinitionPages:
                 what = f"{n} widget{'' if n == 1 else 's'}: " + ", ".join(
                     sorted({viewmod.KINDS.get(w["kind"], {}).get("label", w["kind"]).lower() for w in df.widgets}))
             pending = f' <span class="loz moved">{d["proposed"]} proposed</span>' if d["proposed"] else ""
-            module = f'<span class="muted">{e(row.get("module") or "the practice")}</span>'
+            module = f'<span class="muted">{e(row.get("module") or "the organization")}</span>'
             rows.append(f'<tr><td><a href="/define/{kinds}/{e(d["id"])}">{e(label)}</a>{pending}<br>'
                         f'<code class="muted">{e(d["id"])}</code></td><td>{e(what)}</td><td>'
                         f'{"v" + str(row["version"]) if row["version"] else "not yet active"}</td><td>{module}</td></tr>')
@@ -96,7 +96,7 @@ class DefinitionPages:
                           'Nova hides them until a fixed version is proposed and approved:</b><ul>' + "".join(
                               f'<li><a href="/define/types/{e(t)}"><code>{e(t)}</code></a>: {e(m)}</li>'
                               for t, m in sorted(bad.items())) + '</ul></div>')
-        body = (f'{broken}<p class="muted">Every {noun} the practice runs, under change control: a change is proposed, '
+        body = (f'{broken}<p class="muted">Every {noun} the organization runs, under change control: a change is proposed, '
                 f'and a policy owner who did not write it approves and signs it.</p>'
                 f'<div class="tablewrap"><table><thead><tr><th scope="col">{e(noun.capitalize())}</th>'
                 f'<th scope="col">What it has</th><th scope="col">Active</th><th scope="col">From</th></tr></thead>'
@@ -210,12 +210,12 @@ class DefinitionPages:
                          + (f'<ul class="fb-mod-fields">{fields}</ul>' if fields else "")
                          + f'<details><summary>Its text</summary><pre class="code">{e(text)}</pre></details></section>')
         return ('<aside class="fb-aside card" aria-labelledby="fb-mods-h"><h2 id="fb-mods-h">From modules</h2>'
-                '<p class="muted">Read only. What a module adds stays as it is when you save, after the practice\'s '
+                '<p class="muted">Read only. What a module adds stays as it is when you save, after the organization\'s '
                 'own text; it changes with the module (upgrade or remove it).</p>' + "".join(parts) + '</aside>')
 
     def page_definition_edit(self, req, kinds, did=None, *, source=None, note="", problems=None):
         """The editor: for a record type the form-based builder (``?as=toml``: the text); for others the text. Only
-        what the practice owns is edited; what modules added is shown beside it, read only."""
+        what the organization owns is edited; what modules added is shown beside it, read only."""
         kind, title, noun = KINDS[kinds]
         in_force = self._in_force(kind, did)
         additions = schema.module_additions(in_force or "")
@@ -243,7 +243,7 @@ class DefinitionPages:
                   f'<label>What changes and why *<input name="note" value="{e(note)}" required></label>'
                   f'<div class="actions"><button class="primary">Propose</button>{to_form}</div></form>')
         body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it '
-                f'before the practice uses it.</p>{probs}'
+                f'before the organization uses it.</p>{probs}'
                 f'<details class="card"><summary>How to write a {e(noun)}</summary><ul>{HELP[kind]}</ul></details>'
                 + (f'<div class="fb-layout">{editor}{self._module_aside(additions)}</div>' if additions else editor))
         crumbs = [(f"/define/{kinds}", title)] + ([(f"/define/{kinds}/{did}", did)] if did else [])
@@ -329,7 +329,7 @@ class DefinitionPages:
         body = render_builder(doc, did=did, types=types, classes=classes, module_fields=mod_fields,
                               problems=problems or [], note=note, notice=notice, ok=ok, focus=focus)
         body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it '
-                f'before the practice uses it.</p>'
+                f'before the organization uses it.</p>'
                 + (f'<div class="fb-layout"><div class="fb-main">{body}</div>{self._module_aside(additions)}</div>' if additions else body))
         crumbs = [("/define/types", "Record types")] + ([(f"/define/types/{did}", did)] if did else [])
         return self.layout(req, f"Propose a change: {did}" if did else "New record type", body, crumbs=crumbs)

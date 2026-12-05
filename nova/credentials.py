@@ -150,7 +150,7 @@ class CredentialsMixin:
         self.db.surviving(write)
 
     def _shown_time(self, stamp: str) -> str:
-        """A track time as a person reads it: the hour in the practice's time zone, as every page shows times."""
+        """A track time as a person reads it: the hour in the organization's time zone, as every page shows times."""
         from . import clock
         try:
             return clock.shown(stamp, self.engine.zone())[11:16]
@@ -238,9 +238,9 @@ class CredentialsMixin:
         page or API call reaches it."""
         from .hub import Denied, Invalid
         if not self.is_demo():
-            raise Denied("only a demo practice (set up with init --demo) sets a passphrase from the command line; here "
+            raise Denied("only a demo organization (set up with init --demo) sets a passphrase from the command line; here "
                          "each person sets their own, with a setup code (member passphrase-link) for the first")
-        if actor.get("kind") != "person" or not (self.can(actor, "member_admin", "practice:main")
+        if actor.get("kind") != "person" or not (self.can(actor, "member_admin", "organization:main")
                                                   or self.is_policy_owner(actor)):
             raise Denied("setting a demo passphrase needs a member admin or a policy owner")
         if not mids:
@@ -257,7 +257,7 @@ class CredentialsMixin:
         by = {"id": f"cli:{actor['id']}", "kind": "installer", "name": f"{actor['name']} (command line)"}
         with self.db:
             for mid in mids:
-                self._store_passphrase(by, mid, new, how="set from the command line on a demo practice")
+                self._store_passphrase(by, mid, new, how="set from the command line on a demo organization")
 
     def _store_passphrase(self, actor: dict, mid: str, new: str, how: str, cause: int | None = None,
                           issued_by: str | None = None) -> None:
@@ -287,7 +287,7 @@ class CredentialsMixin:
         if actor["id"] == mid:
             return {"why": "a member admin does not issue a setup code to themselves: another member admin does, "
                            "or change your passphrase with your current one", "beyond": [], "who": [], "reach": False}
-        admin = self.can(actor, "member_admin", "practice:main")
+        admin = self.can(actor, "member_admin", "organization:main")
         if not admin and not self.is_policy_owner(actor):
             return {"why": "issuing a passphrase setup code needs a member admin", "beyond": [], "who": [],
                     "reach": False}
@@ -327,7 +327,7 @@ class CredentialsMixin:
                 raise Denied(refusal["why"])
             if actor["id"] == mid:
                 raise Denied(refusal["why"])
-            self.require(actor, "member_admin", "practice:main", "issue a passphrase setup code")
+            self.require(actor, "member_admin", "organization:main", "issue a passphrase setup code")
         if target["kind"] != "person":
             raise Invalid(f"{target['name']} is not a person: agents and services use tokens")
         if target["status"] != "active":

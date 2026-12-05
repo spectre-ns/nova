@@ -146,7 +146,7 @@ def problems(hub, batch: dict, text: str | None = None) -> tuple[list[tuple[dict
         except Exception:  # noqa: BLE001 - an id of nobody
             m = None
         if m is None or m.get("status") != "active" or m.get("kind") != "person":
-            bad.append(f"@{mid} (for {ids[k]}) is not an active member of the practice: assign a person who is.")
+            bad.append(f"@{mid} (for {ids[k]}) is not an active member of the organization: assign a person who is.")
         elif mid not in holders:
             bad.append(f"@{mid} (for {ids[k]}) does not hold the subject-matter expert role: assign someone who does.")
         out[k] = (mid, ids[k])

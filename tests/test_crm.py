@@ -1,4 +1,4 @@
-"""The relationships module (CRM), installed in a practice that is not a clinic: the accounting firm of
+"""The relationships module (CRM), installed in an organization that is not a clinic: the accounting firm of
 tests/packs/accounting. Organisations and contacts, their interactions, enquiries, follow-ups and consent (CASL)."""
 
 from datetime import datetime, timedelta
@@ -33,7 +33,7 @@ OFFICE = str(ROOT / "overlays" / "tidewater")   # the accounting office, which r
 
 @pytest.fixture
 def office(monkeypatch):
-    """The accounting office with crm: its [practice.crm] names its services, and what a won enquiry opens (a client,
+    """The accounting office with crm: its [organization.crm] names its services, and what a won enquiry opens (a client,
     and the engagement for the service they asked about). Anne is a relationship manager."""
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
 
@@ -58,7 +58,7 @@ def today(h):
 
 
 def morning(h):
-    """09:00 today in the practice: after the daily sweeps (07:00), whatever time the tests run at."""
+    """09:00 today in the organization: after the daily sweeps (07:00), whatever time the tests run at."""
     return h.engine.now().replace(hour=9, minute=0, second=0, microsecond=0)
 
 
@@ -147,7 +147,7 @@ def walk_to(h, person, ref, stage, **win):
 
 def test_an_enquiry_is_read_answered_qualified_and_won_and_a_lost_one_says_why(firm):
     """An enquiry is walked by its workflow: the agent reads it, its owner answers it, qualifies it and wins it. A
-    practice that sets nothing up for a won enquiry ([practice.crm] won) picks what it became by hand, as before."""
+    organization that sets nothing up for a won enquiry ([organization.crm] won) picks what it became by hand, as before."""
     lee, kim = firm.member("lee"), firm.member("kim")
     reader(firm)
     client = firm.create_record(kim, "Client", {"name": [{"text": "Avery Boudreau"}]})
@@ -158,7 +158,7 @@ def test_an_enquiry_is_read_answered_qualified_and_won_and_a_lost_one_says_why(f
     run = walk_to(firm, lee, e, "qualified")
     rec = firm.read_record(lee, e)
     assert (rec["status"], rec["owner"], str(rec["value"])) == ("qualified", "lee", "2400.00")
-    assert rec["service"] == "other"  # the practice names no services: every enquiry is about something else
+    assert rec["service"] == "other"  # the organization names no services: every enquiry is about something else
     with pytest.raises(Invalid):
         firm.update_record(lee, e, {"status": "new"})  # no move back
     firm.update_record(lee, e, {"status": "won", "became": f"Client/{client['id']}"})  # whatever type it became
@@ -217,7 +217,7 @@ def test_an_enquiry_that_stalls_after_the_first_reply_is_chased(firm):
 
 
 def test_the_agent_reads_kind_service_urgency_spam_and_a_match_and_drafts_a_reply(office):
-    """The stand-in reads the practice's own services and whom it has on file; what it read is written on the enquiry
+    """The stand-in reads the organization's own services and whom it has on file; what it read is written on the enquiry
     as suggestions, and its draft waits for the person who answers it. Spam is only suggested: it stays to answer."""
     anne = office.member("anne")
     reader(office, "anne")
@@ -242,8 +242,8 @@ def test_the_agent_reads_kind_service_urgency_spam_and_a_match_and_drafts_a_repl
 
 
 def test_what_an_enquiry_is_about_is_said_in_words_wherever_it_shows(office):
-    """Its service is one of the practice's services, given by crm's provider ([practice.crm] services, the field's
-    choices_from): kept as its code, said in the practice's words on its card, on its page, in the draft its owner
+    """Its service is one of the organization's services, given by crm's provider ([organization.crm] services, the field's
+    choices_from): kept as its code, said in the organization's words on its card, on its page, in the draft its owner
     reads (with the kind and urgency, under their fields' labels), and in what a won enquiry opens (the client's
     services, the engagement's title)."""
     import json
@@ -447,7 +447,7 @@ def test_an_enquiry_comes_in_from_the_website_as_an_event_by_a_service_with_a_to
                               "roles": ["enquiry-intake"]})
     token = firm.issue_token(lee, "web-form", "website")
     data = {"name": "Priya Nair", "email": "priya@example.org", "phone": "902-555-0101", "organisation": "",
-            "consent": "express", "source": "The practice's website",
+            "consent": "express", "source": "The organization's website",
             "message": "I moved here this year. Can you do my tax return?"}
     status, _, body = App(firm, dev=False).handle("POST", "/api/events", {
         "authorization": f"Bearer {token}", "content-type": "application/json"},
@@ -472,11 +472,11 @@ def crm_code(h):
     return next(p for p in h.pack.modules if p.id == "crm").module
 
 
-def test_won_opens_the_client_and_the_engagement_the_practice_sets_up(office):
-    """tidewater's [practice.crm] won: an enquiry for a business opens a Business with its name, how to reach
+def test_won_opens_the_client_and_the_engagement_the_organization_sets_up(office):
+    """tidewater's [organization.crm] won: an enquiry for a business opens a Business with its name, how to reach
     them and their consent, and the engagement for the service they asked about, whose own workflow starts (a partner
     accepts it); Became points at the client. One from a person opens an Individual; one about no service the
-    practice offers opens the client only. crm names none of these types: the practice's setting does."""
+    organization offers opens the client only. crm names none of these types: the organization's setting does."""
     import json
     anne = office.member("anne")
     reader(office, "anne")
@@ -513,14 +513,14 @@ def test_won_opens_the_client_and_the_engagement_the_practice_sets_up(office):
     assert "After “Won”" in block and "2 records started" in block
     for ref in (client, engagement):
         assert f'href="{app.record_href(ref)}"' in block
-    # a person, for a service the practice offers: an Individual, and its engagement
+    # a person, for a service the organization offers: an Individual, and its engagement
     t1 = enquiry(office, anne, title="My tax return", name="Owen Fraser", email="owen@example.org",
                  message="I need my personal tax return done this spring.")
     made = walk_to(office, anne, t1, "won")["ctx"]["opened"]["made"]
     assert [m.split("/")[0] for m in made] == ["Individual", "Engagement"]
     assert office.title(office.read_record(anne, made[0])).startswith("Owen Fraser")
     assert office.read_record(anne, made[1])["service"] == "t1"
-    # about something the practice does not offer: the client alone
+    # about something the organization does not offer: the client alone
     talk = enquiry(office, anne, title="A talk for our members", organisation="Harbour Credit Union",
                    message="Would you give an evening talk on budgets?")
     made = walk_to(office, anne, talk, "won")["ctx"]["opened"]["made"]
@@ -554,15 +554,15 @@ def test_won_with_what_it_became_picked_opens_nothing(office):
     ({"id": "client"}, "a list of tables"),
 ])
 def test_a_won_setting_that_cannot_be_used_says_why(office, rules, says):
-    practice = office.db.get_setting("practice", {})
-    office.db.set_setting("practice", {**practice, "crm": {**practice["crm"], "won": rules}})
+    organization = office.db.get_setting("organization", {})
+    office.db.set_setting("organization", {**organization, "crm": {**organization["crm"], "won": rules}})
     problems = crm_code(office).won_problems(office)
     assert problems and any(says in p for p in problems), problems
 
 
 # ----------------------------------------------------------------------------- in the accounting office: the portal
 def intake(h):
-    """The practice turns on its portal's enquiry form: the portal's member files enquiries, so its sponsor (who
+    """The organization turns on its portal's enquiry form: the portal's member files enquiries, so its sponsor (who
     issues its token) is a relationship manager, who reaches them; a member admin (the partner) names him."""
     h.authz.write([("role:relationship-manager", "assignee", member_ref("rob"))])
     h.set_sponsor(h.member("anne"), "client-portal", "rob")
@@ -579,8 +579,8 @@ def _sent(**values):
 
 
 def test_the_portal_s_enquiry_form_files_an_enquiry_with_their_consent_once_its_member_may(office):
-    """crm adds an ask to the practice's portal ([portal.asks.enquiry]): anyone may send it without signing in. It
-    is offered once the practice gives its portal's member enquiry-intake, and each one sent is an Enquiry with who
+    """crm adds an ask to the organization's portal ([portal.asks.enquiry]): anyone may send it without signing in. It
+    is offered once the organization gives its portal's member enquiry-intake, and each one sent is an Enquiry with who
     asked, how to reach them, what they asked, the day and their consent, filed as the portal's member, so its own
     work starts on it. Only the choices the ask offers may be picked (never none: they are asking for a reply)."""
     from nova.portal import Portal
@@ -643,13 +643,13 @@ def test_the_portal_s_pages_offer_the_enquiry_form_and_send_it(office):
     assert b.go("POST", "/ask/enquiry", form)[1]["Location"] == h["Location"]
     assert len(office.records.search("Enquiry", limit=None)) == 1, "one enquiry, however often sent"
     page = b.go("GET", h["Location"])[2]
-    assert "someone at the practice will reply" in page and "Enquiry/" not in page
+    assert "someone at the organization will reply" in page and "Enquiry/" not in page
 
 
 def test_a_portal_ask_the_portal_could_not_file_is_refused_with_a_clear_problem(office):
     """Rule (nova/portal.py): an ask names a record type the portal's member may write, whose own workflow
     takes in what is sent; it asks fields a person fills in (words or a choice), never one a workflow or a move
-    writes, and gives or asks every field the type requires. A module's ask is offered once the practice lets its
+    writes, and gives or asks every field the type requires. A module's ask is offered once the organization lets its
     portal's member write it, so it is not a problem before then."""
     import copy
     import dataclasses
@@ -949,7 +949,7 @@ def test_its_mcp_server_offers_records_moves_and_views_never_sending(firm):
         "search_interaction", "read_interaction", "search_enquiry", "read_enquiry"}
 
 
-def test_it_holds_no_health_information_and_names_no_practice():
+def test_it_holds_no_health_information_and_names_no_organization():
     mod = ROOT / "modules" / "crm"
     assert "NO PERSONAL HEALTH INFORMATION" in (mod / "module.toml").read_text()
     text = "\n".join(p.read_text() for p in mod.rglob("*") if p.is_file() and p.suffix in (".toml", ".py"))
@@ -1010,7 +1010,7 @@ def test_tidewater_says_what_is_true_of_it_on_its_portal():
 
 def test_tidewater_s_hub_says_its_data_stays_in_canada():
     """Beside the hub (the sidebar's legal line, from the pack's [[models.hosted]]): with no model off the premises,
-    its data stays in Canada; a practice whose agents run on a hosted model says by whom its values are worked on."""
+    its data stays in Canada; an organization whose agents run on a hosted model says by whom its values are worked on."""
     from types import SimpleNamespace
     from nova.pack import load
     from nova.web.server import App
@@ -1020,7 +1020,7 @@ def test_tidewater_s_hub_says_its_data_stays_in_canada():
         app = App.__new__(App)  # the line is the policy's, which the hub (the one place that knows the pack's list and
         # what a second policy owner approved) hands over: the stub's is the pack's alone, and the line does not guess
         app.hub = SimpleNamespace(pack=pack, hosted_policy=lambda: list((pack.models or {}).get("hosted") or []))
-        line = app._residency_line(pack.practice)
+        line = app._residency_line(pack.organization)
         assert says in line and not_said not in line, (name, line)
 
 

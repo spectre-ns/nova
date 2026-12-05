@@ -1,6 +1,6 @@
 """What the overlay says about GitHub (``[connectors.github]``), checked, and the small clean-ups every other part uses.
 
-The practice's table, as an overlay sets it::
+The organization's table, as an overlay sets it::
 
     [connectors.github]
     api = "https://api.github.com"
@@ -69,14 +69,14 @@ def login_of(text) -> str:
 
 
 def trusted(cfg: dict, login, association=None) -> bool:
-    """Whether Nova knows who this GitHub account is: its login is one the practice mapped (``[connectors.github.logins]``),
+    """Whether Nova knows who this GitHub account is: its login is one the organization mapped (``[connectors.github.logins]``),
     or GitHub itself says the repository's own people know it (``author_association`` OWNER, MEMBER or COLLABORATOR). Only
     what such a person wrote is matched to stories, and only such a reviewer's review counts toward a story's state."""
     return str(login or "").lower() in cfg["logins"] or str(association or "").upper() in TRUSTED
 
 
 def web_base(api: str, given: str | None = None) -> str:
-    """Where GitHub's own pages are (the address a pull request's link starts with), from the practice's settings:
+    """Where GitHub's own pages are (the address a pull request's link starts with), from the organization's settings:
     ``web`` when it says, else github.com for the public API, else the API's host without ``/api/v3``."""
     if given:
         return given.rstrip("/")
@@ -87,7 +87,7 @@ def web_base(api: str, given: str | None = None) -> str:
 
 
 def pull_link(cfg: dict, repo: str, number: int) -> str:
-    """A pull request's page as a formatted-text link, built only from what the practice and Nova hold (the repository's
+    """A pull request's page as a formatted-text link, built only from what the organization and Nova hold (the repository's
     name and the number), never from an address GitHub sent."""
     return f"[{repo}#{int(number)}]({cfg['web']}/{repo}/pull/{int(number)})"
 
@@ -102,7 +102,7 @@ def _name(raw, key: str, default: str) -> str:
 
 
 def settings(hub) -> dict:
-    """The practice's GitHub settings, checked and filled in; ``repos`` is empty when it names none (nothing is read).
+    """The organization's GitHub settings, checked and filled in; ``repos`` is empty when it names none (nothing is read).
     Raises ValueError, in words, for one that cannot work."""
     raw = connectors.settings(hub.pack, "github")
     if not isinstance(raw, dict):

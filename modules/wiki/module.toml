@@ -1,9 +1,9 @@
-# Wiki: pages of formatted text in a tree, for what a practice knows and how it works. A space is a record of its own
+# Wiki: pages of formatted text in a tree, for what an organization knows and how it works. A space is a record of its own
 # (a WikiSpace) that owns the pages at the top of its tree. Pages link to each other by title ([[On-call guide]]) and to any record by its key
 # or number ([[DOC-7]], [[SOP-014]]) or address ([[Document/<id>]]), or a piece of work ([[work:<id>]]); the record links
 # back to the page on its Linked tab, and the link box offers pages and records as their words are typed. Nothing in the wiki is
 # controlled: a procedure that must be approved, released and signed is a controlled document (the dms module).
-# An overlay module: it adds to whatever practice it is installed in, and it knows nothing about any one practice.
+# An overlay module: it adds to whatever organization it is installed in, and it knows nothing about any one organization.
 
 # 3: A page flagged as out of date is archived only through its check, a wiki owner's signed decision.
 # 4: Procedures (their type, review and release) leave the wiki: a controlled document is document control's, and the
@@ -20,7 +20,7 @@ name = "Wiki"
 #  records as well as pages.
 # 7: a page's Last checked is written by its signed check alone: no form offers it, and one typed is refused.
 # 8: the demo's handbook calls the product Nova, not "the hub".
-# 9: the data class says it holds nothing about the people the practice serves (was "No patient information").
+# 9: the data class says it holds nothing about the people the organization serves (was "No patient information").
 # 10: a person may keep a chat answer as a page: the type says so ([keep]), the page starts as a draft and the person
 #  keeping it is its owner. It needs a core that knows [keep] (1.6).
 # 11: a draft page is published by its owner, or by a wiki owner (for a page whose owner has left): no other wiki editor
@@ -58,7 +58,7 @@ description = "Reads the wiki. People read it already; give it to an agent that 
 [[data_classes]]
 id = "wiki"
 name = "Wiki pages"
-description = "How the practice works: handbooks, guides, how-tos and meeting notes. Nothing about the people the practice serves."
+description = "How the organization works: handbooks, guides, how-tos and meeting notes. Nothing about the people the organization serves."
 
 [grants.everyone]   # everyone who works here reads the wiki; who writes in it holds wiki-editor
 read = ["wiki"]

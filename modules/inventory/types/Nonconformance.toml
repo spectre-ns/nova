@@ -204,7 +204,7 @@ name = "status"
 type = "choice"
 choices = ["open", "disposition", "rework", "verification", "closed", "void"]
 
-# The corrective action opened for it (a CAPA, or whatever record a practice keeps one in): linked before it is closed
+# The corrective action opened for it (a CAPA, or whatever record an organization keeps one in): linked before it is closed
 # with a corrective action.
 [[link]]
 rel = "corrective-action"

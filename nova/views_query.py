@@ -13,7 +13,7 @@ and a value over time (``views.py`` says what a widget may hold; this is how its
 A path is a field of the type, by its name or its path (a table's column at ``lines.*.amount``), or one reference
 followed to a field of the record it names (``customer.owner``: the reference must be one value naming one type). A
 date or time ends in ``:day``, ``:week`` (from its Monday), ``:month``, ``:quarter`` or ``:year`` to group by it; a time with a zone is grouped in the
-practice's own time zone.
+organization's own time zone.
 
 What it reads is what the member may read. The type, and the type a reference reaches, must be in data classes they
 read, and so must every field it reads, or the widget says what it needs instead of a number. What a subject's
@@ -1146,7 +1146,7 @@ def records_numbers(hub, member, w: dict, ctx: dict | None = None) -> tuple[dict
     if not hub.may_read(member, rt.id):
         return empty(f"needs access to {hub.class_of(rt.id)} records"), []
     if not isinstance(hub.records, LocalRecordStore):
-        return empty("it is worked out in Nova's own record store, and this practice keeps its records elsewhere"), []
+        return empty("it is worked out in Nova's own record store, and this organization keeps its records elsewhere"), []
     try:
         cols = columns_of(hub.record_type, rt, w)
         node = expr.Parser(w["where"]).parse() if w.get("where") else None

@@ -17,14 +17,14 @@ label = "Preparing"
 [[start.do]]
 id = "count"
 title = "Count the quality records for the period"
-# CAPAs and internal audits, whichever this practice has, and the records its [[practice.qms.review_figures]] name
+# CAPAs and internal audits, whichever this organization has, and the records its [[organization.qms.review_figures]] name
 action = "qms.review-figures"
 when = "record.status == 'preparing'"
 
 [[start.do]]
 id = "inputs"
 title = "Lay out the inputs every review covers"
-# a row for each input the practice names ([practice.qms] review_inputs_required) the review has none for yet
+# a row for each input the organization names ([organization.qms] review_inputs_required) the review has none for yet
 action = "qms.review-inputs"
 when = "record.status == 'preparing'"
 
@@ -49,7 +49,7 @@ when = "record.status == 'preparing'"
 moves = ["held", "cancelled"]   # recorded as held on its page once it is held and its outputs written, or cancelled
 context = ["record:quality", "record:documents"]
 instructions = """Write each input the review looks at, and what it showed: the figures counted for the period are on
-the review, and a row is laid out for each input this practice has every review cover. Hold the meeting with top management, write its outputs (each decision or action, with its owner and when
+the review, and a row is laid out for each input this organization has every review cover. Hold the meeting with top management, write its outputs (each decision or action, with its owner and when
 it is due), and record it as held on its page, naming who attended: top management then approves the outputs."""
 [[state.work.fields]]
 name = "note"

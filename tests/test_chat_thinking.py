@@ -96,7 +96,7 @@ def test_a_level_above_the_agent_s_limit_is_not_offered_and_is_refused_in_words(
     choices = _api(app, "GET", f"/api/chats/{cid}", amara)[1]["chat"]["thinking_choices"]
     assert choices["levels"] == ["low", "medium"] and choices["cap"] == "medium"
     st, got = _api(app, "POST", f"/api/chats/{cid}/thinking", amara, {"level": "high"})
-    assert st == 422 and got["error"] == "This agent's thinking is limited to medium by the practice."
+    assert st == 422 and got["error"] == "This agent's thinking is limited to medium by the organization."
     assert hub.db.chats.get(cid)["thinking_level"] is None
     assert _api(app, "POST", f"/api/chats/{cid}/thinking", amara, {"level": "medium"})[0] == 200
 
@@ -226,7 +226,7 @@ def _booking(hub, n=0):
 
 
 def _reviewed(hub, mid, changes):
-    """A profile change as the practice makes one: proposed by one person, approved by a second."""
+    """A profile change as the organization makes one: proposed by one person, approved by a second."""
     out = hub.propose_agent_profile(M(hub, "rana"), mid, changes)
     if out.get("status") != "active":
         hub.approve_agent_profile(M(hub, "dr-amara"), mid, out["version"])

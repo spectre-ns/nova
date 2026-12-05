@@ -1,11 +1,11 @@
-"""Clinic: the deterministic parts of the module (a family medicine practice's records, workflows and agents).
+"""Clinic: the deterministic parts of the module (a family medicine organization's records, workflows and agents).
 
 * ``ACTIONS``: what automations can do here beyond the core (the time, a patient's details).
 * ``GUARDS``: checks on an answer, keyed by skill, run on every answer (person or agent) before it is accepted.
-* ``STANDINS``: plain-code answers for each skill, so the whole practice runs with no model at all (tests, demos,
+* ``STANDINS``: plain-code answers for each skill, so the whole organization runs with no model at all (tests, demos,
   and a baseline to compare a model against). They are deliberately simple; when they cannot answer, they escalate.
 * ``summarize``: a one-line label for a record.
-* ``UPGRADES``: what a new version does to the records an older one left (none now: no practice runs an older one).
+* ``UPGRADES``: what a new version does to the records an older one left (none now: no organization runs an older one).
 """
 
 from __future__ import annotations
@@ -248,7 +248,7 @@ def _contact(c: dict) -> str:
 
 
 def facts(rec: dict, today: date | None = None) -> dict:
-    """``today`` is the practice's date (the hub passes it), so an age turns over at the practice's midnight."""
+    """``today`` is the organization's date (the hub passes it), so an age turns over at the organization's midnight."""
     gp = ((rec.get("generalPractitioner") or [{}])[0].get("reference") or "").split("/")[-1]
     years = age(rec.get("birthDate"), today)
     return {"born": rec.get("birthDate"), "age": years, "gender": rec.get("gender"),
@@ -326,7 +326,7 @@ def act_notice_send(engine, run, step, params, actor):
         for m in people:
             engine.alert(run, step, text, assignee=m["id"], priority=prio, about=about)
             told.append(m["name"])
-        if not people:  # nobody on duty holds it: the practice's escalation role, as for any late work
+        if not people:  # nobody on duty holds it: the organization's escalation role, as for any late work
             engine.alert(run, step, text, role=rid, priority=prio, about=about)
     elif params.get("to"):
         m = hub.db.members.find_one({"_id": str(params["to"])}, fields=["status", "kind", "name"])
@@ -378,7 +378,7 @@ def act_visits_missed(engine, run, step, params, actor):
 
 def act_visit_not_held(engine, run, step, params, actor):
     """How a booked visit ended without being held, in words, for the follow-up that goes back to the clinician who
-    asked for it: ``how`` (the patient did not come, the patient cancelled, the practice cancelled), ``words`` (a
+    asked for it: ``how`` (the patient did not come, the patient cancelled, the organization cancelled), ``words`` (a
     sentence with when it was booked for) and ``urgency`` as a follow-up takes it (urgent, else routine)."""
     ref = str(params.get("visit") or run.get("record") or "")
     if not ref.startswith("Encounter/"):
@@ -389,7 +389,7 @@ def act_visit_not_held(engine, run, step, params, actor):
     if visit.get("status") == "noshow":
         how = "the patient did not come"
     elif visit.get("cancelled_by") == "practice":
-        how = "the practice cancelled"
+        how = "the organization cancelled"
     else:
         how = "the patient cancelled"
     when = _date_words(visit.get("plannedStartDate"))
@@ -772,8 +772,8 @@ STANDINS = {
 
 # ---------------------------------------------------------------------------------------------------------- demo
 def demo(hub) -> None:
-    """The module makes no demo records of its own: a demo patient needs a practice's own people (who books, who
-    prescribes), so the demo is the practice's (an overlay's scripts/demo.py, as overlays/harbourview)."""
+    """The module makes no demo records of its own: a demo patient needs an organization's own people (who books, who
+    prescribes), so the demo is the organization's (an overlay's scripts/demo.py, as overlays/harbourview)."""
     return None
 
 

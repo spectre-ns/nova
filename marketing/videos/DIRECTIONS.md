@@ -278,15 +278,15 @@ page with the strip up, `tools/page_shot.py ... --track "Received,Triage,Closed"
 - `hold`: seconds of silence after sentence `at` (`"end"`: before the scene's tail), divided by the pace, at most 6.
   The voice waits; the picture runs on. A step of its own, never `after` or in a cut. `{at = 2, hold = 1.5}`
 
-**The practice's clock decides what a tick starts.** A daily schedule fires once a day, at or after its time on the
-practice's wall clock: America/Halifax for the medical-device, general-practice and accounting-office demos and the
+**The organization's clock decides what a tick starts.** A daily schedule fires once a day, at or after its time on the
+organization's wall clock: America/Halifax for the medical-device, general-practice and accounting-office demos and the
 tidewater-crm overlay (this machine's zone too), America/New_York for ironbound (an hour behind). The times are 06:00
 (inventory's expiry check), 06:15 (document control asks for training), 06:30 (training due; calibration due) and
 07:00 (document periodic review; crm follow-ups and consent expiry; inventory's supplier review). The recording's hub
 is a fresh demo whose schedules have never fired, and its own clock is off: nothing fires until a step ticks. So:
 
-- A tick made before 07:00 practice time starts nothing from the 07:00 schedules, and before 06:00 nothing at all.
-  A recording that ticks has to wait until its ticks fall between 07:00 and midnight practice time: on this
+- A tick made before 07:00 organization time starts nothing from the 07:00 schedules, and before 06:00 nothing at all.
+  A recording that ticks has to wait until its ticks fall between 07:00 and midnight organization time: on this
   machine's clock, after 07:00 for the Halifax demos and after 08:00 for ironbound. After midnight the day turns over
   and a tick waits for the times again. The pipeline never moves the hub's clock: `nova tick` takes no time to
   run at, and a recording doesn't fake one.
@@ -295,7 +295,7 @@ is a fresh demo whose schedules have never fired, and its own clock is off: noth
   tick to tick again (`tools/snapshot.py`: the day each schedule last fired goes back with it).
 - accounting-office, and so tidewater-crm, also opens the month on the 1st at 09:00: a tick on the first of a month
   after 09:00 starts month-open too, and its work shows up in the lists. Record that video on another day.
-- A tick that starts no scheduled run fails the take. Its report gives the practice's clock and, for each
+- A tick that starts no scheduled run fails the take. Its report gives the organization's clock and, for each
   schedule, whether it wasn't due yet, or had fired already or found nothing to start (a schedule that runs for
   each record starts only on the ones its condition picks).
 
@@ -438,7 +438,7 @@ The voice sets the time, and the screen follows it.
 - A target not on the page within 15 s (5 s for a box's). With `--loose`, a rehearsal goes on to the next scene, and
   a final build shows a missing box's label alone.
 - An `expect` that doesn't hold (in a rehearsal, only when its record isn't there: see `expect`).
-- A `tick` that starts no scheduled run (see "The practice's clock decides what a tick starts").
+- A `tick` that starts no scheduled run (see "The organization's clock decides what a tick starts").
 - A `passphrase` for someone not in `sign`, or a sign-in that fails.
 - An unknown action, a step with two, a step at a sentence the scene doesn't have, or a `stage` that isn't on the
   strip: the build stops before it starts, and names it. So does a story card it can't make (see Story cards), a

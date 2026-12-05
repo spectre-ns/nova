@@ -1,4 +1,4 @@
-# Product lifecycle (PLM): change control over what the practice makes, assembles or supplies. The item is
+# Product lifecycle (PLM): change control over what the organization makes, assembles or supplies. The item is
 # inventory's part, with its bill of materials and the controlled documents (dms) that specify it; PLM adds the change
 # order: reviewed and signed by the change board, then each part it names is held in draft (stock and builds keep using
 # the revision last released) and each document is opened for revision; the documents go through document control
@@ -7,7 +7,7 @@
 # documents) under the same change control, and the verifications that show they are met, each reviewed by a second
 # person.
 # A sub-module of quality (qms): a change order may come from a CAPA, and the CAPA shows it on its Linked tab.
-# It knows nothing about any one practice.
+# It knows nothing about any one organization.
 
 # 3: The change board's comment on its decision is written on the change order (Board's note), and its review has its
 #  own meanings for approval and rejection. Changed documents are numbered by their own workflow, not by the change
@@ -33,10 +33,10 @@ name = "Product lifecycle"
 #  revision is verified again. A requirement's verification and its result are notes, so tracing them leaves its
 #  approval on its version. The change workflow is "Make a change", and its release signs "I release the new
 #  revisions this change order makes".
-# 11: the data class says it holds nothing about the people the practice serves (was "No patient information"), and a
+# 11: the data class says it holds nothing about the people the organization serves (was "No patient information"), and a
 #  change order's impact names "people already given the product", not patients.
 version = "11"
-changes = """The product data class says it holds nothing about the people the practice serves, where it said "No patient information", and a change order's Impact help says "people already given the product", not patients. Nothing else changes."""
+changes = """The product data class says it holds nothing about the people the organization serves, where it said "No patient information", and a change order's Impact help says "people already given the product", not patients. Nothing else changes."""
 summary = "Change orders that take parts, their bills of materials and requirements to a new revision, and the verifications that show requirements are met."
 shortcuts = ["ChangeOrder", "Part", "Requirement", "Verification"]
 requires = ["dms", "qms", "inventory>=7"]   # inventory 7 has the bill of materials and the held part
@@ -59,7 +59,7 @@ description = "Runs verifications of requirements and records their results and 
 [[data_classes]]
 id = "products"
 name = "Product changes"
-description = "Change orders and requirements: the changes made to parts and their documents, and what the products must do. Nothing about the people the practice serves."
+description = "Change orders and requirements: the changes made to parts and their documents, and what the products must do. Nothing about the people the organization serves."
 
 [[data_classes]]
 id = "verification"

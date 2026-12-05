@@ -1,4 +1,4 @@
-"""The Track: the practice's append-only, hash-chained record of everything that happened.
+"""The Track: the organization's append-only, hash-chained record of everything that happened.
 
 Every event names its actor (a person or an agent, never "the system" without one), what it did, and its cause: the
 event that led to it. Following causes back always reaches a root, a person's action, an inbound event or a schedule,
@@ -30,6 +30,14 @@ from .store import DESC, DuplicateKey, Transient
 from . import decimals
 
 GENESIS = "0" * 64
+
+
+def with_older(*kinds: str) -> list[str]:
+    """The event kinds that mean these, whenever written: an ``organization.<what>`` event was ``practice.<what>``
+    before Nova changed the word. The track is never rewritten, so a track that began under the old word still holds
+    the old kinds; every reader of past events by kind asks with this, and a new event is written under the new kind."""
+    return [k for kind in kinds for k in ((kind, "practice." + kind[len("organization."):])
+                                          if kind.startswith("organization.") else (kind,))]
 
 
 def canonical(obj) -> str:

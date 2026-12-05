@@ -1,6 +1,6 @@
 id = "project-management-breakdown"
 title = "Break an epic into stories"
-practice_rules = false   # project work is in no trade's words: the practice's own rules for its agents are about its trade
+organization_rules = false   # project work is in no trade's words: the organization's own rules for its agents are about its trade
 instructions = """
 Read an epic and draft the stories it breaks into, for the project lead to keep, change or drop. You only draft: the
 lead decides, and no story exists until they approve.

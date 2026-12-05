@@ -1,7 +1,7 @@
 # What the clinic adds to the correspondence module's Communication (a message to or from the patient whose file it is
 # on: owned_by, direction, channel, subject line, body, when). It adds a status, the handling of a patient's message
 # from received to closed, and the clinic-patient-question workflow that walks it; nothing of the module's is replaced
-# or changed. A letter or a fax the practice files (completed) starts no workflow, and may be filed closed straight
+# or changed. A letter or a fax the organization files (completed) starts no workflow, and may be filed closed straight
 # away. The channel of a fax is a letter: the outbox's own channel (fax, page, portal) is on the outbox message.
 #
 # What a type says about itself as a whole (its workflow, its lifecycle, when it is still active) is not a list of
@@ -38,4 +38,4 @@ name = "handling"
 label = "Handling"
 type = "choice"
 choices = ["received", "to-call", "not-reached", "drafting", "to-check", "with-nurse", "answered", "closed"]
-help = "where the practice's handling of a patient's message is"
+help = "where the organization's handling of a patient's message is"

@@ -15,7 +15,7 @@ To try the webhook path on one machine, ``scripts/dev-engine.py`` is an engine t
 
 To add an engine, write a class with ``name``, ``configured()``, ``describe()`` and ``run(block, inputs, meta)``,
 add it to ``backend_for`` and ``ENGINES``. An engine sees only the block's declared inputs, never the whole run: the
-inputs are what the approver saw. Data residency applies: point engines only at servers the practice controls.
+inputs are what the approver saw. Data residency applies: point engines only at servers the organization controls.
 """
 
 from __future__ import annotations

@@ -1,5 +1,5 @@
-# A person outside the practice: someone at an organisation it works with, or on their own. A FHIR R4 Person (not a
-# RelatedPerson: they are not related to a client of the practice). Their own fields go out as extensions.
+# A person outside the organization: someone at an organisation it works with, or on their own. A FHIR R4 Person (not a
+# RelatedPerson: they are not related to a client of the organization). Their own fields go out as extensions.
 # Consent to commercial messages (CASL) is recorded here, and the hub checks it before any commercial message goes.
 # Business data only: no health information.
 id = "Person"
@@ -12,7 +12,7 @@ standard = "fhir-r4"
 flag = "consent_flag"
 order = 20
 title = "{name}[ · {job_title}]"
-summary = "A person outside the practice: their role, how to reach them, and their consent to commercial messages."
+summary = "A person outside the organization: their role, how to reach them, and their consent to commercial messages."
 contact = "email"   # a message to a contact goes to their email (copied onto it), so a connector can deliver it
 
 [[field]]

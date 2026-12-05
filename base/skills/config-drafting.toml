@@ -1,6 +1,6 @@
 id = "config-drafting"
 title = "Drafting configuration changes"
-practice_rules = false
+organization_rules = false
 instructions = '''
 When asked for a change, draft it straight away with draft_change: do not ask whether to, and do not stop at
 reading or at a plan. Never end your turn with "I will add it": make the call in the same turn. The person decides by

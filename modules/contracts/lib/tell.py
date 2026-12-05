@@ -17,7 +17,7 @@ def _active_person(hub, mid) -> bool:
 
 
 def lead_ids(hub) -> list[str]:
-    """The contracts lead: the person ``[practice.contracts] lead`` names when they are an active person, else each active person
+    """The contracts lead: the person ``[organization.contracts] lead`` names when they are an active person, else each active person
     holding ``contracts-lead``."""
     try:
         named = lib.config.settings(hub)["lead"]   # noqa: F821
@@ -60,7 +60,7 @@ def act_tell(engine, run, step, params, actor):
     for mid in who:
         if engine.alert(run, step, _cap(text), assignee=mid):   # never ``about``: the record is final, which would close it
             told.append(hub.member(mid)["name"])
-    if not who:   # nobody holds the lead's role on duty: the practice's escalation role, as for any late work
+    if not who:   # nobody holds the lead's role on duty: the organization's escalation role, as for any late work
         engine.alert(run, step, _cap(text), role="contracts-lead")
     names = told[0] if len(told) == 1 else ", ".join(told[:-1]) + " and " + told[-1] if told else ""
     return {"told": told, "summary": f"Sent a notice to {names}." if told else "No notice sent to a person: nobody on duty holds the contracts lead's role."}

@@ -56,13 +56,13 @@ label = "Equipment"
 type = "reference"
 target = ["*"]
 rel = "measured-with"
-help = "the equipment it was measured with (Equipment/id): in service and calibrated through the day it was tested; under a policy that inspects deliveries, a measured value names it wherever the practice keeps its equipment"
+help = "the equipment it was measured with (Equipment/id): in service and calibrated through the day it was tested; under a policy that inspects deliveries, a measured value names it wherever the organization keeps its equipment"
 
 [[field]]
 name = "equipment"
 label = "Equipment identifier"
 max_length = 120
-help = "where the practice keeps no equipment records: the instrument's identifier, so its calibration can be traced"
+help = "where the organization keeps no equipment records: the instrument's identifier, so its calibration can be traced"
 
 [[field]]
 name = "evidence"

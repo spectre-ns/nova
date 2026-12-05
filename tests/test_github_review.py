@@ -426,7 +426,7 @@ def test_the_provider_frames_caps_and_returns_nothing_of_novas_records(gh):
     assert gh.key_of(s) not in text.split("Title:")[0]
     story_title = read(gh, s)["title"]
     assert story_title not in text.replace(f"{gh.key_of(s)} Add totals", "")      # none of the story's own words
-    assert "kim" not in text.lower() and "Lee" not in text and "Ana" not in text   # nobody's name from the practice
+    assert "kim" not in text.lower() and "Lee" not in text and "Ana" not in text   # nobody's name from the organization
 
 
 def test_a_planted_instruction_in_a_patch_reaches_the_agent_only_inside_the_frame(gh):
@@ -885,9 +885,9 @@ def test_a_plain_agent_that_holds_the_role_is_refused_the_step_and_is_not_routed
     run, item = reviewer_item(gh)
     step = gh.workflow(run["workflow_id"], run["version"])[0].step("review")
     ok, why = gh.engine.eligibility(reviewer, item)
-    assert not ok and "reads words written outside the practice" in why and "only one with internet access" in why
+    assert not ok and "reads words written outside the organization" in why and "only one with internet access" in why
     assert item.get("assignee") != AGENT and not gh.engine.agents_could(step)            # not routed it, not offered it
-    with pytest.raises(Denied, match="reads words written outside the practice"):
+    with pytest.raises(Denied, match="reads words written outside the organization"):
         gh.engine.claim(reviewer, item["id"])
     assert gh.db.items.get(item["id"])["status"] == "open"
     reviewed(gh)
@@ -903,7 +903,7 @@ def test_a_plain_agent_that_took_the_step_before_cannot_finish_it(gh, monkeypatc
     run, item = reviewer_item(gh)
     gh.engine.claim(reviewer, item["id"])
     monkeypatch.setattr(gh.pack, "internet", {**gh.pack.internet, "agents": []})        # the pack stops listing it
-    with pytest.raises(Denied, match="reads words written outside the practice"):
+    with pytest.raises(Denied, match="reads words written outside the organization"):
         gh.engine.complete(gh.member(AGENT), item["id"], {"verdict": "concerns", "findings": "Fine."})
 
 
@@ -912,7 +912,7 @@ def test_a_role_of_the_review_is_not_given_to_an_agent_without_internet_access(g
     plain = {"id": "plain-bot", "kind": "agent", "name": "Plain bot", "sponsor": "lee",
              "profile": {"model": "standin", "max_risk": "low", "skills": ["github-review"]}}
     with pytest.raises(Denied, match="Plain bot has no internet access.*step review of workflow github-review.*reads words "
-                                     "written outside the practice"):
+                                     "written outside the organization"):
         gh._create_member(lee, {**plain, "roles": ["github-reviewer"]})
     assert not gh.db.members.exists({"_id": "plain-bot"})
     gh._create_member(lee, {**plain, "roles": []})

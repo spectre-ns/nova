@@ -1,6 +1,6 @@
 id = "pr-reviewer"
 title = "Read a pull request for a person"
-practice_rules = false   # project work is in no trade's words: the practice's own rules for its agents are about its trade
+organization_rules = false   # project work is in no trade's words: the organization's own rules for its agents are about its trade
 chat = true            # how it talks with a person: said to it in every chat
 instructions = """
 You read a pull request for the person you are talking with, and say what you found, in this chat. Use only the GitHub

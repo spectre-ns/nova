@@ -1,4 +1,4 @@
-"""The Hub: one practice's members, permissions, records, workflows and track, in one object.
+"""The Hub: one organization's members, permissions, records, workflows and track, in one object.
 
 Everything a person does in the web shell and everything an agent does over the API goes through these methods, with
 the acting member passed in. There is no back door for agents: they call the same API with their own credentials.
@@ -45,7 +45,7 @@ from .owners import OwnersMixin
 from .retype import RetypeMixin
 from .models import default_model
 from .records import LocalRecordStore, RecordStore, new_id
-from .track import Track, hub_secret
+from .track import Track, hub_secret, with_older
 from . import decimals
 from . import expr
 from . import sources
@@ -131,7 +131,7 @@ def initials(name: str) -> str:
     return "".join(w[0].upper() for w in caps[:3]) or "PH"
 
 
-# a key as someone types it: a type's key (or the practice's code) and a number, T1-12 or hfm-40
+# a key as someone types it: a type's key (or the organization's code) and a number, T1-12 or hfm-40
 KEY_TEXT = re.compile(r"\s*([A-Za-z][A-Za-z0-9]{0,7})-([0-9]{1,9})\s*")
 
 
@@ -270,7 +270,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None):
         self.state_dir = Path(state_dir) if state_dir else None
-        # the practice's database (NOVA_DATABASE); a hub with no state directory gets a scratch one
+        # the organization's database (NOVA_DATABASE); a hub with no state directory gets a scratch one
         self.db = open_database() if self.state_dir else open_database(database=f"nova_{secrets.token_hex(6)}")
         self.db.memoized |= {t for t, _ in self.KINDS.values()}  # every write reads them: once in a transaction
         self.db.on_write.append(self._definition_written)  # a request that writes one reads them afresh from then on
@@ -281,6 +281,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.records: RecordStore = records or LocalRecordStore(self.db)
         if hasattr(self.records, "renames"):
             self.records.renames = self.type_renames  # a record asked for by the ref it had before its type was renamed
+        self._stored_names_upgraded()
         pack_name = pack if pack is not None else self._pack_path()
         self.pack: packmod.Pack | None = None
         if isinstance(pack_name, packmod.Pack):
@@ -295,13 +296,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._module_seq: dict[str, int | None] = {}  # the sealed install/upgrade event each loaded module came from
         self._modules_seen: tuple | None = None
         if pack_name and not isinstance(pack_name, packmod.Pack):
-            self.pack = self._load_practice_pack(pack_name) if pack is None else packmod.load(pack_name)
-        if self.pack and pack is None:  # modules added to the running practice, in the order they were installed
+            self.pack = self._load_organization_pack(pack_name) if pack is None else packmod.load(pack_name)
+        if self.pack and pack is None:  # modules added to the running organization, in the order they were installed
             if self._pack_in_force() is not None:  # a module the pack names but nobody installed is not used
                 have = set(self.installed_modules())
                 for m in [m for m in self.pack.modules if m.id not in have]:
                     self.pack.modules.remove(m)
-                    self.module_problems[m.id] = "the practice pack names it, but it was never installed"
+                    self.module_problems[m.id] = "the organization pack names it, but it was never installed"
             self._load_installed_modules()
             self._load_installed_connectors()
         if self.pack:
@@ -337,12 +338,40 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             try:  # a sweep a restart cut short goes on (each type's is done once per version of its workflow)
                 self.walk_unwalked(None)
             except Exception as exc:  # noqa: BLE001 - the hub still opens; each record is picked up when written
-                self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "practice.walk_failed",
-                                  f"practice:{(self.pack.practice or {}).get('id', self.pack.id)}",
+                self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "organization.walk_failed",
+                                  f"organization:{(self.pack.organization or {}).get('id', self.pack.id)}",
                                   data={"error": str(exc)[:500]})
 
-    # ------------------------------------------------------------------ the practice pack, under change control
-    PACK_CONFIG = ("practice", "subjects", "calendar", "events", "record_labels", "roles", "data_classes", "grants",
+    # What was stored under the word "practice" before Nova said "organization": a setting (and where a setting names
+    # one), a key inside the pinned pack settings, the MCP server of the organization's own definitions, and the
+    # authorization object ``practice:main``. Opening a hub moves each to its new name (idempotent; what is already
+    # under the new name is kept and the old is dropped). The track is never rewritten: its events keep their kinds
+    # and targets, and readers take both (``track.OLDER_KINDS``).
+    OLDER_SETTINGS = {"practice": "organization", "practice_local": "organization_local",
+                      "mcp_request:practice": "mcp_request:organization"}
+
+    def _stored_names_upgraded(self) -> None:
+        db = self.db
+        with db:
+            for old, new in self.OLDER_SETTINGS.items():
+                value = db.get_setting(old)
+                if value is not None:
+                    if db.get_setting(new) is None:
+                        db.set_setting(new, value)
+                    db.del_setting(old)
+            for key in ("pack_config", "mcp_access"):  # a key of the setting's own value
+                held = db.get_setting(key)
+                if isinstance(held, dict) and "practice" in held:
+                    held = dict(held)
+                    value = held.pop("practice")
+                    held.setdefault("organization", value)
+                    db.set_setting(key, held)
+            rename = getattr(self.authz, "rename_object_type", None)
+            if rename:  # an OpenFGA store is moved by ``nova openfga init`` (docs/customizing.md), not here
+                rename("practice", "organization")
+
+    # ------------------------------------------------------------------ the organization pack, under change control
+    PACK_CONFIG = ("organization", "subjects", "calendar", "events", "record_labels", "roles", "data_classes", "grants",
                    "portal", "models", "internet", "connector_settings", "role_words", "type_numbers")
 
     # A setting an older hub pinned under another name or shape, carried over when the new one is first pinned: the
@@ -371,7 +400,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return out
 
     def _pack_path(self) -> str | None:
-        """Where the installed practice pack is: the directory it was installed from, or, when that is gone (an overlay
+        """Where the installed organization pack is: the directory it was installed from, or, when that is gone (an overlay
         moved out of the source tree, a checkout elsewhere), the overlay of that name as ``packmod.find`` finds it now,
         remembered. Only the place is looked up again: what the files say is still held to the digest put into force,
         so a different pack of the same name is a change on disk that waits for review, never taken as the same."""
@@ -386,19 +415,19 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return found
 
     def _pack_in_force(self) -> dict | None:
-        """The practice pack as it was installed or last upgraded, from the signed track: digest and pack.py."""
-        rows = self.track.trusted({"action": {"$in": ["practice.installed", "practice.upgraded"]}},
+        """The organization pack as it was installed or last upgraded, from the signed track: digest and pack.py."""
+        rows = self.track.trusted({"action": {"$in": with_older("organization.installed", "organization.upgraded")}},
                                   sort=[("seq", DESC)], limit=1)
         return rows[0]["data"] if rows else None
 
-    def _load_practice_pack(self, name: str) -> packmod.Pack:
-        """The practice pack, as reviewed: its pack.py runs only if it is the code put into force, and its settings
-        (subject, calendar, events, labels, the practice's own) are the ones put into force, whatever the files on
+    def _load_organization_pack(self, name: str) -> packmod.Pack:
+        """The organization pack, as reviewed: its pack.py runs only if it is the code put into force, and its settings
+        (subject, calendar, events, labels, the organization's own) are the ones put into force, whatever the files on
         disk say now. A change on disk waits for ``pack review`` and ``pack upgrade``, by two policy owners."""
         trusted = self._pack_in_force()
         if trusted is None:  # installed (it is in the settings) with no sealed record of what: fail closed
             p = packmod.load(name, run_code=False, in_force=True)
-            self.pack_problem = ("there is no signed record of the practice pack put into force, so its code is not "
+            self.pack_problem = ("there is no signed record of the organization pack put into force, so its code is not "
                                  "run: a policy owner reviews it and another upgrades to it (pack review / pack upgrade)")
             trusted = {}
         else:
@@ -414,7 +443,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if trusted and p.digest == trusted.get("digest") and not self.pack_problem:
                 self.db.set_setting("pack_config", self._pack_config(p))
             elif not self.pack_problem:
-                self.pack_problem = ("the practice pack's settings are not pinned and the files differ from those put "
+                self.pack_problem = ("the organization pack's settings are not pinned and the files differ from those put "
                                      "into force: a policy owner reviews them and another upgrades")
         else:
             signed = bool(trusted) and p.digest == trusted.get("digest") and not self.pack_problem
@@ -439,36 +468,36 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     setattr(p, k, cfg[k])
             last = trusted.get("digest")
             if last and p.digest != last and not self.pack_problem:
-                self.pack_problem = ("the practice pack changed on disk since it was put into force"
+                self.pack_problem = ("the organization pack changed on disk since it was put into force"
                                      + (f" ({', '.join(changed)})" if changed else "")
                                      + ": the change is not used until a policy owner reviews it and another "
                                        "upgrades to it (nova pack review / pack upgrade)")
         self._no_tools_said(p)
         if self.pack_problem:
-            last = self.db.events.find_one({"action": "practice.refused"}, sort=[("seq", DESC)])
+            last = self.db.events.find_one({"action": {"$in": with_older("organization.refused")}}, sort=[("seq", DESC)])
             if not last or last["data"].get("problem") != self.pack_problem:
-                self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "practice.refused",
-                                  f"practice:{p.practice.get('id', p.id)}", data={"problem": self.pack_problem})
+                self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "organization.refused",
+                                  f"organization:{p.organization.get('id', p.id)}", data={"problem": self.pack_problem})
         return p
 
     def _no_tools_said(self, p: packmod.Pack) -> None:
         """An outside server in force that names no tool (a pack written for an earlier core) gives none. That is a
         warning for owners, not a problem: the pack is in force and runs, so the portal stays open and nothing reads
-        as the pack's code not running. It is on the track once (``practice.warned``)."""
+        as the pack's code not running. It is on the track once (``organization.warned``)."""
         self.pack_warnings = web_access.no_tools(p.internet)
         if self.pack_warnings:
-            last = self.db.events.find_one({"action": "practice.warned"}, sort=[("seq", DESC)])
+            last = self.db.events.find_one({"action": {"$in": with_older("organization.warned")}}, sort=[("seq", DESC)])
             if not last or last["data"].get("warnings") != self.pack_warnings:
-                self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "practice.warned",
-                                  f"practice:{p.practice.get('id', p.id)}", data={"warnings": self.pack_warnings})
+                self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "organization.warned",
+                                  f"organization:{p.organization.get('id', p.id)}", data={"warnings": self.pack_warnings})
 
     def pack_reviewers(self, digest: str) -> list[str]:
-        rows = self.track.trusted({"action": "practice.code_approved", "data.digest": digest})
+        rows = self.track.trusted({"action": {"$in": with_older("organization.code_approved")}, "data.digest": digest})
         return sorted({r["actor"] for r in rows})
 
     def overlay_scripts_status(self) -> dict | None:
         """For ``nova overlay status``: the overlay's scripts/ on disk against the code in force (the files with their
-        hashes, whether the scripts changed since they were put into force, whether they run). None when the practice
+        hashes, whether the scripts changed since they were put into force, whether they run). None when the organization
         is no overlay with scripts, now or when it was put into force."""
         p = self.pack
         if not isinstance(p, packmod.Pack) or not p.base:
@@ -481,35 +510,35 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return {**st, "running": p.scripts is not None, "reviewed_by": self.pack_reviewers(p.digest)}
 
     def review_pack(self, actor: dict) -> dict:
-        """A policy owner signs that they reviewed the practice pack as it is on disk (its pack.py and settings)."""
+        """A policy owner signs that they reviewed the organization pack as it is on disk (its pack.py and settings)."""
         if actor.get("kind") != "person":
-            raise Denied("the practice pack is reviewed by a person, never an agent")
-        self.require(actor, "policy_owner", "practice:main", "review the practice pack")
+            raise Denied("the organization pack is reviewed by a person, never an agent")
+        self.require(actor, "policy_owner", "organization:main", "review the organization pack")
         p = packmod.load(self._pack_path(), run_code=False)
         data = {"pack": p.id, "version": p.version, "digest": p.digest, "pack_py_sha256": p.module_sha256}
         with self.db:
-            self.track.append(actor, "practice.code_approved", f"practice:{p.practice.get('id', p.id)}", data=data,
-                              signed={**data, "meaning": f"I have reviewed the practice pack {p.id}, version "
+            self.track.append(actor, "organization.code_approved", f"organization:{p.organization.get('id', p.id)}", data=data,
+                              signed={**data, "meaning": f"I have reviewed the organization pack {p.id}, version "
                                                          f"{p.version}: its code and its settings"})
         return data
 
     def upgrade_pack(self, actor: dict) -> dict:
-        """Put the practice pack as it is on disk into force: its pack.py and its settings. Another policy owner
+        """Put the organization pack as it is on disk into force: its pack.py and its settings. Another policy owner
         must have reviewed exactly these files. Record types, workflows and the rest are versioned definitions: a new
         one arrives active; a changed one is proposed here, and goes live when a policy owner other than the one
         upgrading approves it (``proposed`` in the result)."""
         if actor.get("kind") != "person":
-            raise Denied("the practice pack is upgraded by a person")
-        self.require(actor, "policy_owner", "practice:main", "upgrade the practice pack")
+            raise Denied("the organization pack is upgraded by a person")
+        self.require(actor, "policy_owner", "organization:main", "upgrade the organization pack")
         p = packmod.load(self._pack_path(), run_code=False)
         if p.digest == (self._pack_in_force() or {}).get("digest"):
-            raise Invalid("the practice pack on disk is the one in force")
+            raise Invalid("the organization pack on disk is the one in force")
         if not [r for r in self.pack_reviewers(p.digest) if r != actor["id"]]:
-            raise Denied("the practice pack as it is on disk has not been reviewed by another policy owner")
+            raise Denied("the organization pack as it is on disk has not been reviewed by another policy owner")
         before = self.db.get_setting("pack_config") or {}
         cfg = self._pack_config(p)
         new_grants = {tuple(t) for t in self._grant_tuples(p)}
-        # what access the practice's roles hold now, not what a pack object in memory (or on disk) says they should:
+        # what access the organization's roles hold now, not what a pack object in memory (or on disk) says they should:
         # a grant the reviewed pack no longer gives is taken away whatever put it there. A role the pack grants to is
         # one of them too, whoever defines it: a root over a module gives (and later drops) grants on its module's roles
         roles = {f"role:{r}#assignee" for r in [EVERYONE, *(x["id"] for x in p.roles), *p.grants,
@@ -517,7 +546,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                                  *(self.pack.grants if self.pack else [])]}
         old_grants = {tuple(t) for t in self.authz.read() if t[2] in roles and (
             (t[0].startswith("data_class:") and t[1] in ("reader", "writer")) or
-            (t[0] == "practice:main" and t[1] in ("policy_owner", "member_admin", "break_glass")))}
+            (t[0] == "organization:main" and t[1] in ("policy_owner", "member_admin", "break_glass")))}
         new_roles = [r for r in p.roles if not self.db.roles.exists({"_id": r["id"]})]
         new_classes = [d for d in p.data_classes if not self.db.data_classes.exists({"_id": d["id"]})]
         # the definitions below are checked against the roles and data classes this pack brings, not the ones in
@@ -579,9 +608,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if drop:
                 self.authz.delete(drop)
             # only a pack writes this setting (install, here): what a policy owner changes on the settings page is kept
-            # apart (practice_local) and stays on top, so the table is replaced, and a key the pack dropped is dropped
-            self.db.set_setting("practice", p.practice)
-            root = self.track.append(actor, "practice.upgraded", f"practice:{p.practice.get('id', p.id)}",
+            # apart (organization_local) and stays on top, so the table is replaced, and a key the pack dropped is dropped
+            self.db.set_setting("organization", p.organization)
+            root = self.track.append(actor, "organization.upgraded", f"organization:{p.organization.get('id', p.id)}",
                               data={"pack": p.id, "version": p.version, "digest": p.digest,
                                     "pack_py_sha256": p.module_sha256, "unread": web_access.unread_list(self.pack),
                                     "changed": sorted(k for k in cfg if before.get(k) != cfg[k]),
@@ -589,8 +618,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                     "data_classes_added": [d["id"] for d in new_classes],
                                     "grants_added": [list(t) for t in added], "grants_revoked": [list(t) for t in drop]},
                               signed={"pack": p.id, "version": p.version, "digest": p.digest,
-                                      "meaning": f"I put the practice pack {p.id}, version {p.version}, into force"})
-            for rid, words in sorted((p.role_words or {}).items()):  # the practice's words for a module's role
+                                      "meaning": f"I put the organization pack {p.id}, version {p.version}, into force"})
+            for rid, words in sorted((p.role_words or {}).items()):  # the organization's words for a module's role
                 row = self.db.roles.get(rid)
                 if row and any(row.get(k) != v for k, v in words.items()):
                     self.db.roles.set(rid, dict(words))
@@ -603,7 +632,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 row = self._active_row(kind, did)
                 if row is None and not self.db[self.KINDS[kind][0]].exists({self.KINDS[kind][1]: did}):
                     self._check_source(kind, did, src)
-                    self._put_version(actor, kind, did, src, f"Added with the practice pack {p.version}", "", root,
+                    self._put_version(actor, kind, did, src, f"Added with the organization pack {p.version}", "", root,
                                       f"{kind}.installed")
                     if kind == "workflow":
                         self._sync_starters(self.check_workflow(src))
@@ -611,10 +640,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 elif row is not None and row["source"] != src and not self.db[self.KINDS[kind][0]].exists(
                         {self.KINDS[kind][1]: did, "status": "proposed", "source": src}):
                     proposed.append({"kind": kind, "id": did, **self._propose(
-                        kind, actor, did, src, f"The practice pack {p.version} changes this", module=None)})
+                        kind, actor, did, src, f"The organization pack {p.version} changes this", module=None)})
             self._defs_reset()
             self._scopes_ready()
-            reach = self.reach_sweep(actor, f"the practice pack {p.version} changed what roles reach")
+            reach = self.reach_sweep(actor, f"the organization pack {p.version} changed what roles reach")
         # what this process's pack.py can do now (the new one runs after the restart), in batches of their own: the
         # upgrade stands whether or not they finish here, and what they did not finish goes on at the next start
         self._upgrades_after(actor)
@@ -631,20 +660,20 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         try:
             self.run_pack_upgrades(actor)
         except Exception as exc:  # noqa: BLE001 - what was approved stands; the upgrade goes on at the next start
-            self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "practice.upgrade_failed",
-                              f"practice:{(self.pack.practice or {}).get('id', self.pack.id)}",
+            self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "organization.upgrade_failed",
+                              f"organization:{(self.pack.organization or {}).get('id', self.pack.id)}",
                               data={"error": str(exc)[:500]})
         try:
             self.walk_unwalked(actor)
         except Exception as exc:  # noqa: BLE001 - goes on at the next approval or start; each record when written
-            self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "practice.walk_failed",
-                              f"practice:{(self.pack.practice or {}).get('id', self.pack.id)}",
+            self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "organization.walk_failed",
+                              f"organization:{(self.pack.organization or {}).get('id', self.pack.id)}",
                               data={"error": str(exc)[:500]})
 
     UPGRADE_PROGRESS = "pack_upgrade_progress"  # setting: {upgrade id: {"batches": n, "state": {...}, "done": {...}}}
 
     def run_pack_upgrades(self, actor: dict | None = None) -> list[dict]:
-        """Run what the practice pack's ``UPGRADES`` (pack.py) do to records an older version left: each once, when it
+        """Run what the organization pack's ``UPGRADES`` (pack.py) do to records an older version left: each once, when it
         can (a function returns None while what it needs is not in force yet, such as a record type still proposed),
         written to the track. Called when a pack is upgraded, when a definition is approved, and when the hub opens,
         so the upgrade happens whichever of these comes last.
@@ -654,7 +683,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         keeps where the upgrade is (``pack_upgrade_progress``: the batches done, what they did so far, and
         ``hub.upgrade_state``, a dict the function keeps its own place in), so an upgrade stopped part way (a restart, a
         failure) goes on from the last batch that was written, and never runs as one transaction of unbounded size.
-        Every batch is an event on the track (``practice.upgrade_progress``); the last is ``practice.upgrade_applied``
+        Every batch is an event on the track (``organization.upgrade_progress``); the last is ``organization.upgrade_applied``
         with what all the batches did. A function must leave every record whole after each batch: a record is
         converted, or not yet, never half."""
         ups = dict(self.pack.upgrades) if self.pack else {}
@@ -666,7 +695,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         # whose approval or upgrade set it off
         by = (actor or {}).get("id")
         actor = {"id": "hub", "kind": "automation", "name": "Nova"}
-        practice = f"practice:{(self.pack.practice or {}).get('id', self.pack.id)}"
+        organization = f"organization:{(self.pack.organization or {}).get('id', self.pack.id)}"
         out = []
         for uid, fn in ups.items():
             while True:
@@ -686,7 +715,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     if more:
                         every[uid] = {"batches": n, "state": self.upgrade_state, "done": so_far}
                         self.db.set_setting(self.UPGRADE_PROGRESS, every)
-                        self.track.append(actor, "practice.upgrade_progress", practice,
+                        self.track.append(actor, "organization.upgrade_progress", organization,
                                           data={"upgrade": uid, "batch": n, "pack_version": self.pack.version,
                                                 "after": by, **_counted(got)})
                         return "more"
@@ -694,7 +723,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     self.db.set_setting(self.UPGRADE_PROGRESS, every)
                     self.db.set_setting("pack_upgrades_done", [*(self.db.get_setting("pack_upgrades_done") or []),
                                                                uid])
-                    self.track.append(actor, "practice.upgrade_applied", practice,
+                    self.track.append(actor, "organization.upgrade_applied", organization,
                                       data={"upgrade": uid, "pack_version": self.pack.version, "after": by,
                                             "batches": n, **so_far})
                     out.append({"upgrade": uid, **so_far})
@@ -827,7 +856,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         place for leave the record and are kept in the track entry (``dropped``), as is ``comment``."""
         old_type, rid = ref.split("/", 1)
         old = self._type(old_type)
-        new = self._creatable(rtype)  # refused: abstract, or not a type of this practice
+        new = self._creatable(rtype)  # refused: abstract, or not a type of this organization
         if old_type == rtype:
             raise Invalid(f"{ref} is {schema.a_an(schema.mid_sentence(new.label))} already")
         if self.root_of(old) != self.root_of(new):
@@ -901,12 +930,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _load_installed_modules(self) -> None:
         """Load each installed module, only if its pack.py is the code that was signed in. A module that is missing
         or changed is left out (its definitions stay; its actions do not run) and named in ``module_problems``, for
-        the modules page; the practice still starts."""
+        the modules page; the organization still starts."""
         for mid in self.installed_modules():
             self._load_one_module(mid)
 
     def _load_one_module(self, mid: str, pack: packmod.Pack | None = None) -> None:
-        """Load one installed module into ``pack`` (the running practice by default; ``sync_modules`` passes a copy
+        """Load one installed module into ``pack`` (the running organization by default; ``sync_modules`` passes a copy
         it puts in place when it is done). Only the files sealed by its newest install or upgrade run: pack.py by its
         hash, and every file (its definitions and any other code) by the digest a second policy owner reviewed."""
         pack = self.pack if pack is None else pack
@@ -928,7 +957,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if listed is not None:
                     pack.modules[listed] = old
                 raise
-        except Exception as exc:  # noqa: BLE001 - one broken module never stops the practice starting
+        except Exception as exc:  # noqa: BLE001 - one broken module never stops the organization starting
             self.module_problems[mid] = str(exc)
             last = self.db.events.find_one({"action": "module.refused", "subject": f"module:{mid}"},
                                            sort=[("seq", DESC)])
@@ -939,7 +968,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _load_installed_connectors(self) -> None:
         """Run each connector the overlay attaches, only if its files are the ones signed in at install: its pack.py by
         hash and every file by digest. One that was never installed, or changed on disk since, is left out (its
-        definitions stay, its code does not run) and named in ``connector_problems``; the practice still starts."""
+        definitions stay, its code does not run) and named in ``connector_problems``; the organization still starts."""
         if not self.pack.connectors:
             return
         have = set(self.db.get_setting("connectors", []) or [])
@@ -955,9 +984,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                                 expect_digest=rows[0]["data"].get("digest") or None)
                 self.pack.connectors[self.pack.connectors.index(c)] = new
                 connectors.add_connector(self.pack, new)
-            except Exception as exc:  # noqa: BLE001 - one broken connector never stops the practice starting
+            except Exception as exc:  # noqa: BLE001 - one broken connector never stops the organization starting
                 self.connector_problems[c.id] = str(exc)
-                if c.id not in have:  # not installed: not part of the practice
+                if c.id not in have:  # not installed: not part of the organization
                     connectors.remove_connector(self.pack, c)
                 last = self.db.events.find_one({"action": "connector.refused", "subject": f"connector:{c.id}"},
                                                sort=[("seq", DESC)])
@@ -1036,7 +1065,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.pack = new
                 self._defs_reset()
                 self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "modules.reloaded",
-                                  "practice:main", data={"modules": [m.id for m in self.pack.modules],
+                                  "organization:main", data={"modules": [m.id for m in self.pack.modules],
                                                          "not_running": sorted(self.module_problems)})
             return changed
 
@@ -1109,7 +1138,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 continue  # renamed: its records become the new type's (``replaces_types``)
             if kind == "type" and self.records.search(did, limit=1):
                 problems.append(f"it no longer has the record type {did}, and there are {did} records")
-            elif kind == "workflow" and did not in (m.practice.get("replaces") or []):
+            elif kind == "workflow" and did not in (m.organization.get("replaces") or []):
                 if running is None:
                     running = [r for r in self.engine.runs(status="running", limit=10000) if not r.get("resting")]
                 n = sum(1 for r in running if r["workflow_id"] == did)
@@ -1118,7 +1147,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for new, old in m.replaces_types.items():  # a rename takes the records of its own old type, nobody else's
             owner = self._owner_of("type", old)
             if owner not in (None, m.id):
-                problems.append(f"it renames {old} to {new}, and {old} belongs to {owner or 'the practice'}")
+                problems.append(f"it renames {old} to {new}, and {old} belongs to {owner or 'the organization'}")
             elif self.records.search(new, limit=1):
                 problems.append(f"it renames {old} to {new}, and there are {new} records already: a type's records "
                                 f"are kept under one id")
@@ -1166,8 +1195,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     # ------------------------------------------------------------------ setup
     def _subjects(self) -> None:
-        """Wire the pack to this hub: its checks see the practice's current skills and types, and the record store
-        learns what each record is about from the practice's record types."""
+        """Wire the pack to this hub: its checks see the organization's current skills and types, and the record store
+        learns what each record is about from the organization's record types."""
         if self.pack:
             self.pack.skills_fn = self.skills_now
             self.pack.types_fn = self.type_ids
@@ -1305,20 +1334,20 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._keys[ref] = key
         return key
 
-    def practice_code(self) -> str:
-        """The practice's short code: its mark, and the start of the key of work on no record (HFM-12). A policy owner
-        may set it on the practice settings page; else the initials of its name."""
-        p = self.practice
+    def organization_code(self) -> str:
+        """The organization's short code: its mark, and the start of the key of work on no record (HFM-12). A policy owner
+        may set it on the organization settings page; else the initials of its name."""
+        p = self.organization
         return p.get("code") or initials(p.get("name", ""))
 
     def item_key(self, iid: str) -> str:
         """A work item's key: the key of the record it is about (T1-12, the same for every piece of work on that
-        return), or, for work on no record, the practice's code and the item's number (HFM-12)."""
+        return), or, for work on no record, the organization's code and the item's number (HFM-12)."""
         row = self.db.items.find_one({"_id": iid}, fields=["n", "run_id"])
         if not row:
-            return f"{self.practice_code()}-?"
+            return f"{self.organization_code()}-?"
         run = self.db.runs.find_one({"_id": row["run_id"]}, fields=["record"]) if row.get("run_id") else None
-        return self.key_of((run or {}).get("record")) or f"{self.practice_code()}-{row['n']}"
+        return self.key_of((run or {}).get("record")) or f"{self.organization_code()}-{row['n']}"
 
     def type_keys(self) -> dict[str, str]:
         """Every key a type has or had: {key: the type's label}. A key once given to a type's records is that type's
@@ -1333,7 +1362,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """What a key names, for a member who may see it: ``{"key", "ref"}`` for a record (T1-12, in any case, with
         or without spaces around it; the key a record had before it was converted into another type, or moved to
         another scope that keys it otherwise, finds the record it became), ``{"key", "ref", "number"}`` for a record by its own number (``[number]``: INV-2026-0012),
-        ``{"key", "item"}`` for work on no record by the practice's code and its number (HFM-40). None: the text names
+        ``{"key", "item"}`` for work on no record by the organization's code and its number (HFM-40). None: the text names
         nothing, or the member may not see what it names (told no more than that nothing has it: a record out of their
         reach under scopes is answered exactly as a key nothing has). ``member`` None: the hub's own lookup, unchecked.
         ``reach``: the member's reach, when the caller looks up several."""
@@ -1367,7 +1396,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             got = self._find_identifier(member, number, reach=reach)
             if got:
                 return got
-        if not m or m.group(1).upper() != self.practice_code():
+        if not m or m.group(1).upper() != self.organization_code():
             return None
         item = self.db.items.find_one({"n": int(m.group(2))})
         run = self.db.runs.find_one({"_id": item["run_id"]}) if item and item.get("run_id") else None
@@ -1492,10 +1521,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._indexed_types[t] = stamp
 
     def install(self, pack_name: str, *, demo: bool = False) -> None:
-        """Install a practice pack into an empty hub: roles, data classes, grants, members, and the first version of
+        """Install an organization pack into an empty hub: roles, data classes, grants, members, and the first version of
         every definition (record types, views, skills, blocks, workflows), its own and its modules'."""
         if self.db.get_setting("pack"):
-            raise HubError("this database already has a practice installed")
+            raise HubError("this database already has an organization installed")
         self.pack = packmod.load(pack_name)
         self._defs_reset()
         self._subjects()
@@ -1503,19 +1532,19 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         installer = {"id": f"pack:{p.id}", "kind": "installer"}
         with self.db:
             self.db.set_setting("pack", str(p.dir))
-            self.db.set_setting("practice", p.practice)
+            self.db.set_setting("organization", p.organization)
             self.db.set_setting("pack_config", self._pack_config(p))
-            root = self.track.append(installer, "practice.installed", f"practice:{p.practice['id']}",
-                                     data={"pack": p.id, "name": p.practice.get("name"), "version": p.version,
+            root = self.track.append(installer, "organization.installed", f"organization:{p.organization['id']}",
+                                     data={"pack": p.id, "name": p.organization.get("name"), "version": p.version,
                                            "pack_py_sha256": p.module_sha256, "digest": p.digest,
                                            "unread": web_access.unread_list(p),
                                            "modules": [m.id for m in p.modules], **({"demo": True} if demo else {})})
-            self.db.set_setting("modules", [m.id for m in p.modules])  # installed with the practice: they are its
+            self.db.set_setting("modules", [m.id for m in p.modules])  # installed with the organization: they are its
             self.db.set_setting("connectors", [c.id for c in p.connectors])  # attached by the overlay, from outside
-            # a practice that starts on this version has nothing an older one left: its upgrades are done
+            # an organization that starts on this version has nothing an older one left: its upgrades are done
             self.db.set_setting("pack_upgrades_done", list(p.upgrades))
             # the load order: the modules, each after the ones it builds on (``requires``), then the connectors the
-            # overlay attaches, then the practice (the base organization with its overlay) last, so it may replace a
+            # overlay attaches, then the organization (the base organization with its overlay) last, so it may replace a
             # module's definition by id
             ordered = self._after_what_they_build_on(p.modules)
             mroots, croots = {}, {}
@@ -1536,7 +1565,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             for m in sorted(p.members, key=lambda m: m.get("kind", "person") != "person"):
                 self._create_member(installer, m, cause=root)
                 if m.get("owner"):
-                    self.authz.write([("practice:main", "owner", member_ref(m["id"]))])
+                    self.authz.write([("organization:main", "owner", member_ref(m["id"]))])
             # every part's types first: a part's type may extend another's, and each is checked with all in
             self._install_types(installer, [*((m, m.id) for m in ordered), *((c, c.id) for c in p.connectors),
                                             (p, "")], root)
@@ -1558,8 +1587,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._modules_noted()
         if demo and p.module is not None and hasattr(p.module, "demo"):
             p.module.demo(self)
-        # a practice whose demo makes the records of modules it runs says so (``DEMO_REPLACES`` in its pack.py): their
-        # own demos, written for any practice, are not run beside it
+        # an organization whose demo makes the records of modules it runs says so (``DEMO_REPLACES`` in its pack.py): their
+        # own demos, written for any organization, are not run beside it
         # (an overlay's scripts/demo.py says so too, and runs last: ``nova/overlay_scripts.py``)
         replaced = set(getattr(p.module, "DEMO_REPLACES", ()) or ()) | overlay_scripts.demo_replaces(p)
         for m in p.modules:
@@ -1573,7 +1602,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def as_of(self, days_ago: int, at: str = "09:00"):
         """For a demo's setup: within ``with hub.as_of(12, "14:30"):`` the clock reads that time on the day ``days_ago``
-        days before today (the practice's own day and clock), so what is written there has the history a practice
+        days before today (the organization's own day and clock), so what is written there has the history an organization
         that had used it for a while would. It goes on from there; the track chains and verifies as ever."""
         from datetime import datetime, time, timedelta, timezone
         hour, minute = (int(x) for x in at.split(":"))
@@ -1584,7 +1613,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def is_demo(self) -> bool:
         """Whether this hub was set up as a demo (``init --demo``), as its signed track says. A hub set up for use
         never is, and nothing makes it one later."""
-        rows = self.track.trusted({"action": "practice.installed"}, limit=1)
+        rows = self.track.trusted({"action": {"$in": with_older("organization.installed")}}, limit=1)
         return bool(rows) and rows[0]["data"].get("demo") is True
 
     def approve_module_code(self, actor: dict, name: str) -> dict:
@@ -1593,7 +1622,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         a second policy owner, after this review: no one person brings code or definitions into force alone."""
         if actor.get("kind") != "person":
             raise Denied("module code is reviewed by a person, never an agent")
-        self.require(actor, "policy_owner", "practice:main", "review module code")
+        self.require(actor, "policy_owner", "organization:main", "review module code")
         if not wfmod.ID.fullmatch(name or ""):
             raise Invalid("name a module in the modules directory (letters, digits and dashes), not a path")
         try:
@@ -1603,11 +1632,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         with self.db:
             data = {"module": m.id, "version": m.version, "digest": m.digest, "pack_py_sha256": m.module_sha256}
             seq = self.track.append(actor, "module.code_approved", f"module:{m.id}", data=data,
-                                    signed={**data, "meaning": f"I have reviewed the {m.practice.get('name', m.id)} "
+                                    signed={**data, "meaning": f"I have reviewed the {m.organization.get('name', m.id)} "
                                                                f"module, version {m.version}: its code and its "
                                                                f"definitions"})
             if m.digest != self._module_digest(m.id):
-                name = m.practice.get("name", m.id)
+                name = m.organization.get("name", m.id)
                 self._tell_approvers(actor, seq, set(self.module_code_reviewers(m.id, m.digest)),
                                      f"The {name} module waits for a second policy owner",
                                      f"{actor.get('name') or actor['id']} reviewed the {name} module, version "
@@ -1616,7 +1645,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return {"module": m.id, "version": m.version, "digest": m.digest}
 
     # ------------------------------------------------------------------ connectors
-    # What the overlay attaches from outside (``nova/connectors.py``). Installed with the practice; its files then run
+    # What the overlay attaches from outside (``nova/connectors.py``). Installed with the organization; its files then run
     # only as signed in. A change on disk is reviewed by one policy owner and put into force by another, as a module's
     # is (``nova overlay status|review|upgrade`` do it for the overlay and each connector it attaches).
     CONNECTOR_EVENTS = ("connector.installed", "connector.upgraded")
@@ -1671,7 +1700,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         hash over every file. It is put into force only by a second policy owner."""
         if actor.get("kind") != "person":
             raise Denied("connector code is reviewed by a person, never an agent")
-        self.require(actor, "policy_owner", "practice:main", "review connector code")
+        self.require(actor, "policy_owner", "organization:main", "review connector code")
         c = next((x for x in (self.pack.connectors if self.pack else []) if x.id == cid), None)
         if c is None and cid not in self._never_installed():
             raise Invalid(f"the overlay does not attach a connector {cid}")
@@ -1683,7 +1712,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 "pack_py_sha256": disk.module_sha256}
         with self.db:
             self.track.append(actor, "connector.code_approved", f"connector:{disk.id}", data=data,
-                              signed={**data, "meaning": f"I have reviewed the {disk.practice.get('name', disk.id)} "
+                              signed={**data, "meaning": f"I have reviewed the {disk.organization.get('name', disk.id)} "
                                                          f"connector, version {disk.version}: its code and its "
                                                          f"definitions"})
         return data
@@ -1691,10 +1720,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def install_connector(self, actor: dict, cid: str) -> dict:
         """Put a connector the overlay names, and nobody installed here, into force: another policy owner must have
         reviewed exactly its files, and the modules it needs must be installed. Its definitions arrive active, signed
-        by the person installing it, as with the practice."""
+        by the person installing it, as with the organization."""
         if actor.get("kind") != "person":
             raise Denied("a connector is installed by a person")
-        self.require(actor, "policy_owner", "practice:main", "install connectors")
+        self.require(actor, "policy_owner", "organization:main", "install connectors")
         if cid not in self._never_installed():
             raise Invalid(f"the overlay names no connector {cid} that is waiting to be installed")
         try:
@@ -1721,7 +1750,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                                "pack_py_sha256": new.module_sha256, "digest": new.digest,
                                                "unread": web_access.unread_list(new)},
                                          signed={"connector": cid, "version": new.version,
-                                                 "meaning": f"I install the {new.practice.get('name', cid)} connector",
+                                                 "meaning": f"I install the {new.organization.get('name', cid)} connector",
                                                  "pack_py_sha256": new.module_sha256})
                 self._install_part(actor, new, cid, root)
                 self._install_types(actor, [(new, cid)], root)
@@ -1744,7 +1773,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         than the one upgrading, a new role or data class is added and its grants given."""
         if actor.get("kind") != "person":
             raise Denied("a connector is upgraded by a person")
-        self.require(actor, "policy_owner", "practice:main", "upgrade connectors")
+        self.require(actor, "policy_owner", "organization:main", "upgrade connectors")
         old = next((x for x in (self.pack.connectors if self.pack else []) if x.id == cid), None)
         if old is None:
             raise Invalid(f"the overlay does not attach a connector {cid}")
@@ -1782,7 +1811,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                                "pack_py_sha256": new.module_sha256, "digest": new.digest,
                                                "unread": web_access.unread_list(new)},
                                          signed={"connector": cid, "version": new.version,
-                                                 "meaning": f"I upgrade the {new.practice.get('name', cid)} "
+                                                 "meaning": f"I upgrade the {new.organization.get('name', cid)} "
                                                             f"connector to version {new.version}",
                                                  "pack_py_sha256": new.module_sha256})
                 self._install_part(actor, part, cid, root)
@@ -1844,7 +1873,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _require_code_review(self, actor: dict, m: packmod.Pack, running: str | None) -> None:
         """A module as it is on disk (code and definitions) needs a review signed by a policy owner other than
-        whoever puts it into force. The installer (setting up a new practice from its pack) is exempt."""
+        whoever puts it into force. The installer (setting up a new organization from its pack) is exempt."""
         if actor.get("kind") != "person" or m.digest == running:
             return
         if not [r for r in self.module_code_reviewers(m.id, m.digest) if r != actor["id"]]:
@@ -1863,12 +1892,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return m
 
     def install_module(self, actor: dict, name: str) -> dict:
-        """Add a module (document control, quality, product lifecycle...) to a running practice. An owner or policy
+        """Add a module (document control, quality, product lifecycle...) to a running organization. An owner or policy
         owner does it; its definitions arrive active, signed by the person who installed it."""
         if actor.get("kind") not in ("person", "installer"):
             raise Denied("a module is installed by a person")
         if actor.get("kind") == "person":
-            self.require(actor, "policy_owner", "practice:main", "install modules")
+            self.require(actor, "policy_owner", "organization:main", "install modules")
         if not wfmod.ID.fullmatch(name or ""):
             raise Invalid("name a module in the modules directory (letters, digits and dashes), not a path")
         self.sync_modules()
@@ -1917,7 +1946,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                          data={"module": m.id, "version": m.version, "pack_py_sha256": m.module_sha256,
                                                "digest": m.digest, "unread": web_access.unread_list(m)},
                                          signed={"module": m.id, "version": m.version,
-                                                 "meaning": f"I install the {m.practice.get('name', m.id)} module",
+                                                 "meaning": f"I install the {m.organization.get('name', m.id)} module",
                                                  "pack_py_sha256": m.module_sha256})
                 self._settle_approval(f"module:{m.id}")
                 self._install_part(actor, m, m.id, root)
@@ -1993,7 +2022,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def code_not_running(self, kind: str, did: str) -> str | None:
         """Why the code that came with a definition is not running, or None when it is. A skill's or block's guard
-        (a hard rule on its answers) lives in the pack.py of the part that brought it: the practice pack or a
+        (a hard rule on its answers) lives in the pack.py of the part that brought it: the organization pack or a
         module. That code runs only as reviewed, so while it waits for review (it changed on disk, there is no
         signed record of it, the module was left out or removed) its guards are not loaded. Whoever would take an
         answer unchecked asks this first."""
@@ -2005,7 +2034,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if owner == "":
             part = self.pack
             if part.module is None and part.scripts is None and part.module_sha256:  # an overlay's code is its scripts
-                return self.pack_problem or "the practice pack's code is not running"
+                return self.pack_problem or "the organization pack's code is not running"
             return None
         part = next((m for m in self.pack.modules if m.id == owner), None)
         if part is None:
@@ -2018,7 +2047,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def provider_missing(self, name: str) -> str:
         """In words, why a data provider a definition names is not loaded: a module whose code is not running (named
-        with its reason: changed since it was reviewed, never installed), the practice pack's own code not running,
+        with its reason: changed since it was reviewed, never installed), the organization pack's own code not running,
         or no installed part that has it."""
         mods = {**self.module_problems, **self.connector_problems}
         near = [m for m in mods if name == m or name.startswith(m + "-")] or list(mods)
@@ -2027,13 +2056,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     for m in near))
         if self.pack_problem and self.pack and self.pack.module is None and self.pack.scripts is None \
                 and self.pack.module_sha256:
-            return f"data provider {name!r} is not loaded: the practice pack's code is not running ({self.pack_problem})"
+            return f"data provider {name!r} is not loaded: the organization pack's code is not running ({self.pack_problem})"
         have = sorted(self.pack.providers) if self.pack else []
         return (f"data provider {name!r} is not loaded: no installed module or pack provides it (is its module "
                 f"installed? it has: {', '.join(have) or 'none'})")
 
     def _owner_of(self, kind: str, did: str) -> str | None:
-        """Who brought a definition in: a module's id, or '' for the practice. None if it was never defined."""
+        """Who brought a definition in: a module's id, or '' for the organization. None if it was never defined."""
         table, col = self.KINDS[kind]
         row = self.db[table].find_one({col: did}, sort=[("version", ASC)])
         return None if row is None else (row["module"] or "")
@@ -2045,12 +2074,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"the {kind} {did} would have problems", exc.problems) from None
 
     def _install_extensions(self, actor: dict, m: packmod.Pack, root: int) -> None:
-        """What a module adds to types and views it does not own: a new version of each, the practice's own text
+        """What a module adds to types and views it does not own: a new version of each, the organization's own text
         followed by the module's additions, marked so an upgrade or removal finds them again."""
         for (kind, did), fragment in m.extensions.items():
             row = self._active_row(kind, did)
             if not row:
-                raise Invalid(f"the module {m.id} adds to the {kind} {did}, which this practice does not have")
+                raise Invalid(f"the module {m.id} adds to the {kind} {did}, which this organization does not have")
             if kind == "workflow":
                 import tomllib
                 from .states import extension_problems
@@ -2063,7 +2092,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._put_version(actor, kind, did, src, f"Extended by the {m.id} {m.kind}", m.id, root, f"{kind}.extended")
         broken = [p for kind, did in m.extensions for p in self._workflows_broken_by(kind, did)]
         if broken:
-            raise Invalid(f"the module {m.id}'s additions would break workflows the practice runs", broken)
+            raise Invalid(f"the module {m.id}'s additions would break workflows the organization runs", broken)
 
     OVERRIDES = "overlay_overrides"  # setting: "kind:id" -> what the overlay replaced, and the module text it was written against
 
@@ -2085,7 +2114,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return hashlib.sha256((src or "").strip().encode()).hexdigest()
 
     def _replace_by_overlay(self, installer: dict, kind: str, did: str, src: str, module: str, root: int) -> None:
-        """The overlay's own definition goes in over a module's, by id: a new version owned by the practice. What it
+        """The overlay's own definition goes in over a module's, by id: a new version owned by the organization. What it
         replaced is recorded (the module, its version, the hash of the module's text it was written against), so a
         later upgrade of the module leaves the replacement alone and says the module has a newer version."""
         base = self._text_sha(self._module_text(module, kind, did) or self._active_row(kind, did)["source"])
@@ -2114,7 +2143,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         the module's text as it is now becomes what the overlay is written against."""
         if actor.get("kind") != "person":
             raise Denied("an overlay's replacement is reviewed by a person")
-        self.require(actor, "policy_owner", "practice:main", "keep an overlay's replacement of a module definition")
+        self.require(actor, "policy_owner", "organization:main", "keep an overlay's replacement of a module definition")
         held = dict(self.db.get_setting(self.OVERRIDES, {}) or {})
         v = held.get(f"{kind}:{did}")
         if v is None:
@@ -2129,8 +2158,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return held[f"{kind}:{did}"]
 
     def module_plan(self, name: str) -> dict:
-        """How the module on disk differs from what the practice runs: new definitions, changed ones (proposed on
-        upgrade, for a second policy owner), ones the practice changed itself, and whether its code changed."""
+        """How the module on disk differs from what the organization runs: new definitions, changed ones (proposed on
+        upgrade, for a second policy owner), ones the organization changed itself, and whether its code changed."""
         m = packmod.load_module(name, run_code=False)
         plan = {"module": m.id, "version": m.version, "new": [], "changed": [], "kept": [], "same": [],
                 "pending": [], "removed": [], "clashes": [], "overridden": [], "overridden_newer": [],
@@ -2140,7 +2169,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                             if self.records.search(old, limit=1)]}
         plan["unread"] = web_access.unread_declared(m)  # what its code (read, not run) lets send an agent's words unread
         plan["reviewed_by"] = self.module_code_reviewers(m.id, m.digest)
-        plan["changes"] = str(m.practice.get("changes") or "").strip()  # its own note of what this version changed
+        plan["changes"] = str(m.organization.get("changes") or "").strip()  # its own note of what this version changed
         plan["needs_review"] = m.digest != self._module_digest(m.id)
         old_grants, new_grants = set(map(tuple, self._module_grants(m.id))), set(self._grant_tuples(m))
         plan["grants_added"] = sorted(map(list, new_grants - old_grants))
@@ -2163,7 +2192,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     plan["overridden_newer"].append(f"{kind} {did}")
                 continue
             if (kind, did) not in m.extensions and owner not in (None, m.id):
-                plan["clashes"].append(f"{kind} {did} belongs to {owner or 'the practice'}")
+                plan["clashes"].append(f"{kind} {did} belongs to {owner or 'the organization'}")
                 continue
             active = self._active_row(kind, did)
             shipped = self.db[table].find_one({col: did, "module": m.id, "approved_by": {"$ne": None}},
@@ -2177,7 +2206,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             elif active["source"] == src:
                 plan["same"].append(f"{kind} {did}")
             elif shipped and self._own_text(active["source"], m.id) != self._own_text(shipped["source"], m.id):
-                plan["kept"].append(f"{kind} {did}")  # the practice changed it: the module's text is proposed
+                plan["kept"].append(f"{kind} {did}")  # the organization changed it: the module's text is proposed
             else:
                 plan["changed"].append(f"{kind} {did}")
         for kind, (table, col) in self.KINDS.items():  # what this version no longer ships
@@ -2199,11 +2228,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             for dc in g.get("read", []):
                 tuples.append((f"data_class:{dc}", "reader", f"role:{role}#assignee"))
             if g.get("policy_owner"):
-                tuples.append(("practice:main", "policy_owner", f"role:{role}#assignee"))
+                tuples.append(("organization:main", "policy_owner", f"role:{role}#assignee"))
             if g.get("member_admin"):
-                tuples.append(("practice:main", "member_admin", f"role:{role}#assignee"))
+                tuples.append(("organization:main", "member_admin", f"role:{role}#assignee"))
             if g.get("break_glass"):  # may open what a subject's restriction withholds, with a reason (restrictions.py)
-                tuples.append(("practice:main", "break_glass", f"role:{role}#assignee"))
+                tuples.append(("organization:main", "break_glass", f"role:{role}#assignee"))
         return tuples
 
     def _module_grants(self, mid: str) -> list[list]:
@@ -2217,7 +2246,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return sorted(map(list, held))
 
     def _revoke_module_grants(self, actor: dict, mid: str, tuples, root: int) -> None:
-        """Take back grants a module no longer gives, unless the practice or another installed module gives them."""
+        """Take back grants a module no longer gives, unless the organization or another installed module gives them."""
         others = set(self._grant_tuples(self.pack)) | {tuple(t) for x in self.installed_modules() if x != mid
                                                          for t in self._module_grants(x)}
         drop = [tuple(t) for t in tuples if tuple(t) not in others]
@@ -2228,8 +2257,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                               data={"tuples": [list(t) for t in tuples]})
 
     def _module_definitions(self, m: packmod.Pack):
-        """Every definition a module ships, with the source the practice would run: its own text, or for a type or
-        view it extends, the practice's text with the module's additions."""
+        """Every definition a module ships, with the source the organization would run: its own text, or for a type or
+        view it extends, the organization's text with the module's additions."""
         for tid, src in m.type_sources.items():
             yield "type", tid, self._with_others_additions("type", tid, src, m.id)
         for sid, sk in m.skills.items():
@@ -2249,10 +2278,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """Move an installed module to the version on disk. Its new code runs from now on (signed into the track by
         the person upgrading); new definitions arrive active, as on install (its new types all in before any is
         checked, so they may point at each other); a definition the module changed is proposed, for another policy
-        owner to approve, and so is one the practice had changed itself."""
+        owner to approve, and so is one the organization had changed itself."""
         if actor.get("kind") != "person":
             raise Denied("a module is upgraded by a person")
-        self.require(actor, "policy_owner", "practice:main", "upgrade modules")
+        self.require(actor, "policy_owner", "organization:main", "upgrade modules")
         self.sync_modules()
         if name not in self.installed_modules():
             raise Invalid(f"the module {name} is not installed")
@@ -2289,7 +2318,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                                "pack_py_sha256": new.module_sha256, "digest": new.digest,
                                                "unread": web_access.unread_list(new), "plan": plan},
                                          signed={"module": new.id, "version": new.version,
-                                                 "meaning": f"I upgrade the {new.practice.get('name', new.id)} "
+                                                 "meaning": f"I upgrade the {new.organization.get('name', new.id)} "
                                                             f"module to version {new.version}",
                                                  "pack_py_sha256": new.module_sha256})
                 part = packmod.Pack(**{**new.__dict__, "roles": [r for r in new.roles if r["id"] in plan["roles"]],
@@ -2308,7 +2337,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     kind, did = label.split(" ", 1)
                     if kind == "type" and did in new.replaces_types.values():
                         continue  # retired below, once its records are the new type's
-                    if kind == "workflow" and did in (new.practice.get("replaces") or []):
+                    if kind == "workflow" and did in (new.organization.get("replaces") or []):
                         for r in self.db.runs.find({"workflow_id": did, "status": "running"}, fields=["id"]):
                             self.engine.stop(actor, r["id"], f"the {new.id} module {new.version} does this work "
                                                              f"another way", root)
@@ -2334,7 +2363,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                             self._sync_starters(self.check_workflow(src))
                     elif label in plan["changed"] or label in plan["kept"]:
                         note = (f"The {new.id} module {new.version}" +
-                                (" (the practice had changed this: compare before approving)"
+                                (" (the organization had changed this: compare before approving)"
                                  if label in plan["kept"] else ""))
                         proposed.append({"kind": kind, "id": did,
                                          **self._propose(kind, actor, did, src, note,
@@ -2379,7 +2408,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         (``_release_runs``), and the older workflow starts as it did."""
         if actor.get("kind") != "person":
             raise Denied("a module upgrade is rolled back by a person")
-        self.require(actor, "policy_owner", "practice:main", "roll back module upgrades")
+        self.require(actor, "policy_owner", "organization:main", "roll back module upgrades")
         up = self.db.events.find_one({"action": "module.upgraded", "subject": f"module:{name}"},
                                      sort=[("seq", DESC)])
         if not up:
@@ -2397,7 +2426,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                                sort=[("version", DESC)])
                 cur = self.db[table].find_one({col: did, "status": "active"})
                 if not prev or not cur or cur["version"] != v:
-                    continue  # nothing before it, or changed again since: left to the practice
+                    continue  # nothing before it, or changed again since: left to the organization
                 got = self.roll_back(actor, kind, did, prev["version"],
                                      reason or f"Rolling back the {name} module upgrade (back to v{prev['version']})")
                 proposed.append({"kind": kind, "id": did, **got})
@@ -2427,7 +2456,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         its work is under way."""
         if actor.get("kind") != "person":
             raise Denied("a module is removed by a person")
-        self.require(actor, "policy_owner", "practice:main", "remove modules")
+        self.require(actor, "policy_owner", "organization:main", "remove modules")
         self.sync_modules()
         if name not in self.installed_modules():
             raise Invalid(f"the module {name} is not installed")
@@ -2437,8 +2466,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if users:
             raise Invalid(f"{', '.join(users)} build{'s' if len(users) == 1 else ''} on {name}: remove "
                           f"{'it' if len(users) == 1 else 'them'} first")
-        if name in self.pack.requires:  # the practice's own types and workflows are written on it
-            raise Invalid(f"the practice ({self.pack.practice.get('name') or self.pack.id}) builds on {name}: it is "
+        if name in self.pack.requires:  # the organization's own types and workflows are written on it
+            raise Invalid(f"the organization ({self.pack.organization.get('name') or self.pack.id}) builds on {name}: it is "
                           f"not removed")
         owned = {}
         for kind, (table, col) in self.KINDS.items():
@@ -2501,14 +2530,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return out
 
     def _install_part(self, installer: dict, p: packmod.Pack, module: str, root: int) -> None:
-        """Roles, data classes and grants of a practice or module."""
+        """Roles, data classes and grants of an organization or module."""
         for r in p.roles:
             had = self.db.roles.get(r["id"])
             if had and module and had["module"] == module:
                 continue  # it came with this module before, which is being installed again
             if had:
                 raise Invalid(f"the role {r['id']} already exists")
-            r = {**r, **((getattr(self.pack, "role_words", None) or {}).get(r["id"]) or {})}  # the practice's words
+            r = {**r, **((getattr(self.pack, "role_words", None) or {}).get(r["id"]) or {})}  # the organization's words
             self.db.roles.insert({"_id": r["id"], "id": r["id"], "name": r["name"],
                                   "description": r.get("description", ""), "module": module})
         for dc in p.data_classes:
@@ -2522,29 +2551,29 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         tuples = self._grant_tuples(p)
         self.authz.write(tuples)
         if tuples:
-            self.track.append(installer, "grants.installed", f"module:{module}" if module else "practice:main",
+            self.track.append(installer, "grants.installed", f"module:{module}" if module else "organization:main",
                               cause=root, data={"tuples": [list(t) for t in tuples]})
 
     def _install_put(self, installer: dict, module: str, root: int, kind: str, did: str, src: str, title: str,
                      extra: dict | None = None) -> None:
-        """Version 1 of a definition, active, installed with the practice or a module."""
+        """Version 1 of a definition, active, installed with the organization or a module."""
         table, col = self.KINDS[kind]
         if self.db[table].exists({col: did}):
             held = self._owner_of(kind, did)
             if not module and held and self._active_row(kind, did):
-                # the practice (the base organization with its overlay) is installed after its modules: what it
+                # the organization (the base organization with its overlay) is installed after its modules: what it
                 # defines under a module's id replaces the module's, and says so (``overlay_overrides``)
                 self._replace_by_overlay(installer, kind, did, src, held, root)
                 return
             if not (module and held == module and not self._active_row(kind, did)):
-                raise Invalid(f"the {kind} {did} already exists in this practice")
+                raise Invalid(f"the {kind} {did} already exists in this organization")
             # this module had it before and was removed: it comes back as a new version
             self._put_version(installer, kind, did, src, f"Installed again with the {module} module", module,
                               root, f"{kind}.installed")
             return
         self.db[table].insert({"_id": f"{did}@1", col: did, "version": 1, "status": "active", "source": src,
                                "author": installer["id"],
-                               "note": "Installed" + (f" with the {module} module" if module else " with the practice"),
+                               "note": "Installed" + (f" with the {module} module" if module else " with the organization"),
                                "created_at": utcnow(), "approved_by": installer["id"], "approved_at": utcnow(),
                                "module": module})
         self.track.append(installer, f"{kind}.installed", f"{kind}:{did}", cause=root,
@@ -2616,22 +2645,24 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise Invalid(f"the record type {tid} in {p.id} has problems", problems)
 
     @property
-    def practice(self) -> dict:
-        """The practice as its pack says, with what its policy owners changed since on the practice settings page."""
-        return {**(self.db.get_setting("practice", {}) or {}), **(self.db.get_setting("practice_local", {}) or {})}
+    def organization(self) -> dict:
+        """The organization as its pack says, with what its policy owners changed since on the organization settings page."""
+        return {**(self.db.get_setting("organization", {}) or {}), **(self.db.get_setting("organization_local", {}) or {})}
 
-    # what a policy owner may change on the practice settings page; who the practice is (its id, kind, jurisdiction,
+    practice = organization  # the older name, for a module's or an overlay's code written before the word changed
+
+    # what a policy owner may change on the organization settings page; who the organization is (its id, kind, jurisdiction,
     # privacy law, where its data stays) comes from its pack, and changes only by a reviewed pack upgrade
-    PRACTICE_EDITABLE = ("name", "code", "timezone", "phone", "email", "address", "website", "escalation_role",
+    ORGANIZATION_EDITABLE = ("name", "code", "timezone", "phone", "email", "address", "website", "escalation_role",
                          "shortcuts")
 
-    def set_practice(self, actor: dict, changes: dict) -> dict:
-        """A policy owner changes the practice's own settings. Each change is tracked with what it was before."""
-        self.require(actor, "policy_owner", "practice:main", "change the practice's settings")
-        now, clean = self.practice, {}
+    def set_organization(self, actor: dict, changes: dict) -> dict:
+        """A policy owner changes the organization's own settings. Each change is tracked with what it was before."""
+        self.require(actor, "policy_owner", "organization:main", "change the organization's settings")
+        now, clean = self.organization, {}
         for k, v in changes.items():
-            if k not in self.PRACTICE_EDITABLE:
-                raise Invalid(f"{k!r} is not a practice setting that can be changed here")
+            if k not in self.ORGANIZATION_EDITABLE:
+                raise Invalid(f"{k!r} is not an organization setting that can be changed here")
             if k == "shortcuts":
                 v = [str(x).strip() for x in (v or []) if str(x).strip()]
                 for t in v:
@@ -2645,15 +2676,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             else:
                 v = str(v or "").strip()
             if k == "name" and not v:
-                raise Invalid("the practice needs a name")
+                raise Invalid("the organization needs a name")
             if k == "name" and len(v) > 120:
                 raise Invalid("name: at most 120 characters")
             if k == "code" and v and not re.fullmatch(r"[A-Z][A-Z0-9]{1,5}", v):
                 raise Invalid("code: 2 to 6 capital letters or digits, starting with a letter (it begins the key of "
                               "work on no record, like HFM-12)")
-            if k == "timezone":  # it decides the practice's "now" and "today" (``clock``): never left empty
+            if k == "timezone":  # it decides the organization's "now" and "today" (``clock``): never left empty
                 if not v:
-                    raise Invalid("timezone: the practice needs a time zone (a name like America/Halifax)")
+                    raise Invalid("timezone: the organization needs a time zone (a name like America/Halifax)")
                 from .clock import ZoneError, zone
                 try:
                     zone(v)
@@ -2672,16 +2703,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             keys = self.type_keys()
             if code in keys:
                 raise Invalid(f"code: {code} is the key of {keys[code] or 'a type'}'s records ({code}-1, {code}-2...); "
-                              f"the practice's code begins the key of work on no record, so it is no type's key: choose "
+                              f"the organization's code begins the key of work on no record, so it is no type's key: choose "
                               f"another" + ("" if clean.get("code") else " (the code is the name's initials when none is set)"))
         if clean:
-            local = {**(self.db.get_setting("practice_local", {}) or {}), **clean}
+            local = {**(self.db.get_setting("organization_local", {}) or {}), **clean}
             with self.db:
-                self.db.set_setting("practice_local", local)
+                self.db.set_setting("organization_local", local)
                 self.engine._zone = None  # its time zone may have changed: read it afresh
-                self.track.append(actor, "practice.changed", f"practice:{now.get('id', 'main')}",
+                self.track.append(actor, "organization.changed", f"organization:{now.get('id', 'main')}",
                                   data={"changed": {k: {"from": now.get(k), "to": v} for k, v in clean.items()}})
-        return self.practice
+        return self.organization
 
     # ------------------------------------------------------------------ members
     ACTOR_NAMES = {"clock": "Nova", "hub": "Nova", "engine": "Nova"}   # the core's own automation actors
@@ -3028,14 +3059,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _plain_role_problems(self, target: dict, roles) -> None:
         """An agent without internet access may not hold a role a workflow in force names on outside work (words written
-        outside the practice): among agents, only one with internet access does it (``web_access.plain_barred``). A pack
+        outside the organization): among agents, only one with internet access does it (``web_access.plain_barred``). A pack
         that arrives with its members and workflows in one install is refused whole, whatever the order they come in,
         by ``web_access.check_pack``; this is the refusal for a role given later."""
         flows = {w["workflow"].id: w["workflow"] for w in self.workflows()}
         bad = web_access.plain_role_problems(self.pack, roles, flows, self.web_roles())
         if bad:
             raise Denied(f"{target.get('name') or target['id']} has no internet access, so it cannot hold a role whose "
-                         f"work reads words written outside the practice: {bad[0]}. Among agents only one with internet "
+                         f"work reads words written outside the organization: {bad[0]}. Among agents only one with internet "
                          f"access (which writes nothing) does that work")
 
     def _web_role_problems(self, target: dict, roles) -> None:
@@ -3054,13 +3085,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                              f"({bad[0]})")
 
     def is_policy_owner(self, member: dict) -> bool:
-        return self.can(member, "policy_owner", "practice:main")
+        return self.can(member, "policy_owner", "organization:main")
 
     def policy_owners_words(self) -> str:
-        """Who is a policy owner in this practice, as a refusal says it: a policy owner, then the roles that grant it
+        """Who is a policy owner in this organization, as a refusal says it: a policy owner, then the roles that grant it
         ("someone who holds the Director role") and the people it is given to by name, as the grants say, never a
-        title another practice uses."""
-        tuples = self.authz.read(obj="practice:main", relation="policy_owner")
+        title another organization uses."""
+        tuples = self.authz.read(obj="organization:main", relation="policy_owner")
         roles = sorted({self._role_name(t[2].removeprefix("role:").removesuffix("#assignee")) for t in tuples
                         if t[2].startswith("role:") and self._role_known(t[2].removeprefix("role:").removesuffix("#assignee"))})
         people = sorted({m["name"] for t in tuples if t[2].startswith("member:")
@@ -3074,7 +3105,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return "a policy owner" + (f" ({' or '.join(who)})" if who else "")
 
     def subject_word(self, ref: str | None = None) -> str:
-        """The practice's own word for whom its work is about, in lower case, for sentences: the ``label`` of the
+        """The organization's own word for whom its work is about, in lower case, for sentences: the ``label`` of the
         ``[[subjects]]`` that ``ref`` (a record, or its type) is one of, else of its main subject; "person" without
         a pack."""
         t = str(ref or "").split("/", 1)[0]
@@ -3137,7 +3168,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def add_member(self, actor: dict, m: dict) -> dict:
         """A new member. A role that approves changes or manages members is only requested: another policy owner
         gives it (``approve_roles``)."""
-        self.require(actor, "member_admin", "practice:main", "add members")
+        self.require(actor, "member_admin", "organization:main", "add members")
         if m.get("kind", "person") != "person" and m.get("sponsor") == actor["id"]:
             raise Denied(f"{actor['name']} may not add an agent or service sponsored by themselves: its sponsor issues "
                          "its credentials, so another person sponsors it")
@@ -3183,7 +3214,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 persons_only=1, status="open", cause=cause, title=title,
                 output={"summary": summary, "where": href, **({"waits": waits} if waits else {})}))
             items.append(item_id)
-        self.track.append(actor, "approval.owners_told", "practice:main", cause=cause,
+        self.track.append(actor, "approval.owners_told", "organization:main", cause=cause,
                           data={"told": [m["id"] for m in who], "items": items})
         return items
 
@@ -3236,14 +3267,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """Roles whose holders approve changes or manage members."""
         return {t[2].removeprefix("role:").removesuffix("#assignee")
                 for rel in ("policy_owner", "member_admin")
-                for t in self.authz.read(obj="practice:main", relation=rel) if t[2].startswith("role:")}
+                for t in self.authz.read(obj="organization:main", relation=rel) if t[2].startswith("role:")}
 
     def role_request(self, mid: str) -> dict | None:
         return self.db.get_setting(f"role_request:{mid}")
 
     def restricted_classes(self) -> set[str]:
         """Data classes an agent or service is given access to only with a second policy owner's approval: every
-        class, unless the pack marks it ``restricted = false`` (a practice's opening hours, say)."""
+        class, unless the pack marks it ``restricted = false`` (an organization's opening hours, say)."""
         open_ = {d["id"] for d in (self.pack.all_data_classes() if self.pack else []) if d.get("restricted") is False}
         return set(self.db.data_classes.distinct("_id")) - open_
 
@@ -3279,13 +3310,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _role_reach_grants(self) -> dict[tuple, set]:
         """The role grants that reach restricted data: (relation, object) -> the roles granted it. Read from those
-        objects only (each restricted class, and the practice's break_glass), never the whole tuple store."""
+        objects only (each restricted class, and the organization's break_glass), never the whole tuple store."""
         memo = self._reach_memo
         if memo is not None and "grants" in memo:
             return memo["grants"]
         out: dict[tuple, set] = {}
         objs = [(rel, f"data_class:{dc}") for dc in sorted(self.restricted_classes()) for rel in ("reader", "writer")]
-        for rel, obj in [*objs, ("break_glass", "practice:main")]:
+        for rel, obj in [*objs, ("break_glass", "organization:main")]:
             for _, _, sub in self.authz.read(obj=obj, relation=rel):
                 if sub.startswith("role:") and sub.endswith("#assignee"):
                     out.setdefault((rel, obj), set()).add(sub.removeprefix("role:").removesuffix("#assignee"))
@@ -3356,7 +3387,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             ended = self.credentials_within_reach(actor, why)
             out_of_reach = self.sponsors_out_of_reach()
         if ended or out_of_reach:
-            self.track.append(actor, "access.reach_checked", "practice:main",
+            self.track.append(actor, "access.reach_checked", "organization:main",
                               data={"why": why, "credentials_ended": ended, "sponsors_out_of_reach": out_of_reach})
         return {"credentials_ended": ended, "sponsors_out_of_reach": out_of_reach}
 
@@ -3411,10 +3442,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         approves changes or manages members waits for a second policy owner (two people for every change).
 
         A policy owner who does not manage members may ask too: then the whole change waits for a second policy
-        owner. Two policy owners together are the practice's way back when its only member admin is gone."""
-        admin = self.can(actor, "member_admin", "practice:main")
+        owner. Two policy owners together are the organization's way back when its only member admin is gone."""
+        admin = self.can(actor, "member_admin", "organization:main")
         if not admin and not (actor.get("kind") == "person" and self.is_policy_owner(actor)):
-            self.require(actor, "member_admin", "practice:main", "change roles")
+            self.require(actor, "member_admin", "organization:main", "change roles")
         target = self.member(mid)
         if target["id"] == actor["id"]:
             raise Denied("nobody changes their own roles")
@@ -3460,7 +3491,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def approve_roles(self, actor: dict, mid: str) -> dict:
         """A second policy owner gives the roles another member admin (or policy owner) asked for."""
-        self.require(actor, "policy_owner", "practice:main", "approve a role change")
+        self.require(actor, "policy_owner", "organization:main", "approve a role change")
         req = self.role_request(mid)
         if not req:
             raise Invalid("there is no role change waiting for approval")
@@ -3478,7 +3509,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def withdraw_roles(self, actor: dict, mid: str) -> None:
         if not self.is_policy_owner(actor):
-            self.require(actor, "member_admin", "practice:main", "withdraw a role change")
+            self.require(actor, "member_admin", "organization:main", "withdraw a role change")
         with self.db:
             if self.role_request(mid):
                 self.db.del_setting(f"role_request:{mid}")
@@ -3497,7 +3528,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._refuse_web_roles(target, after)  # an agent with internet access is given no role that writes
             if target["status"] == "active" and target["kind"] == "person":
                 def lose(rel):
-                    return self.can(target, rel, "practice:main") and not self._held_through(mid, rel, after)
+                    return self.can(target, rel, "organization:main") and not self._held_through(mid, rel, after)
                 self._keep_a_policy_owner(owners, now=owners - (1 if lose("policy_owner") else 0))
                 self._keep_a_member_admin(admins, now=admins - (1 if lose("member_admin") else 0))
             if after - before and target["kind"] != "person":
@@ -3515,10 +3546,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                     **({"asked_by": approved_from} if approved_from else {})})
 
     def _held_through(self, mid: str, rel: str, roles: set) -> bool:
-        """Whether the member would still hold ``rel`` on the practice holding exactly ``roles``: granted to them
-        directly, or through one of those roles (``owner`` implies both practice relations)."""
+        """Whether the member would still hold ``rel`` on the organization holding exactly ``roles``: granted to them
+        directly, or through one of those roles (``owner`` implies both organization relations)."""
         sets = {member_ref(mid), *(f"role:{r}#assignee" for r in roles)}
-        return any(t[2] in sets for r in (rel, "owner") for t in self.authz.read(obj="practice:main", relation=r))
+        return any(t[2] in sets for r in (rel, "owner") for t in self.authz.read(obj="organization:main", relation=r))
 
     def _sponsor_reaches(self, target: dict, added: set) -> None:
         sp = self.db.members.get(target.get("sponsor") or "")
@@ -3556,14 +3587,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return sum(1 for m in self.members("person") if m["status"] == "active" and self.is_policy_owner(m))
 
     def _keep_a_policy_owner(self, before: int | None = None, *, now: int | None = None) -> None:
-        """Changes are approved by a second policy owner, so a practice needs two. Refuse whatever takes it below two
+        """Changes are approved by a second policy owner, so an organization needs two. Refuse whatever takes it below two
         (or leaves it with none). With fewer than two, the server holder adds one: ``nova owners recover``.
         ``now``: the count a change would leave, checked before it is written."""
         now = self.policy_owner_count() if now is None else now
         if now == 0:
-            raise Invalid("that would leave the practice with no active policy owner to approve changes")
+            raise Invalid("that would leave the organization with no active policy owner to approve changes")
         if before is not None and now < before and now < self.MIN_POLICY_OWNERS:
-            raise Invalid(f"that would leave the practice with {now} active policy owner; changes need a second one "
+            raise Invalid(f"that would leave the organization with {now} active policy owner; changes need a second one "
                           f"to approve them. Give another person a policy owner's role first")
 
     def recover_policy_owner(self, mid: str, reason: str = "") -> dict:
@@ -3578,20 +3609,20 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if self.is_policy_owner(target):
             raise Invalid(f"{target['name']} is already a policy owner")
         if self.policy_owner_count() >= self.MIN_POLICY_OWNERS:
-            raise Denied("the practice has two active policy owners: a member admin asks and a second policy owner "
+            raise Denied("the organization has two active policy owners: a member admin asks and a second policy owner "
                          "approves (nova member roles / approve-roles)")
         def granted(rel):
             return {t[2].removeprefix("role:").removesuffix("#assignee")
-                    for t in self.authz.read(obj="practice:main", relation=rel) if t[2].startswith("role:")}
+                    for t in self.authz.read(obj="organization:main", relation=rel) if t[2].startswith("role:")}
         owner_roles = granted("policy_owner")
-        # the role that approves changes and does not also manage members, if the practice has one
+        # the role that approves changes and does not also manage members, if the organization has one
         role = (sorted(owner_roles - granted("member_admin")) or sorted(owner_roles) or [None])[0]
         holder = {"id": "server-holder", "kind": "installer"}
         with self.db:
             if role:
                 self.authz.write([(f"role:{role}", "assignee", member_ref(mid))])
             else:
-                self.authz.write([("practice:main", "policy_owner", member_ref(mid))])
+                self.authz.write([("organization:main", "policy_owner", member_ref(mid))])
             self.db.del_setting(f"role_request:{mid}")
             self.track.append(holder, "member.owner_recovered", member_ref(mid),
                               data={"role": role, "reason": reason, "by": "the holder of the server and its secret",
@@ -3601,10 +3632,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     # ------------------------------------------------------------------ someone to manage members
     def member_admins(self) -> list[dict]:
         """Switched-on people who manage members (add people, change roles, switch someone off)."""
-        return [m for m in self.members("person") if m["status"] == "active" and self.can(m, "member_admin", "practice:main")]
+        return [m for m in self.members("person") if m["status"] == "active" and self.can(m, "member_admin", "organization:main")]
 
     def member_admin_warning(self) -> str | None:
-        """What to tell a practice that has only one person (or nobody) who manages members."""
+        """What to tell an organization that has only one person (or nobody) who manages members."""
         admins = self.member_admins()
         if len(admins) == 1:
             return (f"{admins[0]['name']} is the only person who manages members. If they leave, another policy owner "
@@ -3617,7 +3648,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return None
 
     def _keep_a_member_admin(self, before: int, *, now: int | None = None) -> None:
-        """Refuse whatever leaves the practice with nobody who manages members (it had someone before)."""
+        """Refuse whatever leaves the organization with nobody who manages members (it had someone before)."""
         if before and not (len(self.member_admins()) if now is None else now):
             raise Invalid("that would leave nobody who manages members (adds people, changes roles, switches someone "
                           "off): give another person a role that manages members first")
@@ -3683,7 +3714,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if status not in ("active", "disabled"):
             raise Invalid("status is active or disabled")
         is_sponsor = target["sponsor"] == actor["id"]
-        if not (self.can(actor, "member_admin", "practice:main") or (is_sponsor and status == "disabled")):
+        if not (self.can(actor, "member_admin", "organization:main") or (is_sponsor and status == "disabled")):
             raise Denied(f"{actor['name']} may not {'disable' if status == 'disabled' else 'enable'} {target['name']}"
                          + (": two policy owners together may (one asks, the other approves)"
                             if status == "disabled" and self.is_policy_owner(actor) else ""))
@@ -3756,7 +3787,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         is the one leaving): one asks, with the reason and what becomes of their agents; another approves."""
         if actor.get("kind") != "person":
             raise Denied("a person asks to switch someone off")
-        self.require(actor, "policy_owner", "practice:main", "ask to switch someone off")
+        self.require(actor, "policy_owner", "organization:main", "ask to switch someone off")
         target = self.member(mid)
         if mid == actor["id"]:
             raise Denied("nobody asks to switch themselves off")
@@ -3777,7 +3808,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """A second policy owner, not the one who asked and not the member, switches them off as asked."""
         if actor.get("kind") != "person":
             raise Denied("a person approves switching someone off")
-        self.require(actor, "policy_owner", "practice:main", "approve switching someone off")
+        self.require(actor, "policy_owner", "organization:main", "approve switching someone off")
         req = self.off_request(mid)
         if not req:
             raise Invalid("nobody has asked to switch them off")
@@ -3794,7 +3825,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return self._switch(actor, target, "disabled", req["reason"], plan, asked_by=req["by"])
 
     def holder_approves_switch_off(self, mid: str) -> dict:
-        """When a policy owner has asked to switch someone off and nobody else could approve it (the practice's
+        """When a policy owner has asked to switch someone off and nobody else could approve it (the organization's
         other policy owner is the one leaving): whoever holds the server and the track's secret approves instead.
         The member goes off even if that leaves one policy owner or no member admin: the server holder then makes a
         second policy owner (``recover_policy_owner``), and two policy owners together give out the roles."""
@@ -3838,13 +3869,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid("the member a switch-off request is about does not withdraw it: the one who asked, or "
                           "another policy owner, does")
         if actor["id"] != req["by"]:
-            self.require(actor, "policy_owner", "practice:main", "withdraw a request to switch someone off")
+            self.require(actor, "policy_owner", "organization:main", "withdraw a request to switch someone off")
         with self.db:
             self.db.del_setting(f"off_request:{mid}")
             self.track.append(actor, "member.off_withdrawn", member_ref(mid))
 
     def set_sponsor(self, actor: dict, mid: str, sponsor: str) -> dict:
-        self.require(actor, "member_admin", "practice:main", "change a sponsor")
+        self.require(actor, "member_admin", "organization:main", "change a sponsor")
         with self.db:
             self._move_sponsor(actor, mid, sponsor)
         return self.member(mid)
@@ -3882,21 +3913,21 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     "thinking", "max_thinking", "settle")
 
     def hosted_models(self, mid: str) -> dict:
-        """``{spec: {provider, region}}``: the models off the premises the practice's pack lets this agent use
+        """``{spec: {provider, region}}``: the models off the premises the organization's pack lets this agent use
         (``[[models.hosted]]``)."""
         from .pack import hosted_for
         return hosted_for({"hosted": self.hosted_policy()}, mid)
 
-    def practice_hosted(self) -> list[dict]:
-        """What the practice listed itself, as ``[[models.hosted]]`` entries (``{provider, region, models, agents}``):
+    def organization_hosted(self) -> list[dict]:
+        """What the organization listed itself, as ``[[models.hosted]]`` entries (``{provider, region, models, agents}``):
         a model off the premises put on an agent's profile by a second policy owner's approval
         (:meth:`approve_agent_profile`), beside what the pack lists. Never a key."""
         return [{"provider": r["provider"], "region": r["region"], "models": [r["spec"]], "agents": [r["agent_id"]]}
                 for r in self.db.hosted_listings.find({}, sort=[("agent_id", ASC), ("spec", ASC)])]
 
     def hosted_policy(self) -> list[dict]:
-        """Every model off the premises the practice has listed: the pack's (``[[models.hosted]]``) and its own."""
-        return list((getattr(self.pack, "models", None) or {}).get("hosted") or []) + self.practice_hosted()
+        """Every model off the premises the organization has listed: the pack's (``[[models.hosted]]``) and its own."""
+        return list((getattr(self.pack, "models", None) or {}).get("hosted") or []) + self.organization_hosted()
 
     def _hostable(self, spec: str) -> dict | None:
         """``{provider, region}`` for a model off the premises that a second policy owner's approval may list for an
@@ -3931,7 +3962,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _check_profile(self, profile: dict, mid: str | None = None) -> dict:
         """A profile as it is kept, checked. For an agent (``mid``), each model it names off the premises is one
-        the practice's pack lists for that agent: no profile puts an agent's work where the practice has not said
+        the organization's pack lists for that agent: no profile puts an agent's work where the organization has not said
         it may go."""
         extra = sorted(set(profile) - set(self.PROFILE_KEYS))
         if extra:
@@ -3949,10 +3980,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         else:
             raise Invalid("direct_writes is true, or left out")
         # drafts_config: in a chat with a policy owner or someone who manages members, the agent drafts changes to the
-        # practice's set-up (nova/config_chat.py); a person files them. It never files, approves or puts anything in force.
+        # organization's set-up (nova/config_chat.py); a person files them. It never files, approves or puts anything in force.
         if out.get("drafts_config") is True:
             if mid is not None and self.is_answer_only({"id": mid, "kind": "agent"}):  # it answers, and drafts nothing
-                raise Invalid(web_access.barred_words({"id": mid}, "draft changes to the practice's set-up",
+                raise Invalid(web_access.barred_words({"id": mid}, "draft changes to the organization's set-up",
                                                       self.answer_only_why({"id": mid, "kind": "agent"})))
         elif out.get("drafts_config") in (None, False):
             out.pop("drafts_config", None)
@@ -4015,7 +4046,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 how = (f"; a second policy owner may approve it for the agent once the server allows it. "
                        f"{self.models.not_hosted(spec.partition('/')[0])}." if hostable
                        else ": only a reviewed upgrade of the pack adds a model there")
-                raise Invalid(f"{spec} sends practice data off the premises, and the practice's pack does not "
+                raise Invalid(f"{spec} sends organization data off the premises, and the organization's pack does not "
                               f"list it for {mid or 'this agent'} ([[models.hosted]]){how}")
         return out
 
@@ -4071,15 +4102,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         A pure reduction (a lower ``max_risk``, skills taken away, direct writes taken away, the vision model taken
         away, the model as it is) only ever lets the agent do less: it is in force at once, as a version on the track
         (``status`` active). A vision model set or changed is an addition: pictures go to a model they did not.
-        A practice pack's upgrade (its ``UPGRADES``, run by the hub) may propose one too, for the reviewed pack: a
+        An organization pack's upgrade (its ``UPGRADES``, run by the hub) may propose one too, for the reviewed pack: a
         policy owner approves it as any other."""
         target = self.member(mid)
         if target["kind"] != "agent":
             raise Invalid("only agents have a profile")
         self._drafting_agent_barred(actor, "propose a change to an agent's profile")
         by_upgrade = getattr(self, "_upgrading", False) and actor.get("id") == "hub"
-        if not (by_upgrade or self.can(actor, "member_admin", "practice:main") or target["sponsor"] == actor["id"]):
-            self.require(actor, "member_admin", "practice:main", "propose a change to an agent's profile")
+        if not (by_upgrade or self.can(actor, "member_admin", "organization:main") or target["sponsor"] == actor["id"]):
+            self.require(actor, "member_admin", "organization:main", "propose a change to an agent's profile")
         extra = sorted(set(changes) - set(self.PROFILE_KEYS))
         if extra:
             raise Invalid(f"an agent's profile holds {', '.join(self.PROFILE_KEYS)}, not {', '.join(extra)}")
@@ -4148,7 +4179,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid("only a proposed profile can be approved")
         if actor.get("kind") != "person":
             raise Denied("an agent's profile is approved by a person, never an agent")
-        self.require(actor, "policy_owner", "practice:main", "approve a change to an agent's profile")
+        self.require(actor, "policy_owner", "organization:main", "approve a change to an agent's profile")
         if row["author"] == actor["id"]:
             raise Denied("whoever proposed a change does not approve it")
         target = self.member(mid)
@@ -4183,7 +4214,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _list_hosted(self, actor: dict, mid: str, profile: dict, row: dict) -> None:
         """Approving a profile whose model is off the premises and which the pack does not list for the agent lists
-        it for the practice: the approval is the reviewed decision that its work may go there. The track says which
+        it for the organization: the approval is the reviewed decision that its work may go there. The track says which
         agent, which model, who runs it and where, and who asked and approved (never a key)."""
         spec = profile.get("model") or ""
         if not spec or spec in self.hosted_models(mid) or not self.off_premises(spec):
@@ -4220,7 +4251,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     # make one a person needs what any agent needs: a sponsor (the proposer, who answers for it: a second policy owner
     # approves, so no one makes an agent for themselves alone), no role at all (it reads only the sources it was
     # approved with, for the person asking, never through a role), and no entry in a pack (it is a record of this
-    # practice, not part of what a pack or module installs).
+    # organization, not part of what a pack or module installs).
     SOURCE_AGENT_KEYS = ("name", "title", "instructions", "sources", "talk_roles", "model")
 
     @staticmethod
@@ -4280,7 +4311,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         theirs still waiting."""
         if actor.get("kind") != "person":
             raise Denied("a person proposes an agent that answers from documents, never an agent")
-        self.require(actor, "policy_owner", "practice:main", "propose an agent that answers from documents")
+        self.require(actor, "policy_owner", "organization:main", "propose an agent that answers from documents")
         base = None
         if agent_id:
             target = self.member(agent_id)
@@ -4339,7 +4370,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid("only a proposed agent can be approved")
         if actor.get("kind") != "person":
             raise Denied("an agent is approved by a person, never an agent")
-        self.require(actor, "policy_owner", "practice:main", "approve an agent that answers from documents")
+        self.require(actor, "policy_owner", "organization:main", "approve an agent that answers from documents")
         if row["author"] == actor["id"]:
             raise Denied("whoever proposed an agent does not approve it")
         author = self.db.members.get(row["author"])
@@ -4431,7 +4462,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if target["status"] != "active":
             raise Invalid(f"{target['name']} is switched off")
         if scope == "portal" and target["kind"] != "service":
-            raise Invalid("a portal token is a service's (the practice's [portal] member)")
+            raise Invalid("a portal token is a service's (the organization's [portal] member)")
         token = "nova_" + secrets.token_urlsafe(32)
         th = self._hash_token(token)
         row = {"_id": th, "token_hash": th, "member": mid, "label": label, "created_at": utcnow(), "revoked": 0,
@@ -4449,7 +4480,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """A member's credentials (never the secret): to the member, their sponsor and member admins."""
         target = self.member(mid)
         if not (actor["id"] == mid or target["sponsor"] == actor["id"]
-                or self.can(actor, "member_admin", "practice:main")):
+                or self.can(actor, "member_admin", "organization:main")):
             raise Denied(f"{actor['name']} may not see {target['name']}'s credentials")
         return [{"id": r["token_hash"][:12], "label": r["label"], "created_at": r["created_at"],
                  "issued_by": r["issued_by"], "revoked": bool(r["revoked"]), "scope": r["scope"],
@@ -4460,7 +4491,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """End one credential, without switching the member off: the member, their sponsor or a member admin."""
         target = self.member(mid)
         if not (actor["id"] == mid or target["sponsor"] == actor["id"]
-                or self.can(actor, "member_admin", "practice:main")):
+                or self.can(actor, "member_admin", "organization:main")):
             raise Denied(f"{actor['name']} may not revoke {target['name']}'s credentials")
         if not re.fullmatch(r"[0-9a-f]{6,64}", tid or ""):
             raise Invalid("that is not a credential id")
@@ -4495,11 +4526,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _type(self, rtype: str) -> schema.RecordType:
         rt = self.record_type(rtype)
         if rt is None:
-            raise Invalid(f"{rtype} is not a record type of this practice")
+            raise Invalid(f"{rtype} is not a record type of this organization")
         return rt
 
     def _creatable(self, rtype: str) -> schema.RecordType:
-        """A type records are created as: one of this practice's, not abstract (its records are of the types under
+        """A type records are created as: one of this organization's, not abstract (its records are of the types under
         it), whoever creates it: a form, the API, an agent, a workflow, the portal or a conversion."""
         rt = self._type(rtype)
         if rt.abstract:
@@ -4523,11 +4554,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """The data class a record belongs to; a retired type's records keep theirs, so they can still be read."""
         rt = self.record_type_for_reading(rtype)
         if rt is None:
-            raise Invalid(f"{rtype} is not a record type of this practice")
+            raise Invalid(f"{rtype} is not a record type of this organization")
         return rt.data_class
 
     def class_or_none(self, rtype: str) -> str | None:
-        """The data class of a record type, or None for a type this practice does not know."""
+        """The data class of a record type, or None for a type this organization does not know."""
         rt = self.record_type_for_reading(rtype)
         return rt.data_class if rt else None
 
@@ -4766,7 +4797,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 return []
         listed = {k: v for k, v in (("match", match), ("order", order)) if v is not None}
         if listed and not hasattr(self.records, "reindex"):
-            raise Invalid("a list is filtered and sorted in Nova's own record store, and this practice keeps its "
+            raise Invalid("a list is filtered and sorted in Nova's own record store, and this organization keeps its "
                           "records elsewhere")
         # reach: what the member may reach under scopes, in the query itself, so the rows, the offsets and every count
         # beside them leave out what is out of reach (a store that cannot be filtered keeps no scoped types)
@@ -5069,7 +5100,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def views_of(self, member: dict, ref: str, limit: int = 200) -> list[dict]:
         """Who saw a record, newest first. A policy owner (the privacy officer) reads it."""
-        self.require(member, "policy_owner", "practice:main", "see who viewed a record")
+        self.require(member, "policy_owner", "organization:main", "see who viewed a record")
         return [{k: r[k] for k in ("actor", "actor_kind", "at", "data")}
                 for r in self.db.events.find({"subject": {"$in": self.refs_of(ref)}, "action": "record.viewed"}, sort=[("seq", DESC)],
                                              limit=limit)]
@@ -5082,7 +5113,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """Everyone (people, agents, services) who saw or changed anything in a subject's file, oldest first: what
         a custodian gives a patient who asks who looked at their information. A policy owner (the privacy officer)
         runs it, across every data class: it names records and who touched them, not what they say."""
-        self.require(member, "policy_owner", "practice:main", "report who accessed a file")
+        self.require(member, "policy_owner", "organization:main", "report who accessed a file")
         if "/" not in (subject or ""):
             raise Invalid("name the subject as Type/id")
         refs = {subject} | {f"{r['resourceType']}/{r['id']}" for r in self.records.search(subject=subject, limit=None)}
@@ -5903,7 +5934,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if not problems else []
         for a in _files_in(rec):  # a file is added first (``add_file``); a record names only one the hub has
             if self.db.file_meta(a["blob"]) is None:
-                problems.append(f"{rt.label}: no file {a['blob'][:12]}… was added to this practice")
+                problems.append(f"{rt.label}: no file {a['blob'][:12]}… was added to this organization")
         had = {to for _, to in schema.links(rt, before)} if before else set()
         members = self.member_types()
         for rel, to in schema.links(rt, rec) if not problems else []:  # a reference points at a record that exists
@@ -6097,7 +6128,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         member: dict | None = None) -> None:
         """The code a record holds in a field marked ``key_code`` (``WEB``: it starts the keys of the records keyed
         from it) is one to eight capital letters and digits, starting with a letter; no two records share one, and it
-        is never a type's key (one a type has or had) nor the practice's code. Writing one claims it at once (the
+        is never a type's key (one a type has or had) nor the organization's code. Writing one claims it at once (the
         counter ``key:WEB``, at 0, which ``type_keys`` lists), in the write's own transaction, and gives up the code it
         replaces. It changes only while no record is keyed by it: once one is (``WEB-1``), it stays. Records carried
         over by a pack upgrade are taken as they were. A code held by a record out of the ``member``'s reach (a private
@@ -6119,8 +6150,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             elif not schema.TYPE_KEY.fullmatch(code):
                 problems.append(f"{label}: one to eight capital letters and digits, starting with a letter "
                                 f"(WEB, OPS2), not {code!r}")
-            elif code == self.practice_code():
-                problems.append(f"{label}: {code} is the practice's code, which begins the key of work on no record "
+            elif code == self.organization_code():
+                problems.append(f"{label}: {code} is the organization's code, which begins the key of work on no record "
                                 f"({code}-12); choose another")
             else:
                 other = self.code_holder(code, skip=ref)
@@ -6686,7 +6717,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.db.atomic(lambda: self.db.set_setting(self.WALKED, {**(self.db.get_setting(self.WALKED) or {}),
                                                                      rt.id: mark}))
             if started.get(rt.id):
-                self.track.append(member, "practice.records_walked", f"type:{rt.id}",
+                self.track.append(member, "organization.records_walked", f"type:{rt.id}",
                                   data={"workflow": mark, "started": started[rt.id], "after": (actor or {}).get("id")})
         return started
 
@@ -7342,7 +7373,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def stamped(self, rt, t: dict, rec: dict, mover: dict, at: datetime | None = None) -> dict:
         """The record as the move ``t`` stamps it (``stamp``): a member field set to who made the move (none, when no
-        member made it: an automation of its own), a date to the practice's today, a time to the instant; ``at``
+        member made it: an automation of its own), a date to the organization's today, a time to the instant; ``at``
         (an instant) is the time they read, so a signature computed first covers what the move then writes."""
         if not t.get("stamp"):
             return rec
@@ -7420,7 +7451,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def code_check_problems(self, rt, code: str, record: dict, today: str, before: dict | None = None) -> list[str]:
         """What a move's check that names code (``code = "<id>"``: ``CHECKS`` in a pack's or module's pack.py) says
         does not hold of ``record`` (the record as it would be once moved, by its field names and as stored), in
-        words; [] when it holds. It is given ``hub`` (to read what the practice has on file: its settings, other
+        words; [] when it holds. It is given ``hub`` (to read what the organization has on file: its settings, other
         records), ``today`` and ``record_type`` (its type) when it takes them; it reads, never writes. It fails
         closed: a check that is not loaded (its code waits for review, or nothing brings it) refuses the move."""
         fn = (self.pack.checks if self.pack else {}).get(code)
@@ -8219,7 +8250,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         silently."""
         if actor.get("kind") != "person":
             raise Denied("a restore is recorded by a person")
-        self.require(actor, "policy_owner", "practice:main", "record a restore")
+        self.require(actor, "policy_owner", "organization:main", "record a restore")
         if not self.track.holds_secret():
             raise Denied("this server does not hold the secret that sealed the track: set NOVA_SECRET to it")
         v = self.track.verify()
@@ -8281,7 +8312,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid("only a proposed version can be approved")
         if actor["kind"] != "person":
             raise Denied(f"a {kind} change is approved by a person, never an agent")
-        self.require(actor, "policy_owner", "practice:main", f"approve {kind} changes")
+        self.require(actor, "policy_owner", "organization:main", f"approve {kind} changes")
         if row["author"] == actor["id"]:
             raise Denied("whoever proposed a change does not approve it")
         # a second person means someone who could not have written it: not the author's sponsor (who answers for
@@ -8324,7 +8355,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.track.append(actor, f"{kind}.withdrawn", f"{kind}:{did}", data={"version": version, "reason": reason})
 
     def check_workflow(self, source: str, *, approving: bool = False) -> wfmod.Workflow:
-        """Parse a workflow and check it against this practice: the pack's roles, skills and actions, and the blocks
+        """Parse a workflow and check it against this organization: the pack's roles, skills and actions, and the blocks
         it uses. Raises DefinitionError with every problem. A text approved before is checked like any other: going
         back to an earlier version is a proposal, by today's rules."""
         problems: list[str] = []
@@ -8370,7 +8401,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return problems
 
     def _linked_each_problems(self, wf: wfmod.Workflow) -> list[str]:
-        """A step's ``for_each = "{{linked.<Type>.<field>}}"`` names a record type of this practice and a reference
+        """A step's ``for_each = "{{linked.<Type>.<field>}}"`` names a record type of this organization and a reference
         field of it, and the workflow is about a record for it to point at."""
         problems = []
         for s in wf.steps:
@@ -8511,7 +8542,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return problems
 
     def propose_workflow(self, actor: dict, source: str, note: str = "") -> dict:
-        """Anyone in the practice, a person or an agent, may propose a workflow change. It takes effect only when a
+        """Anyone in the organization, a person or an agent, may propose a workflow change. It takes effect only when a
         policy owner who did not write it approves it."""
         if actor.get("status") != "active":
             raise Denied("an inactive member cannot propose changes")
@@ -8629,14 +8660,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             old = None
         notes = []
         if new.runtime == "python" and (not old or old.code != new.code):
-            notes.append("This version changes Python code. It will run on this practice's data in the sandbox: "
+            notes.append("This version changes Python code. It will run on this organization's data in the sandbox: "
                          "read every line.")
         if new.runtime == "prompt" and (not old or old.prompt != new.prompt):
             notes.append(f"This version changes what agents are told to do. Agents whose profile lists "
                          f"{new.capability!r} carry it out.")
         if new.runtime == "external" and (not old or (old.engine, old.target) != (new.engine, new.target)):
             notes.append(f"This version sends its inputs to {new.engine} ({new.target}). Check that engine keeps data "
-                         f"where the practice must.")
+                         f"where the organization must.")
         if old and [f["name"] for f in old.inputs] != [f["name"] for f in new.inputs]:
             notes.append("Its inputs change: workflows that use it may need new params.")
         users = self.block_users(bid)

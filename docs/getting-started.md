@@ -1,6 +1,6 @@
 # Getting started
 
-This takes a fresh clone to a running demo practice with agents working in it. It needs Python 3.12 or later, Docker for
+This takes a fresh clone to a running demo organization with agents working in it. It needs Python 3.12 or later, Docker for
 the database (or a MongoDB 7 replica set of your own), and [Ollama](https://ollama.com) with `qwen3.5:4b` pulled for
 the agents to answer with (`ollama pull qwen3.5:4b`; step 3 says how to do without). It sees pictures too: the
 accounting office's documents agent reads photos of slips with it, and sorts scanned PDFs of many slips with
@@ -35,7 +35,7 @@ Nova looks for `mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true`
 server, set `NOVA_DATABASE` to its URI. The database is named `nova` unless the URI names one or
 `NOVA_DATABASE_NAME` does.
 
-## 3. Set up the demo practice
+## 3. Set up the demo organization
 
 ```sh
 nova init --overlay harbourview --demo   # Harbourview Family Medicine, a fictional clinic, with demo patients and open work
@@ -94,9 +94,9 @@ Things to try:
 4. Open **Team** and pick an agent. It has a sponsor, roles, skills, a risk limit and a kill switch.
 5. Open **Track**. Every event names the event that caused it.
 
-## 5. Try another practice
+## 5. Try another organization
 
-The same core runs other kinds of practice. Each is an overlay on the base organization that requires the modules it runs
+The same core runs other kinds of organization. Each is an overlay on the base organization that requires the modules it runs
 (the clinic, accounting, project-management modules and so on); [Customizing Nova](customizing.md) explains the layers. Each Nova install has its own database and its own state directory, so give a
 second one both:
 
@@ -162,7 +162,7 @@ its year's trial balance is final, the oven's amortization approved; its stateme
 figures and last quarter's return for Rob.
 
 A compilation (CSRS 4200), a review (CSRE 2400) or an audit (CAS) of a client's year has an engagement file. The
-engagement names its partner, its team and, for an audit the firm's policy gives a quality review (`[practice.accounting.assurance]
+engagement names its partner, its team and, for an audit the firm's policy gives a quality review (`[organization.accounting.assurance]
 quality_review`, every audit by default), a quality reviewer who is not on the team; each declares their independence
 before a partner accepts it (a review or an audit is not accepted while anyone is not independent). Code plans
 materiality from the benchmark and share the manager chooses; for an audit, performance materiality and what is
@@ -203,7 +203,7 @@ An agent's profile names its model as `<backend>/<model>`:
 | `ollama/<model>` | a local model through Ollama (`OLLAMA_URL`, default `http://localhost:11434`). A new agent is given `NOVA_DEFAULT_MODEL`, else `ollama/qwen3.5:4b`. Every call asks Ollama for a 32k-token window (`OLLAMA_NUM_CTX`), and asks it to refuse a prompt the window does not hold rather than cut it: that work goes to a person. Nova sets no temperature or other sampling, so each model answers with the settings it ships with: greedy decoding (temperature 0) makes a model that thinks repeat itself. A model thinks before it answers only with `OLLAMA_THINK=1`; its thinking is shown as it comes, folded under the agent's work in the record's History and under each answer in the chat, and a call whose thinking goes round in a loop is stopped |
 | `standin` | the fixed answers a module or overlay ships, with no model |
 | `litellm/<model>` | a model behind your LiteLLM proxy (`LITELLM_URL`, `LITELLM_API_KEY`) |
-| `anthropic/<model>` | Claude through the Anthropic API (`ANTHROPIC_API_KEY`). It sends data off the premises, so it is refused unless the server sets `NOVA_ALLOW_EXTERNAL_MODELS=1` and the practice has approved it for that agent, by its overlay or by a second policy owner ([overlays.md](overlays.md#models-off-the-premises-modelshosted)). It is sent words alone: a file stays on the premises, read here, and Claude is given the values read from it |
+| `anthropic/<model>` | Claude through the Anthropic API (`ANTHROPIC_API_KEY`). It sends data off the premises, so it is refused unless the server sets `NOVA_ALLOW_EXTERNAL_MODELS=1` and the organization has approved it for that agent, by its overlay or by a second policy owner ([overlays.md](overlays.md#models-off-the-premises-modelshosted)). It is sent words alone: a file stays on the premises, read here, and Claude is given the values read from it |
 
 On a GPU with 8 GB, Ollama keeps more of a model on the GPU when its context cache is 8-bit: start the Ollama server
 with `OLLAMA_KV_CACHE_TYPE=q8_0` (it needs flash attention, which Ollama turns on for the models that support it). With
@@ -240,7 +240,7 @@ token variables `GITHUB_READ_TOKEN`, `GITHUB_WRITE_TOKEN` and `GITHUB_REVIEW_TOK
 clock or runs agents (`nova serve`, `nova tick` from cron, `nova agents run`), not only the web server; the compose file's
 `hub` and `agents` services both read `deploy/.env`.
 
-To change what is installed once the practice is running (a newer overlay or module, a module or agent an overlay now names), see
+To change what is installed once the organization is running (a newer overlay or module, a module or agent an overlay now names), see
 "Change what is already installed" in [Customizing Nova](customizing.md): an overlay upgrade adds no member and installs no module.
 
 The first member admin issues their own one-time setup code from the command line, and sets a passphrase with it at
@@ -263,9 +263,9 @@ python -m pytest -q
 
 ## Where next
 
-- [Customizing Nova](customizing.md): make it your own practice, from the settings pages to an overlay and a module of
+- [Customizing Nova](customizing.md): make it your own organization, from the settings pages to an overlay and a module of
   your own.
 - [Writing workflows](workflows.md): the reference for workflows, blocks, conditions and risk.
-- [Overlays and modules](overlays.md): setting up a practice, and the language of record types, workflows and views.
-- [The booking portal](portal.md): the public pages for the people a practice serves.
+- [Overlays and modules](overlays.md): setting up an organization, and the language of record types, workflows and views.
+- [The booking portal](portal.md): the public pages for the people an organization serves.
 - `AGENTS.md`: ground rules for changing the core, and where each rule lives in the code.

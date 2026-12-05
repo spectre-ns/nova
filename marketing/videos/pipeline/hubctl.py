@@ -47,9 +47,9 @@ def main():
         return
     h = hub(a.state)
     if a.cmd == "owner":
-        # Who sets the demo's passphrases from the command line: a policy owner (or member admin) of the practice.
+        # Who sets the demo's passphrases from the command line: a policy owner (or member admin) of the organization.
         for m in h.members("person"):
-            if m["status"] == "active" and (h.is_policy_owner(m) or h.can(m, "member_admin", "practice:main")):
+            if m["status"] == "active" and (h.is_policy_owner(m) or h.can(m, "member_admin", "organization:main")):
                 print(json.dumps(m["id"]))
                 return
         raise SystemExit("no active policy owner or member admin to set the demo's passphrases")
@@ -69,8 +69,8 @@ def main():
         print(json.dumps({m["id"]: (m.get("profile") or {}).get("model") for m in h.members()
                           if m.get("kind") == "agent"}))
     elif a.cmd == "clock":
-        # The practice's clock and each schedule against it: why a tick started nothing (a schedule fires once in
-        # its slot, a day for a daily one, at or after its time on the practice's wall clock).
+        # The organization's clock and each schedule against it: why a tick started nothing (a schedule fires once in
+        # its slot, a day for a daily one, at or after its time on the organization's wall clock).
         from nova.engine import _slot
         now = h.engine.now()
         last = h.db.get_setting("schedule_last", {}) or {}

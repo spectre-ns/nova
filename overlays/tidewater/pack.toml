@@ -1,4 +1,4 @@
-# Tidewater Chartered Professional Accountants: a fictional accounting office, one practice on Nova, as a custom overlay on
+# Tidewater Chartered Professional Accountants: a fictional accounting office, one organization on Nova, as a custom overlay on
 # the base organization with the modules it runs. The trade is the accounting module's (T1, bookkeeping, T2, GST/HST,
 # payroll, assurance); who it is for is crm's Client (leads and proposals before a client signs an engagement come with
 # it); its messages are the correspondence module's. What is here is the firm's own: its name and settings, its people and
@@ -10,7 +10,7 @@
 # before a client sends a document). That is the more conservative posture; the returns and books agents need no hosted
 # model for the demo. A firm that wants Opus for them adds the table, and says so in its portal.
 #
-# Modules that suit this practice (recommended, not required): dms (engagement letter templates, the firm's policies and
+# Modules that suit this organization (recommended, not required): dms (engagement letter templates, the firm's policies and
 # procedures under document control).
 base = "base"
 requires = ["accounting>=1", "crm>=14", "correspondence>=1"]
@@ -24,8 +24,8 @@ number = "TW-{seq:04}"
 [types.Invoice]
 number = "TW-{year}-{seq:04}"
 
-[practice]
-requires_core = "1.19"   # [types.<Id>] number: the practice says the pattern of a module's number series (core contract 1.19)
+[organization]
+requires_core = "1.19"   # [types.<Id>] number: the organization says the pattern of a module's number series (core contract 1.19)
 id = "tidewater"
 name = "Tidewater Chartered Professional Accountants"
 jurisdiction = "Nova Scotia, Canada"
@@ -52,17 +52,17 @@ agent_rules = [
 # for a firm whose clients' T4s all are; any other goes to a person. quality_review: which kinds of assurance are given
 # an engagement quality review (CSQM 2), by a partner who is not on the engagement team, signed before the report is
 # dated.
-[practice.accounting]
+[organization.accounting]
 firm = "Tidewater CPA"
 place = "Halifax, Nova Scotia"
 
-[practice.accounting.slips]
+[organization.accounting.slips]
 t4_full_year = false
 
-[practice.accounting.assurance]
+[organization.accounting.assurance]
 quality_review = ["audit"]
 
-[practice.accounting.fees]
+[organization.accounting.fees]
 t1 = 350
 bookkeeping = 400
 t2 = 2400
@@ -73,12 +73,12 @@ review = 6500
 audit = 15000
 
 # How long a queued message may wait for its delivery connector before someone sends it by hand.
-[practice.outbox.email]
+[organization.outbox.email]
 deadline_minutes = 240
 deliver_role = "accounting-admin"
 task = "Email this to {to}"
 
-[practice.outbox.portal]
+[organization.outbox.portal]
 deadline_minutes = 240
 deliver_role = "accounting-admin"
 task = "Reach the client another way"
@@ -89,7 +89,7 @@ task = "Reach the client another way"
 # a note of what they asked and their consent; then, when it was about one of the firm's services, that service's
 # engagement for the year, which a partner accepts first, as every engagement (engagement workflow). The enquiry's
 # Became points at the client.
-[practice.crm]
+[organization.crm]
 services = [
   { value = "t1", label = "Personal tax (T1)" },
   { value = "bookkeeping", label = "Monthly bookkeeping" },
@@ -98,11 +98,11 @@ services = [
   { value = "payroll", label = "Payroll" },
 ]
 
-[[practice.crm.won]]
+[[organization.crm.won]]
 id = "client"
 type = "Business"
 when = "record.organisation"
-[practice.crm.won.values]
+[organization.crm.won.values]
 name = "{{record.organisation}}"
 email = "{{record.email}}"
 phone = "{{record.phone}}"
@@ -111,10 +111,10 @@ active = true
 notes = """Came to the firm as the enquiry {{enquiry.reference}}, from {{record.name}} of {{record.organisation}}, \
 won {{run.today}}. They asked: {{record.message}} Consent to messages: {{enquiry.consent}}."""
 
-[[practice.crm.won]]
+[[organization.crm.won]]
 id = "client"
 type = "Individual"
-[practice.crm.won.values]
+[organization.crm.won.values]
 name = "{{record.name}}"
 email = "{{record.email}}"
 phone = "{{record.phone}}"
@@ -123,11 +123,11 @@ active = true
 notes = """Came to the firm as the enquiry {{enquiry.reference}}, won {{run.today}}. They asked: {{record.message}} \
 Consent to messages: {{enquiry.consent}}."""
 
-[[practice.crm.won]]
+[[organization.crm.won]]
 id = "engagement"
 type = "Engagement"
 when = "record.service in ['t1', 'bookkeeping', 't2', 'gst-hst', 'payroll']"
-[practice.crm.won.values]
+[organization.crm.won.values]
 client = "{{client.reference}}"
 client_name = "{{enquiry.who}}"
 service = "{{record.service}}"

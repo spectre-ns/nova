@@ -1,5 +1,5 @@
 """Keeping pull requests current: ``apply_pulls`` turns GitHub's pull requests into records (the one path the sync, the
-demo's stand-in and a test all go through), and ``sync`` is the clock's poll of the practice's repositories.
+demo's stand-in and a test all go through), and ``sync`` is the clock's poll of the organization's repositories.
 
 ``sync(hub, now)`` runs from the core's clock (``TICKS["github.sync"]``, every 30 seconds, outside any transaction) and
 is self-throttled to ``poll_seconds``. For each repository it does every read from GitHub first (the changed pull
@@ -19,7 +19,7 @@ write them. Every change of either setting is a load, a change and a save under 
 while a ``github-follow`` runs; a demo built before the split, with its pull requests under ``github_sync``, is moved on its
 first read.
 
-Whose pull requests count: a pull request is matched to stories by its keys only when its author is one the practice
+Whose pull requests count: a pull request is matched to stories by its keys only when its author is one the organization
 mapped (``[connectors.github.logins]``) or GitHub says the repository knows (``author_association`` OWNER, MEMBER or
 COLLABORATOR), and a review counts only from such a reviewer; a pull request that names more than ``MAX_KEYS`` stories is
 matched to none. Any other is still a pull request record, its stories untouched, and the lead is told once (``held_back``)."""
@@ -110,7 +110,7 @@ def _parse(text) -> datetime | None:
 
 
 def instant(hub, now=None) -> datetime:
-    """``now`` (a time the clock gave: aware, or the practice's wall time) as an aware UTC time, else the hub's own now."""
+    """``now`` (a time the clock gave: aware, or the organization's wall time) as an aware UTC time, else the hub's own now."""
     if isinstance(now, datetime):
         if now.tzinfo:
             return now.astimezone(timezone.utc)
@@ -136,7 +136,7 @@ def _same(name: str, old, new) -> bool:
 
 
 def _member(hub, cfg: dict, login: str) -> str | None:
-    """The member a GitHub login is mapped to in the practice's settings, when that member is an active person."""
+    """The member a GitHub login is mapped to in the organization's settings, when that member is an active person."""
     mid = cfg["logins"].get(str(login or "").lower())
     row = hub.db.members.get(mid) if mid else None
     return mid if row and row.get("kind") == "person" and row.get("status") == "active" else None
@@ -144,7 +144,7 @@ def _member(hub, cfg: dict, login: str) -> str | None:
 
 def _existing(hub, name: str, numbers=None, states=None) -> dict[int, dict]:
     """The repository's pull requests as records (with their ``id``), by number: only those of ``numbers`` and, with
-    ``states``, only those in one of them, asked of the database itself (never every pull request the practice has)."""
+    ``states``, only those in one of them, asked of the database itself (never every pull request the organization has)."""
     flt = {"type": "GitHubPullRequest", "data.repo": name}
     if numbers is not None:
         flt["data.number"] = {"$in": sorted({int(n) for n in numbers})}
@@ -185,7 +185,7 @@ def _fields(hub, cfg: dict, row: dict, project: str, p: dict, have: dict | None)
         asked = [lb.config.login_of((u or {}).get("login")) for u in p.get("requested_reviewers") or []
                  if isinstance(u, dict)]
         teams = [t for t in p.get("requested_teams") or [] if isinstance(t, dict)]
-        known = lambda login, assoc: lb.config.trusted(cfg, login, assoc)   # noqa: E731 - only the practice's own people's reviews count
+        known = lambda login, assoc: lb.config.trusted(cfg, login, assoc)   # noqa: E731 - only the organization's own people's reviews count
         out["review"] = lb.rollup.review_of(p.get("reviews"), [a for a in asked if a] + teams, known)
         standing = list(lb.rollup.decided(p.get("reviews"), known))
         out["reviewer"] = next((m for m in (_member(hub, cfg, x) for x in [*asked, *reversed(standing)]) if m), None)
@@ -504,7 +504,7 @@ def _say_stand_in(hub) -> None:
     from nova.engine import UNHANDLED_WORKFLOW, home_run
     with hub.db:
         run_id = home_run(hub, UNHANDLED_WORKFLOW, title="GitHub is not connected here", started_by="clock", cause=None)
-        hub.engine.alert({"id": run_id}, None, STAND_IN_NOTICE, role=hub.practice.get("escalation_role"))
+        hub.engine.alert({"id": run_id}, None, STAND_IN_NOTICE, role=hub.organization.get("escalation_role"))
     update_state(hub, told)
 
 
@@ -601,7 +601,7 @@ def demo_pulls(hub, repo_name: str, keys, *, authors=None, reviewers=None) -> li
     would. ``keys``: the story key each is for, a table by scenario (``draft``, ``review``, ``changes``, ``approved``,
     ``merged``, ``failing``, ``closed``, ``finished``, and ``stranger``: one opened by someone Nova does not know, made only
     when it is named) or a list in that order. ``authors`` and ``reviewers``: GitHub
-    logins (the practice's mapped ones, in turn, when none are given). Returns the references of the pull requests."""
+    logins (the organization's mapped ones, in turn, when none are given). Returns the references of the pull requests."""
     lb = lib   # noqa: F821
     cfg = lb.config.settings(hub)
     if not cfg["stand_in"]:

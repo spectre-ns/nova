@@ -1,6 +1,6 @@
 # The booking portal
 
-The portal lets the people a practice serves book online and send the practice documents. It is a process of its own, the only part meant to face
+The portal lets the people an organization serves book online and send the organization documents. It is a process of its own, the only part meant to face
 the internet. Nova itself, where the staff work, stays inside.
 
 The portal process has no database and none of Nova's secrets. It does not hold the MongoDB URI or
@@ -100,7 +100,7 @@ The portal acts as the `[portal] member`. In the clinic, that member holds `clin
 details, intake, messages and visits, and reads no clinical record. It makes only five kinds of change:
 
 - **A booking or a request** starts the kind's workflow about the person (`hub.engine.start`). In the clinic, both
-  kinds start the practice's own `clinic-appointment-request`. It makes the visit (an Encounter) and screens the reason
+  kinds start the organization's own `clinic-appointment-request`. It makes the visit (an Encounter) and screens the reason
   for red flags, as it does for a request from the desk.
 - **A cancellation** moves the visit to `cancel_to` (`cancelled`) through `hub.update_record`. Nova allows the
   move only where the visit's lifecycle has it as a move made by people (`planned → cancelled`) and the workflow is
@@ -127,7 +127,7 @@ lifecycle's words. They never see why.
 ## Signing in (people on file only)
 
 1. The person gives their identifier (the subject type's `[base] identifier`; in the clinic, the health card) and
-   whatever else the practice asks with it (`[portal.identity] check`: a date of birth, given as day, month and year,
+   whatever else the organization asks with it (`[portal.identity] check`: a date of birth, given as day, month and year,
    which the browser fills from `bday-*`; nothing, where the code that follows is enough).
    - The answer is the same whether or not anyone matches, and whether or not a code went out.
    - Only an active record is found. A registration not yet accepted is not.
@@ -186,7 +186,7 @@ Cancelling is a link, **Cancel this visit**, to a confirm page. Nothing is cance
 
 ## When the portal is closed
 
-Nova's `/api/portal/` answers 503, and the portal shows "Online booking is closed for now. Call the practice."
+Nova's `/api/portal/` answers 503, and the portal shows "Online booking is closed for now. Call the organization."
 (`wording.closed`), in any of these cases:
 
 - **The overlay has a problem** (`pack_problem`). For example, `pack.toml` changed on disk and the change has
@@ -214,7 +214,7 @@ It is checked when the overlay loads, and a mistake stops the load with a clear 
 | `per_minute` | sign-ins and registrations from everyone in a minute (default 60) |
 | `wording.*` | `booking sent no_match duplicate clash requested booked registered cancelled emergency working too_many at_limit over_limit safety busy failed closed visit_next request_next no_cancel_soon no_cancel about choose_about nothing_about uploaded upload_limit choose_files notice_first noticed front home coming_up nothing_coming choose sign_in sign_in_send asked ask_here` |
 | `over_limit.workflow`, `over_limit.input` | what takes a person's own words once they are at a kind's limit (below) |
-| `subject` | which of the practice's `[[subjects]]` signs in here; required when there are several |
+| `subject` | which of the organization's `[[subjects]]` signs in here; required when there are several |
 | `identity.type` | the type whose records sign in: the portal's subject (the default) or a type under it, such as `Individual` under `Client`. Records of every type under it sign in too, each as its own type, and a person who registers online is made as this type, so it may be abstract only when no one registers online |
 | `identity.check` | up to three fields of that type a person gives with their identifier, each `{field, label, help, autocomplete}`; a date or a line of text, and the record must hold the same. None asks for the identifier and the code alone. `autocomplete` is what a browser may fill it from (`bday`, `tel`, `email`, `name`, `given-name`, `family-name`, `organization`, `postal-code`, `street-address`, `off`); `bday` also makes a date a date of birth, from 1900 to today |
 | `identity.identifier_label`, `inputmode` | the identifier's label; `numeric` for a number card |
@@ -230,7 +230,7 @@ Each `[portal.kinds.<id>]` takes these keys.
 **What the kind is and what it starts:**
 
 - `label`, `description`.
-- `mode`: `book` (booked once the screen allows) or `request` (someone at the practice arranges it).
+- `mode`: `book` (booked once the screen allows) or `request` (someone at the organization arranges it).
 - `workflow`: started about the person. The portal's role must be one of its starters. Its record type is the
   subject type, or it makes its own record about the person (`[new_record]`).
 - `inputs`: fixed inputs.
@@ -302,7 +302,7 @@ times.
 
 ## Sending documents (`[portal.uploads.<id>]`)
 
-A signed-in person may send the practice files: a PDF, or a photo of each page of a paper document. Their page
+A signed-in person may send the organization files: a PDF, or a photo of each page of a paper document. Their page
 lists each upload under **Send us documents**, at `/send/<id>`, with one file input that takes several files. Each
 file becomes a record of the upload's type about them, and that type's own workflow takes it in. Nothing sent lies
 unread, because Nova refuses an upload whose type starts no workflow.
@@ -322,7 +322,7 @@ per_day = 100
 | Key | |
 |---|---|
 | `label`, `description` | what the person sees it as (`label` is required) |
-| `type` | the record type each file becomes. It must be about the type that signs in (a `rel = "subject"` reference to it or a type above it), not abstract, name a workflow of the practice, and have a data class the portal member's roles may write |
+| `type` | the record type each file becomes. It must be about the type that signs in (a `rel = "subject"` reference to it or a type above it), not abstract, name a workflow of the organization, and have a data class the portal member's roles may write |
 | `file` | the type's attachment field for one file: not a list, not `by = "workflow"` |
 | `values` | the fields each record gets as they are. A choice must be one of the field's choices. The file, the subject and the `today` fields are the portal's to set |
 | `today` | the type's date fields set to the day the file was sent |
@@ -347,7 +347,7 @@ name is named `file-<n>.<ext>` by what it is.
 the track all apply. The record's subject is the signed-in person; the person cannot name another one.
 
 **A notice read once.** An upload with a `notice` shows it above the files, with a box to tick ("I have read this.",
-`wording.noticed`). This is how the practice says, for example, that the figures read from the documents are worked on
+`wording.noticed`). This is how the organization says, for example, that the figures read from the documents are worked on
 by a model off the premises (the documents themselves are read here, and never sent).
 
 - **Until the box is ticked**, nothing is kept, and the page says `notice_first`.
@@ -369,7 +369,7 @@ bookings**.
 
 ## What anyone may ask (`[portal.asks.<id>]`)
 
-Anyone may send the practice a question without signing in: an enquiry from someone who is not a client yet. The
+Anyone may send the organization a question without signing in: an enquiry from someone who is not a client yet. The
 home page lists each ask under **Write to us** (`wording.ask_here`), at `/ask/<id>`. What they send becomes a record
 of the ask's type, written as the portal's member, and that type's own workflow takes it in. The crm module adds one
 (`[portal.asks.enquiry]` in `modules/crm/module.toml`; shortened here):
@@ -382,10 +382,10 @@ fields = [
   { field = "name", label = "Your name", required = true },
   { field = "email", label = "Your email", required = true, help = "where we reply" },
   { field = "message", label = "What you would like to ask", required = true },
-  { field = "consent", label = "What we may email you", required = true, choices = { implied = "Only a reply to this", express = "A reply, and the practice's news" } },
+  { field = "consent", label = "What we may email you", required = true, choices = { implied = "Only a reply to this", express = "A reply, and the organization's news" } },
 ]
 today = ["received", "consent_date"]
-done = "Thank you. We have your message, and someone at the practice will reply."
+done = "Thank you. We have your message, and someone at the organization will reply."
 
 [portal.asks.enquiry.values]
 title = "Enquiry from {{ask.name}}"
@@ -396,15 +396,15 @@ consent_source = "They asked through the portal's enquiry form on {{today}}"
 | Key | |
 |---|---|
 | `label`, `description` | what the person sees it as (`label` is required) |
-| `type` | the record type each one becomes: not abstract, naming a workflow of the practice (nothing sent lies unread), with a data class the portal member's roles may write |
+| `type` | the record type each one becomes: not abstract, naming a workflow of the organization (nothing sent lies unread), with a data class the portal member's roles may write |
 | `fields` | the type's fields a person fills in: a name, or `{field, label, help, required, choices}`. Help comes only from here (none when the ask gives none): the type's help is written for staff. Only words (`string`, `text`) or a choice, never a field a workflow or a move writes, nor the type's state. `choices` gives the words for each of the field's choices they may pick, and only those may be picked |
 | `values` | the fields each record gets, as they are or with `{{ask.<field>}}` (what they wrote in an asked field) and `{{today}}` |
 | `today` | the type's date fields set to the day it was sent |
 | `done` | what the page says once it is sent (default `wording.asked`) |
 
 Nova checks an ask when it starts the portal. Every field must exist, and a field the type requires must be
-asked or given. An ask in the practice's own `[portal]` must name a type its member may write. An ask a module adds
-is offered only once the practice gives the portal's member a role that writes its type: for the enquiry form, the
+asked or given. An ask in the organization's own `[portal]` must name a type its member may write. An ask a module adds
+is offered only once the organization gives the portal's member a role that writes its type: for the enquiry form, the
 crm module's `enquiry-intake`. Until then it is not listed and `/ask/<id>` is not found.
 
 **Its sponsor reaches as far.** The portal member's sponsor issues its token, so they must reach what it writes.

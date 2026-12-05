@@ -2,7 +2,7 @@ id = "project-management-sprint"
 title = "Run a sprint"
 summary = """A sprint is planned, started by its project's lead and completed by them. A project has one active sprint at
 a time: starting another is refused. Completing it asks where the issues it did not finish go (a planned sprint of the
-project, or the backlog) and moves them there; the issues done stay with the sprint. Then, if the practice has an
+project, or the backlog) and moves them there; the issues done stay with the sprint. Then, if the organization has an
 agent for it, a summary is drafted for the lead to read."""
 record = "Sprint"
 

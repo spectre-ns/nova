@@ -1,12 +1,12 @@
-"""The practice calendar: every record of a type that extends the core's ``Booking``, by day or week, one column per
-bookable member (the pack's ``[calendar] provider_role``), between the practice's hours, in slots of its size.
+"""The organization calendar: every record of a type that extends the core's ``Booking``, by day or week, one column per
+bookable member (the pack's ``[calendar] provider_role``), between the organization's hours, in slots of its size.
 
 Everyone may open it. A booking the member may not read (its type, or whom it is for) shows as Busy, nothing more. A
 free slot opens the new-booking form in the dialog with the member and time filled in: it asks whom for and why.
 A booking is moved (another time, another member) from its own page. The core's clash rule refuses a member booked
-twice (``Hub.booking_clashes``); the form says so in the dialog. Nothing here knows what the practice books.
+twice (``Hub.booking_clashes``); the form says so in the dialog. Nothing here knows what the organization books.
 
-A booking type's ``[booking]`` says the rest, in the practice's words: the priorities the calendar marks; the roles
+A booking type's ``[booking]`` says the rest, in the organization's words: the priorities the calendar marks; the roles
 that may book over another booking (a squeeze-in), saying why, which the calendar then shows side by side; and the
 workflow a member who may not give the reason books through (the form asks that workflow's inputs, gives it the slot,
 and says what became of it: booked, or sent on to someone first).
@@ -42,7 +42,7 @@ class CalendarPages:
         return max(5, int(self._cal().get("slot_minutes", 15)))
 
     def _hours(self, day: date) -> tuple[datetime, datetime] | None:
-        """When the practice books on this day (its ``hours``), or None when it is closed."""
+        """When the organization books on this day (its ``hours``), or None when it is closed."""
         got = self._cal().get("hours", {}).get(DAYS[day.weekday()])
         if not got:
             return None
@@ -60,7 +60,7 @@ class CalendarPages:
         return [m for m in held if m.get("kind") == "person" and m.get("status") == "active"]
 
     def booking_kinds(self, me, *, write: bool = False) -> list[str]:
-        """The practice's booking types (those extending ``Booking``) this member may read, or write."""
+        """The organization's booking types (those extending ``Booking``) this member may read, or write."""
         test = self._may_write if write else self._may_read
         return [t for t in self.hub.of_base("Booking") if test(me, t)]
 
@@ -85,7 +85,7 @@ class CalendarPages:
                "kept": kept}
         rt = self.hub.record_type(b["type"])
         marked = list(((rt.booking if rt else None) or {}).get("marked") or [])
-        if not kept and b.get("priority") in marked:  # how soon is shown even as Busy: the time is the practice's to plan
+        if not kept and b.get("priority") in marked:  # how soon is shown even as Busy: the time is the organization's to plan
             out["priority"] = str(b["priority"])
             out["mark"] = "high" if b["priority"] == marked[-1] else "raised"
         out["over"] = "yes" if not kept and b.get("overbooked") is not None and b.get("overbooked") != "" else ""
@@ -157,7 +157,7 @@ class CalendarPages:
         me, q = req["me"], req["query"]
         kinds = self.hub.of_base("Booking")
         if not kinds:
-            raise NotFound("this practice keeps no calendar")
+            raise NotFound("this organization keeps no calendar")
         now = self._now()
         today = now.date()
         try:
@@ -217,7 +217,7 @@ class CalendarPages:
                   f'data-modal>{e(squeeze[1].booking["overbook_label"])}</a>' if squeeze else "")
                + '</div>')
         if not cols:
-            body = bar + ('<p class="muted">Nobody is booked on this calendar: the practice names no one whose time '
+            body = bar + ('<p class="muted">Nobody is booked on this calendar: the organization names no one whose time '
                           'it books.</p>')
             return self.layout(req, "Schedule", body, crumbs=[(None, "Schedule")])
 

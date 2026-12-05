@@ -1,5 +1,5 @@
-"""A thin root: an overlay on the base organization that is only the practice (its words, people, portal, calendar and
-subjects) over a domain module it requires (``[practice] requires``), which holds the trade: the subject type, roles,
+"""A thin root: an overlay on the base organization that is only the organization (its words, people, portal, calendar and
+subjects) over a domain module it requires (``[organization] requires``), which holds the trade: the subject type, roles,
 data classes, grants, workflows and code. Every setting of the root that names a role, a data class, a type or a
 workflow may name the module's, the module's ``facts`` answers for its own subjects, and a root with no code of its own
 is reviewed, installed and upgraded as one with code is. The fixtures: tests/packs/thin-root (marina) over tests/packs/thin-modules/kit."""
@@ -55,28 +55,28 @@ def test_the_modules_facts_answer_for_its_subjects_and_the_core_s_take_over_for_
     assert marina.pack.facts({"resourceType": "Other", "id": "x"}) is None
 
 
-def test_the_practice_s_facts_still_come_when_no_module_has_them():
+def test_the_organization_s_facts_still_come_when_no_module_has_them():
     import types
     code = lambda fn: types.SimpleNamespace(facts=fn)  # noqa: E731
     root = packmod.load(THIN, run_code=False)
-    root.module = code(lambda rec, **_: {"practice": rec["id"]})
+    root.module = code(lambda rec, **_: {"organization": rec["id"]})
     root.modules[0].module = code(lambda rec: None)
-    assert root.facts({"id": "7"}) == {"practice": "7"}
+    assert root.facts({"id": "7"}) == {"organization": "7"}
     root.modules[0].module = code(lambda rec: {"module": 1})
-    assert root.facts({"id": "7"}) == {"module": 1}  # a module's answer comes before the practice's
+    assert root.facts({"id": "7"}) == {"module": 1}  # a module's answer comes before the organization's
     root.modules[0].module = code(lambda rec: 1 / 0)
-    assert root.facts({"id": "7"}) == {"practice": "7"}  # a facts that raises is cosmetic: the next is asked
+    assert root.facts({"id": "7"}) == {"organization": "7"}  # a facts that raises is cosmetic: the next is asked
 
 
 def test_a_thin_root_installs_into_a_hub_with_its_module_first(marina):
     assert marina.db.get_setting("modules") == ["kit"]
-    assert marina.pack.practice["escalation_role"] == "kit-lead" and marina.message_class == "kit-notes"
+    assert marina.pack.organization["escalation_role"] == "kit-lead" and marina.message_class == "kit-notes"
     assert {r["id"] for r in marina.roles()} >= {"kit-lead", "kit-worker", "kit-desk", "kit-online"}
     assert marina.member("wren")["roles"] == ["kit-worker"]
     assert marina.subject_types() == {"Widget"}
-    install = [r for r in marina.db.events.find({"action": {"$in": ["practice.installed", "module.installed"]}})]
-    assert [r["action"] for r in sorted(install, key=lambda r: r["seq"])] == ["practice.installed", "module.installed"]
-    assert next(r for r in install if r["action"] == "practice.installed")["data"]["pack_py_sha256"] == ""
+    install = [r for r in marina.db.events.find({"action": {"$in": ["organization.installed", "module.installed"]}})]
+    assert [r["action"] for r in sorted(install, key=lambda r: r["seq"])] == ["organization.installed", "module.installed"]
+    assert next(r for r in install if r["action"] == "organization.installed")["data"]["pack_py_sha256"] == ""
 
 
 def test_a_thin_root_opens_again_from_its_own_database(tmp_path):
@@ -147,9 +147,9 @@ def test_each_setting_of_the_root_that_names_a_module_s_thing_is_checked_against
         broken(lambda t: t.replace('type = "Widget"\nlabel', 'type = "Gadget"\nlabel'))
 
 
-def test_a_subject_naming_a_type_nobody_defines_is_refused_as_the_practice_loads(tmp_path, monkeypatch):
-    """A practice's ``[[subjects]]`` name types, each defined by the practice itself or by a module it requires or
-    names: one that nobody defines is refused when the practice loads, naming it, not only when the first page of it
+def test_a_subject_naming_a_type_nobody_defines_is_refused_as_the_organization_loads(tmp_path, monkeypatch):
+    """An organization's ``[[subjects]]`` name types, each defined by the organization itself or by a module it requires or
+    names: one that nobody defines is refused when the organization loads, naming it, not only when the first page of it
     is asked for. (Here the portal names no workflow of the subject, so nothing else would catch it.)"""
     d = tmp_path / "thin"
     shutil.copytree(THIN, d)
@@ -160,7 +160,7 @@ def test_a_subject_naming_a_type_nobody_defines_is_refused_as_the_practice_loads
     assert packmod.load(str(d), run_code=False).subject_type == "Widget"  # the module's type, as it is
     (d / "pack.toml").write_text(cut.replace('type = "Widget"\nlabel', 'type = "Gadget"\nlabel'))
     with pytest.raises(ValueError, match=r"\[\[subjects\]\] Gadget: no record type of that name is defined by the "
-                                         r"practice or by any module it requires or names"):
+                                         r"organization or by any module it requires or names"):
         packmod.load(str(d), run_code=False)
     # a second subject is checked as the first is; a near miss is offered
     (d / "pack.toml").write_text(cut + '\n[[subjects]]\ntype = "Widgit"\nlabel = "Widgit"\n')
@@ -169,7 +169,7 @@ def test_a_subject_naming_a_type_nobody_defines_is_refused_as_the_practice_loads
     # an overlay on the base organization is held to what it requires too
     (tmp_path / "northside").mkdir()
     (tmp_path / "northside" / "pack.toml").write_text(
-        'base = "base"\nrequires = ["kit"]\n[practice]\ntimezone = "America/Halifax"\n'
+        'base = "base"\nrequires = ["kit"]\n[organization]\ntimezone = "America/Halifax"\n'
         '[[subjects]]\ntype = "Widget"\n[[subjects]]\ntype = "Boat"\n')
     with pytest.raises(ValueError, match="Boat: no record type"):
         packmod.load(str(tmp_path / "northside"), run_code=False, run_modules=False)
@@ -199,7 +199,7 @@ def test_a_root_with_no_code_is_reviewed_and_upgraded_like_one_with_code(marina,
     marina.review_pack(lee)
     done = marina.upgrade_pack(kai)
     assert done is not None
-    assert marina.db.get_setting("practice")["name"] == "Marina Kit Shop Ltd"
+    assert marina.db.get_setting("organization")["name"] == "Marina Kit Shop Ltd"
     assert marina._pack_in_force()["digest"] == changed.digest and marina._pack_in_force()["pack_py_sha256"] == ""
 
 

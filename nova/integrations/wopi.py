@@ -287,7 +287,7 @@ class Wopi:
         self.hub.note_view(member, sess["ref"], how="office")
         return {
             "BaseFileName": sess["name"], "Size": int(meta.get("size") or 0), "Version": blob,
-            "OwnerId": (first or {}).get("actor") or "practice", "UserId": member["id"],
+            "OwnerId": (first or {}).get("actor") or "organization", "UserId": member["id"],
             "UserFriendlyName": member["name"], "UserCanWrite": write, "ReadOnly": not write,
             "UserCanNotWriteRelative": True, "UserCanRename": False, "SupportsRename": False,
             "SupportsLocks": True, "SupportsUpdate": True, "SupportsGetLock": True,

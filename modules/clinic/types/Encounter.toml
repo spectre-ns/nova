@@ -1,4 +1,4 @@
-# A visit, from booking to the end: when it is booked for and with whom (the practice calendar), then what billing
+# A visit, from booking to the end: when it is booked for and with whom (the organization calendar), then what billing
 # needs (who, when, how long), never the note itself. Why the patient comes and the diagnosis codes (reasonCode) are
 # clinical: the front desk and the scheduling agent book and move a visit without ever seeing them; billing is given
 # the codes on the claim. FHIR R5 Encounter: a booked visit is ``planned`` with plannedStartDate/plannedEndDate; it
@@ -60,7 +60,7 @@ type = "choice"
 choices = ["requested", "reading", "callback", "not-reached", "planned", "arrived", "triaged", "in-progress", "onleave",
            "drafting", "editing", "signing", "finished", "undocumented", "cancelled", "noshow", "entered-in-error", "unknown"]
 required = true
-help = "planned is booked, arrived checked in, finished completed; requested (asked for, no time yet), reading (a nurse reads the reason), callback (a nurse calls back), not-reached (a physician decides), drafting, editing and signing (the visit note), undocumented (completed, its note discarded) and noshow are the practice's own"
+help = "planned is booked, arrived checked in, finished completed; requested (asked for, no time yet), reading (a nurse reads the reason), callback (a nurse calls back), not-reached (a physician decides), drafting, editing and signing (the visit note), undocumented (completed, its note discarded) and noshow are the organization's own"
 
 [[field]]
 name = "plannedStartDate"
@@ -263,15 +263,15 @@ type = "member"
 by = "workflow"
 help = "the member who took the request (the patient on the portal, the front desk on the phone)"
 
-# Who cancelled a booking: the patient (on the phone, the portal) or the practice (the physician away). Only the
-# patient's late cancellation falls under the missed-appointment policy; one the practice made never does.
+# Who cancelled a booking: the patient (on the phone, the portal) or the organization (the physician away). Only the
+# patient's late cancellation falls under the missed-appointment policy; one the organization made never does.
 [[field]]
 name = "cancelled_by"
 label = "Cancelled by"
 type = "choice"
 choices = ["patient", "practice"]
-labels = { patient = "The patient", practice = "The practice" }
-help = "the patient (the policy's notice applies) or the practice (no fee; the patient is told and asked to rebook)"
+labels = { patient = "The patient", practice = "The organization" }
+help = "the patient (the policy's notice applies) or the organization (no fee; the patient is told and asked to rebook)"
 
 # A patient's cancellation with less than the policy's notice, marked by the visit's workflow: with the no-shows, what
 # the missed-appointment policy counts as the patient's earlier missed appointments.
@@ -340,7 +340,7 @@ from = ["planned", "arrived"]
 to = "cancelled"
 label = "Cancel the visit"
 asks = ["cancelled_by"]
-confirm = "Cancelled now, that is {plannedStartDate:notice}. Cancelled by the patient with less than 24 hours' notice, the missed-appointment policy applies (a reminder, or a fee) and the patient is told; cancelled by the practice, no fee, and the patient is told and asked to rebook. The {plannedStartDate:time} slot is freed."
+confirm = "Cancelled now, that is {plannedStartDate:notice}. Cancelled by the patient with less than 24 hours' notice, the missed-appointment policy applies (a reminder, or a fee) and the patient is told; cancelled by the organization, no fee, and the patient is told and asked to rebook. The {plannedStartDate:time} slot is freed."
 [[lifecycle.transition]]
 from = ["planned"]
 to = "noshow"

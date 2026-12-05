@@ -67,7 +67,7 @@ id = "in-review"
 label = "In review"
 tone = "attention"
 
-# Two alternative pieces of work: someone other than its author signs a change that loosens a control the practice
+# Two alternative pieces of work: someone other than its author signs a change that loosens a control the organization
 # signs with a second person; anything else its author may sign, so a one-person shop is never stopped.
 [[state.work]]
 id = "sign-own"
@@ -91,7 +91,7 @@ not_by = ["record.editors"]
 meaning = "I put this inventory policy into force"
 context = ["record:inventory"]
 due = "5d"
-instructions = """It loosens a control the practice signs with a second person: someone other than its author signs
+instructions = """It loosens a control the organization signs with a second person: someone other than its author signs
 it."""
 
 [[edge]]

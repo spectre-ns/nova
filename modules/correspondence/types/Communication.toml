@@ -1,6 +1,6 @@
 # A message, a letter or a call to or from the subject it is about. It is part of that subject's file (owner = "Subject":
-# a client, a patient, whoever the practice's [[subjects]] name), so it is reached through the subject and takes its
-# scope. What a practice sends is also queued on the outbox for delivery; this is the record of what was said.
+# a client, a patient, whoever the organization's [[subjects]] name), so it is reached through the subject and takes its
+# scope. What an organization sends is also queued on the outbox for delivery; this is the record of what was said.
 #
 # Domain modules add what their trade keeps of a message through extends/types/Communication.toml (fields, additions
 # only), and walk it with their own workflows.

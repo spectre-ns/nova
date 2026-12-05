@@ -67,7 +67,7 @@ def _type(hub, src, tid):
 
 
 def _on(hub, ref, day):
-    """The record's newest version, as written on that day (15:00 UTC: the same day in the practice's zone)."""
+    """The record's newest version, as written on that day (15:00 UTC: the same day in the organization's zone)."""
     v = hub.db.record_versions.max("version", {"type": ref.split("/")[0], "id": ref.split("/")[1]})
     hub.db.record_versions.update({"_id": f"{ref}@{v}"}, {"$set": {"at": f"2026-03-{day:02d}T15:00:00Z"}})
 
@@ -233,7 +233,7 @@ guide = true
     assert viewmod.compute(hub, amara, alias, viewmod.context(hub, amara, alias, s))[0]["history"] == h
 
 
-def test_a_version_on_the_edge_of_a_day_belongs_to_the_day_it_falls_in_by_the_practice_s_clock(hub):
+def test_a_version_on_the_edge_of_a_day_belongs_to_the_day_it_falls_in_by_the_organization_s_clock(hub):
     _, _, (p1, *_rest) = _fixture(hub)
     zone = hub.engine.zone()
     from nova import clock

@@ -275,7 +275,7 @@ def test_an_event_a_workflow_refuses_to_start_on_reaches_the_escalation_role(hub
     assert ev["data"]["refused"][0]["workflow"] == "clinic-lab-result-review"
     assert ev["data"]["refused"][0]["problems"] == refusal.value.problems
     (notice,) = [i for i in hub.db.items.find({"kind": "notice"}) if i["id"] not in before]
-    assert notice["role"] == hub.practice.get("escalation_role") and notice["priority"] == "urgent"
+    assert notice["role"] == hub.organization.get("escalation_role") and notice["priority"] == "urgent"
     assert "did not start" in notice["title"] and "9.1" not in notice["title"]
     # the billing clerk reads no clinical information: not what was wrong with a lab result either
     assert "refused" not in Viewer(hub, M(hub, "sam")).event(ev)["data"]

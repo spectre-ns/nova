@@ -7,7 +7,7 @@ the person, whose `registration` is where the work is: received, checked, then a
 person's own record stays inactive (they cannot sign in or book) until the registration is accepted.
 
 A new patient registers (at the desk or on the portal). Their paperwork is checked, the patient is asked for anything
-missing, and someone at the front desk accepts them into the practice (their first visit is then asked for, a visit
+missing, and someone at the front desk accepts them into the organization (their first visit is then asked for, a visit
 request of its own), puts them on the waitlist (they are told), or declines them.
 """
 
@@ -74,7 +74,7 @@ role = "clinic-front-desk"
 due = "3d"
 escalate_to = "clinic-practice-manager"
 signer = "person"
-meaning = "I accept this patient into the practice's roster"
+meaning = "I accept this patient into the organization's roster"
 meanings = { waitlist = "I put this patient on the waitlist", decline = "I decline this patient for the roster" }
 context = ["record:clinic-demographics", "record:clinic-intake", "review"]
 instructions = "Read the intake agent's summary and flags. The roster has room unless the practice manager has said otherwise."

@@ -9,7 +9,7 @@
     lo..hi       from lo to hi, both ends in (a number, decimal, date or time); ``lo..`` and ``..hi`` leave one end open
     none         the field is empty            !none   the field is filled
 
-``me`` is the reader (a member field), ``today`` is the practice's date (a date field). A reference field is given a
+``me`` is the reader (a member field), ``today`` is the organization's date (a date field). A reference field is given a
 record the way a person names one: its address (``Type/id``), its key (``PRJ-1``), its code (``WEB``) or its name
 (``Website refresh``), found among the records the reader may read; a value that names none, or more than one, is left
 out and the list says so in words, with the keys of those it could be. The filter is then kept as the records' addresses

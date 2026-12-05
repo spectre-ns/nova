@@ -1338,7 +1338,7 @@ def test_a_t1_is_an_individual_s_and_a_business_s_engagement_opens_none(firm):
 
 
 def test_an_overlay_s_own_kind_of_individual_is_filed_like_any_individual(firm):
-    """A practice's own type under Individual (an overlay's Farmer) is an individual everywhere the pack asks: a T1
+    """An organization's own type under Individual (an overlay's Farmer) is an individual everywhere the pack asks: a T1
     is opened for one, the pack summarizes and greets one as a person, and the portal signs one in."""
     farmer = _in_force(firm, 'id = "Farmer"\nextends = "Individual"\n[[field]]\nname = "farm"\nlabel = "Farm"\n'
                               'type = "string"\n')
@@ -1814,8 +1814,8 @@ def test_a_t4_read_from_a_photo_is_checked_against_its_words_and_its_own_arithme
     words = "\n".join(f"Box {k} {v}" for k, v in {**part, "14": "30,000.00", "22": "4,000.00"}.items())
     words = f"T4 Statement of Remuneration Paid\nYear 2025\n{words}"
     assert check(words, amount=30000.00, tax_deducted=4000.00, boxes=boxes(**part)) == []
-    practice = firm.db.get_setting("practice", {})
-    firm.db.set_setting("practice", {**practice, "accounting": {**practice.get("accounting", {}), "slips": {"t4_full_year": True}}})
+    organization = firm.db.get_setting("organization", {})
+    firm.db.set_setting("organization", {**organization, "accounting": {**organization.get("accounting", {}), "slips": {"t4_full_year": True}}})
     assert check(words, amount=30000.00, tax_deducted=4000.00, boxes=boxes(**part)) == [
         "box 16 (CPP) is 1680.88, not a full year's on box 26 (1576.75), and the firm's T4s are full years of regular "
         f"pay; {misread}"]
@@ -1884,8 +1884,8 @@ def test_the_firm_s_pages_say_its_data_stays_in_canada_and_that_no_model_off_the
     from nova.web.server import App
     anne = firm.member("anne")
     app = App(firm, dev=False)
-    req = {"me": anne, "query": {}, "path": "/settings/practice"}
-    page = str(app.page_practice(req))
+    req = {"me": anne, "query": {}, "path": "/settings/organization"}
+    page = str(app.page_organization(req))
     assert "Data stays in" in page and "Data is kept in" not in page
     assert "Worked on off the premises by" not in page and "outside Canada: " not in page
     assert not (firm.pack.models or {}).get("hosted")
@@ -2187,7 +2187,7 @@ def test_the_pages_walk_a_client_from_sign_in_to_their_slips_sent(firm):
     assert sorted(s["file"]["contentType"] for s in new) == ["application/pdf", "image/png"], \
         "a photo is what its bytes are, whatever the browser called it"
     status, _, page = b.go("GET", h["Location"])
-    assert status == 200 and "<title>Sent" in page and "the practice has what you sent" in page
+    assert status == 200 and "<title>Sent" in page and "the organization has what you sent" in page
     assert "<li>t4.pdf</li>" in page and "<li>receipt.jpg</li>" in page and 'href="/send/slips"' in page
     assert b.go("GET", h["Location"])[2] == page
     assert 'name="noticed"' not in b.go("GET", "/send/slips")[2], "read once: not asked again"

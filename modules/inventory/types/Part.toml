@@ -22,7 +22,7 @@ name = "code"
 label = "Part code"
 required = true
 max_length = 40
-help = "the practice's own code for it; no two parts share one"
+help = "the organization's own code for it; no two parts share one"
 
 [[field]]
 name = "name"

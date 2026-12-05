@@ -1,4 +1,4 @@
-"""The project-management module, installed in a practice that is not a clinic: the accounting firm of tests/packs/accounting.
+"""The project-management module, installed in an organization that is not a clinic: the accounting firm of tests/packs/accounting.
 Projects keyed by a code (WEB-1, OPS-1), issues that walk the workflow their project chooses, components, releases
 signed by the project lead, work logs, the daily due sweep and the demo. Issues walk a simple workflow or one with a
 review; each project picks."""
@@ -133,7 +133,7 @@ def state(h, ref):
 
 def begin_epic(h, ref, assignee="kim", lead="lee"):
     """An epic walked to In progress the way its workflow has it, for tests that are about what happens after: the
-    assistant (made here when the practice has none) drafts, the lead takes the rows off (the stories under the epic are
+    assistant (made here when the organization has none) drafts, the lead takes the rows off (the stories under the epic are
     the work, as an epic with stories added by hand has) and makes the stories, naming who has the epic. Stories
     under the epic first: an epic with nothing to work on is not started."""
     if not h.db.members.exists({"_id": "assist"}):
@@ -670,7 +670,7 @@ def test_the_dialog_that_starts_work_offers_the_projects_agent_and_in_review_s_n
     assert f'<option value="{agent["id"]}"' not in page
 
 
-def test_it_names_no_practice_and_no_shared_pack_installs_it_by_default():
+def test_it_names_no_organization_and_no_shared_pack_installs_it_by_default():
     mod = ROOT / "modules" / "project-management"
     text = "\n".join(p.read_text() for p in mod.rglob("*") if p.is_file() and p.suffix in (".toml", ".py"))
     for word in ("patient", "diagnos", "physician", "Patient", "Practitioner", "Observation", "lighthouse", "Lighthouse",
@@ -961,20 +961,20 @@ def test_the_breakdown_is_given_the_epic_s_words_and_refused_a_story_that_is_the
     assert [r["title"] for r in firm.read_record(lee, epic)["breakdown"]] == ["Pay as a guest"]
 
 
-def test_a_project_agent_is_not_told_the_practice_s_trade_rules_and_the_module_has_no_trade_words(firm):
+def test_a_project_agent_is_not_told_the_organization_s_trade_rules_and_the_module_has_no_trade_words(firm):
     """A clinic's "no clinical advice" rule once came out in an epic's breakdown note: project skills opt out of the
-    practice's agent rules, and nothing of the module names a trade."""
+    organization's agent rules, and nothing of the module names a trade."""
     from nova import models
     lee = firm.member("lee")
     agent = assistant(firm)
     web = project(firm, lee, "WEB")
     epic = issue(firm, lee, web, "New checkout", kind="Epic")
     ctx = firm.engine.context(agent, item_for(firm, run_of(firm, epic), "draft"))
-    assert ctx["skill"]["practice_rules"] is False
+    assert ctx["skill"]["organization_rules"] is False
     rule = "You do not diagnose, prescribe, or give clinical advice: a question that needs clinical judgement is escalated."
     system, _ = models.build_prompt({"name": "A"}, ctx, "Harbourview", [rule])
     assert "clinical" not in system and "diagnose" not in system
-    other = {**ctx, "skill": {k: v for k, v in ctx["skill"].items() if k != "practice_rules"}}  # a skill that says nothing
+    other = {**ctx, "skill": {k: v for k, v in ctx["skill"].items() if k != "organization_rules"}}  # a skill that says nothing
     assert rule in models.build_prompt({"name": "A"}, other, "Harbourview", [rule])[0]
     trade = re.compile(r"\b(clinic\w*|patients?|physicians?|diagnos\w*|prescri\w*|medic\w*|invoices?|ledgers?|"
                        r"bookkeep\w*|tax(?:es)?)\b", re.I)
@@ -1053,13 +1053,13 @@ def test_an_agent_can_be_picked_as_the_assignee_and_does_the_work_in_progress(fi
     assert step == "work" and who != "worker" and role == "project-management-lead"
 
 
-def test_every_skill_of_the_module_says_the_practice_s_rules_are_not_for_it():
+def test_every_skill_of_the_module_says_the_organization_s_rules_are_not_for_it():
     """A clinic's "no clinical advice" turned up in the projects-agent's work once: a skill without
-    ``practice_rules = false`` is told the practice's rules for its agents, so each of the module's says it."""
+    ``organization_rules = false`` is told the organization's rules for its agents, so each of the module's says it."""
     import tomllib
     skills = sorted((ROOT / "modules" / "project-management" / "skills").glob("*.toml"))
     assert len(skills) >= 5
-    assert [p.stem for p in skills if tomllib.loads(p.read_text()).get("practice_rules") is not False] == []
+    assert [p.stem for p in skills if tomllib.loads(p.read_text()).get("organization_rules") is not False] == []
 
 
 def test_an_agent_finishes_an_issue_only_with_what_it_wrote_and_a_change_outside_nova_goes_to_a_person(firm):
@@ -2012,7 +2012,7 @@ def test_an_issue_list_is_filtered_by_a_project_named_by_its_code_key_name_or_ad
 
 def test_the_status_picker_of_an_issue_list_offers_only_the_states_its_issues_can_reach(firm, web):
     """Rule: the filter bar's status picker is the states the list's records can reach (``views.list_states``), not
-    every state of the lifecycle: a practice whose projects all use the simple workflow has no In review to pick; a
+    every state of the lifecycle: an organization whose projects all use the simple workflow has no In review to pick; a
     project on the review workflow brings it in, with or without an issue yet."""
     lee = firm.member("lee")
     tok = token(firm, "lee")

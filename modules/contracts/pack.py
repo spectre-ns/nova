@@ -1,8 +1,8 @@
 """Contracts: workflows for the work of winning and carrying out contracts. The first of them is SBIR: a monthly batch of new SBIR and STTR topics (collected by the clock from SBIR.gov's public API, or read
 from an export a person attaches), an analyst agent's review of them against the company's own wiki pages, and the proposals a
 person picks from it, taken through SME and management review to the agency's answer. Business data only, and nothing here knows
-any one practice: which agencies, programs and words, who leads, and which pages are the company's are the practice's settings
-(``[practice.contracts]``).
+any one organization: which agencies, programs and words, who leads, and which pages are the company's are the organization's settings
+(``[organization.contracts]``).
 
 What it holds: ``ACTIONS`` (open the month's batch, read an export, keep a review or an application as the record's own body, accept a batch (one proposal for each topic the lead assigned on its page), tell the lead and the managers of a withdrawal or the agency's answer),
 ``PROVIDERS`` (what the analyst is shown: the topics, framed as words from outside, and the company's pages), ``GUARDS`` (the hard
@@ -121,7 +121,7 @@ TICKS = {"contracts.collect": {"every": 60, "run": _collect, "name": "Contract t
 
 # ---------------------------------------------------------------------------------------------------------------- demo
 def demo(hub) -> None:
-    """The company's own pages and a month's stand-in batch, for a practice that names the setting ``stand_in = true``."""
+    """The company's own pages and a month's stand-in batch, for an organization that names the setting ``stand_in = true``."""
     lib.demo.make(hub)   # noqa: F821
 
 
@@ -129,7 +129,7 @@ def demo(hub) -> None:
 def upgrade_owners(hub, actor):
     """contracts-6-owners: each batch and proposal an older version left has its Owner (the member who keeps it) as its Keeper
     (the Page's member field was renamed), and an owner in the wiki: a batch under a wiki page is owned by it, a batch at the
-    top by the practice's contracts space (a wiki space, made when it is not there), a proposal by its batch. Written straight to the
+    top by the organization's contracts space (a wiki space, made when it is not there), a proposal by its batch. Written straight to the
     record, sealed ones too, by Nova, to each record's History. None until the types that have an owner are in force; then a
     batch of records a call, in id order from where the last stopped."""
     batch, prop, space = hub.record_type("ContractBatch"), hub.record_type("ContractProposal"), hub.record_type("WikiSpace")

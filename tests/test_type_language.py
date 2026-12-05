@@ -226,7 +226,7 @@ def test_a_type_s_key_is_its_own_or_one_taken_from_its_label():
 
 def test_every_shipped_type_has_a_key_no_other_shipped_type_has():
     """Shipped types set their keys, unlike in any pack and module they may be installed beside: a module installs
-    into any practice. (Two overlays are never in one hub, so an overlay's type may share a key with another's.) A type
+    into any organization. (Two overlays are never in one hub, so an overlay's type may share a key with another's.) A type
     under one of its own overlay's types shares its parent's key, as a family does (an Individual is a CLI, as a Business
     is)."""
     import tomllib
@@ -478,7 +478,7 @@ def test_a_moves_stamp_is_one_member_date_or_time_field_the_move_alone_sets():
 
 
 def test_a_moves_today_starts_dates_it_asks_for_and_leaves_them_the_movers():
-    """``today`` on a move names dates its screen starts at the practice's today while the record holds none: each one
+    """``today`` on a move names dates its screen starts at the organization's today while the record holds none: each one
     date field the move asks for (what it requires, it asks for too). It is the screen's start, nothing more: the
     field stays the mover's to change (not stamped, not ``by = "workflow"``)."""
     flds = ('[[field]]\nname = "done_on"\ntype = "date"\n[[field]]\nname = "due"\ntype = "date"\n'

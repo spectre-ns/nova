@@ -11,7 +11,7 @@ from test_load_order import installed, make_module, make_root, modules_dir  # no
 
 WORDS = '''[role_words.alpha-lead]
 name = "Thing lead"
-description = "Leads the things of this practice."
+description = "Leads the things of this organization."
 '''
 
 
@@ -19,13 +19,13 @@ def overlay(tmp_path, words: str, modules=("alpha",)):
     return make_root(tmp_path, list(modules), requires=list(modules), extra="\n" + words)
 
 
-def test_the_practice_says_the_name_and_the_description_of_a_module_s_role(tmp_path, modules_dir):  # noqa: F811
+def test_the_organization_says_the_name_and_the_description_of_a_module_s_role(tmp_path, modules_dir):  # noqa: F811
     make_module(modules_dir, "alpha")
     root = overlay(tmp_path, WORDS)
     h = Hub(None, pack=str(root))
     h.install(str(root))
     role = h.role("alpha-lead")
-    assert (role["name"], role["description"], role["module"]) == ("Thing lead", "Leads the things of this practice.", "alpha")
+    assert (role["name"], role["description"], role["module"]) == ("Thing lead", "Leads the things of this organization.", "alpha")
     assert "Thing lead" in [r["name"] for r in h.roles()]
     assert {r["id"]: r["name"] for p in h.pack.all_parts() for r in p.roles}["alpha-lead"] == "Thing lead"
     # the id and what it is granted are the module's
@@ -40,7 +40,7 @@ def test_a_reopened_hub_keeps_them(tmp_path, modules_dir):  # noqa: F811
     Hub(state, pack=str(root)).install(str(root))
     again = Hub(state)
     assert again.role("alpha-lead")["name"] == "Thing lead"
-    assert again.pack.role_words == {"alpha-lead": {"name": "Thing lead", "description": "Leads the things of this practice."}}
+    assert again.pack.role_words == {"alpha-lead": {"name": "Thing lead", "description": "Leads the things of this organization."}}
 
 
 def test_only_the_name_may_be_said_and_the_rest_is_kept(tmp_path, modules_dir):  # noqa: F811
@@ -61,14 +61,14 @@ def test_the_words_come_with_an_upgrade_that_a_second_owner_reviews(tmp_path, mo
     (root / "pack.toml").write_text((root / "pack.toml").read_text() + "\n" + WORDS)
     h.review_pack(M(h, "kai"))
     done = h.upgrade_pack(M(h, "lee"))
-    assert "role_words" in installed(h, "practice.upgraded")[-1]["data"]["changed"] and done["pack"] == "order"
+    assert "role_words" in installed(h, "organization.upgraded")[-1]["data"]["changed"] and done["pack"] == "order"
     assert h.role("alpha-lead")["name"] == "Thing lead"
     ev = installed(h, "role.words_set")
     assert [(e["subject"], e["data"]["was"]["name"]) for e in ev] == [("role:alpha-lead", "alpha-lead")]
 
 
 @pytest.mark.parametrize("words, message", [
-    ('[role_words.alpha-lea]\nname = "x"\n', r"no module the practice builds on brings a role of that id \(did you mean 'alpha-lead'\?\)"),
+    ('[role_words.alpha-lea]\nname = "x"\n', r"no module the organization builds on brings a role of that id \(did you mean 'alpha-lead'\?\)"),
     ('[role_words.alpha-lead]\nid = "other"\n', r"say name, description \(not id\)"),
     ('[role_words.alpha-lead]\ngrants = ["x"]\nname = "x"\n', r"say name, description \(not grants\)"),
     ('[role_words.alpha-lead]\n', r"say name, description \(not nothing\)"),
@@ -98,10 +98,10 @@ def test_the_words_sit_beside_roles_of_the_overlay_s_own(tmp_path, modules_dir):
         packmod.load(str(clash), run_code=False)
 
 
-def test_a_role_the_practice_defines_itself_is_changed_where_it_is_defined(tmp_path, modules_dir):  # noqa: F811
+def test_a_role_the_organization_defines_itself_is_changed_where_it_is_defined(tmp_path, modules_dir):  # noqa: F811
     make_module(modules_dir, "alpha")
     root = make_root(tmp_path, ["alpha"], requires=["alpha"])
     (root / "pack.toml").write_text(
         (root / "pack.toml").read_text() + '\n[[roles]]\nid = "own"\nname = "Own"\ndescription = "x"\n')
     pack = packmod.load(str(root), run_code=False)
-    assert [r["id"] for r in pack.roles] == ["own"]  # a practice's own roles are still a list of tables
+    assert [r["id"] for r in pack.roles] == ["own"]  # an organization's own roles are still a list of tables

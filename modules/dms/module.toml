@@ -1,6 +1,6 @@
 # Document control: controlled documents (policies, procedures, forms) that are reviewed, approved and published. The
-# wiki keeps what the practice knows; what it controls is here.
-# An overlay module: it adds to whatever practice it is installed in. It knows nothing about any one practice.
+# wiki keeps what the organization knows; what it controls is here.
+# An overlay module: it adds to whatever organization it is installed in. It knows nothing about any one organization.
 
 # 3: Returned documents say why: the controller's comment is written on the document (Returned because) and shown on
 #  the next revision. Writing a revision is a task for the document's owner, due in 14 days and escalated to a

@@ -1,13 +1,13 @@
 id = "crm-enquiry"
 title = "Answer an enquiry"
-summary = """An enquiry is read first by an agent: what kind it is, which of the practice's services it is about, how
+summary = """An enquiry is read first by an agent: what kind it is, which of the organization's services it is about, how
 soon it should be answered, whether it looks like spam, whom on file it matches, and a reply. A person then owns it:
 they send the reply (through the outbox, only if the enquirer may be written to), and mark it qualified, won or lost.
-Won opens what the practice sets up (its [practice.crm] won), or records what it became by hand."""
+Won opens what the organization sets up (its [organization.crm] won), or records what it became by hand."""
 record = "Enquiry"
 
 # The Enquiry type names this workflow: an enquiry made by hand, through the portal's enquiry form, or by the
-# crm-enquiry-in workflow (an event from the practice's website) starts it, and its status is this work's position.
+# crm-enquiry-in workflow (an event from the organization's website) starts it, and its status is this work's position.
 # Written as the enquiry's states and the edges between them (nova/states.py). The agent only suggests: what it
 # read is written on the enquiry for the person who answers it, and it decides nothing. Spam is a suggestion: only a
 # person marks it lost. Lost is a move by hand, open from every stage before the end to the person whose work it is
@@ -35,8 +35,8 @@ people_role = "relationship-manager"
 moves = ["lost"]              # when the agent gives it back to people (people_role), they may mark it lost instead
 context = ["record:relationships", "provider:crm-services", "provider:crm-on-file"]
 own_record_only = true
-instructions = """Read what they asked and say what kind of enquiry it is, which of the practice's services it is
-about (one it offers), how soon it should be answered, whether it looks like spam for this practice (say why), and
+instructions = """Read what they asked and say what kind of enquiry it is, which of the organization's services it is
+about (one it offers), how soon it should be answered, whether it looks like spam for this organization (say why), and
 whom on file it matches, if anyone. Draft a short reply that thanks them and says someone will be in touch. Never
 promise a price, a date or an outcome, and never say anything was sent: a person reads the draft and sends it."""
 
@@ -86,12 +86,12 @@ review_of = "read"
 persons_only = true
 due = "2d"
 escalate_to = "relationship-manager"
-moves = ["lost"]              # not one for the practice (spam, not work it does): lost, saying why
+moves = ["lost"]              # not one for the organization (spam, not work it does): lost, saying why
 context = ["record:relationships", "read"]
 instructions = """Read what they asked and what the agent made of it (its suggestions are on the enquiry). Say who
 owns the enquiry from now on: they answer it and see it through. Then change the draft as needed and send it by email
 (it goes only if they may be written to: Nova checks, and a reply it refuses comes back as Not sent), or say you
-answered another way (a call). If it is spam or not work the practice does, mark it Lost instead, saying why."""
+answered another way (a call). If it is spam or not work the organization does, mark it Lost instead, saying why."""
 [[state.work.fields]]
 name = "owner"
 label = "Owner"
@@ -202,7 +202,7 @@ due = "7d"
 escalate_to = "relationship-manager"
 moves = ["lost"]
 context = ["record:relationships"]
-instructions = """Talk it through with them. Once it is work the practice can take on, mark it qualified, with its
+instructions = """Talk it through with them. Once it is work the organization can take on, mark it qualified, with its
 estimated value if you know it; if it is not going ahead, mark it lost, saying why."""
 [[state.work.fields]]
 name = "value"
@@ -210,7 +210,7 @@ label = "Estimated value"
 type = "decimal"
 scale = 2
 min = 0
-help = "what the work is worth to the practice in a year, if you know"
+help = "what the work is worth to the organization in a year, if you know"
 
 [[edge]]
 id = "qualified"
@@ -244,16 +244,16 @@ due = "30d"
 escalate_to = "relationship-manager"
 moves = ["lost"]
 context = ["record:relationships"]
-instructions = """Once they agree to go ahead, mark it won: what the practice sets up for a won enquiry is opened
-from what it knows (a client, their engagement), and the enquiry points at it. If the practice sets nothing up, pick
+instructions = """Once they agree to go ahead, mark it won: what the organization sets up for a won enquiry is opened
+from what it knows (a client, their engagement), and the enquiry points at it. If the organization sets nothing up, pick
 what it became. If they do not go ahead, mark it lost, saying why."""
 [[state.work.fields]]
 name = "became"
 label = "What it became"
 type = "reference"
-help = "only where the practice opens nothing for a won enquiry, or it became a record already on file"
+help = "only where the organization opens nothing for a won enquiry, or it became a record already on file"
 
-# won: what the practice sets up for a won enquiry ([practice.crm] won) is opened, and Became points at it; with
+# won: what the organization sets up for a won enquiry ([organization.crm] won) is opened, and Became points at it; with
 # nothing set up, Became is what the person said it became
 [[edge]]
 id = "won"

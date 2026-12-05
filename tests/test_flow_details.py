@@ -70,7 +70,7 @@ def test_a_state_where_an_agent_works_says_who_it_is_and_what_it_is_given(firm):
         assert want in agent["s"]
     assert drafting["agents"] == {"draft": ["Project assistant"]}
     # what it gets, its time and who is told when it is late
-    assert "Project management issue, which the practice computes" in said
+    assert "Project management issue, which the organization computes" in said
     assert {"k": "Due", "t": "in 1 day"} in work["items"] and {"k": "If it is late", "t": "Project lead is told"} in work["items"]
     # the ways out: one, to the state where the lead reviews the stories
     ways = section(drafting, "Ways out")["items"]
@@ -111,7 +111,7 @@ def test_automations_that_go_through_a_table_are_said_in_order_with_their_action
 def test_an_action_a_pack_adds_is_said_by_its_own_first_line_and_named_small(firm):
     d = details(firm, "project-management-epic")
     first = section(d["edges"]["drafted"], "On the way")["items"][0]
-    assert first["t"].startswith("The agent's lines") or first["t"].startswith("Runs the practice's own")
+    assert first["t"].startswith("The agent's lines") or first["t"].startswith("Runs the organization's own")
     assert first["s"] == "action: project-management.draft-breakdown"
 
 

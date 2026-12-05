@@ -128,7 +128,7 @@ def parse_mapping(hub, spec, of: str | None = None) -> Mapping:
     rt = hub.record_type(tid) if isinstance(tid, str) and tid not in hub.member_types() else None
     if rt is None:
         raise Invalid("the mapping is not sound",
-                      problems + [f"type: {tid!r} is not a record type of this practice" if tid else
+                      problems + [f"type: {tid!r} is not a record type of this organization" if tid else
                                   "type: the record type the rows are (type = \"Contact\")"])
     if rt.abstract:
         problems.append(f"type: {rt.label} is abstract; its records are of the types under it")

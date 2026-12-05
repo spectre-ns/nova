@@ -1,6 +1,6 @@
 id = "crm-enquiry-in"
 title = "An enquiry comes in"
-summary = """An enquiry sent to Nova from outside (the practice's own website form, a mail connector) as the event
+summary = """An enquiry sent to Nova from outside (the organization's own website form, a mail connector) as the event
 crm.enquiry, by a service member that holds the enquiry-intake role: it is filed as an enquiry, with who asked, how to
 reach them, what they asked, when, and whether they may be written to. Filing it starts its own work (crm-enquiry)."""
 
@@ -40,7 +40,7 @@ label = "What they asked"
 type = "text"
 required = true
 
-# implied: they asked, so a reply may go; express: they also asked for the practice's news; none: do not email them
+# implied: they asked, so a reply may go; express: they also asked for the organization's news; none: do not email them
 [[input]]
 name = "consent"
 label = "May we write to them"

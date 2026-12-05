@@ -1,4 +1,4 @@
-"""Connectors: what comes from outside Nova attaches to a practice's overlay and is not a module in its stack
+"""Connectors: what comes from outside Nova attaches to an organization's overlay and is not a module in its stack
 (``nova/connectors.py``). The fixture is tests/packs/connectors/beacon (invented, neutral) over the kit module of
 tests/packs/thin-modules, attached to a copy of the thin root (tests/packs/thin-root) in each test."""
 
@@ -119,7 +119,7 @@ def test_a_connector_s_hook_ids_start_with_its_id(tmp_path):
 def test_a_connector_adds_no_subjects(tmp_path):
     _connector(tmp_path, lambda d: (d / "connector.toml").write_text(
         (d / "connector.toml").read_text() + '\n[[subjects]]\ntype = "Widget"\n'))
-    with pytest.raises(ValueError, match="adds to a practice"):
+    with pytest.raises(ValueError, match="adds to an organization"):
         conn.load_connector("beacon", run_code=False)
 
 
@@ -204,7 +204,7 @@ def test_a_connector_may_not_have_a_modules_id(tmp_path, monkeypatch):
     monkeypatch.setattr(packmod, "MODULES_DIR", modules)
     root = _overlay(tmp_path)
     _sed(root / "pack.toml", 'requires = ["kit"]', 'requires = ["kit", "beacon"]')
-    with pytest.raises(ValueError, match="has the id of a module the practice has"):
+    with pytest.raises(ValueError, match="has the id of a module the organization has"):
         packmod.load(str(root), run_code=False)
 
 
@@ -237,7 +237,7 @@ def test_a_connector_may_not_add_to_what_no_module_it_needs_has(tmp_path):
     def adds(d):
         (d / "extends" / "types" / "Nothing.toml").write_text('[[field]]\nname = "x"\nlabel = "X"\ntype = "string"\n')
     _connector(tmp_path, adds)
-    with pytest.raises(ValueError, match=r"adds to the type Nothing, which is no part of the practice's"):
+    with pytest.raises(ValueError, match=r"adds to the type Nothing, which is no part of the organization's"):
         packmod.load(str(_overlay(tmp_path)), run_code=False)
 
 
@@ -250,11 +250,11 @@ def test_a_connector_may_not_add_to_the_overlay_s_own_definitions(tmp_path):
     def adds(d):
         (d / "extends" / "types" / "Own.toml").write_text('[[field]]\nname = "x"\nlabel = "X"\ntype = "string"\n')
     _connector(tmp_path, adds)
-    with pytest.raises(ValueError, match=r"adds to the type Own, which is the practice's"):
+    with pytest.raises(ValueError, match=r"adds to the type Own, which is the organization's"):
         packmod.load(str(root), run_code=False)
 
 
-def test_a_connector_may_not_add_what_the_practice_already_has(tmp_path):
+def test_a_connector_may_not_add_what_the_organization_already_has(tmp_path):
     _connector(tmp_path, lambda d: _sed(d / "connector.toml", 'id = "beacon-reader"', 'id = "kit-lead"'))
     with pytest.raises(ValueError, match="roles kit-lead already exist"):
         packmod.load(str(_overlay(tmp_path)))

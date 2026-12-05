@@ -1,6 +1,6 @@
 """An overlay's ``scripts/``: automation scripts and a demo script, code reviewed by digest like a module's. A changed
 script is not run until a policy owner reviews it and another upgrades to it; its hooks (the tables a module's pack.py
-declares) join the practice's under the overlay's own name; ``init --demo`` runs the required modules' demos, then the
+declares) join the organization's under the overlay's own name; ``init --demo`` runs the required modules' demos, then the
 overlay's. The fixture: an overlay "harbour", a copy of tests/packs/thin-root (over the kit module in tests/packs/thin-modules)."""
 
 import shutil
@@ -59,7 +59,7 @@ def _overlay(tmp_path, scripts: dict | None = None) -> Path:
     return d
 
 
-def test_scripts_are_part_of_the_overlay_s_code_hash_and_its_hooks_join_the_practice(tmp_path):
+def test_scripts_are_part_of_the_overlay_s_code_hash_and_its_hooks_join_the_organization(tmp_path):
     plain = packmod.load(str(_overlay(tmp_path)))
     shutil.rmtree(tmp_path / "overlays")
     d = _overlay(tmp_path, {"automate.py": AUTOMATE, "demo.py": DEMO})
@@ -116,7 +116,7 @@ def test_a_script_that_turns_up_in_an_overlay_installed_without_scripts_waits_fo
     assert again.overlay_scripts_status()["changed"]
 
 
-def test_a_script_joins_the_practice_under_the_overlay_s_name_only(tmp_path):
+def test_a_script_joins_the_organization_under_the_overlay_s_name_only(tmp_path):
     d = _overlay(tmp_path, {"automate.py": 'ACTIONS = {"other.hello": lambda *a: None}\n'})
     with pytest.raises(ValueError, match=r"ACTIONS 'other.hello' must start with the overlay's name"):
         packmod.load(str(d))
@@ -170,7 +170,7 @@ def test_an_overlay_s_upgrades_run_once_each_after_review_and_never_on_a_fresh_i
     assert again.db.get_setting("harbour_ups") is None  # the new code runs after the restart, as a module's does
     after = Hub(state)
     assert after.pack_problem is None and after.db.get_setting("harbour_ups") == ["two"]  # the new one only
-    assert after.db.events.find_one({"action": "practice.upgrade_applied", "data.upgrade": "harbour-2-two"})
+    assert after.db.events.find_one({"action": "organization.upgrade_applied", "data.upgrade": "harbour-2-two"})
     assert Hub(state).db.get_setting("harbour_ups") == ["two"]  # opening again never runs one twice
     after.run_pack_upgrades()
     assert after.db.get_setting("harbour_ups") == ["two"]

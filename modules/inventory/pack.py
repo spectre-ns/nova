@@ -1424,8 +1424,8 @@ def judge(t: dict, lot: dict, tr: dict) -> tuple[str, str]:
 
 
 def equipment_types(hub) -> list[str]:
-    """The record types the practice keeps its measuring equipment in: those with a calibration due date
-    (``calibration_due``). Inventory has none of its own; a practice that calibrates its equipment brings one."""
+    """The record types the organization keeps its measuring equipment in: those with a calibration due date
+    (``calibration_due``). Inventory has none of its own; an organization that calibrates its equipment brings one."""
     out = []
     for tid, rt in hub.record_types().items():
         f = rt.field("calibration_due")
@@ -1439,7 +1439,7 @@ def equipment_problem(hub, tr: dict, t: dict, tested_on: str, pol: dict) -> str 
     it names (``instrument``) is equipment kept with a calibration due date, in service (in its type's in-use state,
     else the state it starts in: not taken out of service or retired), and its calibration was not due before the day
     it was tested. Under a policy that inspects deliveries, a measured value (a test with limits) names its equipment
-    wherever the practice keeps its equipment as records (``equipment_types``); an identifier alone cannot be checked."""
+    wherever the organization keeps its equipment as records (``equipment_types``); an identifier alone cannot be checked."""
     from nova import schema
     ref = _ref_text(tr.get("instrument"))
     if not ref:

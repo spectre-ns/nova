@@ -1,4 +1,4 @@
-"""Views and dashboards: screens a practice or a module defines as data, under change control (``kind = "view"``).
+"""Views and dashboards: screens an organization or a module defines as data, under change control (``kind = "view"``).
 
     id = "results-today"
     title = "Results to review"
@@ -21,7 +21,7 @@
     source = "items"
     workflow = "lab-result-review"
     columns = ["record", "held_by", "due_at"]  # items: the record the work walks (by its key and title), who holds
-                                   # it (by name, else "anyone in" its role), when it is due (in the practice's
+                                   # it (by name, else "anyone in" its role), when it is due (in the organization's
                                    # zone); work is the step it is at. None given: work, record, held_by
 
     [[widget]]
@@ -29,7 +29,7 @@
     source = "records"
     type = "Observation"
     where = "record.status == 'final'"     # a condition over ``record`` (records) or ``row`` (items and runs), and
-                                           # ``today`` (the practice's date: ``record.due <= today + 7d``)
+                                           # ``today`` (the organization's date: ``record.due <= today + 7d``)
     columns = [{ label = "Test", path = "code.text" }, { label = "Value", path = "valueQuantity.value" }]
     group_by = "status"            # board and chart: one column or bar per value
     lanes = "assignee"             # board: a row of columns for each value of this field (none last), as written
@@ -605,7 +605,7 @@ def list_states(hub, rt, member) -> list[str]:
     never what a record happens to hold. For a type whose workflow its scope record chooses (``workflow.from``) that
     is each workflow a record of the type follows (``records.workflow``, found by the ``(type, workflow)`` index, not
     by reading records) and each one a scope record names (a project on the review workflow offers In review before
-    it has an issue), the type's default for a record or scope record that names none; so a practice whose projects
+    it has an issue), the type's default for a record or scope record that names none; so an organization whose projects
     all use the simple workflow is never offered a state only another workflow has. A type with no workflow gives
     every state of its lifecycle. Only the types ``member`` may read are asked about: what a reader may not read
     says nothing in their picker."""
@@ -1004,7 +1004,7 @@ def _prefix(source: str | None) -> str:
 
 
 def doc_of(source: str) -> dict:
-    """The editor's document from a view's text (the practice's own part): its keys as written, each widget's
+    """The editor's document from a view's text (the organization's own part): its keys as written, each widget's
     filter as pickers when its condition is one they can show. Invalid TOML raises DefinitionError."""
     try:
         doc = tomllib.loads(schema.own_text(source) if source.strip() else "")
@@ -1358,7 +1358,7 @@ ITEM_TIMES = ("created_at", "due_at", "claimed_at", "done_at")      # and that a
 def _item_value(hub, member: dict):
     """A work item's cell: who holds it (``held_by``, as every page says it: who took it, else whom it was given to,
     else "anyone in" its role) and any other member by name, the record it is about (``record``) by its key and
-    title when the member may read it (else its type's label), a time in the practice's zone; anything else as
+    title when the member may read it (else its type's label), a time in the organization's zone; anything else as
     ``_value`` gives it."""
     from . import clock
     try:

@@ -752,7 +752,7 @@ def import_bpmn(data, catalog=None) -> Imported:
     for collab in _children(root, "collaboration"):
         parts = _children(collab, "participant")
         if len(parts) > 1:
-            problems.append("The file has several pools (participants); a workflow is one practice's work, so only "
+            problems.append("The file has several pools (participants); a workflow is one organization's work, so only "
                             "the one process is imported.")
         for p in parts:
             if p.get("processRef") == proc.get("id"):

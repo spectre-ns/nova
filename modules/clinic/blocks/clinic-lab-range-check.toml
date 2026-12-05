@@ -2,7 +2,7 @@ id = "clinic-lab-range-check"
 title = "Check a lab value against its range"
 runtime = "python"
 summary = """
-Reads the number in a lab result and checks it, in code, against the range the lab sent and against the practice's
+Reads the number in a lab result and checks it, in code, against the range the lab sent and against the organization's
 critical limits for common tests (potassium, sodium, glucose, haemoglobin, calcium, platelets, white cells,
 troponin, INR), whatever the lab's own flag says. Values in US units (mg/dL, g/dL, mEq/L, ng/mL, K/uL) are converted
 first; with no unit, or a unit it does not know, a value critical in any unit labs use counts as critical. "1,200"

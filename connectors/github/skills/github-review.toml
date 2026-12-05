@@ -1,6 +1,6 @@
 id = "github-review"
 title = "Review a pull request"
-practice_rules = false   # a code review is in no trade's words: the practice's own rules for its agents are about its trade
+organization_rules = false   # a code review is in no trade's words: the organization's own rules for its agents are about its trade
 instructions = """
 Review the change in the pull request you are given, as a careful colleague would, and say what you found. You advise: a
 person decides, and GitHub's own review and merge are not yours.

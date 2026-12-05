@@ -1,4 +1,4 @@
-"""How a draft an agent wrote after reading words from outside the practice is shown to the person who decides on it:
+"""How a draft an agent wrote after reading words from outside the organization is shown to the person who decides on it:
 read BEFORE it is decided on (its note, then the text, open, then the buttons), formatted by the same safe renderer as
 every page, its sources as links that open in a new tab, the hub's own mark not a row (the note says it), and what the
 agent wrote never markup. The page is neutral: any workflow that leads such a draft to a person is shown so (the wiki
@@ -85,18 +85,18 @@ def test_the_words_of_the_note_for_both_kinds_and_for_an_agent_with_no_name():
     words = App.outside_words
     assert words({"kind": "web"}, "Research agent") == NOTE
     assert words({"kind": "words"}, "Review agent") == (
-        "Review agent wrote this draft after reading text written outside the practice. No person has "
+        "Review agent wrote this draft after reading text written outside the organization. No person has "
         "checked it. Read it before you decide.")
     # a name that does not say "agent" keeps the apposition; one that does (or "Agent Smith") is said as it is
     assert words({"kind": "words"}, "Ravi") == (
-        "Ravi, an agent, wrote this draft after reading text written outside the practice. No person has "
+        "Ravi, an agent, wrote this draft after reading text written outside the organization. No person has "
         "checked it. Read it before you decide.")
     assert words({"kind": "words"}, "Agentic helper").startswith("Agentic helper, an agent, wrote")
     assert words({"kind": "words"}, "Agent Smith").startswith("Agent Smith wrote")
     assert words({"kind": "web"}) == ("An agent wrote this draft after reading the web. No person has checked it. "
                                       "Read it and open its sources before you decide.")
     assert words({"kind": "words"}, "Review agent", said=True) == \
-        "Written by Review agent after reading text written outside the practice."
+        "Written by Review agent after reading text written outside the organization."
 
 
 def test_a_web_agent_s_draft_says_web_only_when_the_step_gave_it_the_web(firm, internet):

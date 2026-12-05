@@ -32,7 +32,8 @@ Location = "the HTTP header"
 Task = "a task is a kind of workflow step"
 Claim = "to claim an item"
 Person = "a member who is a person"
-Audit = "the audit trail: the core's page for what the practice did, and who may see what"
+Organization = "who runs this Nova: the core's settings page, its portal and its MCP server are named for it (the crm module's Organization record type is another thing)"
+Audit = "the audit trail: the core's page for what the organization did, and who may see what"
 Issue = "to issue a token or a setup code"
 june = "the month, in the portal's calendar"
 verification = "a state any work may be in; the work's list reads it as open"
@@ -85,10 +86,10 @@ step = "1.7 restrictions"
 file = "web/server.py"
 words = ["emergency access", "privacy officer"]
 
-# Words a page of the neutral practice still shows, and the step that takes each out.
+# Words a page of the neutral organization still shows, and the step that takes each out.
 [rendered]
 
-# Words the neutral practice's portal still shows, and the step that takes each out.
+# Words the neutral organization's portal still shows, and the step that takes each out.
 [portal]
 "911" = "1.5 wording and screening"
 "emergency department" = "1.5 wording and screening"

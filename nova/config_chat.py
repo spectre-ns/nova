@@ -1,6 +1,6 @@
-"""Configuration by prompt: an agent drafts a change to how the practice is set up, in a chat; a person files it.
+"""Configuration by prompt: an agent drafts a change to how the organization is set up, in a chat; a person files it.
 
-The practice's set-up (its record types, views, skills, workflows, prompt blocks and the profiles of its agents) already
+The organization's set-up (its record types, views, skills, workflows, prompt blocks and the profiles of its agents) already
 changes only by proposal: a version is proposed, and a policy owner other than whoever proposed it approves it. This
 module lets a person ask for such a change in their own words, to an agent whose reviewed profile says
 ``drafts_config``. The authority stays where it was:
@@ -125,7 +125,7 @@ def may_propose(hub, person: dict) -> bool:
     """Whether this person may propose configuration changes by prompt: a person who holds policy_owner or member_admin
     now. (The hub's own ``propose`` lets any member propose; a draft from a chat takes the stricter of the two.)"""
     return (person.get("kind") == "person" and person.get("status") == "active"
-            and (hub.is_policy_owner(person) or hub.can(person, "member_admin", "practice:main")))
+            and (hub.is_policy_owner(person) or hub.can(person, "member_admin", "organization:main")))
 
 
 def may_read(hub, person: dict) -> bool:
@@ -171,8 +171,8 @@ def in_force(hub, what: str, target: str) -> tuple[str | None, int | None]:
 
 
 def _editable(what: str, full: str | None) -> str | None:
-    """The text a person (or the agent) edits: for a type, view or skill, the practice's own text (what modules added
-    is kept as it is, and is not the practice's to change)."""
+    """The text a person (or the agent) edits: for a type, view or skill, the organization's own text (what modules added
+    is kept as it is, and is not the organization's to change)."""
     if full is None:
         return None
     return schema.own_text(full) if what in DEFINITIONS else full
@@ -259,7 +259,7 @@ def _dry_run(hub, drafter: dict, what: str, target: str, own: str) -> dict:
 
 
 def _new_code_blocks(hub, wf, in_force_text: str | None) -> list[str]:
-    """A workflow draft may use the blocks the practice has approved; one that newly wires in a block that runs code or
+    """A workflow draft may use the blocks the organization has approved; one that newly wires in a block that runs code or
     calls an engine is for a person to write."""
     try:
         old = {s.block for s in hub.check_workflow(in_force_text).steps} if in_force_text else set()
@@ -397,7 +397,7 @@ class ConfigChat:
         what = {"what": WHAT}
         out = [
             {"name": "list_definitions",
-             "description": "List the definitions of one kind in force in this practice: id, title and version. Use it to "
+             "description": "List the definitions of one kind in force in this organization: id, title and version. Use it to "
                             "find the id of what you will read or change.",
              "schema": _obj(what, ["what"])},
             {"name": "read_definition",
@@ -453,11 +453,11 @@ class ConfigChat:
             if sk is not None and sk.instructions.strip():
                 lines.append(sk.instructions.strip())
         if proposer:
-            lines.append(f"{person['name']} may propose changes to the practice's set-up, so you have draft_change. "
+            lines.append(f"{person['name']} may propose changes to the organization's set-up, so you have draft_change. "
                          "They file what you draft; you cannot.")
         else:
             who = ", ".join(_who_proposes(hub)) or "a policy owner"
-            lines.append(f"{person['name']} may not propose changes to the practice's set-up, so you have no draft_change "
+            lines.append(f"{person['name']} may not propose changes to the organization's set-up, so you have no draft_change "
                          f"in this conversation and cannot draft anything for them. If they ask for a change, say so in one sentence, "
                          f"say that only a policy owner or someone who manages members ({who}) can propose one, and "
                          "offer to explain how it is set up now. Never write out a diff, edited text or a plan of "
@@ -473,7 +473,7 @@ class ConfigChat:
         spec = next((t for t in self.tools(chat, offer) if t["name"] == name), None)
         if spec is None:
             if name == "draft_change":
-                why = ("only a policy owner or someone who manages members may propose changes to the practice's set-up: "
+                why = ("only a policy owner or someone who manages members may propose changes to the organization's set-up: "
                        f"{', '.join(_who_proposes(hub)) or 'a policy owner'} can; you have no draft tool in this "
                        "conversation")
             else:
@@ -660,9 +660,9 @@ def propose_draft(hub, chat, me: dict, cid: str, did: str, note: str = "") -> di
     if me.get("kind") != "person":
         raise Denied("a proposal is filed by a person")
     if not may_propose(hub, me):
-        hub.track.append(me, "access.denied", "practice:main", data={"relation": "policy_owner or member_admin",
+        hub.track.append(me, "access.denied", "organization:main", data={"relation": "policy_owner or member_admin",
                                                                       "what": "file a drafted change to the set-up"})
-        raise Denied(f"{me['name']} may not propose changes to the practice's set-up: that is for a policy owner or "
+        raise Denied(f"{me['name']} may not propose changes to the organization's set-up: that is for a policy owner or "
                      f"someone who manages members")
     note = str(note or "").strip()   # the proposer's own words: the approver reads them as theirs, never the model's
     if not note:

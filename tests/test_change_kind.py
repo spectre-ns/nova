@@ -55,14 +55,14 @@ def test_change_kind_needs_write_access(family):
 
 def test_an_outside_agent_changes_kind_over_mcp(family):
     hub, amara, rec = family
-    enable(hub, "practice")
+    enable(hub, "organization")
     jo = M(hub, "dr-amara")
-    names = {t["name"] for t in mcp.tools(hub, "practice", jo)}
+    names = {t["name"] for t in mcp.tools(hub, "organization", jo)}
     assert {"change_kind_tale", "change_kind_glitch"} <= names
     ver = rec["meta"]["versionId"]
-    out = mcall(hub, "practice", "dr-amara", "change_kind_tale", {"id": rec["id"], "version": ver, "to": "Glitch"})
+    out = mcall(hub, "organization", "dr-amara", "change_kind_tale", {"id": rec["id"], "version": ver, "to": "Glitch"})
     assert out["isError"]  # severity is required
-    out = mcall(hub, "practice", "dr-amara", "change_kind_tale",
+    out = mcall(hub, "organization", "dr-amara", "change_kind_tale",
                 {"id": rec["id"], "version": ver, "to": "Glitch", "fields": {"severity": "low"}})
     assert not out["isError"], out
     assert hub.records.read("Glitch", rec["id"])["severity"] == "low"

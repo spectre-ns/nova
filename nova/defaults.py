@@ -16,7 +16,7 @@ named ``owner``; the reference field that points at the owner is the one the own
 
 The hook is small: ``Catalog.view`` asks ``view`` for an id it has no definition of, ``views_for`` and ``record_views``
 add ``nav_views`` and ``owner_views``, and the forms ask ``screen``. Defaults reach the sidebar, the tabs of a record's
-page and the forms only where ``enabled`` says the practice stands on the base organization; asked for by id they
+page and the forms only where ``enabled`` says the organization stands on the base organization; asked for by id they
 always work.
 """
 
@@ -44,7 +44,7 @@ def _id(*parts: str) -> str:
 
 
 def enabled(catalog) -> bool:
-    """Whether the practice stands on the base organization (so its defaults show in navigation, on record pages and
+    """Whether the organization stands on the base organization (so its defaults show in navigation, on record pages and
     in forms): the loader marks an overlay on ``base = "base"``."""
     pack = getattr(catalog, "pack", None)
     if pack is None:
@@ -145,8 +145,8 @@ def _declared(stored: list[viewmod.View]) -> set[str]:
 
 
 def generate(catalog, stored: list[viewmod.View] | None = None) -> dict[str, viewmod.View]:
-    """Every default the practice's types give, by id, in the order of the types. Kept for as long as the types and
-    the views stored are the ones it was worked out from. ``stored``: the views the practice has of its own."""
+    """Every default the organization's types give, by id, in the order of the types. Kept for as long as the types and
+    the views stored are the ones it was worked out from. ``stored``: the views the organization has of its own."""
     rts = catalog.record_types()
     if stored is None:
         stored = [v for v in (catalog._def_get("view", i) for i in catalog._def_ids("view")) if v]
@@ -187,7 +187,7 @@ def view(catalog, vid: str) -> viewmod.View | None:
 
 
 def nav_views(catalog) -> list[viewmod.View]:
-    """The defaults the sidebar shows (a list of each type, the outline of each tree), when the practice stands on the
+    """The defaults the sidebar shows (a list of each type, the outline of each tree), when the organization stands on the
     base organization."""
     return [v for v in generate(catalog).values() if v.nav and not v.of] if enabled(catalog) else []
 
@@ -203,7 +203,7 @@ def owner_views(catalog, rtype: str) -> list[viewmod.View]:
 def screen(catalog, rt, fields: list[dict]) -> list[dict] | None:
     """The tabs of a form built from the fields of a type that has no ``[[screen]]``: what is required (or the first
     few) as Details, the rest as More. None while it has few fields, which the form shows as they are, and when the
-    practice is not on the base organization. ``fields``: what the form edits, in order."""
+    organization is not on the base organization. ``fields``: what the form edits, in order."""
     if rt.screens or not enabled(catalog):
         return None
     plain = [f for f in fields if not f.get("advanced")]

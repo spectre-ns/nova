@@ -1,5 +1,5 @@
 """Time in workflows: waits on a duration or a moment, waits that time out, run deadlines, and richer schedules.
-Every time is the practice's (America/Halifax in the demo pack), counted in real time from instants."""
+Every time is the organization's (America/Halifax in the demo pack), counted in real time from instants."""
 
 import re
 from datetime import datetime, timedelta, timezone
@@ -153,7 +153,7 @@ def test_a_wait_for_a_duration_ends_on_the_tick_after_it(hub):
     assert (moved["set_off"]["wait"], moved["set_off"]["time"], moved["set_off"]["ref"]) == ("W", True, None)
 
 
-def test_a_wait_at_a_moment_reads_the_run_and_the_practices_zone(hub):
+def test_a_wait_at_a_moment_reads_the_run_and_the_organizations_zone(hub):
     """``at = "{{input.appointment}} - 1d"``: the day before the appointment, at the appointment's wall time in
     Halifax (an appointment at 09:30 on 1 Dec is 13:30 UTC; the wait ends at 13:30 UTC on 30 Nov)."""
     hub.engine._now = _utc(2026, 11, 23, 12, 0)
@@ -168,7 +168,7 @@ def test_a_wait_at_a_moment_reads_the_run_and_the_practices_zone(hub):
     assert _state(hub, run, "w") == "done" and _state(hub, run, "remind") == "active"
 
 
-def test_a_wait_at_a_date_ends_at_its_midnight_in_the_practice(hub):
+def test_a_wait_at_a_date_ends_at_its_midnight_in_the_organization(hub):
     hub.engine._now = _utc(2026, 11, 23, 12, 0)
     wid = _install(hub, _wf("on-day", _walk(("w", 'kind = "wait"\nat = "{{input.day}} + 2h"\n')),
                             inputs='[[input]]\nname = "day"\ntype = "date"\nrequired = true\n'))
@@ -273,7 +273,7 @@ def test_a_run_done_in_time_is_not_late(hub):
     assert run["id"] not in hub.engine.tick(_utc(2026, 11, 30, 12, 0))["deadlines_missed"]
 
 
-def test_a_deadline_names_a_role_the_practice_has(hub):
+def test_a_deadline_names_a_role_the_organization_has(hub):
     with pytest.raises(Exception) as exc:
         hub.propose_workflow(M(hub, "jo"), _wf("sla", ONE_TASK, extra='[deadline]\nwithin = "1d"\n'
                                                                        'escalate_to = "nobody-here"\n'), "x")
@@ -302,9 +302,9 @@ def test_the_workflow_page_shows_its_schedule_deadline_and_timers_in_words(hub):
     assert "gives up after 2 days" in page and "waits 3 days" in page
 
 
-def test_work_s_due_badge_reads_the_time_it_was_given_as_it_opens_and_says_when_in_the_practice_s_time(hub):
+def test_work_s_due_badge_reads_the_time_it_was_given_as_it_opens_and_says_when_in_the_organization_s_time(hub):
     """A step given two days reads "Due in 2d" as it opens (not "1d" for the moment a page takes), counts down to the
-    nearest day, hour or minute by the hub's clock, and on hover says when it is due in the practice's time: due
+    nearest day, hour or minute by the hub's clock, and on hover says when it is due in the organization's time: due
     15:00 UTC is 11:00 in Halifax."""
     from datetime import timedelta
     from nova.web.server import App

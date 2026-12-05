@@ -57,7 +57,7 @@ LEAD_IN_CHARS = 400  # a lead-in longer than this is content, whatever it says
 def types(hub, person: dict) -> list[dict]:
     """The types a person may keep an answer as: those with a ``[keep]`` that this person may make a record of by hand
     (they may write it, and it is not one only a workflow makes), as ``{"type", "label"}``, in the order the
-    practice's types come."""
+    organization's types come."""
     if person.get("kind") != "person":
         return []
     out = []
@@ -87,7 +87,7 @@ def _load(hub, chat, person: dict, mid) -> tuple[dict, dict]:
 
 
 def _day(hub, at) -> str:
-    """The date of a message, as the practice reads it (its own time zone)."""
+    """The date of a message, as the organization reads it (its own time zone)."""
     try:
         when = datetime.fromisoformat(str(at).replace("Z", "+00:00"))
         return when.astimezone(hub.engine.zone()).date().isoformat()

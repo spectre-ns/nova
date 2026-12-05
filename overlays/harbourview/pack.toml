@@ -1,24 +1,24 @@
 # Harbourview Family Medicine: one family clinic, a custom overlay on the base organization. It requires the clinic module
-# (the records, workflows, agents and roles of a family medicine practice) and the correspondence module (the messages the
-# trades share), and the modules this clinic also runs: document control, quality (CAPA, SOPs), the practice wiki, stock and
-# projects. What is here is this practice's own: its name and place, its calendar's hours, the booking portal, its people
+# (the records, workflows, agents and roles of a family medicine organization) and the correspondence module (the messages the
+# trades share), and the modules this clinic also runs: document control, quality (CAPA, SOPs), the organization wiki, stock and
+# projects. What is here is this organization's own: its name and place, its calendar's hours, the booking portal, its people
 # and its agents, and the demo data (scripts/demo.py). Another clinic is another overlay like this one, with its own name
 # and its own choice of modules.
 #
-# The practice and its people are fictional.
+# The organization and its people are fictional.
 
 # 6.0: the clinical content is the clinic module's (every id carries the clinic- prefix: the roles, data classes,
 # workflows, skills and blocks, and the actions clinic.*); a patient's message is the correspondence module's
-# Communication, extended by the clinic. This overlay keeps the practice: settings, subjects, calendar, portal, labels,
+# Communication, extended by the clinic. This overlay keeps the organization: settings, subjects, calendar, portal, labels,
 # members, agents and the demo. The two policy owners (practice manager, medical director) are named here.
 version = "6.0"
 base = "base"
 
-# The modules the practice runs (id and least version): installed first, each after what it builds on.
+# The modules the organization runs (id and least version): installed first, each after what it builds on.
 requires = ["clinic>=1", "correspondence>=1", "dms>=11", "qms>=10", "wiki>=14", "wiki-sop>=2", "inventory>=14",
             "project-management>=15"]
 
-[practice]
+[organization]
 requires_core = "1.1"
 id = "harbourview"
 name = "Harbourview Family Medicine"
@@ -28,36 +28,36 @@ data_residency = "Canada"
 timezone = "America/Halifax"
 escalation_role = "clinic-practice-manager"
 shortcuts = ["start:clinic-appointment-request", "Encounter"]   # the top bar and sidebar
-member_types = ["Practitioner"]   # a reference to Practitioner/<id> names a member of the practice
+member_types = ["Practitioner"]   # a reference to Practitioner/<id> names a member of the organization
 message_class = "correspondence"  # the outbox shows a message to those who read this class...
 free_text_class = "clinic-clinical"      # ...and this one too when it quotes a patient's words or a clinician's answer
 notes = """Agents here do administrative work: intake, scheduling, drafting, preparing, coding. Clinicians decide and
 sign; no agent ever signs a clinical decision. Drafts written by agents are labelled as drafts until a clinician signs."""
-# Said to every agent of this practice, in its system prompt.
+# Said to every agent of this organization, in its system prompt.
 agent_rules = [
   "You do not diagnose, prescribe, or give clinical advice: a question that needs clinical judgement is escalated.",
 ]
 
 # How long a queued message may wait for its delivery connector before the clock escalates it, and who delivers it by
 # hand when the connector is late (an urgent channel) or reports a failure. {to} is the recipient, in words.
-[practice.outbox.page]
+[organization.outbox.page]
 deadline_minutes = 5
 urgent = true
 deliver_role = "clinic-nurse"
 task = "Phone {to}"
 
-[practice.outbox.fax]
+[organization.outbox.fax]
 deadline_minutes = 120
 deliver_role = "clinic-front-desk"
 task = "Fax this to {to}"
 
-[practice.outbox.patient-portal]
+[organization.outbox.patient-portal]
 deadline_minutes = 240
 deliver_role = "clinic-front-desk"
 task = "Reach the patient another way"
 
 # ---------------------------------------------------------------------------------------------------------- subject
-# Who the practice's work is about: each [[subjects]] has its own pages, and the first is the main one (the top bar
+# Who the organization's work is about: each [[subjects]] has its own pages, and the first is the main one (the top bar
 # searches it). A law firm would have Client and Matter, a manufacturer Customer and Product; a clinic has its patients.
 
 [[subjects]]
@@ -71,7 +71,7 @@ search_hint = "name, date of birth or health number"
 # The registration form is the Patient type's own (types/Patient.toml), which extends the core's Subject.
 
 # --------------------------------------------------------------------------------------------------------- calendar
-# What the free-slots provider and the Schedule calendar read. The calendar is the practice's Booking types (a Visit
+# What the free-slots provider and the Schedule calendar read. The calendar is the organization's Booking types (a Visit
 # extends Booking: its booked start and end, the patient, the physicians); here only the hours, the slot size, and
 # whose time is booked (provider_role: one column each on the calendar).
 [calendar]
@@ -99,7 +99,7 @@ intake_workflow = "clinic-new-patient-intake"
 [portal.wording]
 booking = "Visit"
 requested = "We have your request. A member of our team reads it and contacts you, usually within one working day."
-visit_next = "Come to the practice 10 minutes before your time, with your health card."
+visit_next = "Come to the organization 10 minutes before your time, with your health card."
 request_next = "A member of our team contacts you to arrange a time, usually within one working day."
 safety = "If this is an emergency, call 911 or go to the nearest emergency department now. For health advice at any hour, call 811."
 
@@ -111,7 +111,7 @@ input = "question"
 
 [portal.identity]
 # With the health card ([base] identifier) and a code sent to the phone ([base] contact), a patient gives a date of
-# birth: what a practice asks with the identifier is its own to say (check), and may be nothing.
+# birth: what an organization asks with the identifier is its own to say (check), and may be nothing.
 check = [{ field = "birthDate", autocomplete = "bday" }]
 inputmode = "numeric"         # a health card number: the phone shows digits
 digits = 10                   # checked on the sign-in form, before anything is asked of the hub
@@ -287,8 +287,8 @@ sponsor = "dr-amara"
 roles = ["clinic-lab-interface"]
 
 # ----------------------------------------------------------------------------------------------------- policy owners
-# Approvals never wait on one person: two roles own the practice's policies. The roles and what they read are the
-# clinic module's; that they own policy is this practice's say.
+# Approvals never wait on one person: two roles own the organization's policies. The roles and what they read are the
+# clinic module's; that they own policy is this organization's say.
 [grants.clinic-practice-manager]
 policy_owner = true
 member_admin = true

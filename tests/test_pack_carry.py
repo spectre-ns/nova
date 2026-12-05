@@ -1,4 +1,4 @@
-"""A hub installed before a practice could name several subjects (``[[subjects]]``) pinned one: ``subject``. The files
+"""A hub installed before an organization could name several subjects (``[[subjects]]``) pinned one: ``subject``. The files
 on disk now say ``[[subjects]]``, which a policy owner reviews and another upgrades to like any change to the pack;
 until then the hub keeps the subject it was put into force with, in the new form, and the web app shows it."""
 

@@ -11,7 +11,7 @@ active = "record.status != 'entered-in-error'"
 order = 95
 summary = "A completed intake form."
 part_of = "subject"
-# A registration (a person asking to join the practice) is walked by the new-patient intake until it is accepted,
+# A registration (a person asking to join the organization) is walked by the new-patient intake until it is accepted,
 # waitlisted or declined; any other form starts nothing.
 workflow = { id = "clinic-new-patient-intake", when = "record.registration == 'received'" }
 
@@ -56,7 +56,7 @@ name = "registration"
 label = "Registration"
 type = "choice"
 choices = ["received", "checked", "accepted", "waitlisted", "declined", "withdrawn"]
-help = "on a registration form only: where the practice's intake of the person is"
+help = "on a registration form only: where the organization's intake of the person is"
 
 # The registration: its states and the moves between them are the new-patient intake's (written as states and edges),
 # not listed here. A registration whose intake is cancelled is withdrawn (the person stays inactive: never taken in

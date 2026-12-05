@@ -1,4 +1,4 @@
-"""The core assumes no business: its code and its pages say nothing of any one practice.
+"""The core assumes no business: its code and its pages say nothing of any one organization.
 
 Two guards, over one vocabulary. The vocabulary is not a list someone keeps: it is read from every pack and module
 the repository ships (their record types, roles, data classes, workflows, blocks, skills, views, portal kinds,
@@ -7,7 +7,7 @@ members and subject words), plus a short list of words of the trades those packs
 
 - The source guard reads the core's code (``nova/**/*.py``: every string that is not a docstring, and every
   name) and the base types' values.
-- The rendered guard starts a practice that is none of the shipped ones (``tests/packs/neutral``, a boatyard),
+- The rendered guard starts an organization that is none of the shipped ones (``tests/packs/neutral``, a boatyard),
   renders every GET route of the web app as each of its members, and reads what the pages say.
 
 What the core may still say is written down with its reason in ``tests/core_vocabulary.toml``; an entry there that
@@ -42,7 +42,7 @@ def _words_of(part) -> dict[str, str]:
         if isinstance(word, str) and word.strip():
             out.setdefault(word.strip(), f"{part.id}: {what}")
     add(part.id, "its id")
-    add((part.practice or {}).get("id"), "the practice's id")
+    add((part.organization or {}).get("id"), "the organization's id")
     for t in part.type_sources:
         add(t, "a record type")
     for dc in part.data_classes:
@@ -80,10 +80,10 @@ def allowances() -> dict:
 def vocabulary() -> dict[str, str]:
     """Every word the core may not say, and where it comes from."""
     out: dict[str, str] = {}
-    places = [(d, "practice") for d in sorted((ROOT / "overlays").iterdir()) if (d / "pack.toml").exists()]
+    places = [(d, "organization") for d in sorted((ROOT / "overlays").iterdir()) if (d / "pack.toml").exists()]
     places += [(d, "module") for d in sorted((ROOT / "modules").iterdir()) if (d / "module.toml").exists()]
     # thin-root is a loader fixture: the module it requires is found only by tests/test_thin_root.py
-    places += [(d, "practice") for d in sorted((Path(__file__).parent / "packs").iterdir())
+    places += [(d, "organization") for d in sorted((Path(__file__).parent / "packs").iterdir())
                if (d / "pack.toml").exists() and str(d) != NEUTRAL and d.name != "thin-root"]
     for d, kind in places:
         for part in _load(d, kind):
@@ -235,22 +235,22 @@ def yard(monkeypatch, tmp_path):
 SKIP = {  # GET routes the walk does not ask for, and why
     r"/logout": "signs the member out",
     r"/static/office.js": "a script: the source guard reads it",
-    r"/modules/(?P<mid>[a-z][a-z0-9-]*)": "the neutral practice installs no module",
-    r"/pages/(?P<mod>[a-z0-9-]+)/(?P<name>[a-z0-9-]+)": "the neutral practice installs no module, so brings no page",
+    r"/modules/(?P<mid>[a-z][a-z0-9-]*)": "the neutral organization installs no module",
+    r"/pages/(?P<mod>[a-z0-9-]+)/(?P<name>[a-z0-9-]+)": "the neutral organization installs no module, so brings no page",
     r"/api/mentions/(?P<mid>mn-[0-9a-f]+)": "nobody was mentioned",
-    r"/blocks/(?P<bid>[\w-]+)": "the neutral practice has no block",
-    r"/outbox/(?P<oid>\d+)/files/(?P<blob>[0-9a-f]{64})": "the neutral practice sends no message with a file",
-    r"/api/outbox/(?P<oid>\d+)/files/(?P<blob>[0-9a-f]{64})": "the neutral practice sends no message with a file",
+    r"/blocks/(?P<bid>[\w-]+)": "the neutral organization has no block",
+    r"/outbox/(?P<oid>\d+)/files/(?P<blob>[0-9a-f]{64})": "the neutral organization sends no message with a file",
+    r"/api/outbox/(?P<oid>\d+)/files/(?P<blob>[0-9a-f]{64})": "the neutral organization sends no message with a file",
     r"/api/chats/(?P<cid>ch-[0-9a-f]{12})": "nobody started a chat",
     r"/chat/(?P<cid>ch-[0-9a-f]{12})": "nobody started a chat",
     r"/api/chats/(?P<cid>ch-[0-9a-f]{12})/drafts/(?P<did>df-[0-9a-f]{12})": "nobody started a chat",
-    r"/blocks/(?P<bid>[\w-]+)/edit": "the neutral practice has no block",
+    r"/blocks/(?P<bid>[\w-]+)/edit": "the neutral organization has no block",
 }
 DEFINED = {"types": "Job", "views": "yard-board", "skills": "job-estimate"}
 
 
 def _urls(pattern: str, ids: dict, subjects: list[dict]) -> list[str]:
-    """Addresses that match a route's pattern, for the records, run, items and definitions the practice has."""
+    """Addresses that match a route's pattern, for the records, run, items and definitions the organization has."""
     groups = re.findall(r"\(\?P<(\w+)>", pattern)
     runs = pattern.startswith(("/runs", "/api/runs"))
     pick = {"iid": ids["items"], "wid": ["yard-job"], "vid": ["yard-board"], "seq": [str(ids["seq"])],
@@ -291,9 +291,9 @@ def rendered_words() -> frozenset:
     return frozenset(allowances().get("rendered", {}))
 
 
-def test_every_page_of_a_practice_that_is_none_of_ours_says_nothing_of_ours(yard):
+def test_every_page_of_an_organization_that_is_none_of_ours_says_nothing_of_ours(yard):
     """A boatyard's pages, every GET route as every member: nothing the core answers (a page, a refusal, an API's
-    JSON) says a word of another practice, and nothing fails. A route the walk has no address for is named in SKIP
+    JSON) says a word of another organization, and nothing fails. A route the walk has no address for is named in SKIP
     with its reason, so a new route is walked or explained."""
     from nova.web.server import App
     hub, ids = yard
@@ -324,7 +324,7 @@ def test_every_page_of_a_practice_that_is_none_of_ours_says_nothing_of_ours(yard
         "\n".join(unwalked)
     assert failed == [] and pages > 200, (failed, pages)
     vocab = vocabulary()
-    assert leaks == {}, "\n".join(["a page of a boatyard says a word of another practice:",
+    assert leaks == {}, "\n".join(["a page of a boatyard says a word of another organization:",
                                    *(f"{w!r} ({vocab[w]}) on {where}" for w, where in sorted(leaks.items()))])
     stale = sorted(set(rendered_words()) - shown)
     assert stale == [], f"no page says these any more; take them out of [rendered]: {stale}"
@@ -376,8 +376,8 @@ def portal_walk(hub) -> list[tuple[str, int, str]]:
     return seen
 
 
-def test_the_portal_of_a_practice_that_is_none_of_ours_says_nothing_of_ours(yard):
-    """The boatyard's portal, signed out and signed in: no page says a word of another practice, and none fails."""
+def test_the_portal_of_an_organization_that_is_none_of_ours_says_nothing_of_ours(yard):
+    """The boatyard's portal, signed out and signed in: no page says a word of another organization, and none fails."""
     hub, _ids = yard
     own = set(_words_of(hub.pack))
     banned = frozenset(w for w in vocabulary() if w not in own and w not in allowances()["generic"])
@@ -390,7 +390,7 @@ def test_the_portal_of_a_practice_that_is_none_of_ours_says_nothing_of_ours(yard
             if w not in allowances().get("portal", {}):
                 leaks.setdefault(w, what)
     vocab = vocabulary()
-    assert leaks == {}, "\n".join(["the boatyard's portal says a word of another practice:",
+    assert leaks == {}, "\n".join(["the boatyard's portal says a word of another organization:",
                                    *(f"{w!r} ({vocab[w]}) on {where}" for w, where in sorted(leaks.items()))])
     shown = {w for _what, _status, page in seen for w in said_in(_visible(page.encode()), banned)}
     stale = sorted(set(allowances().get("portal", {})) - shown)

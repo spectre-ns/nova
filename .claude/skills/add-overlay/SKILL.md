@@ -1,14 +1,14 @@
 ---
 name: add-overlay
-description: Add a Nova overlay (<name>/pack.toml with base = "base" and requires = [...]), one client's practice on the base organization and the modules it requires, normally in the client's own repository, or change an existing one such as overlays/harbourview. Use it whenever someone wants a new clinic, office, firm, company or client org set up on Nova; wants to choose which modules one practice runs; wants to give one practice its own name, time zone, people, agents, portal, record keys or demo data; wants a kind of a module's type for one client (a Farmer under Individual); wants to attach a connector (GitHub); or wants one practice's own version of a workflow, skill, view or block. This applies even when they don't say "overlay" ("set up Northside with the clinic module", "a demo firm with crm and dms"). Not for changing a module for every practice, a new module (add-module), or a new connector.
+description: Add a Nova overlay (<name>/pack.toml with base = "base" and requires = [...]), one client's organization on the base organization and the modules it requires, normally in the client's own repository, or change an existing one such as overlays/harbourview. Use it whenever someone wants a new clinic, office, firm, company or client org set up on Nova; wants to choose which modules one organization runs; wants to give one organization its own name, time zone, people, agents, portal, record keys or demo data; wants a kind of a module's type for one client (a Farmer under Individual); wants to attach a connector (GitHub); or wants one organization's own version of a workflow, skill, view or block. This applies even when they don't say "overlay" ("set up Northside with the clinic module", "a demo firm with crm and dms"). Not for changing a module for every organization, a new module (add-module), or a new connector.
 ---
 
 # Add a Nova overlay
 
 Nova is built in layers: the core (`nova/`), modules (`modules/<id>/`), connectors (`connectors/<id>/`), the base
-organization (`base/`) and an overlay. There are no packs. An overlay is one practice: `base = "base"`, the modules it
+organization (`base/`) and an overlay. There are no packs. An overlay is one organization: `base = "base"`, the modules it
 `requires`, and its own members, agents, settings, subjects, portal and scripts. A kind of business is a module (the
-accounting module, the clinic module, project-management); a practice is the overlay that requires it.
+accounting module, the clinic module, project-management); an organization is the overlay that requires it.
 
 `overlays/harbourview` (a family clinic on `clinic`, `correspondence`, `dms`, `qms`, `wiki`, `wiki-sop`, `inventory`,
 `project-management`), `overlays/tidewater` (an accounting firm on `accounting`, `crm`, `correspondence`) and
@@ -17,7 +17,7 @@ connector) are the shipped examples. A client's overlay normally lives in its ow
 repository holds examples and demos only. Read these before writing anything:
 
 - `docs/customizing.md` §2 (overlays), "A kind of another type", §8 (upgrades)
-- `docs/overlays.md`: the `pack.toml` reference (`requires`, `[practice]`, `[[subjects]]`, roles, data classes, grants,
+- `docs/overlays.md`: the `pack.toml` reference (`requires`, `[organization]`, `[[subjects]]`, roles, data classes, grants,
   members, `[types.X]`, `[role_words.X]`, `[connectors.X]`, `scripts/`, `replaces_types`)
 - `nova/pack.py`: the module docstring, `_layers` (what is refused) and `_overlaid` (how the files merge);
   `nova/overlay_scripts.py` (what `scripts/` may declare); `nova/connectors.py`; `nova/defaults.py` (what the base
@@ -29,15 +29,15 @@ repository holds examples and demos only. Read these before writing anything:
 
 | They want | Do this |
 |---|---|
-| A running practice to work differently (a step's role, a field, a view) | the Settings pages, under change control; no file |
-| One practice with its own name, people, modules or definitions | **an overlay** |
-| Every practice to get a change to a module's types, workflows or skills | change the module itself (`modules/<id>`), raising its `version` |
+| A running organization to work differently (a step's role, a field, a view) | the Settings pages, under change control; no file |
+| One organization with its own name, people, modules or definitions | **an overlay** |
+| Every organization to get a change to a module's types, workflows or skills | change the module itself (`modules/<id>`), raising its `version` |
 | A capability or a trade no module has | a module (`docs/customizing.md` §5, §6, or the `add-module` skill), then require it in the overlay |
 | GitHub, mail, chat or an outside MCP server | a connector the overlay attaches (`connectors = [...]`); not a module |
-| Code: a guard, an action, a stand-in, demo data | an overlay's `scripts/`, or a module's `pack.py` when every practice would want it |
+| Code: a guard, an action, a stand-in, demo data | an overlay's `scripts/`, or a module's `pack.py` when every organization would want it |
 
 Settle these with the user before writing, and ask only what the request and the examples don't answer: the directory
-name (it becomes the practice's id), the practice's name and time zone, its modules, its people and agents, its
+name (it becomes the organization's id), the organization's name and time zone, its modules, its people and agents, its
 connectors, and which definitions differ. A client's modules always go in its overlay's `requires`, never into a module
 that does not need them.
 
@@ -46,14 +46,14 @@ that does not need them.
 The loader reads the required modules (each after the ones it requires), then the base organization, then the
 overlay last (`_layers`, `_overlaid` in `nova/pack.py`):
 
-- **`[practice]` is merged key by key**, one level deep. Name only what differs. A nested table is one key:
-  `[practice.outbox.fax]` replaces the whole `outbox` another layer set, not just its fax.
+- **`[organization]` is merged key by key**, one level deep. Name only what differs. A nested table is one key:
+  `[organization.outbox.fax]` replaces the whole `outbox` another layer set, not just its fax.
 - **Every other top-level key replaces the base's whole**, with two exceptions: `[types.X]` and `[role_words.X]` are said
   a type and a role at a time. Today the base organization sets almost nothing (`base/base.toml` holds `requires_core`), so
   there is little to replace, but the rule is the trap if the base grows: copy the base's whole key into the overlay and
   edit the copy. What the overlay writes adds to what the modules bring: a `[grants.<module role>]` gives that role
   more on top of the module's own grants (the module's stay), `[[roles]]` and `[[data_classes]]` are the overlay's own
-  (a role or class id a module already has is refused), and `[[members]]` is the practice's people. `[internet]`
+  (a role or class id a module already has is refused), and `[[members]]` is the organization's people. `[internet]`
   (with `[internet.only]` and `[[internet.mcp]]`), `[[models.hosted]]` and `[portal]` are the overlay's, written whole.
 - **A definition replaces a module's or the base's by its id, as a whole file.** `workflows/<id>.toml`, `skills/`,
   `blocks/`, `types/` and `views/` files whose id matches one a required module (or the base) has are used in their
@@ -69,7 +69,7 @@ brings. Leaving the base's `timezone` alone is fine; blanking it is refused.
 
 ## 3. pack.toml
 
-Follow the examples' headers: say what the practice is, that it is an overlay on the base organization and what it runs.
+Follow the examples' headers: say what the organization is, that it is an overlay on the base organization and what it runs.
 If its people and clients are made up, say so in the header.
 
 ```toml
@@ -78,7 +78,7 @@ If its people and clients are made up, say so in the header.
 base = "base"
 requires = ["clinic>=1", "correspondence>=1", "wiki>=14", "crm>=14"]   # id and least version; installed first
 
-[practice]
+[organization]
 id = "northside"                     # the directory's name when left out
 name = "Northside Family Practice"
 timezone = "America/Toronto"         # whose clock "today" follows (the base organization does not say)
@@ -90,11 +90,11 @@ type = "Patient"                     # what its work is about: a type the clinic
 The base organization brings no types, members or subjects, so the overlay writes its settings, people, agents and
 portal in full: copy what the closest example says and change it.
 
-Other `[practice]` keys an overlay often sets: `jurisdiction`, `data_residency`, `escalation_role`, `shortcuts`,
-`agent_rules` (sentences said to every agent), `[practice.outbox.<channel>]`, and the tables a module reads under its own
-id (`[practice.crm]`, `[practice.qms]`; `docs/customizing.md` §2).
+Other `[organization]` keys an overlay often sets: `jurisdiction`, `data_residency`, `escalation_role`, `shortcuts`,
+`agent_rules` (sentences said to every agent), `[organization.outbox.<channel>]`, and the tables a module reads under its own
+id (`[organization.crm]`, `[organization.qms]`; `docs/customizing.md` §2).
 
-### The practice's words for a module's types and roles
+### The organization's words for a module's types and roles
 
 An overlay says its own words without replacing a module's type or role:
 
@@ -114,14 +114,14 @@ description = "Runs the monthly SBIR review."
 
 Say keys and number patterns before the first record: a type keeps the key its records were given. `overlays/openteams`
 (SBIR words for the contracts module's `ContractBatch` and `ContractProposal`, which are kinds of the core's `Page`
-owned in the wiki) and `overlays/tidewater` (client and invoice numbers) show both; `docs/overlays.md`, "A practice's
+owned in the wiki) and `overlays/tidewater` (client and invoice numbers) show both; `docs/overlays.md`, "An organization's
 words for a module's type", has the refusals. Words in a module's workflows, demo data and letters are the module's:
-tell the user about them rather than changing the module as part of the overlay, because that reaches every practice and
+tell the user about them rather than changing the module as part of the overlay, because that reaches every organization and
 takes a version of its own.
 
 ## 4. Modules and connectors
 
-`requires = [...]` lists every module the practice runs (id and least version, `"dms>=11"`). List each module's own
+`requires = [...]` lists every module the organization runs (id and least version, `"dms>=11"`). List each module's own
 requirements too, as harbourview does. See what each needs with:
 
 ```sh
@@ -132,9 +132,9 @@ A module that is only recommended (tidewater's `dms`) is left out and named in t
 running from the overlay, adding a module to `requires` does not install it: Nova reports it as required but not installed
 until one policy owner runs `module review` and another runs `module install`. An overlay upgrade installs no module and
 adds no member (`docs/customizing.md` §8 has the steps for a running install). A module's own settings sit under
-`[practice.<module>]`, and an upgrade replaces the whole `[practice]` table, so taking one out stops it being read.
+`[organization.<module>]`, and an upgrade replaces the whole `[organization]` table, so taking one out stops it being read.
 
-A **connector** comes from outside Nova and is not in `requires`. Attach it by name, with its settings beside `[practice]`:
+A **connector** comes from outside Nova and is not in `requires`. Attach it by name, with its settings beside `[organization]`:
 
 ```toml
 connectors = ["github"]              # or, with settings:
@@ -152,7 +152,7 @@ then `nova overlay upgrade`.
 
 ## 5. Its own people
 
-Writing `[[members]]` writes every member the practice has, so the overlay writes all of them:
+Writing `[[members]]` writes every member the organization has, so the overlay writes all of them:
 
 - **Give every agent a sponsor** from your people: an active person who reaches whatever the agent's roles reach.
 - **Keep two policy owners**: people holding a role whose `[grants.<role>]` has `policy_owner = true`. Every change is
@@ -160,7 +160,7 @@ Writing `[[members]]` writes every member the practice has, so the overlay write
 - **Keep the `[portal] member`** if the overlay has a `[portal]` (tidewater's `client-portal`); the loader refuses a portal
   without one.
 - **Leave no role empty that the modules give work to.** Work an agent hands back, or a person's step, goes to people
-  holding its role. If the practice has no one for a role, give that role to someone who does the work, or tell the user
+  holding its role. If the organization has no one for a role, give that role to someone who does the work, or tell the user
   that work will wait with nobody to take it. Find the roles with
   `grep -ho 'role = "[^"]*"' modules/<each required module>/workflows/*.toml | sort | uniq -c`.
 - **Name the agents the modules expect.** A module's skills and workflows name agent roles; an overlay's agents
@@ -203,11 +203,11 @@ A module's code sees the kind as its parent only where it asks by family (`is_a`
 throughout. Before adding a kind under a type another module's code reads, grep that module's `pack.py` for the parent's
 id to see whether it compares exact types.
 
-**Replacing a workflow, skill, view or block** for this practice only: copy the module's file (or the base's) to the same
+**Replacing a workflow, skill, view or block** for this organization only: copy the module's file (or the base's) to the same
 path in the overlay, keep its `id`, and change it. Workflows are states and edges (`docs/workflows.md`); the old
 `[[steps]]` form is abandoned. A role on work only limits who may be picked; agents never sign (`signer = "person"`). A
 view or screen of the base organization is replaced the same way, by id, one or all; the base generates a list, tree and
-record screen for every type, so a view is written only where the generated one is not what the practice wants.
+record screen for every type, so a view is written only where the generated one is not what the organization wants.
 
 **Types may extend only the core's, a required module's, or the overlay's own.** An overlay may permit more links between
 modules it uses (a proposal's `budget` to a `Document`) in `[[link]]` on its own type or on a replaced one.
@@ -220,7 +220,7 @@ a changed script is not run until a policy owner reviews it (`nova overlay revie
 
 - **`scripts/demo.py`**: `demo(hub)`, run by `nova init --overlay <name> --demo` after the modules' own demos, and
   `DEMO_REPLACES = ["crm", ...]`, the modules whose generic demos are not run because this demo makes their records itself
-  with the practice's own data. Demo data is invented, with common Canadian names; mark invented clients "(invented)".
+  with the organization's own data. Demo data is invented, with common Canadian names; mark invented clients "(invented)".
 - **`scripts/upgrades.py`**: `UPGRADES = {"<overlay>-<id>": fn(hub, actor)}`, run once each when the overlay is upgraded;
   ids start with the overlay's name; idempotent. A newly installed overlay has nothing an older version left, so none run.
 - **Hooks**: `ACTIONS`, `PROVIDERS`, `STANDINS`, `GUARDS`, `CHECKS`, `WRITES`, `TICKS`, `PANELS`, `PAGES`, with ids that start
@@ -244,7 +244,7 @@ a changed script is not run until a policy owner reviews it (`nova overlay revie
 ## 9. Shipping it here, as an example or demo (`overlays/`)
 
 - Docs: add a row to the overlay table in `docs/customizing.md` §2, and name it on the `overlays/` line under "## Layout" in
-  `README.md`. If it is a demo people should run, add its line to "Try another practice" in `docs/getting-started.md`.
+  `README.md`. If it is a demo people should run, add its line to "Try another organization" in `docs/getting-started.md`.
 - Tests: every file under `overlays/*` is picked up by `tests/test_bpmn.py`, `tests/test_view_editor.py`,
   `tests/test_type_language.py` and the lifecycle test in `tests/test_rules.py`. If a test fails with "no key of its own",
   "extends: ... is neither one of the core's base types", or refuses a module the overlay names, it is reading the overlay

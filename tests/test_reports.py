@@ -31,7 +31,7 @@ GST_SIGN = "I reviewed this GST/HST return and it is ready to file"
 
 @pytest.fixture(autouse=True)
 def _pinned_clock(firm):
-    """The practice's clock stands on a fixed day in November 2026, so the months and years these tests name do not
+    """The organization's clock stands on a fixed day in November 2026, so the months and years these tests name do not
     move with the calendar."""
     firm.engine.now = lambda: datetime(2026, 11, 20, 9, 0)
 

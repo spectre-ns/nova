@@ -269,11 +269,11 @@ reveal = [2, 3, 4]
 line_at = 6
 
 [scene.12]
-# The practice: one pack (Who the practice is, at the Practice page's foot), then the Modules page with the lower
-# third (on the Practice page it would cover the pack's rows), then the closing line on a card.
-prep = [{goto = "/settings/practice"}, {scroll = "Who the practice is"}]
+# The organization: one pack (Who the organization is, at the Organization page's foot), then the Modules page with the lower
+# third (on the Organization page it would cover the pack's rows), then the closing line on a card.
+prep = [{goto = "/settings/organization"}, {scroll = "Who the organization is"}]
 steps = [
-  {at = 3, box = 1, on = "Who the practice is && Data stays in", place = "above"},
+  {at = 3, box = 1, on = "Who the organization is && Data stays in", place = "above"},
   {at = 3, point = "exact=Modules"},
   {at = 4, unbox = "all"},
   {at = 4, cut = [{click = "exact=Modules", nav = true}]},

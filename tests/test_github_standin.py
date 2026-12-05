@@ -184,7 +184,7 @@ def test_closing_without_merging_and_the_refusals_in_words(gh, ghweb):
         assert "mark it ready first" in str(e.value)
     with pytest.raises(Invalid) as e:
         stage.act(gh, lee, "ask", {"repo": OPS, "number": "102", "reviewer": "ethan-b"})
-    for bad, words in (({"repo": "else/where", "title": "x", "author": "a"}, "not one of the practice"),
+    for bad, words in (({"repo": "else/where", "title": "x", "author": "a"}, "not one of the organization"),
                        ({"repo": OPS, "title": "", "author": "a"}, "title"), ({"repo": OPS, "title": "x", "author": "a b"}, "login"),
                        ({"repo": OPS, "title": "x", "author": "a", "diff": "no hunk here"}, "not a diff")):
         with pytest.raises(Invalid) as e:
@@ -319,13 +319,13 @@ def test_the_track_names_the_stand_in_s_acts_in_plain_words_never_as_the_key_the
     assert all(label.startswith("GitHub stand-in: ") for label in labels)
 
 
-def test_the_track_s_refusal_names_who_holds_it_here_not_a_role_another_practice_has(gh, ghweb):
+def test_the_track_s_refusal_names_who_holds_it_here_not_a_role_another_organization_has(gh, ghweb):
     code, text = call(ghweb, "GET", "/track", token(gh, "kim"))
     assert code == 403
     assert "a policy owner (someone who holds the Partner role)" in text and "privacy officer" not in text
     code, text = call(ghweb, "GET", "/access", token(gh, "kim"))
     assert code == 403 and "the Partner role" in text and "privacy officer" not in text
-    gh.authz.write([("practice:main", "policy_owner", member_ref("ana"))])           # a person it is given to, by name
+    gh.authz.write([("organization:main", "policy_owner", member_ref("ana"))])           # a person it is given to, by name
     assert "Partner role or Ana Roy" in gh.policy_owners_words()
 
 

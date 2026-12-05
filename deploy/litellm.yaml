@@ -5,7 +5,7 @@ model_list:
       model: ollama_chat/qwen3.5:4b
       api_base: http://host.docker.internal:11434
       num_ctx: 32768                # the window Nova gives a local model (OLLAMA_NUM_CTX)
-  # - model_name: gp-local          # or vLLM on a GPU host in the practice's Canadian data centre
+  # - model_name: gp-local          # or vLLM on a GPU host in the organization's Canadian data centre
   #   litellm_params:
   #     model: hosted_vllm/<the model it serves>
   #     api_base: http://vllm:8000/v1

@@ -12,7 +12,7 @@ import re
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
-# the demo is for the practice's own modules: crm's, written for any practice, is not run beside it
+# the demo is for the organization's own modules: crm's, written for any organization, is not run beside it
 DEMO_REPLACES = ["crm"]
 
 # what the demo takes of the accounting module's code, by the names it has there
@@ -30,7 +30,7 @@ def _bind(hub) -> None:
 # Demo (init --demo): each section's step, run in order (DEMO_STEPS). The foundation makes the clients and keeps
 # them in DEMO_CLIENTS (name -> reference), for the sections after it to give work to.
 # =====================================================================================================================
-IMPORTER = {"id": "import:tidewater", "kind": "automation", "name": "Import from the old practice system",
+IMPORTER = {"id": "import:tidewater", "kind": "automation", "name": "Import from the old organization system",
             "status": "active"}
 DEMO_CLIENTS: dict = {}
 
@@ -76,7 +76,7 @@ DEMO_OWNERS = [("Sarah MacNeil", "Harbourview Bakery Ltd.", "owner", 100), ("Mei
 
 def demo_foundation(hub):
     """The firm's rates (seed_rates), and its clients: people (Individual) and their companies (Business), imported
-    from the practice's old system. Each is given the next client number as it is made (Client.toml [number]: TW-0001
+    from the organization's old system. Each is given the next client number as it is made (Client.toml [number]: TW-0001
     on), one series for both kinds."""
     DEMO_CLIENTS.clear()
     seed_rates(hub, IMPORTER)

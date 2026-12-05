@@ -211,7 +211,7 @@ class ScratchHub:
 
     def serve_portal(self, member: str, issuer: str):
         """The portal beside the hub, as it is used (no --dev): its own process with a portal token of the
-        practice's portal member, in a file only this user reads."""
+        organization's portal member, in a file only this user reads."""
         token = self.state / "portal.token"
         out = self._cli("token", member, "--as", issuer, "--portal", "--label", "video-portal")
         fd = os.open(token, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -219,7 +219,7 @@ class ScratchHub:
             f.write(out.strip().splitlines()[-1].strip())
         self.portal_proc, self.portal_port = self._start(
             lambda port: ["portal", "serve", "--hub", self.base, "--token-file", str(token), "--port", str(port)],
-            "Practice portal on http://", "portal", lambda: free_port({self.port}))
+            "Organization portal on http://", "portal", lambda: free_port({self.port}))
         self.log(f"[hub] the portal on {self.portal_base}, using the hub at {self.base}")
 
     def agents(self, agent: str | None = None, timeout: float = 1800) -> str:

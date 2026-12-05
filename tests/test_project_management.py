@@ -54,8 +54,8 @@ def test_the_overlay_stands_on_the_base_organization_with_the_modules_it_require
     assert [m.id for m in p.modules] == ["wiki", "contracts", "project-management", "dms", "crm"]
     assert [c.id for c in p.connectors] == ["github"] and set(p.connector_settings) == {"github"}  # from outside, not a module
     assert p.requires_version == {"wiki": "14", "contracts": "7", "project-management": "15", "dms": "11", "crm": "14"}
-    assert p.id == OVERLAY and p.practice["name"] == "OpenTeams" and p.practice["timezone"] == "America/Toronto"
-    assert p.subject["type"] == "Client" and p.practice["escalation_role"] == "director"
+    assert p.id == OVERLAY and p.organization["name"] == "OpenTeams" and p.organization["timezone"] == "America/Toronto"
+    assert p.subject["type"] == "Client" and p.organization["escalation_role"] == "director"
     # the company's own roles and grants, with two more, each read-only: the researcher's (the work,
     # the wiki and the client directory; it plans too) and the pull request reviewer's (the work and the pull requests)
     added = ["projects-researcher", "pr-reviewer"]
@@ -72,7 +72,7 @@ def test_the_overlay_stands_on_the_base_organization_with_the_modules_it_require
     assert sorted(a["id"] for a in agents) == ["config-assistant", "contracts-analyst", "pr-reviewer",
                                                 "project-management-assistant", "projects-agent", "projects-researcher"]
     # the projects agent is on the default model; the assistant, the researcher and the reviewer are on hosted Claude
-    # (the practice's decision, in [[models.hosted]])
+    # (the organization's decision, in [[models.hosted]])
     works = [a for a in agents if a["id"] not in ("projects-researcher", "pr-reviewer", "config-assistant",
                                                    "project-management-assistant", "contracts-analyst")]
     (cfg,) = [a for a in agents if a["id"] == "config-assistant"]
@@ -109,7 +109,7 @@ def test_the_overlay_says_nothing_but_its_name_of_the_company():
 def test_the_overlay_makes_no_claim_about_where_its_data_stays(team):
     """Nothing has been checked of the company's data, so its sidebar and settings name no jurisdiction and no
     residency."""
-    p = packmod.load(str(ROOT / "overlays" / OVERLAY)).practice
+    p = packmod.load(str(ROOT / "overlays" / OVERLAY)).organization
     assert not p.get("data_residency") and not p.get("jurisdiction")
     app = App(team, dev=False)
     req = {"me": team.member("jacob"), "query": {}, "path": "/"}
@@ -119,8 +119,8 @@ def test_the_overlay_makes_no_claim_about_where_its_data_stays(team):
     assert "data stays" not in side and "data is kept" not in side
     assert 'class="legal">some values are worked on by Anthropic, outside Canada<' in side
     assert side.replace("outside Canada", "").count("Canada") == 0
-    assert app._residency_line(team.practice) == "some values are worked on by Anthropic, outside Canada"
-    page = str(app.page_practice({**req, "me": team.member("sophie"), "path": "/settings/practice"}))
+    assert app._residency_line(team.organization) == "some values are worked on by Anthropic, outside Canada"
+    page = str(app.page_organization({**req, "me": team.member("sophie"), "path": "/settings/organization"}))
     assert "Ontario" not in page and "Data stays in" not in page
     # no residency is claimed, so no "Data is kept in" row stands empty: the one row says whose words go where
     assert "Data is kept in" not in page and "<th>Data" not in page

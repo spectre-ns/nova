@@ -1,4 +1,4 @@
-"""The booking portal for the people a practice serves (``nova/portal.py``, the hub's side;
+"""The booking portal for the people an organization serves (``nova/portal.py``, the hub's side;
 ``nova/web/portal_api.py``, what the portal's process may ask; ``nova/web/portal_app.py``, the pages):
 its ``[portal]`` checked at pack load, sign-in by details on file and a one-time code, caps on sends, slots, booking
 through workflows, the person's own view, and that the core names nothing of a pack's."""
@@ -79,7 +79,7 @@ def test_the_clinic_portal_is_valid(hub):
     p = Portal(hub)
     assert set(p.kinds()) == {"new-concern", "forms"}
     assert {k["workflow"] for k in p.kinds().values()} == {"clinic-appointment-request"}, \
-        "every visit the portal asks for is the practice's own request workflow"
+        "every visit the portal asks for is the organization's own request workflow"
     assert p.closed() is None
 
 
@@ -98,7 +98,7 @@ def test_the_clinic_portal_is_valid(hub):
     (lambda c: c["identity"].update(born="birthDate"), "identity.born: written check"),
     (lambda c: c["identity"].update(check=[{"field": "birthDate", "autocomplete": "birthday"}]), "autocomplete is one of"),
     (lambda c: c["identity"].update(check=[{"field": "telecom"}]), "a person types a date or a line of text"),
-    (lambda c: c.update(subject="Encounter"), "which of the practice's subjects signs in here"),
+    (lambda c: c.update(subject="Encounter"), "which of the organization's subjects signs in here"),
     (lambda c: c["identity"].update(inputmode="emoji"), "inputmode"),
     (lambda c: c["identity"].update(type="Observation"), "identity.type"),
     (lambda c: c["identity"].update(type="NoSuchType"), "identity.type"),
@@ -140,7 +140,7 @@ def test_a_bad_portal_stops_the_pack_loading(tmp_path):
 
 
 def test_the_type_that_signs_in_may_be_one_under_the_subject_type(tmp_path, monkeypatch):
-    """``[portal.identity] type`` names a type under the practice's subject type: its fields, its ``[base]`` and the
+    """``[portal.identity] type`` names a type under the organization's subject type: its fields, its ``[base]`` and the
     workflows about the subject type are its own through the types above it. An abstract one is refused while people
     register online, since a registration is made as the type that signs in."""
     from nova.pack import load as load_pack
@@ -186,7 +186,7 @@ def test_the_portal_is_closed_while_the_pack_has_a_problem(hub):
     hub.pack_problem = "the files differ from those put into force"
     assert "problem" in Portal(hub).closed()
     status, got = api(hub, "config")
-    assert status == 503 and got["error"] == "closed" and "Call the practice" in got["says"]
+    assert status == 503 and got["error"] == "closed" and "Call the organization" in got["says"]
 
 
 def test_the_portal_is_closed_while_a_kinds_workflow_is_not_active(hub, monkeypatch):
@@ -437,7 +437,7 @@ def _run_of(hub, got):
     return hub.engine.run(got["run"])
 
 
-def test_booking_forms_starts_the_practices_request_with_the_time_chosen(hub):
+def test_booking_forms_starts_the_organizations_request_with_the_time_chosen(hub):
     p, ref, token = signed_in(hub)
     slot = later_slot(p)
     got = p.book(ref, "forms", slot["value"], {"reason": "a school form"})
@@ -450,7 +450,7 @@ def test_booking_forms_starts_the_practices_request_with_the_time_chosen(hub):
         assert slot["value"] not in {s["value"] for s in p.free_slots("forms", limit=10000)}, "the time is taken"
         mine = p.upcoming(ref)
         assert len(mine) == 1 and mine[0]["kind"] == p.kind("forms")["label"]
-        assert "school form" not in str(mine), "the reason stays with the practice"
+        assert "school form" not in str(mine), "the reason stays with the organization"
     else:  # not plainly paperwork: a person reads it first
         assert got["requested"] and not got["failed"]
 
@@ -631,7 +631,7 @@ def _intake_accepts(hub, run):
 
 def test_someone_new_is_a_request_until_the_intake_accepts_them(hub):
     """Blocker 4: a registration is a request. The record is not active, so nobody signs in as it or books for it
-    until a person at the practice accepts them through clinic-new-patient-intake."""
+    until a person at the organization accepts them through clinic-new-patient-intake."""
     p = Portal(hub, dev=True)
     got = p.register({"given": "Bea", "family": "Moss", "birthDate": "2001-07-08", "health_card": "7777 888 999",
                       "phone": "902-555-0199"}, client="10.0.2.1")
@@ -989,7 +989,7 @@ def test_a_registration_not_accepted_says_so_and_the_person_stays_unable_to_sign
     assert Portal(hub, dev=True).begin_sign_in("7777 888 999", {"birthDate": "2001-07-08"}, client="10.0.2.7")["dev_code"] is None
 
 
-def test_the_portal_knows_when_the_practice_is_closed(hub):
+def test_the_portal_knows_when_the_organization_is_closed(hub):
     """Round 7 blocker: an alarm page says when nobody is there to read it."""
     p = Portal(hub)
     hours = (hub.pack.calendar or {}).get("hours") or {}
@@ -1107,7 +1107,7 @@ def test_bookings_are_cards_with_the_next_step_and_why_not_cancel(hub):
     assert '<button class="linkish">Sign out</button>' in page
 
 
-def test_an_open_requests_day_is_the_practices_not_utcs(hub):
+def test_an_open_requests_day_is_the_organizations_not_utcs(hub):
     p, ref, token = signed_in(hub)
     p.book(ref, "new-concern", None, {"reason": "my knee", "urgency": "routine"})
     run = next(r for r in p._runs(ref, p.kind("new-concern")))
@@ -1183,7 +1183,7 @@ def _laid_out(page: str, width: int) -> dict:
 
 
 def test_a_buttons_words_wrap_inside_it_and_never_run_out_of_both_ends(hub):
-    """A portal's buttons say what they do in the practice's words, which may be a long sentence (the home page's
+    """A portal's buttons say what they do in the organization's words, which may be a long sentence (the home page's
     "Sign in to ..." says what signing in is for). Its words wrap onto more lines inside the button, on a phone and on
     a desktop alike: a button kept to one line ran its words out of both ends, white on the page's white, and read
     "gn in to send us your documents, ... sign your engageme"."""

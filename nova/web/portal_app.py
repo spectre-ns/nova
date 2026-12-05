@@ -2,7 +2,7 @@
 internet while the hub stays inside.
 
 It holds no database, no hub secret and no staff session: only the address of the hub's private listener and a
-token of the practice's ``[portal] member`` with scope ``portal``, which opens the hub's ``/api/portal/`` and nothing
+token of the organization's ``[portal] member`` with scope ``portal``, which opens the hub's ``/api/portal/`` and nothing
 else. Each page asks the hub (``portal_api.py``); codes, sessions, counts, bookings and the track stay there. Its own
 cookies (the session the hub gave, opaque here), the hub's stylesheet, no scripts: every page works without
 JavaScript. What it says is the pack's ``[portal]``, as the hub gives it. A form is small and refused past
@@ -277,7 +277,7 @@ class PortalApp:
                 closed = exc.data.get("error") == "closed"
                 if not closed:
                     print(f"portal: Nova answered {exc.status}: {exc}")
-                words = exc.data.get("says") if closed else "Online booking is not working just now. Call the practice."
+                words = exc.data.get("says") if closed else "Online booking is not working just now. Call the organization."
                 return 503, {"Content-Type": "text/html; charset=utf-8", "Retry-After": "60", **sec}, \
                     self.bare("Closed for now", f'<p class="warn">{e(words or "")}</p>').encode()
             title = "Not possible here" if exc.status == 403 else "Not found"
@@ -288,7 +288,7 @@ class PortalApp:
         except Exception:  # a bug: no detail to the person; the traceback goes to stderr
             import traceback
             traceback.print_exc()
-            return 500, text, b"Something went wrong. Call the practice."
+            return 500, text, b"Something went wrong. Call the organization."
 
     def _route(self, method, path):
         routes = {("GET", "/"): self.home, ("GET", "/sign-in"): self.sign_in_form, ("POST", "/sign-in"): self.sign_in,
@@ -536,7 +536,7 @@ class PortalApp:
 
     # --- signing in
     def sign_in_form(self, req, problems=(), values=None) -> str:
-        """The identifier, and whatever else the practice asks with it (its ``[portal.identity] check``: none, where
+        """The identifier, and whatever else the organization asks with it (its ``[portal.identity] check``: none, where
         the code it sends is enough)."""
         values = values or {}
         ident = self.cfg["identity"]
@@ -683,7 +683,7 @@ class PortalApp:
         b = next((x for x in got["upcoming"] if x["ref"] == ref and x["can_cancel"]), None)
         if b is None:
             return self.page(req, "Not possible here",
-                             '<p class="warn">That visit cannot be cancelled online. Call the practice.</p>'
+                             '<p class="warn">That visit cannot be cancelled online. Call the organization.</p>'
                              f'<p><a href="/me">{e(self.say("home"))}</a></p>')
         return self.page(req, "Cancel this visit?", (
             f'<p>{e(b["kind"])} on <strong>{e(b["when"])}</strong>'
@@ -748,7 +748,7 @@ class PortalApp:
             return ""
         days, day, slots = got.get("days") or [], got.get("day"), got.get("slots") or []
         if not days:
-            grid = '<p class="muted">No times are free online just now. Call the practice.</p>'
+            grid = '<p class="muted">No times are free online just now. Call the organization.</p>'
         else:
             picker = "".join(
                 f'<button class="btn day{" on" if d["date"] == day else ""}" name="_day" value="{e(d["date"])}" '
@@ -770,7 +770,7 @@ class PortalApp:
                         for who, mine in by.items()) or '<p class="muted">No times are free on this day now.</p>'))
         if mode == "optional":
             grid = (f'<label class="slot-none"><input type="radio" name="slot" value=""{" checked" if not chosen else ""}>'
-                    f' No time now: the practice contacts you</label>{grid}')
+                    f' No time now: the organization contacts you</label>{grid}')
         inv = ' aria-invalid="true" aria-describedby="problems"' if problem else ""
         return (f'<fieldset{inv}><legend class="q">Choose a time'
                 f'{" <span class=req>(required)</span>" if mode == "required" else ""}</legend>{grid}</fieldset>')
@@ -794,7 +794,7 @@ class PortalApp:
         rule = ""
         if k.get("cancel_before_hours") and not full and k["slot"] != "none":
             rule = (f'<p class="help">You can cancel online up to {int(k["cancel_before_hours"])} hours before. '
-                    f'After that, call the practice.</p>')
+                    f'After that, call the organization.</p>')
         no_slot = any("time" in str(p).lower() for p in problems or ())
         chosen = values.get("slot", "") if (values.get("slot") or "")[:10] == got.get("day") else ""
         times = "" if full else self._slots(k, got, chosen, no_slot)
@@ -802,7 +802,7 @@ class PortalApp:
             got, values.get("_about") or "", self.say("choose_about") in (problems or ()))
         if about and not got.get("about"):  # nothing of theirs it could be about: said so, and no form to send
             return self.page(req, k["label"], desc + about)
-        button = "Send to the practice" if full else self.say("book_button" if k["mode"] == "book" else
+        button = "Send to the organization" if full else self.say("book_button" if k["mode"] == "book" else
                                                                "request_button")
         # The first submit button in a form is what Enter presses: the real one, not a day.
         default = (f'<button class="enter-default" name="_go" value="1" tabindex="-1" aria-hidden="true">'
@@ -859,7 +859,7 @@ class PortalApp:
             f'{self._label("files", "Files", True)}<span class="help" id="files-help">{e(help)}</span>'
             f'<input type="file" id="files" name="files" required aria-describedby="files-help"'
             f'{" multiple" if most > 1 else ""} accept="{e(",".join(MIME[a] for a in accept))}">'
-            f'{ask}<p><button class="btn primary">Send to the practice</button></p></form>'
+            f'{ask}<p><button class="btn primary">Send to the organization</button></p></form>'
             f'<p><a href="/me">{e(self.say("home"))}</a></p>'))
 
     def send(self, req, uid: str) -> str:
@@ -928,9 +928,9 @@ class PortalApp:
         closed = r.get("closed")
         if r.get("alarm"):
             # Loud: no green tick anywhere on this page, a heading of its own, what was found in plain words, and
-            # when nobody is at the practice to read it.
+            # when nobody is at the organization to read it.
             said = (f'<p>You wrote about {e(_and(found))}. That can be serious.</p>' if found else "")
-            shut = ((f'<p>The practice is closed now. It opens {e(closed.rstrip("."))}. Do not wait for us.</p>'
+            shut = ((f'<p>The organization is closed now. It opens {e(closed.rstrip("."))}. Do not wait for us.</p>'
                      if closed else "") + f'<p><strong>{e(self.say("safety"))}</strong></p>')
             sent = ("We have not booked anything. A nurse has what you wrote and will call you."
                     if r.get("over_limit") or not r.get("when") else "")
@@ -951,10 +951,10 @@ class PortalApp:
                              f'<p><a class="btn primary" href="/me">{e(self.say("home"))}</a></p>')
         parts = [f'<div class="advice" role="alert">{e(text)}</div>']
         if closed and not r.get("when"):
-            parts.append(f'<p>The practice is closed now. Someone reads your request after it opens '
+            parts.append(f'<p>The organization is closed now. Someone reads your request after it opens '
                          f'{e(closed.rstrip("."))}.</p>')
         if r.get("over_limit"):
-            title = "Not booked: sent to the practice"
+            title = "Not booked: sent to the organization"
             parts.append(f'<p>{e(self.say("over_limit"))}</p>')
         elif r.get("when"):
             title = "Booked"
@@ -1020,7 +1020,7 @@ class PortalApp:
     # --- someone new
     def new_form(self, req, problems=(), values=None) -> str:
         if not self.cfg.get("register"):
-            return self.page(req, "Register", "<p>New registrations are not taken online here. Call the practice."
+            return self.page(req, "Register", "<p>New registrations are not taken online here. Call the organization."
                                               "</p>")
         values = values or {}
         rows = []
@@ -1038,7 +1038,7 @@ class PortalApp:
             rows.append(self._text_input(f"r-{name}", name, label, values.get(name, ""), problem, fd.get("help") or "",
                                          required=bool(fd.get("required")), mode=mode, autocomplete=ac))
         return self.page(req, "Register", self._problems(problems) + (
-            '<p>Tell us who you are. This is a request to join the practice: someone there reads it and contacts '
+            '<p>Tell us who you are. This is a request to join the organization: someone there reads it and contacts '
             'you. You can sign in and book once they have taken you in.</p>'
             f'<form method="post" action="/new" class="card" novalidate>'
             f'<input type="hidden" name="_submit" value="{e(values.get("_submit") or secrets.token_urlsafe(16))}">'
@@ -1088,7 +1088,7 @@ def serve(hub_url: str, token: str, host: str = "127.0.0.1", port: int = 8210, *
     app = PortalApp(client, dev=dev, public_origin=public_origin)
     httpd = ThreadingHTTPServer((host, port), make_handler(app, max_body=app.body_limit, timeout=TIMEOUT,
                                                            client=client_address))
-    print(f"Practice portal on http://{host}:{port}/, using Nova at {hub_url}"
+    print(f"Organization portal on http://{host}:{port}/, using Nova at {hub_url}"
           + (" (dev: codes are shown on screen)" if dev else ""))
     try:
         httpd.serve_forever()

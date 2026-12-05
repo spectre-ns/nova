@@ -428,7 +428,7 @@ class RecordPages:
         return Redirect(to)
 
     def is_subject_type(self, t: str) -> bool:
-        """Whether records of ``t`` are one of the practice's subjects: a type it declares, or a type under it (an
+        """Whether records of ``t`` are one of the organization's subjects: a type it declares, or a type under it (an
         individual, where the subject type is Client)."""
         return bool(self.subject_cfg(t))
 
@@ -440,7 +440,7 @@ class RecordPages:
 
     def record_href(self, ref: str) -> str:
         t, _, rid = ref.partition("/")
-        if t in self.hub.member_types():  # a member of the practice: their page on the team
+        if t in self.hub.member_types():  # a member of the organization: their page on the team
             return f"/team/{rid}"
         sc = self.subject_cfg(t)
         if sc:
@@ -909,7 +909,7 @@ class RecordPages:
         return out
 
     def _datetime_words(self, v: str) -> str:
-        """A stored date and time in words: Sun 22 Nov 2026, 09:44 (as kept; one with a zone in the practice's)."""
+        """A stored date and time in words: Sun 22 Nov 2026, 09:44 (as kept; one with a zone in the organization's)."""
         from datetime import datetime
         try:
             d = datetime.fromisoformat(v.replace("Z", "+00:00"))
@@ -1159,7 +1159,7 @@ class RecordPages:
                 held = {f"{t}/{m['id']}": m["name"] for rid in f["roles"]
                         for m in self.hub.active_holders(rid, persons_only=True)}
                 options += sorted(held.items(), key=lambda o: o[1])
-            elif t in members:  # a reference to a member of the practice: the people on the team
+            elif t in members:  # a reference to a member of the organization: the people on the team
                 options += [(f"{t}/{m['id']}", m["name"]) for m in self.hub.members("person")
                             if m["status"] == "active"]
             elif t != "*" and self.hub.record_type(t) and self._may_read(me, t):
@@ -1615,7 +1615,7 @@ class RecordPages:
             raise self._redirect(self._list_href(rtype, carry))
         lst = listing.parse(hub, me, rt, req["query"])
         if lst.active and not hasattr(hub.records, "reindex"):  # a store that cannot filter in its database
-            lst = listing.Listing(problems=["This practice keeps its records elsewhere, so a list cannot be filtered "
+            lst = listing.Listing(problems=["This organization keeps its records elsewhere, so a list cannot be filtered "
                                             "or sorted here."])
         listed = {"match": lst.match, "order": lst.order}
         # a booked thing (a visit): in time order, and Today, the day's in the order they come
@@ -1956,7 +1956,7 @@ class RecordPages:
 
     def _reversal_seed(self, me, rt, q, seed: dict | None, kept: dict | None) -> dict | None:
         """"Reverse it": the new record's form holds what the record it reverses says (as the member may read it),
-        to change as the pack's practice is (amounts the other way, say): the core copies, never negates. Not its
+        to change as the pack's organization is (amounts the other way, say): the core copies, never negates. Not its
         state, number or what only a workflow writes; nor a unique key's fields that are not required, since a copy
         of the whole key would be refused as the record it reverses (a key for a record from elsewhere, say)."""
         rv = rt.reverses
@@ -1981,7 +1981,7 @@ class RecordPages:
         return {**{k: v for k, v in copy.items() if v is not None}, **(seed or {}), "resourceType": rt.id}
 
     def _seed_defaults(self, me, rt, seed: dict | None, kept: dict | None, q: dict) -> dict | None:
-        """What a field says its new record's form starts with (``default``): "today", the practice's today, in a date
+        """What a field says its new record's form starts with (``default``): "today", the organization's today, in a date
         field; "me", whoever is making the record when a person, in a member field; true or false in a yes-or-no field. Not on a form shown again after a
         refusal (what was typed, or left empty, stays), not over a value the address or a link already gave, and not
         for a field the member may not write."""
@@ -2010,7 +2010,7 @@ class RecordPages:
         """What a new record's links already say, filled in: a link left empty (the note's patient) takes what a record
         it already links to (its visit) holds in the field of the same name, when that is a record the field takes.
         Only what the member may read; nothing typed is replaced."""
-        # its author (a link with rel = "author" to the practice's members): whoever is writing it, when a person
+        # its author (a link with rel = "author" to the organization's members): whoever is writing it, when a person
         members = self.hub.member_types()
         for f in rt.fields:
             if (f["type"] != "reference" or f.get("rel") != "author" or me.get("kind") != "person"
@@ -2078,7 +2078,7 @@ class RecordPages:
                            crumbs=[("/records", "Records"), (f"/records/{rt.id}", rt.plural), (None, "Add")])
 
     def _create_pick(self, me) -> str:
-        """What the member may add, the practice's shortcuts first; each opens its create screen in the dialog."""
+        """What the member may add, the organization's shortcuts first; each opens its create screen in the dialog."""
         hub = self.hub
         short = self.shortcuts(me)
         rest = [(t, rt) for t, rt in sorted(hub.record_types().items(), key=lambda kv: (kv[1].order, kv[0]))
@@ -2112,8 +2112,8 @@ class RecordPages:
             return False
 
     def shortcuts(self, me) -> list[str]:
-        """The record types the practice works in most, as the pack and the modules installed name them
-        (``shortcuts`` in pack.toml or module.toml): the Practice section's links. Only those the member may read."""
+        """The record types the organization works in most, as the pack and the modules installed name them
+        (``shortcuts`` in pack.toml or module.toml): the Organization section's links. Only those the member may read."""
         out = []
         for t in self._shortcut_entries():
             rt = None if t.startswith("start:") else self.hub.record_type(t)  # read once: it may change between reads
@@ -2137,10 +2137,10 @@ class RecordPages:
 
     def _shortcut_entries(self) -> list[str]:
         out: list[str] = []
-        local = (self.hub.db.get_setting("practice_local", {}) or {}).get("shortcuts")
+        local = (self.hub.db.get_setting("organization_local", {}) or {}).get("shortcuts")
         for p in (self.hub.pack.all_parts() if self.hub.pack else []):
-            # the practice's own shortcuts as its policy owners last set them, else as its pack says; modules add theirs
-            own = local if (local is not None and p is self.hub.pack) else p.practice.get("shortcuts", [])
+            # the organization's own shortcuts as its policy owners last set them, else as its pack says; modules add theirs
+            own = local if (local is not None and p is self.hub.pack) else p.organization.get("shortcuts", [])
             for t in own or []:
                 if isinstance(t, str) and t not in out:
                     out.append(t)
@@ -2314,7 +2314,7 @@ class RecordPages:
         return f'<span class="loz {self._choice_tone(f, v)}">{e(words)}</span>'
 
     def _day(self, v) -> str:
-        """A record's date in a row: a day as it is; a time as the practice reads it (one the hub kept as an
+        """A record's date in a row: a day as it is; a time as the organization reads it (one the hub kept as an
         instant, in its zone)."""
         v = str(v or "")
         return clock.shown(v, self.hub.engine.zone()) if re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d.*", v) else v[:10]
@@ -2634,7 +2634,7 @@ class RecordPages:
         word = (self.subject_cfg(subject) or {"label": "subject"})["label"].lower()
         over = info.get("override")
         if over:
-            until = clock.shown(over["until"], self.hub.engine.zone())[11:16]  # practice time, as the hub shows times
+            until = clock.shown(over["until"], self.hub.engine.zone())[11:16]  # organization time, as the hub shows times
             return (f'<div class="flash warning restriction" role="status" id="override-banner">'
                     f'<h2>Emergency access: you are seeing information this {e(word)} asked to have withheld</h2>'
                     f'<p>Until {e(until)}. Your reason: “{e(over["reason"])}”. This access is on the track, and '
@@ -3098,7 +3098,7 @@ class RecordPages:
                        f'{e(str(t.get("text") or ""))}</span> ' for t in tags or [] if isinstance(t, dict) and t.get("text"))
 
     def _side_panels(self, me, ref: str, rt, rec) -> list[str]:
-        """The side panels the practice's modules give a record's page (``PANELS``, nova/pack.py), each a side-block
+        """The side panels the organization's modules give a record's page (``PANELS``, nova/pack.py), each a side-block
         section, for a record whose type is the panel's ``of`` or under it. ``show(hub, member, ref, record)`` reads as
         the member may and returns None (no panel) or what it says, all of it plain text that is escaped here::
 
@@ -3780,7 +3780,7 @@ class RecordPages:
 
     # ------------------------------------------------------------------------------------------ views
     def page_view(self, req, vid):
-        """A view or dashboard the practice defined: each widget computed for the member looking at it."""
+        """A view or dashboard the organization defined: each widget computed for the member looking at it."""
         from ..hub import NotFound
         me, hub = req["me"], self.hub
         v = hub.view(vid)
@@ -4171,7 +4171,7 @@ class RecordPages:
 
     def _cell_words(self, v) -> str:
         """A view's value as a person reads it: Yes or No, a number as written (200, 12.30), a time the hub kept in
-        the practice's zone (the track keeps instants in UTC)."""
+        the organization's zone (the track keeps instants in UTC)."""
         if v is None:
             return ""
         if isinstance(v, bool):
@@ -4328,12 +4328,12 @@ class RecordPages:
             if m.id in reasons:
                 act += f'<br><span class="muted module-why">{e(reasons[m.id][1][0].upper() + reasons[m.id][1][1:])}</span>'
             adds = sorted(m.type_sources) + [f"+ {did}" for (_, did) in m.extensions]
-            rows.append(f'<tr><td><b>{e(m.practice.get("name", m.id))}</b><br><span class="muted">{e(m.id)} '
-                        f'v{e(str(m.version))}</span></td><td>{e(m.practice.get("summary", ""))}</td>'
+            rows.append(f'<tr><td><b>{e(m.organization.get("name", m.id))}</b><br><span class="muted">{e(m.id)} '
+                        f'v{e(str(m.version))}</span></td><td>{e(m.organization.get("summary", ""))}</td>'
                         f'<td>{e(", ".join(adds))}</td><td>{e(", ".join(packmod.needs_words(m)) or "—")}</td><td>{act}</td></tr>')
-        warn = (f'<div class="card error" role="alert"><b>The practice pack</b>: {e(hub.pack_problem)}</div>'
+        warn = (f'<div class="card error" role="alert"><b>The organization pack</b>: {e(hub.pack_problem)}</div>'
                 if hub.pack_problem and may else "")
-        warn += "".join(f'<div class="card" role="status"><b>The practice pack</b>: {e(w)}</div>'
+        warn += "".join(f'<div class="card" role="status"><b>The organization pack</b>: {e(w)}</div>'
                         for w in getattr(hub, "pack_warnings", []) if may)
         body = (warn + "<p class='muted'>A module adds roles, record types, workflows and views, and may add fields to "
                 "types another module owns (shown with +). Modules build on each other: one module's records can point "
@@ -4375,7 +4375,7 @@ class RecordPages:
         rows = [("unread", "Its code sends an agent's words unread, or reads words strangers wrote"),
                 ("clashes", "Refused: these belong to someone else, so the module cannot change them"),
                 ("new", "Arrive active"), ("changed", "Proposed, for another policy owner to approve"),
-                ("kept", "Proposed: the practice had changed these itself, so compare before approving"),
+                ("kept", "Proposed: the organization had changed these itself, so compare before approving"),
                 ("pending", "Already proposed, waiting for approval"),
                 ("removed", "Retired: this version no longer has them"),
                 ("roles", "New roles"), ("data_classes", "New data classes"),
@@ -4391,7 +4391,7 @@ class RecordPages:
                    f"Version {e(plan['version'])} is installed, not running")
         out.append(f"<div class='section'><h2>{heading}</h2>")
         if installed and not plan["needs_review"]:
-            out.append("<p class='muted'>" + ("The practice runs this module as it is on disk: there is nothing to "
+            out.append("<p class='muted'>" + ("The organization runs this module as it is on disk: there is nothing to "
                        "upgrade." if st["running"] else "Its files are the ones put into force, but this server is not "
                        "running its code.") + "</p>")
         else:

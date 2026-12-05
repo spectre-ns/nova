@@ -305,7 +305,7 @@ class WorkPanel:
             out.append(f'<span class="muted">for</span> {e(self._role_name(s.role))}')
         if not live and s.due:
             due = (item or {}).get("due_at") if item and item.get("step_id") == s.id else None
-            when = clock.shown(due, self.hub.engine.zone()) if due else ""  # the track's UTC, in the practice's zone
+            when = clock.shown(due, self.hub.engine.zone()) if due else ""  # the track's UTC, in the organization's zone
             out.append(f'<span class="badge due" title="due {e(when)}">Due {e(when)}</span>'
                        if due else f'<span class="muted">due {e(re.sub(r"^in ", "within ", wfmod.due_words(
                            s.due, rt and {f["name"]: f["label"] for f in rt.fields})))}</span>')

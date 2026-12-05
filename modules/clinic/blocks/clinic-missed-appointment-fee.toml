@@ -2,7 +2,7 @@ id = "clinic-missed-appointment-fee"
 title = "Missed-appointment fee"
 runtime = "python"
 summary = """
-The practice's missed-appointment policy as code: whether to charge, how much, and why. Deterministic, so the same
+The organization's missed-appointment policy as code: whether to charge, how much, and why. Deterministic, so the same
 facts always give the same answer, and the answer is in the track.
 """
 
@@ -37,12 +37,12 @@ help = "how many hours before the appointment the patient cancelled (0 if they d
 [[input]]
 name = "starts"
 type = "string"
-help = "when the appointment was booked for (the practice's time), to work out the notice"
+help = "when the appointment was booked for (the organization's time), to work out the notice"
 
 [[input]]
 name = "cancelled_at"
 type = "string"
-help = "when it was cancelled (the practice's time)"
+help = "when it was cancelled (the organization's time)"
 
 [[input]]
 name = "missed_this_year"
@@ -55,7 +55,7 @@ name = "fee"
 type = "decimal"
 scale = 2
 default = 50
-help = "the practice's fee, in dollars"
+help = "the organization's fee, in dollars"
 
 [[output]]
 name = "charge"

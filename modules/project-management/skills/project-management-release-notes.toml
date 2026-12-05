@@ -1,6 +1,6 @@
 id = "project-management-release-notes"
 title = "Draft release notes"
-practice_rules = false   # project work is in no trade's words: the practice's own rules for its agents are about its trade
+organization_rules = false   # project work is in no trade's words: the organization's own rules for its agents are about its trade
 instructions = """
 Write the lines of a release's notes, for the project lead to read and change. You only draft: the lead signs the
 release. You are not asked to group, sort or count the issues: Nova does that, from each issue's own state, and puts

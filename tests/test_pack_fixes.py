@@ -10,7 +10,7 @@ def _served(tmp_path, monkeypatch):
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     mods = tmp_path / "modules"
-    for name in ("dms", "clinic", "correspondence"):  # the module under test, and the ones the practice runs
+    for name in ("dms", "clinic", "correspondence"):  # the module under test, and the ones the organization runs
         shutil.copytree(packmod.MODULES_DIR / name, mods / name, ignore=shutil.ignore_patterns("__pycache__"))
     monkeypatch.setattr(packmod, "MODULES_DIR", mods)
     overlay = clinic_overlay()
@@ -36,7 +36,7 @@ def test_a_module_whose_definitions_changed_on_disk_is_not_loaded(tmp_path, monk
 
 
 def test_a_reload_puts_the_new_modules_in_place_whole(tmp_path, monkeypatch):
-    """Another thread holding the practice while modules reload sees the old modules or the new, never half."""
+    """Another thread holding the organization while modules reload sees the old modules or the new, never half."""
     served, cli, _ = _served(tmp_path, monkeypatch)
     before = served.pack
     had = (list(before.modules), dict(before.actions), dict(before.guards))

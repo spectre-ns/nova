@@ -36,7 +36,7 @@
   - [Automation] "Automations, written into the move" on the box "Email the reply" under "Send the reply by email"
 - narration: "Here's the same job in Nova, at Tidewater, an accounting firm in Nova Scotia. An enquiry is a workflow you can read: five stages, from New to Won. An agent reads each one first. People answer, and decide. And every move carries its own automations... written right here, in plain words."
 - backed by:
-  - an accounting firm in Nova Scotia: packs/accounting-office/pack.toml `[practice]` (`name = "Tidewater Chartered Professional Accountants"`, `jurisdiction = "Nova Scotia, Canada"`); overlays/tidewater-crm/pack.toml (`base = "accounting-office"`, `modules = ["crm"]`)
+  - an accounting firm in Nova Scotia: packs/accounting-office/pack.toml `[organization]` (`name = "Tidewater Chartered Professional Accountants"`, `jurisdiction = "Nova Scotia, Canada"`); overlays/tidewater-crm/pack.toml (`base = "accounting-office"`, `modules = ["crm"]`)
   - five stages, from New to Won: modules/crm/workflows/crm-enquiry.toml states `new`, `to-answer`, `contacted`, `qualified`, `won` (its two side states, `not-sent` and `lost`, are drawn too and are not on this walk's path)
   - an agent reads each one first: state `new`, work `read` (`role = "enquiry-reader"`, `skill = "crm-enquiry-read"`); the page marks it AI and lists it under "Agents may do" (nova/web/server.py `page_workflow`)
   - people answer, and decide: works `reply`, `answer`, `qualify` and `win` are `persons_only = true`, role relationship-manager
@@ -47,16 +47,16 @@
 - sign in as: none: the portal's public form (no sign-in)
 - page: the portal's form "Ask about our services" (/ask/enquiry)
 - shots:
-  1. The portal's form, "Ask about our services": "Tell us what you need. Someone at the practice reads it and contacts you. You do not need to be a client."
+  1. The portal's form, "Ask about our services": "Tell us what you need. Someone at the organization reads it and contacts you. You do not need to be a client."
   2. Filled at speed: Your name "Sam Doucette"; Your email "sam@doucettefisheries.example"; Your business or organisation "Doucette Fisheries"; What you would like to ask "I run a lobster boat out of Yarmouth. My books are a shoebox. Could you do my bookkeeping each month?"
-  3. Hold on "What we may email you" ("we only ever write to you about what you asked, unless you ask for our news as well"). Its two choices are "Only a reply to this" and "A reply, and the practice's news (you can stop it at any time)"; the list is the browser's own, so it is not drawn open. He picks "Only a reply to this".
-  4. Click Send. "Sent": "Thank you. We have your message, and someone at the practice will reply. We write to you only about what you asked, unless you asked for our news." No strip on the portal.
+  3. Hold on "What we may email you" ("we only ever write to you about what you asked, unless you ask for our news as well"). Its two choices are "Only a reply to this" and "A reply, and the organization's news (you can stop it at any time)"; the list is the browser's own, so it is not drawn open. He picks "Only a reply to this".
+  4. Click Send. "Sent": "Thank you. We have your message, and someone at the organization will reply. We write to you only about what you asked, unless you asked for our news." No strip on the portal.
 - callouts:
   - [Rule] "Sam chooses what the firm may email" on the "What we may email you" field
 - narration: "It starts where Sam is: on the firm's portal. He says who he is, and what he needs. Then the form asks what the firm may email him: only a reply... or its news as well. He chooses only a reply... and sends it."
 - backed by:
   - he asks on the firm's portal, without signing in: modules/crm/module.toml `[portal.asks.enquiry]` ("Ask about our services"; its fields, and `done`, the words of the Sent page); nova/portal.py `Portal.ask`; docs/portal.md "What anyone may ask"; tests/test_crm.py `test_the_portal_s_pages_offer_the_enquiry_form_and_send_it`
-  - what the firm may email him: the ask's consent field (label "What we may email you", choices `implied = "Only a reply to this"`, `express = "A reply, and the practice's news (you can stop it at any time)"`, and its own help); only those two may be picked: tests/test_crm.py `test_the_portal_s_enquiry_form_files_an_enquiry_with_their_consent_once_its_member_may`
+  - what the firm may email him: the ask's consent field (label "What we may email you", choices `implied = "Only a reply to this"`, `express = "A reply, and the organization's news (you can stop it at any time)"`, and its own help); only those two may be picked: tests/test_crm.py `test_the_portal_s_enquiry_form_files_an_enquiry_with_their_consent_once_its_member_may`
   - the footer under the form is the overlay's own privacy line (overlays/tidewater-crm/pack.toml `[portal] privacy`), so it may show
 
 ## Scene 4: New: filed, and already moving
@@ -94,7 +94,7 @@
   - [Rule] "The firm's own model, in Canada" on the sidebar line "data stays in Canada"
 - narration: "It's an agent's. The enquiry agent works out what kind of enquiry this is, which of the firm's services it's about, and how soon it needs an answer. Then it drafts a reply. That's all it may do. It can't promise a price or a date, and it can't send a thing. And it runs on the firm's own model, in Canada."
 - backed by:
-  - kind, service, urgency, and a reply: modules/crm/skills/crm-enquiry-read.toml (kind; service, from the practice's services only; urgency; spam with why; match; subject; body); crm-enquiry.toml edge `read` (`noted` writes kind, service, urgency, spam, spam_reason: "Note what was read in it"); the firm's services: packs/accounting-office/pack.toml `[practice.crm] services`; tests/test_crm.py `test_the_agent_reads_kind_service_urgency_spam_and_a_match_and_drafts_a_reply`
+  - kind, service, urgency, and a reply: modules/crm/skills/crm-enquiry-read.toml (kind; service, from the organization's services only; urgency; spam with why; match; subject; body); crm-enquiry.toml edge `read` (`noted` writes kind, service, urgency, spam, spam_reason: "Note what was read in it"); the firm's services: packs/accounting-office/pack.toml `[organization.crm] services`; tests/test_crm.py `test_the_agent_reads_kind_service_urgency_spam_and_a_match_and_drafts_a_reply`
   - they read in words: Enquiry.toml `service` (`choices_from = "crm-services"`) and the labels of `kind` and `urgency`; tests/test_crm.py `test_what_an_enquiry_is_about_is_said_in_words_wherever_it_shows`
   - it can't promise a price or a date: modules/crm/pack.py `guard_enquiry_read`, in `GUARDS` (a draft that names a price, a date, a day or a time, promises an outcome, or says something was sent is refused); tests/test_crm.py `test_a_draft_reply_promising_a_price_a_date_or_an_outcome_or_saying_it_was_sent_is_refused`
   - it can't send a thing: modules/crm/module.toml role enquiry-reader ("Reads; writes nothing, sends nothing") and `[grants.enquiry-reader]` (read only); the step that sends is a person's (`persons_only = true`); tests/test_crm.py `test_the_guard_refuses_an_agent_s_reading_and_the_agent_never_decides_lost_or_won`
@@ -131,7 +131,7 @@
 - sign in as: anne (Anne Saulnier, CPA, Partner)
 - page: ENQ-7, its work "Qualify the enquiry", then "Win the enquiry"
 - shots:
-  1. ENQ-7 at CONTACTED. Click "Done…" on "Qualify the enquiry". The dialog: Estimated value ("what the work is worth to the practice in a year, if you know"). She types 3600 and clicks Done.
+  1. ENQ-7 at CONTACTED. Click "Done…" on "Qualify the enquiry". The dialog: Estimated value ("what the work is worth to the organization in a year, if you know"). She types 3600 and clicks Done.
   2. ENQ-7: QUALIFIED at "Win the enquiry". The block "After “Qualified”": "Note its estimated value". Under it, "Won…" and "Lost…". The strip lights Qualified.
   3. Click "Won…". The dialog: "Enquiry from Sam Doucette: from QUALIFIED to WON. This is the step “Win the enquiry”." Became is left empty; keep its help out of frame. Click Won. The strip lights Won.
   4. Once it is Won, Lost is no longer offered: click "View workflow". The enquiry's own diagram, every stage "or: Lost", the way it came numbered, and LOST at the foot. It closes at the end of the scene.
@@ -163,11 +163,11 @@
   - [Automation] "Started by Won, on Sam's enquiry" on "Started by “Won” on Enquiry from Sam Doucette"
 - narration: "Now watch what that click set off. Nova opened Sam's business as a client: its own number, his email, the service he asked about. Nothing was typed twice. It opened this year's bookkeeping engagement. And it sent that to the partners to accept, with a due date. What Won opens is the firm's own setting."
 - backed by:
-  - the hub opened Sam's business as a client, from what the enquiry knew: crm-enquiry.toml edge `won`, `opened` (`action = "crm.won"`, "Open what it became"); modules/crm/pack.py `won` (in `ACTIONS`); packs/accounting-office/pack.toml `[[practice.crm.won]]` id client (a Business named for `record.organisation`, with its email, phone, services and a note of the enquiry and their consent); Became points at it; tests/test_crm.py `test_won_opens_the_client_and_the_engagement_the_practice_sets_up`
+  - the hub opened Sam's business as a client, from what the enquiry knew: crm-enquiry.toml edge `won`, `opened` (`action = "crm.won"`, "Open what it became"); modules/crm/pack.py `won` (in `ACTIONS`); packs/accounting-office/pack.toml `[[organization.crm.won]]` id client (a Business named for `record.organisation`, with its email, phone, services and a note of the enquiry and their consent); Became points at it; tests/test_crm.py `test_won_opens_the_client_and_the_engagement_the_organization_sets_up`
   - its own number: packs/accounting-office/types/Client.toml (the firm's Client, over crm's) `[number]` (`field = "identifier"`, `pattern = "TW-{seq:04}"`: given once by the hub, never written by hand)
-  - this year's bookkeeping engagement: `[[practice.crm.won]]` id engagement (`when = "record.service in ['t1', 'bookkeeping', 't2', 'gst-hst', 'payroll']"`, service from the enquiry, `year = "{{enquiry.year}}"`)
+  - this year's bookkeeping engagement: `[[organization.crm.won]]` id engagement (`when = "record.service in ['t1', 'bookkeeping', 't2', 'gst-hst', 'payroll']"`, service from the enquiry, `year = "{{enquiry.year}}"`)
   - sent to the partners to accept, with a due date: packs/accounting-office/types/Engagement.toml (`initial = "acceptance"`, its `workflow`); packs/accounting-office/workflows/engagement.toml state `acceptance`, work `accept` (`role = "partner"`, `persons_only = true`, `due = "3d"`)
-  - the firm's own setting: the `[practice.crm]` keys are the pack's, and crm names none of its types (modules/crm/pack.py, its header); with nothing set, Became is picked by hand: tests/test_crm.py `test_won_with_what_it_became_picked_opens_nothing`
+  - the firm's own setting: the `[organization.crm]` keys are the pack's, and crm names none of its types (modules/crm/pack.py, its header); with nothing set, Became is picked by hand: tests/test_crm.py `test_won_with_what_it_became_picked_opens_nothing`
 
 ## Scene 9: A partner accepts: a client
 

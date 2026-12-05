@@ -1,6 +1,6 @@
 """Overlays: ``overlays/`` beside the source holds the examples and demos, and a client's own normally live in the
 client's repository, found through ``NOVA_OVERLAYS`` (a path list) or passed by path. A name is looked up in the
-overlays directories and is refused if two hold it; a practice stands on the base organization (``base = "base"``) and
+overlays directories and is refused if two hold it; an organization stands on the base organization (``base = "base"``) and
 nothing else (no pack root, no overlay on an overlay); an overlay by path works anywhere; and a hub installed from an
 overlay's old place opens from where it is now, held to the digest put into force."""
 
@@ -27,7 +27,7 @@ def modules_on_offer(monkeypatch):
 def _overlay(where: Path, name: str = "northside", base: str | None = "base") -> Path:
     d = where / name
     d.mkdir(parents=True)
-    (d / "pack.toml").write_text((f'base = "{base}"\n' if base else "") + 'requires = ["gadgets"]\n[practice]\n'
+    (d / "pack.toml").write_text((f'base = "{base}"\n' if base else "") + 'requires = ["gadgets"]\n[organization]\n'
                                  'name = "Northside"\ntimezone = "America/Halifax"\n[[subjects]]\ntype = "Gadget"\n')
     return d
 
@@ -47,8 +47,8 @@ def test_the_same_name_in_two_overlay_directories_is_refused_too(tmp_path, monke
         packmod.find("northside")
 
 
-def test_a_practice_that_names_no_base_or_another_one_than_the_base_organization_is_refused(tmp_path, modules_on_offer):
-    """No pack root any more: a practice says ``base = "base"``; it may not build on a pack, nor on another overlay."""
+def test_an_organization_that_names_no_base_or_another_one_than_the_base_organization_is_refused(tmp_path, modules_on_offer):
+    """No pack root any more: an organization says ``base = "base"``; it may not build on a pack, nor on another overlay."""
     d = _overlay(tmp_path / "a", base=None)
     with pytest.raises(ValueError, match="names no base"):
         packmod.load(str(d), run_code=False)
@@ -63,7 +63,7 @@ def test_an_overlay_by_path_works_anywhere(tmp_path, modules_on_offer):
     for where in (tmp_path / "client" / "repo", tmp_path / "somewhere", tmp_path / "overlays"):
         d = _overlay(where)
         p = packmod.load(str(d), run_code=False, run_modules=False)
-        assert p.base == "base" and p.practice["name"] == "Northside" and p.name == str(d.resolve())
+        assert p.base == "base" and p.organization["name"] == "Northside" and p.name == str(d.resolve())
         shutil.rmtree(d)
 
 
@@ -128,7 +128,7 @@ def test_a_different_pack_of_the_same_name_is_still_a_change_waiting_for_review(
     hub.install(str(old / "harbourview"))
     shutil.copytree(old / "harbourview", new / "harbourview")
     toml = new / "harbourview" / "pack.toml"
-    toml.write_text(toml.read_text() + "\n# another practice's file of the same name\n")
+    toml.write_text(toml.read_text() + "\n# another organization's file of the same name\n")
     shutil.rmtree(old / "harbourview")
     monkeypatch.setattr(packmod, "OVERLAYS_DIRS", [new])
     again = Hub(state)
@@ -151,7 +151,7 @@ def test_an_overlay_on_the_base_organization_is_found_by_name_among_the_overlays
     d = overlays / "shopfront"
     d.mkdir(parents=True)
     (d / "pack.toml").write_text(
-        'base = "base"\nrequires = ["gadgets>=2"]\n[practice]\nname = "Shopfront"\ntimezone = "America/Halifax"\n'
+        'base = "base"\nrequires = ["gadgets>=2"]\n[organization]\nname = "Shopfront"\ntimezone = "America/Halifax"\n'
         '[[subjects]]\ntype = "Gadget"\n')
     monkeypatch.setattr(packmod, "OVERLAYS_DIRS", [overlays])
     assert packmod.find("shopfront") == d.resolve()

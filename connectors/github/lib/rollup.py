@@ -33,7 +33,7 @@ def decided(reviews, ok=None) -> dict:
     """Each reviewer's standing review: {login: 'APPROVED' | 'CHANGES_REQUESTED'}, in the order they gave it (oldest
     first), from the reviews as GitHub lists them. A comment, a pending review and one that was dismissed count for
     nothing; a later decision replaces an earlier one by the same person. ``ok(login, author_association)``: whose reviews
-    count at all (the practice's own people: ``config.trusted``); a review by anyone else is left out, whatever it says.
+    count at all (the organization's own people: ``config.trusted``); a review by anyone else is left out, whatever it says.
     None: everyone's counts."""
     out: dict = {}
     rows = [r for r in reviews or [] if isinstance(r, dict)

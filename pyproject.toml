@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "nova"
 version = "0.1.0"
-description = "A governed operations platform for professional practices, where AI agents are members of the practice"
+description = "A governed operations platform for professional organizations, where AI agents are members of the organization"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.12"

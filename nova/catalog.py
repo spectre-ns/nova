@@ -1,11 +1,11 @@
-"""The practice's catalog: record types (the object model), views and skills, beside workflows and blocks.
+"""The organization's catalog: record types (the object model), views and skills, beside workflows and blocks.
 
 Every definition is TOML under one change control (``Hub.propose`` / ``Hub.approve``): anyone with standing proposes,
 a different person who is a policy owner approves, and the approval is signed with the source's SHA-256. A pack or
-module installs the first versions; after that the practice owns them and changes them from the UI.
+module installs the first versions; after that the organization owns them and changes them from the UI.
 
 The hub is the catalog every definition is checked against: a record type's data class and reference targets must
-exist, a view's record types, workflows and roles must exist, and a workflow's skills are the skills the practice runs
+exist, a view's record types, workflows and roles must exist, and a workflow's skills are the skills the organization runs
 now, not the ones its pack shipped.
 """
 
@@ -167,7 +167,7 @@ class CatalogMixin:
         return self._row_once(("row", kind, did, version), lambda: self.db[table].find_one({col: did, "version": version}))
 
     def _type_numbers(self) -> dict:
-        """The practice's patterns for the number series of the types its modules bring (``[types.<Id>] number``)."""
+        """The organization's patterns for the number series of the types its modules bring (``[types.<Id>] number``)."""
         return getattr(self.pack, "type_numbers", None) or {}
 
     def _def_parse(self, kind: str, source: str, catalog=None):
@@ -263,7 +263,7 @@ class CatalogMixin:
 
     # ------------------------------------------------------------------ record types
     def record_type(self, tid: str, version: int | None = None) -> schema.RecordType | None:
-        """The record type the practice uses now. A type a pack names in a data class but ships no schema for is
+        """The record type the organization uses now. A type a pack names in a data class but ships no schema for is
         permissive (any keys). A type that was retired is gone: its records can be read, not written. A type stored
         before a check that now refuses it is treated as absent (no page fails on it) and named on the record types
         page, until a fixed version is proposed and approved."""
@@ -442,7 +442,7 @@ class CatalogMixin:
 
     def _with_provided_choices(self, rt):
         """A choice field whose choices a provider of the pack's gives (``choices_from``): its choices and their words
-        are the provider's list (``[{value, label}]``) as the practice has it now, asked with no run, step or member.
+        are the provider's list (``[{value, label}]``) as the organization has it now, asked with no run, step or member.
         So a form offers them, a new value outside them is refused (``schema.provided_problems``: one kept from before
         stays), and every page says a value by its words. A provider that is not there (its code not running) or
         fails gives none: the field then takes what it is given, and the log says why."""
@@ -509,7 +509,7 @@ class CatalogMixin:
     def is_a(self, tid: str, base: str) -> bool:
         """Whether records of ``tid`` stand where ``base`` is asked for: itself, any type above it (a core base type
         or one of the hub's), or any record (``Record``, ``*``). A module's reference to ``Subject`` takes whatever
-        the practice's subjects are."""
+        the organization's subjects are."""
         if tid == base or base in ("*", schema.ROOT):
             return True
         rt = self.record_type_for_reading(tid)
@@ -603,15 +603,15 @@ class CatalogMixin:
             text = schema.render_title(base.title, values or vals())
             if text:
                 return text
-        if rt is not None:  # a type nothing titles is at least its kind: it is a type of this practice, so nothing is wrong
+        if rt is not None:  # a type nothing titles is at least its kind: it is a type of this organization, so nothing is wrong
             return rt.label or rtype
-        # the last resort, an id on the screen, says something is wrong: its type is not one of this practice's. Said in
+        # the last resort, an id on the screen, says something is wrong: its type is not one of this organization's. Said in
         # the log as well, once for each type.
         told = self.__dict__.setdefault("_untitled", set())
         if rtype not in told:
             told.add(rtype)
             why = getattr(self, "pack_problem", None) or (
-                "it is not a record type of this practice" if self.pack else "there is no pack")
+                "it is not a record type of this organization" if self.pack else "there is no pack")
             logging.getLogger(__name__).warning("%s/%s is named by its type and id: %s", rtype, rec.get("id", ""), why)
         return f"{rtype} {rec.get('id', '')}".strip()
 
@@ -722,7 +722,7 @@ class CatalogMixin:
 
     def member_ref_type(self) -> str:
         """The record type a reference to a member names (``Practitioner/<id>``)."""
-        kinds = list(self.pack.practice.get("member_types", []) if self.pack else []) or ["Member"]
+        kinds = list(self.pack.organization.get("member_types", []) if self.pack else []) or ["Member"]
         return kinds[0]
 
     def member_types(self) -> set[str]:
@@ -758,7 +758,7 @@ class CatalogMixin:
     def _key_problems(self, rt: schema.RecordType) -> list[str]:
         """A type's key is its own for good: no other type has it or ever gave it to its records, its own records keep
         the one they were given (a type that sets none takes one from its label, and a new label would change it),
-        and it is not the practice's code (which begins the key of work on no record), nor a code a record gave
+        and it is not the organization's code (which begins the key of work on no record), nor a code a record gave
         (``key_code``). A type keyed from a record (``key = { from = ... }``) has no key of its own: the record it
         points at must hold a code, and what its records were keyed by stays what they are keyed by."""
         rts = self.record_types()
@@ -783,8 +783,8 @@ class CatalogMixin:
             was = mine["key"].rsplit("-", 1)[0]
             return [f"key: its records are keyed {was} ({mine['key']}), and a type keeps its key (one that sets none "
                     f"takes it from its label, so a new label would change it): write key = \"{was}\""]
-        if rt.key == self.practice_code():
-            return [f"key: {rt.key} is the practice's code, which begins the key of work on no record "
+        if rt.key == self.organization_code():
+            return [f"key: {rt.key} is the organization's code, which begins the key of work on no record "
                     f"({rt.key}-12); give this type another key (key = \"...\")"]
         holder = self.code_holder(rt.key)
         if holder:
@@ -933,10 +933,10 @@ class CatalogMixin:
         problems += self._part_problems(rt, known)
         problems += self._link_reach_problems(rt)
         if rt.number and not hasattr(self.records, "number_fn"):
-            problems.append("number: this practice keeps its records in a store of their own (a FHIR server), which "
+            problems.append("number: this organization keeps its records in a store of their own (a FHIR server), which "
                             "numbers nothing: a type numbers its records ([number]) only in Nova's own store")
         if rt.key_from and not hasattr(self.records, "key_fn"):
-            problems.append("key: this practice keeps its records in a store of their own (a FHIR server), which keys "
+            problems.append("key: this organization keeps its records in a store of their own (a FHIR server), which keys "
                             "nothing from another record: a type is keyed from one (key = { from = ... }) only in "
                             "Nova's own store")
         if rt.extends and rt.extends not in schema.bases():
@@ -972,13 +972,13 @@ class CatalogMixin:
         return out
 
     def _reach_problems(self, rt: schema.RecordType) -> list[str]:
-        """What is wrong with a type's ``[members]`` and ``[access]`` in this practice: they work in Nova's own store
+        """What is wrong with a type's ``[members]`` and ``[access]`` in this organization: they work in Nova's own store
         only (a FHIR server cannot be filtered in the query); an override role is a role there is; a scope field
         points at scope types (types with ``[members]``) and at nothing else, none of them under a scope itself (one
         hop only); and no portal kind is about a record in a scope (a person on the portal is no member)."""
         out = []
         if (rt.members or rt.access) and not hasattr(self.records, "give_scopes"):
-            out.append("a scope ([members], [access]): this practice keeps its records in a store of their own (a FHIR "
+            out.append("a scope ([members], [access]): this organization keeps its records in a store of their own (a FHIR "
                        "server), which cannot be filtered by who is in a record: a type is scoped only in Nova's own "
                        "store")
         if rt.members:
@@ -1003,7 +1003,7 @@ class CatalogMixin:
         return out
 
     def _portal_problems(self, rt: schema.RecordType) -> list[str]:
-        """No portal kind, upload or checklist of the practice is about a record in a scope: the portal shows a person
+        """No portal kind, upload or checklist of the organization is about a record in a scope: the portal shows a person
         their own records, and they are not members of any scope."""
         from . import portal
         cfg = portal.config(self.pack)
@@ -1155,8 +1155,8 @@ class CatalogMixin:
         """Where a link of a module's type may point: at the core's types, its own module's and those of the modules
         it requires (as a type extends only those: ``_chain_problems``), never at any record (``*``). A link one
         module added to another's type by ``extends/`` is that module's, and reaches as far as it does. A link a type
-        takes from its parent as it is, or narrows, was checked on the parent. A practice's own type points where it
-        likes (a practice stands on every module it has)."""
+        takes from its parent as it is, or narrows, was checked on the parent. An organization's own type points where it
+        likes (an organization stands on every module it has)."""
         mine = self._owner_of("type", rt.id)
         if not mine:
             return []
@@ -1173,12 +1173,12 @@ class CatalogMixin:
             reach = {who} | self._module_reach(who)
             for t in x["to"]:
                 if t == "*":
-                    out.append(f"link {x['rel']!r}: to = [\"*\"] is for a practice's own types: a module's link names the "
+                    out.append(f"link {x['rel']!r}: to = [\"*\"] is for an organization's own types: a module's link names the "
                                f"record types it may point at")
                     continue
                 theirs = None if t in schema.bases() or t == schema.ROOT else self._owner_of("type", t)
                 if theirs is not None and theirs not in reach:
-                    whose = f"the {theirs} module's" if theirs else "the practice's own"
+                    whose = f"the {theirs} module's" if theirs else "the organization's own"
                     out.append(f"link {x['rel']!r}: {t} is {whose}, and the {who} module stands on its own: its links "
                                f"point at the core's types, its own and those of the modules it requires")
         return out
@@ -1189,14 +1189,14 @@ class CatalogMixin:
         a family's records at once."""
         out = []
         if not hasattr(self.records, "number_fn"):
-            out.append(f"extends: this practice keeps its records in a store of their own (a FHIR server), where a "
+            out.append(f"extends: this organization keeps its records in a store of their own (a FHIR server), where a "
                        f"type extends only the core's base types ({', '.join(sorted(schema.bases()))}), "
                        f"not {rt.extends}")
         mine, theirs = self._owner_of("type", rt.id), self._owner_of("type", rt.extends)
         if mine and theirs != mine:
             reach = self._module_reach(mine)
             if theirs not in reach:
-                whose = f"the {theirs} module's" if theirs else "the practice's own"
+                whose = f"the {theirs} module's" if theirs else "the organization's own"
                 out.append(f"extends: {rt.extends} is {whose}, and the {mine} module stands on its own: its types "
                            f"extend the core's, its own and those of the modules it requires")
         return out
@@ -1509,7 +1509,7 @@ class CatalogMixin:
         return self._def_get("view", vid, version) or (defaults.view(self, vid) if version is None else None)
 
     def view_ids(self) -> list[str]:
-        """Every view id: the practice's own, then the generated defaults (``nova/defaults.py``) it has not replaced."""
+        """Every view id: the organization's own, then the generated defaults (``nova/defaults.py``) it has not replaced."""
         own = self._def_ids("view")
         return own + [i for i in defaults.generate(self) if i not in own]
 
@@ -1551,7 +1551,7 @@ class CatalogMixin:
 
     # ------------------------------------------------------------------ skills
     def skills_now(self) -> dict:
-        """The skills the practice runs now: the active version of each (a pack's skill until it is changed)."""
+        """The skills the organization runs now: the active version of each (a pack's skill until it is changed)."""
         out = {}
         for sid in self._def_ids("skill"):
             sk = self._def_get("skill", sid)
@@ -1595,7 +1595,7 @@ class CatalogMixin:
         return self.db[table].find({col: did}, sort=[("version", DESC)])
 
     def check_definition(self, kind: str, source: str):
-        """Parse a definition and check it against this practice; raises DefinitionError with every problem."""
+        """Parse a definition and check it against this organization; raises DefinitionError with every problem."""
         if kind == "workflow":
             return self.check_workflow(source)
         if kind == "block":
@@ -1604,8 +1604,8 @@ class CatalogMixin:
         return self._def_parse(kind, source, self)
 
     def with_module_additions(self, kind: str, source: str) -> str:
-        """The practice's text for a definition with what modules added to the one in force put back after it;
-        Invalid if the text adds, changes, removes or redefines a module's additions (the practice owns its own text
+        """The organization's text for a definition with what modules added to the one in force put back after it;
+        Invalid if the text adds, changes, removes or redefines a module's additions (the organization owns its own text
         only: a module's lines change with the module)."""
         from .hub import Invalid
         try:
@@ -1653,7 +1653,7 @@ class CatalogMixin:
             self._defs_reset()
             broken = self._workflows_broken_by(kind, did)
             if broken:
-                raise Invalid(f"approving this {noun} would break workflows the practice runs", broken)
+                raise Invalid(f"approving this {noun} would break workflows the organization runs", broken)
             if kind == "type":
                 self._release_runs(actor, before, None)
                 self._scopes_given(before, did)
@@ -1786,7 +1786,7 @@ class CatalogMixin:
         from .hub import Denied, Invalid
         if actor.get("kind") != "person":
             raise Denied("a definition is retired by a person, never an agent")
-        self.require(actor, "policy_owner", "practice:main", f"retire {kind}s")
+        self.require(actor, "policy_owner", "organization:main", f"retire {kind}s")
         row = self._retirable(kind, did)
         if self.retire_request(kind, did):
             raise Invalid(f"retiring the {kind} {did} is already proposed: another policy owner approves or withdraws it")
@@ -1806,7 +1806,7 @@ class CatalogMixin:
         from .hub import Denied, Invalid
         if actor.get("kind") != "person":
             raise Denied("a definition is retired by a person, never an agent")
-        self.require(actor, "policy_owner", "practice:main", f"approve retiring {kind}s")
+        self.require(actor, "policy_owner", "organization:main", f"approve retiring {kind}s")
         req = self.retire_request(kind, did)
         if not req:
             raise Invalid(f"nobody has proposed retiring the {kind} {did}")
@@ -1827,7 +1827,7 @@ class CatalogMixin:
         if not req:
             raise Invalid(f"nobody has proposed retiring the {kind} {did}")
         if actor["id"] != req["by"]:
-            self.require(actor, "policy_owner", "practice:main", f"withdraw retiring {kind}s")
+            self.require(actor, "policy_owner", "organization:main", f"withdraw retiring {kind}s")
         with self.db:
             self.db.del_setting(f"retire_request:{kind}:{did}")
             self.track.append(actor, f"{kind}.retire_withdrawn", f"{kind}:{did}", data={"version": req["version"]})

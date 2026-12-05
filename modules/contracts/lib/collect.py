@@ -39,7 +39,7 @@ def held_keys(hub, batch_id: str) -> set:
 
 
 def narrowed_words(cfg: dict) -> str:
-    """What the batch was narrowed by, in a line a reader takes in: the agencies, the programs and the words the practice's
+    """What the batch was narrowed by, in a line a reader takes in: the agencies, the programs and the words the organization's
     settings follow ("Agencies: DOE, NSF · Programs: SBIR, STTR · Keywords: python, cloud"); a list left empty follows all."""
     def part(label, words, every, most=8):
         shown = ", ".join(words[:most]) + (f" and {len(words) - most} more" if len(words) > most else "")
@@ -50,7 +50,7 @@ def narrowed_words(cfg: dict) -> str:
 
 def build(hub, cfg: dict, batch: dict, solicitations: list[dict], *, by_agency: bool) -> dict:
     """The rows, the snapshot and the counts a batch is written with, from solicitations as they were read: filtered by the
-    practice's programs (and, for an export, its agencies) and keywords, without what an earlier batch holds, at most
+    organization's programs (and, for an export, its agencies) and keywords, without what an earlier batch holds, at most
     ``max_topics``. ``left_out`` counts the topics that matched and were not kept (held already, or past the most)."""
     src = _lb().source
     narrowed = src.narrow(cfg, solicitations, by_agency=by_agency)
@@ -103,7 +103,7 @@ def from_export(hub, batch: dict) -> dict:
     except Exception:  # noqa: BLE001 - a file a stranger made can be any shape: it is refused in words, never a server error
         raise ValueError("the attached export has a shape Nova cannot read: export JSON or CSV from SBIR.gov again") from None
     if not built["rows"]:
-        raise ValueError("The export holds no new topics for the agencies, programs and words the practice follows"
+        raise ValueError("The export holds no new topics for the agencies, programs and words the organization follows"
                          + (f" ({built['left_out']} matched, and an earlier batch has them or this one is full)" if built["left_out"] else "")
                          + ". Attach another export, or choose Close without topics.")
     return built
@@ -170,7 +170,7 @@ BACKOFF = (300, 1800)    # seconds to wait after a first and a second failure in
 
 
 def _instant(hub, now):
-    """``now`` as an aware UTC instant (the tick's own time; a naive one is the practice's wall time)."""
+    """``now`` as an aware UTC instant (the tick's own time; a naive one is the organization's wall time)."""
     from nova import clock
     return clock.utc(now, hub.engine.zone())
 
@@ -224,7 +224,7 @@ def _step(hub, cfg: dict, batch: dict, now) -> dict:
     agencies = cfg["agencies"] or [""]
     fresh = {"agency": 0, "start": 0, "rows": cf.PAGE_ROWS, "pages": 0, "found": [], "agencies": agencies}
     state = {**fresh, **(_load(hub).get(batch["id"]) or {})}
-    if state.get("agencies") != agencies:   # the practice changed the agencies it follows: read them from the start
+    if state.get("agencies") != agencies:   # the organization changed the agencies it follows: read them from the start
         state = fresh
     if state.get("until") and _instant(hub, now) < datetime.fromisoformat(state["until"]):
         return {"batch": ref, "waiting": state["until"]}
@@ -274,9 +274,9 @@ def collect(hub, now) -> dict:
 
 # ------------------------------------------------------------------------------------------------ opening the month
 def act_open_batch(engine, run, step, params, actor):
-    """``contracts.open-batch``: the monthly workflow's one automation. Makes this month's batch ("Contract topics: December 2026", the practice's ``name`` first, keeper:
-    the lead the practice's settings name, when they hold the lead role; else whoever started the run, when that is a lead; else a
-    lead) in the practice's contracts space (a wiki space found by its name or key, or made when it is not there), and does
+    """``contracts.open-batch``: the monthly workflow's one automation. Makes this month's batch ("Contract topics: December 2026", the organization's ``name`` first, keeper:
+    the lead the organization's settings name, when they hold the lead role; else whoever started the run, when that is a lead; else a
+    lead) in the organization's contracts space (a wiki space found by its name or key, or made when it is not there), and does
     nothing when the month already has one. The batch's own workflow starts with it, and the clock's collection fills it."""
     hub, cf = engine.hub, _lb().config
     cfg = cf.settings(hub)
@@ -290,7 +290,7 @@ def act_open_batch(engine, run, step, params, actor):
     owner = next((w for w in (cfg["lead"], started) if w in leads), None) or (sorted(leads)[0] if leads else None)
     if owner is None:
         raise ValueError("no one holds the contracts lead role, so there is no one to review the month's topics: give someone the "
-                         "role (and name them as lead in [practice.contracts])")
+                         "role (and name them as lead in [organization.contracts])")
     space = _lb().pages.ensure_space(hub, actor, cfg, owner)
     made = hub.create_record(actor, "ContractBatch", {"title": f"{cfg['name']} topics: {cf.month_words(period)}", "period": period, "keeper": owner,
                                                   **_lb().pages.under(space)}, run_id=run.get("id"))

@@ -66,7 +66,7 @@ def test_a_view_counts_and_searches_as_any_view_does(yard):  # noqa: F811
 def test_a_generated_list_is_in_the_sidebar_only_where_the_type_has_no_entry(yard):  # noqa: F811
     hub, _ = yard
     mel = hub.member("mel")
-    ids = [v.id for v in hub.views_for(mel)]   # the practice stands on the base, so every type has its list
+    ids = [v.id for v in hub.views_for(mel)]   # the organization stands on the base, so every type has its list
     assert ids[0] == "yard-board" and "base-job-list" in ids and "base-survey-list" in ids and "base-holder-list" in ids
     assert not any(i.startswith("base-survey-in") for i in ids)          # an owner's tab is no sidebar link
     side = [v.id for v in _app(hub)._sidebar_views(mel)]
@@ -76,7 +76,7 @@ def test_a_generated_list_is_in_the_sidebar_only_where_the_type_has_no_entry(yar
     assert 'href="/views/base-job-list"' in page and 'href="/views/base-holder-list"' not in page
 
 
-def test_the_defaults_are_off_where_the_practice_is_not_on_the_base(yard, monkeypatch):  # noqa: F811
+def test_the_defaults_are_off_where_the_organization_is_not_on_the_base(yard, monkeypatch):  # noqa: F811
     hub, _ = yard
     mel = hub.member("mel")
     monkeypatch.setattr(defaults, "enabled", lambda c: False)

@@ -143,7 +143,7 @@ def test_ollama_lists_its_installed_models_and_which_see(monkeypatch):
 
 def test_the_gateway_offers_what_its_servers_serve_and_names_one_that_does_not_answer(monkeypatch):
     """Ollama's models, LiteLLM's only when its proxy is configured, a model off the premises only when the server
-    allows them (saying for whom the practice has listed it, and where it goes), and always ``standin``: what an
+    allows them (saying for whom the organization has listed it, and where it goes), and always ``standin``: what an
     agent's profile form offers. An Ollama cloud model is off the premises, however near its server."""
     class Served:
         def __init__(self, external, names):
@@ -187,7 +187,7 @@ def test_the_gateway_offers_what_its_servers_serve_and_names_one_that_does_not_a
 
 
 def test_an_ollama_server_or_model_off_the_premises_is_external(monkeypatch):
-    """A server on the practice's network (loopback, a private address, a name that resolves only to those) is on the
+    """A server on the organization's network (loopback, a private address, a name that resolves only to those) is on the
     premises; one elsewhere, or a name that does not resolve, is not; nor is an Ollama cloud model, wherever its
     server is."""
     import socket

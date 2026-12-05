@@ -52,12 +52,12 @@ def handle(app, method: str, path: str, headers: dict, body: bytes) -> tuple[int
     me = hub.authenticate(token, scope="portal") if token else None
     cfg = config(hub.pack)
     if me is None or not cfg or me["id"] != cfg.get("member"):
-        return _json(401, {"error": "a portal token of the practice's [portal] member"})
+        return _json(401, {"error": "a portal token of the organization's [portal] member"})
     try:
         p = _portal(app)
     except ValueError as exc:
         print(f"portal closed: {exc}")
-        return _json(503, {"error": "closed", "says": "Online booking is closed for now. Call the practice."})
+        return _json(503, {"error": "closed", "says": "Online booking is closed for now. Call the organization."})
     why = p.closed()
     if why:
         print(f"portal closed: {why}")

@@ -70,7 +70,7 @@ OWNED = {"AllergyIntolerance": "Patient", "Consent": "Patient", "Condition": "Pa
 
 @pytest.fixture
 def clinic(monkeypatch):
-    """The clinic practice with its team and no demo data: one patient, and a server."""
+    """The clinic organization with its team and no demo data: one patient, and a server."""
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv("NOVA_ALLOW_EXTERNAL_MODELS", raising=False)
     def build(hub):

@@ -38,7 +38,7 @@ def flaky(hub, now):
 TICKS = {"pollers.poll": {"every": 60, "run": poll}, "pollers.flaky": {"every": 30, "run": flaky}}
 '''
 
-T0 = datetime(2026, 12, 2, 10, 0, 0)  # the practice's wall time
+T0 = datetime(2026, 12, 2, 10, 0, 0)  # the organization's wall time
 
 
 @pytest.fixture
@@ -106,7 +106,7 @@ def test_a_clash_between_two_parts_is_refused_in_words(hub):
     mine.ticks = {"dms.poll": {"every": 60, "run": lambda hub, now: None}}
     theirs = packmod.load_module("dms")
     theirs.ticks = {"dms.poll": {"every": 60, "run": lambda hub, now: None}}  # another function, the same id
-    with pytest.raises(ValueError, match="module dms: ticks dms.poll already exist in this practice"):
+    with pytest.raises(ValueError, match="module dms: ticks dms.poll already exist in this organization"):
         packmod.add_module(mine, theirs)
     assert "dms.poll" in mine.ticks and theirs not in mine.modules  # nothing was half done
 

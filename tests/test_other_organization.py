@@ -1,4 +1,4 @@
-"""The core is practice-agnostic: an accounting practice runs on it with no medical code."""
+"""The core is organization-agnostic: an accounting organization runs on it with no medical code."""
 
 from pathlib import Path
 
@@ -17,7 +17,7 @@ def firm(monkeypatch):
     return snapshot_hub("accounting", PACK, lambda h: h.install(PACK))
 
 
-def test_an_accounting_practice_files_a_return(firm):
+def test_an_accounting_organization_files_a_return(firm):
     lee, kim = firm.member("lee"), firm.member("kim")
     client = firm.create_record(kim, "Client", {"name": [{"text": "Avery Boudreau"}]})
     for kind, amount in (("T4", 52000), ("T5", 310.5)):
@@ -106,7 +106,7 @@ def test_a_pack_type_keeps_the_base_contract_or_is_refused():
     assert visit.extends == "Booking" and visit.field("start")["type"] == "datetime" and visit.is_a("Booking")
 
 
-def test_a_module_reference_to_subject_takes_the_practices_subjects(firm):
+def test_a_module_reference_to_subject_takes_the_organizations_subjects(firm):
     """A module says target = ["Subject"] (a CAPA about whoever the work is about): any type extending it fits."""
     from nova import schema
     capa = schema.parse('id = "Finding"\ndata_class = "profile"\n[[field]]\nname = "about"\ntype = "reference"\n'
@@ -120,7 +120,7 @@ def test_a_module_reference_to_subject_takes_the_practices_subjects(firm):
     assert firm.concrete(["Subject", "TaxSlip"]) == ["Client", "TaxSlip"]
 
 
-def test_a_practice_without_a_portal_has_none(firm):
+def test_an_organization_without_a_portal_has_none(firm):
     """``[portal]`` is a pack's choice: a firm that sets none loads, and has no portal to serve."""
     from nova.portal import Portal, check_config
     assert firm.pack.portal == {} and check_config(firm.pack) == []

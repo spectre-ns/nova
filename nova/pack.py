@@ -1,13 +1,13 @@
-"""A practice and its parts: what makes a hub a general practice, a dental office, a law firm or any other practice.
+"""An organization and its parts: what makes a hub a general practice, a dental office, a law firm or any other organization.
 
-A practice is a **custom overlay** (``<overlay>/pack.toml``, with ``base = "base"``): one client's practice, standing on
+An organization is a **custom overlay** (``<overlay>/pack.toml``, with ``base = "base"``): one client's organization, standing on
 the base organization (``base/``) and on the modules it ``requires``. It is a directory:
 
-    pack.toml          the practice's settings, roles, data classes and grants, events, calendar, members, portal,
-                       ``requires = [...]`` (the modules it builds on) and ``base = "base"``; any ``[practice]`` key
-                       or top-level key it sets replaces the base's (a ``[practice]`` key at a time, any other key whole)
+    pack.toml          the organization's settings, roles, data classes and grants, events, calendar, members, portal,
+                       ``requires = [...]`` (the modules it builds on) and ``base = "base"``; any ``[organization]`` key
+                       or top-level key it sets replaces the base's (a ``[organization]`` key at a time, any other key whole)
     types/*.toml       its own record types (``nova/schema.py``), and ``[types.<TypeId>]`` words for a module's types
-    workflows/*.toml   the starting workflows (a practice changes them through change control)
+    workflows/*.toml   the starting workflows (an organization changes them through change control)
     skills/*.toml      what agents know how to do: instructions and the shape of their answer
     blocks/*.toml      reusable, parameterised steps: python code, injected prompts, external engine calls
     views/*.toml       screens and dashboards (``nova/views.py``)
@@ -19,27 +19,27 @@ has itself: a type, workflow, skill, block or view by its id. An overlay builds 
 on another overlay. Two clinics on the clinic module can choose different modules.
 
 An overlay may also say a module's type's ``key``, ``label``, ``plural`` and ``summary`` (``[types.<TypeId>]``) without
-replacing the type (``_apply_type_words``): the practice chooses its own record keys and words for what a module brings.
+replacing the type (``_apply_type_words``): the organization chooses its own record keys and words for what a module brings.
 
 A **module** (``modules/<id>/module.toml``: document control, quality, product lifecycle...) has the same layout with
-``[module]`` in place of ``[practice]``, and a ``pack.py`` (with ``lib/``) of its own: deterministic actions, context
+``[module]`` in place of ``[organization]``, and a ``pack.py`` (with ``lib/``) of its own: deterministic actions, context
 providers, stand-in answers, summaries, ``UPGRADES``, ``TICKS``, ``OUTSIDE`` and ``UNREAD`` (``nova/web_access.py``).
 A ``facts``, ``summarize`` or stand-in that takes an ``is_a`` argument is given the hub's ``is_a(type, base)``, so it
 treats a record by its type's family rather than by its exact type. Each ``lib/<name>.py`` runs first, in name order,
 as a module of its own that sees ``pack`` (pack.py's module) and ``lib``; pack.py then runs. One hash covers pack.py
 and every lib file, and only the bytes that were hashed run (``code_sha256``). It adds roles, data classes, grants, events, types, workflows, blocks, skills
-and views to whatever practice it is installed in; its workflow, block and view ids start with ``<module id>-``.
+and views to whatever organization it is installed in; its workflow, block and view ids start with ``<module id>-``.
 
 A **connector** (``connectors/<id>/connector.toml``, ``nova/connectors.py``) comes from outside Nova (a code host, mail,
 chat) and attaches to the overlay (``connectors = ["<id>"]``, settings under ``[connectors.<id>]``) rather than sitting
 in the module stack: it has the same layout and hook tables as a module, ``needs`` modules the overlay requires, and
 adds only to those modules' definitions.
 
-Everything here is a first version: once installed, the practice owns it and changes it through change control.
-``nova overlay status`` shows how a newer overlay differs from what the practice runs, and ``overlay upgrade`` turns the
+Everything here is a first version: once installed, the organization owns it and changes it through change control.
+``nova overlay status`` shows how a newer overlay differs from what the organization runs, and ``overlay upgrade`` turns the
 differences into proposals for a policy owner to approve.
 
-The core knows no trade: what a practice does is in its modules and overlay.
+The core knows no trade: what an organization does is in its modules and overlay.
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ from pathlib import Path
 from . import overlay_scripts
 from .fields import check_spec, normalize
 
-# Overlays (a practice's own choices on the base organization) are normally in the client's own tree, found through
+# Overlays (an organization's own choices on the base organization) are normally in the client's own tree, found through
 # NOVA_OVERLAYS (a path list, os.pathsep) or passed by path. The directory beside the source holds the examples and demos.
 OVERLAYS_DIRS: list[Path] = ([Path(d) for d in os.environ["NOVA_OVERLAYS"].split(os.pathsep) if d]
                              if os.environ.get("NOVA_OVERLAYS")
@@ -78,7 +78,7 @@ class Skill:
     output: list[dict]
     source: str = ""
     reading: dict | None = None  # how a picture its step carries is read first (``[reading]``, :func:`parse_reading`)
-    practice_rules: bool = True  # False: the practice's ``agent_rules`` are not said to this skill's agent
+    organization_rules: bool = True  # False: the organization's ``agent_rules`` are not said to this skill's agent
     chat: bool = False  # True: how the agent talks with a person; its instructions are said to it in every chat
 
 
@@ -97,7 +97,7 @@ def taken(fn, **offered) -> dict:
 class Pack:
     id: str
     dir: Path
-    practice: dict
+    organization: dict
     roles: list[dict]
     data_classes: list[dict]
     grants: dict
@@ -132,19 +132,19 @@ class Pack:
     view_sources: dict = field(default_factory=dict)
     events: list = field(default_factory=list)
     version: str = "0"
-    kind: str = "practice"           # or "module", or "connector" (``nova/connectors.py``)
+    kind: str = "organization"           # or "module", or "connector" (``nova/connectors.py``)
     modules: list = field(default_factory=list)   # overlay Packs (kind = "module") installed with this one
     module_sha256: str = ""          # of the code (a module's pack.py and lib/, an overlay's scripts/): written to the track at install and upgrade
     digest: str = ""                 # of every file in the module: what a second policy owner reviews
-    skills_fn: object = None         # set by the hub: the skills the practice runs now (under change control)
-    types_fn: object = None          # set by the hub: the record types the practice has now
+    skills_fn: object = None         # set by the hub: the skills the organization runs now (under change control)
+    types_fn: object = None          # set by the hub: the record types the organization has now
     requires: list = field(default_factory=list)  # modules this one builds on (a CAPA points at a controlled Document)
     requires_version: dict = field(default_factory=dict)  # the least version of each it needs ("inventory>=6"): id → "6"
     extensions: dict = field(default_factory=dict)  # (kind, id) -> TOML that adds to another part's type or view
     portal: dict = field(default_factory=dict)      # [portal]: the online booking portal (``nova/portal.py``)
     models: dict = field(default_factory=dict)      # [[models.hosted]]: models off the premises, and who may use them
     internet: dict = field(default_factory=dict)    # [internet]: the agents with internet access, and what they may reach
-    base: str = ""                   # a practice's (an overlay's) ``base``: the base organization; "" for a module or connector
+    base: str = ""                   # an organization's (an overlay's) ``base``: the base organization; "" for a module or connector
     named_modules: dict = field(default_factory=dict)  # each module the overlay's ``modules`` list names: "overlay" (``module_reasons``)
     connectors: list = field(default_factory=list)  # Packs (kind = "connector") the overlay attaches: from outside, not in the module stack
     connector_settings: dict = field(default_factory=dict)  # the overlay's ``[connectors.<id>]`` tables: id -> settings
@@ -165,7 +165,11 @@ class Pack:
     def all_parts(self) -> list["Pack"]:
         return [self, *self.modules, *self.connectors]
 
-    # --- lookups, across the practice and its modules
+    @property
+    def practice(self) -> dict:  # the older name of ``organization``, for code a client wrote before the word changed
+        return self.organization
+
+    # --- lookups, across the organization and its modules
     def event_label(self, action: str) -> str | None:
         """The label a pack or module declares for an event (``[[events]]``: ``id``, ``label``), as the track names it."""
         for part in self.all_parts():
@@ -193,10 +197,10 @@ class Pack:
         return {k: v for p in self.all_parts() for k, v in p.skills.items()}
 
     def member_types(self) -> set[str]:
-        """Record types whose references name a member of the practice (``Practitioner/<member id>``)."""
-        return set(self.practice.get("member_types", ["Member"])) | {"Member"}
+        """Record types whose references name a member of the organization (``Practitioner/<member id>``)."""
+        return set(self.organization.get("member_types", ["Member"])) | {"Member"}
 
-    # --- the subjects: who or what the practice's work is about (a patient; a client and a matter; a customer and a
+    # --- the subjects: who or what the organization's work is about (a patient; a client and a matter; a customer and a
     # product). Each has its own pages; the first is the main one, where the top bar searches.
     @property
     def subject(self) -> dict:
@@ -208,15 +212,15 @@ class Pack:
         return self.subject.get("type", "")
 
     def subject_decl(self, type_or_ref) -> dict | None:
-        """What the practice says of a subject type (its words, its path), or None when the type is not one of its
+        """What the organization says of a subject type (its words, its path), or None when the type is not one of its
         ``[[subjects]]`` (a type that extends Subject without being declared has the pages every record has)."""
         t = str(type_or_ref or "").split("/", 1)[0]
         return next((sd for sd in self.subjects if sd["type"] == t), None)
 
     def facts(self, rec: dict, today=None, is_a=None) -> dict | None:
-        """The headline facts on a subject's page, when a module's or the practice's code says (``facts``); else
+        """The headline facts on a subject's page, when a module's or the organization's code says (``facts``); else
         None, and the core shows the type's ``fact = true`` fields. A module answers for the subject types it
-        defines and the practice for the rest, so the first answer wins. ``today`` (the practice's date) and
+        defines and the organization for the rest, so the first answer wins. ``today`` (the organization's date) and
         ``is_a`` (the hub's) go to a ``facts`` that takes them."""
         for part in [*self.modules, self]:
             fn = getattr(part.module, "facts", None) if part.module else None
@@ -230,9 +234,9 @@ class Pack:
         return None
 
     def summarize(self, rec: dict, is_a=None) -> str | None:
-        """A record's name, when a module's or the practice's code gives one (``summarize``); else None, and the
+        """A record's name, when a module's or the organization's code gives one (``summarize``); else None, and the
         core names it from its type's ``title``. ``is_a`` (the hub's) goes to a ``summarize`` that takes it."""
-        for part in [*self.modules, self]:  # a module summarizes its own types; the practice the rest
+        for part in [*self.modules, self]:  # a module summarizes its own types; the organization the rest
             fn = getattr(part.module, "summarize", None) if part.module else None
             if fn:
                 try:
@@ -253,7 +257,7 @@ class Pack:
         skills = self.skills_fn() if self.skills_fn else self.all_skills()
         types = self.types_fn() if self.types_fn else set(self.record_types())
         if wf.record and wf.record not in types:
-            problems.append(f"record: {wf.record!r} is not a record type of this practice")
+            problems.append(f"record: {wf.record!r} is not a record type of this organization")
         for r in wf.starters:
             if r not in roles:
                 problems.append(f"trigger.starters: there is no role {r!r}")
@@ -308,7 +312,7 @@ SKILL_ID = re.compile(r"[a-z][a-z0-9\-]*")
 
 def parse_skill(source: str) -> Skill:
     """A skill: what an agent is told to do, and the shape of its answer (``kind = "skill"`` under change control).
-    ``practice_rules = false``: its work touches nothing the practice's own rules for its agents (``agent_rules``,
+    ``organization_rules = false``: its work touches nothing the organization's own rules for its agents (``agent_rules``,
     written for its trade) are about, so they are not said to it: a module that no one trade owns says so for its
     skills, or an agent would carry a trade's words into work that has none. ``chat = true``: this skill is how its
     agent talks with a person, so its instructions are said to the agent in every chat (``Chat._rules``); a skill
@@ -319,6 +323,8 @@ def parse_skill(source: str) -> Skill:
         s = tomllib.loads(source)
     except tomllib.TOMLDecodeError as exc:
         raise DefinitionError([f"The skill is not valid TOML: {exc}"]) from None
+    if "practice_rules" in s and "organization_rules" not in s:  # the older name of the key, in a skill kept as written
+        s["organization_rules"] = s.pop("practice_rules")
     problems = []
     sid = str(s.get("id", ""))
     if not SKILL_ID.fullmatch(sid) or sid == "new":
@@ -328,15 +334,15 @@ def parse_skill(source: str) -> Skill:
     problems += [q for spec in s.get("output", []) for q in check_spec(spec)]
     reading, more = parse_reading(s.get("reading"), s.get("output", []))
     problems += more
-    if not isinstance(s.get("practice_rules", True), bool):
-        problems.append("practice_rules: true or false")
+    if not isinstance(s.get("organization_rules", True), bool):
+        problems.append("organization_rules: true or false")
     if not isinstance(s.get("chat", False), bool):
         problems.append("chat: true or false")
     if problems:
         raise DefinitionError(problems)
     return Skill(id=sid, title=str(s.get("title", sid)), instructions=str(s.get("instructions", "")).strip(),
                  output=[normalize(f) for f in s.get("output", [])], source=source, reading=reading,
-                 practice_rules=s.get("practice_rules", True), chat=s.get("chat", False))
+                 organization_rules=s.get("organization_rules", True), chat=s.get("chat", False))
 
 
 READ_KEY = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
@@ -475,22 +481,22 @@ SUBJECT_KEYS = {"type", "label", "plural", "path", "icon", "registered_event", "
 SUBJECT_ICONS = ("people", "records", "list", "board", "team", "module")
 
 
-def _subjects(doc: dict, kind: str = "practice") -> list[dict]:
-    """Who and what the practice's work is about. The pack says so (``[[subjects]]``, each with ``type = "Patient"``,
+def _subjects(doc: dict, kind: str = "organization") -> list[dict]:
+    """Who and what the organization's work is about. The pack says so (``[[subjects]]``, each with ``type = "Patient"``,
     ``"Client"``, ``"Product"``): the core assumes no profession, and not that there is only one."""
     import difflib
     if "subject" in doc:
-        raise ValueError("pack.toml: [subject] is written [[subjects]] (a practice may have several; the first is "
+        raise ValueError("pack.toml: [subject] is written [[subjects]] (an organization may have several; the first is "
                          "the main one)")
     rows = doc.get("subjects", [])
-    if kind != "practice":
+    if kind != "organization":
         if rows:
-            raise ValueError(f"{UNIT_FILES[kind]}: a {kind} adds to a practice; the practice's [[subjects]] say who its work "
+            raise ValueError(f"{UNIT_FILES[kind]}: a {kind} adds to an organization; the organization's [[subjects]] say who its work "
                              "is about")
         return []
     if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
         raise ValueError("pack.toml: [[subjects]] is required: at least one, each with the type (extending the "
-                         "core's Subject) that the practice's work is about")
+                         "core's Subject) that the organization's work is about")
     out = []
     for s in rows:
         t = s.get("type")
@@ -524,7 +530,7 @@ def _subjects(doc: dict, kind: str = "practice") -> list[dict]:
 
 
 def subjects_from_pinned(old: dict) -> list[dict]:
-    """The ``[[subjects]]`` a practice's pinned ``subject`` (the one subject a hub put into force before a practice
+    """The ``[[subjects]]`` an organization's pinned ``subject`` (the one subject a hub put into force before an organization
     could name several) reads as: the same type, words and path; what it never said is the default."""
     if not isinstance(old, dict):
         raise ValueError("a pinned subject is a table")
@@ -551,8 +557,8 @@ def _extensions(d: Path) -> dict:
     signatures, lifecycle moves, columns, widgets, or a workflow's states and edges (``[[state]]``, ``[[edge]]``; work
     on a state it has, ``[[state]] state = "<id>"`` with ``[[state.work]]``; automations on an edge it has,
     ``[[edge]] edge = "<id>"`` with ``[[edge.do]]``: ``nova/states.py``) a module adds to a definition another
-    part of the practice owns. A practice changes or removes what others own through change control. Only additions:
-    every value is a list of tables (``[[field]]``, ``[[lifecycle.transition]]``), appended to what the practice has."""
+    part of the organization owns. An organization changes or removes what others own through change control. Only additions:
+    every value is a list of tables (``[[field]]``, ``[[lifecycle.transition]]``), appended to what the organization has."""
     out = {}
     for sub, kind in EXTENDS.items():
         for p in sorted((d / "extends" / sub).glob("*.toml")) if (d / "extends" / sub).is_dir() else []:
@@ -581,14 +587,14 @@ def _merged_ext(layers: list[Path]) -> dict:
     return {k: v for d in layers for k, v in _extensions(d).items()}
 
 
-def find(name_or_path: str, kind: str = "practice") -> Path:
-    """A practice (an overlay) by path, or by name in the overlays directories (a name in two is refused, never one
+def find(name_or_path: str, kind: str = "organization") -> Path:
+    """An organization (an overlay) by path, or by name in the overlays directories (a name in two is refused, never one
     picked); a module by path or by name in the modules."""
     p = Path(name_or_path)
-    marker = "pack.toml" if kind == "practice" else "module.toml"
+    marker = "pack.toml" if kind == "organization" else "module.toml"
     if (p / marker).exists():
         return p.resolve()
-    if kind == "practice":
+    if kind == "organization":
         seen = {(top / name_or_path).resolve(): top for top in OVERLAYS_DIRS if (top / name_or_path / marker).exists()}
         if len(seen) > 1:
             raise ValueError(f"{name_or_path} is found in more than one place ({', '.join(map(str, seen.values()))}): "
@@ -597,13 +603,13 @@ def find(name_or_path: str, kind: str = "practice") -> Path:
             return next(iter(seen))
     elif (MODULES_DIR / name_or_path / marker).exists():
         return (MODULES_DIR / name_or_path).resolve()
-    raise FileNotFoundError(f"no {kind} {'overlay' if kind == 'practice' else ''} at {name_or_path}".replace("  ", " "))
+    raise FileNotFoundError(f"no {kind} {'overlay' if kind == 'organization' else ''} at {name_or_path}".replace("  ", " "))
 
 
 def load_module(name_or_path: str, expect_sha256: str | None = None, *, run_code: bool = True,
                 expect_digest: str | None = None) -> Pack:
     """An overlay module (document control, quality, product lifecycle...): a pack with ``[module]`` instead of
-    ``[practice]``. ``expect_sha256``: the pack.py that was installed; other code is refused before it runs.
+    ``[organization]``. ``expect_sha256``: the pack.py that was installed; other code is refused before it runs.
     ``expect_digest``: every file as it was reviewed and installed (code and definitions); a module whose files differ
     is refused before its code runs. ``run_code=False`` reads its definitions only (to list or plan it), without
     running its pack.py."""
@@ -658,10 +664,10 @@ def check_base_dir(d: Path) -> None:
 @dataclass
 class BaseOrg:
     """The base organization as read from disk, for a caller that wants what it holds (settings, roles, members, views,
-    skills) without an overlay: the hub's defaults, the CLI's status. ``practice`` is its ``[base]`` table."""
+    skills) without an overlay: the hub's defaults, the CLI's status. ``organization`` is its ``[base]`` table."""
     dir: Path
     version: str
-    practice: dict
+    organization: dict
     roles: list
     members: list
     requires: list
@@ -675,15 +681,15 @@ class BaseOrg:
 def load_base() -> BaseOrg:
     """Read the base organization (``find_base``): a clean call for the hub, the CLI and the tests. Runs no code."""
     d = find_base()
-    doc = _layer_doc(d, "practice")
+    doc = _layer_doc(d, "organization")
     needs = _merged_requires([doc], "the base organization")
     skills = {}
     for p in sorted((d / "skills").glob("*.toml")):
         sk = parse_skill(p.read_text())
         skills[sk.id] = sk
     workflows = {tomllib.loads(p.read_text())["id"]: p.read_text() for p in sorted((d / "workflows").glob("*.toml"))}
-    return BaseOrg(dir=d, version=str(doc.get("version") or doc["practice"].get("version", "0")),
-                   practice=doc["practice"], roles=list(doc.get("roles", [])), members=list(doc.get("members", [])),
+    return BaseOrg(dir=d, version=str(doc.get("version") or doc["organization"].get("version", "0")),
+                   organization=doc["organization"], roles=list(doc.get("roles", [])), members=list(doc.get("members", [])),
                    requires=[r for r, _ in needs], requires_version={r: v for r, v in needs if v},
                    view_sources=_sources(d / "views"), skills=skills, workflow_sources=workflows,
                    digest=_files_digest(d))
@@ -691,21 +697,35 @@ def load_base() -> BaseOrg:
 
 def _layer_doc(d: Path, kind: str) -> dict:
     """One layer's toml: a pack's ``pack.toml`` or a module's ``module.toml`` as it is, the base organization's
-    ``base.toml`` with its ``[base]`` table read as ``[practice]``, which is how the layers are laid over each other."""
-    if kind == "practice" and (d / "base.toml").exists():
+    ``base.toml`` with its ``[base]`` table read as ``[organization]``, which is how the layers are laid over each other."""
+    if kind == "organization" and (d / "base.toml").exists():
         doc = tomllib.loads((d / "base.toml").read_text())
-        doc["practice"] = doc.pop("base", {})
+        doc["organization"] = doc.pop("base", {})
         return doc
-    return tomllib.loads((d / UNIT_FILES[kind]).read_text())
+    doc = tomllib.loads((d / UNIT_FILES[kind]).read_text())
+    return older_table_name(doc, d.name) if kind == "organization" else doc
+
+
+def older_table_name(doc: dict, where: str) -> dict:
+    """An overlay written before the word changed says ``[practice]`` (and ``[practice.<module>]``, ``[[practice.qms.
+    review_figures]]``) where it now says ``[organization]``: the older name is read as the new one. Both in one file
+    is refused, since which one holds the settings would be a guess."""
+    if "practice" in doc:
+        if "organization" in doc:
+            raise ValueError(f"the overlay {where}: its pack.toml has both [practice] and [organization]; they are the "
+                             f"same table (an older name for it), so keep [organization] and move what [practice] "
+                             f"says into it")
+        doc["organization"] = doc.pop("practice")
+    return doc
 
 
 def _merged_requires(docs: list[dict], where: str) -> list[tuple[str, str | None]]:
-    """What a practice builds on, from every layer, base first: a layer's ``[practice] requires`` and its top-level
+    """What an organization builds on, from every layer, base first: a layer's ``[organization] requires`` and its top-level
     ``requires`` (an overlay's way of saying which modules it stands on), as ``("id", least version or None)``. A layer
     adds to what the layers under it require and never drops one; one module named twice keeps the later version."""
     out: dict[str, str | None] = {}
     for doc in docs:
-        for r in [*(doc.get("practice", {}).get("requires") or []), *(doc.get("requires") or [])]:
+        for r in [*(doc.get("organization", {}).get("requires") or []), *(doc.get("requires") or [])]:
             mid, ver = parse_require(where, r)
             if mid not in out or (ver and version_key(ver) > version_key(out[mid])):
                 out[mid] = ver or out.get(mid)
@@ -713,35 +733,35 @@ def _merged_requires(docs: list[dict], where: str) -> list[tuple[str, str | None
 
 
 def _layers(pack_dir: Path, kind: str) -> list[Path]:
-    """The directories a unit is read from, base first: a practice (an overlay) is ``[base organization, overlay]``
+    """The directories a unit is read from, base first: an organization (an overlay) is ``[base organization, overlay]``
     (``base = "base"``: ``find_base``); a module or connector is itself alone."""
-    if kind != "practice":
+    if kind != "organization":
         return [pack_dir]
     base = tomllib.loads((pack_dir / "pack.toml").read_text()).get("base")
     if not base:
-        raise ValueError(f"the practice {pack_dir.name}: it names no base: a practice is an overlay on the base "
+        raise ValueError(f"the organization {pack_dir.name}: it names no base: an organization is an overlay on the base "
                          f"organization, so its pack.toml says base = \"{BASE_ID}\"")
     if base != BASE_ID:
-        raise ValueError(f"the practice {pack_dir.name}: base = {base!r}: an overlay stands on the base organization "
+        raise ValueError(f"the organization {pack_dir.name}: base = {base!r}: an overlay stands on the base organization "
                          f"(base = \"{BASE_ID}\") and on the modules it requires, not on another overlay or a pack")
     if (pack_dir / "pack.py").exists() or (pack_dir / "lib").exists():
-        raise ValueError(f"the practice {pack_dir.name}: an overlay brings no pack.py or lib/: its own code is "
+        raise ValueError(f"the organization {pack_dir.name}: an overlay brings no pack.py or lib/: its own code is "
                          f"scripts/ (a module brings the rest)")
     base_dir = find_base()
     if base_dir == pack_dir.resolve():
-        raise ValueError(f"the practice {pack_dir.name}: base names itself")
+        raise ValueError(f"the organization {pack_dir.name}: base names itself")
     return [base_dir, pack_dir]
 
 
 def _overlaid(docs: list[dict]) -> dict:
-    """The base's pack.toml with the overlay's on top: [practice] key by key, any other key whole."""
+    """The base's pack.toml with the overlay's on top: [organization] key by key, any other key whole."""
     out = dict(docs[0])
     for d in docs[1:]:
         for k, v in d.items():
-            if k == "practice":
-                out["practice"] = {**out.get("practice", {}), **v}
+            if k == "organization":
+                out["organization"] = {**out.get("organization", {}), **v}
             elif k in ("types", "role_words") and isinstance(v, dict) and isinstance(out.get(k), dict):
-                out[k] = {**out[k], **v}   # a type (a role) at a time, as [practice] is merged
+                out[k] = {**out[k], **v}   # a type (a role) at a time, as [organization] is merged
             elif k not in ("base", "requires"):
                 out[k] = v
     out.pop("base", None)
@@ -754,7 +774,7 @@ def digest(pack_dir: Path) -> str:
     if not (pack_dir / "pack.toml").exists():
         return _files_digest(pack_dir)
     h = hashlib.sha256()
-    for d in _layers(pack_dir, "practice"):
+    for d in _layers(pack_dir, "organization"):
         h.update(_files_digest(d).encode() + b"\0")
     return h.hexdigest()
 
@@ -767,7 +787,7 @@ def _files_digest(pack_dir: Path) -> str:
     return h.hexdigest()
 
 
-def load(name_or_path: str, kind: str = "practice", expect_sha256: str | None = None, *, run_modules: bool | None = None,
+def load(name_or_path: str, kind: str = "organization", expect_sha256: str | None = None, *, run_modules: bool | None = None,
          run_code: bool = True, in_force: bool = False) -> Pack:
     """``in_force``: read for a hub that already has the pack installed (``Hub``'s open), where an ``[[internet.mcp]]``
     server that names no tool, as an earlier core allowed, opens and gives none (``web_access.parse``)."""
@@ -775,19 +795,19 @@ def load(name_or_path: str, kind: str = "practice", expect_sha256: str | None = 
     try:
         return _load(pack_dir, kind, expect_sha256, run_code, run_modules, in_force)
     except (KeyError, TypeError, AttributeError, tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
-        # a file without an id, or not TOML at all: named, so the practice can say which module is broken
+        # a file without an id, or not TOML at all: named, so the organization can say which module is broken
         raise ValueError(f"the {kind} {pack_dir.name} has a file that does not read: {type(exc).__name__} {exc}") \
             from None
 
 
-UNIT_FILES = {"practice": "pack.toml", "module": "module.toml", "connector": "connector.toml"}
+UNIT_FILES = {"organization": "pack.toml", "module": "module.toml", "connector": "connector.toml"}
 
 
 def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
           run_modules: bool | None = None, in_force: bool = False) -> Pack:
     layers = _layers(pack_dir, kind)
-    code = _code(pack_dir) if kind != "practice" else None  # a module's pack.py; an overlay's code is its scripts/
-    scripts = overlay_scripts.files(pack_dir) if kind == "practice" else None
+    code = _code(pack_dir) if kind != "organization" else None  # a module's pack.py; an overlay's code is its scripts/
+    scripts = overlay_scripts.files(pack_dir) if kind == "organization" else None
     mod_sha = overlay_scripts.sha256(code_sha256(code), scripts)
     if expect_sha256 is not None and mod_sha != expect_sha256:
         raise ModuleChanged(f"{pack_dir.name}/pack.py{' and lib/' if len(code or {}) > 1 else ''}{' and scripts/' if scripts else ''} is not the code that "
@@ -801,13 +821,13 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
                              f"are [role_words.<role id>]")
     doc = _overlaid(docs)
     if kind in ("module", "connector"):
-        doc["practice"] = doc.pop(kind, {})
+        doc["organization"] = doc.pop(kind, {})
         if kind == "connector":  # a connector says what it needs of the overlay; the loader reads that as requires
-            if "requires" in doc["practice"]:
+            if "requires" in doc["organization"]:
                 raise ValueError(f"the connector {pack_dir.name}: it says needs, not requires")
-            doc["practice"]["requires"] = doc["practice"].pop("needs", [])
-    else:  # the base organization names no practice: the overlay's directory is its id unless it says
-        doc["practice"].setdefault("id", pack_dir.name)
+            doc["organization"]["requires"] = doc["organization"].pop("needs", [])
+    else:  # the base organization names no organization: the overlay's directory is its id unless it says
+        doc["organization"].setdefault("id", pack_dir.name)
     skills = {}
     for p in [p for d in layers for p in sorted((d / "skills").glob("*.toml"))]:
         try:
@@ -821,39 +841,39 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
     blocks = {}
     for p in [p for d in layers for p in sorted((d / "blocks").glob("*.toml"))]:
         blocks[tomllib.loads(p.read_text())["id"]] = p.read_text()
-    pack_id = doc["practice"].get("id") if kind != "practice" \
-        else doc["practice"].get("kind", pack_dir.name)
+    pack_id = doc["organization"].get("id") if kind != "organization" \
+        else doc["organization"].get("kind", pack_dir.name)
     pack_id = pack_id or pack_dir.name
     from .contract import check_requires
-    check_requires(f"the {kind} {pack_dir.name}", doc["practice"].get("requires_core"))
-    if kind == "practice":  # its "now" and "today" (``clock``): a pack that does not say would date notes in UTC
+    check_requires(f"the {kind} {pack_dir.name}", doc["organization"].get("requires_core"))
+    if kind == "organization":  # its "now" and "today" (``clock``): a pack that does not say would date notes in UTC
         from .clock import zone
-        if not str(doc["practice"].get("timezone") or "").strip():
-            raise ValueError(f"the practice {pack_dir.name}: [practice] timezone: say the practice's time zone "
+        if not str(doc["organization"].get("timezone") or "").strip():
+            raise ValueError(f"the organization {pack_dir.name}: [organization] timezone: say the organization's time zone "
                              "(a name like America/Halifax)")
-        zone(doc["practice"]["timezone"])
-    needs = _merged_requires(docs, f"the {kind} {pack_dir.name}") if kind == "practice" else \
-        [parse_require(f"the {kind} {pack_dir.name}", r) for r in doc["practice"].get("requires", []) or []]
+        zone(doc["organization"]["timezone"])
+    needs = _merged_requires(docs, f"the {kind} {pack_dir.name}") if kind == "organization" else \
+        [parse_require(f"the {kind} {pack_dir.name}", r) for r in doc["organization"].get("requires", []) or []]
     mod = _load_module(pack_dir, pack_id, code) if run_code and code else None
     script_ns = overlay_scripts.run(pack_dir, pack_dir.name, scripts, mod) if run_code and scripts else None
-    pack = Pack(id=pack_id, dir=pack_dir, practice=doc["practice"], roles=doc.get("roles", []), on_base=kind == "practice",
+    pack = Pack(id=pack_id, dir=pack_dir, organization=doc["organization"], roles=doc.get("roles", []), on_base=kind == "organization",
                 data_classes=doc.get("data_classes", []), grants=doc.get("grants", {}), members=doc.get("members", []),
                 calendar=doc.get("calendar", {}), skills=skills, workflow_sources=workflows,
                 record_labels=doc.get("record_labels", {}), module=mod, subjects=_subjects(doc, kind),
                 block_sources=blocks, type_sources={k: v for d in layers for k, v in _sources(d / "types").items()},
                 view_sources={k: v for d in layers for k, v in _sources(d / "views").items()},
-                events=list(doc.get("events", [])), version=str(doc.get("version") or doc["practice"].get("version", "0")),
+                events=list(doc.get("events", [])), version=str(doc.get("version") or doc["organization"].get("version", "0")),
                 kind=kind, module_sha256=mod_sha, digest=digest(pack_dir), requires=[r for r, _ in needs],
                 requires_version={r: v for r, v in needs if v},
                 extensions=_merged_ext(layers), portal=dict(doc.get("portal") or {}),
                 models=_models(doc.get("models"), f"the {kind} {pack_dir.name}"),
                 internet=_internet(doc.get("internet"), f"the {kind} {pack_dir.name}", in_force),
-                base=BASE_ID if kind == "practice" else "",
+                base=BASE_ID if kind == "organization" else "",
                 requires_by={parse_require("", r)[0]: pack_dir.name for r in docs[-1].get("requires") or []}
-                if kind == "practice" else {},
-                named_modules={m: "overlay" for m in doc.get("modules", []) or []} if kind == "practice" else {})
+                if kind == "organization" else {},
+                named_modules={m: "overlay" for m in doc.get("modules", []) or []} if kind == "organization" else {})
     if kind in ("module", "connector"):
-        pack.replaces_types = _replaces_types(doc["practice"].get("replaces_types"), kind, pack_dir.name,
+        pack.replaces_types = _replaces_types(doc["organization"].get("replaces_types"), kind, pack_dir.name,
                                               pack.type_sources)
     if any(r.get("id") == "everyone" for r in pack.roles):
         raise ValueError("roles: 'everyone' is reserved: [grants.everyone] gives every member read access")
@@ -865,8 +885,8 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
     elif kind == "module":
         if pack_id != pack_dir.name:
             raise ValueError(f"the module in {pack_dir.name}/ calls itself {pack_id}: a module's id is its directory's "
-                             f"name, so the practice finds it again when it starts")
-        replaces = doc["practice"].get("replaces", [])
+                             f"name, so the organization finds it again when it starts")
+        replaces = doc["organization"].get("replaces", [])
         if not isinstance(replaces, list) or not all(isinstance(r, str) and r.startswith(pack_id + "-") for r in replaces) \
                 or set(replaces) & set(workflows):
             raise ValueError(f"module {pack_id}: replaces lists the ids of workflows an older version had and this one "
@@ -879,15 +899,15 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
     else:
         # ``run_modules=False``: the modules it lists are read, not run; the hub runs each one's code only if it is
         # the code that was signed in
-        # a pack that builds on modules says so (``[practice] requires``): they are installed with it, first, whether
+        # a pack that builds on modules says so (``[organization] requires``): they are installed with it, first, whether
         # or not its ``modules`` (an overlay's) names them, so an overlay adds modules to them and never drops one
         listed = [m for m in pack.requires if m not in doc.get("modules", [])] + list(doc.get("modules", []))
         pack.modules = [load_module(m, run_code=run_code if run_modules is None else run_modules and run_code)
                         for m in listed]
         old = too_old(pack, {m.id: m.version for m in pack.modules})
         if old:
-            raise ValueError(f"the practice {pack_dir.name} builds on {', '.join(old)}")
-        _apply_type_words(pack, doc.get("types"), f"the practice {pack_dir.name}")
+            raise ValueError(f"the organization {pack_dir.name} builds on {', '.join(old)}")
+        _apply_type_words(pack, doc.get("types"), f"the organization {pack_dir.name}")
     from .web_access import agree, read_actions, read_tables, unread_not_own
     declared, unreadable = read_tables(code)  # from the very bytes hashed above and run below
     unread_not_own(declared["UNREAD"], set(getattr(mod, "ACTIONS", {})) if mod is not None else read_actions(code),
@@ -902,43 +922,43 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
         pack.guards = dict(getattr(mod, "GUARDS", {}))
         pack.checks = dict(getattr(mod, "CHECKS", {}))
         pack.writes = dict(getattr(mod, "WRITES", {}))
-        pack.ticks = _ticks(getattr(mod, "TICKS", {}), pack_id if kind != "practice" else None, f"the {kind} {pack_dir.name}")
-        pack.panels = _panels(getattr(mod, "PANELS", {}), pack_id if kind != "practice" else None, f"the {kind} {pack_dir.name}")
-        pack.pages = _pages(getattr(mod, "PAGES", {}), pack_id if kind != "practice" else None, f"the {kind} {pack_dir.name}")
+        pack.ticks = _ticks(getattr(mod, "TICKS", {}), pack_id if kind != "organization" else None, f"the {kind} {pack_dir.name}")
+        pack.panels = _panels(getattr(mod, "PANELS", {}), pack_id if kind != "organization" else None, f"the {kind} {pack_dir.name}")
+        pack.pages = _pages(getattr(mod, "PAGES", {}), pack_id if kind != "organization" else None, f"the {kind} {pack_dir.name}")
         pack.outside = dict(getattr(mod, "OUTSIDE", {}))
         pack.unread = dict(getattr(mod, "UNREAD", {}))
         agree({"OUTSIDE": pack.outside, "UNREAD": pack.unread}, declared, unreadable, f"the {kind} {pack_dir.name}")
         pack.upgrades = dict(getattr(mod, "UPGRADES", {}))
-    if script_ns is not None:  # a custom overlay's scripts/: their hooks join the practice's, ids under the overlay's name
+    if script_ns is not None:  # a custom overlay's scripts/: their hooks join the organization's, ids under the overlay's name
         pack.scripts = script_ns
         overlay_scripts.merge(pack, script_ns, pack_dir.name, f"the overlay {pack_dir.name}")
     for m in pack.modules:
         add_module(pack, m)
-    if kind == "practice":  # what the overlay attaches from outside: checked against the modules it required
+    if kind == "organization":  # what the overlay attaches from outside: checked against the modules it required
         from .connectors import attach
         attach(pack, doc.get("connectors"), run_code=run_code if run_modules is None else run_modules and run_code)
-        _apply_role_words(pack, doc.get("role_words"), f"the practice {pack_dir.name}")
-    if kind == "practice":  # [[subjects]] name types: each is defined by the practice or a module it requires or names
+        _apply_role_words(pack, doc.get("role_words"), f"the organization {pack_dir.name}")
+    if kind == "organization":  # [[subjects]] name types: each is defined by the organization or a module it requires or names
         defined = {t for part in pack.all_parts() for t in part.type_sources}
         for sub in pack.subjects:
             if sub["type"] not in defined:
                 import difflib
                 near = difflib.get_close_matches(sub["type"], sorted(defined), 1)
-                raise ValueError(f"the practice {pack_dir.name}: [[subjects]] {sub['type']}: no record type of that "
-                                 f"name is defined by the practice or by any module it requires or names"
+                raise ValueError(f"the organization {pack_dir.name}: [[subjects]] {sub['type']}: no record type of that "
+                                 f"name is defined by the organization or by any module it requires or names"
                                  + (f" (did you mean {near[0]!r}?)" if near else ""))
-    if kind == "practice":  # [portal] names roles, workflows and members of the practice and its modules: checked
+    if kind == "organization":  # [portal] names roles, workflows and members of the organization and its modules: checked
         from .portal import check_config  # once they are all read, with every problem named at once
         problems = check_config(pack)
         if problems:
-            raise ValueError(f"the practice {pack_dir.name}: [portal]: " + "; ".join(problems))
+            raise ValueError(f"the organization {pack_dir.name}: [portal]: " + "; ".join(problems))
         _check_hosted_agents(pack)
         _check_thinking(pack)
         from .web_access import check_pack
         check_pack(pack)  # an agent that reads outside words holds no write, and what it drafts goes to a person first
     return pack
 
-TYPE_WORDS = ("key", "label", "plural", "summary")   # what a practice may say of a type a module brings: [types.<TypeId>]
+TYPE_WORDS = ("key", "label", "plural", "summary")   # what an organization may say of a type a module brings: [types.<TypeId>]
 NUMBER_WORD = "number"   # and the pattern of its number series ([number] pattern, or a module's [also.number]): kept apart, applied when the type is read
 _TYPE_KEY = re.compile(r"[A-Z][A-Z0-9]{0,7}")
 
@@ -1005,14 +1025,14 @@ def _replaces_types(table, kind: str, name: str, types: dict) -> dict:
     return dict(table)
 
 
-ROLE_WORDS = ("name", "description")   # what a practice may say of a role a module brings: [role_words.<role id>]
+ROLE_WORDS = ("name", "description")   # what an organization may say of a role a module brings: [role_words.<role id>]
 
 
 def _apply_role_words(pack: Pack, table, where: str) -> None:
-    """``[role_words.<role id>]`` in an overlay's pack.toml: the name and the description of a role one of the practice's
+    """``[role_words.<role id>]`` in an overlay's pack.toml: the name and the description of a role one of the organization's
     modules (or connectors) brings, set without replacing the role: its id and what it is granted stay the module's
-    (grants are the module's own, the practice gives a role to people). Shown wherever the role's name is: the
-    members page, a transition's picker of who may take the work. A role the practice defines itself, or one no module
+    (grants are the module's own, the organization gives a role to people). Shown wherever the role's name is: the
+    members page, a transition's picker of who may take the work. A role the organization defines itself, or one no module
     brings, is refused; so are words other than ``name`` and ``description``."""
     if not table:
         return
@@ -1023,11 +1043,11 @@ def _apply_role_words(pack: Pack, table, where: str) -> None:
     for rid, words in table.items():
         at = f"{where}: [role_words.{rid}]"
         if any(r.get("id") == rid for r in pack.roles):
-            raise ValueError(f"{at}: the practice defines {rid} itself ([[roles]]): change it there, not here")
+            raise ValueError(f"{at}: the organization defines {rid} itself ([[roles]]): change it there, not here")
         if rid not in brought:
             import difflib
             near = difflib.get_close_matches(rid, sorted(brought), 1)
-            raise ValueError(f"{at}: no module the practice builds on brings a role of that id"
+            raise ValueError(f"{at}: no module the organization builds on brings a role of that id"
                              + (f" (did you mean {near[0]!r}?)" if near else ""))
         bad = sorted(set(words) - set(ROLE_WORDS))
         if bad or not words:
@@ -1043,12 +1063,12 @@ def _apply_role_words(pack: Pack, table, where: str) -> None:
 
 def _apply_type_words(pack: Pack, table, where: str) -> None:
     """``[types.<TypeId>]`` in an overlay's pack.toml: the key (the prefix of its records' keys: SBIR-1), the label, the
-    plural and the summary of a type one of the practice's modules brings, set without replacing the type. What the
-    practice then defines under the type's id is the module's text with those words, so it is installed as the
+    plural and the summary of a type one of the organization's modules brings, set without replacing the type. What the
+    organization then defines under the type's id is the module's text with those words, so it is installed as the
     overlay's replacement of the type, flagged (``Hub.overlay_overrides``) and left alone by a module upgrade, as any
     replacement. ``number`` says the pattern of the type's number series (``TW-{seq:04}``): the series is the module's
-    (a type's own ``[number]``, or one a module adds with ``[also.number]``), only its pattern is the practice's, applied
-    whenever the type is read (``schema._parse``), so it holds through every module upgrade. A type the practice (or its
+    (a type's own ``[number]``, or one a module adds with ``[also.number]``), only its pattern is the organization's, applied
+    whenever the type is read (``schema._parse``), so it holds through every module upgrade. A type the organization (or its
     base) defines itself, or one no module brings, is refused; so is a
     replacement of the same type by id (say it there), a key another type given here has, and a bad key. Whether the
     key is another family's, or differs from what the type's records were given, is checked when the type goes in
@@ -1062,11 +1082,11 @@ def _apply_type_words(pack: Pack, table, where: str) -> None:
     for tid, words in table.items():
         at = f"{where}: [types.{tid}]"
         if tid in pack.type_sources:
-            raise ValueError(f"{at}: the practice defines {tid} itself (types/{tid}.toml): change it there, not here")
+            raise ValueError(f"{at}: the organization defines {tid} itself (types/{tid}.toml): change it there, not here")
         if tid not in brought:
             import difflib
             near = difflib.get_close_matches(tid, sorted(brought), 1)
-            raise ValueError(f"{at}: no module the practice builds on brings a type of that id"
+            raise ValueError(f"{at}: no module the organization builds on brings a type of that id"
                              + (f" (did you mean {near[0]!r}?)" if near else ""))
         bad = sorted(set(words) - set(TYPE_WORDS) - {NUMBER_WORD})
         if bad or not words:
@@ -1089,7 +1109,7 @@ def _apply_type_words(pack: Pack, table, where: str) -> None:
                            for src in ([m.type_sources[tid]] if tid in m.type_sources else [])
                            + [t for (kind, did), t in m.extensions.items() if kind == "type" and did == tid])
             if not numbered:
-                raise ValueError(f"{at}: number: no module the practice builds on gives {tid} a number series "
+                raise ValueError(f"{at}: number: no module the organization builds on gives {tid} a number series "
                                  f"([number], or [also.number] in an extension) to set the pattern of")
             from . import schema
             pattern = words[NUMBER_WORD].strip()
@@ -1111,7 +1131,7 @@ TICK_LEAST = 30  # seconds: the shortest interval of a module's clock work
 
 def _ticks(table, module: str | None, where: str) -> dict:
     """``TICKS`` of a pack.py: ``{"<module id>.<verb>": {"every": seconds (30 or more), "run": fn(hub, now)[, "name": "words"]}}``, checked
-    in words. A module's ids start with its own id and a dot, as its actions do by custom; a practice's are
+    in words. A module's ids start with its own id and a dot, as its actions do by custom; an organization's are
     ``<anything>.<verb>``. Returns a table of its own (``every`` a whole number)."""
     if not isinstance(table, dict):
         raise ValueError(f"{where}: TICKS is a table of \"<module>.<verb>\" = {{\"every\": seconds, \"run\": fn(hub, now)}}")
@@ -1165,7 +1185,7 @@ def _pages(table, module: str | None, where: str) -> dict:
     """``PAGES`` of a pack.py: ``{"<module id>.<name>": {"title": words, "show": fn(hub, member, query), "act": fn(hub,
     member, verb, fields), "exists": fn(hub), "may": fn(hub, member), "list_of": "<record type>"}}``, checked in words: a
     page of the module's own at ``/pages/<module>/<name>`` (``nova/web/module_pages.py`` draws it). ``exists`` (default:
-    always) is whether the practice has it at all (a page that does not is a 404); ``may`` (default: any person; an agent
+    always) is whether the organization has it at all (a page that does not is a 404); ``may`` (default: any person; an agent
     only where the module's own ``may`` lets it in) is who may use it (anyone else is refused, in words); ``list_of`` puts a link to it on the list page of that record type
     and on a side panel that names it. Ids as ``TICKS``."""
     if not isinstance(table, dict):
@@ -1197,7 +1217,7 @@ def _pages(table, module: str | None, where: str) -> dict:
 
 def _internet(doc, where: str, in_force: bool = False) -> dict:
     """``[internet]``, pinned with the pack's other settings (``nova/web_access.py``). A module has none: only the
-    practice says which of its agents reach the internet."""
+    organization says which of its agents reach the internet."""
     from .web_access import parse
     return parse(doc, where, in_force=in_force)
 
@@ -1206,7 +1226,7 @@ HOSTED_BACKENDS = ("anthropic", "litellm", "ollama")  # a backend whose models m
 
 
 def _models(doc, where: str) -> dict:
-    """``[[models.hosted]]``: the models off the premises the practice has decided its data may be sent to, and the
+    """``[[models.hosted]]``: the models off the premises the organization has decided its data may be sent to, and the
     agents that may use each. Each names its ``provider`` and ``region`` (shown wherever the model is picked), its
     ``models`` (``backend/name``, as a profile names them) and its ``agents`` (member ids). A model off the premises
     that no entry lists for an agent is refused for it, in its profile and when it is used, whatever the hub's
@@ -1243,14 +1263,14 @@ def _models(doc, where: str) -> dict:
 
 
 def hosted_for(models: dict | None, agent_id: str) -> dict[str, dict]:
-    """The models off the premises an agent may use, by the practice's ``[[models.hosted]]``: ``{spec: {provider,
+    """The models off the premises an agent may use, by the organization's ``[[models.hosted]]``: ``{spec: {provider,
     region}}``. None for one it does not list."""
     return {spec: {"provider": e["provider"], "region": e["region"]}
             for e in (models or {}).get("hosted") or [] if agent_id in e["agents"] for spec in e["models"]}
 
 
 def _check_hosted_agents(pack: Pack) -> None:
-    """An agent the practice adds (or a module adds) that names a Claude model is one ``[[models.hosted]]`` lists for
+    """An agent the organization adds (or a module adds) that names a Claude model is one ``[[models.hosted]]`` lists for
     it: a pack does not put an agent on a model off the premises without saying so. A document is read on the
     premises: no agent's vision or reading model is Claude, and one answered by Claude names neither."""
     for part in pack.all_parts():
@@ -1258,7 +1278,7 @@ def _check_hosted_agents(pack: Pack) -> None:
             if m.get("kind") != "agent":
                 continue
             allowed, profile = hosted_for(pack.models, m.get("id", "")), m.get("profile") or {}
-            where = f"the practice {pack.dir.name}: the agent {m.get('id')}"
+            where = f"the organization {pack.dir.name}: the agent {m.get('id')}"
             for key in ("vision_model", "reading_model"):
                 spec = str(profile.get(key) or "")
                 if spec.startswith("anthropic/"):
@@ -1266,7 +1286,7 @@ def _check_hosted_agents(pack: Pack) -> None:
                                      "model here")
             spec = str(profile.get("model") or "")
             if spec.startswith("anthropic/") and spec not in allowed:
-                raise ValueError(f"{where} names {spec} as its model, which sends practice data off the premises: "
+                raise ValueError(f"{where} names {spec} as its model, which sends organization data off the premises: "
                                  "list it for the agent in [[models.hosted]]")
             if spec.startswith("anthropic/") and (profile.get("vision_model") or profile.get("reading_model")):
                 raise ValueError(f"{where} is answered by {spec}, off the premises, so it is shown no document: it "
@@ -1282,7 +1302,7 @@ def _check_thinking(pack: Pack) -> None:
             profile = m.get("profile") or {}
             if m.get("kind") != "agent" or not ({"thinking", "max_thinking"} & set(profile)):
                 continue
-            where = f"the practice {pack.dir.name}: the agent {m.get('id')}"
+            where = f"the organization {pack.dir.name}: the agent {m.get('id')}"
             for key in ("thinking", "max_thinking"):
                 if key in profile and profile[key] not in order:
                     raise ValueError(f"{where}: {key} is {profile[key]!r}; it is low, medium, high or max, or left out")
@@ -1310,10 +1330,10 @@ def version_key(v) -> tuple:
 
 
 def module_reasons(pack: Pack, installed: list[str]) -> dict[str, list[tuple[str, str]]]:
-    """Why each installed module of a practice is there: ``{module: [(why, who)]}``. ``why`` is ``requires`` (the
+    """Why each installed module of an organization is there: ``{module: [(why, who)]}``. ``why`` is ``requires`` (the
     overlay's own ``requires`` or the base organization's names it, installed with it whatever else is said; ``who``
     the overlay, or the base), ``overlay`` (the overlay's ``modules`` adds it; ``who`` the overlay) or ``module``
-    (``who``, another installed module, builds on it). None: a policy owner installed it on the practice's own, on the
+    (``who``, another installed module, builds on it). None: a policy owner installed it on the organization's own, on the
     Modules page."""
     builds_on = {m.id: m.requires for m in pack.modules}
     out = {}
@@ -1339,21 +1359,21 @@ def too_old(m: Pack, versions: dict) -> list[str]:
 
 
 # the code tables a part's pack.py brings (ACTIONS, PROVIDERS, STANDINS, GUARDS, CHECKS, UPGRADES), merged into the
-# practice's: a module's upgrades are run as the practice's own are (``Hub.run_pack_upgrades``), under ids of their own
+# organization's: a module's upgrades are run as the organization's own are (``Hub.run_pack_upgrades``), under ids of their own
 CODE_TABLES = ("actions", "providers", "standins", "guards", "checks", "writes", "ticks", "outside", "unread", "panels", "pages",
                "upgrades")
 READ_TABLES = ("outside_read", "unread_read")  # declared in a pack.py and read, not run: never what is dispatched
 
 
 def words_on_roles(pack: Pack, part: Pack) -> None:
-    """The practice's words for the roles of a module (or connector) loaded after the practice (``[role_words.<id>]``)."""
+    """The organization's words for the roles of a module (or connector) loaded after the organization (``[role_words.<id>]``)."""
     if pack.role_words and any(r["id"] in pack.role_words for r in part.roles):
         part.roles = [{**r, **pack.role_words.get(r["id"], {})} for r in part.roles]
 
 
 def add_module(pack: Pack, m: Pack) -> None:
-    """Merge an overlay module's code (actions, providers, guards, checks, stand-ins) into the practice. Its definitions stay
-    in the module; lookups span every part. A module may not replace what the practice or another module defines."""
+    """Merge an overlay module's code (actions, providers, guards, checks, stand-ins) into the organization. Its definitions stay
+    in the module; lookups span every part. A module may not replace what the organization or another module defines."""
     have = {x.id for x in pack.modules if x is not m}
     missing = [r for r in m.requires if r not in have]
     if missing:
@@ -1362,16 +1382,16 @@ def add_module(pack: Pack, m: Pack) -> None:
     old = too_old(m, {x.id: x.version for x in pack.modules if x is not m})
     if old:
         raise ValueError(f"module {m.id} builds on {', '.join(old)}: upgrade {'it' if len(old) == 1 else 'them'} first")
-    # check everything before changing anything, so a refused module leaves the practice as it was
+    # check everything before changing anything, so a refused module leaves the organization as it was
     for what in CODE_TABLES:
         mine, theirs = getattr(pack, what), getattr(m, what)
         clash = sorted(k for k in set(mine) & set(theirs) if mine[k] is not theirs[k])
         if clash:
-            raise ValueError(f"module {m.id}: {what} {', '.join(clash)} already exist in this practice")
+            raise ValueError(f"module {m.id}: {what} {', '.join(clash)} already exist in this organization")
     ids = {r["id"] for p in pack.all_parts() if p is not m for r in p.roles}
     clash = sorted(ids & {r["id"] for r in m.roles})
     if clash:
-        raise ValueError(f"module {m.id}: roles {', '.join(clash)} already exist in this practice")
+        raise ValueError(f"module {m.id}: roles {', '.join(clash)} already exist in this organization")
     words_on_roles(pack, m)
     if m not in pack.modules:
         pack.modules.append(m)
@@ -1383,7 +1403,7 @@ def add_module(pack: Pack, m: Pack) -> None:
 
 
 def forked(pack: Pack) -> Pack:
-    """A copy of the practice whose module list and code tables are its own: changed off to the side and then put in
+    """A copy of the organization whose module list and code tables are its own: changed off to the side and then put in
     place with one assignment, so a request running in another thread sees the old modules or the new, never half."""
     import copy
     new = copy.copy(pack)

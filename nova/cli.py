@@ -1,4 +1,4 @@
-"""nova: set up a practice, serve it, run its agents, check its track.
+"""nova: set up an organization, serve it, run its agents, check its track.
 
     nova init --overlay harbourview --demo      an overlay by example name or path
     nova overlay status|review|upgrade           the installed overlay, under change control
@@ -97,12 +97,12 @@ def build_hub(args, pack: str | None = None) -> Hub:
         records = MedplumRecordStore(os.environ["MEDPLUM_URL"], os.environ.get("MEDPLUM_CLIENT_ID", ""),
                                      os.environ.get("MEDPLUM_CLIENT_SECRET", ""))
     hub = Hub(sd, pack=pack, authorizer=authorizer, records=records)
-    for what, why in ([("the practice pack", hub.pack_problem)] if hub.pack_problem else []) + \
+    for what, why in ([("the organization pack", hub.pack_problem)] if hub.pack_problem else []) + \
             [(f"the {m} module", w) for m, w in hub.module_problems.items()]:
         # its code is not run, so its actions, guards and data providers are not loaded: said where it is seen first
         print(f"warning: {what} is not running: {why}", file=sys.stderr)
     for why in hub.pack_warnings:
-        print(f"warning: the practice pack: {why}", file=sys.stderr)
+        print(f"warning: the organization pack: {why}", file=sys.stderr)
     return hub
 
 
@@ -137,10 +137,10 @@ def cmd_init(args):
         raise SystemExit(str(exc)) from None
     with database() as store:
         if _has_hub(store) and getattr(args, "if_new", False) and not args.force:
-            print(f"the database {store.name} already holds a practice: nothing to set up")
+            print(f"the database {store.name} already holds an organization: nothing to set up")
             return
         if _has_hub(store) and not args.force:
-            raise SystemExit(f"the database {store.name} already holds a practice; pass --force to replace it")
+            raise SystemExit(f"the database {store.name} already holds an organization; pass --force to replace it")
         kept = None
         if args.force:
             kept = _set_aside_anchors(store, sd)  # the dropped track's: the new hub's start afresh
@@ -149,7 +149,7 @@ def cmd_init(args):
     hub = build_hub(args, pack=path)
     hub.install(path, demo=args.demo)
     hub.db.set_setting("overlay", str(hub.pack.dir))  # alongside `pack`: later commands know the overlay
-    p = hub.practice
+    p = hub.organization
     print(f"{p.get('name')} is set up in the database {name} (state in {sd}/) with the {overlay} "
           f"overlay: "
           f"{len(hub.members())} members, "
@@ -162,7 +162,7 @@ def cmd_init(args):
               f"one lost or replaced before), so the track here will not verify against them. If that track is gone "
               f"for good, move the file aside.")
     if web_access.unread_list(hub.pack):
-        print("This practice's code names text strangers wrote, and what may send an agent's words unread:")
+        print("This organization's code names text strangers wrote, and what may send an agent's words unread:")
         _say_unread(web_access.unread_list(hub.pack))
     if args.demo:
         print("Next: `nova agents run` to let the agents work, then `nova serve --dev`.")
@@ -172,11 +172,11 @@ def cmd_serve(args):
     from .web.server import serve
     hub = build_hub(args)
     if not hub.pack:
-        raise SystemExit("no practice here yet; run `nova init --overlay <overlay>` first")
+        raise SystemExit("no organization here yet; run `nova init --overlay <overlay>` first")
     oidc = None
     if os.environ.get("KEYCLOAK_URL"):
         from .integrations.keycloak import HUB_CLIENT, KeycloakAuth
-        oidc = KeycloakAuth(os.environ["KEYCLOAK_URL"], os.environ.get("KEYCLOAK_REALM", "practice"), HUB_CLIENT,
+        oidc = KeycloakAuth(os.environ["KEYCLOAK_URL"], os.environ.get("KEYCLOAK_REALM", "organization"), HUB_CLIENT,
                             os.environ.get("KEYCLOAK_CLIENT_SECRET", ""))
     if args.dev and args.host not in ("127.0.0.1", "localhost"):
         raise SystemExit("dev sign-in (no password) only listens on 127.0.0.1")
@@ -205,9 +205,9 @@ def cmd_serve(args):
 
 
 def cmd_portal_serve(args):
-    """The portal for the people the practice serves: its own process, apart from the staff hub. It opens no
+    """The portal for the people the organization serves: its own process, apart from the staff hub. It opens no
     database and holds no hub secret: it asks the hub (``--hub``, its private address) with a portal-scoped token of
-    the practice's ``[portal] member`` (``nova token <member> --as <sponsor> --portal``)."""
+    the organization's ``[portal] member`` (``nova token <member> --as <sponsor> --portal``)."""
     from .web.portal_app import serve as serve_portal
     token = os.environ.get("NOVA_PORTAL_TOKEN") or (
         Path(args.token_file).read_text().strip() if args.token_file else "")
@@ -626,7 +626,7 @@ def cmd_backup(args):
         raise SystemExit(f"{dest}/ is not empty; back up into a new directory")
     with database() as store:
         if not _has_hub(store):
-            raise SystemExit(f"there is no practice in the database {store.name}")
+            raise SystemExit(f"there is no organization in the database {store.name}")
         manifest = _dump(store, dest)
     anchors = _anchors_path(sd)
     if anchors.exists():
@@ -723,7 +723,7 @@ def cmd_module_list(args):
         st = hub.module_status(m.id)["state"]
         mark = {"running": "installed", "not_running": "not run"}.get(st, "available")
         needs = f" (needs {', '.join(packmod.needs_words(m))})" if m.requires else ""
-        print(f"{m.id:12} {mark:10} {m.practice.get('name', m.id)}: {m.practice.get('summary', '')}{needs}")
+        print(f"{m.id:12} {mark:10} {m.organization.get('name', m.id)}: {m.organization.get('summary', '')}{needs}")
 
 
 LIVE_HINT = ("Nova, running on this database, picks the change up on its next request (no restart needed); its modules "
@@ -877,7 +877,7 @@ def cmd_pack_status(args):
     hub = build_hub(args)
     p = packmod.load(hub._pack_path(), run_code=False, in_force=True)
     force = hub._pack_in_force() or {}
-    print(f"practice pack {p.id} {p.version}: on disk {p.digest[:12]}, in force {(force.get('digest') or '?')[:12]}")
+    print(f"organization pack {p.id} {p.version}: on disk {p.digest[:12]}, in force {(force.get('digest') or '?')[:12]}")
     if hub.pack_problem:
         print("  " + hub.pack_problem)
     for why in hub.pack_warnings:
@@ -893,23 +893,23 @@ def cmd_pack_review(args):
     me = _person(hub, args.as_member)
     unread = web_access.unread_declared(packmod.load(hub._pack_path(), run_code=False))
     if unread:  # said before the signature: it is what the reviewer signs for
-        print("The practice pack names text strangers wrote, or may send an agent's words unread:")
+        print("The organization pack names text strangers wrote, or may send an agent's words unread:")
         _say_unread(unread)
     out = hub.review_pack(me)
-    print(f"reviewed the practice pack {out['pack']} {out['version']} ({out['digest'][:12]}): another policy owner "
+    print(f"reviewed the organization pack {out['pack']} {out['version']} ({out['digest'][:12]}): another policy owner "
           f"can upgrade to it now")
 
 
 def cmd_pack_upgrade(args):
     hub = build_hub(args)
     out = hub.upgrade_pack(_person(hub, args.as_member))
-    print(f"the practice pack {out['pack']} {out['version']} is in force; restart Nova to run it")
+    print(f"the organization pack {out['pack']} {out['version']} is in force; restart Nova to run it")
     _say_unread(out.get("unread"))
     for label in out.get("added", []):
         print(f"  added, active: {label}")
     for d in out.get("proposed", []):
         print(f"  proposed: {d['kind']} {d['id']} version {d['version']} (a policy owner other than you approves it; "
-              f"if the practice had changed it, compare before approving)")
+              f"if the organization had changed it, compare before approving)")
 
 
 def cmd_module_plan(args):
@@ -920,7 +920,7 @@ def cmd_module_plan(args):
              "needs a review by a policy owner" if plan["needs_review"] else "as installed"))
     _say_unread(plan.get("unread"))
     for key, what in (("clashes", "refused: not this module's"), ("new", "added, active"),
-                      ("changed", "proposed for approval"), ("kept", "proposed: the practice had changed it"),
+                      ("changed", "proposed for approval"), ("kept", "proposed: the organization had changed it"),
                       ("pending", "already proposed, waiting"), ("removed", "retired: no longer in the module"),
                       ("roles", "new role"), ("data_classes", "new data class"),
                       ("grants_added", "grant added"), ("grants_removed", "grant taken back")):
@@ -1018,7 +1018,7 @@ def cmd_openfga_init(args):
     local = Hub(state_dir(args))
     if not local.pack:
         raise SystemExit("run `nova init --overlay <overlay>` first; the local tuples are copied into the new store")
-    name = local.practice.get("id", "practice")
+    name = local.organization.get("id", "organization")
     store = post("/stores", {"name": f"nova-{name}"})
     model = post(f"/stores/{store['id']}/authorization-models", model_json())
     fga = OpenFGAAuthorizer(url, store["id"], model["authorization_model_id"], tok)
@@ -1040,7 +1040,7 @@ def cmd_contract_export(args):
     from .pack import find
     types = []
     if args.overlay or args.module:
-        d = find(args.overlay, "practice") if args.overlay else find(args.module, "module")
+        d = find(args.overlay, "organization") if args.overlay else find(args.module, "module")
         types = list(schema.parse_all({f.name: f.read_text() for f in sorted((d / "types").glob("*.toml"))}).values())
     print(json.dumps(contract.export(types), indent=2, default=decimals.jsonable))
 
@@ -1058,18 +1058,18 @@ def cmd_mcp(args):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="nova", description="A practice platform where agents are members.")
+    ap = argparse.ArgumentParser(prog="nova", description="An organization platform where agents are members.")
     ap.add_argument("--state", help="state directory (default $NOVA_STATE or ./state)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("init", help="set up a practice from an overlay")
+    p = sub.add_parser("init", help="set up an organization from an overlay")
     p.add_argument("--overlay", help="the overlay to set up: a directory holding one, or the name of an example "
                                      "under overlays/ (required)")
     p.add_argument("--demo", action="store_true", help="add the overlay's demo records and start some work")
     p.add_argument("--force", action="store_true",
-                   help="replace an existing practice: drops its database and sets its track's anchors aside")
+                   help="replace an existing organization: drops its database and sets its track's anchors aside")
     p.add_argument("--if-new", action="store_true",
-                   help="do nothing if the database already holds a practice (for a container's first start)")
+                   help="do nothing if the database already holds an organization (for a container's first start)")
     p.set_defaults(fn=cmd_init)
 
     p = sub.add_parser("serve", help="serve the web pages and the API")
@@ -1088,7 +1088,7 @@ def main(argv=None):
                    help="with --dev: seconds each job waits before it runs, to watch one go by")
     p.set_defaults(fn=cmd_serve)
 
-    po = sub.add_parser("portal", help="the online booking portal for the people the practice serves"
+    po = sub.add_parser("portal", help="the online booking portal for the people the organization serves"
                         ).add_subparsers(dest="sub", required=True)
     p = po.add_parser("serve", help="serve the portal's pages (a client of Nova, meant to face the internet "
                                     "behind a TLS proxy; no database here)")
@@ -1148,7 +1148,7 @@ def main(argv=None):
     p.add_argument("credential")
     p = mb.add_parser("passphrase-link", help="issue a person a one-time code to set their passphrase (a member admin)")
     p.add_argument("id")
-    p = mb.add_parser("set-passphrase", help="a demo practice only (init --demo): set people's passphrase, read from "
+    p = mb.add_parser("set-passphrase", help="a demo organization only (init --demo): set people's passphrase, read from "
                                              "NOVA_PASSPHRASE or stdin, so a demo signs as them")
     p.add_argument("id", nargs="*", help="the people (or --every-person)")
     p.add_argument("--every-person", action="store_true", help="every active person on the team")
@@ -1200,7 +1200,7 @@ def main(argv=None):
     for p in mb.choices.values():
         p.add_argument("--as", dest="as_member", required=True)
         p.set_defaults(fn=cmd_member)
-    p = sub.add_parser("export", help="export every record of a type, or the whole practice, to files (a policy owner)")
+    p = sub.add_parser("export", help="export every record of a type, or the whole organization, to files (a policy owner)")
     p.add_argument("--as", dest="as_member", required=True, help="the policy owner making the export")
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("--type", help="every record of this type")
@@ -1245,15 +1245,15 @@ def main(argv=None):
     p.add_argument("--member", required=True, help="the member a policy owner asked to switch off")
     p.set_defaults(fn=cmd_owners_approve_switch_off)
 
-    pk = sub.add_parser("pack", help="the practice pack: its code and settings, under change control"
+    pk = sub.add_parser("pack", help="the organization pack: its code and settings, under change control"
                         ).add_subparsers(dest="sub", required=True)
     p = pk.add_parser("status", help="whether the pack on disk is the one in force")
     p.set_defaults(fn=cmd_pack_status)
-    p = pk.add_parser("review", help="sign that you reviewed the practice pack on disk: a second policy owner then "
+    p = pk.add_parser("review", help="sign that you reviewed the organization pack on disk: a second policy owner then "
                                      "upgrades to it")
     p.add_argument("--as", dest="as_member", required=True)
     p.set_defaults(fn=cmd_pack_review)
-    p = pk.add_parser("upgrade", help="put the reviewed practice pack on disk into force")
+    p = pk.add_parser("upgrade", help="put the reviewed organization pack on disk into force")
     p.add_argument("--as", dest="as_member", required=True)
     p.set_defaults(fn=cmd_pack_upgrade)
     ov = sub.add_parser("overlay", help="the installed overlay and its modules: code and settings, under change "
@@ -1267,7 +1267,7 @@ def main(argv=None):
     p = ov.add_parser("upgrade", help="put the reviewed overlay on disk into force")
     p.add_argument("--as", dest="as_member", required=True)
     p.set_defaults(fn=cmd_overlay_upgrade)
-    mo = sub.add_parser("module", help="modules that add to a practice: list, install, upgrade, remove").add_subparsers(dest="sub",
+    mo = sub.add_parser("module", help="modules that add to an organization: list, install, upgrade, remove").add_subparsers(dest="sub",
                                                                                                    required=True)
     p = mo.add_parser("list", help="the modules Nova can install")
     p.set_defaults(fn=cmd_module_list)
@@ -1281,7 +1281,7 @@ def main(argv=None):
     p.add_argument("name")
     p.add_argument("--as", dest="as_member", required=True)
     p.set_defaults(fn=cmd_module_review)
-    p = mo.add_parser("plan", help="how the module on disk differs from what the practice runs")
+    p = mo.add_parser("plan", help="how the module on disk differs from what the organization runs")
     p.add_argument("name")
     p.set_defaults(fn=cmd_module_plan)
     p = mo.add_parser("upgrade", help="run the module's new code; new definitions arrive, changed ones are proposed")
@@ -1324,7 +1324,7 @@ def main(argv=None):
 
     kc = sub.add_parser("keycloak", help="Keycloak").add_subparsers(dest="sub", required=True)
     p = kc.add_parser("realm", help="print a realm import with every member")
-    p.add_argument("--realm", default="practice")
+    p.add_argument("--realm", default="organization")
     p.add_argument("--redirect", default="http://localhost:8200/*")
     p.set_defaults(fn=cmd_keycloak_realm)
 
@@ -1336,7 +1336,7 @@ def main(argv=None):
     p.set_defaults(fn=cmd_contract_export)
 
     p = sub.add_parser("mcp", help="bridge one of Nova's MCP servers to stdio (for clients that start a command)")
-    p.add_argument("server", help="core, practice, or an installed module's id")
+    p.add_argument("server", help="core, organization, or an installed module's id")
     p.add_argument("--url", required=True, help="Nova's address, e.g. https://hub.example.ca")
     p.add_argument("--token-env", default="NOVA_TOKEN", help="the environment variable holding the token")
     p.add_argument("--ping", type=float, default=30.0, help="seconds between pings, to hear of tool changes (0: off)")

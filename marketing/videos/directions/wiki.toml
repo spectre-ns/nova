@@ -162,15 +162,15 @@ reveal = [2, 4, 5]
 line_at = 6
 
 [scene.10]
-# Settings → Practice: the pack is an overlay; its pack file in an inset (its first lines: "A custom overlay: it
+# Settings → Organization: the pack is an overlay; its pack file in an inset (its first lines: "A custom overlay: it
 # changes only what it says here", base and modules lit) while the shared pack is said to be unchanged; the modules,
 # two of them added by this company.
-prep = [{goto = "/settings/practice"}, {scroll = "row=Pack"}]
+prep = [{goto = "/settings/organization"}, {scroll = "row=Pack"}]
 steps = [
   {at = 2, box = 1, on = "row=Pack"},
   {at = 3, unbox = "all"},
   {at = 3, inset = {file = "overlays/ironbound/pack.toml", lit = ["base =", "modules ="]}},
   {at = 5, inset = false},
-  {at = 5, scroll = "css=#practice-modules"},
-  {at = 5, box = 2, on = "css=#practice-modules"},
+  {at = 5, scroll = "css=#organization-modules"},
+  {at = 5, box = 2, on = "css=#organization-modules"},
 ]

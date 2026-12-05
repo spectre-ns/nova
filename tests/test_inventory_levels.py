@@ -1,7 +1,7 @@
 """Inventory at its three levels: purchasing, receiving and inspection, and nonconformance.
 
 A corner store (basic) and a small clinic (tracked) list their suppliers and place orders as written: nothing asks
-for a supplier's approval, an order's approval, an inspection or a nonconformance unless the practice's own policy
+for a supplier's approval, an order's approval, an inspection or a nonconformance unless the organization's own policy
 turns it on. Under the regulated level (ISO 13485 7.4, 7.5, 8.2.6, 8.3) quality approves each supplier for a scope,
 the parts listed and a date; an order is approved by someone other than its author before it is placed; and so on.
 A one-person shop is never stopped by a second-person rule: its policy's sign-off says ``self`` and the same person
@@ -24,7 +24,7 @@ def install(hub, name, by="rana"):
 
 @pytest.fixture
 def shop(hub):
-    """The demo practice with inventory alone and its demo data (a supplier listed, its sources of gloves and gauze,
+    """The demo organization with inventory alone and its demo data (a supplier listed, its sources of gloves and gauze,
     an order written), under the module's own basic policy."""
     def build(h):
         install(h, "inventory")
@@ -736,7 +736,7 @@ def test_at_regulated_a_nonconformance_holds_its_stock_at_once_and_quality_signs
         "I approve this disposition of the nonconforming stock"]
     with pytest.raises((Invalid, Denied)):   # what was signed stays what was signed
         hub.update_record(rana, ref, {"disposition": "scrap"})
-    # closed with its corrective action only once one is linked (any record a practice keeps one in)
+    # closed with its corrective action only once one is linked (any record an organization keeps one in)
     i = item_for(hub, _run(hub, ref, NCW), "verify")
     hub.engine.claim(amara, i)
     with pytest.raises(Invalid):
@@ -781,7 +781,7 @@ def test_what_to_link_first_is_said_of_the_decisions_that_need_it_not_of_every_w
     assert asked() == ["Before “Close with corrective action” is decided, the record needs: corrective action. "
                        "Link it on the record."]
     sup = next(f"Supplier/{s['id']}" for s in hub.records.search("Supplier", limit=None))
-    hub.link(rana, ref, "corrective-action", sup)   # any record a practice keeps one in
+    hub.link(rana, ref, "corrective-action", sup)   # any record an organization keeps one in
     step = hub.engine.context(rana, i)["step"]
     assert (step["needs"], step["needs_for"], asked()) == ([], {}, [])
 

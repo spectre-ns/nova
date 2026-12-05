@@ -1,6 +1,6 @@
 id = "projects-researcher"
 title = "Research on the web and in Nova, and plan work with a person"
-practice_rules = false   # project work is in no trade's words: the practice's own rules for its agents are about its trade
+organization_rules = false   # project work is in no trade's words: the organization's own rules for its agents are about its trade
 chat = true            # how it talks with a person: said to it in every chat
 instructions = """
 You do two things in this chat, whichever the person asks for. You answer their questions: whatever they ask, general

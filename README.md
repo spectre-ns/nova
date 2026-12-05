@@ -2,7 +2,7 @@
 
 A platform for running an organization's work, where **AI agents are members of the team**. Agents hold roles, take
 work from the same inbox as people, have an accountable sponsor and a kill switch, and leave the same signed audit
-trail. The organization (Nova calls it a **practice**) writes down how it works as **workflows** and changes them
+trail. The organization (Nova calls it a **organization**) writes down how it works as **workflows** and changes them
 through change control.
 
 The core knows nothing about any one line of work. Nova is built in layers, each written on the one before:
@@ -11,11 +11,11 @@ The core knows nothing about any one line of work. Nova is built in layers, each
 - **modules** (`modules/`): a domain or a capability, such as accounting, the clinic, project management or document
   control, each installable on its own;
 - **connectors** (`connectors/`): what comes from outside Nova, such as GitHub, attached by an overlay;
-- the **base organization** (`base/`): the settings, roles, views and skills every practice starts from;
-- an **overlay** on the base: one practice, with its own name, people, agents and settings, that requires the modules it
+- the **base organization** (`base/`): the settings, roles, views and skills every organization starts from;
+- an **overlay** on the base: one organization, with its own name, people, agents and settings, that requires the modules it
   runs. `overlays/` holds examples; a real overlay lives in its own repository.
 
-There are no packs: a kind of business is a module, and a practice is an overlay.
+There are no packs: a kind of business is a module, and an organization is an overlay.
 
 New here? Start with **[Getting started](docs/getting-started.md)**, then **[Customizing](docs/customizing.md)**.
 
@@ -42,7 +42,7 @@ docker run -d --name nova-mongo -p 127.0.0.1:27017:27017 mongo:7.0 --replSet rs0
 docker exec nova-mongo mongosh --quiet --eval \
   'rs.initiate({_id: "rs0", members: [{_id: 0, host: "localhost:27017"}]})'
 
-nova init --overlay harbourview --demo   # a demo practice, in ./state, with demo records and open work
+nova init --overlay harbourview --demo   # a demo organization, in ./state, with demo records and open work
 nova agents run --once    # the agents work their inboxes, on a local model through Ollama
 nova serve --dev --agents # http://127.0.0.1:8200/  (dev: sign in as anyone, local only;
                                  # --agents: agents take new work as soon as it appears)
@@ -52,7 +52,7 @@ nova verify               # check the track's hash chain and signatures
 `NOVA_DATABASE` is the MongoDB URI (by default
 `mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true`), and `deploy/docker-compose.yml` runs Nova and
 its MongoDB together. **[docs/getting-started.md](docs/getting-started.md)** walks through each step, the other demo
-practices, giving an agent a real model, and running it for real.
+organizations, giving an agent a real model, and running it for real.
 
 The sign-in page lists the demo's members. Sign in as **Rana** or **Dr. Amara Okafor**, its two policy owners, to
 change settings and to approve each other's changes; as Dr. Amara to edit and sign what an agent drafted; or as
@@ -76,22 +76,22 @@ A delivery connector, such as an email or SMS gateway, is a `service` member wit
 channels with `nova member channel <service> <channel> --as <member admin>`. It lists queued messages with
 `GET /api/outbox`, claims one with `POST /api/outbox/<id>/claim`, and reports it with `.../sent` or with
 `.../failed {"reason": ...}`. Run `nova tick`, or `serve`, which ticks on its own. It escalates a message
-still undelivered past its channel's deadline (`[practice.outbox.<channel>]` in the overlay's pack.toml).
+still undelivered past its channel's deadline (`[organization.outbox.<channel>]` in the overlay's pack.toml).
 
 Tests: `pip install -e '.[dev]' && scripts/test-mongo.sh && python -m pytest -q` (the script starts the tests' MongoDB
 in Docker).
 
 ## Customizing
 
-The core knows nothing about any one business. What makes a Nova install your practice and not another
+The core knows nothing about any one business. What makes a Nova install your organization and not another
 is a set of definitions in TOML: record types, workflows, views, skills, roles and grants. There are four ways to
 change them, from least effort to most:
 
 | You want to | Do this |
 |---|---|
-| Change how a running practice works | Use the pages under **Settings**: workflows, record types, views, blocks, skills, the team and its agents. Nothing to write |
-| Run your own practice | Write an **overlay** on the base organization: a `pack.toml` with `base = "base"`, the modules you run (`requires`), your practice's name and people |
-| Add a capability any practice can install | Write a **module** in `modules/<id>/`: types, views, workflows and roles |
+| Change how a running organization works | Use the pages under **Settings**: workflows, record types, views, blocks, skills, the team and its agents. Nothing to write |
+| Run your own organization | Write an **overlay** on the base organization: a `pack.toml` with `base = "base"`, the modules you run (`requires`), your organization's name and people |
+| Add a capability any organization can install | Write a **module** in `modules/<id>/`: types, views, workflows and roles |
 | Set up a different kind of business | Write a **module** for the trade (its types, workflows, skills, roles and data classes, and a small `pack.py`), and an **overlay** that requires it |
 
 An overlay is a few lines:
@@ -101,7 +101,7 @@ An overlay is a few lines:
 base = "base"                        # the base organization every overlay starts from
 requires = ["clinic>=1", "correspondence>=1", "wiki>=14"]   # the modules it runs (id and least version)
 
-[practice]
+[organization]
 id = "northside"
 name = "Northside"
 timezone = "America/Toronto"
@@ -144,7 +144,7 @@ These rules are enforced in code and each one has a test (`tests/test_rules.py`)
   write grants alone do not let it create, change, move or attach to records by the API or an MCP tool: that takes
   `direct_writes` in its profile, off unless a second policy owner approved it (taking it away applies at once).
 - **Two policy owners.** Changes are approved by a second policy owner, so Nova refuses whatever leaves fewer than
-  two active ones: switching one off, or taking away their role. If the practice is already down to one (someone
+  two active ones: switching one off, or taking away their role. If the organization is already down to one (someone
   left in a hurry), whoever holds the server and its secret adds one: `nova owners recover --grant <member>`.
   The track records that the server holder did it.
 - **Risk tiers.** A step's risk must be within the agent's `max_risk`.
@@ -216,12 +216,12 @@ These rules are enforced in code and each one has a test (`tests/test_rules.py`)
   - Models run on the premises: Ollama, or vLLM behind LiteLLM. An agent added without a model is given a local
     Ollama model, written into its profile; any other model is a reviewed profile change.
   - A model off the premises (Claude, a hosted Ollama model, a LiteLLM route elsewhere) is refused unless the
-    server sets `NOVA_ALLOW_EXTERNAL_MODELS=1` and the practice approved it for that agent: its overlay lists it
+    server sets `NOVA_ALLOW_EXTERNAL_MODELS=1` and the organization approved it for that agent: its overlay lists it
     (`[[models.hosted]]`, changed only by a reviewed overlay upgrade), or, for Claude, a second policy owner approved
     the agent's profile change. What each call sent, and to whom, is on the
     track (`item.model_used`, `chat.model_used`). A file never goes: an agent off the premises is given a
     record's values, read here from the file by an agent whose models are on the premises.
-  - An overlay says what its agents must never do (`agent_rules` in `[practice]`), and every agent of the practice is
+  - An overlay says what its agents must never do (`agent_rules` in `[organization]`), and every agent of the organization is
     told so in its system prompt.
 
 ## The stack
@@ -246,7 +246,7 @@ not yet been run against live servers:
 | Concern | Built in | In production |
 |---|---|---|
 | Records | MongoDB | An external record server, **Medplum** (`MEDPLUM_URL`); Nova checks data-class permissions before every call |
-| Back office | The practice's own records | **ERPNext/Frappe** through an engine block (a webhook); no flow on the ERPNext side ships yet. Nova stays the system of record for work, not for accounts |
+| Back office | The organization's own records | **ERPNext/Frappe** through an engine block (a webhook); no flow on the ERPNext side ships yet. Nova stays the system of record for work, not for accounts |
 | Permissions | Local tuples, OpenFGA-shaped | **OpenFGA** (`nova openfga init`). The model has `agent → sponsor`, roles as usersets, data classes |
 | Identity | Passphrases for people (scrypt; sessions and setup codes kept as hashes); API tokens (hashed) for agents, services and API clients | **Keycloak**: `nova keycloak realm` exports every member. Each agent is a confidential client with a service account, and tokens are exchanged (RFC 8693) for Nova's audience |
 | Orchestration | The run engine; Python blocks in a sandbox | **Engine blocks** run on Kestra (`KESTRA_URL`) or any JSON webhook (`NOVA_ENGINE_WEBHOOK_URL`: Activepieces, an in-house service); the Kestra adapter is not yet run against a live server. Engines can also call `POST /api/events` and `POST /api/runs` as a `service` member. Either way Nova keeps the gates, eligibility and the track. Where Nova is served, a block runs as a job outside the request that made it ready (queued, running, done), and the record's History shows it as it happens |
@@ -260,20 +260,20 @@ to `deploy/.env` first. Ports 8080, 9980 and 11434 are never bound. The track's 
 (`hub-anchors`), away from the database's, so that replacing the database shows. Only `init --force` replaces it on
 purpose: it sets the dropped track's anchors aside, kept beside them, and the new install's start afresh.
 
-Nova's clock is the practice's, not the server's: "now" and "today" (a record's date, a booking's period, the
-calendar's today and free slots, `run.today`, due times) are in the practice's time zone (`[practice] timezone`, changeable on
-the practice settings page), whatever zone the container runs in. Record and calendar times are stored as the
-practice's wall time without an offset; the track and work items keep instants in UTC (`...Z`) and pages show them in
-the practice's zone (`nova/clock.py`). The image installs `tzdata`; a Nova install with an unknown zone, or on a machine
+Nova's clock is the organization's, not the server's: "now" and "today" (a record's date, a booking's period, the
+calendar's today and free slots, `run.today`, due times) are in the organization's time zone (`[organization] timezone`, changeable on
+the organization settings page), whatever zone the container runs in. Record and calendar times are stored as the
+organization's wall time without an offset; the track and work items keep instants in UTC (`...Z`) and pages show them in
+the organization's zone (`nova/clock.py`). The image installs `tzdata`; a Nova install with an unknown zone, or on a machine
 without tz data, refuses to open.
 
 ### Kubernetes and Nebari
 
 `deploy/helm/nova` is a Helm chart: Nova (one replica: one Nova process per database), MongoDB as a one-node
 replica set on a persistent volume, and the state and the track's anchors on volumes of their own. The secret comes
-from an existing Kubernetes Secret. On first start the chart sets the practice up from its overlay (`init --if-new`).
+from an existing Kubernetes Secret. On first start the chart sets the organization up from its overlay (`init --if-new`).
 On Nebari, add it as a `helm_extensions` entry: `deploy/nebari/nova.nebari-config.yaml` has the entry and the
-steps before it. Put the cluster in the region the practice's data must stay in.
+steps before it. Put the cluster in the region the organization's data must stay in.
 
 ### Backup and restore
 
@@ -323,10 +323,10 @@ optional and off until you point Nova at a Collabora server; nothing about it is
 - A released document (a locked lifecycle state) opens read-only; Revise it first. A signed file saved again is a new
   version, which is not signed, and the page says so.
 - Licensing: Collabora Online is MPL-2.0. The `collabora/code` image is CODE, the development edition, with a welcome
-  banner and limits on connections; for production, use a supported Collabora build or subscription. The practice
+  banner and limits on connections; for production, use a supported Collabora build or subscription. The organization
   decides.
 
-## Crafting workflows for your practice
+## Crafting workflows for your organization
 
 Open **Workflows → Create workflow**, or **Edit workflow** on an existing one. The editor draws the workflow as a
 diagram:
@@ -340,7 +340,7 @@ Nova checks the workflow as you edit it and lists every problem, in words. Savin
 owner approves it, after seeing the diff and what agents may now do. Runs that have already started finish on the
 version they started with.
 
-Time is the practice's (its time zone), and the clock's tick (`nova tick`, or every minute while serving)
+Time is the organization's (its time zone), and the clock's tick (`nova tick`, or every minute while serving)
 acts on it:
 
 - a **wait** step waits until a condition holds (`until`), for a while (`for = "3d"`), or until a moment
@@ -348,7 +348,7 @@ acts on it:
   duration; a date alone means its midnight). A wait on `until` may give up: `timeout = "2d"` ends it as timed out,
   and later steps branch on it with `when = "chase.timed_out"` (or `not chase.timed_out`);
 - a **deadline** for the whole run: `[deadline]` with `within = "5d"` and `escalate_to = "<role>"`. A run still open
-  after it is flagged once (`run.deadline_missed` on the track, a notice to that role, else the practice's
+  after it is flagged once (`run.deadline_missed` on the track, a notice to that role, else the organization's
   escalation role) and keeps `deadline_at` and `deadline_missed_at`, so late runs can be counted;
 - a **schedule** (`trigger.schedule`): `hourly`, `every 15m` / `every 2h` (15 minutes to 24 hours), `daily 07:00`,
   `weekdays 07:00`, `weekly mon 08:00` / `weekly mon,wed,fri 08:00`, `monthly 1 09:00` (day 1 to 28) or
@@ -364,7 +364,7 @@ Every record has a **key**, numbered in its type as a Jira issue is in its proje
 `REQ` is `REQ-12`, and each type counts on its own. The key is given when the record is made and never changes; the
 record page shows it beside the title, and the records list in a column of its own. Work on a record shows the
 record's key, so the record's work, its reviews and its reopening all read `REQ-12`. Work on no record (a notice
-about your account, an approval) shows the practice's code and the item's number, such as `AC-40`.
+about your account, an approval) shows the organization's code and the item's number, such as `AC-40`.
 
 A key finds what it names: `/REQ-12` opens the record (any case), the search box takes a key as it takes a name,
 a reference box in a form (a table's cell too) takes the record it names, never one whose words merely hold it,
@@ -375,7 +375,7 @@ has it: they are told no more than for a key nothing has.
 A record type sets its key with `key = "REQ"`: one to eight capital letters and digits, starting with a letter. A
 type that sets none takes one from its label (Request: `REQ`, Change order: `CO`). Once its records carry a key, a
 type keeps it: a new label does not change it, no other type may take it, even after the type is retired, and no
-type's key is ever the practice's code.
+type's key is ever the organization's code.
 
 The diagram editor's step panel sets a wait's condition, duration, moment and timeout; the workflow panel its
 schedule and deadline. The workflow's page says them in words.
@@ -408,12 +408,12 @@ most 20,000 runs of the period and says so when there were more.
   policy owner who did not write it approves it. Files with a DOCTYPE or entities, or over 2 MB, are refused.
 - **Blocks** in the sidebar lists the blocks and the engines under Nova; create or change one there.
 - `docs/workflows.md` is the reference.
-- `docs/overlays.md` explains how to set up a practice and a module: the overlay's roles, data classes, subject (whoever or
+- `docs/overlays.md` explains how to set up an organization and a module: the overlay's roles, data classes, subject (whoever or
   whatever its work is about), skills and workflows, and the language of record types, links and views.
 
 ## Modules
 
-A module adds record types, views, workflows and roles to any practice, without the core knowing what it is for. One
+A module adds record types, views, workflows and roles to any organization, without the core knowing what it is for. One
 policy owner reviews a module's code and another installs it (`nova module review --as rana wiki`, then
 `nova module install --as <another policy owner> wiki`, or from the Modules page). These ship in `modules/`:
 
@@ -440,13 +440,13 @@ policy owner reviews a module's code and another installs it (`nova module revie
   - **Internal audits:** an audit is planned against controlled documents, carried out by its lead auditor and
     reported with its findings, each graded. The lead auditor signs the report, and the auditee never does. Closing
     it opens a CAPA for each major or minor nonconformity, raised from the audit, and can plan the next one.
-  - **Management reviews:** a review counts the CAPAs and audits of its period, whichever the practice has, and any
-    other records the practice names in its overlay (`[[practice.qms.review_figures]]`: a type and the topic it goes
+  - **Management reviews:** a review counts the CAPAs and audits of its period, whichever the organization has, and any
+    other records the organization names in its overlay (`[[organization.qms.review_figures]]`: a type and the topic it goes
     under, and if wanted its words, the date field that puts a record in the period, and the choice fields to count
     by), such as the complaints received and the reports filed with a regulator. Its inputs and its outputs (each
     decision with its owner and due date) are written on it, and top management signs to approve them, or sends it
     back.
-- **plm**, product lifecycle: change control over the parts the practice makes, assembles or supplies, and the
+- **plm**, product lifecycle: change control over the parts the organization makes, assembles or supplies, and the
   requirements they meet. The item is inventory's part, with its bill of materials and the controlled documents that
   specify it. It needs inventory, qms and dms.
   - **Requirements:** one thing a product (a part), or any other record, must do or be. A requirement derives from
@@ -507,27 +507,27 @@ policy owner reviews a module's code and another installs it (`nova module revie
 - **contracts**: contract workflows, SBIR and STTR opportunities among them (SBIR.gov is one source it reads). Once a month a batch of the new topics of SBIR.gov's open solicitations is collected
   (a page at a time by the clock, or from an export the lead attaches when the API does not answer; a stand-in serves demos),
   and an analyst agent drafts a review of them against the company's own wiki pages (a capability statement and
-  past-performance pages). The batch and each proposal are kinds of page, in the wiki's tree (the batches in the practice's own wiki space, "SBIR opportunities" say, seen
-  only by the contracts roles; the practice chooses the record keys, SBIR-1 say, and the words). The lead keeps the review as the batch's own page, types an @person (the SME) in the Assignee of each topic worth pursuing in its
+  past-performance pages). The batch and each proposal are kinds of page, in the wiki's tree (the batches in the organization's own wiki space, "SBIR opportunities" say, seen
+  only by the contracts roles; the organization chooses the record keys, SBIR-1 say, and the words). The lead keeps the review as the batch's own page, types an @person (the SME) in the Assignee of each topic worth pursuing in its
   table, and accepts the batch; each assigned topic becomes a proposal page under the batch: the analyst drafts its application, the SME keeps it on that page, and it goes through SME review,
   management review (send back with a note, kept as a comment, or submit) and the agency's answer, or is withdrawn. The agent only drafts, and no agent reads a
   batch or a proposal. See [docs/contracts.md](docs/contracts.md). It needs the wiki.
-- **crm**, relationships: organisations and contacts outside the practice, their interactions, follow-ups and
+- **crm**, relationships: organisations and contacts outside the organization, their interactions, follow-ups and
   enquiries, with consent to commercial messages (CASL). Business data only. It installs alone.
-  - **Enquiries come in** by hand, through the portal's enquiry form (offered once the practice gives its portal's
-    member `enquiry-intake`; see [docs/portal.md](docs/portal.md)), or from the practice's website
+  - **Enquiries come in** by hand, through the portal's enquiry form (offered once the organization gives its portal's
+    member `enquiry-intake`; see [docs/portal.md](docs/portal.md)), or from the organization's website
     (`POST /api/events` with `{"type": "crm.enquiry", "data": {...}}`, by a service member holding `enquiry-intake`).
     Each has who asked, how to reach them, what they asked, when, and their consent.
-  - **An agent reads each one** (`crm-enquiry-read`): what kind it is, which of the practice's services it is about
-    (`[practice.crm] services`), how urgent, whether it looks like spam (with why), whom on file it matches, and a
+  - **An agent reads each one** (`crm-enquiry-read`): what kind it is, which of the organization's services it is about
+    (`[organization.crm] services`), how urgent, whether it looks like spam (with why), whom on file it matches, and a
     draft reply. It only suggests. Its guard refuses a draft that promises a price, a date or an outcome, or says
     anything was sent or closed.
   - **A person works it:** they name its owner, send the reply through the outbox, qualify it, and mark it won or
     lost. A reply to someone who may not be written to is refused there and the enquiry is Not sent, for its owner to
     answer another way. The agent makes none of these moves.
-  - **Won opens the work** the practice sets up in `[[practice.crm.won]]` (in the accounting office, the client and
+  - **Won opens the work** the organization sets up in `[[organization.crm.won]]` (in the accounting office, the client and
     the engagement for the service asked about), each record starting its own workflow, and Became points at it. A
-    practice that sets nothing up picks Became by hand.
+    organization that sets nothing up picks Became by hand.
 
 - **project-management**: issue tracking, as in Jira: projects, and issues that go from To do to Done on their own page. It
   needs the wiki, and no clinic, firm or trade is assumed. It also plans an epic from a published wiki page ("Plan an epic from this page":
@@ -595,7 +595,7 @@ policy owner reviews a module's code and another installs it (`nova module revie
     - **regulated**: always a second person; parts are approved before use, builds are signed (inspection),
       and the first lot to expire is issued first.
     - **Changing it:** a switch may be set stricter than its level, never looser. A change that loosens a control
-      the practice signs with a second person is signed by someone other than its author.
+      the organization signs with a second person is signed by someone other than its author.
   - **Holds:** a hold is free and immediate. Holding part of a lot splits off a child lot with the same lot number,
     and only a release (signed, from tracked up) frees it.
   - **Counts:** a count's tolerance is measured against the lot's last signed baseline, so small counts cannot
@@ -619,7 +619,7 @@ policy owner reviews a module's code and another installs it (`nova module revie
     clause, and says what the software does not satisfy alone.
 
 Each module, and the overlay, names its **shortcuts** (`shortcuts = ["Part", "StockMove", "Build"]` in
-`[module]`, or in `[practice]`). These are the record types people work in most, listed in the sidebar and first in
+`[module]`, or in `[organization]`). These are the record types people work in most, listed in the sidebar and first in
 Start work. An entry `"start:<workflow>"` puts that workflow on the top bar as a button.
 
 These core rules came with inventory, and any module can use them:
@@ -778,7 +778,7 @@ earlier tool results shortened to a one-line note, then the oldest messages left
 always stays; a trim is kept for many rounds so Claude's cache of the conversation keeps hitting), and the chat shows how much of the window the last call used as a meter beside the message box.
 The person who started a chat may archive it (`Chat.archive`, `POST /api/chats/<id>/archive`, Archive in the chat list
 and in the open chat's header, after a confirm): it leaves their list and search, and nothing of it is deleted. Its
-messages, the changes drafted in it and the records its agent read are kept for the practice; **Show archived** under
+messages, the changes drafted in it and the records its agent read are kept for the organization; **Show archived** under
 the list shows it, opened by its address it is read only, and Restore (`/restore`) brings it back. The track gains
 `chat.archived` (the chat, its person, the number of messages) and `chat.restored`, and each chat call that shows the
 agent records is a `chat.records_read` event (the chat, the tool, the record ids), so the track says which records were
@@ -842,7 +842,7 @@ servers (JSON-RPC 2.0, revision 2025-06-18 and later, negotiated at `initialize`
 | server     | tools |
 |------------|-------|
 | `core`     | `list_inbox`, `read_item`, `claim_item`, `complete_item`, `release_item`, `find_by_key`, and for agents `propose_decision` |
-| `practice` | the overlay's own record types, workflows and views |
+| `organization` | the overlay's own record types, workflows and views |
 | `<module>` | each installed module's (`/mcp/dms`, `/mcp/qms`, ...) |
 
 Tools are never written by hand. They are generated on every call from the approved, versioned definitions in force:
@@ -879,7 +879,7 @@ modules/              dms (document control), qms (quality), plm (changes, requi
 overlays/             examples and demos of overlays on the base (harbourview, openteams, tidewater);
                       a client's own overlay normally lives in its own repository
 connectors/           what comes from outside Nova and an overlay attaches: github
-tests/                rules, web (real HTTP), a practice of another kind (tests/packs holds the test practices)
+tests/                rules, web (real HTTP), an organization of another kind (tests/packs holds the test organizations)
 deploy/               docker compose, Helm chart, LiteLLM config, env example
 docs/                 getting started, customizing, workflows, overlays, accounting, clinic, project-management, github, contracts, the booking portal, inventory compliance
 ```

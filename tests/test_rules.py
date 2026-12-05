@@ -1,4 +1,4 @@
-"""The rules the practice relies on. Each test names the rule it holds the hub to."""
+"""The rules the organization relies on. Each test names the rule it holds the hub to."""
 
 import json
 import re
@@ -69,7 +69,7 @@ def test_kill_switch_stops_an_agent(worked):
 
 
 def _a_third_policy_owner(hub):
-    """The demo practice has two policy owners and must keep two: a third lets a test switch one off."""
+    """The demo organization has two policy owners and must keep two: a third lets a test switch one off."""
     hub.add_member(M(hub, "rana"), {"id": "deputy", "name": "Dr. Deputy", "roles": ["clinic-medical-director"]})
     hub.approve_roles(M(hub, "dr-amara"), "deputy")
 
@@ -449,7 +449,7 @@ def test_agent_impact_is_shown_to_the_approver(hub):
 # --------------------------------------------------------------------------------------- audit causality
 def test_every_action_links_to_its_cause(worked):
     hub = worked
-    roots = {"practice.installed", "run.started", "event.received", "record.created", "credential.issued",
+    roots = {"organization.installed", "run.started", "event.received", "record.created", "credential.issued",
              "member.added", "workflow.installed", "access.denied", "item.refused"}
     for ev in hub.track.list(limit=5000):
         if ev["action"] in ("step.activated", "item.completed", "gate.decided", "action.ran", "item.claimed"):
@@ -516,7 +516,7 @@ def test_a_signature_cannot_be_stripped(worked):
 
 
 # --------------------------------------------------------------------------------------------------- models
-def test_external_models_are_off_unless_the_practice_allows(hub):
+def test_external_models_are_off_unless_the_organization_allows(hub):
     gw = ModelGateway(hub, allow_external=False)
     with pytest.raises(ModelError):
         gw.backend("anthropic/claude-opus-5-5")
@@ -657,7 +657,7 @@ def test_a_check_that_is_for_a_person_sends_the_work_to_one_at_once_and_the_mode
 
 
 def test_litellm_backend_sends_a_schema_and_trace_metadata(hub):
-    """Agents on local models go through the practice's LiteLLM proxy; the answer is data, validated as usual."""
+    """Agents on local models go through the organization's LiteLLM proxy; the answer is data, validated as usual."""
     import json as _json
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1062,13 +1062,13 @@ def install(hub, name, by="rana"):
 
 
 def _qms_code_runs(hub) -> bool:
-    """The qms module's pack.py is running in this practice: only its own ``summarize`` names a CAPA this way."""
+    """The qms module's pack.py is running in this organization: only its own ``summarize`` names a CAPA this way."""
     return hub.pack.summarize({"resourceType": "CAPA", "kind": "corrective", "title": "T"}) == "Corrective action: T"
 
 
 @pytest.fixture
 def quality(hub):
-    """The demo practice with document control and quality installed, and their demo data."""
+    """The demo organization with document control and quality installed, and their demo data."""
     def build(hub):
         install(hub, "dms")
         install(hub, "qms")
@@ -1088,7 +1088,7 @@ def test_a_block_is_a_job_where_a_worker_runs_and_no_transaction_waits_on_its_en
     run in the request that makes it ready. It is queued (``runs.steps[sid].state`` queued, ``runs.jobs``), taken by
     one worker (running: ``step.started`` puts what it is sent on the track before it is sent), run with no
     transaction open (no other request waits on its engine), and its answer written in a transaction of its own
-    (done or failed, as in place: outputs checked, the practice told of a failure). It is sent only its declared
+    (done or failed, as in place: outputs checked, the organization told of a failure). It is sent only its declared
     inputs, as in place. A job on an engine that was cut short fails and is never run again by itself: whether it
     finished there is not known, so a person decides. With no worker (a command, a test) a block runs where it
     becomes ready, as it always did."""
@@ -1433,7 +1433,7 @@ def test_an_empty_ref_never_updates_the_runs_own_record(hub):
 def test_work_due_by_a_date_its_record_holds_is_due_when_the_record_says(company):
     """Rule: a step's ``due`` is a duration from when its work opens ("2d"), or a date the record (or the run) holds,
     written as a wait's ``at`` is, moved by a duration or not ("{{record.due}} - 2d"): the work is due at the end of
-    that day in the practice, worked out as it opens, so the work says the date its record does. A report due on
+    that day in the organization, worked out as it opens, so the work says the date its record does. A report due on
     the 26th is reviewed by the 24th and filed by the 26th, not "in 2 days". Anything else is refused, and the work's
     page says it in words (``workflows.due_words``)."""
     from datetime import datetime, timedelta
@@ -1497,7 +1497,7 @@ def test_a_released_item_must_have_been_claimed(worked):
         hub.engine.release(amara, iid)
 
 
-def test_a_module_install_that_fails_leaves_the_practice_as_it_was(hub, monkeypatch):
+def test_a_module_install_that_fails_leaves_the_organization_as_it_was(hub, monkeypatch):
     rana = M(hub, "rana")
     install(hub, "dms")
 
@@ -1563,8 +1563,8 @@ def test_a_module_may_only_add_to_another_type(hub, mods):
     assert hub.record_type("Document").label != "Mine now"
 
 
-def test_a_practice_change_keeps_what_a_module_added_and_never_takes_it_over(hub, mods):
-    """The practice owns its own text of a type a module extends: the module's lines are put back after it on save,
+def test_an_organization_change_keeps_what_a_module_added_and_never_takes_it_over(hub, mods):
+    """The organization owns its own text of a type a module extends: the module's lines are put back after it on save,
     and a proposal that adds, changes, removes or redefines them is refused, saying so."""
     from nova import schema
     rana = M(hub, "rana")
@@ -1591,7 +1591,7 @@ def test_a_practice_change_keeps_what_a_module_added_and_never_takes_it_over(hub
     assert hub.record_type("Document").field("site")["choices"] == ["north", "south"]
 
 
-def _practice_bundling_dms_site(mods, tmp_path):
+def _organization_bundling_dms_site(mods, tmp_path):
     """An overlay on the base organization that requires the clinic and names dms and the dms-site module (which adds a field to dms's Document and a
     widget to its documents view) in its own ``modules``, in the wrong order: it is installed with them."""
     m = _site_module(mods)
@@ -1601,13 +1601,13 @@ def _practice_bundling_dms_site(mods, tmp_path):
     d = tmp_path / "overlays" / "northside"
     d.mkdir(parents=True)
     (d / "pack.toml").write_text('base = "base"\nrequires = ["clinic>=1", "correspondence>=1"]\nmodules = ["dms-site", "dms"]\n'
-                                 '[practice]\nname = "Northside"\ntimezone = "America/Halifax"\n'
+                                 '[organization]\nname = "Northside"\ntimezone = "America/Halifax"\n'
                                  'member_types = ["Practitioner"]\n[[subjects]]\ntype = "Patient"\n')
     return d
 
 
-def test_a_module_a_practice_installs_with_adds_to_what_others_own_as_when_installed_alone(mods, tmp_path, monkeypatch):
-    """Rule: a module a practice pack or overlay bundles (``modules``) adds to another part's types and views
+def test_a_module_an_organization_installs_with_adds_to_what_others_own_as_when_installed_alone(mods, tmp_path, monkeypatch):
+    """Rule: a module an organization pack or overlay bundles (``modules``) adds to another part's types and views
     (``extends/``) at install, exactly as when it is installed on its own after the ones it builds on: the same
     definitions in force, owned by the same part, the field and the widget there, a record takes the field, and the
     module's plan shows nothing to change."""
@@ -1616,7 +1616,7 @@ def test_a_module_a_practice_installs_with_adds_to_what_others_own_as_when_insta
     def events(h, subject):
         return sorted(h.db.events.find({"subject": subject}), key=lambda e: e["seq"])
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    d = _practice_bundling_dms_site(mods, tmp_path)
+    d = _organization_bundling_dms_site(mods, tmp_path)
     bundled = Hub(None, pack=str(d))
     bundled.install(str(d))
     alone = Hub(None, pack=clinic_overlay())  # the same modules, one by one
@@ -1745,7 +1745,7 @@ def test_changed_module_code_is_not_run_until_someone_upgrades_to_it(tmp_path, m
     assert _qms_code_runs(h) and not h.module_problems
     import shutil
     shutil.move(mods / "qms", tmp_path / "elsewhere")
-    h = Hub(state)  # a module that went missing does not stop the practice starting
+    h = Hub(state)  # a module that went missing does not stop the organization starting
     assert "qms" in h.module_problems
 
 
@@ -1817,7 +1817,7 @@ def test_a_removed_module_installs_again_with_its_roles_and_its_definitions_back
     assert hub.track.verify()["ok"]
 
 
-def test_an_upgrade_never_takes_over_what_another_module_or_the_practice_owns(hub, mods):
+def test_an_upgrade_never_takes_over_what_another_module_or_the_organization_owns(hub, mods):
     install(hub, "dms")
     install(hub, "qms")
     (mods / "dms" / "types" / "Patient.toml").write_text(
@@ -1872,7 +1872,7 @@ def test_a_module_is_not_installed_while_one_it_builds_on_has_upgrade_changes_wa
     assert "qms" in hub.installed_modules() and hub.record_type("Document").label.startswith("Controlled")
 
 
-def test_an_upgrade_does_not_bring_back_what_the_practice_retired(hub, mods):
+def test_an_upgrade_does_not_bring_back_what_the_organization_retired(hub, mods):
     rana, amara = M(hub, "rana"), M(hub, "dr-amara")
     install(hub, "dms")
     hub.retire(rana, "view", "dms-documents", "we use the records list")
@@ -1886,7 +1886,7 @@ def test_an_upgrade_does_not_bring_back_what_the_practice_retired(hub, mods):
     assert hub.view("dms-documents") is None  # proposed, for a second policy owner, not active on one signature
 
 
-def test_a_broken_file_in_a_module_never_stops_the_practice_starting(tmp_path, mods, monkeypatch):
+def test_a_broken_file_in_a_module_never_stops_the_organization_starting(tmp_path, mods, monkeypatch):
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     state = tmp_path / "state"
@@ -2249,7 +2249,7 @@ def test_whoever_had_a_document_open_to_edit_in_collabora_does_not_approve_it(qu
 
 
 def test_who_viewed_a_chart_is_recorded_once_per_visit(hub):
-    """PHIA: the practice can tell a patient who looked at their record."""
+    """PHIA: the organization can tell a patient who looked at their record."""
     liam, scribe, amara = M(hub, "dr-liam"), M(hub, "scribe-agent"), M(hub, "dr-amara")
     pid = hub.records.search("Patient")[0]["id"]
     ref = f"Patient/{pid}"
@@ -2280,7 +2280,7 @@ def test_the_openfga_model_matches_the_dsl():
         for rel, meta in t["metadata"]["relations"].items():
             got[(t["type"], rel)] = sorted(x["type"] + (f"#{x['relation']}" if "relation" in x else "")
                                            for x in meta["directly_related_user_types"])
-    assert {k: v for k, v in dsl.items() if k in got} == got and set(dsl) <= set(got) | {("practice", "owner")}
+    assert {k: v for k, v in dsl.items() if k in got} == got and set(dsl) <= set(got) | {("organization", "owner")}
 
 
 def test_work_handed_back_never_waits_on_a_role_no_person_holds(worked):
@@ -2304,28 +2304,28 @@ def test_the_core_knows_no_profession(hub):
     assert "diagnos" not in models.SYSTEM and "clinic-clinical" not in models.SYSTEM
     ctx = {"step": {"title": "T", "kind": "task", "risk": "low", "role": "r", "fields": []}, "run": {"title": "R"},
            "schema": {}, "context": {}, "fields": []}
-    system, _ = models.build_prompt({"name": "A"}, ctx, "P", hub.pack.practice.get("agent_rules"))
+    system, _ = models.build_prompt({"name": "A"}, ctx, "P", hub.pack.organization.get("agent_rules"))
     assert "You do not diagnose" in system
     from nova.engine import bookings
     assert hub.of_base("Booking") == ["Encounter"] and all(b["start"] for b in bookings(hub))
 
 
-def test_a_skill_can_say_the_practice_s_rules_for_its_agents_are_not_about_its_work():
-    """``practice_rules = false``: its agent is not told the practice's ``agent_rules`` (a trade's words), so they do not
+def test_a_skill_can_say_the_organization_s_rules_for_its_agents_are_not_about_its_work():
+    """``organization_rules = false``: its agent is not told the organization's ``agent_rules`` (a trade's words), so they do not
     come out in notes about work that has no trade."""
     from nova import models
     from nova.pack import parse_skill
     from nova.workflows import DefinitionError
     body = 'id = "s"\ninstructions = "Do it."\n'
-    assert parse_skill(body).practice_rules is True and parse_skill(body + "practice_rules = false").practice_rules is False
+    assert parse_skill(body).organization_rules is True and parse_skill(body + "organization_rules = false").organization_rules is False
     with pytest.raises(DefinitionError) as e:
-        parse_skill(body + 'practice_rules = "no"')
-    assert e.value.problems == ["practice_rules: true or false"]
+        parse_skill(body + 'organization_rules = "no"')
+    assert e.value.problems == ["organization_rules: true or false"]
     step = {"title": "T", "kind": "task", "risk": "low", "role": "r", "fields": []}
     ctx = {"step": step, "run": {"title": "R"}, "schema": {}, "context": {}, "fields": []}
     rule = "Never give advice."
     assert rule in models.build_prompt({"name": "A"}, {**ctx, "skill": {"instructions": "x"}}, "P", [rule])[0]
-    assert rule not in models.build_prompt({"name": "A"}, {**ctx, "skill": {"instructions": "x", "practice_rules": False}},
+    assert rule not in models.build_prompt({"name": "A"}, {**ctx, "skill": {"instructions": "x", "organization_rules": False}},
                                            "P", [rule])[0]
 
 
@@ -2366,8 +2366,8 @@ def test_a_skill_can_say_it_is_how_its_agent_talks_with_a_person():
     assert "member id" not in models.chat_system({"name": "A"}, {"name": "Ethan"})
 
 
-def test_a_changed_practice_pack_waits_for_two_policy_owners(tmp_path, monkeypatch):
-    """The practice pack's code and settings are under the same two-person rule as a module's."""
+def test_a_changed_organization_pack_waits_for_two_policy_owners(tmp_path, monkeypatch):
+    """The organization pack's code and settings are under the same two-person rule as a module's."""
     import shutil
     from nova import pack as packmod
     from nova.hub import Hub
@@ -2439,7 +2439,7 @@ def test_pack_data_classes_and_roles_are_under_change_control(tmp_path, monkeypa
 
 
 def _building_on(tmp_path, monkeypatch, requires: str, code: str = ""):
-    """A copy of the small accounting overlay whose own work is written on modules: ``[practice] requires``."""
+    """A copy of the small accounting overlay whose own work is written on modules: ``[organization] requires``."""
     import shutil
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     copy = tmp_path / "overlays" / "accounting"
@@ -2452,14 +2452,14 @@ def _building_on(tmp_path, monkeypatch, requires: str, code: str = ""):
     return copy
 
 
-def test_a_practice_that_builds_on_modules_is_installed_with_them_and_none_is_removed_while_it_runs(
+def test_an_organization_that_builds_on_modules_is_installed_with_them_and_none_is_removed_while_it_runs(
         tmp_path, monkeypatch):
-    """Rule: a practice whose own types and workflows are written on modules names them (``[practice] requires``,
+    """Rule: an organization whose own types and workflows are written on modules names them (``[organization] requires``,
     with a least version as a module names one): they are installed with it though its ``modules`` lists none, a
-    version older than the one it names is refused, and none of them is removed while the practice runs."""
+    version older than the one it names is refused, and none of them is removed while the organization runs."""
     from nova import pack as packmod
     from nova.hub import Hub
-    with pytest.raises(ValueError, match=r"the practice accounting builds on dms \d+ \(needs 99 or later\)"):
+    with pytest.raises(ValueError, match=r"the organization accounting builds on dms \d+ \(needs 99 or later\)"):
         packmod.load(str(_building_on(tmp_path / "old", monkeypatch, '["dms>=99"]')))
     copy = _building_on(tmp_path, monkeypatch, '["dms"]')
     assert [m.id for m in packmod.load(str(copy)).modules] == ["dms"]
@@ -2468,13 +2468,13 @@ def test_a_practice_that_builds_on_modules_is_installed_with_them_and_none_is_re
     hub = Hub(state)
     assert hub.pack_problem is None and "dms" in hub.installed_modules()
     assert [d["title"] for d in hub.records.search("Document")] == ["Handling a critical lab result"]  # its demo too
-    with pytest.raises(Invalid, match="the practice \\(Lighthouse Accounting\\) builds on dms: it is not removed"):
+    with pytest.raises(Invalid, match="the organization \\(Lighthouse Accounting\\) builds on dms: it is not removed"):
         hub.uninstall_module(M(hub, "lee"), "dms")
     assert "dms" in hub.installed_modules()
 
 
-def test_a_practice_whose_demo_makes_a_modules_records_itself_does_not_run_that_modules_demo(tmp_path, monkeypatch):
-    """Rule: a module's demo is written for any practice; a practice whose own demo makes that module's records as it
+def test_an_organization_whose_demo_makes_a_modules_records_itself_does_not_run_that_modules_demo(tmp_path, monkeypatch):
+    """Rule: a module's demo is written for any organization; an organization whose own demo makes that module's records as it
     keeps them says so (``DEMO_REPLACES`` in its pack.py), and the module's demo is not run beside it."""
     from nova.hub import Hub
     copy = _building_on(tmp_path, monkeypatch, '["dms"]', 'DEMO_REPLACES = ["dms"]\n\n\ndef demo(hub):\n'
@@ -2513,7 +2513,7 @@ def test_a_reviewed_pack_upgrade_takes_break_glass_away(tmp_path, monkeypatch):
     out = hub.upgrade_pack(M(hub, "dr-amara"))
     assert not hub.restrictions.may_override(M(hub, "noor"))
     assert not hub.restrictions.may_override(M(hub, "dr-liam"))
-    ev = hub.db.events.find_one({"action": "practice.upgraded"}, sort=[("seq", -1)])
+    ev = hub.db.events.find_one({"action": "organization.upgraded"}, sort=[("seq", -1)])
     assert any("break_glass" in str(t) for t in ev["data"]["grants_revoked"]), out
 
 
@@ -2563,7 +2563,7 @@ def test_a_pack_upgrade_checks_a_new_workflow_against_the_data_classes_it_brings
 
 # -------------------------------------------------------- what a new pack version does to the records an older one left
 # ``UPGRADES`` in an overlay's scripts, run by ``Hub.run_pack_upgrades``. No overlay here has an upgrade of its own (no
-# practice runs an older version of one), so these rules are held on a copy of the accounting practice whose version 2
+# organization runs an older version of one), so these rules are held on a copy of the accounting organization whose version 2
 # gives a client a standing: a field its Client type gains, and an upgrade that makes each client on file a current one.
 ACCOUNTING = Path(__file__).parent / "packs" / "accounting"
 STANDING = "accounting-2-clients-have-a-standing"
@@ -2626,7 +2626,7 @@ def _version_2_arrives(copy):
 
 
 def _firm_on_disk(tmp_path, monkeypatch, *, version=1, clients=0):
-    """A copy of the accounting practice (tests/packs/accounting) with a second partner, so that one reviews what the
+    """A copy of the accounting organization (tests/packs/accounting) with a second partner, so that one reviews what the
     other puts into force, installed on ``version`` in a state directory of its own, with ``clients`` clients on file.
     Returns (the state directory, the copy, the clients' refs in id order)."""
     import shutil
@@ -2671,7 +2671,7 @@ def _times_written(hub, refs) -> list:
 def test_a_pack_upgrade_runs_once(tmp_path, monkeypatch):
     """What a new pack version does to the records an older one left (``UPGRADES`` in its pack.py) is done once. When
     its function returns what it did, the hub records the upgrade as done (``pack_upgrades_done``) and says so on the
-    track (``practice.upgrade_applied``: by the hub, after whose approval, what it did), and the function is never
+    track (``organization.upgrade_applied``: by the hub, after whose approval, what it did), and the function is never
     called again: not when another definition is approved, not when it is asked for, not when the hub opens again."""
     from nova.hub import Hub
     calls = _upgrade_calls(monkeypatch)
@@ -2682,8 +2682,8 @@ def test_a_pack_upgrade_runs_once(tmp_path, monkeypatch):
     hub.approve(lee, "type", "Client", version)  # the type the upgrade waited for
     assert len(calls) == 2  # when the hub opened (too early), and at the approval
     assert _standings(hub, refs) == ["current"] * 3 and hub.db.get_setting("pack_upgrades_done") == [STANDING]
-    (ev,) = hub.db.events.find({"action": "practice.upgrade_applied"})
-    assert ev["actor"] == "hub" and ev["subject"] == "practice:lighthouse"
+    (ev,) = hub.db.events.find({"action": "organization.upgrade_applied"})
+    assert ev["actor"] == "hub" and ev["subject"] == "organization:lighthouse"
     assert ev["data"] == {"upgrade": STANDING, "pack_version": "2", "after": "lee", "batches": 1,
                           "clients_given_a_standing": 3}
     src = hub.workflow("personal-return")[1]["source"].replace('title = "Personal tax return"', 'title = "Tax return"')
@@ -2691,7 +2691,7 @@ def test_a_pack_upgrade_runs_once(tmp_path, monkeypatch):
     hub.approve_workflow(lee, "personal-return", out["version"])  # another definition is approved
     assert hub.run_pack_upgrades(lee) == []                       # it is asked for
     hub = Hub(state)                                              # the hub opens again
-    assert len(calls) == 2 and len(hub.db.events.find({"action": "practice.upgrade_applied"})) == 1
+    assert len(calls) == 2 and len(hub.db.events.find({"action": "organization.upgrade_applied"})) == 1
     assert hub.db.get_setting("pack_upgrades_done") == [STANDING]
     assert _times_written(hub, refs) == [2, 2, 2]  # filed, then given a standing: once
     assert hub.track.verify()["ok"]
@@ -2710,8 +2710,8 @@ def test_a_pack_upgrade_that_cannot_run_yet_is_tried_again_until_it_can(tmp_path
         hub = Hub(state)
         assert len(calls) == opened and _standings(hub, refs) == [None, None]
         assert hub.db.get_setting("pack_upgrades_done") == [] and not hub.db.get_setting("pack_upgrade_progress")
-        assert not hub.db.events.exists({"action": {"$in": ["practice.upgrade_progress", "practice.upgrade_applied",
-                                                             "practice.upgrade_failed"]}})
+        assert not hub.db.events.exists({"action": {"$in": ["organization.upgrade_progress", "organization.upgrade_applied",
+                                                             "organization.upgrade_failed"]}})
     hub.approve(M(hub, "lee"), "type", "Client", version)
     assert len(calls) == 3 and _standings(hub, refs) == ["current", "current"]
     assert hub.db.get_setting("pack_upgrades_done") == [STANDING]
@@ -2720,8 +2720,8 @@ def test_a_pack_upgrade_that_cannot_run_yet_is_tried_again_until_it_can(tmp_path
 def test_a_pack_upgrade_works_in_batches_each_a_transaction_of_its_own(tmp_path, monkeypatch):
     """A function that returns ``more`` did one batch and is called again. Each call is inside a transaction of its
     own, written before the next call is made, and finds in ``hub.upgrade_state`` what the call before left there.
-    Every batch is on the track (``practice.upgrade_progress``, with what it did, counted); the last is
-    ``practice.upgrade_applied``, with what all of them did together, and the upgrade's place is cleared."""
+    Every batch is on the track (``organization.upgrade_progress``, with what it did, counted); the last is
+    ``organization.upgrade_applied``, with what all of them did together, and the upgrade's place is cleared."""
     from nova.hub import Hub
     monkeypatch.setattr(Hub, "UPGRADE_BATCH", 2)  # two clients a batch: five take three
     calls = _upgrade_calls(monkeypatch)
@@ -2735,9 +2735,9 @@ def test_a_pack_upgrade_works_in_batches_each_a_transaction_of_its_own(tmp_path,
                      {"upgrade": STANDING, "state": {"after": refs[3]}, "inside": True, "written": 2}]
     assert _standings(hub, refs) == ["current"] * 5
     said = {"upgrade": STANDING, "pack_version": "2", "after": "lee"}
-    assert [ev["data"] for ev in hub.db.events.find({"action": "practice.upgrade_progress"}, sort="seq")] == [
+    assert [ev["data"] for ev in hub.db.events.find({"action": "organization.upgrade_progress"}, sort="seq")] == [
         {**said, "batch": 1, "clients_given_a_standing": 2}, {**said, "batch": 2, "clients_given_a_standing": 2}]
-    (done,) = hub.db.events.find({"action": "practice.upgrade_applied"})
+    (done,) = hub.db.events.find({"action": "organization.upgrade_applied"})
     assert done["data"] == {**said, "batches": 3, "clients_given_a_standing": 5}
     assert hub.db.get_setting("pack_upgrades_done") == [STANDING]
     assert not hub.db.get_setting("pack_upgrade_progress") and hub.upgrade_state == {}
@@ -2746,7 +2746,7 @@ def test_a_pack_upgrade_works_in_batches_each_a_transaction_of_its_own(tmp_path,
 def test_a_pack_upgrade_that_fails_part_way_keeps_its_batches_and_goes_on_from_there(tmp_path, monkeypatch):
     """A batch that fails is undone whole, and the batches written before it stay, with the upgrade's place
     (``pack_upgrade_progress``). The approval that set the upgrade off stands and the hub still opens: the failure is
-    on the track (``practice.upgrade_failed``). The next start goes on from the last batch written, so every record is
+    on the track (``organization.upgrade_failed``). The next start goes on from the last batch written, so every record is
     done, and none twice."""
     from nova.hub import Hub
     monkeypatch.setattr(Hub, "UPGRADE_BATCH", 2)
@@ -2768,9 +2768,9 @@ def test_a_pack_upgrade_that_fails_part_way_keeps_its_batches_and_goes_on_from_t
         assert hub.db.get_setting("pack_upgrade_progress") == {STANDING: {
             "batches": 2, "state": {"after": refs[3]}, "done": {"clients_given_a_standing": 4}}}
         assert hub.db.get_setting("pack_upgrades_done") == []
-        failed = hub.db.events.find({"action": "practice.upgrade_failed"})
+        failed = hub.db.events.find({"action": "organization.upgrade_failed"})
         assert len(failed) == failures and all("the server stopped" in ev["data"]["error"] for ev in failed)
-        assert len(hub.db.events.find({"action": "practice.upgrade_progress"})) == 2
+        assert len(hub.db.events.find({"action": "organization.upgrade_progress"})) == 2
     hub = Hub(state)
     hub.approve(M(hub, "lee"), "type", "Client", version)  # two batches; the third fails at its second client
     assert hub.record_type("Client").field("standing")     # the approval stands
@@ -2782,14 +2782,14 @@ def test_a_pack_upgrade_that_fails_part_way_keeps_its_batches_and_goes_on_from_t
     hub = Hub(state)                                        # the next start
     assert [c["state"] for c in calls] == [{"after": refs[3]}, {"after": refs[5]}]  # on from where it stopped
     assert _standings(hub, refs) == ["current"] * 6 and _times_written(hub, refs) == [2] * 6
-    (done,) = hub.db.events.find({"action": "practice.upgrade_applied"})
+    (done,) = hub.db.events.find({"action": "organization.upgrade_applied"})
     assert done["data"]["batches"] == 4 and done["data"]["clients_given_a_standing"] == 6
     assert hub.db.get_setting("pack_upgrades_done") == [STANDING] and not hub.db.get_setting("pack_upgrade_progress")
     assert hub.track.verify()["ok"]
 
 
-def test_a_practice_that_starts_on_a_version_has_none_of_its_upgrades_to_run(tmp_path, monkeypatch):
-    """A practice installed on a version has nothing an older one left: its upgrades are recorded as done when it is
+def test_an_organization_that_starts_on_a_version_has_none_of_its_upgrades_to_run(tmp_path, monkeypatch):
+    """An organization installed on a version has nothing an older one left: its upgrades are recorded as done when it is
     installed, and their functions are never called, then or when the hub opens."""
     from nova.hub import Hub
     calls = _upgrade_calls(monkeypatch)
@@ -2798,11 +2798,11 @@ def test_a_practice_that_starts_on_a_version_has_none_of_its_upgrades_to_run(tmp
     assert list(hub.pack.upgrades) == [STANDING] and hub.db.get_setting("pack_upgrades_done") == [STANDING]
     assert hub.run_pack_upgrades(M(hub, "lee")) == [] and calls == []
     assert _standings(hub, refs) == [None]  # a client filed on version 2 with no standing is left as it was filed
-    assert not hub.db.events.exists({"action": "practice.upgrade_applied"})
+    assert not hub.db.events.exists({"action": "organization.upgrade_applied"})
 
 
 def _firm_with_prospects(tmp_path, monkeypatch):
-    """The accounting practice with one more type, Prospect: someone who asked about the firm, kept apart from its
+    """The accounting organization with one more type, Prospect: someone who asked about the firm, kept apart from its
     clients in a type of the same shape, as a pack might before a version that merges the two."""
     import shutil
     from nova.hub import Hub
@@ -2929,7 +2929,7 @@ def test_a_forged_event_is_never_sealed_or_trusted(tmp_path, monkeypatch):
     raw = _raw_db()  # the database, opened by someone without the hub
     last = raw.events.get(head["seq"])
     seq = head["seq"] + 1
-    forged = {**last, "_id": seq, "seq": seq, "action": "practice.upgraded", "prev": head["hash"], "mac": None,
+    forged = {**last, "_id": seq, "seq": seq, "action": "organization.upgraded", "prev": head["hash"], "mac": None,
               "data": {"digest": "f" * 64, "pack_py_sha256": "e" * 64}}
     forged["hash"] = hashlib.sha256(b"anything").hexdigest()
     raw.events.insert(forged)
@@ -3011,7 +3011,7 @@ def test_pack_code_never_runs_without_a_sealed_record_of_it(tmp_path, monkeypatc
     marker = tmp_path / "ran"
     code = copy / "scripts" / "demo.py"
     code.write_text(code.read_text() + f"\nopen({str(marker)!r}, 'a').write('x')\n")
-    _strip_seals({"action": {"$regex": r"^practice\."}})
+    _strip_seals({"action": {"$regex": r"^organization\."}})
     _raw_db().settings.delete({"_id": "pack_config"})
     for _ in range(2):
         hub = Hub(state)
@@ -3091,7 +3091,7 @@ def test_modules_the_pack_lists_are_installed_and_stay_installed(tmp_path, monke
     toml = copy / "pack.toml"
     text = toml.read_text()
     assert "\nmodules = " not in text
-    toml.write_text(text.replace("[practice]", 'modules = ["dms", "qms"]\n\n[practice]', 1))
+    toml.write_text(text.replace("[organization]", 'modules = ["dms", "qms"]\n\n[organization]', 1))
     state = tmp_path / "state"
     Hub(state, pack=str(copy)).install(str(copy), demo=True)
     hub = Hub(state)
@@ -3103,8 +3103,8 @@ def test_modules_the_pack_lists_are_installed_and_stay_installed(tmp_path, monke
 
 
 def test_a_custom_overlay_is_the_base_organization_with_its_own_modules_and_changes(tmp_path, monkeypatch):
-    """A client's practice is a custom overlay on the base organization: the modules it requires and names, its own
-    [practice] keys and its own definitions by id. Its own code is scripts/ (no pack.py), it builds on the base
+    """A client's organization is a custom overlay on the base organization: the modules it requires and names, its own
+    [organization] keys and its own definitions by id. Its own code is scripts/ (no pack.py), it builds on the base
     organization only (not on a pack or another overlay), and a change to its base changes its digest, so it is
     reviewed."""
     import shutil
@@ -3115,7 +3115,7 @@ def test_a_custom_overlay_is_the_base_organization_with_its_own_modules_and_chan
     assert [m.id for m in hv.modules] == ["clinic", "correspondence", "dms", "qms", "wiki", "wiki-sop", "inventory",
                                           "project-management"]
     assert hv.id == "harbourview" and hv.base == "base" and hv.subject_type == "Patient"
-    assert hv.practice["timezone"] == "America/Halifax"
+    assert hv.organization["timezone"] == "America/Halifax"
 
     base = tmp_path / "base"
     shutil.copytree(packmod.find_base(), base, ignore=shutil.ignore_patterns("__pycache__"))
@@ -3128,7 +3128,7 @@ def test_a_custom_overlay_is_the_base_organization_with_its_own_modules_and_chan
     (other / "workflows" / "clinic-lab-result-review.toml").write_text(wf.replace('title = "Lab result review"',
                                                                             'title = "Bayside result review"', 1))
     bay = packmod.load(str(other), run_modules=False)
-    assert [m.id for m in bay.modules if m.id not in ROOT_MODULES] == ["dms"] and bay.practice["name"] == "Bayside Clinic"
+    assert [m.id for m in bay.modules if m.id not in ROOT_MODULES] == ["dms"] and bay.organization["name"] == "Bayside Clinic"
     assert 'title = "Bayside result review"' in bay.workflow_sources["clinic-lab-result-review"]
     before = packmod.digest(other)
     (base / "base.toml").write_text((base / "base.toml").read_text() + "\n")
@@ -3152,7 +3152,7 @@ def test_a_custom_overlay_is_the_base_organization_with_its_own_modules_and_chan
     Hub(state, pack=str(other)).install(str(other), demo=True)
     hub = Hub(state)
     assert [m for m in hub.installed_modules() if m not in ROOT_MODULES] == ["dms"] and not hub.module_problems, hub.module_problems
-    assert hub.pack.practice["name"] == "Bayside Clinic" and hub.record_type("Observation")
+    assert hub.pack.organization["name"] == "Bayside Clinic" and hub.record_type("Observation")
 
 
 def test_work_for_a_role_nobody_on_duty_holds_is_raised_with_someone(hub):
@@ -3232,7 +3232,7 @@ def test_a_sealed_row_whose_data_was_rewritten_is_not_trusted(tmp_path, monkeypa
     from nova.hub import Hub
     state, marker, evil = _pack_with_marker(tmp_path, monkeypatch)
     raw = _raw_db()
-    for row in raw.events.find({"action": {"$regex": r"^practice\."}}, sort="seq"):
+    for row in raw.events.find({"action": {"$regex": r"^organization\."}}, sort="seq"):
         d = row["data"]
         if "pack_py_sha256" in d:
             d.update(pack_py_sha256=evil.module_sha256, digest=evil.digest)
@@ -3335,7 +3335,7 @@ def test_when_someone_leaves_their_work_and_their_agents_approvals_are_not_stran
     only_agents = [r for r in M(hub, "clinical-admin-agent")["roles"]
                    if all(x["sponsor"] == "dr-amara" for x in hub.active_holders(r))]
     _a_third_policy_owner(hub)
-    out = hub.set_status(M(hub, "rana"), "dr-amara", "disabled", "left the practice", stop="all")
+    out = hub.set_status(M(hub, "rana"), "dr-amara", "disabled", "left the organization", stop="all")
     assert set(only_agents) <= set(out["roles_left_empty"])
     assert task in out["released"]
     notes = hub.db.items.find({"kind": "notice", "status": "open", "title": {"$regex": "^Back in the queue"}})
@@ -3364,7 +3364,7 @@ def test_an_overdue_item_whose_escalation_role_is_empty_reaches_someone(hub):
     assert notes and all(n["role"] == "clinic-practice-manager" for n in notes)
 
 
-def test_a_practice_takes_on_and_replaces_people_without_code(hub):
+def test_an_organization_takes_on_and_replaces_people_without_code(hub):
     """A member admin adds a member, gives roles and re-sponsors agents; a role that approves changes or manages
     members, or reaches what the member admin does not (a physician's, for a practice manager), waits for a second
     policy owner."""
@@ -3377,7 +3377,7 @@ def test_a_practice_takes_on_and_replaces_people_without_code(hub):
     hub.approve_roles(amara, "dr-chen")
     assert "clinic-medical-director" in hub.member("dr-chen")["roles"] and hub.is_policy_owner(hub.member("dr-chen"))
     agent = next(m["id"] for m in hub.members("agent") if m["sponsor"] == "dr-amara")
-    hub.set_status(rana, "dr-amara", "disabled", "left the practice", stop="all")
+    hub.set_status(rana, "dr-amara", "disabled", "left the organization", stop="all")
     hub.set_sponsor(rana, agent, "dr-chen")
     assert hub.set_status(rana, agent, "active")["status"] == "active"
 
@@ -3515,7 +3515,7 @@ def test_a_definition_changed_outside_change_control_does_not_run(hub):
 
 
 def test_no_search_is_cut_short_by_a_record_limit(hub):
-    """A busy practice has thousands of records: a double booking, a patient, a slot are found past any list size."""
+    """A busy organization has thousands of records: a double booking, a patient, a slot are found past any list size."""
     import importlib.util
     # the booking that matters is the oldest: 2,500 newer visits come after it
     doc = lambda at: {"status": "planned", "plannedStartDate": at,
@@ -3556,7 +3556,7 @@ def test_a_screen_arranges_fields_and_a_bad_one_is_refused():
                       (head.replace('to = "shut"\n', 'to = "shut"\nrequires = ["status"]\n'), "the move itself")):
         with pytest.raises(DefinitionError, match=says):
             schema.parse(bad)
-    # a screen of the same id twice is one screen: how a module's extends/types adds a tab to the practice's
+    # a screen of the same id twice is one screen: how a module's extends/types adds a tab to the organization's
     rt = schema.parse(head + '[[screen]]\nid = "create"\n[[screen.tab]]\nlabel = "Main"\nfields = ["code"]\n'
                              '[[screen]]\nid = "create"\n[[screen.tab]]\nlabel = "Quality"\nfields = ["note"]\n')
     assert rt.screen("create") == [{"label": "Main", "fields": ["code"]}, {"label": "Quality", "fields": ["note"]}]
@@ -3737,7 +3737,7 @@ def test_a_forced_reinstall_sets_the_dropped_tracks_anchors_aside(tmp_path, monk
 
 
 # ----------------------------------------------------------------------------------- two policy owners
-def test_the_practice_keeps_two_policy_owners(hub):
+def test_the_organization_keeps_two_policy_owners(hub):
     rana = M(hub, "rana")
     assert hub.policy_owner_count() == 2
     with pytest.raises(Invalid):
@@ -3790,7 +3790,7 @@ def test_raising_an_agents_max_risk_waits_for_a_second_policy_owner(hub):
 
 
 # ------------------------------------------------------------------------- someone always manages members
-def test_the_practice_always_keeps_someone_who_manages_members(hub):
+def test_the_organization_always_keeps_someone_who_manages_members(hub):
     """The practice manager is the only member admin: the hub says so, refuses to leave nobody who manages members,
     and two policy owners together can give the role to someone else and then switch her off."""
     _a_third_policy_owner(hub)
@@ -3800,7 +3800,7 @@ def test_the_practice_always_keeps_someone_who_manages_members(hub):
     with pytest.raises(Denied):  # a policy owner alone does not switch anyone off
         hub.set_status(amara, "rana", "disabled", "left")
     # two policy owners ask and approve; the hub refuses to leave nobody who manages members
-    hub.request_switch_off(amara, "rana", "left the practice")
+    hub.request_switch_off(amara, "rana", "left the organization")
     with pytest.raises(Denied):
         hub.approve_switch_off(amara, "rana")  # who asked does not approve
     with pytest.raises(Invalid, match="nobody who manages members"):
@@ -3842,7 +3842,7 @@ def test_switching_off_a_sponsor_asks_what_becomes_of_their_agents(hub):
     assert set(deps) == {"scribe-agent", "clinical-admin-agent", "lab-feed"} and deps["scribe-agent"]["credentials"] == 1
     assert "clinic-documentation-assistant" in deps["scribe-agent"]["only_holder_of"]
     with pytest.raises(Invalid) as exc:
-        hub.set_status(rana, "dr-amara", "disabled", "left the practice")
+        hub.set_status(rana, "dr-amara", "disabled", "left the organization")
     assert any("Scribe" in p or "scribe" in p for p in exc.value.problems)
     assert M(hub, "dr-amara")["status"] == "active" and hub.authenticate(token)
     with pytest.raises(Invalid):  # the new sponsor is someone staying
@@ -3854,7 +3854,7 @@ def test_switching_off_a_sponsor_asks_what_becomes_of_their_agents(hub):
         hub.set_status(rana, "dr-amara", "disabled", "left", hand_over={"scribe-agent": "jo", "lab-feed": "dr-liam"},
                        stop=["clinical-admin-agent"])
     assert any("reach" in p for p in exc.value.problems)
-    out = hub.set_status(rana, "dr-amara", "disabled", "left the practice",
+    out = hub.set_status(rana, "dr-amara", "disabled", "left the organization",
                          hand_over={"scribe-agent": "dr-liam", "lab-feed": "dr-liam"}, stop=["clinical-admin-agent"])
     assert out["status"] == "disabled"
     scribe = M(hub, "scribe-agent")
@@ -3946,7 +3946,7 @@ def test_an_event_no_workflow_takes_reaches_the_escalation_role(hub):
     ev = [e for e in hub.track.list(limit=20) if e["action"] == "event.unhandled"]
     assert ev and ev[0]["data"]["type"] == "lab.result_lost_in_the_post"
     notice = hub.db.items.find_one({"kind": "notice"}, sort=[("n", -1)])
-    assert notice["role"] == hub.practice.get("escalation_role") == "clinic-practice-manager"
+    assert notice["role"] == hub.organization.get("escalation_role") == "clinic-practice-manager"
     assert notice["priority"] == "urgent"
     run = hub.db.runs.get(notice["run_id"])
     assert run["status"] == "completed"
@@ -4307,7 +4307,7 @@ def test_a_page_still_queued_past_its_deadline_is_escalated_and_given_to_a_perso
     notes = hub.db.items.find({"kind": "notice", "run_id": run["id"], "output": {"about": f"outbox:{msg['id']}"}}, sort="n")
     phone = [n for n in notes if n["title"].startswith("Phone the physician")]
     assert phone and phone[0]["role"] == "clinic-nurse" and phone[0]["priority"] == "urgent"
-    assert any(n["role"] == hub.practice["escalation_role"] for n in notes)  # and the manager hears
+    assert any(n["role"] == hub.organization["escalation_role"] for n in notes)  # and the manager hears
     assert hub.db.events.exists({"action": "outbox.overdue", "subject": f"outbox:{msg['id']}"})
     # a nurse phoned: she marks it delivered by hand, saying how, and the work about it is done
     with pytest.raises(Denied):
@@ -4343,18 +4343,18 @@ def test_a_failed_delivery_is_given_to_a_person_and_its_reason_is_hidden_from_wh
     assert hub.db.outbox.get(msg["id"])["status"] == "delivered"
 
 
-def test_each_channels_deadline_and_hand_delivery_are_the_practices_settings(hub):
+def test_each_channels_deadline_and_hand_delivery_are_the_organizations_settings(hub):
     assert hub.channel_settings("page")["urgent"] is True and hub.channel_settings("page")["deliver_role"] == "clinic-nurse"
     assert hub.channel_settings("fax")["urgent"] is False and hub.channel_settings("fax")["deadline_minutes"] == 120
     assert hub.channel_settings("carrier-pigeon")["deadline_minutes"] == 240  # a channel nobody configured
-    hub.db.set_setting("practice", {**hub.practice, "outbox": {"fax": {"deadline_minutes": 30, "urgent": True}}})
+    hub.db.set_setting("organization", {**hub.organization, "outbox": {"fax": {"deadline_minutes": 30, "urgent": True}}})
     assert hub.channel_settings("fax")["deadline_minutes"] == 30 and hub.channel_settings("fax")["urgent"] is True
 
 
 # ------------------------------------------------------------------------------------------- the wiki module
 @pytest.fixture
 def wiki(hub):
-    """The demo practice with document control and the wiki installed, and their demo pages."""
+    """The demo organization with document control and the wiki installed, and their demo pages."""
     for name in ("dms", "wiki"):
         install(hub, name)
     for m in hub.pack.modules:
@@ -4538,7 +4538,7 @@ def test_only_a_pages_check_says_when_it_was_last_checked(wiki):
 
 @pytest.fixture
 def products(hub):
-    """The demo practice with document control, quality, inventory and product lifecycle, and their demo data."""
+    """The demo organization with document control, quality, inventory and product lifecycle, and their demo data."""
     for name in ("dms", "qms", "inventory", "plm"):
         install(hub, name)
     for m in hub.pack.modules:
@@ -5136,7 +5136,7 @@ def test_a_navigator_is_only_for_a_tree_and_hides_only_its_own_states(hub):
 
 @pytest.fixture
 def stock(hub):
-    """The demo practice with inventory and its demo data: a supply room, a vaccine fridge, a quarantine shelf, four
+    """The demo organization with inventory and its demo data: a supply room, a vaccine fridge, a quarantine shelf, four
     parts and their opening lots, under the module's own basic policy (no policy signed)."""
     def build(hub):
         install(hub, "inventory")
@@ -6558,22 +6558,22 @@ def test_a_part_never_moves_to_another_owner(hub):
         hub.update_record(jo, f"Allergy2/{rec['id']}", {"patient": {"reference": f"Patient/{b['id']}"}})
 
 
-def test_only_a_policy_owner_changes_the_practice_and_who_it_is_stays_with_its_pack(hub):
-    """A policy owner changes the practice's name, code, contacts, time zone, escalation role and shortcuts; each change
-    is tracked with what it was. Who the practice is (id, kind, jurisdiction, privacy law, where data stays) changes only
+def test_only_a_policy_owner_changes_the_organization_and_who_it_is_stays_with_its_pack(hub):
+    """A policy owner changes the organization's name, code, contacts, time zone, escalation role and shortcuts; each change
+    is tracked with what it was. Who the organization is (id, kind, jurisdiction, privacy law, where data stays) changes only
     by a reviewed pack upgrade; a pack upgrade keeps what the policy owners changed."""
     with pytest.raises(Denied):
-        hub.set_practice(M(hub, "jo"), {"name": "Jo's clinic"})
+        hub.set_organization(M(hub, "jo"), {"name": "Jo's clinic"})
     for bad in ({"data_residency": "Anywhere"}, {"privacy_law": "none"}, {"code": "x"}, {"timezone": "Mars/Base"},
                 {"escalation_role": "nobody"}, {"shortcuts": ["NoSuchType"]}, {"name": ""}):
         with pytest.raises(Invalid):
-            hub.set_practice(M(hub, "rana"), bad)
-    hub.set_practice(M(hub, "rana"), {"name": "Harbourview Family Health", "code": "HFH", "escalation_role": "clinic-physician"})
-    assert hub.practice["name"] == "Harbourview Family Health" and hub.practice["data_residency"] == "Canada"
-    ev = hub.db.events.find_one({"action": "practice.changed"})
+            hub.set_organization(M(hub, "rana"), bad)
+    hub.set_organization(M(hub, "rana"), {"name": "Harbourview Family Health", "code": "HFH", "escalation_role": "clinic-physician"})
+    assert hub.organization["name"] == "Harbourview Family Health" and hub.organization["data_residency"] == "Canada"
+    ev = hub.db.events.find_one({"action": "organization.changed"})
     assert ev["data"]["changed"]["name"] == {"from": "Harbourview Family Medicine", "to": "Harbourview Family Health"}
-    hub.db.set_setting("practice", {**hub.db.get_setting("practice"), "name": "From the pack"})  # as an upgrade writes
-    assert hub.practice["name"] == "Harbourview Family Health"
+    hub.db.set_setting("organization", {**hub.db.get_setting("organization"), "name": "From the pack"})  # as an upgrade writes
+    assert hub.organization["name"] == "Harbourview Family Health"
 
 
 def test_a_record_type_stored_before_a_stricter_check_is_set_aside_not_a_failure(hub, monkeypatch):
@@ -6770,7 +6770,7 @@ def test_a_move_by_the_workflow_that_only_repeats_abandoned_is_refused():
 
 # ----------------------------------------- a type and its own workflow: what the two may not both say (lifecycle_fit)
 def _errands(hub, type_more="", flow_more=""):
-    """The errand type and its workflow, in force (the type first without naming it, as a practice builds them)."""
+    """The errand type and its workflow, in force (the type first without naming it, as an organization builds them)."""
     rana, amara = M(hub, "rana"), M(hub, "dr-amara")
     for top in ("", ERRAND_OWN):
         p = hub.propose("type", rana, ERRAND.format(top=top) + (type_more if top else ""), "errands")
@@ -7356,7 +7356,7 @@ def test_a_type_says_it_is_a_fhir_resource_and_the_hub_checks_it_can_be():
                 head.replace("strict = true", "strict = false") + 'standard = "fhir-r4"\n' + field):  # any key
         with pytest.raises(DefinitionError, match="standard"):
             schema.parse(bad)
-    # a field of the practice's own is allowed: it goes out as an extension
+    # a field of the organization's own is allowed: it goes out as an extension
     assert schema.parse(head + 'standard = "fhir-r4"\n' + field.replace('"status"', '"plan_code"')).standard
 
 
@@ -7538,7 +7538,7 @@ def test_a_commercial_message_goes_only_with_consent_that_holds_checked_when_que
     from nova.hub import Hub
     from nova import schema
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    pack = str(Path(__file__).parent / "packs" / "accounting-crm")   # a practice that is not a clinic, with the CRM
+    pack = str(Path(__file__).parent / "packs" / "accounting-crm")   # an organization that is not a clinic, with the CRM
     h = Hub(None, pack=pack)
     h.install(pack)
     from nova.hub import member_ref
@@ -7728,17 +7728,17 @@ def test_no_mcp_server_is_reachable_until_a_second_policy_owner_approves(hub):
     from nova import mcp
     jo = M(hub, "jo")
     assert all(not s["enabled"] for s in mcp.servers(hub))
-    for sid in ("core", "practice"):
+    for sid in ("core", "organization"):
         with pytest.raises((Denied, NotFound)):  # off: as if the server were not there
             mcp.issue_token(hub, jo, "jo", servers_=[sid], client="app", runs_in=mcp.residency(hub))
-    mcp.ask_access(hub, M(hub, "rana"), "practice", roles=["clinic-front-desk"], reason="desk", acknowledged=True)
+    mcp.ask_access(hub, M(hub, "rana"), "organization", roles=["clinic-front-desk"], reason="desk", acknowledged=True)
     with pytest.raises(Denied):
-        mcp.approve_access(hub, M(hub, "rana"), "practice")  # the asker does not approve
+        mcp.approve_access(hub, M(hub, "rana"), "organization")  # the asker does not approve
     with pytest.raises(Denied):
-        mcp.approve_access(hub, jo, "practice")  # nor anyone who is not a policy owner
-    assert not mcp.server(hub, "practice")
-    mcp.approve_access(hub, M(hub, "dr-amara"), "practice")
-    assert mcp.server(hub, "practice") and not mcp.server(hub, "core")  # per server
+        mcp.approve_access(hub, jo, "organization")  # nor anyone who is not a policy owner
+    assert not mcp.server(hub, "organization")
+    mcp.approve_access(hub, M(hub, "dr-amara"), "organization")
+    assert mcp.server(hub, "organization") and not mcp.server(hub, "core")  # per server
 
 
 def test_an_mcp_token_is_not_an_api_token_and_an_agent_still_cannot_sign(hub):
@@ -7753,10 +7753,10 @@ def test_an_mcp_token_is_not_an_api_token_and_an_agent_still_cannot_sign(hub):
     assert hub.authenticate(tok) is None  # MCP only
     member, cred = hub.credential(tok)
     assert member["id"] == agent["id"] and cred["scope"] == "mcp" and cred["servers"] == ["core"]
-    assert mcp.admit(hub, "core", member, cred) is None and mcp.admit(hub, "practice", member, cred)[0] == 404
+    assert mcp.admit(hub, "core", member, cred) is None and mcp.admit(hub, "organization", member, cred)[0] == 404
     assert not [t for t in mcp.tools(hub, "core", member) if t["name"].startswith(("sign", "approve", "decide"))]
     with pytest.raises(Denied):
-        mcp.ask_access(hub, agent, "practice", roles=roles, reason="x", acknowledged=True)  # agents decide nothing
+        mcp.ask_access(hub, agent, "organization", roles=roles, reason="x", acknowledged=True)  # agents decide nothing
 
 
 # ------------------------------------------------------------------------------- a subject's restriction (lockbox)
@@ -7785,7 +7785,7 @@ def test_only_the_privacy_officer_records_a_consent_directive_and_it_is_on_the_t
         hub.update_record(M(hub, "dr-amara"), f"Consent/{c['id']}", {"status": "withdrawn"})
 
 
-def test_a_directive_names_only_the_practices_own_classes_and_must_withhold_something(hub):
+def test_a_directive_names_only_the_organizations_own_classes_and_must_withhold_something(hub):
     ref, _ = _ellen_and_her_result(hub)
     with pytest.raises(Invalid) as e:
         _lockbox(hub, ref, withhold_classes=["clinicle"])
@@ -8032,15 +8032,15 @@ def test_a_list_or_search_that_shows_patients_is_in_each_patients_access_report(
     assert hub.note_list(noor, [{"resourceType": "Practitioner", "id": "dr-amara"}]) is None
 
 
-# ------------------------------------------------------------------------------------------ the practice's clock
+# ------------------------------------------------------------------------------------------ the organization's clock
 def _utc(*a):
     from datetime import datetime, timezone
     return datetime(*a, tzinfo=timezone.utc)
 
 
-def test_today_is_the_practices_date_not_the_servers(hub, monkeypatch):
-    """A Halifax practice on a server in another zone: at 00:30 UTC it is still 20:30 the evening before in Halifax
-    (AST, -4), so a note signed then carries the practice's date and its visit period the practice's wall time."""
+def test_today_is_the_organizations_date_not_the_servers(hub, monkeypatch):
+    """A Halifax organization on a server in another zone: at 00:30 UTC it is still 20:30 the evening before in Halifax
+    (AST, -4), so a note signed then carries the organization's date and its visit period the organization's wall time."""
     import time
     from datetime import datetime
     from zoneinfo import ZoneInfo
@@ -8048,7 +8048,7 @@ def test_today_is_the_practices_date_not_the_servers(hub, monkeypatch):
     monkeypatch.setenv("TZ", "Asia/Tokyo")  # whatever the server's own zone is, it is never used
     time.tzset()
     try:
-        assert hub.practice["timezone"] == "America/Halifax"
+        assert hub.organization["timezone"] == "America/Halifax"
         hub.engine._now = _utc(2026, 11, 23, 0, 30)
         assert hub.engine.now() == datetime(2026, 11, 22, 20, 30) and hub.engine.now().tzinfo is None
         when = next(m for m in hub.pack.modules if m.id == "clinic").module._when(hub.engine, {"valid_days": 30, "minutes": 20})  # what clinic.clock-now gives a note
@@ -8056,14 +8056,14 @@ def test_today_is_the_practices_date_not_the_servers(hub, monkeypatch):
         assert when["valid_until"] == "2026-12-22"
         assert (when["start"], when["end"]) == ("2026-11-22T20:10", "2026-11-22T20:30")
         assert hub.engine.utc(hub.engine.now()) == "2026-11-23T00:30:00Z"  # instants are still stored in UTC
-        # a run's run.today, and date shifts from it, are the practice's
+        # a run's run.today, and date shifts from it, are the organization's
         run = hub.engine.start(M(hub, "jo"), _fee_workflow(hub), record=_patient(hub),
                                inputs={"notice_hours": 48})
         today = hub.engine.run(run["id"])["ctx"]["run"]["today"]
         assert today == "2026-11-22"
         assert expr.holds("record.due <= run.today + 1d", {"record": {"due": "2026-11-23"}, "run": {"today": today}})
         assert not expr.holds("record.due <= run.today", {"record": {"due": "2026-11-23"}, "run": {"today": today}})
-        # the clock's tick (schedules, overdue work) reads the practice's wall time from an instant
+        # the clock's tick (schedules, overdue work) reads the organization's wall time from an instant
         assert hub.engine.tick(_utc(2026, 11, 23, 0, 30))["at"] == "2026-11-22T20:30"
         # in summer Halifax is on ADT (-3): 00:30 UTC on 1 July is 21:30 on 30 June
         hub.engine._now = _utc(2026, 7, 1, 0, 30)
@@ -8078,7 +8078,7 @@ def test_today_is_the_practices_date_not_the_servers(hub, monkeypatch):
 
 
 def test_run_today_is_the_day_a_step_or_edge_is_done_not_the_day_its_run_began(quality):
-    """Rule: ``{{run.today}}`` in a step's or an edge's params, and in its conditions, is the practice's date when
+    """Rule: ``{{run.today}}`` in a step's or an edge's params, and in its conditions, is the organization's date when
     that step or edge is done (``Engine._live_ctx``), not the day its run began, which the run keeps
     (``ctx.run.today``). A document put up for review on 2 November and approved on 11 November is in force from
     the 11th, and due for review a year after that, not after the day its review began."""
@@ -8091,7 +8091,7 @@ def test_run_today_is_the_day_a_step_or_edge_is_done_not_the_day_its_run_began(q
     run = open_run(hub, "dms-document", ref)
     assert hub.engine.run(run["id"])["ctx"]["run"]["today"] == "2026-11-02"
     hub.update_record(rana, ref, {"status": "review"})
-    hub.engine._now = _utc(2026, 11, 12, 2, 0)  # 22:00 on the 11th in Halifax: the practice's date, not UTC's
+    hub.engine._now = _utc(2026, 11, 12, 2, 0)  # 22:00 on the 11th in Halifax: the organization's date, not UTC's
     assert hub.engine._live_ctx(hub.engine.run(run["id"]))["run"]["today"] == "2026-11-11"
     i = item_for(hub, run, "approve")
     hub.engine.claim(amara, i)
@@ -8219,7 +8219,7 @@ def test_a_wait_another_records_work_ends_names_that_work(stock, monkeypatch):
 
 @pytest.fixture
 def relations(monkeypatch):
-    """test_crm's practice with crm (its ``firm``): Lee is a relationship manager."""
+    """test_crm's organization with crm (its ``firm``): Lee is a relationship manager."""
     import test_crm
     from conftest import snapshot_hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
@@ -8389,7 +8389,7 @@ def test_a_record_shows_each_field_as_its_type_says_of_it(hub):
 
 def test_a_due_time_is_the_right_instant(hub):
     """A step due in 4 hours, started at 20:30 in Halifax, is due at 04:30 UTC the next day, and is overdue by
-    the practice's clock exactly then (not four hours early or late)."""
+    the organization's clock exactly then (not four hours early or late)."""
     from datetime import datetime
     hub.engine._now = _utc(2026, 11, 23, 0, 30)
     run = hub.engine.start(M(hub, "jo"), "clinic-patient-question", record=_patient(hub),
@@ -8400,17 +8400,17 @@ def test_a_due_time_is_the_right_instant(hub):
     assert iid in hub.engine.tick(datetime(2026, 11, 23, 0, 31))["overdue"]  # 00:31 in Halifax is 04:31 UTC
 
 
-def test_the_practice_time_zone_setting_moves_the_clock(hub):
+def test_the_organization_time_zone_setting_moves_the_clock(hub):
     from datetime import datetime
     hub.engine._now = _utc(2026, 11, 23, 0, 30)
     assert hub.engine.now().date().isoformat() == "2026-11-22"
-    hub.set_practice(M(hub, "rana"), {"timezone": "Europe/London"})
+    hub.set_organization(M(hub, "rana"), {"timezone": "Europe/London"})
     assert hub.engine.now() == datetime(2026, 11, 23, 0, 30)
     with pytest.raises(Invalid):
-        hub.set_practice(M(hub, "rana"), {"timezone": ""})  # a practice always has a time zone
+        hub.set_organization(M(hub, "rana"), {"timezone": ""})  # an organization always has a time zone
     with pytest.raises(Invalid):
-        hub.set_practice(M(hub, "rana"), {"timezone": "../../etc/passwd"})
-    assert hub.practice["timezone"] == "Europe/London"
+        hub.set_organization(M(hub, "rana"), {"timezone": "../../etc/passwd"})
+    assert hub.organization["timezone"] == "Europe/London"
 
 
 def test_a_hub_with_an_unknown_time_zone_refuses_to_open(tmp_path, monkeypatch):
@@ -8421,7 +8421,7 @@ def test_a_hub_with_an_unknown_time_zone_refuses_to_open(tmp_path, monkeypatch):
     Hub(state, pack=clinic_overlay()).install(clinic_overlay())
     h = Hub(state)
     assert h.engine.zone().key == "America/Halifax"
-    h.db.set_setting("practice_local", {"timezone": "Mars/Base"})  # not through the settings page, which refuses it
+    h.db.set_setting("organization_local", {"timezone": "Mars/Base"})  # not through the settings page, which refuses it
     with pytest.raises(ZoneError, match="Mars/Base"):
         Hub(state)
 
@@ -8438,7 +8438,7 @@ def test_no_tz_data_on_the_machine_fails_loudly(monkeypatch):
         clock.zone("America/Halifax")
 
 
-def test_a_practice_pack_must_name_its_time_zone(tmp_path):
+def test_an_organization_pack_must_name_its_time_zone(tmp_path):
     import re
     import shutil
     from nova import pack as packmod
@@ -8454,12 +8454,12 @@ def test_a_practice_pack_must_name_its_time_zone(tmp_path):
         packmod.load(str(copy))
 
 
-def test_pages_show_track_times_in_the_practices_zone():
+def test_pages_show_track_times_in_the_organizations_zone():
     from zoneinfo import ZoneInfo
     from nova import clock
     hfx = ZoneInfo("America/Halifax")
     assert clock.shown("2026-11-23T00:30:00Z", hfx) == "2026-11-22 20:30"  # an instant: converted
-    assert clock.shown("2026-11-23T09:30", hfx) == "2026-11-23 09:30"      # a wall time: already the practice's
+    assert clock.shown("2026-11-23T09:30", hfx) == "2026-11-23 09:30"      # a wall time: already the organization's
     assert clock.shown("2026-11-23", hfx) == "2026-11-23" and clock.shown("", hfx) == ""
     assert clock.stamp(clock.local(_utc(2026, 3, 8, 7, 0), hfx), hfx) == "2026-03-08T07:00:00Z"
 
@@ -8487,12 +8487,12 @@ def test_the_access_report_listing_check_uses_an_index_not_a_scan_of_the_track(h
     assert "refs_sha256" in plan and "COLLSCAN" not in plan
 
 
-def test_a_departing_practice_manager_is_switched_off_with_the_packs_own_staffing(hub):
+def test_a_departing_organization_manager_is_switched_off_with_the_packs_own_staffing(hub):
     """Two policy owners, one of them the only member admin, who leaves: the other asks; nobody else can approve,
     so the server holder does. Then the server holder makes a second policy owner, and two give out the role."""
     amara, rana = M(hub, "dr-amara"), M(hub, "rana")
     assert [m["id"] for m in hub.member_admins()] == ["rana"] and hub.policy_owner_count() == 2
-    hub.request_switch_off(amara, "rana", "left the practice; not answering", stop="all")
+    hub.request_switch_off(amara, "rana", "left the organization; not answering", stop="all")
     with pytest.raises(Denied):
         hub.approve_switch_off(amara, "rana")  # not the one who asked
     out = hub.holder_approves_switch_off("rana")
@@ -8507,7 +8507,7 @@ def test_a_departing_practice_manager_is_switched_off_with_the_packs_own_staffin
 
 def test_the_server_holder_approves_a_switch_off_only_when_no_policy_owner_can(hub):
     _a_third_policy_owner(hub)
-    hub.request_switch_off(M(hub, "dr-amara"), "rana", "left the practice", stop="all")
+    hub.request_switch_off(M(hub, "dr-amara"), "rana", "left the organization", stop="all")
     with pytest.raises(Denied, match="Deputy"):
         hub.holder_approves_switch_off("rana")
     with pytest.raises(Invalid):
@@ -8595,7 +8595,7 @@ def test_an_emergency_access_nobody_may_fully_review_is_still_reviewed(hub):
 # ------------------------------------------------------------------------------- reach, switch-off and directives
 def test_the_member_a_switch_off_is_about_does_not_withdraw_it(hub):
     _a_third_policy_owner(hub)
-    hub.request_switch_off(M(hub, "dr-amara"), "rana", "left the practice", stop="all")
+    hub.request_switch_off(M(hub, "dr-amara"), "rana", "left the organization", stop="all")
     with pytest.raises(Invalid):
         hub.withdraw_switch_off(M(hub, "rana"), "rana")
     hub.withdraw_switch_off(M(hub, "deputy"), "rana")
@@ -8669,7 +8669,7 @@ type = "date"
 
 
 def test_a_message_to_an_outside_party_goes_to_its_address_and_carries_its_files(hub):
-    """A message to someone outside the practice (a lender asked to confirm what a patient owes) goes to the address
+    """A message to someone outside the organization (a lender asked to confirm what a patient owes) goes to the address
     its type names (``contact``), copied onto the message when it is queued; with none there it is refused. Its files
     are read by the connector that claimed it while it sends it, or a person who may deliver it, each read on the
     track. It is about the patient whose work sent it, so the patient's directive keeps it from whom it keeps them."""
@@ -8948,7 +8948,7 @@ def test_failed_sign_ins_lock_the_address_first_and_tell_a_locked_member(hub):
             hub.sign_in("noor", "still not right")  # no address known: five lock the member
     with pytest.raises(Denied, match="too many failed attempts") as exc:
         hub.sign_in("noor", WORDS)
-    assert "UTC" not in str(exc.value)  # practice time
+    assert "UTC" not in str(exc.value)  # organization time
     assert [i for i in _notices_for(hub, "noor") if "locked" in i["title"]]
 
 
@@ -9003,7 +9003,7 @@ def test_a_demo_hub_sets_its_peoples_passphrases_from_the_command_line_hashed_an
         hub.reauthenticate(M(hub, "dr-amara"), "")
     track = hub.track.list(limit=5000)
     set_ = {e["subject"]: e for e in track if e["action"] == "credential.passphrase_set"}
-    assert all(set_[f"member:{mid}"]["data"]["how"] == "set from the command line on a demo practice" for mid in people)
+    assert all(set_[f"member:{mid}"]["data"]["how"] == "set from the command line on a demo organization" for mid in people)
     assert all(set_[f"member:{mid}"]["actor"] == "cli:rana" for mid in people)
     assert words not in json.dumps(track, default=str)
     from nova.web import server
@@ -9019,10 +9019,10 @@ def test_a_hub_set_up_for_use_never_sets_a_passphrase_from_the_command_line(tmp_
     Hub(state, pack=clinic_overlay()).install(clinic_overlay())
     hub = Hub(state)
     assert not hub.is_demo()
-    with pytest.raises(Denied, match="only a demo practice"):
+    with pytest.raises(Denied, match="only a demo organization"):
         hub.set_demo_passphrases(M(hub, "rana"), ["dr-amara"], "kettle orchard lantern")
     assert not hub.has_passphrase("dr-amara")
-    first = hub.track.trusted({"action": "practice.installed"}, limit=1)[0]
+    first = hub.track.trusted({"action": "organization.installed"}, limit=1)[0]
     _raw_db().events.update({"seq": first["seq"]}, {"$set": {"data.demo": True}})  # by someone without the secret
     assert not Hub(state).is_demo()
 
@@ -9085,11 +9085,11 @@ def test_a_record_type_names_its_workflow_and_a_step_names_the_state_it_puts_the
         with pytest.raises(DefinitionError) as exc:
             parse(bad)
         assert any(says in p for p in exc.value.problems), (says, exc.value.problems)
-    # against the practice: a state the record's field has no value for is a stop only the run keeps (run["at"])
+    # against the organization: a state the record's field has no value for is a stop only the run keeps (run["at"])
     visit = wf.replace('[trigger]', 'record = "Encounter"\n[trigger]').replace('"done"', '"shelved"')
     assert hub.check_workflow(visit)
     assert hub.check_workflow(visit.replace('"shelved"', '"cancelled"'))
-    # the practice's visit names its workflow, and the walk is the visit's own lifecycle
+    # the organization's visit names its workflow, and the walk is the visit's own lifecycle
     enc = hub.record_type("Encounter")
     assert enc.workflow["id"] == "clinic-appointment-request" and "requested" in enc.states()
     states = {s.state for s in hub.workflow("clinic-appointment-request")[0].steps if s.state}
@@ -9121,7 +9121,7 @@ def test_a_step_lists_the_moves_it_waits_on_and_a_trigger_refuses_only_the_same_
     wf = parse(head.format(trig='one_open_per = "subject"\none_open_within = "10m"\none_open_same = ["input.reason"]\n',
                            kind="task", step=""))
     assert wf.one_open_within == "10m" and wf.one_open_same == ["input.reason"]
-    # the practice's request refuses only the same reason a moment ago: any other is a new, screened request
+    # the organization's request refuses only the same reason a moment ago: any other is a new, screened request
     req = hub.workflow("clinic-appointment-request")[0]
     assert req.one_open_same == ["input.reason"] and req.one_open_within
 
@@ -9245,7 +9245,7 @@ def test_work_nobody_may_take_is_never_blocked_unseen(hub):
     assert eng.blocked_holders({"kind": "task", "role": None, "status": "open"}) is None
     open_items = [i for i in hub.db.items.find({"kind": {"$in": ["task", "gate"]}, "status": "open",
                                                "role": {"$ne": None}}) if i.get("run_id")]
-    for i in open_items[:5]:  # the practice's open work: someone may take each
+    for i in open_items[:5]:  # the organization's open work: someone may take each
         if any(eng.eligibility(m, eng.item(i["_id"]))[0] for m in hub.active_holders(i["role"])):
             assert eng.blocked_holders(eng.item(i["_id"])) is None
 
@@ -9261,8 +9261,8 @@ def _portal_person(hub):
 
 def test_the_portal_books_only_through_workflows_and_never_reads_the_chart(hub):
     """Rule: everything the portal does for a person is a workflow its member starts (a booking or a request is the
-    practice's own clinic-appointment-request, screened like any other), or a move of a visit's state that the visit's own
-    workflow waits on (a cancellation), never a write of its own; and its member may not read the practice's clinical
+    organization's own clinic-appointment-request, screened like any other), or a move of a visit's state that the visit's own
+    workflow waits on (a cancellation), never a write of its own; and its member may not read the organization's clinical
     records, so what the person sees of a booking is when, with whom, what kind and its state, never why."""
     from nova.portal import Portal
     p = Portal(hub, dev=True)
@@ -9751,30 +9751,30 @@ def test_an_agent_that_writes_directly_writes_a_record_only_at_its_start_and_mov
     hub._create_member(amara, {"id": "job-agent", "kind": "agent", "name": "Job agent", "sponsor": "dr-amara",
                                "roles": ["clinic-physician"], "profile": {"model": "standin", "direct_writes": True}})
     agent = M(hub, "job-agent")
-    tools = {t["name"] for t in mcp.tools(hub, "practice", agent)}
+    tools = {t["name"] for t in mcp.tools(hub, "organization", agent)}
     assert {"create_job", "update_job"} <= tools and "move_job" not in tools
-    assert "move_job" in {t["name"] for t in mcp.tools(hub, "practice", amara)}
-    made = mcp.call_tool(hub, "practice", agent, "create_job", {"title": "Replace the filter"})
+    assert "move_job" in {t["name"] for t in mcp.tools(hub, "organization", amara)}
+    made = mcp.call_tool(hub, "organization", agent, "create_job", {"title": "Replace the filter"})
     assert not made["isError"], made
     ref = made["structuredContent"]["ref"]
     rid = ref.split("/")[1]
 
     def version():
         return hub.records.read("Job", rid)["meta"]["versionId"]
-    out = mcp.call_tool(hub, "practice", agent, "update_job", {"id": rid, "version": version(), "title": "Replace both"})
+    out = mcp.call_tool(hub, "organization", agent, "update_job", {"id": rid, "version": version(), "title": "Replace both"})
     assert not out["isError"] and hub.records.read("Job", rid)["title"] == "Replace both"
     hub.move_record(amara, ref, "doing")   # a person takes it on
     for fields in ({"title": "Rewritten"}, {"outcome": "Done by the agent"}, {"hours": 3}):
-        out = mcp.call_tool(hub, "practice", agent, "update_job", {"id": rid, "version": version(), **fields})
+        out = mcp.call_tool(hub, "organization", agent, "update_job", {"id": rid, "version": version(), **fields})
         assert out["isError"] and "a job that is doing is a person's to change" in out["content"][0]["text"]
         assert "only while it is at its first state (open)" in out["content"][0]["text"]
     for to in ("done", "cancelled", "open"):
-        out = mcp.call_tool(hub, "practice", agent, "move_job", {"id": rid, "version": version(), "to": to})
+        out = mcp.call_tool(hub, "organization", agent, "move_job", {"id": rid, "version": version(), "to": to})
         assert out["isError"] and "not one of the tools" in out["content"][0]["text"]
     with pytest.raises(mcp.Refused, match="a person moves a job on, never an agent"):
-        mcp._run(hub, "practice", agent, "move", "Job", {"id": rid, "version": version(), "to": "done"}, 0, "test")
+        mcp._run(hub, "organization", agent, "move", "Job", {"id": rid, "version": version(), "to": "done"}, 0, "test")
     assert hub.records.read("Job", rid)["title"] == "Replace both" and hub.records.read("Job", rid)["status"] == "doing"
-    out = mcp.call_tool(hub, "practice", amara, "update_job", {"id": rid, "version": version(), "title": "A person's"})
+    out = mcp.call_tool(hub, "organization", amara, "update_job", {"id": rid, "version": version(), "title": "A person's"})
     assert not out["isError"] and hub.records.read("Job", rid)["title"] == "A person's"
 
 
@@ -10155,7 +10155,7 @@ def test_a_member_field_with_roles_names_only_someone_holding_one(hub):
     """Rule: a ``member`` field with ``roles`` names only someone switched on who holds one of them (an enquiry's
     owner, a relationship manager): its picker offers only them, and a create, an edit or a step's answer naming
     anyone else is refused in words. Whoever it names already (who has since left the role) is kept, so the record
-    still saves. Its roles are the practice's: one it does not have is a problem of the type, and of a step's field."""
+    still saves. Its roles are the organization's: one it does not have is a problem of the type, and of a step's field."""
     from nova import fields as fieldmod, schema
     from nova.web.server import App
     from nova.workflows import DefinitionError
@@ -10184,7 +10184,7 @@ def test_a_member_field_with_roles_names_only_someone_holding_one(hub):
     assert hub.records.read("Job", rec["id"])["lead"] == "dr-liam"
     assert [m["id"] for m in App(hub, dev=False).member_choices(f)] == ["dr-amara"]
     assert [m["id"] for m in App(hub, dev=False).member_choices(f, "dr-liam")] == ["dr-amara", "dr-liam"]
-    # a step's field: checked however the answer came (an agent's, the API's), and its roles must be the practice's
+    # a step's field: checked however the answer came (an agent's, the API's), and its roles must be the organization's
     step = [fieldmod.normalize({"name": "owner", "label": "Owner", "type": "member", "roles": ["clinic-physician"]})]
     assert hub.engine._pick_problems(step, {"owner": "jo"}) == ["Owner: only someone who is a physician may be chosen"]
     assert hub.engine._pick_problems(step, {"owner": "dr-amara"}) == []
@@ -10197,7 +10197,7 @@ def test_a_member_field_with_roles_names_only_someone_holding_one(hub):
 
 def test_a_choice_given_by_a_provider_offers_its_list_says_its_words_and_keeps_what_it_had(hub, monkeypatch):
     """Rule: a ``choice`` field may take its list from a provider of the pack's (``choices_from``, pack.py
-    PROVIDERS), in place of ``choices`` and ``labels``: the practice's own setting (the services it offers). Its form
+    PROVIDERS), in place of ``choices`` and ``labels``: the organization's own setting (the services it offers). Its form
     offers that list, a new value outside it is refused, the record's title and pages say a value by the provider's
     label, and a value kept from before (since dropped from the list) still saves. A provider the pack does not have
     is a problem of the type; ``choices_from`` is for a choice field only."""
@@ -10223,7 +10223,7 @@ def test_a_choice_given_by_a_provider_offers_its_list_says_its_words_and_keeps_w
     assert exc.value.problems == ["Kind: 'paint' is not one of repair, clean"]
     rec = hub.create_record(amara, "Job", {"title": "the autoclave", "kind": "repair"})
     assert hub.title(rec) == "Repair a device the autoclave" and rec["kind"] == "repair"
-    offered.pop(0)  # the practice stops offering repairs: the job keeps its kind, said as it is
+    offered.pop(0)  # the organization stops offering repairs: the job keeps its kind, said as it is
     rec = hub.update_record(amara, f"Job/{rec['id']}", {"title": "the big autoclave"})
     assert rec["kind"] == "repair" and hub.title(rec) == "repair the big autoclave"
     with pytest.raises(Invalid):
@@ -10232,7 +10232,7 @@ def test_a_choice_given_by_a_provider_offers_its_list_says_its_words_and_keeps_w
 
 def test_a_portal_ask_says_only_its_own_help_never_the_type_s(hub):
     """Rule: a field of a portal ask (``[portal.asks.<id>]``) says the help the ask gives it, or none: never its
-    type's help, which is written for the practice's staff (what it holds, how it is coded), not for whoever fills in
+    type's help, which is written for the organization's staff (what it holds, how it is coded), not for whoever fills in
     the form."""
     from nova.portal import Portal
     rt = hub.record_type("AllergyIntolerance")
@@ -10393,7 +10393,7 @@ def test_a_value_reads_as_a_person_writes_it_while_what_leaves_the_hub_stays_exa
     where ``decimals.text`` keeps every place; ``schema.words`` says a number so. A view's cell says a reference by
     its record's key and title (``views.ref_words``) to
     a reader who may read it, a member by name, true and false as Yes and No
-    (``App._cell_words``), and a time the hub kept as an instant in the practice's zone; a row of linked records
+    (``App._cell_words``), and a time the hub kept as an instant in the organization's zone; a row of linked records
     gives a date only for a type that has one of its own, never the time it was last written."""
     from decimal import Decimal
     from nova import clock, decimals, schema
@@ -11774,7 +11774,7 @@ def test_one_persons_own_work_is_listed_to_them_alone_and_late_is_in_their_urgen
     for mid in others:
         page, band, listed = your_work(mid)
         assert iid not in listed and iid not in page, mid
-    hub.engine.tick(hub.engine.now() + timedelta(minutes=5))   # late: the practice's escalation role is told
+    hub.engine.tick(hub.engine.now() + timedelta(minutes=5))   # late: the organization's escalation role is told
     assert hub.db.items.find({"kind": "notice", "escalates": iid})
     escalated_to = []
     for mid in others:
@@ -12205,25 +12205,25 @@ def test_a_type_keeps_its_key_and_no_other_type_takes_it_even_once_retired(hub):
     assert any("WID" in p for p in e.value.problems)
 
 
-def test_a_type_key_and_the_practice_code_never_meet(hub):
-    """The practice's code begins the key of work on no record (HFM-12), so no type's key is the practice's code, and
-    the practice never takes a code a type has (or had)."""
+def test_a_type_key_and_the_organization_code_never_meet(hub):
+    """The organization's code begins the key of work on no record (HFM-12), so no type's key is the organization's code, and
+    the organization never takes a code a type has (or had)."""
     rana = M(hub, "rana")
-    code = hub.practice_code()
+    code = hub.organization_code()
     with pytest.raises(Invalid) as e:
         hub.propose("type", rana, f'id = "Widget"\nkey = "{code}"\ndata_class = "clinic-clinical"\n')
-    assert any("the practice's code" in p for p in e.value.problems)
+    assert any("the organization's code" in p for p in e.value.problems)
     with pytest.raises(Invalid):
-        hub.set_practice(rana, {"code": "PAT"})
+        hub.set_organization(rana, {"code": "PAT"})
     with pytest.raises(Invalid):  # nor by a new name whose initials are a type's key, with no code of its own
-        hub.set_practice(rana, {"code": "", "name": "Visiting In Society"})  # VIS: a visit's key
-    hub.set_practice(rana, {"code": "HFX"})
-    assert hub.practice_code() == "HFX"
+        hub.set_organization(rana, {"code": "", "name": "Visiting In Society"})  # VIS: a visit's key
+    hub.set_organization(rana, {"code": "HFX"})
+    assert hub.organization_code() == "HFX"
 
 
-def test_work_on_a_record_shows_its_key_and_work_on_no_record_the_practice_code(hub):
+def test_work_on_a_record_shows_its_key_and_work_on_no_record_the_organization_code(hub):
     """Every piece of work on a record (its run's item, its child items, notices about it) shows the record's key, as
-    one issue in a tracker; work on no record shows the practice's code and the item's number."""
+    one issue in a tracker; work on no record shows the organization's code and the item's number."""
     on_record = {}
     for it in hub.db.items.find({}, fields=["_id", "run_id"]):
         run = hub.db.runs.find_one({"_id": it["run_id"]}, fields=["record"]) or {}
@@ -12233,13 +12233,13 @@ def test_work_on_a_record_shows_its_key_and_work_on_no_record_the_practice_code(
     for ref, iids in on_record.items():
         assert {hub.item_key(i) for i in iids} == {hub.key_of(ref)}
     hub.db.items.insert({"_id": "item-loose", "id": "item-loose", "n": 999, "run_id": None, "status": "open"})
-    assert hub.item_key("item-loose") == f"{hub.practice_code()}-999"
+    assert hub.item_key("item-loose") == f"{hub.organization_code()}-999"
 
 
 def test_a_key_names_one_record_and_only_to_who_may_read_it(hub):
     """A key, typed in any case and with spaces around it, names the one record that has it, and only to a member who
     may read that record's type: to anyone else it names nothing, as a key no record has. The key a record had before
-    it was converted into another type names the record it became; the practice's code names work on no record, and
+    it was converted into another type names the record it became; the organization's code names work on no record, and
     only to who may see that work; work on a record goes by the record's key."""
     rana, amara = M(hub, "rana"), M(hub, "dr-amara")
     _widget(hub, 'key = "WID"\n')
@@ -12256,7 +12256,7 @@ def test_a_key_names_one_record_and_only_to_who_may_read_it(hub):
     hub.convert_record(amara, ref, "Gadget", {"x": "1"})
     assert hub.find_key(amara, "WID-1") == {"key": "GAD-1", "ref": f"Gadget/{w['id']}", "was": "WID-1"}
     assert hub.find_key(outsider, "WID-1") is None
-    code = hub.practice_code()
+    code = hub.organization_code()
     on_record = hub.db.items.find_one({"kind": "task"}, fields=["_id", "id", "n", "run_id"])
     assert hub.find_key(amara, f"{code}-{on_record['n']}") is None
     assert hub.find_key(None, hub.item_key(on_record["id"]))["ref"] == hub.db.runs.find_one(
@@ -12788,7 +12788,7 @@ def test_no_move_leaves_a_final_state():
 def test_a_final_record_is_corrected_by_one_record_that_reverses_it(hub):
     """A final record is corrected by a new record of its type that reverses it (``reverses``): it reverses one
     that is final, that no other record reverses, and which one it reverses never changes. The core copies the
-    record into the reversing one's form; what the pack's practice changes in it (the sign) is the pack's."""
+    record into the reversing one's form; what the pack's organization changes in it (the sign) is the pack's."""
     from nova import schema
     from nova.workflows import DefinitionError
     _type(hub, POSTING, "Posting")
@@ -13243,7 +13243,7 @@ def test_an_exact_number_reaches_every_surface_as_its_exact_text(hub):
     assert "12.30" in body(export.records_list(hub, amara, "Bill", "csv"))
     words = dict(export.record_rows(hub, amara, hub.record_type("Bill"), hub.read_record(amara, ref)))
     assert words["Amount"] == "12.30 CAD" and words["Lines"] == "2 rows"
-    out = mcp.call_tool(hub, "practice", amara, "read_bill", {"id": rec["id"]})
+    out = mcp.call_tool(hub, "organization", amara, "read_bill", {"id": rec["id"]})
     assert not out["isError"], out
     assert json.loads(json.dumps(out["structuredContent"], default=decimals.jsonable))["record"]["amount"] == "12.30"
     fhir = export.fhir_resource(hub, hub.record_type("ChargeItem"), {"id": "c1", "priceOverride": {"value": Decimal("12.30")}})
@@ -13676,34 +13676,34 @@ def test_a_moves_check_reads_only_records_whose_reference_field_points_at_it(hub
 
 
 DOSSIER_CODE = '''[[lifecycle.transition.check]]
-code = "practice.titled"
+code = "organization.titled"
 when = "record.title != 'exempt'"
 '''
 
 
-def test_a_move_s_check_may_be_code_that_reads_the_practice_and_one_not_loaded_refuses_the_move(hub, monkeypatch):
+def test_a_move_s_check_may_be_code_that_reads_the_organization_and_one_not_loaded_refuses_the_move(hub, monkeypatch):
     """A move's check may name code (``code``: ``CHECKS`` in a pack's or module's pack.py) for a rule a condition
-    cannot say, such as one the practice sets: it is given the record as it would be once moved (by its fields'
-    names), the hub to read the practice's settings, and the record's type, and says what does not hold in its own
+    cannot say, such as one the organization sets: it is given the record as it would be once moved (by its fields'
+    names), the hub to read the organization's settings, and the record's type, and says what does not hold in its own
     words. ``when`` limits it. A check that is not loaded refuses the move rather than let it through unchecked. Only
     a check (a move's, or a record's own) names code, and one that does has no must or message of its own."""
     rana, jo = M(hub, "rana"), M(hub, "jo")
     _type(hub, DOSSIER + DOSSIER_CODE, "Dossier")
     d = f"Dossier/{hub.create_record(jo, 'Dossier', {'title': 'Year end'})['id']}"
     with pytest.raises(Denied, match=re.escape("to move a dossier to done: it cannot be checked now "
-                                               "(practice.titled): the code that checks it is not running")):
+                                               "(organization.titled): the code that checks it is not running")):
         hub.move_record(jo, d, "done")
     seen = []
 
     def titled(record, hub, record_type):  # a pack's code: reads, never writes
         seen.append((record["title"], record["status"], record_type.id))
-        want = hub.practice.get("titles") or []
+        want = hub.organization.get("titles") or []
         return [f"its title is one of {' or '.join(want)}"] if want and record["title"] not in want else []
 
-    monkeypatch.setitem(hub.pack.checks, "practice.titled", titled)
-    assert hub.move_record(jo, d, "done")["status"] == "done"  # the practice names no titles
+    monkeypatch.setitem(hub.pack.checks, "organization.titled", titled)
+    assert hub.move_record(jo, d, "done")["status"] == "done"  # the organization names no titles
     assert seen == [("Year end", "done", "Dossier")] * len(seen) and seen
-    hub.db.set_setting("practice", {**hub.db.get_setting("practice"), "titles": ["Half year", "Quarter"]})
+    hub.db.set_setting("organization", {**hub.db.get_setting("organization"), "titles": ["Half year", "Quarter"]})
     d = f"Dossier/{hub.create_record(jo, 'Dossier', {'title': 'Year end'})['id']}"
     refused = "to move a dossier to done: its title is one of Half year or Quarter"
     with pytest.raises(Denied, match=re.escape(refused)):
@@ -13723,13 +13723,13 @@ def test_a_move_s_check_may_be_code_that_reads_the_practice_and_one_not_loaded_r
 
     at = "lifecycle.transition to 'done': check 1: "
     assert any("check 1: a check that names code says itself what does not hold" in p
-               for p in problems('[[check]]\ncode = "practice.titled"\nmessage = "m"\n', move=False))
+               for p in problems('[[check]]\ncode = "organization.titled"\nmessage = "m"\n', move=False))
     assert any(at + "a check that names code says itself what does not hold" in p
-               for p in problems('[[lifecycle.transition.check]]\ncode = "practice.titled"\nmessage = "m"\n'))
+               for p in problems('[[lifecycle.transition.check]]\ncode = "organization.titled"\nmessage = "m"\n'))
     assert any(at + "code names a check in a pack's or module's pack.py (CHECKS)" in p
                for p in problems('[[lifecycle.transition.check]]\ncode = ""\n'))
     assert any(at + "when: record.nope: there is no field 'nope'" in p
-               for p in problems('[[lifecycle.transition.check]]\ncode = "practice.titled"\nwhen = "record.nope == 1"\n'))
+               for p in problems('[[lifecycle.transition.check]]\ncode = "organization.titled"\nwhen = "record.nope == 1"\n'))
 
 
 JOB_CHECKED =JOB.replace('requires = ["outcome"]\n', 'requires = ["outcome"]\n[[lifecycle.transition.check]]\n'
@@ -13995,13 +13995,13 @@ def test_a_view_of_one_record_counts_only_what_is_about_it_over_the_period_it_is
                                                                              "2026-01-31"))
     assert bal["counts"] == {} and before["number"] == Decimal("0.00") and entries["rows"] == []  # withheld from noor
     assert bal["aside"] == "1 record withheld from you at its subject's request is not counted"
-    tool = next(t for t in mcp.tools(hub, "practice", amara) if t["name"] == "view_patient_books")
+    tool = next(t for t in mcp.tools(hub, "organization", amara) if t["name"] == "view_patient_books")
     assert tool["inputSchema"]["required"] == ["of"] and {"of", "from", "through"} <= set(
         tool["inputSchema"]["properties"])
-    out = mcp.call_tool(hub, "practice", amara, "view_patient_books", {"of": p1, "from": "2026-01-01",
+    out = mcp.call_tool(hub, "organization", amara, "view_patient_books", {"of": p1, "from": "2026-01-01",
                                                                          "through": "2026-01-31"})
     assert "10.00" in json.dumps(out, default=str)
-    out = mcp.call_tool(hub, "practice", amara, "view_patient_books", {"of": p1, "from": "2026-02-01",
+    out = mcp.call_tool(hub, "organization", amara, "view_patient_books", {"of": p1, "from": "2026-02-01",
                                                                          "through": "2026-01-01"})
     assert out["isError"] and "a period runs from a day to one on or after it" in out["structuredContent"]["reason"]
 
@@ -14034,7 +14034,7 @@ def _stamped_jobs(hub, flow=None):
 
 def test_a_moves_stamp_names_who_made_it_and_when_and_nothing_else_writes_it(hub):
     """A move's ``stamp`` fields are set by that move as it is made, in its own write: a member field to who made it,
-    a date to the practice's today, a time to now (to the second). A signature that makes the move covers them and
+    a date to the organization's today, a time to now (to the second). A signature that makes the move covers them and
     the move's checks read them, so a check keeps whoever finished a job from approving it. Nobody writes a stamped
     field by hand, making the record or changing it."""
     from datetime import datetime
@@ -14344,8 +14344,8 @@ def test_a_type_under_another_keeps_its_graph_and_its_bound_above(hub):
 
 
 def test_a_chain_runs_from_a_core_base_through_a_pack_s_type_to_an_overlay_s(hub):
-    """A type may extend one of the hub's own: the practice's Patient (under the core's Subject) is the parent of a
-    type of the practice's own, which is the parent of a third. Each is a Subject, read through the core's base the
+    """A type may extend one of the hub's own: the organization's Patient (under the core's Subject) is the parent of a
+    type of the organization's own, which is the parent of a third. Each is a Subject, read through the core's base the
     way its root says, and a subject work is about."""
     res = _in_force(hub, 'id = "Resident"\nextends = "Patient"\n[[field]]\nname = "farm"\nlabel = "Farm"\n')
     grower = _in_force(hub, 'id = "Grower"\nextends = "Resident"\n[[field]]\nname = "crop"\nlabel = "Crop"\n')
@@ -14480,11 +14480,11 @@ def test_naming_a_type_takes_in_every_type_under_it(hub):
     _in_force(hub, PARTY)
     _in_force(hub, PERSON)
     person = hub.create_record(amara, "Person", {"name": "Ann", "email": "ann@example.org"})
-    names = {t["name"] for t in mcp.tools(hub, "practice", amara)}
+    names = {t["name"] for t in mcp.tools(hub, "organization", amara)}
     assert {"search_party", "read_party", "create_person", "create_refund"} <= names and "create_party" not in names
-    read = mcp.call_tool(hub, "practice", amara, "read_party", {"id": person["id"]})
+    read = mcp.call_tool(hub, "organization", amara, "read_party", {"id": person["id"]})
     assert not read["isError"] and read["structuredContent"]["ref"] == f"Person/{person['id']}"
-    found = mcp.call_tool(hub, "practice", amara, "search_sale", {"text": "refund"})["structuredContent"]["records"]
+    found = mcp.call_tool(hub, "organization", amara, "search_sale", {"text": "refund"})["structuredContent"]["records"]
     assert [r["ref"] for r in found] == [rref]
     # a workflow about an abstract type works on its family's records; it makes none
     makes = SALE_LOOK.replace('record = "Sale"', 'record = "Party"').replace('event = "record.created:Sale"',
@@ -14855,7 +14855,7 @@ HOSTED = {"hosted": [{"provider": "Anthropic", "region": "outside Canada", "agen
 
 def test_a_hosted_model_answers_only_for_an_agent_the_pack_lists_is_given_no_file_and_the_track_says_what_went_where(
         hub, monkeypatch):
-    """Rule: a hosted model is used only when the server allows it and the practice approved it for that agent, by
+    """Rule: a hosted model is used only when the server allows it and the organization approved it for that agent, by
     its pack or by a second policy owner. Here the pack lists it, and each call is written on the track: the model, who served it, who runs it and where (the
     pack's words), the tokens it used. A file stays on the premises: such an agent is given what a step's file is
     (its name, kind and size) and nothing it says, fetches no file, and reads no field filled from one; it answers
@@ -14944,7 +14944,7 @@ def test_a_hosted_model_answers_only_for_an_agent_the_pack_lists_is_given_no_fil
 
 def test_a_profile_names_a_model_off_the_premises_only_for_an_agent_the_pack_lists_and_a_new_agent_asks_for_it(
         hub, monkeypatch):
-    """Rule: a hosted model is used only when the server allows it and the practice approved it for that agent, by
+    """Rule: a hosted model is used only when the server allows it and the organization approved it for that agent, by
     its pack ([[models.hosted]]) or by a second policy owner (tests/test_model_choices.py). With the server not
     allowing it (as here), a profile naming one the pack does not list for that agent is refused when proposed and when
     approved, and a new agent does not start on one: it is proposed, for a second person to approve. A runner away
@@ -14983,7 +14983,7 @@ def test_a_profile_names_a_model_off_the_premises_only_for_an_agent_the_pack_lis
 
 def test_a_hosted_model_is_used_only_when_the_server_allows_it_and_the_pack_or_a_second_policy_owner_approved_it(
         hub, monkeypatch):
-    """Rule: a hosted model is used only when the server allows it and the practice approved it for that agent, by
+    """Rule: a hosted model is used only when the server allows it and the organization approved it for that agent, by
     its pack or by a second policy owner. A model the pack does not list is refused until a second policy owner
     approves the agent's profile with it (which lists it, on the track); one the pack lists needs no such listing; the
     server not allowing it refuses both."""
@@ -15072,7 +15072,7 @@ def test_a_chat_with_a_model_off_the_premises_is_on_the_track_and_one_not_listed
     assert "zebrafinch" not in json.dumps(ev, default=str)
     monkeypatch.setattr(hub.pack, "models", {})
     said = ch.say(amara, c["id"], "And tomorrow?")
-    assert said["body"].startswith("I can't answer this: my model is not one the practice allows me")
+    assert said["body"].startswith("I can't answer this: my model is not one the organization allows me")
     assert "does not list it for clinical-admin-agent" in said["body"]
     assert hub.db.events.count({"action": "chat.model_used"}) == 1  # nothing was sent
 
@@ -15912,7 +15912,7 @@ from = "draft"
 to = "sent"
 [[edge.do]]
 id = "file"
-title = "File it with the practice"
+title = "File it with the organization"
 action = "record.update"
 on_fail = "unsent"
 [edge.do.params]
@@ -16221,9 +16221,9 @@ def test_a_code_is_one_to_eight_capital_letters_and_digits_starting_with_a_lette
     assert hub.db.records.count({"type": "Client"}) == 2 and not hub.db.counters.exists({"_id": "key:web"})
 
 
-def test_no_two_records_share_a_code_and_it_is_never_a_key_a_type_has_or_the_practices(hub):
+def test_no_two_records_share_a_code_and_it_is_never_a_key_a_type_has_or_the_organizations(hub):
     """Rule: a code is unique across records; it is never a key a type has (or had: a key once given to records stays
-    its type's) nor the practice's code, which begins the key of work on no record. Each is refused in words."""
+    its type's) nor the organization's code, which begins the key of work on no record. Each is refused in words."""
     amara, web, ops = _keyed(hub)
     with pytest.raises(Invalid) as e:
         hub.create_record(amara, "Client", {"name": "Acme again", "code": "WEB"})
@@ -16233,9 +16233,9 @@ def test_no_two_records_share_a_code_and_it_is_never_a_key_a_type_has_or_the_pra
         hub.create_record(amara, "Client", {"name": "Care", "code": patients})
     assert e.value.problems == [f"Code: {patients} is the key of Patient records ({patients}-12); choose another"]
     with pytest.raises(Invalid) as e:
-        hub.update_record(amara, ops, {"code": hub.practice_code()})
-    code = hub.practice_code()
-    assert e.value.problems == [f"Code: {code} is the practice's code, which begins the key of work on no record "
+        hub.update_record(amara, ops, {"code": hub.organization_code()})
+    code = hub.organization_code()
+    assert e.value.problems == [f"Code: {code} is the organization's code, which begins the key of work on no record "
                                 f"({code}-12); choose another"]
     hub.update_record(amara, ops, {"name": "Bolt Ltd"})  # a write that leaves the code alone is no change of it
     assert hub.records.read("Client", ops.split("/")[1])["code"] == "OPS"
@@ -16243,7 +16243,7 @@ def test_no_two_records_share_a_code_and_it_is_never_a_key_a_type_has_or_the_pra
 
 def test_writing_a_code_claims_it_at_once_so_no_type_takes_it_and_a_changed_one_is_given_up(hub):
     """Rule: writing a code claims the counter ``key:<code>`` in the same transaction, so ``type_keys`` lists it at
-    once (no type is then given it, nor the practice as its code); a code replaced while no record is keyed by it is
+    once (no type is then given it, nor the organization as its code); a code replaced while no record is keyed by it is
     given up, and a write that fails claims nothing."""
     amara, web, ops = _keyed(hub)
     assert hub.type_keys()["WEB"] == "" and hub.db.counters.get("key:WEB")["n"] == 0
@@ -16253,7 +16253,7 @@ def test_writing_a_code_claims_it_at_once_so_no_type_takes_it_and_a_changed_one_
     assert any("key: WEB is the code of the client Acme, which starts the keys of the records it scopes (WEB-1)" in p
                for p in e.value.problems), e.value.problems
     with pytest.raises(Invalid, match="code: WEB is the key of"):
-        hub.set_practice(M(hub, "rana"), {"code": "WEB"})
+        hub.set_organization(M(hub, "rana"), {"code": "WEB"})
     hub.update_record(amara, web, {"code": "WEB2"})
     assert "WEB2" in hub.type_keys() and "WEB" not in hub.type_keys() and not hub.db.counters.exists({"_id": "key:WEB"})
     with pytest.raises(Invalid):
@@ -17008,7 +17008,7 @@ def test_a_step_s_choice_names_what_leaving_it_empty_means_in_a_few_words():
     assert any("empty is a few words" in p for p in fieldmod.check_spec({"name": "n", "type": "string", "empty": "None"}))
 
 
-DOSSIER_WRITES = DOSSIER.replace('label = "Close it"\n', 'label = "Close it"\nwrites = "practice.summed"\n').replace(
+DOSSIER_WRITES = DOSSIER.replace('label = "Close it"\n', 'label = "Close it"\nwrites = "organization.summed"\n').replace(
     '[[field]]\nname = "status"', '[[field]]\nname = "summary"\n[[field]]\nname = "status"')
 
 
@@ -17019,9 +17019,9 @@ def test_a_move_may_name_code_that_works_out_fields_it_writes_and_code_not_loade
     edit that is not a move is not given them."""
     rana, jo = M(hub, "rana"), M(hub, "jo")
     _type(hub, DOSSIER_WRITES, "Dossier")
-    assert hub.record_type("Dossier").transition("open", "done")["writes"] == "practice.summed"
+    assert hub.record_type("Dossier").transition("open", "done")["writes"] == "organization.summed"
     d = f"Dossier/{hub.create_record(jo, 'Dossier', {'title': 'Year end'})['id']}"
-    with pytest.raises(Invalid, match=re.escape("it cannot be moved now (practice.summed): the code that works out "
+    with pytest.raises(Invalid, match=re.escape("it cannot be moved now (organization.summed): the code that works out "
                                                 "what it writes is not running")):
         hub.move_record(jo, d, "done")
     assert hub.records.read(*d.split("/"))["status"] == "open"
@@ -17031,14 +17031,14 @@ def test_a_move_may_name_code_that_works_out_fields_it_writes_and_code_not_loade
         seen.append((record["title"], record["status"], ref, record_type.id))
         return {"summary": f"{record['title']} is {record['status']}"}
 
-    monkeypatch.setitem(hub.pack.writes, "practice.summed", summed)
+    monkeypatch.setitem(hub.pack.writes, "organization.summed", summed)
     moved = hub.move_record(jo, d, "done")
     assert moved["status"] == "done" and hub.records.read(*d.split("/"))["summary"] == "Year end is done"
     assert seen == [("Year end", "done", d, "Dossier")]
     other = f"Dossier/{hub.create_record(jo, 'Dossier', {'title': 'Half year'})['id']}"
-    for wrong, why in (({"nope": "x"}, "practice.summed writes 'nope', which is not a field of a dossier that a move may write"),
-                       ({"status": "open"}, "practice.summed writes 'status', which is not a field of a dossier that a move may write")):
-        monkeypatch.setitem(hub.pack.writes, "practice.summed", lambda record, wrong=wrong: wrong)
+    for wrong, why in (({"nope": "x"}, "organization.summed writes 'nope', which is not a field of a dossier that a move may write"),
+                       ({"status": "open"}, "organization.summed writes 'status', which is not a field of a dossier that a move may write")):
+        monkeypatch.setitem(hub.pack.writes, "organization.summed", lambda record, wrong=wrong: wrong)
         with pytest.raises(Invalid, match=re.escape(why)):
             hub.move_record(jo, other, "done")
         assert hub.records.read(*other.split("/"))["status"] == "open"
@@ -17103,7 +17103,7 @@ def test_a_kept_comment_is_read_as_formatted_text_on_the_record_and_is_marked_ke
 
 def test_an_agent_s_outside_draft_is_read_before_it_is_decided_on_formatted_with_its_sources_as_links(
         research_firm, internet):
-    """The person who decides on a draft an agent wrote after reading words from outside the practice is shown, above
+    """The person who decides on a draft an agent wrote after reading words from outside the organization is shown, above
     the buttons, the note (who wrote it, from what, that no person has checked it) and the draft open: its text
     formatted by the safe renderer, its sources as links that open in a new tab, the hub's own mark not a row, and
     nothing the agent wrote as markup (tests/test_outside_draft_page.py)."""
@@ -17116,7 +17116,7 @@ def test_an_agent_s_outside_draft_is_read_before_it_is_decided_on_formatted_with
 
 
 def test_an_agent_that_reads_outside_words_is_given_work_only_as_a_draft_a_person_decides_on():
-    """An agent that reads words from outside the practice (the web, or text a stranger wrote) writes no record, sends
+    """An agent that reads words from outside the organization (the web, or text a stranger wrote) writes no record, sends
     nothing and starts nothing. In a workflow its answer is only a step's output, a draft, and the workflow must lead it
     to a person's own decision before any edge saves, sends, posts or starts anything (``web_access.work_problems``,
     run when a workflow is proposed, a pack is loaded, a role is given and the work is taken). Among agents only one the
@@ -17900,7 +17900,7 @@ def test_a_person_s_thinking_level_in_a_chat_is_within_the_agent_s_max_thinking(
     amara = M(hub, "dr-amara")
     c = chat.start(amara, agent)
     assert chat.thinking_choices(hub.member(agent))["levels"] == ["low", "medium"]
-    with pytest.raises(Invalid, match="^This agent's thinking is limited to medium by the practice.$"):
+    with pytest.raises(Invalid, match="^This agent's thinking is limited to medium by the organization.$"):
         chat.set_thinking(amara, c["id"], "high")
     with pytest.raises(NotFound):
         chat.set_thinking(M(hub, "rana"), c["id"], "low")

@@ -369,10 +369,10 @@ def test_the_version_in_use_the_diff_since_it_and_the_resource_read_frame_a_kept
     mine, theirs = app._since_in_use(scribe, rt, ref, rec), app._since_in_use(jo, rt, ref, rec)
     assert "UNTRUSTED CONTENT" in mine and "UNTRUSTED CONTENT" not in theirs and "ignore the rules" in theirs
     # the resource read of the version in force (the record is being revised)
-    uri = f"nova://practice/records/Leaflet/{ref.split('/')[1]}"
-    got = mcp.read_resource(hub, "practice", scribe, uri)["contents"][0]["text"]
+    uri = f"nova://organization/records/Leaflet/{ref.split('/')[1]}"
+    got = mcp.read_resource(hub, "organization", scribe, uri)["contents"][0]["text"]
     assert FRAME in got and "ignore the rules" not in got.replace("Wash your hands", "")
-    assert FRAME not in mcp.read_resource(hub, "practice", jo, uri)["contents"][0]["text"]
+    assert FRAME not in mcp.read_resource(hub, "organization", jo, uri)["contents"][0]["text"]
 
 
 def test_a_view_lists_a_kept_outside_page_framed_for_an_agent_and_as_written_for_a_person(live):

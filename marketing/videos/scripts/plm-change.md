@@ -45,7 +45,7 @@
 ## Scene 4: Raised, then Review
 
 - sign in as: june (June Pyke, Design engineer)
-- page: Practice > Change orders > Create (/records/ChangeOrder/new), then the new change order's page (/ECO-2)
+- page: Organization > Change orders > Create (/records/ChangeOrder/new), then the new change order's page (/ECO-2)
 - shots:
   1. The stage strip changes to the change order's (Draft, Review, Approved, To release, Implemented) and lights Draft. The "Create a change order" form, typed at speed: Title "Raise the Mini's battery life to 40 tests"; Why "Home-visit teams at two pilot clinics run up to 40 tests a day. The approved requirement asks for 30."; Raised: today; Owner: June Pyke; Requirement changed: "Runs a day of visits on one charge" ticked; Document changed: "DI-301 SpiroLite Mini SL-200: design inputs" ticked; Impact "The requirement and DI-301. Every prototype ran 44 or more, so no part changes."
   2. Click Create. The page reads "ECO-2 DRAFT at Write the change and send it for review".
@@ -130,7 +130,7 @@
 ## Scene 9: Verified again, at revision 2
 
 - sign in as: june, then paul: each switch is a cut
-- page: a new verification (/VER-3), as June and then as Paul; then Practice > Requirements (/records/Requirement)
+- page: a new verification (/VER-3), as June and then as Paul; then Organization > Requirements (/records/Requirement)
 - shots:
   1. The stage strip changes to the verification's and lights Planned. A cut: June has planned "Count tests on one charge, at revision 2" (Acceptance criteria "Each of the five completes 40 tests or more."): "VER-3 PLANNED at Run the verification and record the result, June Pyke".
   2. A cut: she has recorded Pass ("Five prototypes ran 45, 46, 44, 47 and 45 tests on one charge.") and picked Paul: "VER-3 EXECUTED at Review the verification, Paul LeBlanc". The strip lights Executed.

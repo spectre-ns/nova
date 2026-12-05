@@ -1,6 +1,6 @@
-"""GitHub: the pull requests of a practice's repositories, followed on the stories they are for. Business data only, and
-nothing here knows any one practice: which repositories, which project each belongs to, and which GitHub login is which
-member are the practice's own settings (``[connectors.github]``).
+"""GitHub: the pull requests of an organization's repositories, followed on the stories they are for. Business data only, and
+nothing here knows any one organization: which repositories, which project each belongs to, and which GitHub login is which
+member are the organization's own settings (``[connectors.github]``).
 
 What it holds: ``summarize`` (one line for each pull request), ``ACTIONS`` (what its workflows do: settle, assign, move,
 tell, link, comment), ``TICKS`` (the poll, every 30 seconds, self-throttled to ``poll_seconds``), ``PANELS`` (a story's
@@ -126,7 +126,7 @@ def read_pull(hub, repo: str, number: int, *, actor: dict | None = None) -> dict
     """A pull request of a configured repository, read live from GitHub (never stored), for an agent or a person to
     review: ``{repo, number, title, state, draft, author, branch, base, description, files: [...], reviews: [...],
     checks, link}``, every text in it cleaned and cut (lib/client.py ``shape``). Raises ValueError, in words, for a
-    repository the practice has not named, and RuntimeError for what GitHub or the settings would not allow."""
+    repository the organization has not named, and RuntimeError for what GitHub or the settings would not allow."""
     return lib.client.read_pull(hub, repo, number, actor=actor)   # noqa: F821
 
 
@@ -149,5 +149,5 @@ def demo_pulls(hub, repo_name: str, keys, *, authors=None, reviewers=None) -> li
 
 
 def demo(hub) -> None:
-    """Nothing is made on its own: it has no repository until a practice names one. A practice's demo calls
+    """Nothing is made on its own: it has no repository until an organization names one. An organization's demo calls
     ``demo_pulls`` with its own story keys (the openteams overlay does)."""

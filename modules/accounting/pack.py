@@ -1,5 +1,5 @@
 """Accounting: everything Nova does that is about an accounting office's work. Nothing here names any one firm: what a
-firm says for itself is the practice's ``[practice.accounting]`` (its name, place, fees...), and its people, agents and
+firm says for itself is the organization's ``[organization.accounting]`` (its name, place, fees...), and its people, agents and
 clients are its own.
 
 Sectioned like module.toml, one section per service, each with its own registries, merged at the bottom:
@@ -33,33 +33,33 @@ from nova.fields import FOR_A_PERSON  # a check's problem that is a person's to 
 # =====================================================================================================================
 PROVINCE = "NS"  # the province whose tax tables the module carries (seed_rates): its HST is charged, its income tax worked out
 DEFAULT_FEES = {"t1": 350, "bookkeeping": 400, "t2": 2400, "gst-hst": 300, "payroll": 150, "compilation": 2800,
-                "review": 6500, "audit": 15000}  # what an engagement is for when the practice has not said ([practice.accounting.fees])
+                "review": 6500, "audit": 15000}  # what an engagement is for when the organization has not said ([organization.accounting.fees])
 CENT = Decimal("0.01")
 SIN = re.compile(r"\b\d{3}[ -]?\d{3}[ -]?\d{3}\b")
 BN = re.compile(r"\b\d{9}\s?[A-Z]{2}\s?\d{4}\b")
 
 
-# What the module reads of the firm (``[practice.accounting]`` in the practice's settings): its name, where it is, its
+# What the module reads of the firm (``[organization.accounting]`` in the organization's settings): its name, where it is, its
 # fees by service, how a slip read from a photo is checked (``slips``) and which assurance engagements get a quality
-# review (``assurance``). Nothing here names any one firm: with none said, the practice's own name is the firm's.
+# review (``assurance``). Nothing here names any one firm: with none said, the organization's own name is the firm's.
 def settings(hub=None) -> dict:
-    return ((getattr(hub, "practice", None) or {}) if hub is not None else {}).get("accounting") or {}
+    return ((getattr(hub, "organization", None) or {}) if hub is not None else {}).get("accounting") or {}
 
 
 def firm(hub=None) -> str:
-    """The firm's name as it signs what it writes: ``[practice.accounting] firm``, else the practice's name."""
+    """The firm's name as it signs what it writes: ``[organization.accounting] firm``, else the organization's name."""
     said = str(settings(hub).get("firm") or "").strip()
-    return said or str(((getattr(hub, "practice", None) or {}) if hub is not None else {}).get("name") or "").strip() \
+    return said or str(((getattr(hub, "organization", None) or {}) if hub is not None else {}).get("name") or "").strip() \
         or "the firm"
 
 
 def firm_place(hub=None) -> str:
-    """Where the firm is, under its name on a report or a letter: ``[practice.accounting] place`` (none: left out)."""
+    """Where the firm is, under its name on a report or a letter: ``[organization.accounting] place`` (none: left out)."""
     return str(settings(hub).get("place") or "").strip()
 
 
 def fee_for(hub, service) -> int | float | Decimal:
-    """What an engagement for ``service`` is for when nothing else says: the firm's fee (``[practice.accounting.fees]``),
+    """What an engagement for ``service`` is for when nothing else says: the firm's fee (``[organization.accounting.fees]``),
     else the module's default."""
     fees = settings(hub).get("fees") or {}
     return fees.get(service, DEFAULT_FEES.get(service, 0))
@@ -2446,8 +2446,8 @@ def slip_person_problems(values, slip, words, hub) -> list[str]:
 # printed on it passes its check digit. A misread digit or an amount read into another box seldom leaves all of that
 # true: a slip that breaks any of it was misread and goes to a person, who reads the picture. Nothing here works a box
 # out; the rates are the firm's TaxRate records for the slip's year, and a year with none is checked by a person. The
-# arithmetic is the rest of Canada's: a Quebec T4 (QPP, box 17, and PPIP) goes to a person. A practice whose T4s are
-# all full years of regular pay can hold them to it ([practice.accounting.slips] t4_full_year).
+# arithmetic is the rest of Canada's: a Quebec T4 (QPP, box 17, and PPIP) goes to a person. An organization whose T4s are
+# all full years of regular pay can hold them to it ([organization.accounting.slips] t4_full_year).
 T4_NOT_MONEY = {"10", "28", "29", "50"}  # the province, the exemptions, the employment code, the RPP number
 UNMARKED = {"", "0", "N", "NO", "NONE", "FALSE", "-", "☐"}  # a box 28 line read for a plan not marked exempt
 T4_EARNINGS = {"14": "employment income", "24": "EI insurable earnings", "26": "CPP pensionable earnings"}
@@ -2533,7 +2533,7 @@ def t4_read_problems(values, words, hub=None) -> list[str]:
         if abs(g("16A") - want2) > tol:
             problems.append(f"box 16A (CPP2) is {g('16A'):.2f}, but box 26 ({b['26']:.2f}) gives "
                             f"{_cents(want2):.2f} at {year}'s rate; {misread}")
-        if _practice_slips(hub).get("t4_full_year"):
+        if _organization_slips(hub).get("t4_full_year"):
             full = min(rate * max(top - exemption, Decimal(0)), cpp_max)
             if abs(g("16") - full) > Decimal("0.5"):
                 problems.append(f"box 16 (CPP) is {g('16'):.2f}, not a full year's on box 26 ({_cents(full):.2f}), "
@@ -2593,7 +2593,7 @@ def _read_for_it(hub, ctxview) -> bool:
         return False
 
 
-def _practice_slips(hub) -> dict:  # ``[practice.accounting.slips]``
+def _organization_slips(hub) -> dict:  # ``[organization.accounting.slips]``
     return settings(hub).get("slips") or {}
 
 
@@ -4977,7 +4977,7 @@ STANDINS = {**FOUNDATION_STANDINS, **T1_STANDINS, **DOC_STANDINS, **BOOKS_STANDI
             **ASSURANCE_STANDINS, **T2_STANDINS, **GST_PAYROLL_STANDINS}
 SUMMARIES = {**FOUNDATION_SUMMARIES, **T1_SUMMARIES, **DOC_SUMMARIES, **BOOKS_SUMMARIES, **REPORTS_SUMMARIES,
              **ASSURANCE_SUMMARIES, **T2_SUMMARIES, **GST_PAYROLL_SUMMARIES}
-# rules a condition cannot say, which read the practice's settings or the records around one (a move's check that
+# rules a condition cannot say, which read the organization's settings or the records around one (a move's check that
 # names code)
 CHECKS = {**ASSURANCE_CHECKS}
 # fields a move writes, worked out from the records around it (a move that names code)

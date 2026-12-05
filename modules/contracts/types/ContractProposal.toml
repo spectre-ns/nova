@@ -6,7 +6,7 @@
 id = "ContractProposal"
 extends = "Page"        # a kind of Page, not of WikiPage: it keeps its own class, states and workflow
 owner = "ContractBatch"     # the batch it was picked from owns it; it sits under it
-key = "CP"             # the practice chooses its own (the overlay says [types.ContractProposal] key = "SBIR", say)
+key = "CP"             # the organization chooses its own (the overlay says [types.ContractProposal] key = "SBIR", say)
 label = "Contract proposal"   # and its own words, in the overlay: [types.ContractProposal] label, plural, summary
 plural = "Contract proposals"
 data_class = "contracts"

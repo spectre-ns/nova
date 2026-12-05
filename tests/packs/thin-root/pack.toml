@@ -1,10 +1,10 @@
-# A thin root: only the practice itself (its words, people, portal, calendar and the subjects its work is about). Its
+# A thin root: only the organization itself (its words, people, portal, calendar and the subjects its work is about). Its
 # trade (types, roles, data classes, grants, workflows, code) is the module it requires, kit. Invented, and neutral.
 # tests/test_thin_root.py loads it with the module found in tests/packs/thin-modules.
 
 base = "base"
 
-[practice]
+[organization]
 requires_core = "1"
 id = "marina"
 kind = "marina"

@@ -58,27 +58,27 @@ def test_a_pack_upgrade_checks_a_new_workflow_against_the_actions_of_the_reviewe
     assert hub.workflow("hello")[0].steps[0].action == "accounting.hello"
 
 
-def test_a_table_the_pack_drops_from_its_practice_settings_is_not_in_force_after_the_upgrade(tmp_path, monkeypatch):
-    """Rule: only a pack writes the ``practice`` setting (a policy owner's changes are kept apart and stay on top), so
-    a reviewed pack upgrade replaces it: a sub-table removed from ``[practice]`` stops being read, and an owner's
+def test_a_table_the_pack_drops_from_its_organization_settings_is_not_in_force_after_the_upgrade(tmp_path, monkeypatch):
+    """Rule: only a pack writes the ``organization`` setting (a policy owner's changes are kept apart and stay on top), so
+    a reviewed pack upgrade replaces it: a sub-table removed from ``[organization]`` stops being read, and an owner's
     change to the name is kept."""
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     copy = tmp_path / "overlays" / "accounting"
     shutil.copytree("tests/packs/accounting", copy, ignore=shutil.ignore_patterns("__pycache__"))
     toml = copy / "pack.toml"
     kept = toml.read_text() + '\n[[members]]\nid = "jo"\nname = "Jo Fraser, CPA"\nroles = ["partner"]\n'
-    toml.write_text(kept.replace('[[subjects]]', '[practice.shop]\nopen = "yes"\n\n[[subjects]]', 1))
+    toml.write_text(kept.replace('[[subjects]]', '[organization.shop]\nopen = "yes"\n\n[[subjects]]', 1))
     state = tmp_path / "state"
     hub = Hub(state, pack=str(copy))
     hub.install(str(copy))
     owners = [m["id"] for m in hub.members("person") if hub.is_policy_owner(m)]
-    assert hub.practice["shop"] == {"open": "yes"}
-    hub.set_practice(M(hub, owners[0]), {"name": "Lighthouse Books"})
-    toml.write_text(kept)  # the next version has no [practice.shop]
+    assert hub.organization["shop"] == {"open": "yes"}
+    hub.set_organization(M(hub, owners[0]), {"name": "Lighthouse Books"})
+    toml.write_text(kept)  # the next version has no [organization.shop]
     hub = Hub(state)
-    assert hub.practice["shop"] == {"open": "yes"}  # in force until a reviewed upgrade
+    assert hub.organization["shop"] == {"open": "yes"}  # in force until a reviewed upgrade
     hub.review_pack(M(hub, owners[0]))
     hub.upgrade_pack(M(hub, owners[1]))
     hub = Hub(state)
-    assert "shop" not in hub.practice and "shop" not in hub.db.get_setting("practice")
-    assert hub.practice["name"] == "Lighthouse Books"
+    assert "shop" not in hub.organization and "shop" not in hub.db.get_setting("organization")
+    assert hub.organization["name"] == "Lighthouse Books"

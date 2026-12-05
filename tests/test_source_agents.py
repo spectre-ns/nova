@@ -444,8 +444,8 @@ def test_a_document_agent_is_refused_at_every_mutation_path_even_when_forced_to_
     R = arm(h, aid)
     assert "director" in R["roles"] and R["profile"]["direct_writes"]
     for rel, obj in (("writer", "data_class:project-management-work"), ("writer", "data_class:clients"),
-                     ("policy_owner", "practice:main"), ("member_admin", "practice:main"),
-                     ("break_glass", "practice:main"), ("starter", "workflow:project-management-simple")):
+                     ("policy_owner", "organization:main"), ("member_admin", "organization:main"),
+                     ("break_glass", "organization:main"), ("starter", "workflow:project-management-simple")):
         assert not h.can(R, rel, obj), (rel, obj)
     assert h.can(R, "reader", "data_class:project-management")
     task = h.db.items.find({"status": "open", "kind": "task", "role": "project-management-member"}, limit=1)[0]
@@ -561,7 +561,7 @@ def test_what_an_answer_carries_as_its_sources_is_what_it_names_and_nothing_when
 
 # ----------------------------------------------------------------------------------------------- review follow-ups
 def a_third_policy_owner(h, who="priya"):
-    """Priya, who is on the private Lakeshore project, made a policy owner as the practice would make one."""
+    """Priya, who is on the private Lakeshore project, made a policy owner as the organization would make one."""
     roles = list(h.member(who)["roles"]) + ["director"]
     h.set_roles(h.member(SOPHIE), who, roles)
     h.approve_roles(h.member(DANIEL), who)

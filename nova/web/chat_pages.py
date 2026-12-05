@@ -168,7 +168,7 @@ class ChatPages:
     # What an agent is for, said once: the picker and the page's side panel draw these. A reviewed profile says which
     # (``drafts_config``: it drafts configuration changes for a person to propose), the member row (``answers_from``: it
     # answers from chosen documents) and the pack says which agents have internet access (``nova/web_access.py``).
-    KINDS = {"configuration": ("Configuration", "Drafts changes to how this practice is set up, for you to propose."),
+    KINDS = {"configuration": ("Configuration", "Drafts changes to how this organization is set up, for you to propose."),
              "documents": ("Documents", "Answers from the documents it was given, and says when they do not cover it."),
              "internet": ("Internet", "Reads the web. It writes nothing in Nova but its reply.")}
 

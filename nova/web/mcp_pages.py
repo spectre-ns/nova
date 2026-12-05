@@ -3,7 +3,7 @@
 The protocol and the tools are ``nova.mcp``; this is the transport. In order: the ``Origin`` is checked (a page
 on another site may not drive a member's agent: 403), the caller shows a member's MCP token (``Authorization: Bearer
 nova_...``, never a cookie: 401), the server must exist and be switched on (404), and the token must be for MCP and this
-server, its member one a policy owner let connect, and its client one that runs where the practice keeps its data or
+server, its member one a policy owner let connect, and its client one that runs where the organization keeps its data or
 was attested (403, on the track as ``mcp.refused``). Replies are JSON, or a short event stream when a
 ``tools/list_changed`` notification goes first and the client accepts one.
 """
@@ -50,6 +50,7 @@ class McpPages:
     def handle_mcp(self, method: str, raw_path: str, headers: dict, body: bytes):
         path = urllib.parse.urlsplit(raw_path).path.rstrip("/")
         sid = path[len("/mcp/"):]
+        sid = mcp.ORGANIZATION if sid == "practice" else sid  # the older name of the organization's own server
         if not self._origin_ok(headers):
             return 403, JSON, _rpc(mcp.INVALID_REQUEST, "this origin may not call Nova's MCP servers")
         auth = headers.get("authorization", "")
@@ -162,7 +163,7 @@ class McpPages:
                                f'connect, because: {e(req_["reason"])}</p><div class="mcp-btns">{btns}</div></div>')
             if owner and not s.get("unavailable"):
                 manage.append(self._manage_form(s, req_ or s["policy"] or {}, home))
-        warn = (f'<div class="flash warning" role="note"><p><b>Data stays in {e(home or "the practice")}.</b> An MCP client '
+        warn = (f'<div class="flash warning" role="note"><p><b>Data stays in {e(home or "the organization")}.</b> An MCP client '
                 f'reads and changes whatever its member may, the most private records included, and many AI apps send what '
                 f'they read to servers elsewhere. Every server starts switched off. A policy owner names who may '
                 f'connect and which AI apps (clients) they may use, with where each sends what it reads; a second policy '
@@ -172,7 +173,7 @@ class McpPages:
             token = (f'<div class="flash success" role="status"><p>The new MCP token, shown once (only its hash is '
                      f'stored). Copy it now:</p><pre>{e(new_token)}</pre></div>')
         body = (warn + token + "".join(waiting) +
-                "<p class='muted'>Each installed module, the practice's own definitions and your work are offered as "
+                "<p class='muted'>Each installed module, the organization's own definitions and your work are offered as "
                 "Model Context Protocol servers. Their tools are made from the record types, lifecycles, workflows "
                 "and views in force, and change only when a definition change is approved. Each caller sees only what "
                 "its member may do. Agents never sign or approve.</p>"
@@ -205,7 +206,7 @@ class McpPages:
                    f'<label>Why switch it off *<input name="reason" required></label>'
                    f'<button class="danger" data-confirm="Switch {e(s["name"])} off? Clients connected to it stop.">'
                    f'Switch off</button></form>')
-        where = e(home or "the practice's place")
+        where = e(home or "the organization's place")
         return (f'<details class="card"><summary><b>{e(s["name"])}</b> · '
                 f'{"on" if s["enabled"] else "off"}</summary>'
                 f'<form method="post" action="/settings/connections/{sid}/ask">'
@@ -218,7 +219,7 @@ class McpPages:
                 f'<label>Why *<input name="reason" required value="{e(pol.get("reason", ""))}"></label>'
                 f'<label class="radio multi"><input type="checkbox" class="opt-input" name="acknowledged" value="1" '
                 f'required> I checked where each client above sends what it reads, and any outside {where} is '
-                f'one the practice agreed to</label>'
+                f'one the organization agreed to</label>'
                 f'<button>{"Change who may connect" if s["enabled"] else "Ask to switch it on"}</button></form>'
                 f'{off}</details>')
 
@@ -244,7 +245,7 @@ class McpPages:
             "env": {"NOVA_TOKEN": "nova_YOUR_TOKEN"}}}}
         return ("<div class='section'><h2>Connect a client</h2><p>An MCP token opens only the servers it names, for "
                 "the one client it names, from those the policy owners named for the server; any other is "
-                "refused there. An API token is not for an AI app: it is for the practice's own programs.</p>"
+                "refused there. An API token is not for an AI app: it is for the organization's own programs.</p>"
                 '<form method="post" action="/settings/connections/token" class="card">'
                 f'<label>For<select name="member">{who}</select></label>'
                 f'<fieldset class="choices options"><legend>Servers</legend>{boxes}</fieldset>'
@@ -267,6 +268,7 @@ class McpPages:
 
     def post_connection(self, req, sid, verb):
         f, me, hub = self.form(req), req["me"], self.hub
+        sid = mcp.ORGANIZATION if sid == "practice" else sid  # a form drawn before the word changed
         many = lambda k: f.get(k, []) if isinstance(f.get(k), list) else ([f[k]] if f.get(k) else [])  # noqa: E731
         try:
             if verb == "ask":

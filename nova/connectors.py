@@ -1,5 +1,5 @@
 """Connectors: what comes from outside Nova (a code host, a mail server, a chat, an outside MCP server) and attaches to
-a practice's overlay. A connector is not a module: it is not in the stack the practice is built on, nothing requires it,
+an organization's overlay. A connector is not a module: it is not in the stack the organization is built on, nothing requires it,
 and it is found apart from the modules.
 
 A connector is a directory, ``connectors/<id>/``, laid out as a module is (``nova/pack.py``) with ``connector.toml``
@@ -128,7 +128,7 @@ def _settings(doc, where: str) -> tuple[list[str], dict]:
 
 
 def _reach(pack: packmod.Pack, start: list[str]) -> set[str]:
-    """The modules of the practice these build on, and they: what a connector may add to."""
+    """The modules of the organization these build on, and they: what a connector may add to."""
     by_id = {m.id: m for m in pack.modules}
     out, todo = set(), list(start)
     while todo:
@@ -143,15 +143,15 @@ def attach(pack: packmod.Pack, listed, *, run_code: bool = True) -> None:
     """Attach the connectors an overlay names to its Pack (read with its modules): each loaded, checked against the
     modules the overlay has, its code merged. Refused in words, before anything is attached, when a connector needs a
     module the overlay lacks (or needs a newer one), shares a module's id, adds to a definition that is not one of the
-    modules it needs, or brings a role, data class or code table the practice has already."""
-    where = f"the practice {pack.dir.name}"
+    modules it needs, or brings a role, data class or code table the organization has already."""
+    where = f"the organization {pack.dir.name}"
     ids, settings = _settings(listed, where)
     pack.connectors, pack.connector_settings = [], settings
     loaded = [load_connector(i, run_code=run_code) for i in ids]
     have = {m.id: m for m in pack.modules}
     for c in loaded:
         if c.id in have:
-            raise ValueError(f"{where}: the connector {c.id} has the id of a module the practice has: a connector "
+            raise ValueError(f"{where}: the connector {c.id} has the id of a module the organization has: a connector "
                              f"is not a module")
         absent = [r for r in c.requires if r not in have]
         if absent:
@@ -164,11 +164,11 @@ def attach(pack: packmod.Pack, listed, *, run_code: bool = True) -> None:
         reach = _reach(pack, c.requires)
         for (kind, did) in c.extensions:
             source = {"type": "type_sources", "view": "view_sources", "workflow": "workflow_sources"}[kind]
-            owners = [p.id if p is not pack else "the practice" for p in [pack, *pack.modules, *loaded]
+            owners = [p.id if p is not pack else "the organization" for p in [pack, *pack.modules, *loaded]
                       if p is not c and did in getattr(p, source)]
             if not any(m.id in reach and did in getattr(m, source) for m in pack.modules):
-                whose = ("the practice's" if owners[0] == "the practice" else f"the {owners[0]}'s") if owners \
-                    else "no part of the practice's"
+                whose = ("the organization's" if owners[0] == "the organization" else f"the {owners[0]}'s") if owners \
+                    else "no part of the organization's"
                 raise ValueError(f"{where}: the connector {c.id} adds to the {kind} {did}, which is {whose}: a "
                                  f"connector adds only to those of the modules it needs (and what they require)")
     for c in loaded:  # everything is read and checked: now merge, each refused before it changes anything
@@ -177,16 +177,16 @@ def attach(pack: packmod.Pack, listed, *, run_code: bool = True) -> None:
 
 def add_connector(pack: packmod.Pack, c: packmod.Pack) -> None:
     """Merge a connector's code (actions, providers, guards, ticks, panels, pages...) and list it. Like a module it may
-    not replace what the practice or another part defines (code tables, roles)."""
+    not replace what the organization or another part defines (code tables, roles)."""
     for what in packmod.CODE_TABLES:
         mine, theirs = getattr(pack, what), getattr(c, what)
         clash = sorted(k for k in set(mine) & set(theirs) if mine[k] is not theirs[k])
         if clash:
-            raise ValueError(f"connector {c.id}: {what} {', '.join(clash)} already exist in this practice")
+            raise ValueError(f"connector {c.id}: {what} {', '.join(clash)} already exist in this organization")
     ids = {r["id"] for p in pack.all_parts() if p is not c for r in p.roles}
     clash = sorted(ids & {r["id"] for r in c.roles})
     if clash:
-        raise ValueError(f"connector {c.id}: roles {', '.join(clash)} already exist in this practice")
+        raise ValueError(f"connector {c.id}: roles {', '.join(clash)} already exist in this organization")
     packmod.words_on_roles(pack, c)
     if c not in pack.connectors:
         pack.connectors.append(c)

@@ -154,7 +154,7 @@ def seed_charts(hub, actor) -> list[str]:
 
 
 def _today(engine) -> date:
-    """The practice's today: the tick's own while a tick runs (month-open fires on the first, for the month before
+    """The organization's today: the tick's own while a tick runs (month-open fires on the first, for the month before
     it), else the clock's."""
     return engine.instant().astimezone(engine.zone()).date()
 

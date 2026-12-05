@@ -1,8 +1,8 @@
 # Inventory (after InvenTree): parts and their bills of materials, the lots that hold them, where they are kept, and
 # the ledger of stock moves and builds. A lot's quantity is never typed in: only a posted stock move or build changes
-# it, and it keeps what it changed, so every number has its history. How much is signed is the practice's inventory
+# it, and it keeps what it changed, so every number has its history. How much is signed is the organization's inventory
 # policy: basic for a corner store (nothing), tracked for a small clinic (adjustments, write-offs and releases),
-# regulated for ISO 13485 (parts approved, builds signed). It installs alone and knows nothing about any one practice.
+# regulated for ISO 13485 (parts approved, builds signed). It installs alone and knows nothing about any one organization.
 
 [module]
 requires_core = "1.1"
@@ -35,9 +35,9 @@ name = "Inventory"
 #  result's pass and fail read in their tones in a list. A part's stock figures, a supplier's review asked and
 #  evaluation, and what a purchase order's receipts count are notes, so writing them leaves its approval on its
 #  version.
-# 14: the data class says it holds nothing about the people the practice serves (was "No patient information").
+# 14: the data class says it holds nothing about the people the organization serves (was "No patient information").
 version = "14"
-changes = """The inventory data class says it holds nothing about the people the practice serves, where it said "No patient information". Nothing else changes."""
+changes = """The inventory data class says it holds nothing about the people the organization serves, where it said "No patient information". Nothing else changes."""
 summary = "Parts and what they are made of, the lots that hold them, where they are kept, and the moves and builds that change them."
 requires = []
 shortcuts = ["Part", "StockMove", "Build", "PurchaseOrder", "GoodsReceipt"]
@@ -60,12 +60,12 @@ description = "Signs adjustments, write-offs, returns, releases, counts beyond t
 [[roles]]
 id = "stock-quality"
 name = "Stock quality"
-description = "Approves parts and suppliers for use, renews or suspends a supplier at its review, releases or rejects what comes in after its inspection (when the policy asks for it), and signs the disposition of nonconforming stock and verifies it was carried out (never whoever reported it, when the policy asks for a second person). A practice with a quality manager gives them this role."
+description = "Approves parts and suppliers for use, renews or suspends a supplier at its review, releases or rejects what comes in after its inspection (when the policy asks for it), and signs the disposition of nonconforming stock and verifies it was carried out (never whoever reported it, when the policy asks for a second person). An organization with a quality manager gives them this role."
 
 [[data_classes]]
 id = "inventory"
 name = "Inventory"
-description = "Parts and their tests, storage locations, suppliers, purchase orders, goods receipts, test results, nonconformances, stock moves, builds and the inventory policy. Nothing about the people the practice serves."
+description = "Parts and their tests, storage locations, suppliers, purchase orders, goods receipts, test results, nonconformances, stock moves, builds and the inventory policy. Nothing about the people the organization serves."
 
 [[data_classes]]
 id = "stock-ledger"

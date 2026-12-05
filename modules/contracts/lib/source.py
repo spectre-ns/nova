@@ -1,6 +1,6 @@
 """Where the topics come from: SBIR.gov's public API (a page at a time, no key) and an export a person attaches (JSON in the
 API's own shape, or a CSV with a topic on each row), made into the same thing, a list of solicitations with their topics,
-then filtered by the practice's settings and made into the rows of a batch.
+then filtered by the organization's settings and made into the rows of a batch.
 
 Everything here is words a stranger wrote: it is cleaned and cut as it comes in (``lib.config.plain`` / ``block``), every
 address is kept only if it is an http or https one, and nothing is run or followed."""
@@ -116,7 +116,7 @@ def _initials(name: str, skip: bool) -> str:
 
 
 def agency_matches(wanted: list[str], agency: str) -> bool:
-    """Whether an agency (as an export names it: ``Department of Energy`` or ``DOE``) is one the practice follows (``DOE``).
+    """Whether an agency (as an export names it: ``Department of Energy`` or ``DOE``) is one the organization follows (``DOE``).
     Nothing listed follows every agency."""
     if not wanted:
         return True
@@ -155,7 +155,7 @@ def _list(value) -> list:
 
 
 def narrow(cfg: dict, solicitations: list[dict], *, by_agency: bool) -> list[dict]:
-    """The solicitations of the programs the practice follows (and, for an export, its agencies), each with only the topics
+    """The solicitations of the programs the organization follows (and, for an export, its agencies), each with only the topics
     that name one of its keywords, cleaned and cut. A solicitation left with no topic is dropped. The shape stays the API's."""
     cf = _lb().config
     out = []

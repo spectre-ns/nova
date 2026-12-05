@@ -1,4 +1,4 @@
-# A complaint, written the way a module writes its types: about whoever the practice serves (the core's Subject),
+# A complaint, written the way a module writes its types: about whoever the organization serves (the core's Subject),
 # not about Client by name. The pickers and checks offer every type that extends Subject.
 id = "Complaint"
 label = "Complaint"

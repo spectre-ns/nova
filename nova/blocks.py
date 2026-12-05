@@ -1,4 +1,4 @@
-"""Blocks: reusable, parameterised steps a practice builds once and drops into any workflow.
+"""Blocks: reusable, parameterised steps an organization builds once and drops into any workflow.
 
 A block is a TOML document with typed ``input`` and ``output`` fields and one of three runtimes:
 

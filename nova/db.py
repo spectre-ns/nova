@@ -39,7 +39,7 @@ workflow state the record's own field has no value for; ``runs.picks`` the peopl
 ``items.status`` is open, claimed, held, waiting, done or cancelled;
 ``items.kind`` task, gate, wait, notice or hold. A notice to a person who follows a record carries ``output.follows``
 (its reference) and counts the changes it tells of in ``items.repeats``, one open notice for each follower and record. ``items.n`` is the item's number in order of creation: work on a
-record shows its record's key, work on no record the practice's code and ``n`` (HFM-12).
+record shows its record's key, work on no record the organization's code and ``n`` (HFM-12).
 ``records.key`` is the record's key (T1-12), kept in its data too (``meta.key``); a record of a type in another
 store (Medplum) has none. ``records.workflow`` is the workflow a record follows when its type's is chosen by a scope
 record (``workflow.from``), kept in its data too (``meta.workflow``); a record of any other type has none. A record made
@@ -97,8 +97,8 @@ SHAPES = {
                                              "approved_at module"),
     "agent_profile_versions": ('"agent_id@version"', "agent_id version status profile source author note created_at "
                                                      "approved_by approved_at based_on reduction"),
-    # the models off the premises the practice listed for an agent itself: one policy owner's proposal of the agent's
-    # profile and another's approval of it (Hub.practice_hosted), beside the pack's [[models.hosted]]
+    # the models off the premises the organization listed for an agent itself: one policy owner's proposal of the agent's
+    # profile and another's approval of it (Hub.organization_hosted), beside the pack's [[models.hosted]]
     "hosted_listings": ('"agent_id|spec"', "agent_id spec provider region version author approved_by approved_at"),
     # custom agents on chosen documents (nova/sources.py): one document per version of an agent's instructions and
     # sources, proposed by a policy owner and approved by another; the index of their words, rebuilt by content hash
@@ -131,7 +131,7 @@ SHAPES = {
     # talking to an agent (chat.py): a conversation is its person's
     "chats": ("id", "id person agent title at updated_at busy n resources thinking thinking_level archived context"),
     "chat_messages": ("id", "id chat n role body tool args refs error at thinking parts notice"),
-    # a change to the practice's set-up an agent drafted in a chat (nova/config_chat.py): the exact text that would be
+    # a change to the organization's set-up an agent drafted in a chat (nova/config_chat.py): the exact text that would be
     # proposed, kept with the conversation; nothing in force and no proposal until its person files it
     "config_drafts": ("df-<12 hex>", "id chat person agent cause what target title summary own source base_sha "
                                      "base_version problems state diff untrusted at updated_at proposal version note"),

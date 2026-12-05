@@ -1,4 +1,4 @@
-"""Collabora Online, the practice's own office suite (optional): open and edit documents in the browser, together.
+"""Collabora Online, the organization's own office suite (optional): open and edit documents in the browser, together.
 
 Collabora is a separate, self-hosted service; the hub is its **WOPI host** (``integrations/wopi.py``). This module
 holds what the hub knows about Collabora:

@@ -45,7 +45,7 @@ list = true
 name = "inputs"
 label = "Inputs reviewed"
 type = "table"
-help = "what the review looked at, one row per input: each topic the standard asks for, and what it showed (those the practice has every review cover are laid out as it is prepared)"
+help = "what the review looked at, one row per input: each topic the standard asks for, and what it showed (those the organization has every review cover are laid out as it is prepared)"
 
 [[field.column]]
 name = "topic"
@@ -157,8 +157,8 @@ asks = ["held_on", "attendees"]
 requires = ["held_on", "attendees", "inputs", "outputs"]
 today = ["held_on"]           # most are recorded the day they are held: its screen starts there, for changing
 
-# each input it reviewed says what it showed, and it reviewed each one the practice has every review cover
-# (review_inputs_required in [practice.qms]: for ISO 13485, the inputs 5.6.2 lists); the refusal names those not yet
+# each input it reviewed says what it showed, and it reviewed each one the organization has every review cover
+# (review_inputs_required in [organization.qms]: for ISO 13485, the inputs 5.6.2 lists); the refusal names those not yet
 [[lifecycle.transition.check]]
 code = "qms.review-inputs"
 

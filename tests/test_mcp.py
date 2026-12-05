@@ -31,7 +31,7 @@ def enable(hub, sid, *, roles=None, members=(), clients=()):
         mcp.approve_access(hub, M(hub, "dr-amara"), sid)
 
 
-def token(hub, mid, servers=("core", "practice"), *, client="test client", runs_in=None, on=True):
+def token(hub, mid, servers=("core", "organization"), *, client="test client", runs_in=None, on=True):
     m = hub.member(mid)
     by = mid if m["kind"] == "person" else m["sponsor"]
     if on:
@@ -75,45 +75,52 @@ def call(hub, sid, mid, tool, args):
 # ------------------------------------------------------------------ protocol
 def test_initialize_negotiates_the_protocol_version(hub, server):
     tok = token(hub, "jo")
-    st, h, body = rpc(server, "practice", tok, "initialize",
+    st, h, body = rpc(server, "organization", tok, "initialize",
                       {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}})
     out = json.loads(body)["result"]
     assert st == 200 and out["protocolVersion"] == "2025-06-18"
     assert out["capabilities"]["tools"]["listChanged"] is True
     assert h.get("Mcp-Session-Id")
-    _, _, body = rpc(server, "practice", tok, "initialize", {"protocolVersion": "1999-01-01"})
+    _, _, body = rpc(server, "organization", tok, "initialize", {"protocolVersion": "1999-01-01"})
     assert json.loads(body)["result"]["protocolVersion"] == mcp.LATEST  # an unknown version: the server's latest
-    st, _, _ = rpc(server, "practice", tok, "ping", headers={"MCP-Protocol-Version": "1999-01-01"})
+    st, _, _ = rpc(server, "organization", tok, "ping", headers={"MCP-Protocol-Version": "1999-01-01"})
     assert st == 400
-    st, _, body = rpc(server, "practice", tok, "ping")
+    st, _, body = rpc(server, "organization", tok, "ping")
     assert st == 200 and json.loads(body)["result"] == {}
-    st, _, body = rpc(server, "practice", tok, "nope/nothing")
+    st, _, body = rpc(server, "organization", tok, "nope/nothing")
     assert json.loads(body)["error"]["code"] == mcp.METHOD_NOT_FOUND
-    st, _, body = rpc(server, "practice", tok, "", raw=b"{not json")
+    st, _, body = rpc(server, "organization", tok, "", raw=b"{not json")
     assert st == 400 and json.loads(body)["error"]["code"] == mcp.PARSE_ERROR
-    st, _, body = rpc(server, "practice", tok, "", raw=b'{"jsonrpc":"2.0","method":"notifications/initialized"}')
+    st, _, body = rpc(server, "organization", tok, "", raw=b'{"jsonrpc":"2.0","method":"notifications/initialized"}')
     assert st == 202 and body == ""
-    _, _, body = rpc(server, "practice", tok, "prompts/list")
+    _, _, body = rpc(server, "organization", tok, "prompts/list")
     assert json.loads(body)["result"] == {"prompts": []}
 
 
 def test_a_bad_token_is_401_and_a_bad_origin_403(hub, server):
-    st, h, _ = rpc(server, "practice", None, "ping")
+    st, h, _ = rpc(server, "organization", None, "ping")
     assert st == 401 and "Bearer" in h.get("WWW-Authenticate", "")
-    st, _, _ = rpc(server, "practice", "nova_not-a-token", "ping")
+    st, _, _ = rpc(server, "organization", "nova_not-a-token", "ping")
     assert st == 401
     tok = token(hub, "jo")
-    st, _, _ = rpc(server, "practice", tok, "ping", headers={"Origin": "https://evil.example"})
+    st, _, _ = rpc(server, "organization", tok, "ping", headers={"Origin": "https://evil.example"})
     assert st == 403
-    st, _, _ = rpc(server, "practice", tok, "ping", headers={"Origin": server})
+    st, _, _ = rpc(server, "organization", tok, "ping", headers={"Origin": server})
     assert st == 200
     # a page's cookie is not a credential here: not a signed-in session, and not a token put in one
-    req = urllib.request.Request(f"{server}/mcp/practice", method="POST", data=b'{"jsonrpc":"2.0","id":1,"method":"ping"}',
+    req = urllib.request.Request(f"{server}/mcp/organization", method="POST", data=b'{"jsonrpc":"2.0","id":1,"method":"ping"}',
                                  headers={"Content-Type": "application/json",
                                           "Cookie": f"nova_session={hub.start_session(M(hub, 'jo'))}; nova_token={tok}"})
     with pytest.raises(urllib.error.HTTPError) as exc:
         urllib.request.urlopen(req)
     assert exc.value.code == 401
+
+
+def test_the_organizations_own_server_answers_to_its_older_name_practice_too(hub, server):
+    """A client configured before the word changed still calls ``/mcp/practice``: it is the organization's server."""
+    tok = token(hub, "jo")
+    assert rpc(server, "organization", tok, "ping")[0] == 200
+    assert rpc(server, "practice", tok, "ping")[0] == 200
 
 
 def test_a_disabled_or_missing_module_server_is_404(hub, server):
@@ -135,44 +142,44 @@ def test_every_server_is_off_until_two_policy_owners_switch_it_on(hub, server):
     assert not [s for s in mcp.servers(hub) if s["enabled"]]
     rana, amara, jo = M(hub, "rana"), M(hub, "dr-amara"), M(hub, "jo")
     with pytest.raises(Exception):  # nobody may connect: no token for it either
-        token(hub, "jo", ["practice"], on=False)
+        token(hub, "jo", ["organization"], on=False)
     plain = hub.issue_token(jo, "jo", "api")
-    assert rpc(server, "practice", plain, "ping")[0] == 404  # off: as if it were not there
+    assert rpc(server, "organization", plain, "ping")[0] == 404  # off: as if it were not there
     with pytest.raises(Exception):
-        mcp.ask_access(hub, jo, "practice", roles=["clinic-front-desk"], reason="x", acknowledged=True)  # not a policy owner
+        mcp.ask_access(hub, jo, "organization", roles=["clinic-front-desk"], reason="x", acknowledged=True)  # not a policy owner
     with pytest.raises(Exception):  # the residency acknowledgement is required
-        mcp.ask_access(hub, rana, "practice", roles=["clinic-front-desk"], reason="x")
-    out = mcp.ask_access(hub, rana, "practice", roles=["clinic-front-desk", "clinic-nurse"], reason="scheduling", acknowledged=True)
-    assert out["waiting"] and not mcp.server(hub, "practice")
+        mcp.ask_access(hub, rana, "organization", roles=["clinic-front-desk"], reason="x")
+    out = mcp.ask_access(hub, rana, "organization", roles=["clinic-front-desk", "clinic-nurse"], reason="scheduling", acknowledged=True)
+    assert out["waiting"] and not mcp.server(hub, "organization")
     with pytest.raises(Exception):
-        mcp.approve_access(hub, rana, "practice")  # not the one who asked
-    mcp.approve_access(hub, amara, "practice")
-    s = mcp.server(hub, "practice")
+        mcp.approve_access(hub, rana, "organization")  # not the one who asked
+    mcp.approve_access(hub, amara, "organization")
+    s = mcp.server(hub, "organization")
     assert s["policy"]["roles"] == ["clinic-front-desk", "clinic-nurse"] and s["policy"]["approved_by"] == "dr-amara"
     ev = next(e for e in hub.track.list(limit=500) if e["action"] == "mcp.enabled")
     assert ev["actor"] == "dr-amara" and ev["data"]["residency"] == mcp.residency(hub)
     assert hub.track.trusted(ev)
     # narrowing applies at once; widening waits again
-    mcp.ask_access(hub, rana, "practice", roles=["clinic-front-desk"], reason="front desk only", acknowledged=True)
-    assert mcp.server(hub, "practice")["policy"]["roles"] == ["clinic-front-desk"] and not mcp.request_of(hub, "practice")
-    mcp.ask_access(hub, rana, "practice", roles=["clinic-front-desk"], members=["noor"], reason="noor too", acknowledged=True)
-    assert mcp.server(hub, "practice")["policy"]["members"] == [] and mcp.request_of(hub, "practice")
+    mcp.ask_access(hub, rana, "organization", roles=["clinic-front-desk"], reason="front desk only", acknowledged=True)
+    assert mcp.server(hub, "organization")["policy"]["roles"] == ["clinic-front-desk"] and not mcp.request_of(hub, "organization")
+    mcp.ask_access(hub, rana, "organization", roles=["clinic-front-desk"], members=["noor"], reason="noor too", acknowledged=True)
+    assert mcp.server(hub, "organization")["policy"]["members"] == [] and mcp.request_of(hub, "organization")
 
 
 def test_an_mcp_token_opens_only_its_servers_for_allowed_members(hub, server):
-    enable(hub, "practice", roles=["clinic-front-desk", "clinic-physician"])
+    enable(hub, "organization", roles=["clinic-front-desk", "clinic-physician"])
     enable(hub, "core", roles=["clinic-front-desk"])
-    tok = token(hub, "jo", ["practice"], on=False)
-    assert rpc(server, "practice", tok, "ping")[0] == 200
+    tok = token(hub, "jo", ["organization"], on=False)
+    assert rpc(server, "organization", tok, "ping")[0] == 200
     assert rpc(server, "core", tok, "ping")[0] == 403  # on, but not this token's server
     api = hub.issue_token(M(hub, "jo"), "jo", "api")
-    assert rpc(server, "practice", api, "ping")[0] == 403  # an API token is not for MCP
+    assert rpc(server, "organization", api, "ping")[0] == 403  # an API token is not for MCP
     assert hub.authenticate(api)["id"] == "jo" and hub.authenticate(tok) is None  # nor an MCP token for the API
     with pytest.raises(Exception):
-        token(hub, "noor", ["practice"], on=False)  # a nurse is not let in
+        token(hub, "noor", ["organization"], on=False)  # a nurse is not let in
     # a member let in and later left out is refused on the next message, and the refusal is on the track
-    mcp.ask_access(hub, M(hub, "rana"), "practice", roles=["clinic-physician"], reason="doctors only", acknowledged=True)
-    assert rpc(server, "practice", tok, "ping")[0] == 403
+    mcp.ask_access(hub, M(hub, "rana"), "organization", roles=["clinic-physician"], reason="doctors only", acknowledged=True)
+    assert rpc(server, "organization", tok, "ping")[0] == 403
     ref = [e for e in hub.track.list(limit=500) if e["action"] == "mcp.refused"]
     assert ref and ref[0]["data"]["stage"] == "connect" and ref[0]["data"]["client"]["name"] == "test client"
 
@@ -180,25 +187,25 @@ def test_an_mcp_token_opens_only_its_servers_for_allowed_members(hub, server):
 def test_a_client_outside_the_residency_is_refused_unless_attested(hub, server):
     home = mcp.residency(hub)
     assert home  # the pack names it; the core names no place
-    enable(hub, "practice")
+    enable(hub, "organization")
     with pytest.raises(Exception):
-        token(hub, "jo", ["practice"], client="Cloud chat", runs_in="Elsewhere")
+        token(hub, "jo", ["organization"], client="Cloud chat", runs_in="Elsewhere")
     with pytest.raises(Denied):  # saying it runs at home does not let an app in: every client is named
-        token(hub, "jo", ["practice"], client="Cloud chat", runs_in=home)
-    mcp.ask_access(hub, M(hub, "rana"), "practice", roles=[r["id"] for r in hub.roles()],
+        token(hub, "jo", ["organization"], client="Cloud chat", runs_in=home)
+    mcp.ask_access(hub, M(hub, "rana"), "organization", roles=[r["id"] for r in hub.roles()],
                    clients=[{"name": "Cloud chat", "runs_in": "Elsewhere"}], reason="vendor agreement",
                    acknowledged=True)
-    assert mcp.request_of(hub, "practice")  # attesting a client widens: a second policy owner approves
-    mcp.approve_access(hub, M(hub, "dr-amara"), "practice")
-    tok = token(hub, "jo", ["practice"], client="Cloud chat", runs_in="Elsewhere")
-    assert rpc(server, "practice", tok, "ping")[0] == 200
+    assert mcp.request_of(hub, "organization")  # attesting a client widens: a second policy owner approves
+    mcp.approve_access(hub, M(hub, "dr-amara"), "organization")
+    tok = token(hub, "jo", ["organization"], client="Cloud chat", runs_in="Elsewhere")
+    assert rpc(server, "organization", tok, "ping")[0] == 200
     issued = next(e for e in hub.track.list(limit=500) if e["action"] == "credential.issued"
                   and e["data"].get("scope") == "mcp")
     assert issued["data"]["client"] == {"name": "Cloud chat", "runs_in": "Elsewhere"}
     # the attestation is taken away: the same token stops at once
-    mcp.ask_access(hub, M(hub, "rana"), "practice", roles=[r["id"] for r in hub.roles()], reason="ended",
+    mcp.ask_access(hub, M(hub, "rana"), "organization", roles=[r["id"] for r in hub.roles()], reason="ended",
                    acknowledged=True)
-    assert rpc(server, "practice", tok, "ping")[0] == 403
+    assert rpc(server, "organization", tok, "ping")[0] == 403
 
 
 def test_connections_and_calls_are_on_the_track_with_the_client(hub, server):
@@ -248,7 +255,7 @@ def test_every_installed_module_has_a_server_with_tools_from_its_definitions(hub
     install_dms(hub)
     hub.set_roles(M(hub, "rana"), "jo", M(hub, "jo")["roles"] + ["document-author"])
     hub.approve_roles(M(hub, "dr-amara"), "jo")  # documents are beyond the practice manager's own reach
-    assert [s["id"] for s in mcp.servers(hub)] == ["core", "practice", "clinic", "correspondence", "dms"]
+    assert [s["id"] for s in mcp.servers(hub)] == ["core", "organization", "clinic", "correspondence", "dms"]
     jo = {t["name"]: t for t in mcp.tools(hub, "dms", M(hub, "jo"))}
     assert {"search_document", "read_document", "create_document", "update_document", "move_document",
             "view_dms_documents"} <= set(jo)
@@ -277,7 +284,7 @@ def test_the_tool_list_is_filtered_to_the_member(hub):
     assert "start_clinic_new_patient_intake" in jo
     assert "search_claim" not in names(hub, "clinic", "jo")  # billing data: not the front desk's
     assert "propose_decision" in names(hub, "core", "intake-agent") and "propose_decision" not in names(hub, "core", "jo")
-    every = {n for sid in ("core", "practice", "clinic") for m in ("rana", "jo", "intake-agent", "dr-amara")
+    every = {n for sid in ("core", "organization", "clinic") for m in ("rana", "jo", "intake-agent", "dr-amara")
              for n in names(hub, sid, m)}
     assert not [n for n in every if n.startswith(("sign", "approve", "decide"))]
 
@@ -363,7 +370,7 @@ def test_resources_are_types_and_documents_in_force(hub):
     sch = json.loads(got["contents"][0]["text"])
     assert sch["properties"]["title"]["type"] == "string" and "title" in sch["required"]
     with pytest.raises(mcp.RpcError):
-        mcp.read_resource(hub, "practice", M(hub, "scheduling-agent"), "nova://practice/types/Claim")
+        mcp.read_resource(hub, "organization", M(hub, "scheduling-agent"), "nova://organization/types/Claim")
 
 
 # ------------------------------------------------------------------ never signs, never approves
@@ -372,7 +379,7 @@ def test_an_agent_cannot_sign_or_approve(hub):
     hub.set_roles(M(hub, "rana"), "jo", M(hub, "jo")["roles"] + ["document-author"])
     hub.approve_roles(M(hub, "dr-amara"), "jo")  # documents are beyond the practice manager's own reach
     for m in ("intake-agent", "scheduling-agent", "clinical-admin-agent"):
-        for sid in ("core", "practice", "dms"):
+        for sid in ("core", "organization", "dms"):
             assert not [n for n in names(hub, sid, m) if n.startswith(("sign", "approve", "decide"))]
     rt = hub.record_type("Document")
     # a move into force is never offered to an agent, even a hand move a person may make
@@ -440,8 +447,8 @@ def test_an_agents_decision_is_only_a_proposal_its_sponsor_signs(hub):
     assert "check" not in hub.engine.run(run["id"])["ctx"]
 
 
-# ------------------------------------------------------------------ the core names no module or practice
-def test_the_mcp_core_names_no_module_or_practice(hub):
+# ------------------------------------------------------------------ the core names no module or organization
+def test_the_mcp_core_names_no_module_or_organization(hub):
     import nova
     from nova import pack as packmod
     words = set(packmod.MODULES_DIR.glob("*/module.toml"))
@@ -494,7 +501,7 @@ def test_find_by_key_names_a_record_or_work_and_nothing_to_who_may_not_read_it(h
     for mid, key in (("kim", p["key"]), ("dr-amara", "PAT-99999"), ("dr-amara", "not a key")):
         out = call(hub, "core", mid, "find_by_key", {"key": key})
         assert out["isError"] and "nothing you may read has the key" in out["content"][0]["text"], (mid, key)
-    code = hub.practice_code()
+    code = hub.organization_code()
     hub.db.runs.insert({"_id": "run-loose", "id": "run-loose", "record": None, "status": "running"})
     hub.db.items.insert({"_id": "item-loose", "id": "item-loose", "n": 999, "run_id": "run-loose", "kind": "notice",
                          "role": "clinic-physician", "status": "open", "title": "On no record"})
@@ -540,8 +547,8 @@ def test_resources_do_not_list_a_document_withheld_from_the_member(hub):
     rec = hub.create_record(amara, "Policy", {"title": "Hand washing", "body": "Wash them.",
                                               "patient": {"reference": f"Patient/{pat['id']}"}})
     hub.update_record(amara, f"Policy/{rec['id']}", {"status": "approved"})
-    uri = f"nova://practice/records/Policy/{rec['id']}"
-    listed = lambda m: [r["uri"] for r in mcp.resources(hub, "practice", m)]  # noqa: E731
+    uri = f"nova://organization/records/Policy/{rec['id']}"
+    listed = lambda m: [r["uri"] for r in mcp.resources(hub, "organization", m)]  # noqa: E731
     assert uri in listed(amara) and uri in listed(jo)
     hub.create_record(rana, "Consent", {
         "patient": {"reference": f"Patient/{pat['id']}"}, "status": "active", "received": "2026-11-01",

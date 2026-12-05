@@ -27,11 +27,11 @@ transcript. The scribe agent drafts the note; the physician edits it and signs i
 and the note filed in the chart. Signing also makes the visit's charge, a record of its own that billing codes from
 the physician's diagnosis codes and submits (the clinic-visit-claim workflow): the visit does not wait for it. Routine
 claims are submitted by the billing agent; anything else waits for billing staff. A patient marked as a no-show is told, under the
-practice's missed-appointment policy, and so is a booking cancelled with less than a day's notice: a visit missed or
+organization's missed-appointment policy, and so is a booking cancelled with less than a day's notice: a visit missed or
 cancelled late is the visit's own work, not a workflow of its own.
 
 A visit a clinician asked for (because of a result, a call that reached nobody, a renewal) that is not held goes back
-to a clinician: missed, cancelled by the patient or by the practice, or its request cancelled before it was booked,
+to a clinician: missed, cancelled by the patient or by the organization, or its request cancelled before it was booked,
 a follow-up of its own is started about the same result for the one who asked, who decides what happens now. The
 visit still closes; what it was booked for is not lost with it.
 
@@ -453,7 +453,7 @@ text = "Booked for {{book.when}} with {{book.member_name}}"
 link = "{{book.reference}}"
 
 # the record moves on once the slot is booked (the booking gives it its time); a slot taken in the meantime leaves it
-# here, with the failure told to the practice
+# here, with the failure told to the organization
 [[edge.do]]
 id = "on-the-calendar"
 title = "Booked: wait for the visit"
@@ -495,7 +495,7 @@ when = "record.status == 'entered-in-error'"
 # told under the missed-appointment policy; with notice, nothing is due and nothing is sent. The notice is worked out
 # from when it was cancelled (the check-in wait's end) to the time it was booked for. One cancelled after checking in
 # (the patient left before being seen) is late: the wait ended at the check-in, two hours before at most.
-# Cancelled by the practice, no policy applies: the patient is told and asked to rebook.
+# Cancelled by the organization, no policy applies: the patient is told and asked to rebook.
 [[edge]]
 id = "not-held"
 label = "Missed or cancelled"
@@ -566,7 +566,7 @@ body = "Your appointment was cancelled with less than 24 hours' notice. {{late-c
 
 [[edge.do]]
 id = "tell-practice-cancelled"
-title = "Tell the patient the practice cancelled"
+title = "Tell the patient the organization cancelled"
 when = "record.status == 'cancelled' and record.cancelled_by == 'practice'"
 action = "message.send"
 [edge.do.params]

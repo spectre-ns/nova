@@ -621,7 +621,7 @@ class Actor:
                 rows = "; ".join(f"{x['workflow']} ({x['schedule']}): " + (
                     "fired in this slot already, or found nothing to start" if x["fired"] else
                     "due, but did not fire" if x["due"] else "not due yet") for x in c["schedules"]) or "none"
-                raise Failed(f"scene {self.scene.n}: tick started no scheduled run ({got['line']}). The practice's "
+                raise Failed(f"scene {self.scene.n}: tick started no scheduled run ({got['line']}). The organization's "
                              f"clock is {c['now']} ({c['zone']}); its schedules: {rows}. A daily schedule fires once "
                              "a day, at or after its time (DIRECTIONS.md, tick)")
         elif verb == "switch":

@@ -160,9 +160,9 @@ def message_classes(hub, run, step) -> set[str]:
     or agent wrote with nothing on record about what they were shown) is the pack's ``free_text_class``; fixed
     wording is its ``message_class``."""
     import re
-    practice = (hub.pack.practice if hub.pack else {}) or {}
+    organization = (hub.pack.organization if hub.pack else {}) or {}
     base = hub.message_class                                     # the class of a message as such
-    sensitive = practice.get("free_text_class") or base           # what free text may hold
+    sensitive = organization.get("free_text_class") or base           # what free text may hold
     wf, _ = hub.workflow(run["workflow_id"], run["version"])
     steps = {s.id: s for s in wf.steps}
     free_input = any(i.get("type", "string") in ("text", "string") for i in wf.inputs)
@@ -583,7 +583,7 @@ CORE_ACTIONS = {
 # ---------------------------------------------------------------------------------------------- core providers
 def bookings(hub, *, active_only: bool = True, since: str | None = None, until: str | None = None,
              member: dict | None = None) -> list[dict]:
-    """The practice calendar: every record of a type that extends the core's ``Booking``, read through it (``start``,
+    """The organization calendar: every record of a type that extends the core's ``Booking``, read through it (``start``,
     ``end``, ``reason``, ``subject``, ``with`` members, ``cancelled``), as ``{record, type, ...those}``. Nothing here
     knows how a pack keeps them. ``active_only`` leaves out cancelled ones. ``member``: each as that member may read it
     (a reason of a class they may not read is not there)."""
@@ -623,7 +623,7 @@ def bookings(hub, *, active_only: bool = True, since: str | None = None, until: 
 
 def act_booking_book(engine, run, step, params, actor):
     """Book a slot ``YYYY-MM-DDTHH:MM|<member id>`` (as ``free-slots`` offers them) for the run's subject, unless
-    someone took it in the meantime. Written through the core's ``Booking`` fields into the practice's booking type
+    someone took it in the meantime. Written through the core's ``Booking`` fields into the organization's booking type
     (``type`` names one when it has several). ``ref``: the booking record already made (asked for, with no time yet),
     which is given the time; ``"{{run.record}}"`` when the run is about it."""
     hub = engine.hub
@@ -635,7 +635,7 @@ def act_booking_book(engine, run, step, params, actor):
     kinds = hub.of_base("Booking")
     rtype = str(params.get("type") or (kinds[0] if len(kinds) == 1 else ""))
     if rtype not in kinds:
-        raise ValueError(f"booking.book: say which booking type ({', '.join(kinds) or 'the practice keeps none'})")
+        raise ValueError(f"booking.book: say which booking type ({', '.join(kinds) or 'the organization keeps none'})")
     minutes = int((hub.pack.calendar or {}).get("slot_minutes", 15)) if hub.pack else 15
     ref = str(params.get("ref") or "")
     own = str(run.get("record") or "")
@@ -683,7 +683,7 @@ CORE_ACTIONS["booking.book"] = act_booking_book
 
 
 def prov_free_slots(engine, run, step, member):
-    """Free appointment slots in the practice calendar, for the next ``lookahead_days`` working days.
+    """Free appointment slots in the organization calendar, for the next ``lookahead_days`` working days.
 
     ``max_slots`` caps each provider's free slots on each day, never the whole list: every working day in the window
     and every provider is offered, so a patient who asked for a later day or a named physician can have it (a cap on
@@ -880,7 +880,7 @@ class Engine:
     def __init__(self, hub):
         self.hub = hub
         self._now = None
-        self._zone = None  # (until, the practice's ZoneInfo): ``zone`` reads the setting at most every 2 seconds
+        self._zone = None  # (until, the organization's ZoneInfo): ``zone`` reads the setting at most every 2 seconds
         self._advancing: set = set()  # runs advancing now (a record change inside one does not re-enter it)
         # (the workflow, the record) whose ``record.advance`` is finishing the open work of that record: that record's own
         # events (event.by_workflow) are the asking workflow's; what else changes while it runs is made by whoever made it
@@ -899,20 +899,20 @@ class Engine:
         self.job_delay = 0.0  # seconds a worker waits before each job (``serve --dev --job-delay``: to watch one run)
 
     def zone(self):
-        """The practice's time zone (``[practice] timezone``, as its policy owners last set it). Raises
+        """The organization's time zone (``[organization] timezone``, as its policy owners last set it). Raises
         ``clock.ZoneError`` for a name the tz database does not know, or when this machine has no tz data."""
         import time
         got = self._zone
         if got and got[0] > time.monotonic():
             return got[1]
         hub = self.hub
-        name = hub.practice.get("timezone") or ((hub.pack.practice or {}).get("timezone") if hub.pack else None)
+        name = hub.organization.get("timezone") or ((hub.pack.organization or {}).get("timezone") if hub.pack else None)
         tz = clock.zone(name)
         self._zone = (time.monotonic() + 2, tz)  # a page shows many times: read the setting once, not per time
         return tz
 
     def now(self) -> datetime:
-        """The practice's wall time now, without an offset: what its calendar shows, the date its notes carry and
+        """The organization's wall time now, without an offset: what its calendar shows, the date its notes carry and
         the ``today`` its rules compare with (``clock``). Never the server's clock, which is often UTC."""
         tz = self.zone()
         return clock.local(self._now, tz) if self._now else clock.now(tz)
@@ -923,7 +923,7 @@ class Engine:
         return getattr(self, "_tick_at", None) or clock.utc(self.now(), self.zone())
 
     def utc(self, t: datetime) -> str:
-        """A time as the track writes it (UTC, ISO, Z). A naive time is the practice's wall time."""
+        """A time as the track writes it (UTC, ISO, Z). A naive time is the organization's wall time."""
         return clock.stamp(t, self.zone())
 
     # ------------------------------------------------------------------ runs
@@ -1322,7 +1322,7 @@ class Engine:
 
     def where_context(self, rec: dict) -> dict:
         """What ``trigger.where`` reads: the ``record``; its ``scope`` (the record its type's key is made from, as
-        stored; empty when its type has none or it names none); and ``run.today``, the practice's date."""
+        stored; empty when its type has none or it names none); and ``run.today``, the organization's date."""
         rt = self.hub.record_type(rec.get("resourceType") or "")
         scope = {}
         if rt is not None and rt.key_from:
@@ -1337,7 +1337,7 @@ class Engine:
     def where_refusal(self, wf, record: str | None) -> str | None:
         """Why ``wf`` is not started by hand about ``record``, or None. A workflow its schedule starts for each
         record of ``trigger.for_each`` where ``trigger.where`` holds is for those records alone: started by hand on
-        one of that type, the condition holds for it now (``run.today`` the practice's date), as the schedule would
+        one of that type, the condition holds for it now (``run.today`` the organization's date), as the schedule would
         ask, or it is not offered there and not started. A workflow with no schedule may say ``trigger.where`` too:
         it is then started by hand only on a record of its own type where that holds (work for a record that is not
         yet final, say)."""
@@ -1810,7 +1810,7 @@ class Engine:
 
     def _moves_due(self, run: dict, wf, cause) -> bool:
         """Move the record for each step with a ``state`` that people or a wait finished (an automation moves it as it
-        runs). A move the record's lifecycle refuses is told to the practice's escalation role."""
+        runs). A move the record's lifecycle refuses is told to the organization's escalation role."""
         due = [s for s in wf.steps if s.state and run["steps"][s.id]["state"] == "done"
                and not run["steps"][s.id].get("moved")]
         for step in due:
@@ -1825,7 +1825,7 @@ class Engine:
                                             data={"step": step.id, "state": step.state, "error": str(exc)})
                 why = "; ".join(getattr(exc, "problems", None) or [str(exc)])  # what was wrong, not only that it was
                 self.alert(run, step, f"{step.title}: the record did not move to {step.state!r}: {why}",
-                           role=self.hub.practice.get("escalation_role"), cause=seq, priority="urgent")
+                           role=self.hub.organization.get("escalation_role"), cause=seq, priority="urgent")
             self._save(run)
         return bool(due)
 
@@ -1850,7 +1850,7 @@ class Engine:
 
     def _deferred_failed(self, run_id: str, exc: Exception) -> None:
         """What waited for a run to settle (``after_advancing``) failed: it is on the track (``trigger.failed``, as a
-        trigger that cannot start is) and told to the practice's escalation role; the run it waited for is settled."""
+        trigger that cannot start is) and told to the organization's escalation role; the run it waited for is settled."""
         hub = self.hub
         try:
             run = self.run(run_id)
@@ -1859,7 +1859,7 @@ class Engine:
                                    run_id=run_id, data={"workflow": run["workflow_id"],
                                                         "error": f"what waited for it to settle: {why}"})
             self.alert({"id": run_id}, None, f"Something that waited for '{run['title']}' to settle did not happen: "
-                       f"{why}", role=hub.practice.get("escalation_role"), cause=seq, priority="urgent")
+                       f"{why}", role=hub.organization.get("escalation_role"), cause=seq, priority="urgent")
         except Exception:  # noqa: BLE001 - noting the failure never fails the move that settled
             pass
 
@@ -1892,7 +1892,7 @@ class Engine:
         return f": {exc}"
 
     def _failed(self, run: dict, step, exc: Exception, seq: int) -> None:
-        """Tell the practice's escalation role that a step failed, and each person who decided something in this
+        """Tell the organization's escalation role that a step failed, and each person who decided something in this
         run (the physician who signed "call the patient", "file this note") that what they decided has not all
         happened: which step waits for a fix, and which steps go on without it."""
         hub = self.hub
@@ -1908,7 +1908,7 @@ class Engine:
             if titles:
                 text += ". Waiting on it: " + "; ".join(titles)
             text += ". Other steps go on. Fix the cause, then retry the step from the run's page."
-        self.alert(run, step, text, role=hub.practice.get("escalation_role"), cause=seq, priority="urgent")
+        self.alert(run, step, text, role=hub.organization.get("escalation_role"), cause=seq, priority="urgent")
         told = set()
         for sid, out in (run.get("ctx") or {}).items():
             if isinstance(out, dict) and out.get("by_kind") == "person" and out.get("by") not in told:
@@ -1979,7 +1979,7 @@ class Engine:
 
     def _step_failed(self, run: dict, wf, step, actor: dict, exc: Exception, cause, more: dict | None = None) -> int:
         """An automation failed: the step stops with what went wrong (``more``: a job's times, that it was cut
-        short), the practice is told, and its record goes where ``on_fail`` says if it says. Returns the event's
+        short), the organization is told, and its record goes where ``on_fail`` says if it says. Returns the event's
         number."""
         problems = getattr(exc, "problems", None)
         if problems and problems != [str(exc)]:
@@ -2348,7 +2348,7 @@ class Engine:
             seq = self.hub.track.append(self.automation_actor(run), "step.failed", f"step:{step.id}",
                                         run_id=run["id"], cause=cause, data={"step": step.id, "until": step.until,
                                                                              "error": str(exc)})
-            self.alert(run, step, f"{step.title} failed{self._why_failed(run, exc)}", role=self.hub.practice.get("escalation_role"),
+            self.alert(run, step, f"{step.title} failed{self._why_failed(run, exc)}", role=self.hub.organization.get("escalation_role"),
                        cause=seq, priority="urgent")
             return False
 
@@ -2376,7 +2376,7 @@ class Engine:
                 waited.append(each)
         elif not expr.holds(step.until, live):
             return self._timed_out(run, step, cause)
-        # when it ended, on the practice's clock (as record times are written): a later step can say how long
+        # when it ended, on the organization's clock (as record times are written): a later step can say how long
         # before a booked time something happened (a cancellation's notice)
         out = {"waited_for": waited or [], "ended_at": self.now().isoformat(timespec="seconds")}
         if getattr(step, "timeout", None):
@@ -2463,7 +2463,7 @@ class Engine:
 
     def _missed_deadlines(self, now_utc: datetime) -> list[str]:
         """Runs still open past their deadline: flagged once, on the track and with a notice to the deadline's
-        role (else the practice's escalation role), and marked ``deadline_missed_at``."""
+        role (else the organization's escalation role), and marked ``deadline_missed_at``."""
         hub, tz = self.hub, self.zone()
         out = []
         for row in hub.db.runs.find({"status": "running", "deadline_at": {"$ne": None, "$lte": clock.stamp(now_utc, tz)},
@@ -2788,7 +2788,7 @@ class Engine:
 
     def _live_ctx(self, run) -> dict:
         """The run's context plus ``record``: its record as it is now. Read fresh each time and never stored, so a
-        step sees what earlier steps (and people) wrote. ``run.today`` is the practice's date as the step or edge is
+        step sees what earlier steps (and people) wrote. ``run.today`` is the organization's date as the step or edge is
         done, not the day the run began: a review approved a week after it started is in force from the approval."""
         rec = None
         if run.get("record") and "/" in str(run["record"]):
@@ -3100,7 +3100,7 @@ class Engine:
 
     def _due_by(self, run: dict, due: str) -> str | None:
         """When work due by a date (``due = "{{record.due}} - 2d"``) is due, as a track time: a date at the end of
-        that day in the practice, a time as it is, then moved by the duration. None when the run's record (or what
+        that day in the organization, a time as it is, then moved by the duration. None when the run's record (or what
         else it names) holds no date or time there: the work then has no due time."""
         m = wfmod.due_from(due)
         tz = self.zone()
@@ -3384,7 +3384,7 @@ class Engine:
     def _nobody_holds(self, run: dict, step, item_id: str, cause: int) -> None:
         """Work for a role nobody switched on holds, or one person's own work (``assign_to`` and no role) whose person
         is not an active person here, is never left to wait unseen: it is raised with the step's escalation role (a
-        person's own work has none: the practice's), or, when nobody holds that either, with each policy owner on
+        person's own work has none: the organization's), or, when nobody holds that either, with each policy owner on
         duty."""
         hub = self.hub
         what = "Urgent: " if step.priority == "urgent" else ""
@@ -3472,7 +3472,7 @@ class Engine:
               cause: int | None = None, priority: str | None = None, about: str | None = None,
               besides: str | None = None, owners_too: bool = False, escalates: str | None = None) -> list[str]:
         """A notice someone on duty will see: the person named if they are active, else the role named if a person
-        on duty holds it, else the practice's escalation role, else each policy owner on duty. Never a notice to
+        on duty holds it, else the organization's escalation role, else each policy owner on duty. Never a notice to
         nobody. ``besides`` (whoever is late with the work) is never the only one told: when they are the role's
         only holder on duty, each other person holding it is told by name, else the next in line is; when nobody
         else is on duty at all, they are told themselves (by name), and with nobody on duty the notice waits on the
@@ -3486,7 +3486,7 @@ class Engine:
             m = hub.db.members.find_one({"_id": assignee}, fields=["status", "kind"])
             if m and m["status"] == "active" and m["kind"] == "person":
                 return [notice(run, step, text, assignee=assignee, cause=cause, priority=priority, about=about)]
-        for r in (role, hub.practice.get("escalation_role")):
+        for r in (role, hub.organization.get("escalation_role")):
             others = self._staffed(r, besides)
             if not others:
                 continue
@@ -3512,7 +3512,7 @@ class Engine:
         here = [m for m in sorted(late) if self._active_person(m)]
         if here:
             return [notice(run, step, text, assignee=m, cause=cause, priority=priority, about=about) for m in here]
-        waits_on = role or hub.practice.get("escalation_role")
+        waits_on = role or hub.organization.get("escalation_role")
         return [notice(run, step, text, role=waits_on, cause=cause, priority=priority, about=about)] if waits_on else []
 
     def _active_person(self, mid: str) -> bool:
@@ -3655,7 +3655,7 @@ class Engine:
             if why:
                 yield why
                 return
-        else:  # any other agent: not outside work (words from outside the practice)
+        else:  # any other agent: not outside work (words from outside the organization)
             why = web_access.plain_barred(hub, member, step)
             if why:
                 yield why
@@ -3851,7 +3851,7 @@ class Engine:
         return out
 
     def queue(self, member: dict | None = None) -> list[dict]:
-        """Every open item, for the practice board (run titles name the record only for a member who may read it; work
+        """Every open item, for the organization board (run titles name the record only for a member who may read it; work
         about a record out of the member's reach is left out)."""
         out = []
         reach = self.hub.reach(member) if member is not None else None  # one for the whole board
@@ -3969,7 +3969,7 @@ class Engine:
         sent (names, types and sizes, never their bytes: none goes from a runner that holds to the rule that a file
         stays on the premises, and one that does not is written all the same), the tokens it used, what it was doing (answering the step,
         reading a picture, replying to a mention) and how that ended. Who runs the model and where is the
-        practice's pack's to say (``[[models.hosted]]``), not the runner's; a model the pack does not list for the
+        organization's pack's to say (``[[models.hosted]]``), not the runner's; a model the pack does not list for the
         agent is written all the same (``listed`` false): what left the premises is said whatever it was. Returns
         the event's number."""
         from .hub import Denied, Invalid
@@ -3995,7 +3995,7 @@ class Engine:
         count = lambda v: v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else 0  # noqa: E731
         said = lambda v, n: str(v)[:n] if v not in (None, "") else None  # noqa: E731
         usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
-        where = self.hub.hosted_models(member["id"]).get(spec) or {}  # the pack's listing and the practice's own
+        where = self.hub.hosted_models(member["id"]).get(spec) or {}  # the pack's listing and the organization's own
         entry = {"step": item["step_id"], "spec": spec, "served_by": said(data.get("served_by"), 200),
                  "provider": where.get("provider"), "region": where.get("region"), "listed": bool(where),
                  "what": what, "outcome": outcome, "attempt": attempt,
@@ -4016,7 +4016,7 @@ class Engine:
         return item["assignee"] if item["status"] == "open" else None
 
     def may_reassign(self, member: dict, item: dict) -> bool:
-        """A person holding the step's escalation role or the practice's, or a policy owner, may move work that is in
+        """A person holding the step's escalation role or the organization's, or a policy owner, may move work that is in
         someone else's hands (claimed, or assigned to them) to another person or back to the queue, at any time: a
         holiday is known before the work is late."""
         if item["kind"] in ("notice", "hold") or item["status"] not in ("open", "claimed"):
@@ -4029,12 +4029,12 @@ class Engine:
         if member.get("kind") != "person" or member.get("status") != "active":
             return False
         _, _, step = self.step_of(item)
-        roles = {r for r in (getattr(step, "escalate_to", None), self.hub.practice.get("escalation_role")) if r}
+        roles = {r for r in (getattr(step, "escalate_to", None), self.hub.organization.get("escalation_role")) if r}
         return bool(roles & set(member["roles"])) or self.hub.is_policy_owner(member)
 
     def may_take_over(self, member: dict, item: dict) -> bool:
         """Overdue work in someone else's hands (claimed by them, or assigned to them and waiting) can be taken back
-        by whoever the overdue notice went to: a person holding the step's escalation role or the practice's, or a
+        by whoever the overdue notice went to: a person holding the step's escalation role or the organization's, or a
         policy owner."""
         return bool(item["escalated"]) and self.may_reassign(member, item)
 
@@ -4176,8 +4176,8 @@ class Engine:
             who = self.hub.member(item["assignee"])
             if who and who["kind"] == "person" and who["status"] == "active" and reaches(who):
                 return first, item["assignee"]
-        # people_role, then the step's own role, then the practice's escalation role: the first a person holds
-        for role in dict.fromkeys(r for r in (first, item["role"], self.hub.practice.get("escalation_role")) if r):
+        # people_role, then the step's own role, then the organization's escalation role: the first a person holds
+        for role in dict.fromkeys(r for r in (first, item["role"], self.hub.organization.get("escalation_role")) if r):
             if starter and role in starter["roles"]:
                 return role, starter["id"]
             if any(m and m["kind"] == "person" and m["status"] == "active" and reaches(m)
@@ -4185,7 +4185,7 @@ class Engine:
                 return role, None
         if starter:
             return first, starter["id"]
-        return self.hub.practice.get("escalation_role") or first, None  # no person anywhere: the practice's problem
+        return self.hub.organization.get("escalation_role") or first, None  # no person anywhere: the organization's problem
 
     def release_scope_work(self, mid: str, scope_ref: str, actor: dict, reason: str) -> list[str]:
         """A member removed from the scope ``scope_ref``: the work they were doing, or was assigned to them, on that
@@ -4252,7 +4252,7 @@ class Engine:
         """A notice or approval for someone who cannot act on it now goes to ``to``, or else to whoever covers."""
         hub = self.hub
         if to is None:
-            staffed = next((r for r in (hub.practice.get("escalation_role"),) if self._staffed(r)), None)
+            staffed = next((r for r in (hub.organization.get("escalation_role"),) if self._staffed(r)), None)
             owners = [m["id"] for m in hub.members("person") if m["status"] == "active" and hub.is_policy_owner(m)]
             role, to = (staffed, None) if staffed else (None, owners[0] if owners else None)
         else:
@@ -4479,7 +4479,7 @@ class Engine:
                      "needs": needs, "needs_for": needs_for},
             "skill": ({"id": skill.id, "title": skill.title, "instructions": skill.instructions}
                       | ({"reading": skill.reading} if skill.reading else {})
-                      | ({} if skill.practice_rules else {"practice_rules": False})) if skill else None,
+                      | ({} if skill.organization_rules else {"organization_rules": False})) if skill else None,
             "context": data, "draft": draft, "draft_fields": self._draft_fields(run, wf, step) if draft else [],
             "fields": fields,
             "schema": json_schema(fields, self._choice_ctx(fields, data, run)),
@@ -5164,7 +5164,7 @@ class Engine:
             run_id = home_run(hub, UNHANDLED_WORKFLOW, title=title, started_by=actor["id"], cause=cause, record=record,
                               ctx={"event": {"type": event_type}})
             run = {"id": run_id}
-            self.alert(run, None, words, role=hub.practice.get("escalation_role"), cause=seq, priority="urgent")
+            self.alert(run, None, words, role=hub.organization.get("escalation_role"), cause=seq, priority="urgent")
         return run_id
 
     def on_record(self, change: str, rt, rec: dict, before: dict | None, actor: dict, cause: int,
@@ -5307,7 +5307,7 @@ class Engine:
         (flagged, and escalated to the step's ``escalate_to`` role), waits whose time or timeout has come, and runs
         past their deadline (flagged once). Safe to call as often as you like."""
         tz = self.zone()
-        # schedules fire by the practice's wall clock (a daily 08:00 is 08:00 in the practice, whatever the server's
+        # schedules fire by the organization's wall clock (a daily 08:00 is 08:00 in the organization, whatever the server's
         # zone); an aware ``now`` (an instant) is turned into it, a naive one already is it
         now = clock.local(now, tz) if now else self.now()
         now_utc = clock.utc(now, tz)
@@ -5380,7 +5380,7 @@ class Engine:
     def _tick_failed(self, tid: str, words: str) -> None:
         """A module's clock work raised: on the track once for each different thing it says (``tick.failed``: the id
         and the exception's words, which the module's code must keep free of secrets), counted in a row; the third
-        failure in a row gives the practice's escalation role ONE notice, which the next success clears."""
+        failure in a row gives the organization's escalation role ONE notice, which the next success clears."""
         hub, key = self.hub, tid.replace(".", ":")
         failed = hub.db.get_setting("tick_failed", {}) or {}
         state = failed.get(key) or {"n": 0, "words": "", "notice": []}
@@ -5397,7 +5397,7 @@ class Engine:
                 notice = self.alert({"id": run_id}, None,
                                     f"Urgent: the clock work {tid} has failed {n} times in a row. The track says why "
                                     f"(tick.failed); it is tried again on its own interval.",
-                                    role=hub.practice.get("escalation_role"), cause=seq, priority="urgent")
+                                    role=hub.organization.get("escalation_role"), cause=seq, priority="urgent")
         hub.db.set_setting("tick_failed", {**failed, key: {"n": n, "words": words, "notice": notice}})
 
     def _tick_ok(self, tid: str) -> None:
@@ -5453,7 +5453,7 @@ class Engine:
                                        "due_at": {"$ne": None, "$lt": clock.stamp(now_utc, tz)},
                                        "kind": {"$ne": "notice"}}, sort="n"):
             # escalation repeats until the work is done: once per the step's own time allowed (at least 15 minutes),
-            # first to the step's escalation role, then also to the practice's escalation role and its owners
+            # first to the step's escalation role, then also to the organization's escalation role and its owners
             level = int(item["escalated"] or 0)
             if item.get("escalate_next") and now_utc < _parse(item["escalate_next"]):
                 continue
@@ -5486,20 +5486,20 @@ class Engine:
                                **once)
                 else:
                     # a pool nobody took: each holder of the escalation role is named, though they are in the pool
-                    # (the medical director is a physician); when that tells no one outside the pool, the practice's
+                    # (the medical director is a physician); when that tells no one outside the pool, the organization's
                     # escalation role hears too, so it is never only those it already waits on
                     named = self._staffed(step.escalate_to)
                     for m in named:
                         self._notice(run, step, text, assignee=m, priority=item.get("priority"), **once)
-                    chasers = self._staffed(hub.practice.get("escalation_role"), pool)
+                    chasers = self._staffed(hub.organization.get("escalation_role"), pool)
                     if not named:
                         self.alert(run, step, text, role=step.escalate_to, priority=item.get("priority"),
                                    besides=pool, **once)
                     elif not set(named) - pool and chasers:
-                        self.alert(run, step, text, role=hub.practice.get("escalation_role"),
+                        self.alert(run, step, text, role=hub.organization.get("escalation_role"),
                                    priority=item.get("priority"), besides=pool, **once)
-                if level >= 1:  # the second time and after: the practice's escalation role and owners hear too
-                    self.alert(run, step, text, role=hub.practice.get("escalation_role"), priority="urgent",
+                if level >= 1:  # the second time and after: the organization's escalation role and owners hear too
+                    self.alert(run, step, text, role=hub.organization.get("escalation_role"), priority="urgent",
                                besides=held or pool, owners_too=True, **once)
             overdue.append(item["id"])
         missed = self._missed_deadlines(now_utc)
@@ -5550,8 +5550,8 @@ def _timers_due(now_stamp: str) -> dict:
 
 
 def _moment(value, tz) -> datetime | None:
-    """A value a wait's ``at`` gives, as an aware instant: a date is its midnight in the practice, a time without
-    an offset the practice's wall time, one with an offset (or Z) that instant. None for anything else."""
+    """A value a wait's ``at`` gives, as an aware instant: a date is its midnight in the organization, a time without
+    an offset the organization's wall time, one with an offset (or Z) that instant. None for anything else."""
     from datetime import date
     if isinstance(value, dict) and "start" in value:
         value = value["start"]

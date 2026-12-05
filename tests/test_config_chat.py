@@ -1,4 +1,4 @@
-"""Configuration by prompt: an agent drafts a change to how the practice is set up, in a chat, and a person files it.
+"""Configuration by prompt: an agent drafts a change to how the organization is set up, in a chat, and a person files it.
 
 What they rely on is stated here. The agent only drafts (it has no tool, and the core no route, that proposes, approves
 or puts anything in force: each hostile call is refused and on the track); a draft changes nothing (no definition
@@ -102,7 +102,7 @@ def test_the_policy_owner_has_the_draft_tool_a_team_member_only_reads(team):
 
 def test_a_member_admin_who_is_not_a_policy_owner_may_draft(team):
     # the hub gives member_admin to a role; a person with only that is let draft (and, to file, the hub's own rules apply)
-    team.authz.write([("practice:main", "member_admin", "role:account-manager#assignee")])
+    team.authz.write([("organization:main", "member_admin", "role:account-manager#assignee")])
     jacob = team.member("jacob")
     assert config_chat.may_propose(team, jacob) and not team.is_policy_owner(jacob)
     assert not config_chat.may_propose(team, team.member("hannah"))
@@ -249,7 +249,7 @@ def test_the_person_files_it_in_their_own_name_and_another_policy_owner_approves
 
 
 def test_filing_is_checked_again_when_the_person_no_longer_holds_the_role(team):
-    team.authz.write([("practice:main", "member_admin", "role:account-manager#assignee")])   # jacob manages members
+    team.authz.write([("organization:main", "member_admin", "role:account-manager#assignee")])   # jacob manages members
     chat, person, cid = _talk(team, "jacob", _draft({"what": "type", "target": "Bug", "edits": [BUG_FIELD], "summary": "x"}))
     (part,) = _parts(chat, person, cid)
     assert part["state"] == "drafted"
@@ -401,7 +401,7 @@ def test_an_engine_block_and_a_smuggled_block_are_refused_too(team):
 
 
 def test_a_kind_it_does_not_draft_is_refused(team):
-    for what in ("roles", "member", "module", "track", "practice"):
+    for what in ("roles", "member", "module", "track", "organization"):
         body, refused = _hostile_draft(team, {"what": what, "target": "x", "source": "x", "summary": "x"})
         assert "arguments have problems" in body and refused
 

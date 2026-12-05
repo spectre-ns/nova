@@ -1,12 +1,12 @@
-# Clinic: a family medicine practice's clinical work. Its record types are FHIR R4 resources (Patient, Encounter,
+# Clinic: a family medicine organization's clinical work. Its record types are FHIR R4 resources (Patient, Encounter,
 # Observation...), so they can move to Medplum unchanged; its workflows walk those records (a visit from booking to
 # the claim, a lab result from the lab's feed to the patient, a renewal, a referral, a patient's question, a new
 # patient's intake, a privacy request); its agents (intake, scheduling, scribe, clinical admin, billing) do the
-# administrative work and a clinician decides and signs. It knows no one clinic: the practice's name, people, hours,
+# administrative work and a clinician decides and signs. It knows no one clinic: the organization's name, people, hours,
 # portal and demo are an overlay's or a pack's.
 #
 # Version 1 is the clinical content of the general-practice pack as it stood at its version 5.6 (the pack's history is in
-# git); the pack is now the thin root of one practice.
+# git); the pack is now the thin root of one organization.
 
 [module]
 requires_core = "1.1"
@@ -15,11 +15,11 @@ name = "Clinic"
 version = "1"
 changes = """First version of the module. The clinical content of the general-practice pack: nineteen FHIR types, nine
 workflows, eight skills, five blocks, the roles and data classes they name (every id carries the clinic- prefix), and
-the module's code (actions clinic.*, guards, stand-ins, summaries). The practice's own settings (name, people, hours,
-portal, demo) stay with the practice. A patient's message is the correspondence module's Communication, which the
+the module's code (actions clinic.*, guards, stand-ins, summaries). The organization's own settings (name, people, hours,
+portal, demo) stay with the organization. A patient's message is the correspondence module's Communication, which the
 clinic gives a status, a handling lifecycle and the clinic-patient-question workflow ([also]), where the pack replaced
 it before."""
-summary = "A family medicine practice: patients, visits, results, prescriptions, referrals, messages, claims, and the agents that prepare them."
+summary = "A family medicine organization: patients, visits, results, prescriptions, referrals, messages, claims, and the agents that prepare them."
 requires = ["correspondence"]
 
 # ------------------------------------------------------------------------------------------------------------ roles
@@ -68,7 +68,7 @@ description = "Codes visits and submits claims."
 [[roles]]
 id = "clinic-practice-manager"
 name = "Practice manager"
-description = "Runs the practice: owns its workflows and policies, manages the team, handles what goes wrong."
+description = "Runs the organization: owns its workflows and policies, manages the team, handles what goes wrong."
 
 [[roles]]
 id = "clinic-medical-director"
@@ -171,7 +171,7 @@ write = ["clinic-demographics", "clinic-intake", "correspondence", "clinic-visit
 write = ["clinic-clinical"]
 
 # ----------------------------------------------------------------------------------------------------------- events
-# Every event the practice's workflows listen for, with the fields it carries (they become the run's input).
+# Every event the organization's workflows listen for, with the fields it carries (they become the run's input).
 
 [[events]]
 id = "patient.registered"

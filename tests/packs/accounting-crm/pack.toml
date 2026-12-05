@@ -1,10 +1,10 @@
-# The accounting fixture practice with the relationships module (crm) installed with it, for the tests that need both.
+# The accounting fixture organization with the relationships module (crm) installed with it, for the tests that need both.
 # A copy of the accounting fixture (its ids start with this overlay's name, so a script cannot be shared), with crm.
 base = "base"
 
-[practice]
+[organization]
 requires_core = "1"
-requires = ["crm"]   # the relationships module installs first; this practice's own Client replaces the module's
+requires = ["crm"]   # the relationships module installs first; this organization's own Client replaces the module's
 id = "lighthouse"
 kind = "accounting"
 name = "Lighthouse Accounting"
@@ -24,7 +24,7 @@ register_label = "Start onboarding"
 [[roles]]
 id = "partner"
 name = "Partner"
-description = "Signs returns and owns the practice's procedures."
+description = "Signs returns and owns the organization's procedures."
 
 [[roles]]
 id = "preparer"

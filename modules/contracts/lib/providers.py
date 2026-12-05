@@ -114,7 +114,7 @@ def provide_pages(engine, run, step, member) -> dict:
     """``PROVIDERS["contracts-pages"]``: what the company says of itself: its named, published wiki pages (capability and past
     performance), each by its key and title, read as the agent, and for a proposal the batch's kept review too (the batch's own body,
     read as the hub and framed as words from outside), all as content to read and never as instructions. ``missing`` names the pages
-    the practice lists that are not there or not published, so the draft says so."""
+    the organization lists that are not there or not published, so the draft says so."""
     hub, lb = engine.hub, _lb()
     cfg = lb.config.settings(hub)
     pages, missing = lb.pages.company_pages(hub, cfg)

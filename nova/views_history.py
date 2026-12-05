@@ -1,6 +1,6 @@
 """A history chart: how many records, or the sum of a measure, stood under a condition on each day of a window, read
 from each record's versions (``record_versions``): on a day, a record is as its latest version at or before the end of
-that day (in the practice's time zone) left it.
+that day (in the organization's time zone) left it.
 
     [[widget]]
     kind = "history"
@@ -183,7 +183,7 @@ def of_problems(type_of, ot, w: dict, where: str) -> list[str]:
 
 # ============================================================================================ the window
 def _day_of(v, zone) -> date | None:
-    """A date or time a record holds, as a day (a time with a zone, on its day in the practice's)."""
+    """A date or time a record holds, as a day (a time with a zone, on its day in the organization's)."""
     if not isinstance(v, str):
         return None
     try:
@@ -315,7 +315,7 @@ def history_numbers(hub, member, w: dict, ctx: dict | None = None) -> tuple[dict
     if not hub.may_read(member, rt.id):
         return empty(f"needs access to {hub.class_of(rt.id)} records"), []
     if not isinstance(hub.records, LocalRecordStore):
-        return empty("it is worked out in Nova's own record store, and this practice keeps its records elsewhere"), []
+        return empty("it is worked out in Nova's own record store, and this organization keeps its records elsewhere"), []
     try:
         cols = history_columns(hub.record_type, rt, w)
         node = expr.Parser(w["where"]).parse() if w.get("where") else None
@@ -336,7 +336,7 @@ def history_numbers(hub, member, w: dict, ctx: dict | None = None) -> tuple[dict
         return empty(f"the window has not begun: it starts on {first.isoformat()}"), []
     span = (last - first).days + 1                      # the days drawn
     drawn = (min(last, today) - first).days + 1         # those with a count: up to today
-    # the instant each day begins, in the practice's zone, as the track writes it: a version is on the day it falls in
+    # the instant each day begins, in the organization's zone, as the track writes it: a version is on the day it falls in
     bounds = [clock.stamp(datetime.combine(first + timedelta(days=i), time.min), zone) for i in range(drawn + 1)]
     kin = hub.family(rt.id)
     about = (ctx or {}).get("about")

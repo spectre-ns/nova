@@ -87,7 +87,7 @@ def test_no_transaction_is_open_and_the_step_reads_running_while_a_block_runs(hu
     assert set(seen["inputs"]) == {"test", "value", "unit", "range"}  # only what the block declares, as in place
 
 
-def test_a_job_that_fails_stops_its_step_and_tells_the_practice(hub, monkeypatch):
+def test_a_job_that_fails_stops_its_step_and_tells_the_organization(hub, monkeypatch):
     run, ref = _lab(hub)
 
     def down(self, block, inputs, meta):
@@ -98,7 +98,7 @@ def test_a_job_that_fails_stops_its_step_and_tells_the_practice(hub, monkeypatch
     assert st["state"] == "failed" and "sandbox is down" in st["error"] and st["attempt"] == 1 and st["ms"] >= 0
     assert hub.db.runs.get(run["id"])["jobs"] is None and hub.engine.jobs() == []
     assert [e["action"] for e in _events(hub, run)] == ["step.queued", "step.started", "step.failed"]
-    assert hub.db.items.find({"run_id": run["id"], "kind": "notice"})  # the practice is told, as for any failure
+    assert hub.db.items.find({"run_id": run["id"], "kind": "notice"})  # the organization is told, as for any failure
     # retried, it is queued again (counted), and runs
     monkeypatch.undo()
     hub.jobs_async = True

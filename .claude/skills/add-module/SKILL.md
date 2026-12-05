@@ -1,13 +1,13 @@
 ---
 name: add-module
-description: Add a new Nova module (modules/<id>/): a domain (accounting, a clinic, a law firm's matters) or a capability (documents, quality, stock) any practice can install; or give an existing module new types, workflows, views or skills. Use when asked to "add a module", "write a module for X", "make X installable", "add a kind of business", or to extend a module another one owns (extends/). Not for one practice's own choices (an overlay: add-overlay) or something that comes from outside Nova (a connector).
+description: Add a new Nova module (modules/<id>/): a domain (accounting, a clinic, a law firm's matters) or a capability (documents, quality, stock) any organization can install; or give an existing module new types, workflows, views or skills. Use when asked to "add a module", "write a module for X", "make X installable", "add a kind of business", or to extend a module another one owns (extends/). Not for one organization's own choices (an overlay: add-overlay) or something that comes from outside Nova (a connector).
 ---
 
 # Add a Nova module
 
-A module adds record types, workflows, views, skills, blocks and roles to whatever practice installs it. It knows
-nothing about any one practice: a module carries a domain (the accounting module, the clinic module) or a capability
-(document control, a wiki), and a practice is an overlay that requires the modules it runs. There are no packs. Read these
+A module adds record types, workflows, views, skills, blocks and roles to whatever organization installs it. It knows
+nothing about any one organization: a module carries a domain (the accounting module, the clinic module) or a capability
+(document control, a wiki), and an organization is an overlay that requires the modules it runs. There are no packs. Read these
 before writing anything:
 
 - `docs/customizing.md` §5 (modules), §4 (types, workflows, views), §8 (upgrades)
@@ -25,15 +25,15 @@ before writing anything:
 
 | The capability | Write |
 |---|---|
-| A capability any kind of practice could use (documents, quality, stock, a wiki, a CRM, project management) | a module |
-| A kind of business (anything clinical, a T1 return, a law firm's matters) | a module of its own (`modules/clinic`, `modules/accounting`) that carries the trade; the practice that runs it is an overlay |
+| A capability any kind of organization could use (documents, quality, stock, a wiki, a CRM, project management) | a module |
+| A kind of business (anything clinical, a T1 return, a law firm's matters) | a module of its own (`modules/clinic`, `modules/accounting`) that carries the trade; the organization that runs it is an overlay |
 | One client's choices of modules, people, agents and words | an overlay (the `add-overlay` skill; `base = "base"`, e.g. `overlays/harbourview`) |
 | GitHub, mail, chat, an outside MCP server: it comes from outside Nova | a connector (`connectors/<id>/connector.toml`, `nova/connectors.py`), not a module: it `needs` modules, an overlay attaches it |
-| Something the core cannot do yet | add it to the core as something any practice could use, then the module |
+| Something the core cannot do yet | add it to the core as something any organization could use, then the module |
 
-If the core needs a change, it must stay neutral: `tests/test_other_practice.py` fails if the core starts assuming patients (or any module's type),
+If the core needs a change, it must stay neutral: `tests/test_other_organization.py` fails if the core starts assuming patients (or any module's type),
 `tests/test_core_is_neutral.py` if it uses one trade's words (a module with words of its own, as project-management has sprints
-and epics, adds them to that test's list), and `test_the_mcp_core_names_no_module_or_practice` in `tests/test_mcp.py`
+and epics, adds them to that test's list), and `test_the_mcp_core_names_no_module_or_organization` in `tests/test_mcp.py`
 if it names a module.
 
 Settle with the user before writing: the module's id, what it builds on (`requires`), its record types and their
@@ -61,12 +61,12 @@ Hard rules the loader enforces (`load`, `add_module` in `nova/pack.py`):
 - The directory's name is the module's id (`[module] id`).
 - Workflow, block and view ids start with `<id>-`.
 - Roles, and the names in `ACTIONS`, `PROVIDERS`, `GUARDS`, `CHECKS`, `WRITES`, `STANDINS`, `TICKS`, `OUTSIDE` and
-  `UNREAD`, that clash with the practice or another module are refused. A `TICKS` id starts with the module's id and a
+  `UNREAD`, that clash with the organization or another module are refused. A `TICKS` id starts with the module's id and a
   dot (`github.sync`), and `every` is 30 seconds or more.
 - `requires = [...]` in `[module]` names the modules this one builds on (id, and `"inventory>=7"` for the least version);
   they are installed first and never removed under it. A module's types extend only the core's (`Record`, `Page`,
   `Subject`...), its own and those of the modules it requires, and its links point only at those too. A module a
-  practice wants without it knowing the trade (a wiki under project-management) is required, never copied.
+  organization wants without it knowing the trade (a wiki under project-management) is required, never copied.
 - `requires_core` is the least core contract the module needs, at most `CORE_CONTRACT` in `nova/contract.py`
   and of its major version (1.0 base, 1.1 decimals and tables, 1.2 types under types and abstract types, 1.3 a key from
   a scope record and a workflow it chooses, 1.4 a move that names code to write (`WRITES`), a trigger's `where` and `ends_when_not`, 1.5 access scoped
@@ -81,14 +81,14 @@ Hard rules the loader enforces (`load`, `add_module` in `nova/pack.py`):
   `date`, `workflow`, `lifecycle`, `flag`, `flag_tones`, `number`, `unique`, `abstract`), put them in an `[also]` table
   there: never one the type already says, and two modules never open the same one (accounting does it for crm's `Client`,
   the clinic for correspondence's `Communication`).
-- A role or code id that already exists refuses the module, and the practice stays unchanged.
+- A role or code id that already exists refuses the module, and the organization stays unchanged.
 - `replaces_types = { NewId = "OldId" }` in `[module]` renames a type of the module in a later version and keeps the
   records, in place (`nova/retype.py`): each new id is a type of the module and each old id one it no longer ships.
   Write it in the version that renames, and say so in `changes`.
 
 ## 3. module.toml
 
-Follow the shipped headers: a comment block saying what the module is, that it knows nothing about any one practice,
+Follow the shipped headers: a comment block saying what the module is, that it knows nothing about any one organization,
 and what it must never hold (crm: "NO PERSONAL HEALTH INFORMATION"). Below it, one comment line per version saying
 what changed.
 
@@ -183,8 +183,8 @@ The old `[[steps]]` form is abandoned. Write every workflow as the record's stat
 ## 6. Skills, agents and pack.py
 
 - A skill's output fields are asked in order: put the field the model writes from first.
-- A skill whose work is in no trade's words says `practice_rules = false`, so the practice's own rules for its
-  agents (`[practice] agent_rules`, about its trade) are not put in front of it (project-management skills do).
+- A skill whose work is in no trade's words says `organization_rules = false`, so the organization's own rules for its
+  agents (`[organization] agent_rules`, about its trade) are not put in front of it (project-management skills do).
 - A skill that says how an agent talks with a person in a chat says `chat = true`: only those are said to an agent in a
   chat (a web agent with none is told all its skills).
 - Every skill an agent may do needs a `STANDINS` entry: the suite and the demo's past run on stand-ins
@@ -204,7 +204,7 @@ The old `[[steps]]` form is abandoned. Write every workflow as the record's stat
   on; it writes through `hub.create_record` / `hub.update_record` as its actor, with `run_id`.
 - A guard holds a hard rule on an answer, whoever gives it, and reads only. A move's rule that is code is a `CHECKS`
   entry (`code = "<id>"` on a `[[lifecycle.transition.check]]`), and what a move writes as code a `WRITES` entry.
-- `demo(hub)`: demo records and runs for `init --demo` / `module install --demo`. It must run safely on a practice
+- `demo(hub)`: demo records and runs for `init --demo` / `module install --demo`. It must run safely on an organization
   that lacks what it looks for (return early).
 - Keep `pack.py` small. Most of a module is TOML a manager can read and change under change control. A changed
   `pack.py` runs only after review, and every step its guards cover waits until then.
@@ -233,15 +233,15 @@ was already installed; a module that builds on this one cannot be installed unti
 
 Write `tests/test_<id>.py`, using `tests/test_crm.py` as the pattern: a fixture that builds a snapshot hub
 (`snapshot_hub(key, PACK, build, modules=[...])`, or `snapshot_onto(hub, key, build, modules=[...])` as in
-`tests/test_module_workflows.py`; both are in `tests/conftest.py`), installing required modules first. Install it in a practice that is not a clinic
-(the test practice `tests/packs/accounting`, as `tests/test_projects.py` does) when it does not need one: that proves it assumes no
+`tests/test_module_workflows.py`; both are in `tests/conftest.py`), installing required modules first. Install it in an organization that is not a clinic
+(the test organization `tests/packs/accounting`, as `tests/test_projects.py` does) when it does not need one: that proves it assumes no
 patients. Cover:
 
 - each workflow walked from start to every end, and a returned or rejected pass walked again;
 - who may and may not read, write, move and sign (grants, `not_by`, agents never signing);
 - each check, guard and action's refusal, with its message;
 - the demo installing cleanly;
-- a test that it names no practice (as `test_it_holds_no_health_information_and_names_no_practice` in test_crm).
+- a test that it names no organization (as `test_it_holds_no_health_information_and_names_no_organization` in test_crm).
 
 Every shipped workflow, view and type is also checked by `tests/test_bpmn.py`, `tests/test_view_editor.py`, `tests/test_type_language.py` and the shipped-type tests in `tests/test_rules.py` (a
 key of its own, and a workflow that fits its type: `test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can_be_in`),

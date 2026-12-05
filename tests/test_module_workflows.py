@@ -1015,7 +1015,7 @@ def test_a_module_upgrade_stops_the_runs_of_a_workflow_it_replaces_and_carries_r
     """Rule: an upgrade that drops a workflow with runs under way is refused, unless the new version says it replaces
     that workflow (``[module] replaces``): then those runs are stopped, with the reason. A module's ``UPGRADES`` run when
     it is installed (each is idempotent: records an earlier install left may be there) and once when a newer version
-    comes in, as a practice pack's do (contract 1.12)."""
+    comes in, as an organization pack's do (contract 1.12)."""
     from nova import pack as packmod
     shipped, d = packmod.MODULES_DIR / "dms", tmp_path / "modules" / "dms"
     monkeypatch.setattr(packmod, "MODULES_DIR", d.parent)

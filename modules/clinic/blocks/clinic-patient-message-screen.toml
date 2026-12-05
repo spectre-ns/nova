@@ -69,7 +69,7 @@ def denied(text, start):
     return bool(NEGATION.search(NOT_A_DENIAL.sub(" ", words)))
 
 
-# Only a message that is plainly about the practice's paperwork, and names nothing that sounds like a symptom, is
+# Only a message that is plainly about the organization's paperwork, and names nothing that sounds like a symptom, is
 # "routine": an agent may draft a reply to it. Everything else goes to a nurse. The keyword list above will always
 # miss some way of saying an emergency; this makes a miss cost hours with a nurse, not a reply from an agent.
 ADMIN = re.compile(r"\b(appointment|appt|book|booking|re.?schedul\w*|cancel\w*|move\W+my|slot|form|forms|sick\W+note|"
@@ -101,7 +101,7 @@ def run(input):
             found.append(name)
     if found:
         advice = ("If this is an emergency, call 911 or go to the nearest emergency department now. "
-                  "A nurse at the practice has your message and will call you as soon as possible.")
+                  "A nurse at the organization has your message and will call you as soon as possible.")
     else:
         advice = ("We have your message and will reply within one working day. Messages are not read around the "
                   "clock: if you think this is an emergency, call 911 or go to the nearest emergency department. "
@@ -109,9 +109,9 @@ def run(input):
     # what the member taking a call reads out, in one voice (to the caller); empty when nothing needs saying now
     if found:
         say_now = ("If this is an emergency, call 911 or go to the nearest emergency department now. "
-                   "A nurse from the practice will call you back as soon as possible. Please keep your phone with you.")
+                   "A nurse from the organization will call you back as soon as possible. Please keep your phone with you.")
     elif mentioned:
-        say_now = ("A nurse from the practice will read what you told us and call you back as soon as possible. "
+        say_now = ("A nurse from the organization will read what you told us and call you back as soon as possible. "
                    "If it gets worse, or you think it is an emergency, call 911 or go to the nearest emergency department.")
     else:
         say_now = ""
@@ -152,7 +152,7 @@ help = "true only for a plainly administrative message that names nothing like a
 [[output]]
 name = "advice"
 type = "string"
-help = "to the patient, in a message: what to do in an emergency, and when the practice replies"
+help = "to the patient, in a message: what to do in an emergency, and when the organization replies"
 
 [[output]]
 name = "say_now"

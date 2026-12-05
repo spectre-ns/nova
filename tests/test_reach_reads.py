@@ -266,7 +266,7 @@ def test_a_view_followed_through_a_reference_out_of_reach_reads_nothing(hub):
 
 # --------------------------------------------------------------------------------------------------- exports
 def test_an_export_holds_what_the_reader_reaches_and_a_whole_one_says_how_many_it_left_out(hub):
-    """Plan rule 1 (export): a list, one record and the practice's whole export of a reader hold only what they reach;
+    """Plan rule 1 (export): a list, one record and the organization's whole export of a reader hold only what they reach;
     a record out of reach is refused as opening it is, and the bulk export names how many it left out, never which."""
     _, _, ours, theirs = _set_up(hub)
     amara, noor = M(hub, "dr-amara"), M(hub, "noor")  # amara is also a policy owner
@@ -288,17 +288,17 @@ def test_an_export_holds_what_the_reader_reaches_and_a_whole_one_says_how_many_i
 def test_mcp_reads_and_searches_only_what_the_reader_reaches(hub):
     _, _, ours, theirs = _set_up(hub)
     amara, noor = M(hub, "dr-amara"), M(hub, "noor")
-    out = mcp.call_tool(hub, "practice", amara, "read_matter", {"id": theirs[0].split("/", 1)[1]})
+    out = mcp.call_tool(hub, "organization", amara, "read_matter", {"id": theirs[0].split("/", 1)[1]})
     assert out["isError"] and "Bravo" not in json.dumps(out)
-    assert not mcp.call_tool(hub, "practice", amara, "read_matter", {"id": ours[0].split("/", 1)[1]})["isError"]
-    found = mcp.call_tool(hub, "practice", amara, "search_matter", {"text": "bravo"})
+    assert not mcp.call_tool(hub, "organization", amara, "read_matter", {"id": ours[0].split("/", 1)[1]})["isError"]
+    found = mcp.call_tool(hub, "organization", amara, "search_matter", {"text": "bravo"})
     assert found["structuredContent"]["records"] == [] and "Bravo" not in json.dumps(found)
-    allmine = mcp.call_tool(hub, "practice", amara, "search_matter", {})
+    allmine = mcp.call_tool(hub, "organization", amara, "search_matter", {})
     assert len(allmine["structuredContent"]["records"]) == 3
-    assert len(mcp.call_tool(hub, "practice", noor, "search_matter", {})["structuredContent"]["records"]) == 7
+    assert len(mcp.call_tool(hub, "organization", noor, "search_matter", {})["structuredContent"]["records"]) == 7
     # a search about a record out of reach says there is none, as for one that is not there
-    gone = mcp.call_tool(hub, "practice", amara, "search_matter", {"about": "Matter/nothing"})
-    out = mcp.call_tool(hub, "practice", amara, "search_matter", {"about": theirs[0]})
+    gone = mcp.call_tool(hub, "organization", amara, "search_matter", {"about": "Matter/nothing"})
+    out = mcp.call_tool(hub, "organization", amara, "search_matter", {"about": theirs[0]})
     assert out["isError"] == gone["isError"]
 
 

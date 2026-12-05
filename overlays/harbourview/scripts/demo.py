@@ -1,7 +1,7 @@
-"""Harbourview Family Medicine's demo: fictional patients and some work in progress, written for this practice's own
+"""Harbourview Family Medicine's demo: fictional patients and some work in progress, written for this organization's own
 members (Jo at the front desk, Dr. Okafor, the lab feed...) so every inbox has something in it. It runs after the
 modules' own demos. The clinic module's own code (actions, guards, stand-ins, summaries, the signing text of a
-prescription) is the module's; this is one practice's."""
+prescription) is the module's; this is one organization's."""
 
 from __future__ import annotations
 
@@ -55,14 +55,14 @@ def demo(hub):
     """Fictional patients and some work in progress, so every inbox has something in it."""
     jo, amara, portal, lab = (hub.member(m) for m in ("jo", "dr-amara", "portal", "lab-feed"))
     rx_signed = _rx_signed(hub)
-    now = hub.engine.now().replace(second=0, microsecond=0)  # the practice's wall time, as its calendar keeps it
+    now = hub.engine.now().replace(second=0, microsecond=0)  # the organization's wall time, as its calendar keeps it
     today = now.date()
 
     def ago(days):
         return (today - timedelta(days=days)).isoformat()
 
     # A patient who asked that her mental-health care be kept from everyone but her own physician (a consent
-    # directive, PHIA): the rest of the practice sees that something is withheld at her request, never what.
+    # directive, PHIA): the rest of the organization sees that something is withheld at her request, never what.
     rana, liam = hub.member("rana"), hub.member("dr-liam")
     nadia = hub.create_record(jo, "Patient", _patient_rec(
         "Nadia", "Rahimi", "1979-05-08", "female", card="4444 222 111", phone="902-555-0166",
@@ -80,7 +80,7 @@ def demo(hub):
         "patient": nref, "status": "active", "received": ago(30),
         "request": "Only Dr. Fraser should see my mental-health care. Not the front desk, not other staff.",
         "withhold_classes": ["clinic-clinical"], "allow_members": [{"reference": "Practitioner/dr-liam"}],
-        "told": "Other staff, and the practice's agents, will see that information is withheld but not what it is. "
+        "told": "Other staff, and the organization's agents, will see that information is withheld but not what it is. "
                 "In an emergency a physician or nurse may open it; each time is reviewed by the privacy officer."})
 
     # An established patient with a history: an allergy, an active problem, active medications, results.
@@ -90,7 +90,7 @@ def demo(hub):
         gp="dr-amara"))
     ref = f"Patient/{ellen['id']}"
     subj = {"reference": ref}
-    # the chart's history came from the practice's old system: imported as it was, in the states it had reached
+    # the chart's history came from the organization's old system: imported as it was, in the states it had reached
     imported = {"id": "import:harbourview", "kind": "automation", "name": "Chart import", "status": "active"}
     for order in (_order(subj, "Ramipril 5 mg daily", "1 capsule by mouth once daily", 90, "capsule", 3, 90, ago(170)),
                   _order(subj, "Atorvastatin 20 mg daily", "1 tablet by mouth once daily at bedtime", 90, "tablet", 3,

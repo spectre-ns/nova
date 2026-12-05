@@ -1,5 +1,5 @@
 """A web agent the pack lets comment (``[internet.comments]``) answers a person's @ of it with a comment in that thread, and
-nothing else: the one narrow opening in the isolation of an agent that reads words from outside the practice. Each layer
+nothing else: the one narrow opening in the isolation of an agent that reads words from outside the organization. Each layer
 that holds the isolation is shown to agree: the pack's key, who may be mentioned, the answer and its guard, the bottom of the
 isolation (``Hub.web_barred``), the HTTP gate, the notice it is given and the runner.
 
@@ -69,7 +69,7 @@ def test_the_pack_names_the_web_agents_that_comment_and_an_agent_without_interne
                        ({**ok, "comments": {"agents": "bot"}}, "list of agents"),
                        ({**ok, "comments": {"agents": [3]}}, "list of agents")):
         with pytest.raises(ValueError, match=re.escape(words)):
-            web_access.parse(bad, "the practice x")
+            web_access.parse(bad, "the organization x")
 
 
 def test_the_openteams_overlay_lets_only_the_contracts_analyst_comment(team):
@@ -163,7 +163,7 @@ def test_it_answers_in_the_thread_marked_outside_and_other_agents_read_it_as_con
     # and the page says so, beside the comment, in words
     shown = App(h)._thread_html(M(h, "sophie"), h.db.live_comments.get(c["id"]), ref=ref, url=f"/records/{ref}",
                                 may_write=True)
-    assert "An agent wrote it after reading words written outside the practice: check what it says before you rely " \
+    assert "An agent wrote it after reading words written outside the organization: check what it says before you rely " \
            "on it." in shown
     assert shown.count("c-outside") == 1  # on its reply, not on the person's comment
 
@@ -568,7 +568,7 @@ class Models:
         self.asked += 1
         return {"body": self.body}
 
-    def reply(self, agent, ctx, practice="", feedback=(), thinking=None, audit=None):
+    def reply(self, agent, ctx, organization="", feedback=(), thinking=None, audit=None):
         self.asked += 1
         return {"answer": None, "escalate": True, "reason": self.why, "model": "standin"}
 

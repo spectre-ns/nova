@@ -59,14 +59,14 @@ def old(tmp_path, monkeypatch):
     shutil.copytree(modules / "contracts", new_contracts)
     written_back(modules)
     monkeypatch.setattr(packmod, "MODULES_DIR", modules)
-    practice = tmp_path / "accounting"
-    shutil.copytree(ACCOUNTING, practice, ignore=shutil.ignore_patterns("__pycache__"))
-    (practice / "pack.toml").write_text('modules = ["wiki", "contracts"]\n' + (practice / "pack.toml").read_text())
-    h = Hub(None, pack=str(practice))
-    h.install(str(practice))
+    organization = tmp_path / "accounting"
+    shutil.copytree(ACCOUNTING, organization, ignore=shutil.ignore_patterns("__pycache__"))
+    (organization / "pack.toml").write_text('modules = ["wiki", "contracts"]\n' + (organization / "pack.toml").read_text())
+    h = Hub(None, pack=str(organization))
+    h.install(str(organization))
     lee = h.member("lee")
     h._create_member(lee, {"id": "kai", "kind": "person", "name": "Kai Murray", "roles": []})
-    h.authz.write([("practice:main", "policy_owner", member_ref("kai")), ("role:contracts-lead", "assignee", member_ref("lee"))])
+    h.authz.write([("organization:main", "policy_owner", member_ref("kai")), ("role:contracts-lead", "assignee", member_ref("lee"))])
     space = made(h, "WikiSpace", {"name": "Opportunities"})
     owner = {"reference": f"WikiSpace/{space['id']}"}
     h.batches = [made(h, "SbirBatch", {"title": f"SBIR topics: month {i}", "keeper": "lee", "owned_by": owner,
@@ -75,7 +75,7 @@ def old(tmp_path, monkeypatch):
     h.proposals = [made(h, "SbirProposal", {"title": f"Topic {i}", "topic_number": f"A26-00{i}",
                                                          "owned_by": {"reference": batch}, "batch": {"reference": batch}})
                    for i in (1, 2)]
-    h.pack_dir, h.new_contracts, h.modules = practice, new_contracts, modules
+    h.pack_dir, h.new_contracts, h.modules = organization, new_contracts, modules
     return h
 
 
@@ -115,7 +115,7 @@ def test_the_upgrade_keeps_the_records_and_their_keys_under_the_overlay_s_words(
     assert old.db.records.count({"type": {"$in": ["SbirBatch", "SbirProposal"]}}) == 0
     assert old._active_row("type", "SbirBatch") is None and old._active_row("type", "ContractBatch") is not None
     assert old.track.verify()["ok"]
-    # the practice then says the keys its records have, in the overlay; the type the module brought takes them
+    # the organization then says the keys its records have, in the overlay; the type the module brought takes them
     (old.pack_dir / "pack.toml").write_text((old.pack_dir / "pack.toml").read_text() + WORDS)
     old.review_pack(kai)
     done = old.upgrade_pack(lee)

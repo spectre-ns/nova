@@ -4,7 +4,7 @@ name, keeps a tree of one's own kind, and gives the owner's code to the key (``k
 chain, NOVA-42 for a subtask) and the owner's choice to the workflow (``workflow = { id = ..., from = "owner" }``).
 Giving a record to another owner is one change on the track. ``part_of`` stays as ``owner`` and ``hidden = true``.
 
-The schema is read without a hub; the rest runs on the neutral practice (a boatyard) with a project, its epics, stories,
+The schema is read without a hub; the rest runs on the neutral organization (a boatyard) with a project, its epics, stories,
 bugs and subtasks, and a wiki's spaces and pages: types defined here, none of any module's."""
 import tomllib
 

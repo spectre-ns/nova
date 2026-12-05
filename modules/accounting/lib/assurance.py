@@ -42,7 +42,7 @@ KIND_WORDS = {"compilation": "Compilation", "review": "Review", "audit": "Audit"
 
 
 def firm_lines(hub=None) -> str:
-    """The firm under what it signs: its name, and where it is when the practice says (``[practice.accounting] place``)."""
+    """The firm under what it signs: its name, and where it is when the organization says (``[organization.accounting] place``)."""
     place = pack.firm_place(hub)
     return f"{pack.firm(hub)}, Chartered Professional Accountants" + (f"  \n{place}" if place else "")
 

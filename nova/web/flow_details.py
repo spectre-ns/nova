@@ -207,7 +207,7 @@ class FlowDetails:
             out.append({"k": "Gives up after", "t": srv.duration_text(w.timeout)})
         if w.due:
             out.append({"k": "Due", "t": wfmod.due_words(w.due, ctx.labels)})
-            who = w.escalate_to or self.hub.practice.get("escalation_role")
+            who = w.escalate_to or self.hub.organization.get("escalation_role")
             if who:
                 out.append({"k": "If it is late", "t": f"{self._role_name(who)} is told"})
         if getattr(w, "priority", None) == "urgent":
@@ -255,7 +255,7 @@ class FlowDetails:
             elif c.startswith("input."):
                 out.append(ctx.say("{{" + c + "}}"))
             elif c.startswith("provider:"):
-                out.append(f"{self.human(c[9:])}, which the practice computes")
+                out.append(f"{self.human(c[9:])}, which the organization computes")
             elif c.startswith("file:"):
                 out.append(f"the file in {ctx.field_label(c[5:])}")
             else:
@@ -425,7 +425,7 @@ class FlowDetails:
             starts.append({"k": "Withdrawn", "t": "A run no one has begun is withdrawn if its record stops meeting the start condition"})
         sections = [{"h": "How it starts", "items": starts}]
         if wf.deadline:
-            who = wf.deadline_escalate_to or hub.practice.get("escalation_role")
+            who = wf.deadline_escalate_to or hub.organization.get("escalation_role")
             sections.append({"h": "Deadline", "items": [{"t": f"Every run is to be done within {srv.duration_text(wf.deadline)}"
                                                          + (f"; if not, {self._role_name(who)} is told" if who else "")}]})
         if e.get("to"):
@@ -481,7 +481,7 @@ class FlowDetails:
         if act:
             said = ctx.action_words(act)
             return (f"{said}{each}{keep}." if said else
-                    f"Runs the practice's own “{self.human(act.split('.')[-1])}” step{each}{keep}.")
+                    f"Runs the organization's own “{self.human(act.split('.')[-1])}” step{each}{keep}.")
         if a.get("to"):
             return (f"Sends the record to {ctx.state_name(a['to'])}"
                     + (f" instead of {ctx.state_name(e['to'])}" if e and e.get("to") else " instead") + f"{keep}.")

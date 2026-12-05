@@ -28,7 +28,7 @@ class StructurePages:
 
     # ------------------------------------------------------------------------------------------ the model
     def _structure(self) -> dict:
-        """Every type, its owner (the first of its part_of targets the practice has), its rows in tree order, and
+        """Every type, its owner (the first of its part_of targets the organization has), its rows in tree order, and
         the arcs: hand links, and (shown on request) what its reference fields point at."""
         hub = self.hub
         rts = hub.record_types()
@@ -37,7 +37,7 @@ class StructurePages:
             targets = hub.concrete(rt.part_of["target"]) if rt.part_of else []
             owner[t] = next((o for o in targets if o in rts and o != t), None)
         kids: dict[str | None, list[str]] = {}
-        for t in rts:  # rts is in the practice's order already
+        for t in rts:  # rts is in the organization's order already
             kids.setdefault(owner[t], []).append(t)
         rows: list[tuple[str, int]] = []
         seen: set[str] = set()
@@ -97,7 +97,7 @@ class StructurePages:
         if problems:
             out.append('<div class="flash error" role="alert"><p>Nova refused the change:</p><ul>'
                        + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>")
-        out.append('<p class="muted">What the practice keeps records of: each type under the one its records are part '
+        out.append('<p class="muted">What the organization keeps records of: each type under the one its records are part '
                    'of, and the links people make between records. Drag a type onto another to make it a part of '
                    'that one, or onto <b>Top level</b> to make it stand alone; select a type to change its links. '
                    'Each change is proposed, and takes effect when a policy owner who did not make it approves it.</p>')
@@ -194,7 +194,7 @@ class StructurePages:
                + "</p>"]
         editable = sel in st["defined"]
         if not editable:
-            out.append(f'<p class="muted">The practice has not defined {e(rt.plural.lower())} itself yet (its records '
+            out.append(f'<p class="muted">The organization has not defined {e(rt.plural.lower())} itself yet (its records '
                        f'are kept as they come). <a href="/define/types/new">Define it</a> to give it a structure.</p>')
         owner = st["owner"].get(sel)
         under = self._under(st, sel)
@@ -282,7 +282,7 @@ class StructurePages:
         st = self._structure()
         rts = st["types"]
         if t not in st["defined"] or t not in rts:
-            raise Invalid(f"{t or 'that'} is not a record type the practice has defined")
+            raise Invalid(f"{t or 'that'} is not a record type the organization has defined")
         rt = rts[t]
         versions = hub.definition_versions("type", t)
         src = schema.own_text(next((v for v in versions if v["status"] == "active"), versions[0])["source"])

@@ -1,5 +1,5 @@
 """Project management, planning an epic from a wiki page (folded in from wiki-epic): the action that gives the epic its title when the lead left it empty. Business data only; nothing here
-knows any one practice."""
+knows any one organization."""
 
 import re
 

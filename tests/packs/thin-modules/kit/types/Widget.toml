@@ -1,4 +1,4 @@
-# Something a holder keeps with the practice. It extends the core's Subject, so the core's pages and pickers see it.
+# Something a holder keeps with the organization. It extends the core's Subject, so the core's pages and pickers see it.
 id = "Widget"
 label = "Widget"
 plural = "Widgets"

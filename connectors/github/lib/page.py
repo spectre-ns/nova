@@ -82,11 +82,11 @@ def _row(hub, cfg, row, project, p, record, people, member=None) -> dict:
         if state == "open":
             forms.append(_button("Merge", "merge", hid, tone="primary", fields=[
                 {"name": "merged_by", "label": "Merged by (GitHub login)", "suggest": people, "required": True,
-                 "value": lb.stage.merger(hub, member, p), "help": "The login the merge is done as: yours if the practice mapped one."}],
+                 "value": lb.stage.merger(hub, member, p), "help": "The login the merge is done as: yours if the organization mapped one."}],
                 submit="Merge"))
         forms.append(_button("Close without merging", "close", hid, tone="danger"))
     named = _named(hub, row, project, p)
-    # who each act was done as, in words, with the person the practice mapped the login to
+    # who each act was done as, in words, with the person the organization mapped the login to
     reviews = [f"{'Approved' if r.get('state') == 'APPROVED' else 'Asked for changes'} as "
                f"{lb.stage.as_words(hub, (r.get('user') or {}).get('login'))}."
                for r in p.get("reviews") or [] if (r.get("user") or {}).get("login")
@@ -129,7 +129,7 @@ def show(hub, member, query):
             {"name": "branch", "label": "Branch", "help": "Leave it empty and the stand-in makes one from the title."},
             {"name": "author", "label": "Who opened it (GitHub login)", "suggest": people, "required": True,
              "value": people[0] if people else "",
-             "help": "A login the practice has mapped to a person, or Nova treats it as a stranger's pull request."},
+             "help": "A login the organization has mapped to a person, or Nova treats it as a stranger's pull request."},
             {"name": "diff", "label": "Its change (optional)", "kind": "textarea",
              "help": "Paste a diff, or leave it empty and the stand-in makes a small one from the title and branch."}]}]})
     return {"intro": INTRO,

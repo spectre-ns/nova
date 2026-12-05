@@ -1,6 +1,6 @@
-"""Workflow definitions: how a practice writes down the way it works.
+"""Workflow definitions: how an organization writes down the way it works.
 
-A workflow is a TOML document a practice manager can read and edit. It is written as its record's states and the
+A workflow is a TOML document an administrator can read and edit. It is written as its record's states and the
 edges between them (``nova/states.py``): a state is where the record waits, with the work done there; an edge
 is a way out of it, with the automations that run on the way. That text is compiled to steps, which are what a run
 walks and what the rest of this page describes: the work on a state is a step, and so is each automation of an edge.
@@ -28,7 +28,7 @@ follows whatever moves the record there, an edge's automations follow the work t
 its ``when`` holds; otherwise it is skipped.
 
 A workflow starts by hand (``trigger.starters``), on an event (``trigger.event``, e.g. ``record.created:Observation``
-or one from the practice's event catalogue) when ``trigger.when`` holds, or on a schedule (``trigger.schedule``,
+or one from the organization's event catalogue) when ``trigger.when`` holds, or on a schedule (``trigger.schedule``,
 ``"hourly"``, ``"every 15m"`` / ``"every 2h"`` (15 minutes to 24 hours), ``"daily 07:00"``, ``"weekdays 07:00"``,
 ``"weekly mon 08:00"`` / ``"weekly mon,wed,fri 08:00"``, ``"monthly 1 09:00"`` / ``"monthly last 17:00"``; each fires
 once per slot), once per record of ``trigger.for_each`` matching ``trigger.where``. Such a workflow that people may
@@ -97,11 +97,11 @@ revised is approved again. Its ``role``, if given, gets a notice saying what the
 ``waited_for``: the items it waited on. ``timeout = "2d"`` ends a wait on ``until`` anyway after that long; its output's
 ``timed_out`` says which way it ended (``when = "chase.timed_out"``). A wait may instead wait for a time: ``for = "3d"``,
 or ``at = "{{input.appointment}} - 1d"`` (one placeholder giving a date, a wall time or an instant, optionally moved
-by ``+``/``-`` a duration); the clock's tick ends it then, in the practice's time zone.
+by ``+``/``-`` a duration); the clock's tick ends it then, in the organization's time zone.
 
 A task or gate may have a deadline (``due = "2d"``, ``"4h"``, ``"30m"``), or be due by a date the record (or the run)
 holds, as a wait's ``at`` is written: ``due = "{{record.due}}"`` or ``"{{record.due}} - 2d"`` (a date is due at the
-end of that day, in the practice's time zone; worked out as the work is opened, and with no such date the work has no
+end of that day, in the organization's time zone; worked out as the work is opened, and with no such date the work has no
 due time); when it passes, the item is flagged overdue
 ``not_by`` lists earlier steps whose doer may not also do this one, and may name ``run`` (whoever started the run)
 and ``record.editors`` (whoever wrote the record as it stands: created it or changed its fields since it was last in
@@ -117,7 +117,7 @@ offers the item first to that member (still only if eligibility allows): an agen
 could take the work, and the step is not ``persons_only`` or signed by a person. A task with ``assign_to`` and no ``role`` is
 that one person's own work (reading a document they must follow, and signing that they did): it goes to them if they
 are an active person, nobody else takes it or is given it, and it has no ``escalate_to`` (with nobody to do it, the
-practice's escalation role is told).
+organization's escalation role is told).
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-# Project management: issue tracking for the work a practice does that is not a record of its own business (a website, an office
+# Project management: issue tracking for the work an organization does that is not a record of its own business (a website, an office
 # move, a round of fixes). Projects hold issues, and an issue is an epic, a story, a bug, a task or a subtask that goes
 # from To do to Done on its own page, each move validated, in the History, and in its assignee's inbox. A project's code
 # starts its issues' keys (WEB-12), and its workflow is the one they walk: a simple one, or one with a review done by
@@ -9,7 +9,7 @@
 # Who owns what: an epic and a bug or a task is a project's, a story is an epic's and a subtask is a story's (the core's
 # owner), each issue keyed by its root project's code.
 #
-# It installs alone and knows nothing about any one practice: it needs only the core (a key from a scope record, a
+# It installs alone and knows nothing about any one organization: it needs only the core (a key from a scope record, a
 # workflow chosen by one, and, to close an epic by automation, a workflow finishing another record's open work, contract
 # 1.6). Its views are the plain ones; the board of one project, "my work" and the
 # release's own page arrive with the core they need.
@@ -249,7 +249,7 @@ id = "project-management-work"
 name = "Project work"
 description = "Issues and the hours logged on them. Business data."
 
-[grants.everyone]   # everyone who works here may see what the practice is working on
+[grants.everyone]   # everyone who works here may see what the organization is working on
 read = ["project-management", "project-management-work"]
 
 [grants.project-management-member]

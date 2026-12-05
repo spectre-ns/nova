@@ -60,7 +60,7 @@ MESSAGES = [
 CHATS = [{"id": CID, "agent": "a1", "title": "A conversation " + LONG, "agent_name": "Config assistant",
           "updated_at": "2026-12-02T10:00:00Z"},
          {"id": "ch-aaaaaaaaaaaa", "agent": "a2", "title": "Another", "agent_name": "Researcher", "updated_at": "2026-12-01T10:00:00Z"}]
-AGENTS = [{"id": "a1", "name": "Config assistant", "title": "", "about": "Drafts changes to how this practice is set up. " + LONG,
+AGENTS = [{"id": "a1", "name": "Config assistant", "title": "", "about": "Drafts changes to how this organization is set up. " + LONG,
            "kinds": [{"id": "configuration", "label": "Configuration"}]},
           {"id": "a2", "name": "Researcher", "title": "Reads the web", "about": "Reads the web",
            "kinds": [{"id": "internet", "label": "Internet"}]},

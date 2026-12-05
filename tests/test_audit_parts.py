@@ -633,7 +633,7 @@ def test_report_standard_for_every_combination(aud):
 FILE = {"year_end": "2025-12-31", "conclusion": "unmodified", "basis": "aspe"}
 NAME = "Lighthouse Print Shop Ltd."
 FRAME = "Canadian accounting standards for private enterprises"
-FIRM_LINE = "the firm, Chartered Professional Accountants"  # with no practice named: the settings are the practice's
+FIRM_LINE = "the firm, Chartered Professional Accountants"  # with no organization named: the settings are the organization's
 
 
 def _report(aud, corp=True, **more):

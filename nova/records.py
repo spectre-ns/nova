@@ -1,8 +1,8 @@
-"""The practice's records, behind one small interface.
+"""The organization's records, behind one small interface.
 
 Records are JSON documents with a ``resourceType`` and an ``id``. A general practice uses FHIR R4 resources (Patient,
 Appointment, Composition, MedicationRequest...), so the same records can live in the hub's own database (the local
-backend) or on a FHIR server such as Medplum, without the workflows noticing. Other kinds of practice define their own
+backend) or on a FHIR server such as Medplum, without the workflows noticing. Other kinds of organization define their own
 record types, which stay on the local backend (or a back-office system such as ERPNext, later).
 
 Every record type belongs to a *data class* (demographics, clinical, billing...): permissions are granted per data

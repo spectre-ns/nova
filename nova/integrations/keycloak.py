@@ -1,8 +1,8 @@
-"""Keycloak as the practice's identity provider (optional).
+"""Keycloak as the organization's identity provider (optional).
 
 Each member becomes a Keycloak principal:
 
-* a person is a **user** in the realm (username = member id), who signs in with the practice's own password policy, MFA,
+* a person is a **user** in the realm (username = member id), who signs in with the organization's own password policy, MFA,
   etc., all of it Keycloak's job;
 * an agent or service is a **confidential client** ``member-<id>`` with a *service account*, so it has its own
   credentials, its own sessions in Keycloak's audit, and can be switched off in Keycloak as well as in the hub.
@@ -112,7 +112,7 @@ def client_credentials(base_url: str, realm: str, client_id: str, client_secret:
         return tok["access_token"]  # token exchange not enabled: the audience mapper below still names the hub
 
 
-def realm_export(hub, realm: str = "practice", hub_redirect: str = "http://localhost:8200/*") -> dict:
+def realm_export(hub, realm: str = "organization", hub_redirect: str = "http://localhost:8200/*") -> dict:
     """A Keycloak realm (import JSON) with every hub member: users for people, service-account clients for agents.
 
     No secrets are written: Keycloak generates client secrets on import, and people set passwords on first sign-in.
@@ -121,7 +121,7 @@ def realm_export(hub, realm: str = "practice", hub_redirect: str = "http://local
                        "config": {"included.client.audience": HUB_CLIENT, "access.token.claim": "true",
                                   "id.token.claim": "false"}}
     clients = [{
-        "clientId": HUB_CLIENT, "name": hub.practice.get("name", "Nova"), "enabled": True,
+        "clientId": HUB_CLIENT, "name": hub.organization.get("name", "Nova"), "enabled": True,
         "publicClient": False, "standardFlowEnabled": True, "serviceAccountsEnabled": False,
         "redirectUris": [hub_redirect], "protocolMappers": [audience_mapper],
         "attributes": {"standard.token.exchange.enabled": "true"},

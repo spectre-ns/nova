@@ -20,7 +20,7 @@ name = "status"
 type = "choice"
 choices = ["planned", "coded", "on-hold", "billable", "not-billable", "aborted", "billed", "entered-in-error", "unknown"]
 required = true
-help = "planned is to code, billable submitted; coded (to submit) and on-hold (held for billing staff) are the practice's own"
+help = "planned is to code, billable submitted; coded (to submit) and on-hold (held for billing staff) are the organization's own"
 
 [[field]]
 name = "code"

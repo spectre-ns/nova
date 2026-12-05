@@ -34,7 +34,7 @@ def find_page(hub, text: str, *, published: bool = False) -> dict | None:
 
 
 def company_pages(hub, cfg: dict) -> tuple[list[dict], list[str]]:
-    """``(pages, missing)``: the practice's named pages that exist and are published (the evidence a review measures against),
+    """``(pages, missing)``: the organization's named pages that exist and are published (the evidence a review measures against),
     and the names of those that are not there or are not published, so the review says so and does not guess."""
     pages, missing = [], []
     for name in cfg["company_pages"]:
@@ -51,8 +51,8 @@ SPACE_LINE = "Each month's contract batches sit in this space, and the proposals
 
 
 def space_of(hub, cfg: dict) -> dict | None:
-    """The practice's contracts space ([practice.contracts] space: a wiki space by its name or key, else a wiki page by its title or
-    key, so a practice that names a page keeps it), or None when it is not there."""
+    """The organization's contracts space ([organization.contracts] space: a wiki space by its name or key, else a wiki page by its title or
+    key, so an organization that names a page keeps it), or None when it is not there."""
     text = " ".join(str(cfg["space"] or "").split())
     if not text:
         return None
@@ -74,7 +74,7 @@ def ensure_space(hub, actor, cfg: dict, owner: str = "") -> dict:
         return found
     name = cfg["space"]
     if re.fullmatch(r"[A-Z]+-\d+", name):
-        raise ValueError(f"[practice.contracts] space names {name!r}, a key that is not there: name the space by its name, or make it")
+        raise ValueError(f"[organization.contracts] space names {name!r}, a key that is not there: name the space by its name, or make it")
     return hub.create_record(actor, "WikiSpace", {"name": name[:100], "description": SPACE_LINE})
 
 
@@ -106,7 +106,7 @@ def _note(agent: str, date: str, person: str, mark) -> str:
         return f"Drafted by {agent} on {date}{kept}."
     web = " and from pages on the web" if mark.get("web") else ""
     return (f"Drafted by {agent} on {date} from the agencies' own words{web}{kept}. An agent wrote it after reading words written "
-            f"outside the practice: check what it says before you rely on it.")
+            f"outside the organization: check what it says before you rely on it.")
 
 
 def readable(hub, text: str) -> str:
@@ -235,7 +235,7 @@ def _withdrawn_page(engine, run, hub, actor, ref, prop, title, body, params):
     by = f", and withdrawn by {person} before it was kept" if person else ", and the proposal was withdrawn before it was kept"
     how = f"A draft that was never kept: drafted by {agent} on {date}{by}."
     if outside:
-        how += (" An agent wrote it after reading words written outside the practice: no person checked it, so check what it says "
+        how += (" An agent wrote it after reading words written outside the organization: no person checked it, so check what it says "
                 "before you rely on it.")
     kept = _compose(engine, text, {"agent": agent, "date": date}, how)
     hub.update_record(actor, ref, {**prop, "body": kept}, run_id=run.get("id"))

@@ -1,5 +1,5 @@
 """OpenTeams' demo: the company's own invented data, made after the modules' demos and in place of the ones named in
-``DEMO_REPLACES`` (written for any practice: a clinic's handbook, a lab result's procedure, a tax enquiry). A client
+``DEMO_REPLACES`` (written for any organization: a clinic's handbook, a lab result's procedure, a tax enquiry). A client
 engagement (private to the people on it), an internal platform and a community release, as projects with a sprint, epics,
 stories and bugs; a handbook, a statement of work and a few client contacts; and the whole path from an idea to finished
 work with no model and no network: a researcher's kept answer and a plan made with it as draft wiki pages, an epic planned
@@ -13,7 +13,7 @@ from nova import connectors, schema
 from nova.expr import shift_date
 from nova.hub import member_ref
 
-# the modules' own demos are generic; this practice's demo makes its own, for the modules it runs
+# the modules' own demos are generic; this organization's demo makes its own, for the modules it runs
 DEMO_REPLACES = ["project-management", "wiki", "dms", "crm"]
 ACTOR = {"id": "overlay:openteams", "kind": "automation", "name": "Demo", "status": "active"}
 
@@ -115,7 +115,7 @@ def _projects(hub, make, people, owners, client) -> None:
                        ["project-management-triage", "project-management-breakdown", "project-management-release-notes", "project-management-sprint-summary"],
                        boss)
     agent = _agent(hub, "project-management-member", "projects-agent", "Project agent", ["project-management-work"], boss)
-    # the practice's researcher (an agent that answers and plans in a chat and reads the projects it and the person may
+    # the organization's researcher (an agent that answers and plans in a chat and reads the projects it and the person may
     # both reach), when it has one: on the private engagement as the assistant is, or it could read nothing of it
     researcher = [m["id"] for m in hub.members("agent")
                   if m["id"] == "projects-researcher" and m.get("status") == "active"]
@@ -426,7 +426,7 @@ def _projects(hub, make, people, owners, client) -> None:
 
 
 def _github_pulls(hub, comm_code: str, stories: list[str]) -> list[str]:
-    """The pull requests of the practice's repository for ``comm_code``'s project, made by the github connector's own
+    """The pull requests of the organization's repository for ``comm_code``'s project, made by the github connector's own
     stand-in (no network, no token; the connector refuses it where the overlay does not say ``stand_in = true``), one for
     each story in the order the module names them: a draft, one with review asked for, one with changes requested, an
     approved one, a merged one, one whose checks fail and one closed without merging (a shorter list makes fewer: the demo
@@ -526,7 +526,7 @@ A release is signed by the project lead, once nothing in it is open.
 
 
 def _wiki_helper(hub, owners) -> None:
-    """A document agent over every wiki page, as a practice would make one: proposed by one policy owner and approved by
+    """A document agent over every wiki page, as an organization would make one: proposed by one policy owner and approved by
     another, each of whom reads every page (a person is asked to read what they approve), through the hub's own calls,
     so the track holds both and verifies. Anyone who works here may talk with it. With fewer than two policy owners who
     can read every page there is nobody to approve it, and the demo makes none."""
@@ -552,7 +552,7 @@ def _wiki_helper(hub, owners) -> None:
 
 # ---------------------------------------------------------------------------------- from an idea to finished work
 def _path(hub, owners, made) -> None:
-    """The start of the path the practice's modules walk: a researcher's kept answer, a plan made with the researcher, an
+    """The start of the path the organization's modules walk: a researcher's kept answer, a plan made with the researcher, an
     epic planned from it, and a question waiting for research, each only where the module that makes it is run. All
     draft wiki pages, made with no model and no network. The work that follows the epic (its stories, their pull requests, the epic one
     story from closing) is the projects demo's, above."""
@@ -608,7 +608,7 @@ settled here."""
         # the plan a person made with the project researcher: its last answer is the whole page, and the person kept it
         # ("Keep as a wiki page"), built by the keep code as the chat's keep builds it, a draft in the person's name
         # marked as written after the researcher read the web (it reads the web, so it writes nothing itself). Where the
-        # practice has no researcher, a person makes the page and says so
+        # organization has no researcher, a person makes the page and says so
         found = hub.key_of(f"WikiPage/{research['id']}") if research else None
         entry_points = "https://docs.example.org/plugins/entry-points"   # a page the researcher read on the web
         sources = "\n".join([f"- [[{found}]]"] * bool(found) + [f"- {entry_points}"])

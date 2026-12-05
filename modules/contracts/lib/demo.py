@@ -1,11 +1,11 @@
 """The module's demo: the contracts space page, the company's own sample pages under it (a capability statement and three
 past-performance pages, general terms and invented projects for invented clients, no real agency, contract or award number) and
-two batches under the space: last month's, closed (SBIRB-1), and this month's, collected from the stand-in (SBIRB-2). Made only where the practice says ``stand_in = true`` in ``[practice.contracts]`` (nothing is read from SBIR.gov then),
-and only for what a practice has: it reaches its people by role and returns when it cannot."""
+two batches under the space: last month's, closed (SBIRB-1), and this month's, collected from the stand-in (SBIRB-2). Made only where the organization says ``stand_in = true`` in ``[organization.contracts]`` (nothing is read from SBIR.gov then),
+and only for what an organization has: it reaches its people by role and returns when it cannot."""
 
 from nova.hub import member_ref
 
-# the pages' sample text; {who} is the practice's own name (``pages_as``), so the module names no practice
+# the pages' sample text; {who} is the organization's own name (``pages_as``), so the module names no organization
 PAGES = {
     "Capability statement": """
 {who} builds and maintains open-source software and the cloud infrastructure it runs on. This page is sample text for a
@@ -65,7 +65,7 @@ one it found. Models were tested on public data and released with their code, wi
 
 
 def pages_as(who: str) -> dict:
-    """The sample pages as ``who`` (the practice's name; "We" when it has none) would write them."""
+    """The sample pages as ``who`` (the organization's name; "We" when it has none) would write them."""
     return {title: body.replace("{who}", who) for title, body in PAGES.items()}
 
 
@@ -83,7 +83,7 @@ def _earlier_batch(hub, cfg: dict, lead: dict) -> None:
     """Last month's batch (SBIRB-1), closed, holding two topics the stand-in's feed still offers, so this month's batch shows some left out.
     Made the way a real one is: the lead starts the monthly workflow (the engine's clock set a month back while it runs), the
     collection writes the topics the same way, the module's model-free analyst drafts a review the lead drops (the batch's page then
-    holds the topics table alone), and the lead rejects the batch ("No topic picked"). It needs the analyst agent a practice with the module has; without one nothing is made."""
+    holds the topics table alone), and the lead rejects the batch ("No topic picked"). It needs the analyst agent an organization with the module has; without one nothing is made."""
     lb, engine = lib, hub.engine   # noqa: F821
     analyst = next((m for m in hub.members("agent") if m.get("status") == "active" and "contracts-analyst" in (m.get("roles") or [])
                     and hub.is_web_agent(m)), None)
@@ -140,8 +140,8 @@ def make(hub) -> None:
         pages[title] = hub.create_record(me, "WikiPage", data)
         return pages[title]
 
-    home = lb.pages.ensure_space(hub, me, cfg, lead["id"])   # the practice's contracts space: each month's batch goes in it
-    who = " ".join(str((hub.practice or {}).get("name") or "").split()) or "We"
+    home = lb.pages.ensure_space(hub, me, cfg, lead["id"])   # the organization's contracts space: each month's batch goes in it
+    who = " ".join(str((hub.organization or {}).get("name") or "").split()) or "We"
     for title, body in pages_as(who).items():
         if title in cfg["company_pages"]:
             page(title, body, home)

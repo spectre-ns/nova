@@ -7,7 +7,7 @@ record schemas (Apache Avro 1.11 JSON form), versioned with ``CORE_CONTRACT``:
     nova contract export                  the core's base types
     nova contract export --overlay <dir>  and the overlay's (or --module's) types, each naming the base it extends
 
-A pack says which contract it was written for (``requires_core = "1"`` in ``[practice]``, or ``[module]``); a core
+A pack says which contract it was written for (``requires_core = "1"`` in ``[organization]``, or ``[module]``); a core
 with another major version refuses to load it rather than read its records wrongly. Within a major version the
 contract only grows: a new optional base field (with a default) is a minor change.
 
@@ -34,7 +34,7 @@ CORE_CONTRACT = "1.19"  # 1.1: a decimal field (exact text) and a table field (a
 # record's whole subtree (``via`` its type's own tree field), clock work a module brings (``TICKS``), a credentialed
 # outside client for module code (``Hub.outside``), the workflow action ``record.advance`` (with ``say``, the words its move's History gives), a record page's side panels a module
 # brings (``PANELS``), and work for an agent that
-# reads outside words (a step's ``internet``, an automation's ``unread``, a module's ``OUTSIDE`` and ``UNREAD``); a practice's ``[internet]`` is pinned, and a pack
+# reads outside words (a step's ``internet``, an automation's ``unread``, a module's ``OUTSIDE`` and ``UNREAD``); an organization's ``[internet]`` is pinned, and a pack
 # written for an earlier core with an empty ``tools`` list on an ``[[internet.mcp]]`` must name its tools (until it does that server
 # gives none); 1.7: a workflow's ``trigger.start_guard`` (a guard that may refuse a start in its own words); 1.8: an
 # agent profile's ``thinking`` and ``max_thinking`` (low, medium or high), and a chat's thinking level; 1.9: a reference field's ``back`` (the record it names lists, under those words, the records naming it,
@@ -47,7 +47,7 @@ CORE_CONTRACT = "1.19"  # 1.1: a decimal field (exact text) and a table field (a
 # has settled (``Engine.after_advancing``), and lists sort the numbers in text by value (``nova.natural``);
 # 1.12: a move's ``only_by`` (only a member a field of the record names, or one holding a role, makes it), a trigger's
 # ``where_says`` (the sentence a start refused by its ``where`` says), a type under another names a workflow of its own
-# (``workflow`` is no longer fixed to its parent's), and a module's ``UPGRADES`` run as a practice's do, and when a module
+# (``workflow`` is no longer fixed to its parent's), and a module's ``UPGRADES`` run as an organization's do, and when a module
 # is installed (what a new version does to the records an older one left), a module names the workflows it ``replaces``,
 # a record's own ``[[check]]`` may name code (``code``, given the record and what it was) and a type's page offers to add
 # under it only while ``adds_when`` holds, and a table's column may say ``row_key`` (a row of its grid left without it is
@@ -61,11 +61,11 @@ CORE_CONTRACT = "1.19"  # 1.1: a decimal field (exact text) and a table field (a
 # 1.15: the workflow action ``record.comment`` (a comment appended to a record's thread, by the person who made the move)
 # 1.16: a core base type Page; types under a base that names a parent share one tree
 # 1.17: a widget's ``every_kind`` (a table or tree of a type in a tree of kinds lists every kind of page the reader may read)
-# 1.18: a practice's ``[internet.comments] agents = [...]`` (a web agent listed there answers a person's @ of it with a comment in that thread, and writes nothing else)
+# 1.18: an organization's ``[internet.comments] agents = [...]`` (a web agent listed there answers a person's @ of it with a comment in that thread, and writes nothing else)
 # 1.19: a record type's ``owner`` (and ``hidden``; ``part_of`` is the older spelling of both): a required reference ``owned_by``, a key and a workflow taken from the nearest owner
 # (``key = { from = "owner" }``, ``workflow = { id, from = "owner" }``); a type's permitted ``[links]`` (a module links only to core types, its own and the modules it requires); a core root type
 # ``Record``; an attachment field's ``office`` flag; the base organization (``base = "base"``, an overlay's ``requires``), connectors (``connector.toml``), an overlay's ``scripts/``;
-# a practice's words for what a module brings: ``[types.<Id>]`` (key, label, plural, summary, and the pattern of a number series) and ``[role_words.<id>]`` (name, description); and a module's or connector's ``replaces_types``
+# an organization's words for what a module brings: ``[types.<Id>]`` (key, label, plural, summary, and the pattern of a number series) and ``[role_words.<id>]`` (name, description); and a module's or connector's ``replaces_types``
 # (an upgrade turns the records of a type it renamed into the new one in place, ``record.retyped``)
 NAMESPACE = "ca.nova.core"
 

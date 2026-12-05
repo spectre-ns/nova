@@ -119,7 +119,7 @@ def tables(ns: types.SimpleNamespace, overlay_id: str, where: str) -> dict[str, 
 
 
 def merge(pack, ns: types.SimpleNamespace, overlay_id: str, where: str) -> None:
-    """Add the scripts' tables to the practice's. A script may not replace what the pack (or its code) defines."""
+    """Add the scripts' tables to the organization's. A script may not replace what the pack (or its code) defines."""
     new = tables(ns, overlay_id, where)
     for what, table in new.items():
         have = getattr(pack, what)

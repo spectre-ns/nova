@@ -36,7 +36,7 @@ LIBS = Path.home() / ".cache" / "practicehub-video" / "chromelibs" / "lib"
 STILLS = [0.5, 1.5, 3, 5, 8]
 FPS, SECONDS = 30, 8
 NAME = "closing-nova"
-LONG = {"title": f"{C.NAME} Practice Platform",
+LONG = {"title": f"{C.NAME} Organization Platform",
         "beats": ["Agents draft every return and reconciliation.", "People review, decide and sign.",
                   f"{C.NAME} files, follows up and keeps the record."],
         "cta": "Book a walkthrough at nova.example: thirty minutes, your own workflows."}

@@ -1,4 +1,4 @@
-"""The device maker: a rich practice for the rules tests that need one (tests/packs/device-maker, a fixture; it was the
+"""The device maker: a rich organization for the rules tests that need one (tests/packs/device-maker, a fixture; it was the
 medical-device pack until that was withdrawn). A fixture ``company``, its demo as the pack leaves it: a released
 spirometer, a device in design, two lots built, and two complaints (one decided reportable, its reports drafted; one
 waiting for the decision); and the helpers that walk it."""

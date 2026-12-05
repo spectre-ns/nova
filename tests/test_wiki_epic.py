@@ -488,7 +488,7 @@ def test_a_run_is_read_once_by_a_viewer_however_many_of_its_events_are_shown(pla
 
 def test_a_policy_owner_out_of_the_project_still_reads_the_track_in_full_which_is_their_audit(plan, web):
     src, run, ref, walled = _private_epic(plan)
-    plan.authz.write([("practice:main", "policy_owner", member_ref("ana"))])
+    plan.authz.write([("organization:main", "policy_owner", member_ref("ana"))])
     assert plan.is_policy_owner(plan.member("ana"))
     code, theirs = call(web, "GET", "/api/events?limit=2000", tok(plan, "ana"))
     assert code == 200 and "SECRETLAKE" in theirs

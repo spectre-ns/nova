@@ -4,7 +4,7 @@ The inventory module (`modules/inventory`) keeps parts, the lots and serials tha
 the ledger of stock moves and builds that change them. On top of the ledger it buys (suppliers, the sources a part is
 bought from, purchase orders), receives (goods receipts, the tests a part's stock is put through and the results
 recorded on each lot) and deals with stock that does not conform (nonconformances). This page says how much of that a
-practice is asked to do at each level, and which clause of ISO 13485 and 21 CFR 820 (the QMSR) or Part 11 each control
+organization is asked to do at each level, and which clause of ISO 13485 and 21 CFR 820 (the QMSR) or Part 11 each control
 answers. The README's inventory section describes the ledger itself.
 
 ## How much is asked: the policy
@@ -62,8 +62,8 @@ switch its author set stays as set. Basic has no tolerances, so they stay empty 
   equipment of its own, so it may name any record. It is recorded only when that record is equipment kept with a
   calibration due date (a date field `calibration_due`), is in service (in its type's in-use state, else the state it
   starts in), and its calibration was not due before the day it was tested. Under a policy that inspects deliveries, a
-  measured value (a test with limits) must name its equipment wherever the practice keeps equipment as records. A
-  practice without equipment records writes the instrument's identifier (`equipment`) instead; that cannot be checked.
+  measured value (a test with limits) must name its equipment wherever the organization keeps equipment as records. A
+  organization without equipment records writes the instrument's identifier (`equipment`) instead; that cannot be checked.
 - **Release or reject** (`inventory-receive`): under `inspection`, the lot waits in inspection. Quality releases it
   once every required test has passed, and the releaser is someone other than whoever received it (when a second
   person is asked for). Or quality rejects it, and it is held. A rejected lot is still to come on its order line.
@@ -109,7 +109,7 @@ The `inventory-nonconformance` workflow walks it.
    The outcomes are:
    - **close**;
    - **close with corrective action**: only once a corrective action is linked (`[[link]]` `corrective-action`, to
-     any record, the core's Record: a qms CAPA, or whatever a practice keeps one in);
+     any record, the core's Record: a qms CAPA, or whatever an organization keeps one in);
    - **reopen**: back to open, its stock held again.
 
    The disposition cannot be changed after it is signed.
@@ -157,26 +157,26 @@ unless marked; 21 CFR 820 (QMSR) incorporates ISO 13485 by reference.
 
 ## What the software does not satisfy alone
 
-The module keeps the records and enforces the sequence. These things are the practice's to do, or are outside what the
+The module keeps the records and enforces the sequence. These things are the organization's to do, or are outside what the
 module covers:
 
-- **The quality system around it (4.1.6, 4.2, 6.2).** The practice writes its own procedures, trains its people on
+- **The quality system around it (4.1.6, 4.2, 6.2).** The organization writes its own procedures, trains its people on
   them, and validates Nova for its intended use: its policy, its roles and its workflows as configured. The tests
   here are evidence for that validation, not a substitute for it.
 - **Signing over the API (11.200).** A signature made over the API is authenticated by the call's bearer token. The
-  passphrase is not typed again. A practice that signs through an API client needs its own controls over those
+  passphrase is not typed again. An organization that signs through an API client needs its own controls over those
   tokens, or should sign on the page only.
 - **Distribution records, UDI and nonconforming product after delivery (7.5.8, 7.5.9.2, 8.3.3).** The module does not sell or
   ship. It keeps no distribution records and assigns no UDI, so it cannot find where delivered product went. A
   complaint process can open a nonconformance for stock still on hand. Recall and advisory notices belong to the
-  practice's own processes.
+  organization's own processes.
 - **Calibration (7.6).** Inventory checks the equipment a result names against its calibration due date and its
   status. Calibrating it, judging what it measured once it is found out of tolerance, and keeping the equipment
-  records belong to the practice (a practice that needs it keeps an `Equipment` type and asks for each calibration when it
+  records belong to the organization (an organization that needs it keeps an `Equipment` type and asks for each calibration when it
   falls due). A result that names only an identifier is not checked.
 - **Retention.** Records are never deleted, but Nova sets no retention period and never disposes of anything when
-  one ends. The practice sets its own and keeps the database and its backups for that long.
+  one ends. The organization sets its own and keeps the database and its backups for that long.
 - **Builds and inspection.** A build is signed before what it made is used when the policy inspects. It is not routed
   through receiving inspection, and no test results are recorded against a built lot.
 - **Complaints and CAPA themselves.** A complaint record and a corrective-action process are not part of inventory.
-  The nonconformance links to whatever record a practice keeps for them (the qms module's CAPA, for instance).
+  The nonconformance links to whatever record an organization keeps for them (the qms module's CAPA, for instance).

@@ -1,7 +1,7 @@
 """The quality module's internal audits and management reviews (qms 6 to 10): each walked by its own workflow and signed
 by a person; an audit's nonconformities open CAPAs that say where they came from; a review counts the quality records
-for its period, whichever of them the practice has, and the other records the practice names, and is held only once it
-covers each input the practice names."""
+for its period, whichever of them the organization has, and the other records the organization names, and is held only once it
+covers each input the organization names."""
 
 import re
 from datetime import date, timedelta
@@ -413,7 +413,7 @@ def test_a_management_review_counts_its_period_is_held_and_approved_by_top_manag
 def test_a_review_s_attendees_are_each_ticked_and_saving_keeps_every_one(quality, server):
     """A list of members (list = true) is a choice of several: the form ticks every one it holds, and saving keeps
     every one sent, on the edit form and on a move's screen alike (it once kept the last one). Recording it as held,
-    "Held on" starts at the practice's today while the review holds none (it once started empty)."""
+    "Held on" starts at the organization's today while the review holds none (it once started empty)."""
     hub = quality
     rana = M(hub, "rana")
     r = hub.create_record(rana, "ManagementReview", {
@@ -437,7 +437,7 @@ def test_a_review_s_attendees_are_each_ticked_and_saving_keeps_every_one(quality
     screen = call(server, "GET", f"{url}/move?to=held", tok)[1]
     assert picked(screen) == ["noor"]
     held_on = re.search(r'<input type="date" name="held_on"[^>]*>', screen).group(0)
-    assert f'value="{hub.engine.now().date().isoformat()}"' in held_on, held_on  # starts at the practice's today
+    assert f'value="{hub.engine.now().date().isoformat()}"' in held_on, held_on  # starts at the organization's today
     assert not hub.records.read("ManagementReview", r["id"]).get("held_on")      # which the screen alone shows
     who = re.findall(r'name="(assign:[^"]+)"', screen)  # the approval goes to a person, chosen here
     code, _ = call(server, "POST", f"{url}/move", tok, form=[
@@ -510,7 +510,7 @@ def test_a_management_review_sent_back_is_prepared_again(quality):
     assert _figures(rec)[f"actions decided by the previous review ({first['meta']['key']})"] == 0
 
 
-def test_review_figures_count_only_the_types_the_practice_has(quality, monkeypatch):
+def test_review_figures_count_only_the_types_the_organization_has(quality, monkeypatch):
     hub = quality
     rana = M(hub, "rana")
     today = date.today()
@@ -521,7 +521,7 @@ def test_review_figures_count_only_the_types_the_practice_has(quality, monkeypat
     run = open_run(hub, "qms-management-review", ref)
     act = hub.pack.actions["qms.review-figures"]
     me = hub.engine.automation_actor(run)
-    # more types counted the same way when the practice has them (documents, here); one it lacks is passed over
+    # more types counted the same way when the organization has them (documents, here); one it lacks is passed over
     asked = {"count": [{"type": "Document", "topic": "changes"}, {"type": "Complaint", "topic": "complaints"}]}
 
     def documents():
@@ -538,7 +538,7 @@ def test_review_figures_count_only_the_types_the_practice_has(quality, monkeypat
         was.get("controlled documents in the period, now: Draft", 0) + 1
     with pytest.raises(ValueError, match="not a topic"):
         act(hub.engine, run, None, {"count": [{"type": "Document", "topic": "paperwork"}]}, me)
-    # a practice whose packs have neither CAPAs nor audits: nothing of them is counted, and nothing fails
+    # an organization whose packs have neither CAPAs nor audits: nothing of them is counted, and nothing fails
     real = hub.record_type
     monkeypatch.setattr(hub, "record_type", lambda t: None if t in ("CAPA", "Audit") else real(t))
     act(hub.engine, run, None, {}, me)
@@ -554,12 +554,12 @@ QMS_FIGURES = [f"{kind} actions {what}" for kind in ("corrective", "preventive")
         "opportunities for improvement found"))]
 
 
-def test_a_practice_names_more_records_its_reviews_count_and_one_that_names_none_gets_the_same_figures(quality,
+def test_an_organization_names_more_records_its_reviews_count_and_one_that_names_none_gets_the_same_figures(quality,
                                                                                                     monkeypatch):
-    """``[[practice.qms.review_figures]]`` in a practice's pack (qms 8): each more type its reviews count, under a topic
+    """``[[organization.qms.review_figures]]`` in an organization's pack (qms 8): each more type its reviews count, under a topic
     of the figures, in its own words, by the date field it names (a record without that date is not counted), and by
-    the choice fields it names (by default, the state each is in now). A type the practice lacks is passed over, and a
-    setting that cannot be counted says why. A practice that names none gets qms's own figures, as before."""
+    the choice fields it names (by default, the state each is in now). A type the organization lacks is passed over, and a
+    setting that cannot be counted says why. An organization that names none gets qms's own figures, as before."""
     hub = quality
     rana = M(hub, "rana")
     today = date.today()
@@ -574,14 +574,14 @@ def test_a_practice_names_more_records_its_reviews_count_and_one_that_names_none
     hub.create_record(rana, "CAPA", {"title": "C", "kind": "preventive", "problem": "P", "opened": "2020-01-01"})
 
     def counted(setting=None):
-        practice = {k: v for k, v in hub.db.get_setting("practice").items() if k != "qms"}
-        hub.db.set_setting("practice", {**practice, **({"qms": setting} if setting is not None else {})})
+        organization = {k: v for k, v in hub.db.get_setting("organization").items() if k != "qms"}
+        hub.db.set_setting("organization", {**organization, **({"qms": setting} if setting is not None else {})})
         out = act(hub.engine, run, None, {}, me)
         rows = hub.records.read(*ref.split("/"))["figures"]
         assert out == {"figures": len(rows)}
         return rows
 
-    assert "qms" not in hub.practice  # the clinic's pack names none: qms's own figures, and only those
+    assert "qms" not in hub.organization  # the clinic's pack names none: qms's own figures, and only those
     plain = counted()
     assert [x["measure"] for x in plain] == QMS_FIGURES and counted({}) == plain == counted({"review_figures": []})
     state = hub.records.read("CAPA", dated["id"])["status"]
@@ -591,7 +591,7 @@ def test_a_practice_names_more_records_its_reviews_count_and_one_that_names_none
         {"type": "CAPA", "topic": "corrective-action", "measure": "actions dated", "date": "opened",
          "by": ["kind", "status"]},
         {"type": "CAPA", "topic": "other", "measure": "corrective and preventive actions"},
-        {"type": "Complaint", "topic": "complaints"}]})  # not a type of this practice's: passed over
+        {"type": "Complaint", "topic": "complaints"}]})  # not a type of this organization's: passed over
     assert rows[:len(plain)] == plain  # qms's own first, unchanged
     assert rows[len(plain):] == [
         {"topic": "corrective-action", "measure": "actions dated in the period", "count": 1},  # A: B has no date
@@ -614,17 +614,17 @@ def test_a_practice_names_more_records_its_reviews_count_and_one_that_names_none
                       ({"type": "CAPA", "topic": "other", "by": "kind"}, "by is a list of the choice fields"),
                       ({"type": "CAPA", "topic": "other", "where": "x"}, "where is not one of type, topic"),
                       ({"topic": "other"}, "each one names a type")):
-        with pytest.raises(ValueError, match=r"\[\[practice\.qms\.review_figures\]\]") as exc:
+        with pytest.raises(ValueError, match=r"\[\[organization\.qms\.review_figures\]\]") as exc:
             counted({"review_figures": [bad]})
         assert said in str(exc.value), str(exc.value)
 
 
 # ------------------------------------------------------------------------------------- the inputs every review covers
 def _names_inputs(hub, named):
-    """The practice names the inputs every management review covers ([practice.qms] review_inputs_required), or, for
+    """The organization names the inputs every management review covers ([organization.qms] review_inputs_required), or, for
     None, names none."""
-    practice = {k: v for k, v in hub.db.get_setting("practice").items() if k != "qms"}
-    hub.db.set_setting("practice", {**practice, **({"qms": {"review_inputs_required": named}} if named else {})})
+    organization = {k: v for k, v in hub.db.get_setting("organization").items() if k != "qms"}
+    hub.db.set_setting("organization", {**organization, **({"qms": {"review_inputs_required": named}} if named else {})})
 
 
 def _review(hub, **more):
@@ -643,9 +643,9 @@ def _inputs(hub, ref):
     return [(x["topic"], x.get("summary")) for x in hub.records.read(*ref.split("/")).get("inputs") or []]
 
 
-def test_a_review_starts_with_the_inputs_the_practice_names_and_is_not_held_until_each_says_what_it_showed(
+def test_a_review_starts_with_the_inputs_the_organization_names_and_is_not_held_until_each_says_what_it_showed(
         quality, server):
-    """``review_inputs_required`` in ``[practice.qms]`` (qms 9) names the inputs every management review covers, as
+    """``review_inputs_required`` in ``[organization.qms]`` (qms 9) names the inputs every management review covers, as
     ISO 13485 5.6.2 lists them. A review being prepared starts with a row for each, what it showed left to write; it
     is not recorded as held while one has no row, or says nothing, and the refusal names each, in words, on the
     move's screen too. Each written, it is held."""
@@ -690,12 +690,12 @@ def test_a_review_is_laid_out_only_with_the_inputs_it_has_no_row_for(quality):
     assert len(_inputs(hub, ref)) == 3
 
 
-def test_a_practice_that_names_no_inputs_gets_none_laid_out_and_holds_a_review_to_the_rows_it_wrote(quality):
-    """A practice that names none (the clinic's pack) gets no rows laid out, and its review is held as before: once it
+def test_an_organization_that_names_no_inputs_gets_none_laid_out_and_holds_a_review_to_the_rows_it_wrote(quality):
+    """An organization that names none (the clinic's pack) gets no rows laid out, and its review is held as before: once it
     has inputs, each saying what it showed. What a row showed may wait while the review is prepared."""
     hub = quality
     rana = M(hub, "rana")
-    assert "qms" not in hub.practice
+    assert "qms" not in hub.organization
     ref = _review(hub)
     assert _inputs(hub, ref) == []
     with refused("to move a management review to approval, fill in Inputs reviewed"):
@@ -713,10 +713,10 @@ def test_inputs_named_that_are_not_a_review_s_topics_say_so_and_the_review_is_no
     hub = quality
     ref = _review(hub, inputs=[{"topic": "feedback", "summary": "Good."}])
     _names_inputs(hub, ["feedback", "complaint-handling"])
-    with refused("[practice.qms] review_inputs_required: 'complaint-handling' is not a topic of a review's inputs"):
+    with refused("[organization.qms] review_inputs_required: 'complaint-handling' is not a topic of a review's inputs"):
         _hold(hub, ref)
     _names_inputs(hub, "feedback")
-    with refused("[practice.qms] review_inputs_required is a list of the topics every review covers"):
+    with refused("[organization.qms] review_inputs_required is a list of the topics every review covers"):
         _hold(hub, ref)
 
 

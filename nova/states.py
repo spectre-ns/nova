@@ -62,7 +62,7 @@ automations run side by side: each waits only for the work and for an earlier au
 one that fails holds up only what needs it; the record moves once they are all done. One that must wait for an
 earlier one on its edge without reading it names it: ``after = ["prescribe"]`` (only automations of the same edge).
 An automation that may fail names where the record goes if it does: ``on_fail = "callback"`` (a state). Its failure
-is still recorded and told to the practice, but the record moves there and the run goes on from there; what was
+is still recorded and told to the organization, but the record moves there and the run goes on from there; what was
 waiting on the automation to move the record along its edge does not run.
 
 A workflow may also only act (a sweep that must never move its record): its ``[start]`` has automations
@@ -177,7 +177,7 @@ def _loops(edges: list[dict], order: list[str]) -> set:
 
 
 def _additions(raw_states: list, raw_edges: list, problems: list[str]) -> tuple[list, list]:
-    """What a module adds to a workflow another part of the practice owns (``extends/workflows/<id>.toml``,
+    """What a module adds to a workflow another part of the organization owns (``extends/workflows/<id>.toml``,
     appended to its text): new states and edges, and work on a state it has (``[[state]] state = "<id>"`` with its
     ``[[state.work]]``) or automations on an edge it has (``[[edge]] edge = "<id>"`` with its ``[[edge.do]]``). An
     addition names what it adds to and adds; it changes nothing the workflow says."""

@@ -3,8 +3,8 @@
 The core draws it and knows nothing of what it is about. The module's ``show(hub, member, query)`` says what is on the
 page, as plain words in a small shape that is escaped here; its ``act(hub, member, verb, fields)`` does what a button or
 a form asks and returns the words to say it was done (or raises ``Invalid`` with what is wrong, which is shown with what
-was typed kept). Who may open it is the module's own ``exists`` (the practice has the page at all: if not, 404) and
-``may`` (the person may use it: if not, refused in words); both are asked of every call, so a page the practice does not
+was typed kept). Who may open it is the module's own ``exists`` (the organization has the page at all: if not, 404) and
+``may`` (the person may use it: if not, refused in words); both are asked of every call, so a page the organization does not
 have is never drawn, and one a person may not use is not offered to them.
 
 What ``show`` returns::
@@ -59,7 +59,7 @@ class ModulePages:
 
     # ------------------------------------------------------------------------------------------ who may
     def pack_page(self, mod: str, name: str):
-        """(id, spec) of the page the practice has, or NotFound (a page it does not have is not told apart from one that
+        """(id, spec) of the page the organization has, or NotFound (a page it does not have is not told apart from one that
         was never written)."""
         pid = f"{mod}.{name}"
         spec = (getattr(self.hub.pack, "pages", None) or {}).get(pid)

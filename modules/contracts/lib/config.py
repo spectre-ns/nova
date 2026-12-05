@@ -1,9 +1,9 @@
-"""What the practice says about its contracts (``[practice.contracts]``), checked, and the small clean-ups every other part uses.
+"""What the organization says about its contracts (``[organization.contracts]``), checked, and the small clean-ups every other part uses.
 
-The practice's table, as an overlay sets it::
+The organization's table, as an overlay sets it::
 
-    [practice.contracts]
-    name = "SBIR"                                     # what the practice calls these contracts: begins each batch's title ("SBIR topics: December 2026"); "Contract" when none
+    [organization.contracts]
+    name = "SBIR"                                     # what the organization calls these contracts: begins each batch's title ("SBIR topics: December 2026"); "Contract" when none
     stand_in = false                                  # true in a demo: no network, invented topics
     api = "https://api.www.sbir.gov/public/api"       # SBIR.gov's public API (no key)
     agencies = ["DOE", "NSF", "NASA"]                 # asked of the API one at a time; an export is kept to them too
@@ -14,7 +14,7 @@ The practice's table, as an overlay sets it::
     space = "SBIR opportunities"                      # the wiki page (title or key) each month's batch goes under; made, published, when not there
     company_pages = ["Capability statement", "Past performance: ..."]   # the published wiki pages (titles or keys) the review measures against
 
-Nothing here reads the network or the database beyond ``hub.practice``."""
+Nothing here reads the network or the database beyond ``hub.organization``."""
 
 import re
 import unicodedata
@@ -23,8 +23,8 @@ from urllib.parse import urlsplit
 DEFAULT_API = "https://api.www.sbir.gov/public/api"
 MAX_TOPICS = 200            # the topics table holds at most this many rows
 DEFAULT_TOPICS = 30
-NAME = "Contract"           # what the practice calls its contracts, when it names none
-SPACE = "{name} opportunities"   # the wiki page the batches sit under, when the practice names none
+NAME = "Contract"           # what the organization calls its contracts, when it names none
+SPACE = "{name} opportunities"   # the wiki page the batches sit under, when the organization names none
 PAGE_ROWS = 25              # solicitations asked for at a time (the API allows up to 50)
 MIN_ROWS = 5
 MAX_PAGES = 40              # pages read for one agency: a loop that never ends is no month's work
@@ -65,26 +65,26 @@ def _words(raw, key: str) -> list[str]:
     if isinstance(rows, str):
         rows = [rows]
     if not isinstance(rows, list) or not all(isinstance(r, str) for r in rows):
-        raise ValueError(f"[practice.contracts] {key} is a list of words, such as [\"DOE\", \"NSF\"]")
+        raise ValueError(f"[organization.contracts] {key} is a list of words, such as [\"DOE\", \"NSF\"]")
     return [" ".join(r.split()) for r in rows if r.strip()]
 
 
 def settings(hub) -> dict:
-    """The practice's contract settings, checked and filled in. Raises ValueError, in words, for one that cannot work."""
-    raw = (hub.practice or {}).get("contracts") or {}
+    """The organization's contract settings, checked and filled in. Raises ValueError, in words, for one that cannot work."""
+    raw = (hub.organization or {}).get("contracts") or {}
     if not isinstance(raw, dict):
-        raise ValueError("[practice.contracts] is a table")
+        raise ValueError("[organization.contracts] is a table")
     api = str(raw.get("api") or DEFAULT_API).strip().rstrip("/")
     parts = urlsplit(api)
     if parts.scheme != "https" or not parts.hostname or parts.username or parts.password or parts.query:
-        raise ValueError(f"[practice.contracts] api is the https address of SBIR.gov's public API, such as {DEFAULT_API}, "
+        raise ValueError(f"[organization.contracts] api is the https address of SBIR.gov's public API, such as {DEFAULT_API}, "
                          f"with no credentials or query in it, not {api[:60]!r}")
     try:
         most = int(DEFAULT_TOPICS if raw.get("max_topics") is None else raw.get("max_topics"))
     except (TypeError, ValueError):
-        raise ValueError("[practice.contracts] max_topics is a whole number, from 1") from None
+        raise ValueError("[organization.contracts] max_topics is a whole number, from 1") from None
     if not 1 <= most <= MAX_TOPICS:
-        raise ValueError(f"[practice.contracts] max_topics is a whole number from 1 to {MAX_TOPICS}")
+        raise ValueError(f"[organization.contracts] max_topics is a whole number from 1 to {MAX_TOPICS}")
     lead = str(raw.get("lead") or "").strip()
     name = " ".join(str(raw.get("name") or NAME).split())[:40] or NAME
     return {"name": name, "api": api, "stand_in": raw.get("stand_in") is True, "agencies": _words(raw, "agencies"),
@@ -94,7 +94,7 @@ def settings(hub) -> dict:
 
 
 def month_of(hub) -> str:
-    """The practice's month now, as ``2026-12``."""
+    """The organization's month now, as ``2026-12``."""
     return hub.engine.now().date().isoformat()[:7]
 
 

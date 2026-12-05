@@ -48,7 +48,7 @@ def test_the_chat_button_is_on_a_person_s_pages_only(hub):
     person(hub)
     b = Browser(portal_app(hub))
     _sign_in(b)
-    assert DOCK not in b.go("GET", "/me")[2]  # the portal: a patient talks with the practice, not its agents
+    assert DOCK not in b.go("GET", "/me")[2]  # the portal: a patient talks with the organization, not its agents
     assert ".chat-fab" in app.handle("GET", "/static/app.css", {}, b"")[2].decode()
 
 

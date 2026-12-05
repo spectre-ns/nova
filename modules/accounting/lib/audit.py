@@ -19,7 +19,7 @@ Completion (CAS 450, 560, 570, 580, 260, 265, 700, 705, 706, CSQM 2). Each item 
 misstatement, and a sample's projection another (:func:`project`); the total not corrected is weighed against
 materiality in code (:func:`misstatement_totals`, :func:`evaluate`), and an opinion cannot be unmodified when it
 reaches it. Code writes to those charged with governance, and drafts the auditor's report from its templates
-(:func:`audit_report`, :func:`report_standard`). Where the firm's policy says (``[practice.accounting.assurance]
+(:func:`audit_report`, :func:`report_standard`). Where the firm's policy says (``[organization.accounting.assurance]
 quality_review``), the engagement quality review is signed, by a reviewer off the team, before the report is dated.
 
 Every figure and every selection here is code's. A model words a memo (assurance-memo, with no figure in it) and a
@@ -183,7 +183,7 @@ def procedure(hub, ref) -> dict | None:
 
 # --------------------------------------------------------------------------------------------- the firm's policy
 def quality_review_kinds(hub) -> tuple:
-    """The kinds of engagement the firm's policy gives an engagement quality review (``[practice.accounting.assurance]
+    """The kinds of engagement the firm's policy gives an engagement quality review (``[organization.accounting.assurance]
     quality_review``; every audit, where it says nothing)."""
     said = (pack.settings(hub).get("assurance") or {}).get("quality_review")
     return tuple(said) if isinstance(said, (list, tuple)) else ("audit",)

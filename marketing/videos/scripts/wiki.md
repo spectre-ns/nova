@@ -177,9 +177,9 @@
 ## Scene 10: The company added the wiki
 
 - sign in as: omar (Omar Haddad, Regulatory and quality manager)
-- page: Settings → Practice (/settings/practice), at "Who the practice is"
+- page: Settings → Organization (/settings/organization), at "Who the organization is"
 - shots:
-  1. "Who the practice is": Kind medical device; Pack "ironbound: a custom overlay on the medical-device pack, version 4".
+  1. "Who the organization is": Kind medical device; Pack "ironbound: a custom overlay on the medical-device pack, version 4".
   2. An inset at the right shows the company's own pack file, overlays/ironbound/pack.toml, from its first line ("A custom overlay: it changes only what it says here"), with two lines lit: `base = "medical-device"` and `modules = ["wiki", "wiki-sop"]`. It stays up while the narration says the shared pack didn't change.
   3. On the last sentence the inset goes. Below, "Its modules, and why each is here": Document control, Quality, Inventory and Product lifecycle, "the medical-device pack builds on it"; Wiki, "the ironbound overlay adds it; Wiki to SOP builds on it"; Wiki to SOP, "the ironbound overlay adds it".
 - callouts:
@@ -188,9 +188,9 @@
 - narration: "One more thing. The medical device pack doesn't come with a wiki. This company added it, in its own pack file... and the shared pack didn't change for anyone else. One core, a pack, and modules on top."
 - backed by:
   - the medical device pack doesn't come with a wiki: packs/medical-device/pack.toml (`requires = ["dms>=9", "qms>=9", "inventory>=12", "plm>=9"]`: no wiki); its demo writes the wiki pages only where the WikiPage type is installed (packs/medical-device/pack.py `_wiki()`: `if not hub.record_type("WikiPage"): return`)
-  - this company added it, in its own pack file: overlays/ironbound/pack.toml (`base = "medical-device"`, `modules = ["wiki", "wiki-sop"]`); shown by nova/web/server.py `page_practice` ("Its modules, and why each is here", from nova/pack.py `module_reasons`) and `_pack_facts` ("a custom overlay on the medical-device pack"); tests/test_medical_device.py `test_the_practice_says_it_is_an_overlay_on_its_pack_and_why_each_module_is_here`
-  - the shared pack didn't change: overlays/ironbound/pack.toml lines 1-4 ("A custom overlay: it changes only what it says here"); docs/customizing.md, "2. Your own practice on a shipped pack: an overlay"
-  - one core, a pack, modules on top: docs/customizing.md, sections 2 and "5. A capability any practice can install: a module"; modules/wiki/module.toml and modules/wiki-sop/module.toml (an overlay module "knows nothing about any one practice")
+  - this company added it, in its own pack file: overlays/ironbound/pack.toml (`base = "medical-device"`, `modules = ["wiki", "wiki-sop"]`); shown by nova/web/server.py `page_organization` ("Its modules, and why each is here", from nova/pack.py `module_reasons`) and `_pack_facts` ("a custom overlay on the medical-device pack"); tests/test_medical_device.py `test_the_organization_says_it_is_an_overlay_on_its_pack_and_why_each_module_is_here`
+  - the shared pack didn't change: overlays/ironbound/pack.toml lines 1-4 ("A custom overlay: it changes only what it says here"); docs/customizing.md, "2. Your own organization on a shipped pack: an overlay"
+  - one core, a pack, modules on top: docs/customizing.md, sections 2 and "5. A capability any organization can install: a module"; modules/wiki/module.toml and modules/wiki-sop/module.toml (an overlay module "knows nothing about any one organization")
 
 ## Scene 11: Close
 

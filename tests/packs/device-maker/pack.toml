@@ -1,16 +1,16 @@
 # A TEST FIXTURE, not a shipped pack (it was packs/medical-device until the pack was withdrawn): the rules tests that
-# need a rich practice (tests/device_maker.py) run on it. A small medical device manufacturer's quality system, to ISO 13485:2016 and 21 CFR 820 (the Quality Management
+# need a rich organization (tests/device_maker.py) run on it. A small medical device manufacturer's quality system, to ISO 13485:2016 and 21 CFR 820 (the Quality Management
 # System Regulation, which takes in ISO 13485 by reference), with the post-market rules it sells under: 21 CFR 803
 # (medical device reports) and 806 (corrections and removals) in the United States, and the Medical Devices
 # Regulations' mandatory problem reports and recalls in Canada. Fictional: the company, its people and its devices
 # are made up, and nothing here is regulatory advice.
 #
-# It is written on modules, installed with it ([practice] requires): dms (controlled documents and training), qms
+# It is written on modules, installed with it ([organization] requires): dms (controlled documents and training), qms
 # (CAPA, internal audits and management reviews), inventory (parts, lots and serials, builds and their genealogy;
 # purchasing from approved suppliers, receiving inspection and nonconformance, under its regulated policy) and plm
 # (change orders, requirements and their verifications).
 # Its own types are the device's:
-#   - the device itself, the practice's subject: its classes, its intended use and its master record's documents;
+#   - the device itself, the organization's subject: its classes, its intended use and its master record's documents;
 #   - its design project (the design history file), each phase reviewed by someone not responsible for it, its inputs
 #     the project's requirements (plm), each approved and then verified before the verification is reviewed;
 #   - its risk management file (ISO 14971), approved by management;
@@ -25,7 +25,7 @@
 # nonconformance's disposition, a built lot's release, a field action. Each is an electronic signature (21 CFR 11) with
 # its meaning, never an agent's. The hub sends nothing to a regulator: a person files the report and records the
 # acknowledgement.
-# 2: a management review covers the twelve inputs ISO 13485 5.6.2 lists ([practice.qms] review_inputs_required): a
+# 2: a management review covers the twelve inputs ISO 13485 5.6.2 lists ([organization.qms] review_inputs_required): a
 #  review being prepared starts with a row for each, and is not recorded as held until each is written. Design reviews,
 #  CAPA actions, adverse event reports and field actions name who decided by name, not by member id. The device
 #  history record is the production record, as the QMSR names it; its id and key (DHR) stay. Needs dms 9 (a document is
@@ -50,13 +50,13 @@
 #  sends nothing to a regulator, not "the hub".
 # 6: the demo's quality engineer is Kayla Doucet, member id kayla (was Ines Doucet, ines), here, in the demo's records
 #  and in a former overlay's people; her title, roles and work are unchanged.
-# 7: [subject] is written [[subjects]] (a practice may name more than one; the device is the main one). A practice
+# 7: [subject] is written [[subjects]] (an organization may name more than one; the device is the main one). An organization
 #  installed before keeps its device as its subject on its own; the rest waits for a policy owner's upgrade.
 version = "7"
 
 base = "base"
 
-[practice]
+[organization]
 requires_core = "1.2"
 id = "fundy-medical"
 kind = "device-maker"
@@ -65,14 +65,14 @@ jurisdiction = "Nova Scotia, Canada"
 data_residency = "Canada"
 timezone = "America/Halifax"
 escalation_role = "regulatory-affairs"
-# the records worked every day, in the sidebar's Practice section before the modules' (documents, CAPAs, parts...)
+# the records worked every day, in the sidebar's Organization section before the modules' (documents, CAPAs, parts...)
 shortcuts = ["Complaint", "DesignProject", "DeviceHistoryRecord", "AdverseEventReport"]
 # the modules its own types and workflows are written on: installed with it, first, and not removed while it runs
 requires = ["dms>=10", "qms>=10", "inventory>=13", "plm>=10"]
 
 # The inputs every management review covers (ISO 13485 5.6.2 a) to l)): a review being prepared starts with a row for
 # each, and it is not recorded as held until each says what it showed.
-[practice.qms]
+[organization.qms]
 review_inputs_required = ["feedback", "complaints", "regulatory-reporting", "audits", "processes", "product",
                           "corrective-action", "preventive-action", "previous-reviews", "changes", "recommendations",
                           "regulatory-requirements"]
@@ -80,12 +80,12 @@ review_inputs_required = ["feedback", "complaints", "regulatory-reporting", "aud
 # What a management review counts besides the CAPAs and audits of its period: complaint handling and reporting to the
 # regulators are inputs to it (ISO 13485 5.6.2). The complaints received in the period, by the state each is in now;
 # the adverse event reports filed in it, by the day filed (a report not yet filed is not counted) and the regulator.
-[[practice.qms.review_figures]]
+[[organization.qms.review_figures]]
 type = "Complaint"
 topic = "complaints"
 measure = "complaints received"
 
-[[practice.qms.review_figures]]
+[[organization.qms.review_figures]]
 type = "AdverseEventReport"
 topic = "regulatory-reporting"
 measure = "adverse event reports filed"

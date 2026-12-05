@@ -1,11 +1,11 @@
-"""The online booking portal: what the people a practice serves see of it, from the internet (``docs/portal.md``).
+"""The online booking portal: what the people an organization serves see of it, from the internet (``docs/portal.md``).
 
 This is the hub's side of it. The pages are a process of their own (``nova/web/portal_app.py``,
 ``nova portal serve``) that holds no database and no secret of the hub's: it renders, and forwards what a
 person sends to the hub's ``/api/portal/`` (``web/portal_api.py``) with a token of the portal's service member
 (scope ``portal``). Codes, sessions, counts, bookings and the track all stay here. The portal acts as that member
 (``[portal] member``): it does only what that member's roles may do, so it writes contact details and starts the
-workflows the practice lets it start, and never reads what the practice keeps from it. Everything here is the pack's
+workflows the organization lets it start, and never reads what the organization keeps from it. Everything here is the pack's
 to say, in ``[portal]``, which is under the pack's change control (two policy owners) like the rest of its settings:
 
 * ``kinds``: what a person may book. Each kind has a length (``minutes``), the roles whose calendars it books, how far
@@ -13,15 +13,15 @@ to say, in ``[portal]``, which is under the pack's change control (two policy ow
   the workflow it starts, the questions it asks (that workflow's own inputs) and what it says back. A kind can be
   about one of the person's own records (``about``): they choose which, from those of its type about them where its
   condition holds, and the workflow is given that record.
-* ``subject``: which of the practice's subjects signs in here (said when it has more than one).
+* ``subject``: which of the organization's subjects signs in here (said when it has more than one).
 * ``identity``: how a person proves who they are: the identifier (the core's ``Subject.identifier``) of the type
   whose records sign in (``type``: the subject's type, or a type under it, as individuals are under clients; its
   records and those of every type under it sign in, and a new registration is made as it), a one-time code sent to
-  its contact (``Subject.contact``), and whatever else the practice asks that only they should know (``check``:
+  its contact (``Subject.contact``), and whatever else the organization asks that only they should know (``check``:
   fields of that type, a date of birth where one is kept; none where the code is enough).
 * ``register``: the fields a new person gives, the values that keep their record from signing in or booking until
-  the practice has taken them in (``pending``), and ``intake_workflow``, the workflow that takes them in.
-* ``uploads``: what a signed-in person may send the practice (a PDF, a photo of a page). Each file becomes a record
+  the organization has taken them in (``pending``), and ``intake_workflow``, the workflow that takes them in.
+* ``uploads``: what a signed-in person may send the organization (a PDF, a photo of a page). Each file becomes a record
   of the upload's type about them (``Portal.upload``), with the upload's fixed values and the day it was sent, and
   that type's own workflow takes it in as it does any record made: nothing sent lies unread.
 
@@ -109,31 +109,31 @@ WORDING = {  # what the pages say, unless [portal.wording] says otherwise
     "requested": "We have your request. We will contact you about it.",
     "booked": "You are booked on {when} with {with}.",
     "registered": "Thank you. We have your details and will contact you.",
-    "asked": "Thank you. We have your message, and someone at the practice will contact you.",
+    "asked": "Thank you. We have your message, and someone at the organization will contact you.",
     "ask_here": "Write to us",              # over what anyone may send without signing in
     "cancelled": "Your booking on {when} is cancelled.",
     "emergency": "If this is an emergency, call 911 or go to the nearest emergency department now.",
     "working": "We are still taking your request. This page updates in a moment.",
-    "too_many": "You already have as many of these booked or asked for as can be done online. Call the practice to "
+    "too_many": "You already have as many of these booked or asked for as can be done online. Call the organization to "
                 "book more.",
     "safety": "If this is an emergency, call 911 or go to the nearest emergency department now.",
     "at_limit": "You already have {open} of these open, the most that can be made online. You can still write to us "
-                "here: a person at the practice reads it.",
+                "here: a person at the organization reads it.",
     "over_limit": "You already have as many of these open as can be made online, so nothing new was booked. A person "
-                  "at the practice has what you wrote and will contact you.",
+                  "at the organization has what you wrote and will contact you.",
     "busy": "Many people are using this just now. Try again in a minute.",
-    "failed": "We could not book that time. The practice has been told and will contact you.",
-    "closed": "Online booking is closed for now. Call the practice.",
-    "visit_next": "Come to the practice a few minutes before your time.",
-    "request_next": "Someone at the practice contacts you to arrange a time.",
-    "no_cancel_soon": "Less than {hours} hours away: call the practice to cancel or change it.",
-    "no_cancel": "This cannot be cancelled online: call the practice to cancel or change it.",
+    "failed": "We could not book that time. The organization has been told and will contact you.",
+    "closed": "Online booking is closed for now. Call the organization.",
+    "visit_next": "Come to the organization a few minutes before your time.",
+    "request_next": "Someone at the organization contacts you to arrange a time.",
+    "no_cancel_soon": "Less than {hours} hours away: call the organization to cancel or change it.",
+    "no_cancel": "This cannot be cancelled online: call the organization to cancel or change it.",
     "about": "Which one this is about",
     "choose_about": "Choose which one this is about.",
-    "nothing_about": "Nothing of yours is waiting for this just now. If you expected something, call the practice.",
-    "uploaded": "Thank you: the practice has what you sent. You do not need to send it again.",
+    "nothing_about": "Nothing of yours is waiting for this just now. If you expected something, call the organization.",
+    "uploaded": "Thank you: the organization has what you sent. You do not need to send it again.",
     "upload_limit": "You have sent as many files today as can be sent online. Send the rest tomorrow, or call the "
-                    "practice.",
+                    "organization.",
     "choose_files": "Choose a file to send.",
     "notice_first": "Nothing was sent. Read what happens to what you send, and tick that you have.",
     "noticed": "I have read this.",
@@ -160,9 +160,9 @@ class Clash(Exception):
 
 # ------------------------------------------------------------------------------------------ the pack's [portal]
 def config(pack) -> dict:
-    """The practice's ``[portal]``, with the kinds and uploads its modules add (a module adds them, never changes the
+    """The organization's ``[portal]``, with the kinds and uploads its modules add (a module adds them, never changes the
     rest)."""
-    if pack is None or not pack.portal:  # a module adds to the practice's portal; it makes none of its own
+    if pack is None or not pack.portal:  # a module adds to the organization's portal; it makes none of its own
         return {}
     cfg = dict(pack.portal or {})
     for table in ("kinds", "uploads", "asks"):
@@ -282,7 +282,7 @@ def check_config(pack) -> list[str]:
     declared = [sd["type"] for sd in pack.subjects]
     subject = cfg.get("subject") or (declared[0] if len(declared) == 1 else None)
     if subject not in declared:
-        problems.append("subject: which of the practice's subjects signs in here (" + ", ".join(declared) + ")"
+        problems.append("subject: which of the organization's subjects signs in here (" + ", ".join(declared) + ")"
                         + (f", not {cfg['subject']!r}" if cfg.get("subject") else ""))
         subject = None
     ident = cfg.get("identity") or {}
@@ -304,7 +304,7 @@ def check_config(pack) -> list[str]:
     up = [t for t, _ in chain] or ([who] if who else [])  # the type that signs in and the pack's types above it
     if "born" in ident:
         problems.append("identity.born: written check = [{ field = \"<the field>\", autocomplete = \"bday\" }]: "
-                        "what else a person gives to sign in is the practice's to say, and may be nothing")
+                        "what else a person gives to sign in is the organization's to say, and may be nothing")
     for key in sorted(set(ident) - IDENTITY_KEYS - {"born", "born_label", "born_help"}):
         problems.append(f"identity.{key}: not a setting ({', '.join(sorted(IDENTITY_KEYS))})")
     checks = ident.get("check", [])
@@ -386,7 +386,7 @@ def check_config(pack) -> list[str]:
         pend = reg.get("pending") if isinstance(reg, dict) else None
         if not isinstance(pend, dict) or not pend:
             problems.append("register.pending: the field values a new registration gets so that it cannot sign in or "
-                            "book until the practice has taken the person in (for example active = false)")
+                            "book until the organization has taken the person in (for example active = false)")
         else:
             problems += [f"register.pending: {subject} has no field {f!r}" for f in pend if f not in sfields]
     if cfg.get("intake_workflow"):
@@ -667,14 +667,14 @@ def upload_problems(w: str, u, pack, up: list[str], roles: set[str], mid) -> lis
 
 
 def ask_problems(w: str, a, pack, roles: set[str], mid) -> list[str]:
-    """An ask, ``[portal.asks.<id>]``: what anyone may send the practice without signing in (an enquiry, a question),
+    """An ask, ``[portal.asks.<id>]``: what anyone may send the organization without signing in (an enquiry, a question),
     filed as a record of its ``type``, written as the portal's member, so its type's own workflow takes it in.
     ``fields``: the type's fields a person fills in, each a name or ``{field, label, help, required, choices}``
     (``choices``: the words a person sees for each of the field's choices they may pick, and only those): words or
     a choice, never one a workflow or a move writes, nor its state. ``values``: the fields each record gets, as they
     are or with ``{{ask.<field>}}`` (what they wrote) and ``{{today}}``; ``today``: its date fields set to the day it
     was sent; ``done``: what the page says once it is sent. ``roles``: the portal member's roles, for an ask the
-    practice's own ``[portal]`` names (it may write the type's data class); one a module adds is offered once the
+    organization's own ``[portal]`` names (it may write the type's data class); one a module adds is offered once the
     portal's member may write it (a role given to it)."""
     if not isinstance(a, dict):
         return [f"{w}: a table"]
@@ -958,20 +958,20 @@ class Portal:
             raise ValueError("[portal]: " + "; ".join(problems))
         self.cfg = config(hub.pack)
         if not self.cfg:
-            raise ValueError("this practice has no [portal]: its pack says what people may book online")
+            raise ValueError("this organization has no [portal]: its pack says what people may book online")
         pend = (self.cfg.get("register") or {}).get("pending")
         if pend:
             rec = self._fill({}, pend)
             if schema.is_active(self._rt(), rec):
                 raise ValueError(f"[portal] register.pending: a record with {pend} is still active as "
                                  f"{self.subject_type} says it: a new registration must not sign in before the "
-                                 f"practice takes it in")
+                                 f"organization takes it in")
         for uid, u in self.uploads().items():  # as this hub has the type, not only as the pack wrote it
             rt = hub.record_type(u["type"])
             gone = [n for n in [u["file"], *(u.get("values") or {}), *(u.get("today") or [])]
                     if rt is not None and rt.field(n) is None]
             if rt is None or gone:
-                raise ValueError(f"[portal] uploads.{uid}: this practice's {u['type']} has no "
+                raise ValueError(f"[portal] uploads.{uid}: this organization's {u['type']} has no "
                                  f"{', '.join(gone) or 'type'}")
             if not schema.starts_workflow(rt, self._sent(rt, u, None, None)):
                 raise ValueError(f"[portal] uploads.{uid}: a {u['type']} sent with {u.get('values') or {}} starts no "
@@ -1003,7 +1003,7 @@ class Portal:
 
     def asks(self) -> dict[str, dict]:
         """What anyone may send without signing in (``[portal.asks.<id>]``), as the portal's member may file it now:
-        one a module adds waits until the practice gives the portal's member a role that writes its type."""
+        one a module adds waits until the organization gives the portal's member a role that writes its type."""
         out = {}
         for aid, a in (self.cfg.get("asks") or {}).items():
             rt = self.hub.record_type(a.get("type") or "")
@@ -1021,7 +1021,7 @@ class Portal:
     def ask_fields(self, a: dict) -> list[dict]:
         """What an ask asks, in the portal's words: ``{name, label, help, required, type, choices}``, ``type`` text
         (several lines), string (one) or choice (``choices``: ``[value, words]``). Help is the ask's own or none:
-        the type's help is written for staff (who files it, what the practice does with it), never for whoever
+        the type's help is written for staff (who files it, what the organization does with it), never for whoever
         fills in the form."""
         rt = self.hub.record_type(a["type"])
         out = []
@@ -1042,13 +1042,13 @@ class Portal:
         """What someone sent without signing in (an ask, ``[portal.asks.<id>]``): a record of the ask's type with
         what they wrote, the ask's values and the day, written as the portal's member, so its type's own workflow
         takes it in as it does any record made. Counted per address and against everyone's ceiling, as a
-        registration is, so the form is not a way to fill the practice's files. ``{ask, record}``."""
+        registration is, so the form is not a way to fill the organization's files. ``{ask, record}``."""
         from .hub import Denied, Invalid
         a = self.ask_kind(aid)
         key = f"portal ask {client_key(client) or 'unknown'}"
         now = datetime.now(timezone.utc)
         if self.hub._locked_until(key, now):
-            raise Denied("Too many messages from here. Try again later, or call the practice.")
+            raise Denied("Too many messages from here. Try again later, or call the organization.")
         self._ceiling()
         self.hub.db.surviving(lambda: self.hub._bump_failures(key, now, ASK_LIMIT))
         rt = self.hub.record_type(a["type"])
@@ -1096,7 +1096,7 @@ class Portal:
 
     @property
     def subject_type(self) -> str:
-        """The type whose records sign in (``[portal.identity] type``, else ``[portal] subject``, else the practice's
+        """The type whose records sign in (``[portal.identity] type``, else ``[portal] subject``, else the organization's
         subject type); those of every type under it sign in too."""
         return ((self.cfg.get("identity") or {}).get("type") or self.cfg.get("subject")
                 or self.hub.pack.subject_type)
@@ -1109,12 +1109,12 @@ class Portal:
 
     def closed(self) -> str | None:
         """Why the portal is not open now, in words for the staff (the person is told ``closed``), or None. It is
-        closed while the practice pack has a problem (a change on disk not yet reviewed, say), and while a workflow
+        closed while the organization pack has a problem (a change on disk not yet reviewed, say), and while a workflow
         a kind starts is not an active definition of the hub's that still asks and screens what the kind says (a
         workflow changed on the hub, not on disk: the pack's own copy was checked when it was loaded)."""
         from .hub import HubError
         if getattr(self.hub, "pack_problem", None):
-            return f"the practice pack has a problem: {self.hub.pack_problem}"
+            return f"the organization pack has a problem: {self.hub.pack_problem}"
         wids = [("intake_workflow", self.cfg.get("intake_workflow"))] if self.cfg.get("intake_workflow") else []
         for kid, k in self.kinds().items():
             wids.append((f"kinds.{kid}.workflow", k.get("workflow")))
@@ -1127,7 +1127,7 @@ class Portal:
             try:
                 wf, _ = self.hub.workflow(wid)
             except HubError as exc:
-                return f"{where}: {wid} is not an active workflow of this practice ({exc})"
+                return f"{where}: {wid} is not an active workflow of this organization ({exc})"
             if where == "over_limit.workflow":
                 problems = over_limit_problems(wf, self.cfg["over_limit"].get("input"))
                 if problems:
@@ -1185,7 +1185,7 @@ class Portal:
 
     def checks(self) -> list[dict]:
         """What a person gives with their identifier to sign in (``[portal.identity] check``): fields of the
-        subject's record, in the portal's words. None, where the practice asks for the code alone."""
+        subject's record, in the portal's words. None, where the organization asks for the code alone."""
         rt = self._rt()
         out = []
         for c in (self.cfg.get("identity") or {}).get("check") or []:
@@ -1206,7 +1206,7 @@ class Portal:
         id_name = ((rt.base_map.get("identifier") or {}).get("fields") or [""])[0]
         contact_name = ((rt.base_map.get("contact") or {}).get("fields") or [""])[0]
         id_f = rt.field(id_name)
-        practice = (self.hub.pack.practice or {}) if self.hub.pack else {}
+        organization = (self.hub.pack.organization or {}) if self.hub.pack else {}
         kinds = []
         for k in self.kinds().values():
             kinds.append({"id": k["id"], "label": k["label"], "description": k.get("description") or "",
@@ -1225,7 +1225,7 @@ class Portal:
                            # says; else, for the contact, what the code is sent by
                            "autocomplete": f.get("autocomplete") or (asked.get(f["name"]) or {}).get("autocomplete")
                                            or (reach if f["name"] == contact_name else "off")})
-        return {"title": self.cfg.get("title") or practice.get("name") or "", "welcome": self.cfg.get("welcome") or "",
+        return {"title": self.cfg.get("title") or organization.get("name") or "", "welcome": self.cfg.get("welcome") or "",
                 "privacy": self.cfg.get("privacy") or "", "contact_line": self.cfg.get("contact_line") or "",
                 "public_origin": self.cfg.get("public_origin") or "",
                 "wording": {k: self.say(k) for k in WORDING}, "code_minutes": self.code_minutes(),
@@ -1260,7 +1260,7 @@ class Portal:
         now = datetime.now(timezone.utc)
         for key, _ in [*self._keys(client, identifier), *also]:
             if self.hub._locked_until(key, now):
-                raise Denied("Too many attempts. Wait a quarter of an hour and try again, or call the practice.")
+                raise Denied("Too many attempts. Wait a quarter of an hour and try again, or call the organization.")
 
     def _bump(self, keys, what: str | None) -> None:
         now = datetime.now(timezone.utc)
@@ -1299,7 +1299,7 @@ class Portal:
     # --- identity
     def _find(self, identifier: str, given: dict | None = None) -> str | None:
         """The one active record of the type that signs in (or a type under it) with this identifier that also holds
-        everything the practice asks a person to give (``checks``), as ``Type/id`` of its own type. A registration
+        everything the organization asks a person to give (``checks``), as ``Type/id`` of its own type. A registration
         still pending (``[portal.register] pending``) is not active, so it is not found."""
         rt = self._rt()
         want = norm_identifier(identifier)
@@ -1336,7 +1336,7 @@ class Portal:
         return hits[0] if len(hits) == 1 else None  # two records with one identifier: neither is signed into
 
     def begin_sign_in(self, identifier: str, given: dict | None = None, client: str | None = None) -> dict:
-        """Step one: an identifier, and whatever else the practice asks with it (``given``: a check's field to
+        """Step one: an identifier, and whatever else the organization asks with it (``given``: a check's field to
         what was typed). The answer is the same whether or not they match anyone, and whether or not a code went
         out: a sign-in to finish (``challenge``, for the browser to keep) and, only on a dev hub, the code itself.
         Every attempt counts against the identifier typed (matched or not, so the lock's timing tells nothing), and
@@ -1381,12 +1381,12 @@ class Portal:
         return {"challenge": raw, "dev_code": code if self.dev and outbox_id is not None else None}
 
     def _send_code(self, ref: str, code: str) -> int:
-        """The code, on the outbox to the person's contact: a connector of the practice's delivers it."""
+        """The code, on the outbox to the person's contact: a connector of the organization's delivers it."""
         hub = self.hub
         channel = self.cfg["code"]["channel"]
-        practice = (hub.pack.practice or {}) if hub.pack else {}
+        organization = (hub.pack.organization or {}) if hub.pack else {}
         cls = hub.message_class
-        name = self.cfg.get("title") or practice.get("name") or "the practice"
+        name = self.cfg.get("title") or organization.get("name") or "the organization"
         oid = hub.db.next_seq("outbox")
         hub.db.outbox.insert({"_id": oid, "id": oid, "at": _stamp(datetime.now(timezone.utc)), "channel": channel,
                               "recipient": ref, "subject": "Your sign-in code",
@@ -1617,7 +1617,7 @@ class Portal:
         return out
 
     def free_slots(self, kid: str, *, day: str | None = None, limit: int | None = None) -> list[dict]:
-        """The times free for this kind: its length, with the members of its roles, between the practice's hours,
+        """The times free for this kind: its length, with the members of its roles, between the organization's hours,
         from now to its horizon, or on ``day`` (``YYYY-MM-DD``) alone. Each is ``{value, label, day, date, time,
         with}``; ``value`` is ``YYYY-MM-DDTHH:MM|member``, as the core's ``booking.book`` takes it. ``max_slots`` caps
         what one day offers (a page lists one day at a time: ``free_days`` lists the days)."""
@@ -1783,7 +1783,7 @@ class Portal:
     def about_choices(self, person: str, k: dict) -> list[dict]:
         """The person's own records a kind can be about (its ``about``): of its type, about them, where its ``when``
         holds now, newest first. Each is named as the hub names it anywhere (its title, never from a field the
-        practice keeps from the portal). Read for the portal, which shows a person only what is theirs."""
+        organization keeps from the portal). Read for the portal, which shows a person only what is theirs."""
         ab = k.get("about") or {}
         rt = self.hub.record_type(ab.get("type") or "")
         if rt is None:
@@ -1857,7 +1857,7 @@ class Portal:
 
     def over_limit(self, k: dict, person: str, answers: dict) -> dict:
         """A person at the kind's limit who sends the form anyway: nothing is booked, but what they wrote is screened
-        first, here. Anything not plainly routine goes to the practice through ``[portal] over_limit`` (its workflow
+        first, here. Anything not plainly routine goes to the organization through ``[portal] over_limit`` (its workflow
         screens it again and puts it in front of a person), and the page says the screen's advice, loudly when it
         found something. Plainly routine, or no such workflow: refused, with what to do in an emergency."""
         from .hub import Denied
@@ -1878,7 +1878,7 @@ class Portal:
                 "closed": self.closed_words()}
 
     def opens(self, now: datetime | None = None) -> datetime | None:
-        """When the practice next opens (its calendar's ``hours``), its wall time; None while it is open now (or when
+        """When the organization next opens (its calendar's ``hours``), its wall time; None while it is open now (or when
         it keeps no hours)."""
         hours = ((self.hub.pack.calendar or {}) if self.hub.pack else {}).get("hours") or {}
         if not hours:
@@ -1897,7 +1897,7 @@ class Portal:
         return None
 
     def closed_words(self) -> str | None:
-        """When the practice next opens, in words ('Monday, November 23 at 9:00 a.m.'), while it is closed now."""
+        """When the organization next opens, in words ('Monday, November 23 at 9:00 a.m.'), while it is closed now."""
         t = self.opens()
         return when_words(t) if t else None
 
@@ -1917,7 +1917,7 @@ class Portal:
             t = datetime.strptime(slot.split("|", 1)[0], "%Y-%m-%dT%H:%M")
             out["when"], out["with"] = when_words(t), done.get("member_name")
         elif state == "failed":
-            out["failed"] = True  # the workflow could not do it: its step failed, and the practice is told
+            out["failed"] = True  # the workflow could not do it: its step failed, and the organization is told
         else:
             out["requested"] = True  # in as a request: a person reads it first (a flag, or not plainly routine)
         return out
@@ -1942,7 +1942,7 @@ class Portal:
     # --- the person's own view
     def upcoming(self, person: str) -> list[dict]:
         """The person's bookings still to come: when, with whom, what kind (in the portal's words), and its state in
-        its type's words. Never why: the reason and anything clinical stay with the practice."""
+        its type's words. Never why: the reason and anything clinical stay with the organization."""
         from .engine import bookings
         now = self.hub.engine.now()
         by_kind = {k.get("booking_kind"): k for k in self.kinds().values() if k.get("booking_kind")}
@@ -1982,7 +1982,7 @@ class Portal:
         return sorted(out, key=lambda x: x["start"])
 
     def _local_day(self, stamp) -> str:
-        """A stored instant (UTC, ``...Z``) as the practice's day in words: a request sent at 9 p.m. is that day's,
+        """A stored instant (UTC, ``...Z``) as the organization's day in words: a request sent at 9 p.m. is that day's,
         not tomorrow's."""
         from . import clock
         raw = str(stamp or "")
@@ -2020,11 +2020,11 @@ class Portal:
         mine = {b["ref"]: b for b in self.upcoming(person)}
         b = mine.get(booking)
         if not b or not b["can_cancel"]:
-            raise Denied("That visit cannot be cancelled online. Call the practice.")
+            raise Denied("That visit cannot be cancelled online. Call the organization.")
         try:
             self._cancel(self.kind(b["kind_id"]), booking)
         except HubError:
-            raise Denied("That visit could not be cancelled online. Call the practice.") from None
+            raise Denied("That visit could not be cancelled online. Call the organization.") from None
         return b
 
     def _cancel(self, k: dict, booking: str) -> dict:
@@ -2052,15 +2052,15 @@ class Portal:
         """A new person's details: a request to be taken in, never a person who can sign in. The record is made with
         ``[portal.register] pending`` (inactive as its type says), so it is not found at sign-in and books nothing
         until the intake workflow, about it, takes the person in. Counted per address and against everyone's
-        ceiling, so the form is not a way to fill the practice's files. Returns the intake's run."""
+        ceiling, so the form is not a way to fill the organization's files. Returns the intake's run."""
         from .hub import Denied, Invalid
         wid = self.cfg.get("intake_workflow")
         if not wid or not self.cfg.get("register"):
-            raise Denied("New registrations are not taken online here. Call the practice.")
+            raise Denied("New registrations are not taken online here. Call the organization.")
         key = f"portal new {client_key(client) or 'unknown'}"
         now = datetime.now(timezone.utc)
         if self.hub._locked_until(key, now):
-            raise Denied("Too many requests from here. Try again later, or call the practice.")
+            raise Denied("Too many requests from here. Try again later, or call the organization.")
         self._ceiling()
         self.hub.db.surviving(lambda: self.hub._bump_failures(key, now, REGISTER_LIMIT))
         rt = self._rt()

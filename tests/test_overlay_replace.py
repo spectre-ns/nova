@@ -1,5 +1,5 @@
 """An overlay may replace a module's type, workflow, skill or view by its id. It goes in after the module (the
-practice installs last), is owned by the overlay, and is recorded: a later upgrade of the module does not overwrite it
+organization installs last), is owned by the overlay, and is recorded: a later upgrade of the module does not overwrite it
 or call it a clash, and says "overridden by the overlay, the module has a newer version" in its plan and in the
 overrides the hub lists. A role or code id two modules bring still refuses."""
 
@@ -81,7 +81,7 @@ def with_extras(modules_dir):
 
 
 def overlay_root(tmp_path, types=True, workflow=True, view=True, skill=True):
-    """A practice over alpha that replaces what the module ships, by id."""
+    """An organization over alpha that replaces what the module ships, by id."""
     root = make_root(tmp_path, ["alpha"], requires=["alpha"])
     if types:  # the module's own text, with a field more
         (root / "types").mkdir()
@@ -213,7 +213,7 @@ def test_removing_the_module_takes_the_replacement_and_the_record_with_it(tmp_pa
     assert active(h, "workflow", "alpha-flow") is None
 
 
-def test_the_practice_is_not_replacing_anything_when_no_module_has_the_id(tmp_path, modules_dir):  # noqa: F811
+def test_the_organization_is_not_replacing_anything_when_no_module_has_the_id(tmp_path, modules_dir):  # noqa: F811
     with_extras(modules_dir)
     root = overlay_root(tmp_path, types=False, workflow=False, view=False, skill=False)
     h = Hub(None, pack=str(root))

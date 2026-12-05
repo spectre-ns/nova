@@ -1,6 +1,6 @@
 id = "project-management-triage"
 title = "Triage a new issue"
-practice_rules = false   # project work is in no trade's words: the practice's own rules for its agents are about its trade
+organization_rules = false   # project work is in no trade's words: the organization's own rules for its agents are about its trade
 instructions = """
 Read a new issue in a project that asked for triage and suggest how it should be filed, for the project lead who accepts
 or changes it. You only suggest: the lead decides, and nothing is changed until they accept. Judge only from the issue's

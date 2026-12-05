@@ -1,10 +1,10 @@
-# An enquiry: someone asking about the practice's services, worked from new to won or lost. It comes in by hand, through
-# the portal's enquiry form, or from the practice's own website (an event, ``crm.enquiry``), with who asked, how to
+# An enquiry: someone asking about the organization's services, worked from new to won or lost. It comes in by hand, through
+# the portal's enquiry form, or from the organization's own website (an event, ``crm.enquiry``), with who asked, how to
 # reach them, what they asked, when, and whether they may be written to. Its workflow (crm-enquiry) has an agent read
-# it first: what kind of enquiry it is, which of the practice's services it is about, how urgent, whether it looks like
+# it first: what kind of enquiry it is, which of the organization's services it is about, how urgent, whether it looks like
 # spam, whom on file it matches, and a reply. A person owns it, sends the reply and marks it won or lost. A won enquiry
-# points at the record it became, whatever type the practice keeps for that (a generic reference): picked by hand, or
-# opened by its workflow as the practice says (``[practice.crm] won``). Not a FHIR resource.
+# points at the record it became, whatever type the organization keeps for that (a generic reference): picked by hand, or
+# opened by its workflow as the organization says (``[organization.crm] won``). Not a FHIR resource.
 # Business data only: what they asked about, never health information about anyone.
 id = "Enquiry"
 key = "ENQ"
@@ -15,7 +15,7 @@ date = "received"
 flag = "status"
 order = 40
 title = "{title}"
-summary = "Someone asking about the practice's services: read, answered, then won or lost."
+summary = "Someone asking about the organization's services: read, answered, then won or lost."
 contact = "email"   # a reply to an enquiry goes to the address they gave
 # a new enquiry is walked from where it comes in; one already won or lost is over
 workflow = { id = "crm-enquiry", when = "record.status == 'new'" }
@@ -53,7 +53,7 @@ help = "their words, as they came in: never health information"
 [[field]]
 name = "source"
 label = "How it came in"
-help = "the portal, the practice's website, a call, a walk-in"
+help = "the portal, the organization's website, a call, a walk-in"
 
 [[field]]
 name = "from"
@@ -79,8 +79,8 @@ help = "the relationship manager who answers it and sees it through"
 name = "service"
 label = "Service"
 type = "choice"
-choices_from = "crm-services"   # the practice's services ([practice.crm] services), each by its words, and Something else
-help = "the service they asked about: one the practice offers, or Something else"
+choices_from = "crm-services"   # the organization's services ([organization.crm] services), each by its words, and Something else
+help = "the service they asked about: one the organization offers, or Something else"
 
 [[field]]
 name = "value"
@@ -133,13 +133,13 @@ by = "workflow"
 help = "the contact or organisation on file it seems to be from: a suggestion; set From if it is right"
 
 # whether they may be written to (CASL): asking is implied consent to a reply, for six months; express if they also
-# asked for the practice's news; none if they asked not to be emailed
+# asked for the organization's news; none if they asked not to be emailed
 [[field]]
 name = "consent"
 label = "Consent to messages"
 type = "choice"
 choices = ["implied", "express", "none"]
-labels = { implied = "A reply only", express = "A reply, and the practice's news", none = "Do not email them" }
+labels = { implied = "A reply only", express = "A reply, and the organization's news", none = "Do not email them" }
 help = "implied: they asked, so a reply may go (for six months); express: they also asked for news; none: do not email"
 
 [[field]]
@@ -171,7 +171,7 @@ type = "reference"
 target = ["*"]
 rel = "became"
 by = "move"
-help = "the record this enquiry became (a client, an engagement): leave it empty to have what the practice sets up opened"
+help = "the record this enquiry became (a client, an engagement): leave it empty to have what the organization sets up opened"
 
 [consent]
 kind = "consent"

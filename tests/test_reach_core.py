@@ -536,10 +536,10 @@ def test_a_scope_is_never_under_a_scope_and_a_part_takes_its_owners_scope(hub):
 
 
 def test_scopes_work_in_nova_s_own_store_only(hub, monkeypatch):
-    """Check: a practice whose records are in a FHIR server (a store with no ``give_scopes``) cannot filter in the
+    """Check: an organization whose records are in a FHIR server (a store with no ``give_scopes``) cannot filter in the
     query, so a type with ``[members]`` or ``[access]`` is refused there."""
     monkeypatch.delattr(LocalRecordStore, "give_scopes")
-    expect = ("a scope ([members], [access]): this practice keeps its records in a store of their own (a FHIR server), "
+    expect = ("a scope ([members], [access]): this organization keeps its records in a store of their own (a FHIR server), "
               "which cannot be filtered by who is in a record: a type is scoped only in Nova's own store")
     assert expect in _refused(hub, CLIENT)
     assert hub.propose("type", M(hub, "rana"), PLAIN)  # an unscoped type is fine anywhere

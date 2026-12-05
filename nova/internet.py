@@ -29,7 +29,7 @@ HTML becomes its readable text and its title (scripts, styles, navigation and fo
 passed on, capped; a PDF is read by :mod:`nova.filetext` when it has a text layer; anything else is named by its
 content type and not read.
 
-:func:`search` asks a SearXNG instance's JSON API. The instance's URL is the practice's own configuration, so it is
+:func:`search` asks a SearXNG instance's JSON API. The instance's URL is the organization's own configuration, so it is
 the one address allowed to be private, and *only* there: the exemption is an argument of this module's private
 request code that :func:`fetch` and :func:`check_url` cannot be given, and a search follows no redirect.
 """
@@ -52,7 +52,7 @@ from urllib.parse import quote, urlencode, urljoin, urlsplit
 MAX_REDIRECTS = 5
 MAX_TEXT = 200_000  # characters of text handed on; the rest is cut, and `truncated` says so
 IDLE = 10.0  # seconds a server may send nothing before it is dropped
-USER_AGENT = "Mozilla/5.0 (compatible; AgentFetch/1.0)"  # generic on purpose: no person, practice or company in it
+USER_AGENT = "Mozilla/5.0 (compatible; AgentFetch/1.0)"  # generic on purpose: no person, organization or company in it
 PORTS = (80, 443)
 METADATA = frozenset({"169.254.169.254", "fd00:ec2::254", "100.100.100.200", "168.63.129.16"})
 _CGNAT = ipaddress.ip_network("100.64.0.0/10")
@@ -549,7 +549,7 @@ def _clean(text, limit: int) -> str:
 
 
 def search(query: str, cfg: dict, *, limit: int = 8) -> list[dict]:
-    """Ask the practice's SearXNG instance. Returns ``[{"title", "url", "snippet"}]``, at most `limit`."""
+    """Ask the organization's SearXNG instance. Returns ``[{"title", "url", "snippet"}]``, at most `limit`."""
     cfg = cfg or {}
     s = cfg.get("search") or {}
     provider = str(s.get("provider") or "none").strip().lower()

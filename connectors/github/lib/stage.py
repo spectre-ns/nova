@@ -16,7 +16,7 @@ def _lb():
 
 
 def available(hub) -> bool:
-    """Whether the practice has the page: only where ``[connectors.github]`` says ``stand_in = true``."""
+    """Whether the organization has the page: only where ``[connectors.github]`` says ``stand_in = true``."""
     try:
         return bool(_lb().config.settings(hub)["stand_in"])
     except ValueError:
@@ -37,7 +37,7 @@ def _now(hub) -> str:
 
 def held(hub) -> list[dict]:
     """The stand-in's repositories as the sync reads them: ``[{"repo", "pulls": [...]}]``, one for each repository the
-    practice names (a repository with nothing held yet has an empty list)."""
+    organization names (a repository with nothing held yet has an empty list)."""
     lb = _lb()
     cfg = lb.config.settings(hub)
     have = {str(h.get("repo")).lower(): h for h in lb.sync.load_stand_in(hub)}
@@ -61,7 +61,7 @@ def _row(hub, repo: str) -> dict:
     lb = _lb()
     row = lb.config.repo_of(lb.config.settings(hub), repo)
     if row is None:
-        raise _invalid(f"{repo or 'That repository'} is not one of the practice's repositories")
+        raise _invalid(f"{repo or 'That repository'} is not one of the organization's repositories")
     return row
 
 
@@ -71,7 +71,7 @@ def _invalid(text: str):
 
 
 def logins(hub) -> list[str]:
-    """The GitHub logins the practice has mapped to people, the ones a pull request here is by and reviewed by."""
+    """The GitHub logins the organization has mapped to people, the ones a pull request here is by and reviewed by."""
     return sorted(_lb().config.settings(hub)["logins"])
 
 
@@ -99,7 +99,7 @@ DONE = {"open": "opened", "ask": "asked for a review", "approve": "approved", "c
 
 def as_words(hub, login: str) -> str:
     """A GitHub login as the stand-in's acts and the pull request's panel say it: ``hannah-ot (Hannah Roy)`` when the
-    practice mapped it to a person (``[connectors.github.logins]``), the login alone when not."""
+    organization mapped it to a person (``[connectors.github.logins]``), the login alone when not."""
     try:
         mid = _lb().config.settings(hub)["logins"].get(str(login or "").lower())
     except ValueError:   # GitHub is not set up here: no login is mapped
@@ -111,7 +111,7 @@ def as_words(hub, login: str) -> str:
 def _tell(hub, member, act: str, repo: str, number, *, login: str | None = None, **data) -> None:
     """Put an act on the track as the signed-in member (the real actor on the stand-in). An act done as a GitHub login
     (the pull request's author, a reviewer, whoever merged it) records that login (``login``) and says it in words
-    (``done``: "merged as hannah-ot (Hannah Roy)", with the person the practice mapped it to)."""
+    (``done``: "merged as hannah-ot (Hannah Roy)", with the person the organization mapped it to)."""
     if login:
         data = {"login": login, "done": f"{DONE.get(act, act)} as {as_words(hub, login)}", **data}
     hub.track.append(member, f"github.stand_in.{act}", f"{repo}#{number}" if number else repo,
@@ -119,7 +119,7 @@ def _tell(hub, member, act: str, repo: str, number, *, login: str | None = None,
 
 
 def merger(hub, member, p: dict | None = None) -> str:
-    """Who a pull request is merged as when the Merge button does not say: the login the practice mapped to the person
+    """Who a pull request is merged as when the Merge button does not say: the login the organization mapped to the person
     pressing it, else the one who approved it last, else a mapped login that is not the author's. Empty when there is none."""
     mapped = _lb().config.settings(hub)["logins"]
     mine = sorted(login for login, mid in mapped.items() if mid == (member or {}).get("id"))

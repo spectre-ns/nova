@@ -1,6 +1,6 @@
 id = "plm-products"
 title = "Products"
-summary = "The assemblies the practice makes, and the changes to them in progress."
+summary = "The assemblies the organization makes, and the changes to them in progress."
 
 [[widget]]
 kind = "table"

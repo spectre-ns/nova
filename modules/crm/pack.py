@@ -2,12 +2,12 @@
 commercial messages is the hub's (``Hub.consent_problem``), not this module's: the module only declares where a
 contact's consent is kept (``[consent]`` in types/Person.toml and types/Enquiry.toml).
 
-What a practice sets for it is in its pack or overlay, under ``[practice.crm]`` (it names no other part's types):
+What an organization sets for it is in its pack or overlay, under ``[organization.crm]`` (it names no other part's types):
 
 - ``services``: the services an enquiry may be about, as ``{value, label}`` tables (or plain values). The agent that
   reads an enquiry picks one of them, or ``other``; with none set, every enquiry is about ``other``.
-- ``[[practice.crm.won]]``: what a won enquiry opens, in order. Each is ``id`` (what later ones call it), ``type`` (a
-  record type of the practice), ``when`` (an expression over ``record``, the enquiry; optional) and ``values`` (the new
+- ``[[organization.crm.won]]``: what a won enquiry opens, in order. Each is ``id`` (what later ones call it), ``type`` (a
+  record type of the organization), ``when`` (an expression over ``record``, the enquiry; optional) and ``values`` (the new
   record's fields by name, with placeholders: ``{{record.<field>}}``, ``{{enquiry.who}}``, ``{{enquiry.consent}}``,
   ``{{enquiry.services}}``, ``{{enquiry.year}}``, ``{{enquiry.reference}}``, ``{{run.today}}`` and each earlier one's
   ``{{<id>.reference}}``). Of several with the same ``id`` the first whose ``when`` holds is opened. Became points at
@@ -71,10 +71,10 @@ def follow_up_who(engine, run, step, params, actor):
             "at": str(it.get("at") or "")[:10], "interaction_summary": it.get("summary", ""), "summary": said}
 
 
-# ---------------------------------------------------------------------------------------------- the practice's setting
+# ---------------------------------------------------------------------------------------------- the organization's setting
 def settings(hub) -> dict:
-    """``[practice.crm]``: what this practice set for the module (nothing is a valid answer)."""
-    got = (getattr(hub, "practice", None) or {}).get("crm") or {}
+    """``[organization.crm]``: what this organization set for the module (nothing is a valid answer)."""
+    got = (getattr(hub, "organization", None) or {}).get("crm") or {}
     return got if isinstance(got, dict) else {}
 
 
@@ -95,15 +95,15 @@ WON_KEYS = {"id", "type", "when", "values"}
 
 
 def won_problems(hub) -> list[str]:
-    """What is wrong with ``[[practice.crm.won]]``, in words: an empty list when it is right (or not set)."""
+    """What is wrong with ``[[organization.crm.won]]``, in words: an empty list when it is right (or not set)."""
     rules = settings(hub).get("won")
     if rules is None:
         return []
     if not isinstance(rules, list) or not all(isinstance(r, dict) for r in rules):
-        return ["[practice.crm] won is a list of tables: [[practice.crm.won]] with id, type, when and values"]
+        return ["[organization.crm] won is a list of tables: [[organization.crm.won]] with id, type, when and values"]
     problems = []
     for i, r in enumerate(rules, 1):
-        where = f"[[practice.crm.won]] {r.get('id') or i}"
+        where = f"[[organization.crm.won]] {r.get('id') or i}"
         extra = set(r) - WON_KEYS
         if extra:
             problems.append(f"{where}: it takes id, type, when and values, not {', '.join(sorted(extra))}")
@@ -113,7 +113,7 @@ def won_problems(hub) -> list[str]:
             problems.append(f"{where}: its id {r['id']!r} is a placeholder's own name; call it something else")
         rt = hub.record_type(str(r.get("type") or "")) if r.get("type") else None
         if rt is None:
-            problems.append(f"{where}: {r.get('type')!r} is not a record type of this practice")
+            problems.append(f"{where}: {r.get('type')!r} is not a record type of this organization")
         elif getattr(rt, "abstract", False):
             problems.append(f"{where}: {rt.id} is only a kind of record; name one of its types")
         if r.get("when") is not None:
@@ -175,9 +175,9 @@ def _by_names(hub, rt, values: dict, what: str) -> dict:
 
 
 def won(engine, run, step, params, actor):
-    """``crm.won``: what a won enquiry opens, as the practice sets it up (``[[practice.crm.won]]``), each record made
+    """``crm.won``: what a won enquiry opens, as the organization sets it up (``[[organization.crm.won]]``), each record made
     from what the enquiry knew, its own workflow started on it; Became points at the first. Nothing when Became was
-    already given (picked by hand on the Won move), or when the practice sets nothing up."""
+    already given (picked by hand on the Won move), or when the organization sets nothing up."""
     hub = engine.hub
     ref, enq = _read(hub, run["record"])
     if enq is None:
@@ -189,7 +189,7 @@ def won(engine, run, step, params, actor):
         return {"made": [], "became": None, "how": "nothing set up"}
     problems = won_problems(hub)
     if problems:
-        raise ValueError("[practice.crm] won cannot be used: " + "; ".join(problems))
+        raise ValueError("[organization.crm] won cannot be used: " + "; ".join(problems))
     service = enq.get("service") or ""
     ctx = {"run": run["ctx"].get("run") or {}, "record": enq,
            "enquiry": {"reference": ref, "who": enq.get("organisation") or enq.get("name") or enq.get("title") or "",
@@ -205,7 +205,7 @@ def won(engine, run, step, params, actor):
             continue
         rt = hub.record_type(r["type"])
         values = wfmod.render(dict(r["values"]), ctx)
-        data = _by_names(hub, rt, values, f"[[practice.crm.won]] {r['id']}")
+        data = _by_names(hub, rt, values, f"[[organization.crm.won]] {r['id']}")
         rec = hub.create_record(actor, rt.id, data, run_id=run["id"],
                                 origin={"step": step.id, "edge": getattr(step, "on_edge", None)})
         ctx[r["id"]] = {"id": rec["id"], "reference": f"{rt.id}/{rec['id']}"}
@@ -222,7 +222,7 @@ ACTIONS = {"crm.follow-up-who": follow_up_who, "crm.won": won}
 
 # -------------------------------------------------------------------------------------------- what the agent is shown
 def provide_services(engine, run, step, member):
-    """The practice's services, for the agent reading an enquiry (``[practice.crm] services``), and ``other``."""
+    """The organization's services, for the agent reading an enquiry (``[organization.crm] services``), and ``other``."""
     return services(engine.hub)
 
 
@@ -291,7 +291,7 @@ CLOSED = re.compile(r"\b(closed|rejected|deleted|discarded|blocked|archived|dism
 def guard_enquiry_read(values: dict, ctx: dict) -> list[str]:
     """What an enquiry's reading may not say, from an agent or a person doing its work: the draft promises no price,
     date or outcome and never says it was sent; spam is only suggested (with why), never said to be closed. The
-    service and the match are already held to the practice's lists by the step's form.
+    service and the match are already held to the organization's lists by the step's form.
 
     An agent that says it is more work from a client names the client on file it is from (match). With someone on
     file it may be from, it is asked again (twice refused, the work goes to a person); with nobody on file, a model
@@ -307,7 +307,7 @@ def guard_enquiry_read(values: dict, ctx: dict) -> list[str]:
     draft = f"{values.get('subject') or ''}\n{values.get('body') or ''}"
     for rx, why in ((PRICE, "it names a price or a fee: a person agrees prices, after talking it through"),
                     (DATE, "it names a date, a day or a time: a person says when, once they know"),
-                    (OUTCOME, "it promises an outcome: the practice promises nothing before the work is agreed"),
+                    (OUTCOME, "it promises an outcome: the organization promises nothing before the work is agreed"),
                     (SENT, "it says something was sent or done: nothing is sent until a person sends this reply")):
         m = rx.search(draft)
         if m:
@@ -350,7 +350,7 @@ KINDS = (("job", ("resume", "résumé", "cv", "job", "position", "hiring", "appl
 
 
 def standin_enquiry_read(ctx):
-    """The stand-in model's reading: words in the message, matched to the practice's services and to whom it lists on
+    """The stand-in model's reading: words in the message, matched to the organization's services and to whom it lists on
     file. A person reads it and decides."""
     c = ctx.get("context") or {}
     enq = next((r for r in c.get("record:relationships") or [] if r.get("resourceType") == "Enquiry"), None)
@@ -386,7 +386,7 @@ def standin_enquiry_read(ctx):
                       f"{f' about {label.lower()}' if label else ''}. Someone from our team will contact you to "
                       f"talk it through and answer your questions.\n\nKind regards\n"}
     if spam:
-        answer["spam_reason"] = f"It reads as advertising ({spam}), not a request for the practice's services."
+        answer["spam_reason"] = f"It reads as advertising ({spam}), not a request for the organization's services."
     if match:
         answer["match"] = match
     return {"answer": answer, "reason": "read from the words of the enquiry"}
@@ -412,7 +412,7 @@ def demo(hub) -> None:
     """Demo only: policy owners are relationship managers, with an agent that drafts follow-ups and one that reads
     enquiries; a few organisations and contacts (with consent express, implied and lapsing, none, and withdrawn),
     interactions, and enquiries at each stage: one from the portal read by the agent, one waiting to be read, one
-    won (opening what the practice sets up for it), one lost."""
+    won (opening what the organization sets up for it), one lost."""
     from nova.hub import member_ref
     from nova.expr import shift_date
 
@@ -556,10 +556,10 @@ def demo(hub) -> None:
             item = _open_item(hub, ref, "win")
             if item:
                 hub.engine.complete(boss, item["id"], {})
-    # and one from the practice's website, still waiting for the agent to read it
+    # and one from the organization's website, still waiting for the agent to read it
     hub.engine.emit(form, "crm.enquiry", data={
         "name": "Priya Nair", "email": "priya.nair@example.org", "phone": "",
-        "organisation": "", "consent": "express", "source": "The practice's website",
+        "organisation": "", "consent": "express", "source": "The organization's website",
         "message": "I moved here from Ontario this year. Can you do my tax return, and do you send a newsletter?"})
 
 

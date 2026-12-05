@@ -9,7 +9,7 @@ asked for. The result does not stay open while the call or the visit is worked.
 
 A result arrives from the lab. No result is refused over its flag: the flag is kept on the result as the lab sent
 it (N, H, L, A, AA, HH, LL, words, or nothing) and read by code as critical, abnormal, normal or unknown. Code also
-checks the value against its range and the practice's critical limits, whatever the lab's flag says; a result the lab
+checks the value against its range and the organization's critical limits, whatever the lab's flag says; a result the lab
 or the check calls critical pages the physicians at once and goes straight to an urgent physician review, without
 waiting for the sort. Other results are sorted first. Only a result that the lab, the sort and the range check all
 call normal can be filed as normal, and only then is the patient told it is normal: a result whose flag is missing, or
