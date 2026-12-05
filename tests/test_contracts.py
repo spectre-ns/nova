@@ -1409,9 +1409,9 @@ def test_the_outcome_words_are_the_agencies_and_the_ids_stay(firm):
     # the move dialog reads each automation's title before the person confirms
     titles = {e["id"]: [d["title"] for d in e.get("do", [])] for e in edges.values()}
     for eid in ("withdraw-draft", "withdraw-again", "withdraw-sme", "withdraw-mgmt", "withdraw-submitted"):
-        assert "Tell the contracts lead it was withdrawn" in titles[eid]
+        assert "Tell the lead it was withdrawn" in titles[eid]
     for eid in ("accept", "reject"):
-        assert "Tell the contracts lead and managers the answer" in titles[eid]
+        assert "Tell the lead and managers the answer" in titles[eid]
     view = tomllib.loads((MODULE / "views" / "contracts-proposals.toml").read_text())
     assert "Selected for award" in [w["title"] for w in view["widget"]] and "Accepted" not in [w["title"] for w in view["widget"]]
 
@@ -1847,9 +1847,9 @@ def test_the_dialogs_of_the_answer_and_of_a_withdrawal_list_the_telling_in_the_a
     iid = item_for(firm, run_of(firm, ref, "contracts-proposal", status="running"), "answer")
     tok = token(firm, "kim")
     lis = lambda o: re.findall(r"<li>(.*?)</li>", call(web, "GET", f"/items/{iid}/answer?outcome={o}", tok)[1])
-    assert lis("accept") == ["Write down the answer", "Tell the contracts lead and managers the answer", "Move to Selected for award"]
-    assert lis("reject") == ["Write down the answer", "Tell the contracts lead and managers the answer", "Move to Not selected"]
-    assert lis("withdraw-submitted") == ["Say why it was withdrawn", "Tell the contracts lead it was withdrawn", "Move to Withdrawn"]
+    assert lis("accept") == ["Write down the answer", "Tell the lead and managers the answer", "Move to Selected for award"]
+    assert lis("reject") == ["Write down the answer", "Tell the lead and managers the answer", "Move to Not selected"]
+    assert lis("withdraw-submitted") == ["Say why it was withdrawn", "Tell the lead it was withdrawn", "Move to Withdrawn"]
 
 
 def test_the_pass_that_starts_again_after_a_send_back_is_named_for_the_send_back(firm, web):
@@ -2164,7 +2164,7 @@ def test_the_words_on_screen_are_the_video_script_s_and_the_statuses_read_as_the
     assert edges["send-back"]["label"] == "Send back to the SME" and dos["send-back"][0] == "Write the note as a comment on the proposal"
     assert edges["submitted"]["label"] == "Submitted to the agency" and works["answer"]["title"] == "Record the result when the agency tells you"
     assert [edges[e]["label"] for e in ("accept", "reject")] == ["Selected for award", "Not selected"]
-    assert all(dos[e] == ["Say why it was withdrawn", "Tell the contracts lead it was withdrawn"] or dos[e][-1] == "Tell the contracts lead it was withdrawn"
+    assert all(dos[e] == ["Say why it was withdrawn", "Tell the lead it was withdrawn"] or dos[e][-1] == "Tell the lead it was withdrawn"
                for e in ("withdraw-draft", "withdraw-sme", "withdraw-mgmt", "withdraw-submitted"))
     words = lambda t, ids: [firm.record_type(t).state_label(i) for i in ids]   # noqa: E731
     assert words("ContractProposal", ["open", "redrafting", "sme-review", "management-review", "submitted", "accepted", "rejected", "withdrawn"]) == [

@@ -164,7 +164,7 @@ withdrawn_reason = "{{read.reason}}"
 
 [[edge.do]]
 id = "lead-told-withdrawn-draft"
-title = "Tell the contracts lead it was withdrawn"
+title = "Tell the lead it was withdrawn"
 action = "contracts.tell"
 [edge.do.params]
 ref = "{{run.record}}"
@@ -293,7 +293,7 @@ withdrawn_reason = "{{read-again.reason}}"
 
 [[edge.do]]
 id = "lead-told-withdrawn-again"
-title = "Tell the contracts lead it was withdrawn"
+title = "Tell the lead it was withdrawn"
 action = "contracts.tell"
 [edge.do.params]
 ref = "{{run.record}}"
@@ -350,7 +350,7 @@ withdrawn_reason = "{{sme.reason}}"
 
 [[edge.do]]
 id = "lead-told-withdrawn-sme"
-title = "Tell the contracts lead it was withdrawn"
+title = "Tell the lead it was withdrawn"
 action = "contracts.tell"
 [edge.do.params]
 ref = "{{run.record}}"
@@ -457,7 +457,7 @@ manager = "{{manage.by}}"
 
 [[edge.do]]
 id = "lead-told-withdrawn-mgmt"
-title = "Tell the contracts lead it was withdrawn"
+title = "Tell the lead it was withdrawn"
 action = "contracts.tell"
 [edge.do.params]
 ref = "{{run.record}}"
@@ -514,7 +514,7 @@ result_note = "{{answer.result_note}}"
 
 [[edge.do]]
 id = "accepted-told"
-title = "Tell the contracts lead and managers the answer"
+title = "Tell the lead and managers the answer"
 action = "contracts.tell"
 [edge.do.params]
 ref = "{{run.record}}"
@@ -539,7 +539,7 @@ result_note = "{{answer.result_note}}"
 
 [[edge.do]]
 id = "rejected-told"
-title = "Tell the contracts lead and managers the answer"
+title = "Tell the lead and managers the answer"
 action = "contracts.tell"
 [edge.do.params]
 ref = "{{run.record}}"
@@ -563,7 +563,7 @@ withdrawn_reason = "{{answer.reason}}"
 
 [[edge.do]]
 id = "lead-told-withdrawn-submitted"
-title = "Tell the contracts lead it was withdrawn"
+title = "Tell the lead it was withdrawn"
 action = "contracts.tell"
 [edge.do.params]
 ref = "{{run.record}}"
