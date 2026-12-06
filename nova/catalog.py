@@ -1,6 +1,6 @@
 """The organization's catalog: record types (the object model), views and skills, beside workflows and blocks.
 
-Every definition is TOML under one change control (``Hub.propose`` / ``Hub.approve``): anyone with standing proposes,
+Every definition is JSON under one change control (``Hub.propose`` / ``Hub.approve``): anyone with standing proposes,
 a different person who is a policy owner approves, and the approval is signed with the source's SHA-256. A pack or
 module installs the first versions; after that the organization owns them and changes them from the UI.
 
@@ -18,9 +18,8 @@ import hashlib
 import logging
 import re
 import threading
-import tomllib
 
-from . import remarks
+from . import definitions, remarks
 from . import defaults, expr, schema
 from . import reach as reachmod
 from . import views as viewmod
@@ -206,7 +205,7 @@ class CatalogMixin:
         if key not in self._defs:
             try:
                 ext = remarks.loads(source).get("extends")
-            except tomllib.TOMLDecodeError:
+            except remarks.TextError:
                 ext = None
             self._defs[key] = ext if isinstance(ext, str) else None
         return self._defs[key]
@@ -1163,8 +1162,8 @@ class CatalogMixin:
             return []
         parent = self.record_type(rt.extends) if rt.extends and rt.extends not in schema.bases() else None
         had = {x["rel"]: x for x in parent.links} if parent else {}
-        added = {rel: mid for mid, text in schema.module_additions(rt.source)
-                 for rel in schema.link_rels(remarks.loads(schema.links_as_tables(text)))}
+        added = {rel: mid for mid, frag in definitions.additions(rt.source)
+                 for rel in schema.link_rels(frag)}
         out = []
         for x in rt.links:
             old = had.get(x["rel"])
@@ -1615,7 +1614,7 @@ class CatalogMixin:
         from .hub import Invalid
         try:
             did = remarks.loads(schema.own_text(source)).get("id")
-        except (tomllib.TOMLDecodeError, AttributeError):
+        except (remarks.TextError, AttributeError):
             did = None
         row = self.db[DEFINITIONS[kind][0]].find_one({DEFINITIONS[kind][1]: did, "status": "active"}) \
             if isinstance(did, str) else None
@@ -1640,7 +1639,7 @@ class CatalogMixin:
         except (TypeError, ValueError, AttributeError, KeyError, IndexError) as exc:  # a shape the parser missed
             raise Invalid(f"the {DEFINITIONS[kind][2]} has problems",
                           [f"it is not shaped as expected ({type(exc).__name__}: {exc})"]) from None
-        return self._propose(kind, actor, d.id, source, note)
+        return self._propose_edit(kind, actor, d.id, source, note)
 
     def approve(self, actor: dict, kind: str, did: str, version: int, meaning: str = "") -> dict:
         from .hub import Invalid

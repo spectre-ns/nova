@@ -1,16 +1,16 @@
 """An organization and its parts: what makes a hub a general practice, a dental office, a law firm or any other organization.
 
-An organization is a **custom overlay** (``<overlay>/pack.toml``, with ``base = "base"``): one client's organization, standing on
+An organization is a **custom overlay** (``<overlay>/pack.json``, with ``base = "base"``): one client's organization, standing on
 the base organization (``base/``) and on the modules it ``requires``. It is a directory:
 
-    pack.toml          the organization's settings, roles, data classes and grants, events, calendar, members, portal,
+    pack.json          the organization's settings, roles, data classes and grants, events, calendar, members, portal,
                        ``requires = [...]`` (the modules it builds on) and ``base = "base"``; any ``[organization]`` key
                        or top-level key it sets replaces the base's (a ``[organization]`` key at a time, any other key whole)
-    types/*.toml       its own record types (``nova/schema.py``), and ``[types.<TypeId>]`` words for a module's types
-    workflows/*.toml   the starting workflows (an organization changes them through change control)
-    skills/*.toml      what agents know how to do: instructions and the shape of their answer
-    blocks/*.toml      reusable, parameterised steps: python code, injected prompts, external engine calls
-    views/*.toml       screens and dashboards (``nova/views.py``)
+    types/*.json       its own record types (``nova/schema.py``), and ``[types.<TypeId>]`` words for a module's types
+    workflows/*.json   the starting workflows (an organization changes them through change control)
+    skills/*.json      what agents know how to do: instructions and the shape of their answer
+    blocks/*.json      reusable, parameterised steps: python code, injected prompts, external engine calls
+    views/*.json       screens and dashboards (``nova/views.py``)
     scripts/*.py       its own code (``nova/overlay_scripts.py``): actions, providers, stand-ins, guards, checks, ticks,
                        ``UPGRADES`` and ``scripts/demo.py``; ids start with the overlay's name. It has no pack.py or lib/
 
@@ -21,7 +21,7 @@ on another overlay. Two clinics on the clinic module can choose different module
 An overlay may also say a module's type's ``key``, ``label``, ``plural`` and ``summary`` (``[types.<TypeId>]``) without
 replacing the type (``_apply_type_words``): the organization chooses its own record keys and words for what a module brings.
 
-A **module** (``modules/<id>/module.toml``: document control, quality, product lifecycle...) has the same layout with
+A **module** (``modules/<id>/module.json``: document control, quality, product lifecycle...) has the same layout with
 ``[module]`` in place of ``[organization]``, and a ``pack.py`` (with ``lib/``) of its own: deterministic actions, context
 providers, stand-in answers, summaries, ``UPGRADES``, ``TICKS``, ``OUTSIDE`` and ``UNREAD`` (``nova/web_access.py``).
 A ``facts``, ``summarize`` or stand-in that takes an ``is_a`` argument is given the hub's ``is_a(type, base)``, so it
@@ -30,7 +30,7 @@ as a module of its own that sees ``pack`` (pack.py's module) and ``lib``; pack.p
 and every lib file, and only the bytes that were hashed run (``code_sha256``). It adds roles, data classes, grants, events, types, workflows, blocks, skills
 and views to whatever organization it is installed in; its workflow, block and view ids start with ``<module id>-``.
 
-A **connector** (``connectors/<id>/connector.toml``, ``nova/connectors.py``) comes from outside Nova (a code host, mail,
+A **connector** (``connectors/<id>/connector.json``, ``nova/connectors.py``) comes from outside Nova (a code host, mail,
 chat) and attaches to the overlay (``connectors = ["<id>"]``, settings under ``[connectors.<id>]``) rather than sitting
 in the module stack: it has the same layout and hook tables as a module, ``needs`` modules the overlay requires, and
 adds only to those modules' definitions.
@@ -46,14 +46,14 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import json
 import os
 import re
-import tomllib
 import types
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import remarks
+from . import definitions, remarks
 from . import overlay_scripts
 from .fields import check_spec, normalize
 
@@ -66,7 +66,7 @@ OVERLAYS_DIR = OVERLAYS_DIRS[0]
 MODULES_DIR = Path(os.environ.get("NOVA_MODULES") or Path(__file__).resolve().parent.parent / "modules")
 # The base organization (``base/``, beside ``modules/``): shipped with Nova, an overlay's ``base = "base"``. It has no
 # types, code or subjects and is never installed alone, and it is not a module (it is not found by a ``requires``);
-# a unit of its own, whose file is ``base.toml`` with a ``[base]`` table. See :func:`find_base`, :func:`load_base`.
+# a unit of its own, whose file is ``base.json`` with a ``[base]`` table. See :func:`find_base`, :func:`load_base`.
 BASE_ID = "base"
 BASE_DIR = Path(os.environ.get("NOVA_BASE") or Path(__file__).resolve().parent.parent / "base")
 
@@ -136,7 +136,8 @@ class Pack:
     kind: str = "organization"           # or "module", or "connector" (``nova/connectors.py``)
     modules: list = field(default_factory=list)   # overlay Packs (kind = "module") installed with this one
     module_sha256: str = ""          # of the code (a module's pack.py and lib/, an overlay's scripts/): written to the track at install and upgrade
-    digest: str = ""                 # of every file in the module: what a second policy owner reviews
+    digest: str = ""                 # of every file in the module (a definition by what it says, other files by their bytes): what a second policy owner reviews
+    byte_digest: str = ""            # the digest as it was taken before definitions were JSON: every file by its bytes
     skills_fn: object = None         # set by the hub: the skills the organization runs now (under change control)
     types_fn: object = None          # set by the hub: the record types the organization has now
     requires: list = field(default_factory=list)  # modules this one builds on (a CAPA points at a controlled Document)
@@ -322,8 +323,8 @@ def parse_skill(source: str) -> Skill:
 
     try:
         s = remarks.loads(source)
-    except tomllib.TOMLDecodeError as exc:
-        raise DefinitionError([f"The skill is not valid TOML: {exc}"]) from None
+    except remarks.TextError as exc:
+        raise DefinitionError([f"The skill is {exc}"]) from None
     if "practice_rules" in s and "organization_rules" not in s:  # the older name of the key, in a skill kept as written
         s["organization_rules"] = s.pop("practice_rules")
     problems = []
@@ -487,7 +488,7 @@ def _subjects(doc: dict, kind: str = "organization") -> list[dict]:
     ``"Client"``, ``"Product"``): the core assumes no profession, and not that there is only one."""
     import difflib
     if "subject" in doc:
-        raise ValueError("pack.toml: [subject] is written [[subjects]] (an organization may have several; the first is "
+        raise ValueError("pack.json: [subject] is written [[subjects]] (an organization may have several; the first is "
                          "the main one)")
     rows = doc.get("subjects", [])
     if kind != "organization":
@@ -496,16 +497,16 @@ def _subjects(doc: dict, kind: str = "organization") -> list[dict]:
                              "is about")
         return []
     if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
-        raise ValueError("pack.toml: [[subjects]] is required: at least one, each with the type (extending the "
+        raise ValueError("pack.json: [[subjects]] is required: at least one, each with the type (extending the "
                          "core's Subject) that the organization's work is about")
     out = []
     for s in rows:
         t = s.get("type")
         if not t or not isinstance(t, str):
-            raise ValueError("pack.toml: [[subjects]] type is required (a record type that extends the core's Subject)")
+            raise ValueError("pack.json: [[subjects]] type is required (a record type that extends the core's Subject)")
         for k in sorted(set(s) - SUBJECT_KEYS):
             near = difflib.get_close_matches(k, sorted(SUBJECT_KEYS), 1)
-            raise ValueError(f"pack.toml: [[subjects]] {t}: unknown key {k!r}"
+            raise ValueError(f"pack.json: [[subjects]] {t}: unknown key {k!r}"
                              + (f" (did you mean {near[0]!r}?)" if near else ""))
         label = str(s.get("label", t))
         sd = {"type": t, "label": label, "plural": str(s.get("plural", label + "s")),
@@ -515,17 +516,17 @@ def _subjects(doc: dict, kind: str = "organization") -> list[dict]:
               "register_label": str(s.get("register_label", f"Start {label.lower()} intake")),
               "search_hint": str(s.get("search_hint", "name or number"))}
         if not re.fullmatch(r"[a-z][a-z0-9-]*", sd["path"]):
-            raise ValueError(f"pack.toml: [[subjects]] {t}: path {sd['path']!r} is lower-case letters, digits and "
+            raise ValueError(f"pack.json: [[subjects]] {t}: path {sd['path']!r} is lower-case letters, digits and "
                              "dashes (it is part of an address)")
         if sd["path"] in TOP_SEGMENTS:
-            raise ValueError(f"pack.toml: [[subjects]] {t}: /{sd['path']} is an address of the hub's own; give it "
+            raise ValueError(f"pack.json: [[subjects]] {t}: /{sd['path']} is an address of the hub's own; give it "
                              "another path")
         if sd["icon"] not in SUBJECT_ICONS:
-            raise ValueError(f"pack.toml: [[subjects]] {t}: icon is one of {', '.join(SUBJECT_ICONS)}")
+            raise ValueError(f"pack.json: [[subjects]] {t}: icon is one of {', '.join(SUBJECT_ICONS)}")
         for other in out:
             for k in ("type", "path"):
                 if other[k] == sd[k]:
-                    raise ValueError(f"pack.toml: [[subjects]]: two subjects have the {k} {sd[k]!r}")
+                    raise ValueError(f"pack.json: [[subjects]]: two subjects have the {k} {sd[k]!r}")
         out.append(sd)
     return out
 
@@ -540,7 +541,7 @@ def subjects_from_pinned(old: dict) -> list[dict]:
 
 def _sources(d: Path) -> dict[str, str]:
     out = {}
-    for p in sorted(d.glob("*.toml")) if d.is_dir() else []:
+    for p in definitions.files(d):
         src = remarks.read(p)
         out[str(remarks.loads(src)["id"])] = src
     return out
@@ -554,7 +555,7 @@ EXTENDS = {"types": "type", "views": "view", "workflows": "workflow"}
 
 
 def _extensions(d: Path) -> dict:
-    """``extends/types/<Type>.toml``, ``extends/views/<view>.toml`` and ``extends/workflows/<id>.toml``: fields,
+    """``extends/types/<Type>.json``, ``extends/views/<view>.json`` and ``extends/workflows/<id>.json``: fields,
     signatures, lifecycle moves, columns, widgets, or a workflow's states and edges (``[[state]]``, ``[[edge]]``; work
     on a state it has, ``[[state]] state = "<id>"`` with ``[[state.work]]``; automations on an edge it has,
     ``[[edge]] edge = "<id>"`` with ``[[edge.do]]``: ``nova/states.py``) a module adds to a definition another
@@ -562,9 +563,12 @@ def _extensions(d: Path) -> dict:
     every value is a list of tables (``[[field]]``, ``[[lifecycle.transition]]``), appended to what the organization has."""
     out = {}
     for sub, kind in EXTENDS.items():
-        for p in sorted((d / "extends" / sub).glob("*.toml")) if (d / "extends" / sub).is_dir() else []:
-            src = remarks.without_head_remark(remarks.read(p))  # a head remark would land in the table before it
+        for p in definitions.files(d / "extends" / sub):
+            src = remarks.read(p)
             doc = remarks.loads(src)
+            if definitions.marks(remarks.raw(src)):
+                raise ValueError(f"extends/{sub}/{p.name}: added_by is the hub's mark on what a module adds; a module's "
+                                 f"file does not write it")
             def additions(v):
                 return isinstance(v, list) and all(isinstance(x, dict) for x in v)
             def link_table(k, v):  # a type's [links]: links.budget = ["Document"], or one with its own table
@@ -592,23 +596,32 @@ def find(name_or_path: str, kind: str = "organization") -> Path:
     """An organization (an overlay) by path, or by name in the overlays directories (a name in two is refused, never one
     picked); a module by path or by name in the modules."""
     p = Path(name_or_path)
-    marker = "pack.toml" if kind == "organization" else "module.toml"
-    if (p / marker).exists():
+    marker = UNIT_STEMS[kind]
+    if definitions.has_unit_file(p, marker):
         return p.resolve()
     if kind == "organization":
-        seen = {(top / name_or_path).resolve(): top for top in OVERLAYS_DIRS if (top / name_or_path / marker).exists()}
+        seen = {(top / name_or_path).resolve(): top for top in OVERLAYS_DIRS
+                if definitions.has_unit_file(top / name_or_path, marker)}
         if len(seen) > 1:
             raise ValueError(f"{name_or_path} is found in more than one place ({', '.join(map(str, seen.values()))}): "
                              f"a name is kept by one only; pass the path of the one meant")
         if seen:
             return next(iter(seen))
-    elif (MODULES_DIR / name_or_path / marker).exists():
+    elif definitions.has_unit_file(MODULES_DIR / name_or_path, marker):
         return (MODULES_DIR / name_or_path).resolve()
     raise FileNotFoundError(f"no {kind} {'overlay' if kind == 'organization' else ''} at {name_or_path}".replace("  ", " "))
 
 
+def digest_is(recorded: str, now: str, now_bytes: str, aliases: dict | None = None) -> bool:
+    """Whether a digest a review or an install recorded is the one the files have: the digest as taken now (what they
+    say), the digest as taken before definitions were JSON (their bytes: the files are as they were), or one that is
+    known to say what the files say now (``aliases``: an older digest -> the digest of what it covered, as the hub
+    noted it ``Hub._digest_aliases``)."""
+    return bool(recorded) and (recorded in (now, now_bytes) or (aliases or {}).get(recorded) == now)
+
+
 def load_module(name_or_path: str, expect_sha256: str | None = None, *, run_code: bool = True,
-                expect_digest: str | None = None) -> Pack:
+                expect_digest: str | None = None, aliases: dict | None = None) -> Pack:
     """An overlay module (document control, quality, product lifecycle...): a pack with ``[module]`` instead of
     ``[organization]``. ``expect_sha256``: the pack.py that was installed; other code is refused before it runs.
     ``expect_digest``: every file as it was reviewed and installed (code and definitions); a module whose files differ
@@ -617,13 +630,13 @@ def load_module(name_or_path: str, expect_sha256: str | None = None, *, run_code
     if expect_digest:
         pack_dir = find(name_or_path, "module")
         now = digest(pack_dir)
-        if now != expect_digest:
+        if not digest_is(expect_digest, now, byte_digest(pack_dir), aliases):
             load(name_or_path, kind="module", run_code=False)  # a file that does not read is named as such first
             raise ModuleChanged(f"the files of the {pack_dir.name} module are not the ones that were reviewed and "
                                 f"installed (it was {expect_digest[:12]}, it is {now[:12]} now): it is not run until a "
                                 f"policy owner reviews and upgrades it")
     m = load(name_or_path, kind="module", expect_sha256=expect_sha256, run_code=run_code)
-    if expect_digest and m.digest != expect_digest:  # changed between the check and the read
+    if expect_digest and not digest_is(expect_digest, m.digest, m.byte_digest, aliases):  # changed between the check and the read
         raise ModuleChanged(f"the files of the {m.id} module changed while it was being loaded: it is not run until "
                             f"a policy owner reviews and upgrades it")
     return m
@@ -635,11 +648,11 @@ BASE_KEYS = {"version", "base", "requires", "roles", "members", "data_classes", 
 
 
 def find_base() -> Path:
-    """The directory of the base organization (``base/base.toml``), as ``NOVA_BASE`` or ``BASE_DIR`` says; it is
+    """The directory of the base organization (``base/base.json``), as ``NOVA_BASE`` or ``BASE_DIR`` says; it is
     checked to be one that brings no types and no code."""
     d = Path(BASE_DIR).resolve()
-    if not (d / "base.toml").exists():
-        raise FileNotFoundError(f"no base organization at {d} (base.toml is not there)")
+    if not definitions.has_unit_file(d, "base"):
+        raise FileNotFoundError(f"no base organization at {d} (base.json is not there)")
     check_base_dir(d)
     return d
 
@@ -652,14 +665,14 @@ def check_base_dir(d: Path) -> None:
             raise ValueError(f"the base organization ({d}) brings no {name if name != 'pack.py' else 'code'}: "
                              f"{name}{'/' if (d / name).is_dir() else ''} is not allowed there; types come from "
                              f"modules, and an overlay requires them")
-    doc = remarks.loads(remarks.read(d / "base.toml"))
+    doc = remarks.loads(remarks.read(definitions.unit_file(d, "base")))
     for k in ("subjects", "subject", "modules"):
         if k in doc:
             raise ValueError(f"the base organization ({d}) names no {k}: who the work is about is the overlay's "
                              f"[[subjects]], and its modules are what it requires")
     extra = sorted(set(doc) - BASE_KEYS)
     if extra:
-        raise ValueError(f"base.toml: unknown key {extra[0]!r}")
+        raise ValueError(f"base.json: unknown key {extra[0]!r}")
 
 
 @dataclass
@@ -685,28 +698,28 @@ def load_base() -> BaseOrg:
     doc = _layer_doc(d, "organization")
     needs = _merged_requires([doc], "the base organization")
     skills = {}
-    for p in sorted((d / "skills").glob("*.toml")):
+    for p in definitions.files(d / "skills"):
         sk = parse_skill(remarks.read(p))
         skills[sk.id] = sk
     workflows = {}
-    for p in sorted((d / "workflows").glob("*.toml")):
+    for p in definitions.files(d / "workflows"):
         src = remarks.read(p)
         workflows[remarks.loads(src)["id"]] = src
     return BaseOrg(dir=d, version=str(doc.get("version") or doc["organization"].get("version", "0")),
                    organization=doc["organization"], roles=list(doc.get("roles", [])), members=list(doc.get("members", [])),
                    requires=[r for r, _ in needs], requires_version={r: v for r, v in needs if v},
                    view_sources=_sources(d / "views"), skills=skills, workflow_sources=workflows,
-                   digest=_files_digest(d))
+                   digest=definitions.meaning_digest(d))
 
 
 def _layer_doc(d: Path, kind: str) -> dict:
-    """One layer's toml: a pack's ``pack.toml`` or a module's ``module.toml`` as it is, the base organization's
-    ``base.toml`` with its ``[base]`` table read as ``[organization]``, which is how the layers are laid over each other."""
-    if kind == "organization" and (d / "base.toml").exists():
-        doc = remarks.loads(remarks.read(d / "base.toml"))
+    """One layer's data: a pack's ``pack.json`` or a module's ``module.json`` as it is, the base organization's
+    ``base.json`` with its ``"base"`` table read as ``"organization"``, which is how the layers are laid over each other."""
+    if kind == "organization" and definitions.has_unit_file(d, "base"):
+        doc = remarks.loads(remarks.read(definitions.unit_file(d, "base")))
         doc["organization"] = doc.pop("base", {})
         return doc
-    doc = remarks.loads(remarks.read(d / UNIT_FILES[kind]))
+    doc = remarks.loads(remarks.read(_unit_path(d, kind)))
     return older_table_name(doc, d.name) if kind == "organization" else doc
 
 
@@ -716,7 +729,7 @@ def older_table_name(doc: dict, where: str) -> dict:
     is refused, since which one holds the settings would be a guess."""
     if "practice" in doc:
         if "organization" in doc:
-            raise ValueError(f"the overlay {where}: its pack.toml has both [practice] and [organization]; they are the "
+            raise ValueError(f"the overlay {where}: its pack has both [practice] and [organization]; they are the "
                              f"same table (an older name for it), so keep [organization] and move what [practice] "
                              f"says into it")
         doc["organization"] = doc.pop("practice")
@@ -741,10 +754,10 @@ def _layers(pack_dir: Path, kind: str) -> list[Path]:
     (``base = "base"``: ``find_base``); a module or connector is itself alone."""
     if kind != "organization":
         return [pack_dir]
-    base = remarks.loads(remarks.read(pack_dir / "pack.toml")).get("base")
+    base = remarks.loads(remarks.read(_unit_path(pack_dir, "organization"))).get("base")
     if not base:
         raise ValueError(f"the organization {pack_dir.name}: it names no base: an organization is an overlay on the base "
-                         f"organization, so its pack.toml says base = \"{BASE_ID}\"")
+                         f"organization, so its pack.json says \"base\": \"{BASE_ID}\"")
     if base != BASE_ID:
         raise ValueError(f"the organization {pack_dir.name}: base = {base!r}: an overlay stands on the base organization "
                          f"(base = \"{BASE_ID}\") and on the modules it requires, not on another overlay or a pack")
@@ -758,7 +771,7 @@ def _layers(pack_dir: Path, kind: str) -> list[Path]:
 
 
 def _overlaid(docs: list[dict]) -> dict:
-    """The base's pack.toml with the overlay's on top: [organization] key by key, any other key whole."""
+    """The base's pack.json with the overlay's on top: [organization] key by key, any other key whole."""
     out = dict(docs[0])
     for d in docs[1:]:
         for k, v in d.items():
@@ -775,19 +788,39 @@ def _overlaid(docs: list[dict]) -> dict:
 def digest(pack_dir: Path) -> str:
     """One hash over every file of a unit (its code and its definitions), so a review covers all of it; an overlay's
     covers the base organization's files too, so a change to either is reviewed."""
-    if not (pack_dir / "pack.toml").exists():
-        return _files_digest(pack_dir)
+    return _digest(pack_dir, definitions.meaning_digest)
+
+
+def byte_digest(pack_dir: Path) -> str:
+    """The digest as it was taken before definitions were JSON (every file by its bytes): what a review recorded then
+    is checked against it, so a unit whose files have not changed is as reviewed as ever."""
+    return _digest(pack_dir, definitions.byte_digest)
+
+
+def digest_before_convert(pack_dir: Path) -> str | None:
+    """The digest a unit had before ``nova overlay convert`` (``definitions.digest_before_convert``), for an overlay with the
+    base organization's layer as it was (the one Nova ships, as ``legacy_digests`` knows it, or one converted with its own
+    sidecar). None when it cannot be worked out."""
+    if not definitions.has_unit_file(pack_dir, "pack"):
+        return definitions.digest_before_convert(pack_dir)
     h = hashlib.sha256()
     for d in _layers(pack_dir, "organization"):
-        h.update(_files_digest(d).encode() + b"\0")
+        old = definitions.digest_before_convert(d)
+        if old is None and d != pack_dir.resolve():
+            now = definitions.meaning_digest(d)
+            old = next((o for o, n in legacy_digests().items() if n == now), None)
+        if old is None:
+            return None
+        h.update(old.encode() + b"\0")
     return h.hexdigest()
 
 
-def _files_digest(pack_dir: Path) -> str:
+def _digest(pack_dir: Path, of_files) -> str:
+    if not definitions.has_unit_file(pack_dir, "pack"):
+        return of_files(pack_dir)
     h = hashlib.sha256()
-    for p in sorted(pack_dir.rglob("*")):
-        if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc":
-            h.update(p.relative_to(pack_dir).as_posix().encode() + b"\0" + p.read_bytes() + b"\0")
+    for d in _layers(pack_dir, "organization"):
+        h.update(of_files(d).encode() + b"\0")
     return h.hexdigest()
 
 
@@ -798,13 +831,22 @@ def load(name_or_path: str, kind: str = "organization", expect_sha256: str | Non
     pack_dir = find(name_or_path, kind)
     try:
         return _load(pack_dir, kind, expect_sha256, run_code, run_modules, in_force)
-    except (KeyError, TypeError, AttributeError, tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
-        # a file without an id, or not TOML at all: named, so the organization can say which module is broken
+    except (KeyError, TypeError, AttributeError, remarks.TextError, UnicodeDecodeError) as exc:
+        # a file without an id, or not JSON or TOML at all: named, so the organization can say which module is broken
         raise ValueError(f"the {kind} {pack_dir.name} has a file that does not read: {type(exc).__name__} {exc}") \
             from None
 
 
-UNIT_FILES = {"organization": "pack.toml", "module": "module.toml", "connector": "connector.toml"}
+UNIT_STEMS = {"organization": "pack", "module": "module", "connector": "connector"}
+UNIT_FILES = {k: f"{v}.json" for k, v in UNIT_STEMS.items()}   # as they are written; a ``.toml`` is read one more release
+
+
+def _unit_path(d: Path, kind: str) -> Path:
+    """The unit's own file (``pack.json``, ``module.json``, ``connector.json``), or its older ``.toml``."""
+    p = definitions.unit_file(d, UNIT_STEMS[kind])
+    if p is None:
+        raise FileNotFoundError(f"{d.name}/{UNIT_FILES[kind]} is not there")
+    return p
 
 
 def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
@@ -833,18 +875,18 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
     else:  # the base organization names no organization: the overlay's directory is its id unless it says
         doc["organization"].setdefault("id", pack_dir.name)
     skills = {}
-    for p in [p for d in layers for p in sorted((d / "skills").glob("*.toml"))]:
+    for p in [p for d in layers for p in definitions.files(d / "skills")]:
         try:
             sk = parse_skill(remarks.read(p))
         except ValueError as exc:
             raise ValueError(f"skill {p.name}: {exc}") from None
         skills[sk.id] = sk
     workflows = {}
-    for p in [p for d in layers for p in sorted((d / "workflows").glob("*.toml"))]:
+    for p in [p for d in layers for p in definitions.files(d / "workflows")]:
         src = remarks.read(p)
         workflows[remarks.loads(src)["id"]] = src
     blocks = {}
-    for p in [p for d in layers for p in sorted((d / "blocks").glob("*.toml"))]:
+    for p in [p for d in layers for p in definitions.files(d / "blocks")]:
         src = remarks.read(p)
         blocks[remarks.loads(src)["id"]] = src
     pack_id = doc["organization"].get("id") if kind != "organization" \
@@ -869,7 +911,7 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
                 block_sources=blocks, type_sources={k: v for d in layers for k, v in _sources(d / "types").items()},
                 view_sources={k: v for d in layers for k, v in _sources(d / "views").items()},
                 events=list(doc.get("events", [])), version=str(doc.get("version") or doc["organization"].get("version", "0")),
-                kind=kind, module_sha256=mod_sha, digest=digest(pack_dir), requires=[r for r, _ in needs],
+                kind=kind, module_sha256=mod_sha, digest=digest(pack_dir), byte_digest=byte_digest(pack_dir), requires=[r for r, _ in needs],
                 requires_version={r: v for r, v in needs if v},
                 extensions=_merged_ext(layers), portal=dict(doc.get("portal") or {}),
                 models=_models(doc.get("models"), f"the {kind} {pack_dir.name}"),
@@ -970,44 +1012,25 @@ _TYPE_KEY = re.compile(r"[A-Z][A-Z0-9]{0,7}")
 
 
 def type_with_words(src: str, words: dict, where: str) -> str:
-    """A type's TOML text with its own top-level ``key``, ``label``, ``plural`` and ``summary`` set to ``words`` (each
-    written on one line, in place of the line it had, or after ``id`` when it had none). Everything else in the text is
-    kept as it is. The result must read back as the same type with exactly those values, or this raises."""
-    lines, head_end = src.splitlines(), None
-    inside = remarks.string_lines(src)  # a line of a multi-line string (a remark) is text, never a key or a header
-    held = [i not in inside for i in range(len(lines))]
-    for i, ln in enumerate(lines):
-        if held[i] and ln.lstrip().startswith("["):
-            head_end = i
-            break
-    head_end = len(lines) if head_end is None else head_end
-    for name, value in words.items():
-        line = f"{name} = {_toml_string(value)}"
-        at = next((i for i in range(head_end) if held[i] and re.match(rf"{name}\s*=", lines[i])), None)
-        if at is not None:
-            lines[at] = line
-            continue
-        after = next((i for i in range(head_end) if held[i] and re.match(r"id\s*=", lines[i])), None)
-        if after is None:
-            raise ValueError(f"{where}: the type has no id line")
-        lines.insert(after + 1, line)
-        held.insert(after + 1, True)
-        head_end += 1
-    out = "\n".join(lines) + ("\n" if src.endswith("\n") else "")
+    """A type's text (JSON) with its own top-level ``key``, ``label``, ``plural`` and ``summary`` set to ``words`` (each in
+    the place it had, or after ``id`` when it had none). Everything else in the text is kept, remarks included. The
+    result must read back as the same type with exactly those values, or this raises."""
     try:
-        doc = remarks.loads(out)
-    except tomllib.TOMLDecodeError as exc:
+        doc = remarks.raw(src)
+    except remarks.TextError as exc:
         raise ValueError(f"{where}: its {', '.join(words)} cannot be set this way ({exc}); replace the type by id "
-                         f"(types/<Id>.toml) instead") from None
-    if any(doc.get(k) != v for k, v in words.items()):
+                         f"(types/<Id>.json) instead") from None
+    if "id" not in doc:
+        raise ValueError(f"{where}: the type has no id")
+    out = {}
+    for k, v in doc.items():
+        out[k] = words.get(k, v)
+        if k == "id":
+            out.update({n: w for n, w in words.items() if n not in doc})
+    if any(remarks.loads(remarks.dumps(out)).get(k) != v for k, v in words.items()):
         raise ValueError(f"{where}: its {', '.join(words)} cannot be set this way; replace the type by id "
-                         f"(types/<Id>.toml) instead")
-    return out
-
-
-def _toml_string(value: str) -> str:
-    import json
-    return json.dumps(value, ensure_ascii=False)
+                         f"(types/<Id>.json) instead")
+    return remarks.dumps(out)
 
 
 TYPE_ID = re.compile(r"[A-Za-z][A-Za-z0-9]*")
@@ -1027,7 +1050,7 @@ def _replaces_types(table, kind: str, name: str, types: dict) -> dict:
     olds = list(table.values())
     for new, old in table.items():
         if new not in types:
-            raise ValueError(f"{at}: {new} is not a type this {kind} ships (types/{new}.toml)")
+            raise ValueError(f"{at}: {new} is not a type this {kind} ships (types/{new}.json)")
         if not TYPE_ID.fullmatch(old) or old == new or old in types or olds.count(old) > 1:
             raise ValueError(f"{at}: {new} = {old!r}: the old id is a type id the {kind} no longer ships, and only one "
                              f"type takes it")
@@ -1038,7 +1061,7 @@ ROLE_WORDS = ("name", "description")   # what an organization may say of a role 
 
 
 def _apply_role_words(pack: Pack, table, where: str) -> None:
-    """``[role_words.<role id>]`` in an overlay's pack.toml: the name and the description of a role one of the organization's
+    """``[role_words.<role id>]`` in an overlay's pack.json: the name and the description of a role one of the organization's
     modules (or connectors) brings, set without replacing the role: its id and what it is granted stay the module's
     (grants are the module's own, the organization gives a role to people). Shown wherever the role's name is: the
     members page, a transition's picker of who may take the work. A role the organization defines itself, or one no module
@@ -1071,7 +1094,7 @@ def _apply_role_words(pack: Pack, table, where: str) -> None:
 
 
 def _apply_type_words(pack: Pack, table, where: str) -> None:
-    """``[types.<TypeId>]`` in an overlay's pack.toml: the key (the prefix of its records' keys: SBIR-1), the label, the
+    """``[types.<TypeId>]`` in an overlay's pack.json: the key (the prefix of its records' keys: SBIR-1), the label, the
     plural and the summary of a type one of the organization's modules brings, set without replacing the type. What the
     organization then defines under the type's id is the module's text with those words, so it is installed as the
     overlay's replacement of the type, flagged (``Hub.overlay_overrides``) and left alone by a module upgrade, as any
@@ -1091,7 +1114,7 @@ def _apply_type_words(pack: Pack, table, where: str) -> None:
     for tid, words in table.items():
         at = f"{where}: [types.{tid}]"
         if tid in pack.type_sources:
-            raise ValueError(f"{at}: the organization defines {tid} itself (types/{tid}.toml): change it there, not here")
+            raise ValueError(f"{at}: the organization defines {tid} itself (types/{tid}.json): change it there, not here")
         if tid not in brought:
             import difflib
             near = difflib.get_close_matches(tid, sorted(brought), 1)
@@ -1100,7 +1123,7 @@ def _apply_type_words(pack: Pack, table, where: str) -> None:
         bad = sorted(set(words) - set(TYPE_WORDS) - {NUMBER_WORD})
         if bad or not words:
             raise ValueError(f"{at}: say {', '.join((*TYPE_WORDS, NUMBER_WORD))} (not {', '.join(bad) or 'nothing'}); any "
-                             f"other change to a module's type is a replacement of it by id (types/{tid}.toml)")
+                             f"other change to a module's type is a replacement of it by id (types/{tid}.json)")
         for k, v in words.items():
             if not isinstance(v, str) or not v.strip() or "\n" in v:
                 raise ValueError(f"{at}: {k} is a line of words")
@@ -1356,7 +1379,7 @@ def module_reasons(pack: Pack, installed: list[str]) -> dict[str, list[tuple[str
 
 
 def needs_words(m: Pack) -> list[str]:
-    """What a module builds on, as its module.toml says it: "dms", "inventory 6 or later"."""
+    """What a module builds on, as its module.json says it: "dms", "inventory 6 or later"."""
     return [f"{r} {m.requires_version[r]} or later" if r in m.requires_version else r for r in m.requires]
 
 
@@ -1439,3 +1462,16 @@ def remove_module(pack: Pack, m: Pack) -> None:
             if mine.get(k) == v:
                 del mine[k]
     pack.built = [b for b in pack.built if b not in m.built]
+
+
+_LEGACY = Path(__file__).with_name("legacy_digests.json")
+
+
+def legacy_digests() -> dict[str, str]:
+    """``{older digest: digest}`` for the units Nova ships (modules, connectors, example overlays), as they were when their
+    definitions were TOML: what a review or an install recorded then, in bytes, is the digest of what the same files say
+    now (``nova/definitions.py``). Written by ``scripts/legacy_digests.py``; units in other places are noted by the hub."""
+    try:
+        return json.loads(_LEGACY.read_text())
+    except (OSError, ValueError):
+        return {}

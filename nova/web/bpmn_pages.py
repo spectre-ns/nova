@@ -1,6 +1,6 @@
 """BPMN on the workflow pages: download a workflow as a BPMN 2.0 file, and import one into the editor.
 
-An import never installs anything: it fills the workflow editor with the TOML the file gives, and lists what could
+An import never installs anything: it fills the workflow editor with the JSON the file gives, and lists what could
 not be brought across. The person reviews it and proposes it; a policy owner who did not write it approves it, as
 for any edit.
 """
@@ -50,7 +50,7 @@ class BpmnPages:
                           "Content-Security-Policy": "default-src 'none'; sandbox"}, body))
 
     def post_import_bpmn(self, req):
-        """A BPMN file, read into workflow TOML and opened in the editor: nothing changes until it is proposed and
+        """A BPMN file, read into workflow JSON and opened in the editor: nothing changes until it is proposed and
         approved."""
         form = multipart(req)
         f = form.get("file")
@@ -69,6 +69,11 @@ class BpmnPages:
         except Exception:  # noqa: BLE001 - the editor shows the text either way
             wid = None
         wid = wid if isinstance(wid, str) and self.hub.versions(wid) else None
+        if wid:   # over a workflow that is there: what people wrote beside its states and edges stays
+            try:
+                out = bpmn.keeping_remarks(out, self.hub.workflow(wid)[1]["source"])
+            except NotFound:
+                pass
         note = f"Imported from {filename}"[:200] if filename else "Imported from a BPMN file"
         page = self.page_workflow_edit(req, wid, source=out.source, note=note, problems=out.problems)
         notice = ('<div class="card" role="status"><p><b>Imported from BPMN.</b> Nothing has changed yet: check the '

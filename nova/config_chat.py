@@ -35,16 +35,14 @@ module lets a person ask for such a change in their own words, to an agent whose
 
 from __future__ import annotations
 
-import bisect
 import difflib
 import hashlib
 import json
 import re
 import secrets
-import tomllib
 
 from . import blocks as blockmod
-from . import config_ops, mcp, remarks, schema
+from . import config_ops, definitions, mcp, remarks, schema
 from .catalog import DEFINITIONS
 from .db import utcnow
 from .hub import PROPOSED_VIA, Denied, HubError, Invalid, NotFound
@@ -193,7 +191,7 @@ def seen_by_agent(what: str, full: str | None) -> str | None:
 def _title_of(source: str, target: str) -> str:
     try:
         doc = remarks.loads(source)
-    except tomllib.TOMLDecodeError:
+    except remarks.TextError:
         return target
     return str(doc.get("label") or doc.get("title") or target)
 
@@ -213,7 +211,7 @@ def _no_code(what: str, source: str) -> None:
     """Refuse a text that is, or carries, a block that runs code or calls another engine: code is written by a person."""
     try:
         doc = remarks.loads(source)
-    except tomllib.TOMLDecodeError:
+    except remarks.TextError:
         return   # the checks name the problem
     if what == "block":
         if doc.get("runtime") != "prompt" or any(k in doc for k in ("code", "engine", "target")):
@@ -235,7 +233,7 @@ def _dry_run(hub, drafter: dict, what: str, target: str, own: str) -> dict:
     _no_code(what, own)
     try:
         did = remarks.loads(schema.own_text(own) if what in DEFINITIONS else own).get("id")
-    except tomllib.TOMLDecodeError:
+    except remarks.TextError:
         did = None
     if what in DEFINITIONS:
         try:
@@ -265,7 +263,7 @@ def _dry_run(hub, drafter: dict, what: str, target: str, own: str) -> dict:
         problems.append(f"id: the text's id is {did!r} but the draft is for {target!r}; they must be the same")
     elif did is None and not problems:
         problems.append("id: the text has no id")
-    if full is not None and out["final"].strip() == full.strip() and not problems:
+    if full is not None and definitions.same_text(out["final"], full) and not problems:
         problems.append("this is the text in force: there is nothing to propose")
     out["problems"] = problems
     return out
@@ -336,81 +334,70 @@ def _profile_dry_run(hub, drafter: dict, target: str, own: str, out: dict) -> di
     return out
 
 
-def _diff(base: str | None, final: str) -> str:
+def _laid_out(text: str | None) -> str:
+    """The text in force as the writer lays it out (a text stored as TOML, or in another layout, is shown as JSON, so the diff
+    holds what changed and not the change of format)."""
+    try:
+        return remarks.dumps(definitions.with_marked(text or "{}")) if text else ""
+    except remarks.TextError:
+        return text or ""
+
+
+def _diff(base: str | None, final: str, what: str = "") -> str:
+    base = base if what == "agent_profile" else _laid_out(base)
     text = "\n".join(difflib.unified_diff((base or "").splitlines(), final.splitlines(), "in force", "draft",
                                           lineterm=""))
     return text if len(text) <= MAX_DIFF else text[:MAX_DIFF] + "\n... (the rest of the diff is cut)"
 
 
-def _unseen_lines(text: str) -> tuple[list[int], list[str]]:
-    """The start of each line of ``text`` as the agent reads it (without remarks), as a place in ``text``, and the lines
-    of the remarks that stand before each of those lines."""
-    spans = remarks.remark_spans(text)
-    lines = text.split("\n")
-    at, starts, hidden, pos = {}, [], [], 0
-    for k, ln in enumerate(lines):
-        at[k] = pos
-        pos += len(ln) + 1
-    drop = {k for a, b in spans for k in range(a, b + 1)}
-    pending: list[str] = []
-    for k, ln in enumerate(lines):
-        if k in drop:
-            pending.append(ln)
-            continue
-        starts.append(at[k])
-        hidden.append(pending)
-        pending = []
-    return starts, hidden
-
-
-def _replace_seen(text: str, old: str, new: str) -> tuple[str, int]:
-    """``text`` with ``old`` (copied from what the agent read: no remarks) replaced by ``new``, and how many times ``old``
-    stands in what it read. A remark between the lines of ``old`` is kept: it follows the first line of ``new``, or goes
-    with the lines when ``new`` is empty."""
-    seen = remarks.without_remarks(text)
-    n = seen.count(old)
-    if n != 1:
-        return text, n
-    a = seen.index(old)
-    b = a + len(old)
-    starts, hidden = _unseen_lines(text)
-    seen_starts, pos = [], 0
-    for ln in seen.split("\n"):
-        seen_starts.append(pos)
-        pos += len(ln) + 1
-
-    def place(p: int) -> int:   # a place in the text the agent read, as a place in the whole text
-        k = bisect.bisect_right(seen_starts, p) - 1
-        return starts[k] + (p - seen_starts[k])
-
-    first, last = place(a), place(b - 1) + 1 if b > a else place(a)
-    inner = [ln for k in range(bisect.bisect_right(seen_starts, a), bisect.bisect_right(seen_starts, b - 1))
-             if k < len(hidden) for ln in hidden[k]] if b > a else []
-    if not inner or not new.strip():
-        return text[:first] + new + text[last:], 1
-    head, nl, rest = new.partition("\n")
-    return text[:first] + head + "\n" + "\n".join(inner) + (nl + rest if nl else "") + text[last:], 1
-
-
 def _apply_edits(base: str, edits: list) -> str:
-    text = base
+    """The text with the edits done: each is made on the text the agent read (the definition without its remarks, as JSON),
+    which is then read as data, and the remarks of ``base`` go back on the tables that are still there, so a remark of
+    what the agent did not change stays. An edit with no ``old`` carries a JSON object of what to add: its lists of
+    tables (``field``, ``state``, ``edge``...) are added to the definition's own, any other key is set."""
+    seen = remarks.without_remarks(base)
+    doc = None
     for i, e in enumerate(edits, 1):
         old, new = e.get("old") or "", e.get("new") or ""
-        if not old:   # no old: new goes at the end of the text (more [[field]], [[state]], [[edge]] ... tables)
+        if not old:   # no old: new is a JSON object of tables to add
             if not new.strip():
-                raise Problem(f"edit {i}: give old (text to replace) or new (text to add at the end)")
-            text = text.rstrip("\n") + "\n\n" + new.strip("\n") + "\n"
+                raise Problem(f"edit {i}: give old (text to replace) or new (a JSON object of what to add)")
+            doc = _read_seen(seen, doc, i)
+            try:
+                more = remarks.raw(new)
+            except remarks.TextError as exc:
+                raise Problem(f"edit {i}: new, with no old, is a JSON object of what to add ({exc})")
+            for k, v in more.items():
+                if isinstance(v, list) and isinstance(doc.get(k), list):
+                    doc[k] = [*doc[k], *v]
+                else:
+                    doc[k] = v
+            seen = remarks.dumps(doc)
             continue
-        text, n = _replace_seen(text, old, new)
+        n = seen.count(old)
         if n == 0:
             first = next((ln for ln in old.splitlines() if ln.strip()), "")
-            near = difflib.get_close_matches(first, remarks.without_remarks(text).splitlines(), n=2, cutoff=0.5)
+            near = difflib.get_close_matches(first, seen.splitlines(), n=2, cutoff=0.5)
             hint = (" The closest lines in the text are: " + " / ".join(repr(x) for x in near) + ".") if near else ""
             raise Problem(f"edit {i}: the text in old is not in the definition. Copy it exactly (every space and line) "
                           f"from read_definition, and keep old short (one or two whole lines).{hint}")
         if n > 1:
             raise Problem(f"edit {i}: the text in old occurs {n} times: add a neighbouring line to it so it occurs once")
-    return text
+        seen, doc = seen.replace(old, new, 1), None
+    try:
+        data = remarks.raw(seen)
+    except remarks.TextError as exc:
+        raise Problem(f"the edits leave a text that is {exc}")
+    return remarks.dumps(definitions.carry_remarks(data, remarks.raw(base)))
+
+
+def _read_seen(seen: str, doc, i: int) -> dict:
+    if doc is not None:
+        return doc
+    try:
+        return remarks.raw(seen)
+    except remarks.TextError as exc:
+        raise Problem(f"edit {i}: the text so far is {exc}")
 
 
 # ----------------------------------------------------------------------------------------------------------- parts
@@ -474,7 +461,7 @@ class ConfigChat:
                                "change with ops (add_field, add_state, add_edge ...: code writes the text, which is the "
                                "way to make a change), or with edits (each {old, new}, old copied exactly from "
                                "read_definition) only for a change ops cannot say, or source (the whole text) for a new "
-                               "definition. If the answer lists problems, fix them and call it again.",
+                               "definition. The text is JSON. If the answer lists problems, fix them and call it again.",
                 "schema": _obj({**what, "target": TARGET,
                                 "summary": {"type": "string", "maxLength": 600,
                                             "description": "what the change does, in one or two plain sentences"},
@@ -482,12 +469,12 @@ class ConfigChat:
                                 "edits": {"type": "array", "maxItems": 30,
                                           "items": _obj({"old": {"type": "string", "maxLength": 20000,
                                                                  "description": "text copied exactly from read_definition, "
-                                                                                "occurring once; leave it out to add new "
-                                                                                "at the end of the text"},
+                                                                                "occurring once; leave it out to add what new "
+                                                                                "says, a JSON object, to the definition"},
                                                          "new": {"type": "string", "maxLength": 20000}}, []),
                                           "description": "changes to the text you read, applied in order: {old, new} "
-                                                         "replaces old by new; {new} alone adds new at the end (for "
-                                                         "another [[field]], [[state]] or [[edge]] table)"},
+                                                         "replaces old by new; {new} alone is a JSON object of what to add (its "
+                                                         "lists, such as field, state or edge, are added to the definition's)"},
                                 "source": {"type": "string", "maxLength": MAX_SOURCE,
                                            "description": "the whole text of a new definition (or, for agent_profile, "
                                                           "JSON of the keys to change)"}},
@@ -646,7 +633,7 @@ class ConfigChat:
              "target": target, "title": title[:200], "summary": (str(a.get("summary") or "").strip() + notice)[:1200],
              "own": own, "source": got["final"], "base_sha": _sha(got["base"] or ""), "base_version": got["base_version"],
              "problems": got["problems"][:12], "state": "invalid" if got["problems"] else "drafted",
-             "diff": _diff(got["base"], got["final"]), "untrusted": bool(notice), "at": utcnow(),
+             "diff": _diff(got["base"], got["final"], what), "untrusted": bool(notice), "at": utcnow(),
              "updated_at": utcnow(), "proposal": "", "version": None, "note": ""}
         added = sum(1 for ln in d["diff"].splitlines() if ln.startswith("+") and not ln.startswith("+++"))
         removed = sum(1 for ln in d["diff"].splitlines() if ln.startswith("-") and not ln.startswith("---"))
@@ -757,7 +744,7 @@ def propose_draft(hub, chat, me: dict, cid: str, did: str, note: str = "") -> di
     if problems:   # kept, marked invalid, and shown; nothing was filed
         d["state"], d["problems"] = "invalid", problems[:12]
         if changed and now is not None:
-            d["diff"] = _diff(now["base"], now["final"])
+            d["diff"] = _diff(now["base"], now["final"], what)
         return _show(hub, d)
     note = note[:2000]
     via = {"via": "chat", "chat": cid, "agent": agent["id"], "draft": did}

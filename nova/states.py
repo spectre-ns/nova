@@ -177,7 +177,7 @@ def _loops(edges: list[dict], order: list[str]) -> set:
 
 
 def _additions(raw_states: list, raw_edges: list, problems: list[str]) -> tuple[list, list]:
-    """What a module adds to a workflow another part of the organization owns (``extends/workflows/<id>.toml``,
+    """What a module adds to a workflow another part of the organization owns (``extends/workflows/<id>.json``,
     appended to its text): new states and edges, and work on a state it has (``[[state]] state = "<id>"`` with its
     ``[[state.work]]``) or automations on an edge it has (``[[edge]] edge = "<id>"`` with its ``[[edge.do]]``). An
     addition names what it adds to and adds; it changes nothing the workflow says."""
@@ -206,7 +206,7 @@ def _additions(raw_states: list, raw_edges: list, problems: list[str]) -> tuple[
 
 
 def extension_problems(base: dict, ext: dict) -> list[str]:
-    """What a module's additions (``ext``, its ``extends/workflows/<id>.toml``) would redefine in the workflow ``base``
+    """What a module's additions (``ext``, its ``extends/workflows/<id>.json``) would redefine in the workflow ``base``
     says. An addition takes ids of its own for its states, edges, work and automations: a state or edge it adds to it
     names (``state = "<id>"``, ``edge = "<id>"``), and it never says again what the workflow says."""
     def listed(v) -> list:

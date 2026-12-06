@@ -10,7 +10,6 @@ from __future__ import annotations
 import difflib
 import json
 import re
-import tomllib
 import urllib.parse
 from html import escape as e
 
@@ -22,36 +21,37 @@ from .. import decimals
 KINDS = {"types": ("type", "Record types", "record type"), "views": ("view", "Views", "view"),
          "skills": ("skill", "Skills", "skill")}
 HELP = {
-    "type": ('<li><code>[[field]]</code>: <code>name</code>, <code>label</code>, <code>type</code> (text, number, date, '
-             'datetime, choice, member, reference...), <code>required</code>, <code>choices</code>.</li>'
-             '<li><code>[lifecycle]</code>: <code>field</code>, <code>initial</code>, <code>locked</code> (states in which '
+    "type": ('<li><code>"field"</code>: a list of tables with <code>name</code>, <code>label</code>, <code>type</code> '
+             '(text, number, date, datetime, choice, member, reference...), <code>required</code>, <code>choices</code>.</li>'
+             '<li><code>"lifecycle"</code>: <code>field</code>, <code>initial</code>, <code>locked</code> (states in which '
              'people change nothing but the state), <code>abandoned</code> (where a record goes if the work moving it '
              'is cancelled: a move of its own, with no transition written for it) and '
-             '<code>[[lifecycle.transition]]</code> with <code>from</code>, <code>to</code>, <code>label</code>, '
+             '<code>"transition"</code>, a list with <code>from</code>, <code>to</code>, <code>label</code>, '
              '<code>asks</code> and <code>requires</code> for the moves people make by hand. The moves a type\'s own '
-             'workflow makes are that workflow\'s edges, not listed here; <code>by = "workflow"</code> is for a move no '
+             'workflow makes are that workflow\'s edges, not listed here; <code>"by": "workflow"</code> is for a move no '
              'edge of it makes (another workflow\'s, a signature\'s).</li>'
-             '<li><code>[[signature]]</code>: a <code>meaning</code> people sign with, the <code>roles</code> and '
-             '<code>states</code> it is allowed in, and <code>moves_to</code> to move the record when signed.</li>'),
+             '<li><code>"signature"</code>: a list; each has a <code>meaning</code> people sign with, the <code>roles</code> '
+             'and <code>states</code> it is allowed in, and <code>moves_to</code> to move the record when signed.</li>'),
     "view": ('<li><code>id</code>, <code>title</code>, <code>summary</code>, <code>nav</code> (in the sidebar) and '
-             '<code>roles</code> (who sees it there).</li><li><code>[[widget]]</code>: <code>kind</code> (count, '
+             '<code>roles</code> (who sees it there).</li><li><code>"widget"</code>, a list: <code>kind</code> (count, '
              'table, list, board, chart, line, tree, timeline, links), <code>source</code> (records, items, runs, signatures), '
              '<code>type</code>, <code>where</code> (a condition over <code>record</code> or <code>row</code>), '
              '<code>columns</code>, <code>group_by</code>, <code>sort</code> and <code>descending</code>, '
-             '<code>limit</code>, <code>links</code> and <code>grid</code> (<code>{ x, y, w, h }</code> on 12 '
-             'columns).</li><li>A number, a bar chart or a line may add up a field: <code>measure = "sum(amount)"</code> '
+             '<code>limit</code>, <code>links</code> and <code>grid</code> (<code>{"x": 0, "y": 0, "w": 4, "h": 2}</code> on 12 '
+             'columns).</li><li>A number, a bar chart or a line may add up a field: <code>"measure": "sum(amount)"</code> '
              '(or <code>avg</code>, <code>min</code>, <code>max</code>). A line runs along <code>x</code>, a date by '
              '<code>:day</code>, <code>:week</code>, <code>:month</code>, <code>:quarter</code> or <code>:year</code>, with a line per <code>series</code>. '
              'A path may follow one reference (<code>customer.owner</code>).</li>'),
-    "skill": ('<li><code>instructions</code>: what an agent with this skill does; <code>[[output]]</code>: the shape of '
+    "skill": ('<li><code>instructions</code>: what an agent with this skill does; <code>"output"</code>: the shape of '
               'its answer, checked like any answer.</li>'),
 }
 
 
-# said under every kind's help: the text has no comments, and a table is explained in a remark of its own
-HELP_REMARK = ('<li>No <code>#</code> comments: a text that has one is refused. To explain a table, give it '
-               '<code>remark = "..."</code> (any table: a type, a field, a state, a widget; more than one line is fine). '
-               'A remark is for people: it is read by nothing that runs, and by no agent.</li>')
+# said under every kind's help: the text is JSON, and a table is explained in a remark of its own
+HELP_REMARK = ('<li>The text is JSON, written in one layout whatever you type. It has no comments: to explain a table, '
+               'give it <code>"remark": "..."</code> (any table: a type, a field, a state, a widget; for more than one line, '
+               'a list of lines). A remark is for people: it is read by nothing that runs, and by no agent. A change '
+               'of remarks or layout alone needs no approval.</li>')
 
 
 class DefinitionPages:
@@ -206,7 +206,7 @@ class DefinitionPages:
         for mid, text in additions:
             try:
                 doc = remarks.loads(text)
-            except tomllib.TOMLDecodeError:
+            except remarks.TextError:
                 doc = {}
             fields = "".join(f'<li><b>{e(str(f.get("label") or schema.default_label(str(f.get("name", "")))))}</b> '
                              f'<code>{e(str(f.get("name", "")))}</code> <span class="muted">'
@@ -221,17 +221,15 @@ class DefinitionPages:
                 'own text; it changes with the module (upgrade or remove it).</p>' + "".join(parts) + '</aside>')
 
     def page_definition_edit(self, req, kinds, did=None, *, source=None, note="", problems=None):
-        """The editor: for a record type the form-based builder (``?as=toml``: the text); for others the text. Only
+        """The editor: for a record type the form-based builder (``?as=toml``: the text, JSON); for others the text. Only
         what the organization owns is edited; what modules added is shown beside it, read only."""
         kind, title, noun = KINDS[kinds]
         in_force = self._in_force(kind, did)
         additions = schema.module_additions(in_force or "")
         if kind == "type" and source is None and req["query"].get("as") != "toml":
             own = schema.own_text(in_force) if in_force else ""
-            doc = remarks.loads(own) if own.strip() else {}
-            notice = ("This type's text has remarks. The form writes the text afresh, without them; to keep them, "
-                      "edit it as TOML." if remarks.remark_spans(own) else "")
-            return self._builder(req, did, doc, note=note, notice=notice)
+            doc = remarks.raw(own) if own.strip() else {}   # remarks and all: the form carries them as the keys it has no control for
+            return self._builder(req, did, doc, note=note)
         if source is None:
             source = schema.own_text(in_force) if in_force else ""
         probs = ('<div class="flash error" role="alert"><p>It was not saved. Fix these first:</p><ul>'
@@ -242,7 +240,7 @@ class DefinitionPages:
             to_form = ('<button class="secondary" formaction="/define/views/design-from-text" formnovalidate>'
                        'Edit on the canvas</button>')
         editor = (f'<form method="post" action="/define/{kinds}/propose" class="card"><label>{e(noun.capitalize())} '
-                  f'(TOML) *<textarea name="source" rows="28" class="code" spellcheck="false" required '
+                  f'(JSON) *<textarea name="source" rows="28" class="code" spellcheck="false" required '
                   f'data-check="/api/define/{kinds}/check" data-status="def-status" aria-describedby="def-status">'
                   f'{e(source)}</textarea></label><div class="status" id="def-status" aria-live="polite" '
                   f'data-checked="1">{self._check_status(kind, source)}</div>'
@@ -279,7 +277,7 @@ class DefinitionPages:
         except Invalid as exc:
             try:
                 did = remarks.loads(schema.own_text(f.get("source", ""))).get("id")
-            except tomllib.TOMLDecodeError:
+            except remarks.TextError:
                 did = f.get("did")
             did = did if isinstance(did, str) and self.hub.definition_versions(kind, did) else None
             return self.page_definition_edit(req, kinds, did, source=f.get("source", ""), note=f.get("note", ""),
@@ -289,7 +287,7 @@ class DefinitionPages:
     # ------------------------------------------------------------------------------------------ the type builder
     def post_type_build(self, req, kinds):
         """The builder's every button: add, remove or move a part (the form comes back with it), check, switch to the
-        text, or propose. Works as plain form posts; the TOML it proposes is what the text editor would."""
+        text, or propose. Works as plain form posts; the text it proposes is what the text editor would."""
         from ..hub import Invalid
         f = self.form(req)
         op = str(_one(f, "op") or "check")
@@ -299,16 +297,16 @@ class DefinitionPages:
         if op == "form":  # from the text editor
             src = _one(f, "source")
             try:
-                doc = remarks.loads(schema.own_text(src))
-            except tomllib.TOMLDecodeError as exc:
+                doc = remarks.raw(schema.own_text(src))
+            except remarks.TextError as exc:
                 return self.page_definition_edit(req, "types", did, source=src, note=note,
-                                                 problems=[f"The record type is not valid TOML: {exc}"])
+                                                 problems=[f"The record type is {exc}"])
             return self._builder(req, did, doc, note=note)
         doc = doc_from_form(f)
         verb, _, arg = op.partition(":")
         if apply_op(doc, verb, arg):
             return self._builder(req, did, doc, note=note, focus=focus_after(doc, verb, arg))
-        source = toml_dumps(doc)
+        source = json_dumps(doc)
         if verb == "toml":
             return self.page_definition_edit(req, "types", did, source=source, note=note)
         try:
@@ -329,7 +327,7 @@ class DefinitionPages:
         hub = self.hub
         in_force = self._in_force("type", did)
         additions = schema.module_additions(in_force or "")
-        mod_fields = [str(x.get("name")) for _, t in additions for x in _toml(t).get("field", [])
+        mod_fields = [str(x.get("name")) for _, t in additions for x in _doc(t).get("field", [])
                       if isinstance(x, dict) and x.get("name")]
         types = sorted(set(hub.record_types()) | set(schema.bases()))
         classes = [(d["id"], d.get("name") or d["id"]) for d in hub.data_classes()]
@@ -376,7 +374,7 @@ class DefinitionPages:
 
 # ============================================================================================== the type builder
 # A record type as a form: its basics, fields, what it is part of, its lifecycle and its screens. The form is read
-# into the same document the TOML holds (``doc_from_form``), written as TOML (``toml_dumps``) and checked by the same
+# into the same document the JSON holds (``doc_from_form``), written as JSON (``json_dumps``) and checked by the same
 # validator; what the form does not show (a field's path, a type's signatures...) rides along, unchanged, in hidden
 # inputs and is listed, so nothing is lost on the way through. Every button is a plain submit (``op``).
 TOP_FORM = ("id", "extends", "abstract", "label", "plural", "key", "summary", "data_class", "order", "field",
@@ -385,7 +383,6 @@ FIELD_FORM = ("name", "label", "type", "required", "choices", "target", "help")
 LC_FORM = ("field", "states", "initial", "locked", "transition")
 TR_FORM = ("from", "to", "by", "label", "requires")
 SCREEN_FORM = ("id", "on", "tab", "fields", "label")
-_BARE = re.compile(r"[A-Za-z0-9_-]+")
 
 
 def _one(f: dict, k: str) -> str:
@@ -420,10 +417,10 @@ def _json(v: str) -> dict:
     return out if isinstance(out, dict) else {}
 
 
-def _toml(text: str) -> dict:
+def _doc(text: str) -> dict:
     try:
         return remarks.loads(text)
-    except tomllib.TOMLDecodeError:
+    except remarks.TextError:
         return {}
 
 
@@ -432,47 +429,39 @@ def _aot(v) -> bool:
 
 
 def _tk(k: str) -> str:
-    return k if _BARE.fullmatch(k) else json.dumps(k, ensure_ascii=False, default=decimals.jsonable)
+    return str(k)
 
 
 def _tv(v) -> str:
-    """A TOML value: JSON's strings, numbers and arrays are TOML's; a table is written inline."""
-    if isinstance(v, bool):
-        return "true" if v else "false"
-    if isinstance(v, (int, float)):
-        return repr(v)
-    if isinstance(v, list):
-        return "[" + ", ".join(_tv(x) for x in v) + "]"
-    if isinstance(v, dict):
-        return "{ " + ", ".join(f"{_tk(str(k))} = {_tv(x)}" for k, x in v.items()) + " }" if v else "{}"
-    return json.dumps(v if isinstance(v, str) else str(v), ensure_ascii=False, default=decimals.jsonable)
+    """A value as it is shown beside a table's other settings: JSON, on one line."""
+    return json.dumps(v, ensure_ascii=False, default=decimals.jsonable)
 
 
-def toml_dumps(doc: dict) -> str:
-    """A record type's document as TOML: its own keys, then its fields, lifecycle, other tables and screens."""
-    out: list[str] = []
+def json_dumps(doc: dict) -> str:
+    """A record type's document as its text (``remarks.dumps``): its own keys, then its fields, lifecycle, other tables and
+    screens, a ``remark`` first in its table."""
+    def rank(k):
+        v = doc[k]
+        return -1 if k == remarks.REMARK else 0 if not (_aot(v) or isinstance(v, dict)) else {"field": 1, "lifecycle": 2,
+                                                                                               "screen": 4}.get(k, 3)
+    return remarks.dumps(_remark_first({k: doc[k] for k in sorted(doc, key=rank)}))
 
-    def table(d: dict, path: str, top: bool):
-        for k, v in d.items():
-            if not (_aot(v) or (top and isinstance(v, dict))):
-                out.append(f"{_tk(str(k))} = {_tv(v)}")
-        for k, v in d.items():
-            name = path + _tk(str(k))
-            if top and isinstance(v, dict):
-                out.extend(["", f"[{name}]"])
-                table(v, name + ".", False)
-            elif _aot(v):
-                for x in v:
-                    out.extend(["", f"[[{name}]]"])
-                    table(x, name + ".", False)
-    rank = {"field": 1, "lifecycle": 2, "screen": 4}
-    keys = sorted(doc, key=lambda k: (0 if not (_aot(doc[k]) or isinstance(doc[k], dict)) else rank.get(k, 3)))
-    table({k: doc[k] for k in keys}, "", True)
-    return "\n".join(out).strip() + "\n"
+
+def _remark_first(node):
+    """The data with a ``remark`` first in each table (where the writer's text has it), so a form that carried it along as
+    one more key of its table leaves the text as it was."""
+    if isinstance(node, dict):
+        out = {k: _remark_first(v) for k, v in node.items() if k != remarks.REMARK}
+        return {remarks.REMARK: node[remarks.REMARK], **out} if remarks.REMARK in node else out
+    if isinstance(node, list):
+        return [_remark_first(x) for x in node]
+    return node
+
+
 
 
 def doc_from_form(f: dict) -> dict:
-    """The builder's form, read into a record type's document (what ``tomllib`` would read from its TOML)."""
+    """The builder's form, read into a record type's document (what ``remarks.raw`` would read from its text)."""
     s = lambda k: _one(f, k).strip()  # noqa: E731
     doc: dict = {}
     for k in ("id", "extends", "label", "plural", "summary", "data_class"):
@@ -786,7 +775,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
         if not rest:
             return ""
         return (f'<input type="hidden" name="{name}" value="{e(json.dumps(rest, ensure_ascii=False, default=str))}">'
-                f'<p class="fb-more muted">Also in its text (edit as TOML to change): '
+                f'<p class="fb-more muted">Also in its text (edit as JSON to change): '
                 + " · ".join(f"<code>{e(_tk(str(k)))} = {e(_tv(v))}</code>" for k, v in rest.items()) + "</p>")
 
     out = []
@@ -800,7 +789,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
             '<button type="submit" name="op" value="check" formnovalidate class="visually-hidden" tabindex="-1" '
             'aria-hidden="true">Check</button>',
             f'<input type="hidden" name="t.did" value="{e(did or "")}">',
-            '<div class="fb-head"><h2>Basics</h2>' + btn("toml", "Edit as TOML", cls="secondary") + '</div>']
+            '<div class="fb-head"><h2>Basics</h2>' + btn("toml", "Edit as JSON", cls="secondary") + '</div>']
     if did:
         idf = text("b-id", "t.id", "Id", doc.get("id", did), extra=" readonly",
                    help_="The id stays: records of the type carry it.")
@@ -812,7 +801,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                 + text("b-plural", "t.plural", "Plural", doc.get("plural", ""), help_="What several are called, e.g. Site notes.")
                 + (text("b-key", "t.key_from", "Key", f"from {(doc['key'] or {}).get('from', '')}", extra=" readonly",
                         help_="Each record is keyed by the code of the record it points at (WEB-12 for one whose "
-                              "client is coded WEB). Change it in the type&#39;s TOML.")
+                              "client is coded WEB). Change it in the type&#39;s JSON.")
                    if from_record else
                    text("b-key", "t.key", "Key", doc.get("key", ""),
                         extra=f' placeholder="{e(schema.default_key(str(doc.get("label") or "")))}" maxlength="8" '
@@ -974,14 +963,14 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
     form.append('<div class="actions">' + btn("add-screen", "Add screen", cls="secondary") + '</div>')
     if keep:
         form.append(f'<input type="hidden" name="t.keep" value="{e(json.dumps(keep, ensure_ascii=False, default=str, sort_keys=True))}">'
-                    '<details class="fb-keep"><summary>Other settings (edit as TOML to change them)</summary>'
-                    f'<pre class="code">{e(toml_dumps(keep))}</pre></details>')
+                    '<details class="fb-keep"><summary>Other settings (edit as JSON to change them)</summary>'
+                    f'<pre class="code">{e(json_dumps(keep))}</pre></details>')
     if loose:
         form.append('<ul class="fb-errors">' + "".join(f"<li>{e(p)}</li>" for p in loose) + '</ul>')
     form.append(f'<h2 class="fb-h">Propose it</h2><label>What changes and why *<input name="note" value="{e(note)}" '
                 f'required></label><div class="actions">'
                 '<button type="submit" class="primary" name="op" value="propose">Propose</button>'
-                + btn("check", "Check", cls="secondary") + btn("toml", "Edit as TOML", cls="secondary")
+                + btn("check", "Check", cls="secondary") + btn("toml", "Edit as JSON", cls="secondary")
                 + '</div></form>')
     out.append("".join(form))
     return "".join(out)

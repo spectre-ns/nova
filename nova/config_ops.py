@@ -1,24 +1,22 @@
-"""Structural changes to a definition's TOML text, written by code.
+"""Structural changes to a definition, written by code.
 
 A small model cannot reproduce exact text, but it can say what to change: "add a state on-hold", "add a choice
-cancelled to the status field". ``apply_ops`` takes the text in force and a list of such operations, and writes the text
-by editing it at the right place, as a person would: remarks and the order of everything else are kept, and only the
-lines of the change are added, replaced or removed (the diff the card shows is computed from the result, never given).
-
-The text is edited line by line, not parsed and written out again (TOML has no writer that keeps its layout). Tables
-are found by their headers (``[[state]]``, ``[lifecycle]``), and a table's own lines run to the next header: its keys,
-a ``remark`` among them (a remark is an ordinary key: what an operation does not change stays, and goes with its table
-when the table is removed; the text has no comments, ``nova/remarks.py``). Every step is checked: the result must still
-be TOML, and an operation that cannot be done says exactly why, and the text is not kept.
+cancelled to the status field". ``apply_ops`` takes the text in force and a list of such operations, changes the
+definition's data, and writes it back with the one writer (``remarks.dumps``): the order of everything else is kept, and
+so is every ``remark`` (a remark is an ordinary key of its table: what an operation does not change stays, and goes
+with its table when the table is removed; ``nova/remarks.py``). A text still in TOML is read as it is and comes back as
+JSON. The diff the card shows is computed from the result, never given. An operation that cannot be done says exactly
+why, and the text is not kept. What a module added to the definition (a table marked ``added_by``) is not the
+operations' to change.
 
 The words are those of the definitions (state, edge, field, move) and carry nothing of a trade.
 """
 from __future__ import annotations
 
-import json
 import math
 import re
-import tomllib
+
+from . import remarks
 
 
 class OpError(ValueError):
@@ -93,207 +91,63 @@ def clean(v, where: str):
     return _scalar(v, where)
 
 
-def _key(k: str) -> str:
-    return k if re.match(r"^[A-Za-z0-9_-]+$", k) else json.dumps(k)
-
-
-def lit(v) -> str:
-    """The TOML for a value."""
-    if v is True or v is False:
-        return "true" if v else "false"
-    if isinstance(v, (int, float)):
-        return repr(v)
-    if isinstance(v, str):
-        return json.dumps(v, ensure_ascii=False)
-    if isinstance(v, list):
-        return "[" + ", ".join(lit(x) for x in v) + "]"
-    if isinstance(v, dict):
-        return "{ " + ", ".join(f"{_key(k)} = {lit(x)}" for k, x in v.items()) + " }" if v else "{}"
-    raise OpError(f"cannot write {v!r}")
-
-
 # ------------------------------------------------------------------------------------------------------- tables
-_HEAD = re.compile(r"^\s*(\[\[?)\s*([^\[\]#=]+?)\s*(\]\]?)\s*$")
-_TRIPLE = re.compile(r"\"\"\"|'''")
-_KEYLINE = re.compile(r"^\s*(\"[^\"]+\"|[A-Za-z0-9_-]+)\s*=")
+def _own(items) -> list[dict]:
+    """The tables of a list that are the organization's own: a table a module added (marked ``added_by``) is not."""
+    return [x for x in (items or []) if isinstance(x, dict) and not isinstance(x.get(remarks.ADDED_BY), str)]
 
 
-class Block:
-    def __init__(self, path, array, head):
-        self.path, self.array, self.head, self.end = path, array, head, 0
-
-
-def _in_string(ln: str, ml):
-    """The multi-line string a line leaves open (None when none), given the one it starts in."""
-    pos = 0
-    while True:
-        if ml is None:
-            m = _TRIPLE.search(ln, pos)
-            if not m:
-                return None
-            ml, pos = m.group(), m.end()
-        else:
-            j = ln.find(ml, pos)
-            if j < 0:
-                return ml
-            ml, pos = None, j + 3
-
-
-def blocks(lines: list[str]) -> list[Block]:
-    """Every table header with where its lines run: ``head`` (the header's line) and ``end`` (the next header's line).
-    Headers inside a multi-line string are not headers."""
-    heads, ml = [], None
-    for i, ln in enumerate(lines):
-        if ml is None:
-            m = _HEAD.match(ln)
-            if m and len(m.group(1)) == len(m.group(3)):
-                heads.append((i, re.sub(r"\s+", "", m.group(2)), len(m.group(1)) == 2))
-        ml = _in_string(ln, ml)
-    out = []
-    for i, path, arr in heads:
-        out.append(Block(path, arr, i))
-    for k, b in enumerate(out):
-        b.end = out[k + 1].head if k + 1 < len(out) else len(lines)
-    return out
-
-
-def _family(bs: list[Block], i: int) -> tuple[int, int]:
-    """The block and its sub-tables (``[[state]]`` and its ``[[state.work]]``): (first line, end)."""
-    end = bs[i].end
-    for b in bs[i + 1:]:
-        if b.path.startswith(bs[i].path + "."):
-            end = b.end
-        else:
-            break
-    return bs[i].head, end
-
-
-def _body(bs: list[Block], i: int, lines) -> tuple[int, int]:
-    """The lines holding a table's own keys: after its header, up to the next table of any kind."""
-    return bs[i].head + 1, bs[i].end
-
-
-def _root(bs: list[Block], lines) -> tuple[int, int]:
-    return 0, bs[0].head if bs else len(lines)
-
-
-def _doc_of(lines, a: int, b: int) -> dict:
-    try:
-        return tomllib.loads("\n".join(lines[a:b]))
-    except tomllib.TOMLDecodeError as exc:
-        raise OpError(f"the text is not valid TOML there ({exc}); this cannot be changed by an operation: use edits")
-
-
-def element(lines, bs, i: int) -> dict:
-    """The table's own keys, parsed (``[[state]]``: its id, label and so on, not its sub-tables)."""
-    b = bs[i]
-    doc = _doc_of(lines, b.head, b.end)
-    for part in b.path.split("."):
-        doc = doc[part]
-        if isinstance(doc, list):
-            doc = doc[-1]
-    return doc
-
-
-def find(lines, bs, path: str, key: str, val) -> int | None:
-    for i, b in enumerate(bs):
-        if b.path == path and b.array:
-            try:
-                if element(lines, bs, i).get(key) == val:
-                    return i
-            except (KeyError, IndexError, OpError):
-                continue
+def _find(doc: dict, path: str, key: str, val) -> dict | None:
+    """The table of the list ``path`` (``field``, ``state``, ``edge``, ``lifecycle.transition``) whose ``key`` is ``val``."""
+    for x in _own(_list_at(doc, path)):
+        if x.get(key) == val:
+            return x
     return None
 
 
-def all_of(lines, bs, path: str) -> list[tuple[int, dict]]:
-    out = []
-    for i, b in enumerate(bs):
-        if b.path == path:
-            try:
-                out.append((i, element(lines, bs, i)))
-            except (KeyError, IndexError, OpError):
-                continue
-    return out
+def _list_at(doc: dict, path: str) -> list:
+    node = doc
+    for part in path.split("."):
+        node = node.get(part) if isinstance(node, dict) else None
+    return node if isinstance(node, list) else []
 
 
-def keys_in(lines, a: int, b: int) -> list[tuple[str, int, int]]:
-    """The keys written in lines a..b: (key, first line, last line) (a value may run over several lines)."""
-    out, i, ml = [], a, None
-    while i < b:
-        ln = lines[i]
-        m = _KEYLINE.match(ln) if ml is None else None
-        if m:
-            j = i
-            while True:
-                try:
-                    tomllib.loads("\n".join(lines[i:j + 1]))
-                    break
-                except tomllib.TOMLDecodeError:
-                    j += 1
-                    if j >= b or j - i > 300:
-                        j = i
-                        break
-            out.append((m.group(1).strip('"'), i, j))
-            i = j + 1
-            continue
-        ml = _in_string(ln, ml)
-        i += 1
-    return out
+def _append(doc: dict, path: str, item: dict) -> None:
+    node = doc
+    parts = path.split(".")
+    for part in parts[:-1]:
+        node = node.setdefault(part, {})
+    if not isinstance(node.get(parts[-1]), list):
+        node[parts[-1]] = []
+    node[parts[-1]].append(item)
 
 
-def set_key(lines, a: int, b: int, key: str, value) -> None:
-    """Write key = value in the lines a..b: in place when it is there, else after the last key. ``None`` takes the key
-    away."""
-    for k, i, j in keys_in(lines, a, b):
-        if k == key:
-            if value is None:
-                del lines[i:j + 1]
-            else:
-                lines[i:j + 1] = [f"{_key(key)} = {lit(value)}"]
-            return
+def _set_key(table: dict, key: str, value, scalars_first: bool = False) -> None:
+    """Write ``key: value`` in the table: in place when it is there, else after its last key (``scalars_first``: before the
+    first nested table, so a new top-level key stays with the others). ``None`` takes the key away."""
+    if key in table:
+        if value is None:
+            del table[key]
+        else:
+            table[key] = value
+        return
     if value is None:
         return
-    ks = keys_in(lines, a, b)
-    lines.insert(ks[-1][2] + 1 if ks else a, f"{_key(key)} = {lit(value)}")
-
-
-def _content_end(lines, start: int, end: int) -> int:
-    e = end
-    while e > start + 1 and not lines[e - 1].strip():
-        e -= 1
-    return e
-
-
-def insert_after(lines, end: int, new: list[str], start: int = 0) -> None:
-    """New lines (a table) after what ends at ``end``, one blank line apart from what is before and after."""
-    at = _content_end(lines, start, end)
-    block = [""] + new
-    if at < len(lines) and lines[at].strip():
-        block = block + [""]
-    elif at < len(lines) and at + 1 < len(lines) and not lines[at].strip() and not lines[at + 1].strip():
-        pass
-    lines[at:at] = block
-
-
-def remove_family(lines, start: int, end: int) -> None:
-    ce = _content_end(lines, start, end)
-    stop = ce
-    if stop < len(lines) and not lines[stop].strip():
-        stop += 1
-    elif stop >= len(lines) and start > 0 and not lines[start - 1].strip():
-        start -= 1
-    del lines[start:stop]
+    if scalars_first:
+        keep = list(table.items())
+        at = next((n for n, (_, v) in enumerate(keep) if isinstance(v, dict) or (isinstance(v, list) and v and
+                                                                                all(isinstance(x, dict) for x in v))),
+                  len(keep))
+        table.clear()
+        table.update(dict(keep[:at] + [(key, value)] + keep[at:]))
+    else:
+        table[key] = value
 
 
 # ------------------------------------------------------------------------------------------------------- the ops
 def _words(s: str) -> str:
     s = s.replace("-", " ").replace("_", " ").strip()
     return s[:1].upper() + s[1:]
-
-
-def _text(lines: list[str]) -> str:
-    return "\n".join(lines).rstrip("\n") + "\n"
 
 
 def _extras(op: dict, i: int, name: str, skip=()) -> dict:
@@ -332,21 +186,21 @@ def _ident(op, i, name, arg="id", pattern=IDENT) -> str:
     return v
 
 
-def _new_table(path: str, pairs: list[tuple[str, object]]) -> list[str]:
-    return [f"[[{path}]]"] + [f"{_key(k)} = {lit(v)}" for k, v in pairs if v is not None]
-
-
-def _ordered(first: list[tuple[str, object]], extra: dict) -> list[tuple[str, object]]:
+def _ordered(first: list[tuple[str, object]], extra: dict) -> dict:
     seen = {k for k, _ in first}
-    return first + [(k, v) for k, v in extra.items() if k not in seen and v is not None]
+    return {k: v for k, v in [*first, *((k, v) for k, v in extra.items() if k not in seen)] if v is not None}
 
 
 def apply_ops(kind: str, text: str, ops: list, notes: list | None = None) -> str:
-    """The text with the operations done, in order. Raises OpError (with the operation's number) for any that cannot be.
-    What an operation was given that it does not use is left out and said in ``notes``."""
+    """The text with the operations done, in order, as JSON (the one layout of ``remarks.dumps``). Raises OpError (with
+    the operation's number) for any that cannot be. What an operation was given that it does not use is left out and said
+    in ``notes``."""
     if not isinstance(ops, list) or not ops:
         raise OpError("ops is a list of operations")
-    lines = text.rstrip("\n").split("\n")
+    try:
+        doc = remarks.raw(text)
+    except remarks.TextError as exc:
+        raise OpError(f"the text is {exc}; this cannot be changed by an operation: use edits")
     notes = notes if notes is not None else []
     made: set = set()   # the states an earlier operation of this call added
     for i, op in enumerate(ops, 1):
@@ -373,7 +227,7 @@ def apply_ops(kind: str, text: str, ops: list, notes: list | None = None) -> str
             notes.append(f"op {i} ({name}): {', '.join(stray)} left out, {name} does not use them (it takes "
                          f"{', '.join(takes)})")
             op = {k: v for k, v in op.items() if k not in stray}
-        if name == "add_state" and isinstance(op.get("id"), str) and (op["id"] in made or _has_state(kind, lines, op["id"])):
+        if name == "add_state" and isinstance(op.get("id"), str) and (op["id"] in made or _has_state(kind, doc, op["id"])):
             # the state is there (said twice, or by an op before, or already in the text): what this one adds is its words
             if kind == "workflow":
                 words = {k: v for k, v in op.items() if k in ("id", "label", "tone") and v}
@@ -383,31 +237,30 @@ def apply_ops(kind: str, text: str, ops: list, notes: list | None = None) -> str
                 op, name = {"op": "set_state", "_gave": op.get("_gave"), **words}, "set_state"
             else:
                 op = {**op, "_merge": True}
-        _DO[name](kind, lines, op, i, name)
+        _DO[name](kind, doc, op, i, name)
         if name == "add_state":
             made.add(op.get("id"))
         try:
-            tomllib.loads("\n".join(lines))
-        except tomllib.TOMLDecodeError as exc:   # a mistake of ours, or a value that breaks the format
-            raise OpError(f"op {i} ({name}): the result is not valid TOML ({exc})")
-    return _text(lines)
+            remarks.dumps(doc)
+        except remarks.TextError as exc:   # a value that JSON cannot say
+            raise OpError(f"op {i} ({name}): the result cannot be written ({exc})")
+    return remarks.dumps(doc)
 
 
 # --- a record type's fields
-def _field_block(lines, bs, name, i, opname) -> int:
-    f = find(lines, bs, "field", "name", name)
+def _field(doc, name, i, opname) -> dict:
+    f = _find(doc, "field", "name", name)
     if f is None:
-        have = [e.get("name") for _, e in all_of(lines, bs, "field")]
+        have = [x.get("name") for x in _own(doc.get("field"))]
         raise OpError(f"op {i} ({opname}): there is no field {name!r} in the text you can change"
                       + (f" (its own fields: {', '.join(map(str, have))})" if have else "")
                       + "; a field the type inherits from its parent is changed on the parent")
     return f
 
 
-def _add_field(kind, lines, op, i, name):
-    bs = blocks(lines)
+def _add_field(kind, doc, op, i, name):
     n = _ident(op, i, name, "name", NAME)
-    if find(lines, bs, "field", "name", n) is not None:
+    if _find(doc, "field", "name", n) is not None:
         raise OpError(f"op {i} ({name}): the field {n!r} is already there: use set_field")
     extra = _extras(op, i, name)
     if "choices" in extra and "type" not in extra:
@@ -417,135 +270,94 @@ def _add_field(kind, lines, op, i, name):
     label = extra.pop("label", None) or _words(n)
     rest = {k: extra[k] for k in ("type", "required", "help", "choices") if k in extra}
     rest.update({k: v for k, v in extra.items() if k not in rest})
-    pairs = _ordered([("name", n), ("label", label)], rest)
-    fields = [(j, bs[j]) for j in range(len(bs)) if bs[j].path == "field" and bs[j].array]
-    new = _new_table("field", pairs)
-    if fields:
-        _, end = _family(bs, fields[-1][0])
-        insert_after(lines, end, new, bs[fields[-1][0]].head)
-    else:
-        insert_after(lines, len(lines), new)
+    _append(doc, "field", _ordered([("name", n), ("label", label)], rest))
 
 
-def _remove_field(kind, lines, op, i, name):
-    bs = blocks(lines)
+def _remove_field(kind, doc, op, i, name):
     _need(op, i, name, "name")
-    f = _field_block(lines, bs, op["name"], i, name)
-    remove_family(lines, *_family(bs, f))
+    f = _field(doc, op["name"], i, name)
+    doc["field"] = [x for x in doc["field"] if x is not f]
+    if not doc["field"]:
+        del doc["field"]
 
 
-def _set_field(kind, lines, op, i, name):
-    bs = blocks(lines)
+def _set_field(kind, doc, op, i, name):
     _need(op, i, name, "name")
-    f = _field_block(lines, bs, op["name"], i, name)
+    f = _field(doc, op["name"], i, name)
     extra = _extras(op, i, name)
     if not extra:
         raise OpError(f"op {i} ({name}): say what to set (label, required, help, choices, ... or set)")
-    a, b = _body(bs, f, lines)
     for k, v in extra.items():
-        set_key(lines, a, b, k, v)
-        bs = blocks(lines)
-        a, b = _body(bs, find_index(lines, bs, "field", "name", op["name"]), lines)
+        _set_key(f, k, v)
 
 
-def find_index(lines, bs, path, key, val) -> int:
-    i = find(lines, bs, path, key, val)
-    if i is None:
-        raise OpError(f"{path} {val!r} is not there")
-    return i
-
-
-def _choices_of(lines, bs, fname, i, opname) -> tuple[int, list]:
-    f = _field_block(lines, bs, fname, i, opname)
-    ch = element(lines, bs, f).get("choices")
+def _choices_of(doc, fname, i, opname) -> tuple[dict, list]:
+    f = _field(doc, fname, i, opname)
+    ch = f.get("choices")
     if not isinstance(ch, list):
         raise OpError(f"op {i} ({opname}): the field {fname!r} is not a choice field (it has no choices)")
     return f, ch
 
 
-def _add_choice(kind, lines, op, i, name):
-    bs = blocks(lines)
+def _add_choice(kind, doc, op, i, name):
     _need(op, i, name, "name", "value")
-    f, ch = _choices_of(lines, bs, op["name"], i, name)
+    f, ch = _choices_of(doc, op["name"], i, name)
     v = _ident(op, i, name, "value", re.compile(r"^[^\n]{1,80}$"))
     if v in ch:
         raise OpError(f"op {i} ({name}): {v!r} is already a choice of {op['name']} ({', '.join(ch)})")
-    a, b = _body(bs, f, lines)
-    set_key(lines, a, b, "choices", ch + [v])
+    f["choices"] = ch + [v]
 
 
-def _remove_choice(kind, lines, op, i, name):
-    bs = blocks(lines)
+def _remove_choice(kind, doc, op, i, name):
     _need(op, i, name, "name", "value")
-    f, ch = _choices_of(lines, bs, op["name"], i, name)
+    f, ch = _choices_of(doc, op["name"], i, name)
     if op["value"] not in ch:
         raise OpError(f"op {i} ({name}): {op['value']!r} is not a choice of {op['name']} ({', '.join(ch)})")
-    a, b = _body(bs, f, lines)
-    set_key(lines, a, b, "choices", [c for c in ch if c != op["value"]])
+    f["choices"] = [c for c in ch if c != op["value"]]
 
 
-# --- a record type's lifecycle: its states are the values of one field, its moves are [[lifecycle.transition]]
-def _lifecycle(lines, bs, i, opname) -> tuple[int, dict]:
-    li = next((k for k, b in enumerate(bs) if b.path == "lifecycle" and not b.array), None)
-    if li is None:
-        raise OpError(f"op {i} ({opname}): this type has no [lifecycle] of its own to change (it may take its parent's)")
-    return li, element(lines, bs, li)
+# --- a record type's lifecycle: its states are the values of one field, its moves are lifecycle.transition
+def _lifecycle(doc, i, opname) -> dict:
+    lc = doc.get("lifecycle")
+    if not isinstance(lc, dict):
+        raise OpError(f"op {i} ({opname}): this type has no lifecycle of its own to change (it may take its parent's)")
+    return lc
 
 
-def _lifecycle_states(lines, bs, lc: dict, i, opname) -> list:
+def _lifecycle_states(doc, lc: dict, i, opname) -> list:
     if isinstance(lc.get("states"), list):
         return lc["states"]
-    f = find(lines, bs, "field", "name", lc.get("field"))
+    f = _find(doc, "field", "name", lc.get("field"))
     if f is None:
         raise OpError(f"op {i} ({opname}): the state field {lc.get('field')!r} is not one of this type's own fields")
-    ch = element(lines, bs, f).get("choices")
+    ch = f.get("choices")
     return ch if isinstance(ch, list) else []
 
 
-def _add_state_type(kind, lines, op, i, name):
-    bs = blocks(lines)
-    li, lc = _lifecycle(lines, bs, i, name)
+def _add_state_type(kind, doc, op, i, name):
+    lc = _lifecycle(doc, i, name)
     sid = _ident(op, i, name)
-    states = _lifecycle_states(lines, bs, lc, i, name)
+    states = _lifecycle_states(doc, lc, i, name)
     if sid in states and not op.get("_merge"):
         raise OpError(f"op {i} ({name}): {sid!r} is already a state ({', '.join(states)})")
     if sid in states:
         pass
     elif isinstance(lc.get("states"), list):
-        set_key(lines, *_body(bs, li, lines), "states", states + [sid])
+        lc["states"] = states + [sid]
     else:
-        f = find(lines, bs, "field", "name", lc.get("field"))
-        set_key(lines, *_body(bs, f, lines), "choices", states + [sid])
+        _find(doc, "field", "name", lc.get("field"))["choices"] = states + [sid]
     for key, arg in (("labels", "label"), ("tones", "tone")):
         if op.get(arg):
-            _merge_table(lines, key, {sid: clean(op[arg], f"op {i} ({name}): {arg}")}, i, name)
-    if op.get("final") is True:
-        bs = blocks(lines)
-        li, lc = _lifecycle(lines, bs, i, name)
-        if sid not in (lc.get("final") or []):
-            set_key(lines, *_body(bs, li, lines), "final", list(lc.get("final") or []) + [sid])
+            table = lc.get(key) if isinstance(lc.get(key), dict) else {}
+            table[sid] = clean(op[arg], f"op {i} ({name}): {arg}")
+            lc[key] = table
+    if op.get("final") is True and sid not in (lc.get("final") or []):
+        lc["final"] = list(lc.get("final") or []) + [sid]
 
 
-def _merge_table(lines, key: str, add: dict, i, name) -> None:
-    """Add entries to lifecycle.labels / lifecycle.tones, whichever form the text uses."""
-    bs = blocks(lines)
-    sub = next((k for k, b in enumerate(bs) if b.path == f"lifecycle.{key}" and not b.array), None)
-    if sub is not None:
-        a, b = _body(bs, sub, lines)
-        for k, v in add.items():
-            set_key(lines, a, b, k, v)
-            bs = blocks(lines)
-            sub = next(k2 for k2, b2 in enumerate(bs) if b2.path == f"lifecycle.{key}")
-            a, b = _body(bs, sub, lines)
-        return
-    li, lc = _lifecycle(lines, bs, i, name)
-    set_key(lines, *_body(bs, li, lines), key, {**(lc.get(key) or {}), **add})
-
-
-def _add_move(kind, lines, op, i, name):
-    bs = blocks(lines)
-    li, lc = _lifecycle(lines, bs, i, name)
-    states = _lifecycle_states(lines, bs, lc, i, name)
+def _add_move(kind, doc, op, i, name):
+    lc = _lifecycle(doc, i, name)
+    states = _lifecycle_states(doc, lc, i, name)
     _need(op, i, name, "from", "to")
     to = op["to"]
     if to not in states:
@@ -556,45 +368,40 @@ def _add_move(kind, lines, op, i, name):
         raise OpError(f"op {i} ({name}): from {bad or frm!r} is not a state ({', '.join(states)}; \"*\" is every state that "
                       f"is not final)")
     extra = _extras(op, i, name)
-    pairs = _ordered([("from", frm), ("to", to), ("label", extra.pop("label", None))], extra)
-    new = _new_table("lifecycle.transition", pairs)
-    moves = [k for k, b in enumerate(bs) if b.path == "lifecycle.transition" and b.array]
-    anchor = moves[-1] if moves else li
-    start, end = _family(bs, anchor)
-    insert_after(lines, end, new, start)
+    _append(doc, "lifecycle.transition", _ordered([("from", frm), ("to", to), ("label", extra.pop("label", None))], extra))
 
 
 # --- a workflow's states and edges
-def _states(lines, bs) -> list[str]:
-    return [e.get("id") for _, e in all_of(lines, bs, "state")]
+def _states(doc) -> list[str]:
+    return [x.get("id") for x in _own(doc.get("state"))]
 
 
-def _work_lines(sid: str, op: dict, lines, bs, i, name, default_title: str) -> list[str]:
+def _work(sid: str, op: dict, doc, i, name, default_title: str) -> dict:
     title = op.get("title") or default_title
     role = op.get("role")
     if not role:
-        role = next((e.get("role") for _, e in all_of(lines, bs, "state.work") if e.get("role")), None)
+        role = next((w.get("role") for s in _own(doc.get("state")) for w in _own(s.get("work")) if w.get("role")), None)
     if not role:
         raise OpError(f"op {i} ({name}): say which role does the work (role: the id of a role other steps use)")
     wid = f"{sid}-work"
-    if any(e.get("id") == wid for _, e in all_of(lines, bs, "state.work")):
+    if any(w.get("id") == wid for s in _own(doc.get("state")) for w in _own(s.get("work"))):
         wid += "-2"
-    pairs = [("id", wid), ("title", clean(title, f"op {i} ({name}): title")), ("kind", "task"), ("role", role)]
+    work = {"id": wid, "title": clean(title, f"op {i} ({name}): title"), "kind": "task", "role": role}
     if op.get("instructions"):
-        pairs.append(("instructions", clean(op["instructions"], f"op {i} ({name}): instructions")))
+        work["instructions"] = clean(op["instructions"], f"op {i} ({name}): instructions")
     # a task has to ask for something: a note, as the work of the other states does
-    return (_new_table("state.work", pairs) +
-            _new_table("state.work.fields", [("name", "note"), ("label", "Note"), ("type", "text")]))
+    work["fields"] = [{"name": "note", "label": "Note", "type": "text"}]
+    return work
 
 
-def _add_state_workflow(kind, lines, op, i, name):
-    bs = blocks(lines)
+def _add_state_workflow(kind, doc, op, i, name):
     sid = _ident(op, i, name)
-    if sid in _states(lines, bs):
-        raise OpError(f"op {i} ({name}): the state {sid!r} is already there ({', '.join(map(str, _states(lines, bs)))})")
+    if sid in _states(doc):
+        raise OpError(f"op {i} ({name}): the state {sid!r} is already there ({', '.join(map(str, _states(doc)))})")
     label = clean(op.get("label") or _words(sid), f"op {i} ({name}): label")
-    pairs = [("id", sid), ("label", label)] + ([("tone", clean(op["tone"], f"op {i} ({name}): tone"))] if op.get("tone") else [])
-    new = _new_table("state", pairs)
+    state = {"id": sid, "label": label}
+    if op.get("tone"):
+        state["tone"] = clean(op["tone"], f"op {i} ({name}): tone")
     work = op.get("work")
     if work is not None:
         if not isinstance(work, dict):
@@ -602,120 +409,103 @@ def _add_state_workflow(kind, lines, op, i, name):
         extra = [k for k in work if k not in ("title", "role", "instructions")]
         if extra:
             raise OpError(f"op {i} ({name}): work takes title, role and instructions, not {', '.join(extra)}")
-        new += [""] + _work_lines(sid, work, lines, bs, i, name, label)
-    states = [k for k, b in enumerate(bs) if b.path == "state" and b.array]
-    if states:
-        start, end = _family(bs, states[-1])
-        insert_after(lines, end, new, bs[states[-1]].head)
-    else:
-        insert_after(lines, len(lines), new)
+        state["work"] = [_work(sid, work, doc, i, name, label)]
+    _append(doc, "state", state)
 
 
-def _state_index(lines, bs, sid, i, name) -> int:
-    k = find(lines, bs, "state", "id", sid)
-    if k is None:
-        raise OpError(f"op {i} ({name}): there is no state {sid!r} (the states: {', '.join(map(str, _states(lines, bs)))})")
-    return k
+def _state_of(doc, sid, i, name) -> dict:
+    s = _find(doc, "state", "id", sid)
+    if s is None:
+        raise OpError(f"op {i} ({name}): there is no state {sid!r} (the states: {', '.join(map(str, _states(doc)))})")
+    return s
 
 
-def _add_work(kind, lines, op, i, name):
-    bs = blocks(lines)
+def _add_work(kind, doc, op, i, name):
     _need(op, i, name, "id")
-    k = _state_index(lines, bs, op["id"], i, name)
-    start, end = _family(bs, k)
-    if any(b.path == "state.work" for b in bs[k + 1:] if start <= b.head < end):
+    s = _state_of(doc, op["id"], i, name)
+    if _own(s.get("work")):
         raise OpError(f"op {i} ({name}): the state {op['id']!r} has work already: change it with edits")
-    label = element(lines, bs, k).get("label") or op["id"]
-    new = _work_lines(op["id"], op, lines, bs, i, name, str(label))
-    insert_after(lines, end, new, start)
+    s["work"] = [*(s.get("work") or []), _work(op["id"], op, doc, i, name, str(s.get("label") or op["id"]))]
 
 
-def _edges(lines, bs):
-    return all_of(lines, bs, "edge")
-
-
-def _remove_outcome_refs(lines, edge_id: str) -> None:
+def _remove_outcome_refs(node, edge_id: str) -> None:
     """Take an edge's id out of the ``outcomes`` of the fields that named it."""
-    again = True
-    while again:
-        again = False
-        bs = blocks(lines)
-        for k, b in enumerate(bs):
-            try:
-                e = element(lines, bs, k)
-            except (KeyError, IndexError, OpError):
-                continue
-            oc = e.get("outcomes")
-            if isinstance(oc, list) and edge_id in oc:
-                left = [x for x in oc if x != edge_id]
-                set_key(lines, *_body(bs, k, lines), "outcomes", left or None)
-                again = True
-                break
+    if isinstance(node, dict):
+        oc = node.get("outcomes")
+        if isinstance(oc, list) and edge_id in oc:
+            left = [x for x in oc if x != edge_id]
+            if left:
+                node["outcomes"] = left
+            else:
+                del node["outcomes"]
+        for v in list(node.values()):
+            _remove_outcome_refs(v, edge_id)
+    elif isinstance(node, list):
+        for v in node:
+            _remove_outcome_refs(v, edge_id)
 
 
-def _add_edge(kind, lines, op, i, name):
-    bs = blocks(lines)
+def _add_edge(kind, doc, op, i, name):
     eid = _ident(op, i, name)
-    if eid == "start" or any(e.get("id") == eid for _, e in _edges(lines, bs)):
+    edges = _own(doc.get("edge"))
+    if eid == "start" or any(e.get("id") == eid for e in edges):
         raise OpError(f"op {i} ({name}): the edge id {eid!r} is taken (or is 'start'); the edges: "
-                      f"{', '.join(str(e.get('id')) for _, e in _edges(lines, bs))}")
+                      f"{', '.join(str(e.get('id')) for e in edges)}")
     _need(op, i, name, "from", "to")
-    st = _states(lines, bs)
+    st = _states(doc)
     for arg in ("from", "to"):
         if not isinstance(op[arg], str) or op[arg] not in st:
             raise OpError(f"op {i} ({name}): {arg} {op[arg]!r} is not a state of the workflow (the states: "
                           f"{', '.join(map(str, st))}); add_state first")
     extra = _extras(op, i, name)
-    pairs = _ordered([("id", eid), ("label", extra.pop("label", None) or _words(eid)), ("from", op["from"]),
-                      ("to", op["to"])], extra)
-    new = _new_table("edge", pairs)
-    edges = [k for k, b in enumerate(bs) if b.path == "edge" and b.array]
-    states = [k for k, b in enumerate(bs) if b.path == "state" and b.array]
-    anchor = (edges or states or [None])[-1]
-    if anchor is None:
-        insert_after(lines, len(lines), new)
-    else:
-        start, end = _family(bs, anchor)
-        insert_after(lines, end, new, start)
+    _append(doc, "edge", _ordered([("id", eid), ("label", extra.pop("label", None) or _words(eid)), ("from", op["from"]),
+                                   ("to", op["to"])], extra))
 
 
-def _remove_edge(kind, lines, op, i, name):
-    bs = blocks(lines)
+def _drop(doc, path: str, item: dict) -> None:
+    doc[path] = [x for x in doc[path] if x is not item]
+    if not doc[path]:
+        del doc[path]
+
+
+def _remove_edge(kind, doc, op, i, name):
     _need(op, i, name, "id")
-    k = find(lines, bs, "edge", "id", op["id"])
-    if k is None:
+    e = _find(doc, "edge", "id", op["id"])
+    if e is None:
         raise OpError(f"op {i} ({name}): there is no edge {op['id']!r} (the edges: "
-                      f"{', '.join(str(e.get('id')) for _, e in _edges(lines, bs))})")
-    remove_family(lines, *_family(bs, k))
-    _remove_outcome_refs(lines, op["id"])
+                      f"{', '.join(str(x.get('id')) for x in _own(doc.get('edge')))})")
+    _drop(doc, "edge", e)
+    _remove_outcome_refs(doc, op["id"])
 
 
-def _remove_state(kind, lines, op, i, name):
-    bs = blocks(lines)
+def _to_of(node, sid) -> bool:
+    if isinstance(node, dict):
+        return node.get("to") == sid or any(_to_of(v, sid) for v in node.values())
+    if isinstance(node, list):
+        return any(_to_of(v, sid) for v in node)
+    return False
+
+
+def _remove_state(kind, doc, op, i, name):
     _need(op, i, name, "id")
     sid = op["id"]
-    k = _state_index(lines, bs, sid, i, name)
-    for j, b in enumerate(bs):
-        if b.path.split(".")[0] == "start" and element(lines, bs, j).get("to") == sid:
-            raise OpError(f"op {i} ({name}): {sid!r} is where records start (the [start] table's to): change that with "
-                          f"edits first")
-    gone = [e.get("id") for _, e in _edges(lines, bs) if sid in (e.get("from"), e.get("to"))]
-    # last first, so the line numbers of the earlier ones hold
+    s = _state_of(doc, sid, i, name)
+    if _to_of(doc.get("start"), sid):
+        raise OpError(f"op {i} ({name}): {sid!r} is where records start (the start table's to): change that with "
+                      f"edits first")
+    gone = [e.get("id") for e in _own(doc.get("edge")) if sid in (e.get("from"), e.get("to"))]
     for eid in gone:
-        bs = blocks(lines)
-        remove_family(lines, *_family(bs, find(lines, bs, "edge", "id", eid)))
-    bs = blocks(lines)
-    remove_family(lines, *_family(bs, _state_index(lines, bs, sid, i, name)))
+        _drop(doc, "edge", _find(doc, "edge", "id", eid))
+    _drop(doc, "state", s)
     for eid in gone:
-        _remove_outcome_refs(lines, eid)
+        _remove_outcome_refs(doc, eid)
 
 
-def _set_in(path: str, key: str, lines, op, i, name, ident: str):
-    bs = blocks(lines)
+def _set_in(path: str, doc, op, i, name, ident: str):
     _need(op, i, name, "id")
-    k = find(lines, bs, path, key, op["id"])
-    if k is None:
-        have = [str(e.get(key)) for _, e in all_of(lines, bs, path)]
+    t = _find(doc, path, "id", op["id"])
+    if t is None:
+        have = [str(x.get("id")) for x in _own(doc.get(path))]
         raise OpError(f"op {i} ({name}): there is no {ident} {op['id']!r} (the {ident}s: {', '.join(have)})")
     extra = {}
     for arg in ("label", "tone", "from", "to"):
@@ -725,25 +515,23 @@ def _set_in(path: str, key: str, lines, op, i, name, ident: str):
     if not extra:
         raise OpError(f"op {i} ({name}): say what to set (label, tone, ... or set)")
     if path == "edge":
-        st = _states(lines, bs)
+        st = _states(doc)
         for arg in ("from", "to"):
             if arg in extra and extra[arg] not in st:
                 raise OpError(f"op {i} ({name}): {arg} {extra[arg]!r} is not a state (the states: {', '.join(map(str, st))})")
     for key2, v in extra.items():
-        bs = blocks(lines)
-        a, b = _body(bs, find_index(lines, bs, path, key, op["id"]), lines)
-        set_key(lines, a, b, key2, v)
+        _set_key(t, key2, v)
 
 
-def _set_state(kind, lines, op, i, name):
-    _set_in("state", "id", lines, op, i, name, "state")
+def _set_state(kind, doc, op, i, name):
+    _set_in("state", doc, op, i, name, "state")
 
 
-def _set_edge(kind, lines, op, i, name):
-    _set_in("edge", "id", lines, op, i, name, "edge")
+def _set_edge(kind, doc, op, i, name):
+    _set_in("edge", doc, op, i, name, "edge")
 
 
-def _set_top(kind, lines, op, i, name):
+def _set_top(kind, doc, op, i, name):
     s = op.get("set")
     if not isinstance(s, dict) or not s:
         raise OpError(f"op {i} ({name}): set is an object of the top-level keys to write, like {{\"summary\": \"...\"}}")
@@ -751,27 +539,24 @@ def _set_top(kind, lines, op, i, name):
         if not KEY.match(str(k)) or k == "id":
             raise OpError(f"op {i} ({name}): {k!r} cannot be set here" + (" (an id is not changed)" if k == "id" else ""))
         v = None if v is None else clean(v, f"op {i} ({name}): {k}")
-        bs = blocks(lines)
-        a, b = _root(bs, lines)
-        if v is not None and k in [kk for kk, _, _ in keys_in(lines, a, len(lines))] and not any(
-                kk == k for kk, _, _ in keys_in(lines, a, b)):
+        have = doc.get(k)
+        if v is not None and (isinstance(have, dict) or (isinstance(have, list) and have and isinstance(have[0], dict))):
             raise OpError(f"op {i} ({name}): {k} is written inside a table, not at the top: use edits")
-        set_key(lines, a, b, k, v)
+        _set_key(doc, k, v, scalars_first=True)
 
 
-def _has_state(kind, lines, sid) -> bool:
-    bs = blocks(lines)
+def _has_state(kind, doc, sid) -> bool:
     try:
         if kind == "workflow":
-            return sid in _states(lines, bs)
-        li = next((k for k, b in enumerate(bs) if b.path == "lifecycle" and not b.array), None)
-        return li is not None and sid in _lifecycle_states(lines, bs, element(lines, bs, li), 0, "add_state")
+            return sid in _states(doc)
+        lc = doc.get("lifecycle")
+        return isinstance(lc, dict) and sid in _lifecycle_states(doc, lc, 0, "add_state")
     except OpError:
         return False
 
 
-def _add_state(kind, lines, op, i, name):
-    (_add_state_type if kind == "type" else _add_state_workflow)(kind, lines, op, i, name)
+def _add_state(kind, doc, op, i, name):
+    (_add_state_type if kind == "type" else _add_state_workflow)(kind, doc, op, i, name)
 
 
 _DO = {"add_field": _add_field, "remove_field": _remove_field, "set_field": _set_field, "add_choice": _add_choice,

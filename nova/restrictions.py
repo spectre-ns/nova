@@ -4,7 +4,7 @@ override ("break the glass").
 Privacy law lets the person a file is about limit or withdraw consent to the use and disclosure of their information
 (Nova Scotia's PHIA, for one), and the custodian must then honour it and tell whoever gets the file that it is
 incomplete. The core knows such a limit as a record of a type that extends its base type ``Restriction``
-(``nova/base/Restriction.toml``): whose file (``subject``), what it masks (data ``classes``, record ``types``,
+(``nova/base/Restriction.json``): whose file (``subject``), what it masks (data ``classes``, record ``types``,
 particular ``records``), who is still allowed (``members``, holders of ``roles``), and whether it is ``active``.
 
 While a restriction is active, for every member it does not allow:

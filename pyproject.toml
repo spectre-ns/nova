@@ -20,10 +20,13 @@ nova = "nova.cli:main"
 [tool.setuptools.packages.find]
 include = ["nova*"]
 
-# the core's base types are read from beside the code (nova/schema.py BASE_DIR): a Nova install needs them
+# the core's base types are read from beside the code (nova/schema.py BASE_DIR): a Nova install needs them, and the
+# digests of the modules Nova ships as they were reviewed before definitions were JSON (nova/pack.py legacy_digests)
 [tool.setuptools.package-data]
-"nova.base" = ["*.toml"]
+"nova.base" = ["*.json"]
+nova = ["legacy_digests.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = ["ignore:.* is TOML. definitions are JSON now:FutureWarning"]   # the tests that write TOML say so themselves
 markers = ["own_shapes: the test stores documents of its own making, which nova/db.py does not name"]

@@ -2,7 +2,7 @@
 data of the member who is editing (as ``views.compute`` shows it to them, no more).
 
 The editor works on the document ``views.doc_of`` reads from a view's text and writes it back with
-``views.to_toml``; what it offers (kinds of widget, sources, filter operators) is ``views.editor_spec``, and the record
+``views.to_text``; what it offers (kinds of widget, sources, filter operators) is ``views.editor_spec``, and the record
 types, workflows and roles come from the hub. Saving proposes the text under the same change control as the text
 editor (``definitions_pages``): a policy owner who did not write it approves and signs it. Nothing here activates a
 view. The script is ``DASH_JS`` in ``assets.py``; it builds a document, never code, and the server checks every draft.
@@ -112,8 +112,6 @@ class DashboardPages:
                                              problems=list(problems or []) + exc.problems)
         for w, g in zip(doc["widget"], viewmod.placed(doc["widget"])):
             w["grid"] = g
-        notice = ("This view's text has remarks. The canvas writes the text afresh, without them; to keep them, "
-                  "edit it as text." if remarks.remark_spans(source) else "")
         boot = json.dumps({"doc": doc, "spec": viewmod.editor_spec(), "catalog": self._dashboard_catalog(),
                            "locked_id": bool(did), "problems": problems or []}, default=str).replace("</", "<\\/")
         probs = ('<div class="flash error" role="alert"><p>It was not proposed. Fix these first:</p><ul>'
@@ -123,7 +121,6 @@ class DashboardPages:
             f'<p class="muted">Place widgets on the grid and set each one up on the right. The preview uses the '
             f'records and work you can see. Saving is a proposal: a policy owner who did not write it approves and '
             f'signs it before anyone sees the change.</p>{probs}'
-            + (f'<div class="flash warning"><p>{e(notice)}</p></div>' if notice else "")
             + f'<div id="dash-editor" class="dz" data-text="{text_link}">'
             '<div class="dz-bar">'
             '<div class="seg dz-mode" role="group" aria-label="Show"><button type="button" data-mode="canvas" '
@@ -138,7 +135,7 @@ class DashboardPages:
             'grid"></div><p class="dz-empty" id="dz-empty">An empty grid. Add a widget from the palette: a number, '
             'a table of records, a board, a chart or links.</p></div>'
             '<aside class="dz-panel" id="dz-panel" aria-label="Settings"></aside></div>'
-            '<div class="dz-code" id="dz-code" hidden><label for="dz-toml">The view as TOML: what is proposed. '
+            '<div class="dz-code" id="dz-code" hidden><label for="dz-toml">The view as JSON: what is proposed. '
             'Change it here and go back to the canvas to see it.</label><textarea id="dz-toml" class="code" '
             'rows="26" spellcheck="false"></textarea></div>'
             '<form method="post" action="/define/views/design" id="dz-propose" class="dz-foot card">'
@@ -194,7 +191,7 @@ class DashboardPages:
             if not isinstance(doc, dict) or not isinstance(doc.get("widget", []), list):
                 raise Invalid("send the view as {doc: {...}} or {source: '...'}")
             try:
-                source = viewmod.to_toml(doc)
+                source = viewmod.to_text(doc)
             except DefinitionError as exc:
                 return {"source": "", "problems": exc.problems, "widgets": []}
         out["source"] = source
@@ -222,9 +219,8 @@ class DashboardPages:
 
 
 def _widgets_of(source: str) -> list:
-    import tomllib
     try:
         ws = remarks.loads(source).get("widget", [])
-    except tomllib.TOMLDecodeError:
+    except remarks.TextError:
         return []
     return ws if isinstance(ws, list) else []

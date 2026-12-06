@@ -23,7 +23,7 @@ from . import blocks as blockmod
 from . import clock
 from . import filetext
 from . import markup
-from . import remarks
+from . import definitions, remarks
 from . import schema
 from . import ranks
 from .natural import natural_key
@@ -296,6 +296,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._modules_lock = threading.RLock()
         self._module_seq: dict[str, int | None] = {}  # the sealed install/upgrade event each loaded module came from
         self._modules_seen: tuple | None = None
+        self._aliases: dict[str, str] | None = None   # older digests and what they covered (``_digest_aliases``)
         if pack_name and not isinstance(pack_name, packmod.Pack):
             self.pack = self._load_organization_pack(pack_name) if pack is None else packmod.load(pack_name)
         if self.pack and pack is None:  # modules added to the running organization, in the order they were installed
@@ -306,6 +307,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     self.module_problems[m.id] = "the organization pack names it, but it was never installed"
             self._load_installed_modules()
             self._load_installed_connectors()
+            self._note_meanings()
         if self.pack:
             self._modules_noted()
         self._defs_reset()
@@ -406,7 +408,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         remembered. Only the place is looked up again: what the files say is still held to the digest put into force,
         so a different pack of the same name is a change on disk that waits for review, never taken as the same."""
         stored = self.db.get_setting("pack")
-        if not stored or not isinstance(stored, str) or (Path(stored) / "pack.toml").exists():
+        if not stored or not isinstance(stored, str) or definitions.has_unit_file(Path(stored), "pack"):
             return stored
         try:
             found = str(packmod.find(Path(stored).name))
@@ -441,13 +443,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if cfg is None:
             # Settings are pinned only from exactly the files that were signed into force; otherwise nothing is
             # pinned without a person (pack review / pack upgrade).
-            if trusted and p.digest == trusted.get("digest") and not self.pack_problem:
+            if trusted and self._digest_ok(trusted.get("digest"), p) and not self.pack_problem:
                 self.db.set_setting("pack_config", self._pack_config(p))
             elif not self.pack_problem:
                 self.pack_problem = ("the organization pack's settings are not pinned and the files differ from those put "
                                      "into force: a policy owner reviews them and another upgrades")
         else:
-            signed = bool(trusted) and p.digest == trusted.get("digest") and not self.pack_problem
+            signed = bool(trusted) and self._digest_ok(trusted.get("digest"), p) and not self.pack_problem
             if not signed:  # files that differ from those put into force: what this hub pinned stays its own
                 cfg = self._carry_pinned(cfg)
             new_keys = [k for k in self.PACK_CONFIG if k not in cfg]
@@ -468,7 +470,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if k in cfg:
                     setattr(p, k, cfg[k])
             last = trusted.get("digest")
-            if last and p.digest != last and not self.pack_problem:
+            if last and not self._digest_ok(last, p) and not self.pack_problem:
                 self.pack_problem = ("the organization pack changed on disk since it was put into force"
                                      + (f" ({', '.join(changed)})" if changed else "")
                                      + ": the change is not used until a policy owner reviews it and another "
@@ -492,8 +494,68 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "organization.warned",
                                   f"organization:{p.organization.get('id', p.id)}", data={"warnings": self.pack_warnings})
 
-    def pack_reviewers(self, digest: str) -> list[str]:
-        rows = self.track.trusted({"action": {"$in": with_older("organization.code_approved")}, "data.digest": digest})
+    # ------------------------------------------------------------------ digests
+    # A unit's digest (``nova/pack.py``) is taken over what its definitions say, so a change of remarks, layout or format
+    # alone leaves it as it was. What was recorded before (a hash of every file's bytes) is still honoured: for files
+    # that have not changed (``Pack.byte_digest``), and for files that were rewritten with the same meaning, by an
+    # alias: ``{the older digest: the digest of what it covered}``, which the hub notes (``*.meaning_noted``) from the files
+    # it is looking at while they still match the older digest, and which Nova ships for its own modules
+    # (``nova/legacy_digests.json``).
+    def _digest_aliases(self) -> dict[str, str]:
+        if self._aliases is None:
+            out = dict(packmod.legacy_digests())
+            for r in self.track.trusted({"action": {"$regex": r"\.meaning_noted$"}}):
+                d = r["data"] or {}
+                if d.get("digest") and d.get("meaning_digest"):
+                    out[d["digest"]] = d["meaning_digest"]
+            self._aliases = out
+        return self._aliases
+
+    def _definitions_differ(self, p: packmod.Pack) -> bool:
+        """Whether a unit on disk has a definition whose text is not the one in force (a new one, or one written otherwise:
+        its remarks, its layout, its format): that is put in force even when its digest, the meaning, is the one reviewed."""
+        for kind, did, src in self._module_definitions(p):
+            row = self._active_row(kind, did)
+            if row is None or row["source"] != src:
+                return True
+        return False
+
+    def _digest_ok(self, recorded: str | None, p: packmod.Pack) -> bool:
+        """Whether a digest the track recorded (an install, an upgrade) is the one these files have."""
+        return packmod.digest_is(recorded or "", p.digest, p.byte_digest, self._digest_aliases())
+
+    def _digests_of(self, p: packmod.Pack) -> list[str]:
+        """Every digest a review of these files may have been recorded under: theirs, their bytes', and any older one that
+        is known to have covered what they say."""
+        aliases = self._digest_aliases()
+        return sorted({p.digest, p.byte_digest, *(old for old, new in aliases.items() if new == p.digest)})
+
+    def _same_digest(self, a: str | None, b: str | None) -> bool:
+        aliases = self._digest_aliases()
+        return bool(a) and bool(b) and aliases.get(a, a) == aliases.get(b, b)
+
+    def _note_meanings(self) -> None:
+        """For each unit in force whose files still are what its recorded digest covered, by bytes (or are the JSON that
+        ``nova overlay convert`` made of them, and its sidecar rebuilds that digest), write down the digest
+        of what they say, once: so the files may be rewritten with the same meaning (JSON for TOML, other remarks, another
+        layout) and what was reviewed still counts. Nothing is trusted that was not read from the files here."""
+        units = [("organization", self.pack, self._pack_in_force())] if isinstance(self.pack, packmod.Pack) else []
+        units += [("module", m, self._module_in_force(m.id)) for m in (self.pack.modules if self.pack else [])]
+        units += [("connector", c, self._connector_in_force(c.id)) for c in (self.pack.connectors if self.pack else [])]
+        for kind, part, force in units:
+            old = (force or {}).get("digest")
+            if not old or old == part.digest or old in self._digest_aliases():
+                continue
+            if old != part.byte_digest and packmod.digest_before_convert(part.dir) != old:
+                continue
+            ident = part.organization.get("id", part.id) if kind == "organization" else part.id
+            self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, f"{kind}.meaning_noted",
+                              f"{kind}:{ident}", data={kind: ident, "digest": old, "meaning_digest": part.digest})
+            self._aliases = None
+
+    def pack_reviewers(self, p: packmod.Pack) -> list[str]:
+        rows = self.track.trusted({"action": {"$in": with_older("organization.code_approved")},
+                                   "data.digest": {"$in": self._digests_of(p)}})
         return sorted({r["actor"] for r in rows})
 
     def overlay_scripts_status(self) -> dict | None:
@@ -508,7 +570,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         st = overlay_scripts.status(path, force)
         if not st["files"] and not force:
             return None
-        return {**st, "running": p.scripts is not None, "reviewed_by": self.pack_reviewers(p.digest)}
+        return {**st, "running": p.scripts is not None, "reviewed_by": self.pack_reviewers(p)}
 
     def review_pack(self, actor: dict) -> dict:
         """A policy owner signs that they reviewed the organization pack as it is on disk (its pack.py and settings)."""
@@ -532,9 +594,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Denied("the organization pack is upgraded by a person")
         self.require(actor, "policy_owner", "organization:main", "upgrade the organization pack")
         p = packmod.load(self._pack_path(), run_code=False)
-        if p.digest == (self._pack_in_force() or {}).get("digest"):
+        same = self._digest_ok((self._pack_in_force() or {}).get("digest"), p)
+        if same and not self._definitions_differ(p):
             raise Invalid("the organization pack on disk is the one in force")
-        if not [r for r in self.pack_reviewers(p.digest) if r != actor["id"]]:
+        # files that say what was reviewed (only remarks, layout or format differ) need no review: they change nothing that runs
+        if not same and not [r for r in self.pack_reviewers(p) if r != actor["id"]]:
             raise Denied("the organization pack as it is on disk has not been reviewed by another policy owner")
         before = self.db.get_setting("pack_config") or {}
         cfg = self._pack_config(p)
@@ -954,7 +1018,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             sha = self._module_code_sha(mid)
             if sha is None:
                 raise ValueError(f"the module {mid} has no signed install on the track: it is not run")
-            m = packmod.load_module(mid, expect_sha256=sha, expect_digest=self._module_digest(mid) or None)
+            m = packmod.load_module(mid, expect_sha256=sha, expect_digest=self._module_digest(mid) or None,
+                                    aliases=self._digest_aliases())
             if listed is not None:  # a module the pack lists was read without its code: run it now it is checked
                 pack.modules[listed] = m
             try:
@@ -987,7 +1052,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if not rows:
                     raise ValueError(f"the connector {c.id} has no signed install on the track: it is not run")
                 new = connectors.load_connector(c.dir, expect_sha256=rows[0]["data"].get("pack_py_sha256"),
-                                                expect_digest=rows[0]["data"].get("digest") or None)
+                                                expect_digest=rows[0]["data"].get("digest") or None,
+                                                aliases=self._digest_aliases())
                 self.pack.connectors[self.pack.connectors.index(c)] = new
                 connectors.add_connector(self.pack, new)
             except Exception as exc:  # noqa: BLE001 - one broken connector never stops the organization starting
@@ -1176,7 +1242,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return dict(m.requires_version)
 
     def module_requires(self, mid: str) -> list[str]:
-        """What a module builds on, from its module.toml: the loaded one, else as it is on disk."""
+        """What a module builds on, from its module.json: the loaded one, else as it is on disk."""
         m = next((x for x in (self.pack.modules + self.pack.connectors if self.pack else []) if x.id == mid), None)
         if m is None:
             try:
@@ -1641,9 +1707,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                     signed={**data, "meaning": f"I have reviewed the {m.organization.get('name', m.id)} "
                                                                f"module, version {m.version}: its code and its "
                                                                f"definitions"})
-            if m.digest != self._module_digest(m.id):
+            if not self._digest_ok(self._module_digest(m.id), m):
                 name = m.organization.get("name", m.id)
-                self._tell_approvers(actor, seq, set(self.module_code_reviewers(m.id, m.digest)),
+                self._tell_approvers(actor, seq, set(self.module_code_reviewers(m.id, m)),
                                      f"The {name} module waits for a second policy owner",
                                      f"{actor.get('name') or actor['id']} reviewed the {name} module, version "
                                      f"{m.version}. A policy owner who did not review it puts it into force (or "
@@ -1662,9 +1728,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                   sort=[("seq", DESC)], limit=1)
         return dict(rows[0]["data"]) if rows else {}
 
-    def connector_code_reviewers(self, cid: str, digest: str) -> list[str]:
+    def connector_code_reviewers(self, cid: str, p: packmod.Pack) -> list[str]:
         rows = self.track.trusted({"action": "connector.code_approved", "subject": f"connector:{cid}",
-                                   "data.digest": digest})
+                                   "data.digest": {"$in": self._digests_of(p)}})
         return sorted({r["actor"] for r in rows})
 
     def _never_installed(self) -> list[str]:
@@ -1685,7 +1751,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 continue
             out.append({"id": cid, "version": disk.version, "digest": disk.digest, "in_force": None, "changed": True,
                         "running": False, "installed": False, "problem": self.connector_problems.get(cid),
-                        "reviewed_by": self.connector_code_reviewers(cid, disk.digest)})
+                        "reviewed_by": self.connector_code_reviewers(cid, disk)})
         for c in list(self.pack.connectors if self.pack else []):
             force = self._connector_in_force(c.id)
             try:
@@ -1695,10 +1761,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 continue
             out.append({"id": c.id, "version": disk.version, "in_force_version": force.get("version"),
                         "digest": disk.digest, "in_force": force.get("digest"),
-                        "changed": disk.digest != force.get("digest"),
+                        "changed": not self._digest_ok(force.get("digest"), disk),
                         "running": c.id not in self.connector_problems,
                         "problem": self.connector_problems.get(c.id),
-                        "reviewed_by": self.connector_code_reviewers(c.id, disk.digest)})
+                        "reviewed_by": self.connector_code_reviewers(c.id, disk)})
         return out
 
     def approve_connector_code(self, actor: dict, cid: str) -> dict:
@@ -1740,7 +1806,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if absent:
             raise Invalid(f"the {cid} connector needs {', '.join(absent)}: install "
                           f"{'it' if len(absent) == 1 else 'them'} first")
-        if not [r for r in self.connector_code_reviewers(cid, read.digest) if r != actor["id"]]:
+        if not [r for r in self.connector_code_reviewers(cid, read) if r != actor["id"]]:
             raise Denied(f"the {cid} connector as it is on disk has not been reviewed by another policy owner: one "
                          f"of them reviews it first (nova overlay review)")
         try:
@@ -1788,9 +1854,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except (FileNotFoundError, ValueError) as exc:
             raise Invalid(str(exc)) from None
         force = self._connector_in_force(cid)
-        if read.digest == force.get("digest") and cid not in self.connector_problems:
+        same = self._digest_ok(force.get("digest"), read)
+        if same and cid not in self.connector_problems and not self._definitions_differ(read):
             raise Invalid(f"the {cid} connector on disk is the one in force")
-        if not [r for r in self.connector_code_reviewers(cid, read.digest) if r != actor["id"]]:
+        if not same and not [r for r in self.connector_code_reviewers(cid, read) if r != actor["id"]]:
             raise Denied(f"the {cid} connector as it is on disk has not been reviewed by another policy owner: one "
                          f"of them reviews it first (nova overlay review)")
         try:
@@ -1871,9 +1938,23 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return {"connector": cid, "version": new.version, "added": added, "proposed": proposed, "remarked": remarked,
                 **({"retyped": retyped} if retyped else {}), "unread": web_access.unread_list(new), **reach}
 
-    def module_code_reviewers(self, mid: str, digest: str) -> list[str]:
-        rows = self.track.trusted({"action": "module.code_approved", "subject": f"module:{mid}", "data.digest": digest})
+    def module_code_reviewers(self, mid: str, p: packmod.Pack) -> list[str]:
+        rows = self.track.trusted({"action": "module.code_approved", "subject": f"module:{mid}",
+                                   "data.digest": {"$in": self._digests_of(p)}})
         return sorted({r["actor"] for r in rows})
+
+    def _reviewers_of_digest(self, mid: str, digest: str) -> list[str]:
+        """Who reviewed the module under this digest (or one known to cover the same)."""
+        aliases = self._digest_aliases()
+        same = sorted({digest, aliases.get(digest, digest), *(o for o, n in aliases.items()
+                                                              if n == aliases.get(digest, digest))})
+        rows = self.track.trusted({"action": "module.code_approved", "subject": f"module:{mid}", "data.digest": {"$in": same}})
+        return sorted({r["actor"] for r in rows})
+
+    def _module_in_force(self, mid: str) -> dict:
+        rows = self.track.trusted({"action": {"$in": ["module.installed", "module.upgraded"]}, "subject": f"module:{mid}"},
+                                  sort=[("seq", DESC)], limit=1)
+        return dict(rows[0]["data"]) if rows else {}
 
     def _module_digest(self, mid: str) -> str | None:
         """The module as last put into force, from sealed events only: an unsealed row is never a review."""
@@ -1884,9 +1965,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _require_code_review(self, actor: dict, m: packmod.Pack, running: str | None) -> None:
         """A module as it is on disk (code and definitions) needs a review signed by a policy owner other than
         whoever puts it into force. The installer (setting up a new organization from its pack) is exempt."""
-        if actor.get("kind") != "person" or m.digest == running:
+        if actor.get("kind") != "person" or self._digest_ok(running, m):
             return
-        if not [r for r in self.module_code_reviewers(m.id, m.digest) if r != actor["id"]]:
+        if not [r for r in self.module_code_reviewers(m.id, m) if r != actor["id"]]:
             raise Denied(f"the {m.id} module as it is on disk has not been reviewed by another policy owner: one of "
                          f"them reviews it first (Review on its modules page, or module review {m.id})")
 
@@ -1975,40 +2056,20 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._upgrades_after(actor)  # what the module does to records an earlier install left, when it can
         return {"module": m.id, "version": m.version, "unread": web_access.unread_list(m), **reach}
 
-    EXT_BEGIN, EXT_END = "# >>> added by the {} module", "# <<< {}"
-
     def _extended_source(self, src: str, mid: str, fragment: str | None) -> str:
-        """``src`` with module ``mid``'s additions replaced by ``fragment`` (or taken out, for None)."""
-        import re as _re
-        begin, end = self.EXT_BEGIN.format(mid), self.EXT_END.format(mid)
-        src = _re.sub(rf"\n*{_re.escape(begin)}\n.*?\n{_re.escape(end)}\n?", "\n", src, flags=_re.S).rstrip() + "\n"
-        if fragment is None:
-            return src
-        fragment = schema.links_as_tables(fragment)  # a [links] table is added as [[link]]: the type may have its own
-        # a type's [also] (keys it leaves unset) is filed under the module's id: [also.<module>], so two modules never
-        # open the same table
-        fragment = _re.sub(r"(?m)^(\[\[?)also(?=[\].])", rf"\1also.{mid}", fragment)
-        return f"{src}\n{begin}\n{fragment.strip()}\n{end}\n"
+        """``src`` with module ``mid``'s additions replaced by ``fragment`` (or taken out, for None): the definition's
+        data with each table the module added marked ``added_by`` (``nova/definitions.py``), written as JSON."""
+        return definitions.extend(src, mid, None if fragment is None else remarks.raw(fragment))
 
     def _own_text(self, src: str, mid: str) -> str:
         """A definition's text without what modules other than ``mid`` added to it."""
-        import re as _re
-        for other in set(_re.findall(r"# >>> added by the ([a-z][a-z0-9-]*) module", src)) - {mid}:
-            src = self._extended_source(src, other, None)
-        return src.strip()
+        return definitions.own_without_others(src, mid).strip()
 
     def _with_others_additions(self, kind: str, did: str, src: str, mid: str) -> str:
         """A module's own text for a definition, with what other modules added to the one in force kept on: an upgrade
         of the owner never drops another module's fields, columns or steps."""
-        import re as _re
         row = self._active_row(kind, did)
-        if not row:
-            return src
-        for other, block in _re.findall(r"# >>> added by the ([a-z][a-z0-9-]*) module\n(.*?)\n# <<< \1", row["source"],
-                                        flags=_re.S):
-            if other != mid:
-                src = self._extended_source(src, other, block)
-        return src
+        return definitions.keep_others(src, row["source"], mid) if row else src
 
     def _put_version(self, actor: dict, kind: str, did: str, source: str, note: str, module: str, cause: int,
                      action: str) -> int:
@@ -2200,9 +2261,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 "retyped": [f"{old} becomes {new}" for new, old in m.replaces_types.items()
                             if self.records.search(old, limit=1)]}
         plan["unread"] = web_access.unread_declared(m)  # what its code (read, not run) lets send an agent's words unread
-        plan["reviewed_by"] = self.module_code_reviewers(m.id, m.digest)
+        plan["reviewed_by"] = self.module_code_reviewers(m.id, m)
         plan["changes"] = str(m.organization.get("changes") or "").strip()  # its own note of what this version changed
-        plan["needs_review"] = m.digest != self._module_digest(m.id)
+        plan["needs_review"] = not self._digest_ok(self._module_digest(m.id), m)
         old_grants, new_grants = set(map(tuple, self._module_grants(m.id))), set(self._grant_tuples(m))
         plan["grants_added"] = sorted(map(list, new_grants - old_grants))
         plan["grants_removed"] = sorted(map(list, old_grants - new_grants))
@@ -2531,9 +2592,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._revoke_module_grants(actor, name, self._module_grants(name), root)
             for kind in ("type", "view", "workflow"):  # what it added to others' types, views and workflows
                 table, col = self.KINDS[kind]
-                for r in self.db[table].find({"status": "active",
-                                              "source": {"$regex": re.escape(self.EXT_BEGIN.format(name))}},
-                                             sort=[(col, ASC)]):
+                # a text marks what a module added with ``"added_by": "<module>"`` (or, one stored before JSON, with
+                # two ``#`` lines naming it)
+                marked = re.escape(f'"added_by": "{name}"') + "|" + re.escape(f"# >>> added by the {name} module")
+                for r in self.db[table].find({"status": "active", "source": {"$regex": marked}}, sort=[(col, ASC)]):
                     src = self._extended_source(r["source"], name, None)
                     self._check_source(kind, r[col], src)
                     self._put_version(actor, kind, r[col], src, f"The {name} module's additions taken out", name,
@@ -3296,7 +3358,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             latest[ev["data"]["module"]] = ev
         for mid, ev in latest.items():
             digest = ev["data"].get("digest")
-            if digest == self._module_digest(mid) or actor["id"] in self.module_code_reviewers(mid, digest):
+            if self._same_digest(digest, self._module_digest(mid)) or actor["id"] in self._reviewers_of_digest(mid, digest):
                 continue
             out.append({"what": f"The {mid.replace('-', ' ')} module, version {ev['data'].get('version')}, to put into force",
                         "by": ev["actor"], "at": ev["at"], "href": f"/modules/{mid}"})
@@ -8335,6 +8397,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                  extra: dict | None = None) -> dict:
         table, col = self.KINDS[kind]
         self._drafting_agent_barred(actor, f"propose a {kind}")
+        source = self._written(source)
         with self.db:
             version = (self.db[table].max("version", {col: did}) or 0) + 1
             self.db[table].insert({"_id": f"{did}@{version}", col: did, "version": version, "status": "proposed",
@@ -8343,6 +8406,35 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.track.append(actor, f"{kind}.proposed", f"{kind}:{did}",
                               data={"version": version, "note": note, **(extra or {}), **(PROPOSED_VIA.get() or {})})
         return {f"{kind}_id": did, "version": version}
+
+    def _propose_edit(self, kind: str, actor: dict, did: str, source: str, note: str, module: str | None = None,
+                      extra: dict | None = None) -> dict:
+        """What an edit through the editors, the builder, the canvas or the configuration chat comes to: a proposal for a
+        second policy owner, as ever, unless the text it brings says what the one in force says (only its remarks, its layout
+        or its format differ) and a policy owner makes it: that changes nothing that runs, so it is put in force at once as
+        a version of its own (``<kind>.remarked``, on the track), as an upgrade's remarks are. A proposal already waiting for
+        approval is not passed over this way: it would be left behind."""
+        row = self._active_row(kind, did)
+        written = self._written(source)
+        table, col = self.KINDS[kind]
+        if (row is not None and written != row["source"] and actor.get("kind") == "person"
+                and actor.get("status") == "active" and self.is_policy_owner(actor)
+                and remarks.same_meaning(row["source"], written)
+                and not self.db[table].exists({col: did, "status": "proposed"})):
+            with self.db:
+                version = self._remarked(actor, kind, did, written, (note or "Remarks and layout only")[:200], row, None)
+            return {f"{kind}_id": did, "version": version, "remarked": True}
+        return self._propose(kind, actor, did, source, note, module, extra)
+
+    @staticmethod
+    def _written(source: str) -> str:
+        """The text a new version is stored as: its data (remarks kept) in the one layout of the writer
+        (``remarks.dumps``), whatever the layout, or the format (TOML is still read), it came in. A text that does not
+        read is kept as it is: the checks that read it say why."""
+        try:
+            return remarks.dumps(remarks.raw(source))
+        except remarks.TextError:
+            return source
 
     def _approvable(self, kind: str, actor: dict, did: str, version: int) -> dict:
         table, col = self.KINDS[kind]
@@ -8594,7 +8686,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except wfmod.DefinitionError as exc:
             raise Invalid("the workflow has problems", exc.problems) from None
         unread = web_access.unread_in(wf, self.pack)  # sends an agent's words unread: told to those who approve it
-        return self._propose("workflow", actor, wf.id, source, note, extra={"unread": unread} if unread else None)
+        return self._propose_edit("workflow", actor, wf.id, source, note, extra={"unread": unread} if unread else None)
 
     def approve_workflow(self, actor: dict, wid: str, version: int, meaning: str = "") -> dict:
         row = self._approvable("workflow", actor, wid, version)
@@ -8673,7 +8765,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid("the block has problems", exc.problems) from None
         if actor.get("kind") != "person" and b.runtime != "prompt":
             raise Denied(f"only a person may propose a {b.runtime} block: agents never write code or engine calls")
-        return self._propose("block", actor, b.id, source, note)
+        return self._propose_edit("block", actor, b.id, source, note)
 
     def approve_block(self, actor: dict, bid: str, version: int, meaning: str = "") -> dict:
         row = self._approvable("block", actor, bid, version)

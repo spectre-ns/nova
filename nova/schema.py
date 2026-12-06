@@ -1,7 +1,7 @@
 """Record types: the object model, as data.
 
-A record type is a TOML document, versioned and approved like a workflow (change control ``kind = "type"``). A pack
-or module ships the first versions in ``types/*.toml``; an organization changes them from the UI (``/types``). Every
+A record type is a JSON document, versioned and approved like a workflow (change control ``kind = "type"``). A pack
+or module ships the first versions in ``types/*.json``; an organization changes them from the UI (``/types``). Every
 record the hub writes is checked against its type, whoever writes it: a person's form, an automation, an agent's
 answer that becomes a record, an engine calling the API.
 
@@ -321,7 +321,7 @@ record follows, is not retired. A type with no ``from`` is as it was.
 A path may use ``*`` for every item of a list (``participant.*.actor``).
 
 Inheritance. A type may extend another (``extends = "<Type>"``): one of the core's base types, or any type of the
-hub. The core ships abstract base types (``nova/base/*.toml``: ``Subject``, ``Booking``, ``Page``) that say what the
+hub. The core ships abstract base types (``nova/base/*.json``: ``Subject``, ``Booking``, ``Page``) that say what the
 core and its modules need from a record, and nothing about any organization. A type that extends one says which of its fields
 holds each of the base's fields:
 
@@ -400,16 +400,14 @@ its ids; a record moved to another type of its family keeps its key and number.
 from __future__ import annotations
 
 import difflib
-import json
 import re
-import tomllib
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 from typing import NamedTuple
 
-from . import remarks
+from . import definitions, remarks
 from . import decimals, expr, ranks
 from .workflows import NAMED_EDITORS, NAMED_MEMBERS, DefinitionError
 
@@ -1132,8 +1130,8 @@ def parse(source: str, catalog=None, *, base_ok: bool = False, parent: RecordTyp
     Every problem is a DefinitionError, whatever shape the document has."""
     try:
         doc = remarks.loads(source)
-    except tomllib.TOMLDecodeError as exc:
-        raise DefinitionError([f"The record type is not valid TOML: {exc}"]) from None
+    except remarks.TextError as exc:
+        raise DefinitionError([f"The record type is {exc}"]) from None
     try:
         return _parse(doc, source, catalog, base_ok, parent, numbers)
     except DefinitionError:
@@ -1193,7 +1191,7 @@ def revising_states(states: list, trans: list, in_use, final=()) -> list:
     return [x for x in states if x in reach and x != in_use]
 
 
-# The type-level keys a module's ``extends/types/<Type>.toml`` may give a type that leaves them unset (``[also]``): what
+# The type-level keys a module's ``extends/types/<Type>.json`` may give a type that leaves them unset (``[also]``): what
 # a type says about itself as a whole, which a list of tables cannot carry. Never a key the type already has.
 ALSO_KEYS = ("standard", "active", "date", "workflow", "lifecycle", "flag", "flag_tones", "number", "unique", "abstract")
 
@@ -2662,7 +2660,7 @@ def _check_standard(rt: RecordType, std) -> list[str]:
 def _screens(doc: dict, fields: list[dict], base_map: dict, lc: dict | None, problems: list) -> dict:
     """``[[screen]]``: which fields a form shows, in what tabs and order, for an operation (``on = ["create"]``) or a
     lifecycle move (``screen = "<id>"`` on the transition). The field's own settings (required, help, choices) stay
-    with the field. Two screens of the same id are one: a module's ``extends/types/<Type>.toml`` adds a tab to the
+    with the field. Two screens of the same id are one: a module's ``extends/types/<Type>.json`` adds a tab to the
     organization's screen that way. A screen may name a base field (``subject``) for the field that holds it."""
     byname = {f["name"]: f for f in fields}
 
@@ -2971,8 +2969,8 @@ def parse_all(sources: dict[str, str]) -> dict[str, RecordType]:
     for name, src in sources.items():
         try:
             doc = remarks.loads(src)
-        except tomllib.TOMLDecodeError as exc:
-            raise DefinitionError([f"{name}: not valid TOML: {exc}"]) from None
+        except remarks.TextError as exc:
+            raise DefinitionError([f"{name}: {exc}"]) from None
         docs[str(doc.get("id", name))] = (src, doc.get("extends"))
     out: dict[str, RecordType] = {}
 
@@ -3139,7 +3137,7 @@ def bases() -> dict[str, RecordType]:
     global _BASES
     if _BASES is None:
         out = {}
-        for p in sorted(BASE_DIR.glob("*.toml")):
+        for p in definitions.files(BASE_DIR):
             rt = parse(remarks.read(p), base_ok=True)
             out[rt.id] = rt
         _BASES = out
@@ -3725,25 +3723,6 @@ def link_rels(doc: dict) -> set[str]:
     return out | ({str(k) for k in doc["links"]} if isinstance(doc.get("links"), dict) else set())
 
 
-def links_as_tables(fragment: str) -> str:
-    """A module's addition written with ``[links]`` as ``[[link]]`` tables instead: added after a type's own text,
-    which may hold a ``[links]`` of its own, it would be that table twice."""
-    try:
-        doc = remarks.loads(fragment)
-    except tomllib.TOMLDecodeError:
-        return fragment
-    if not isinstance(doc.get("links"), dict):
-        return fragment
-    body = re.sub(r"^\[links\][ \t]*(?:#.*)?\n(?:(?!\[).*\n?)*", "", fragment, count=1, flags=re.M)
-    folded = fold_links_table({"links": doc["links"]}, [])["link"]
-    out = []
-    for x in folded:
-        out.append("[[link]]")
-        for k, v in x.items():
-            out.append(f"{k} = {json.dumps(v)}")  # JSON text of a string, list of strings or true/false is TOML's
-    return body.rstrip() + "\n\n" + "\n".join(out) + "\n"
-
-
 def _check_links(raw, rt: RecordType) -> tuple[list[dict], list[str]]:
     """``[[link]]``: the links a person may make from a record of this type to another record, by hand (a referral
     letter to its referral, a CAPA to the complaint that raised it): a rel, a label, the types it may point at, and
@@ -3975,73 +3954,34 @@ def is_active(rt: RecordType | None, rec: dict) -> bool:
 
 
 # ------------------------------------------------------------------------------------------- module additions
-# What a module adds to a type (or view, or workflow) another part of the organization owns sits in the text between
-# these lines (``hub._extended_source`` writes them). The organization's own text is what lies outside them; an organization's
-# change never adds, alters or removes what is inside, and the module's lines are put back after its text on save.
-ADDED = re.compile(r"# >>> added by the ([a-z][a-z0-9-]*) module\n(.*?)\n# <<< \1(?:\n|$)", re.S)
-ADDED_LINE = re.compile(r"^[ \t]*# (>>>|<<<)", re.M)
-
-
+# What a module adds to a type (or view, or workflow) another part of the organization owns is marked ``"added_by":
+# "<module>"`` on each table it added (``nova/definitions.py``, which does the work; these are the names the pages use).
+# The organization's own text is what has no mark; an organization's change never adds, alters or removes what is marked,
+# and the module's tables are put back after its text on save.
 def module_additions(source: str) -> list[tuple[str, str]]:
-    """``[(module id, the text it added)]``, in the order they stand."""
-    return [(m, t.strip()) for m, t in ADDED.findall(source or "")]
+    """``[(module id, the text it added)]``, in the order they stand (a text of the table it added, as JSON)."""
+    try:
+        return [(m, remarks.dumps(frag)) for m, frag in definitions.additions(source)]
+    except remarks.TextError:
+        return []
 
 
 def own_text(source: str) -> str:
-    """A definition's text without what modules added to it: what the organization owns and edits."""
-    out = ADDED.sub("", source or "")
-    return re.sub(r"\n{3,}", "\n\n", out).strip() + "\n"
-
-
-def with_additions(own: str, additions: list[tuple[str, str]]) -> str:
-    """The organization's text followed by each module's additions, marked as ``hub._extended_source`` marks them."""
-    src = (own or "").rstrip() + "\n"
-    for mid, text in additions:
-        src += f"\n# >>> added by the {mid} module\n{text.strip()}\n# <<< {mid}\n"
-    return src
-
-
-def _added_names(text: str) -> dict[str, set]:
+    """A definition's text (JSON, its remarks kept) without what modules added to it: what the organization owns and edits.
+    A text that does not read is given back as it is."""
     try:
-        doc = remarks.loads(text)
-    except tomllib.TOMLDecodeError:
-        return {}
+        return remarks.dumps(definitions.own_data(source))
+    except remarks.TextError:
+        return source or ""
+
+
+def added_names(doc: dict) -> dict[str, set]:
+    """What a type's data (or a module's addition to it) names: its fields, signatures, columns, widgets and links."""
     pick = lambda key, k: {str(x.get(k)) for x in doc.get(key, []) if isinstance(x, dict) and x.get(k)}  # noqa: E731
     return {"field": pick("field", "name"), "signature": pick("signature", "meaning"),
             "column": pick("column", "field"), "widget": pick("widget", "id"), "link": link_rels(doc)}
 
 
-def keep_module_additions(source: str, in_force: str | None) -> tuple[str, list[str]]:
-    """An organization's proposed text, with what modules added to the version in force put back after it.
+keep_module_additions = definitions.keep_module_additions
 
-    The organization owns only its own text: a proposal may leave the modules' marked lines out (they are re-applied) or
-    carry them exactly as they are in force; one that adds, changes or removes them, or that defines in its own text
-    a field (signature, column, widget) a module added, is refused. Returns (the text to propose, problems)."""
-    sent, have = module_additions(source), module_additions(in_force or "")
-    own, problems = own_text(source), []
-    for n, line in enumerate(own.splitlines(), 1):
-        if ADDED_LINE.match(line):
-            problems.append(f"line {n}: {line.strip()!r} marks where a module's additions start or end; the organization's "
-                            f"text does not carry it (leave the module's lines out: they are kept as they are)")
-    held = dict(have)
-    for mid, text in sent:
-        if mid not in held:
-            problems.append(f"the {mid} module: the text carries additions marked as the {mid} module's, which the "
-                            f"version in force does not have; only the module adds them (install or upgrade it)")
-        elif text != held[mid]:
-            problems.append(f"the {mid} module: what it added cannot be changed here; it changes with the module "
-                            f"(upgrade it), and the organization's own fields go outside its marked lines")
-    if sent:
-        for mid in held:
-            if mid not in dict(sent):
-                problems.append(f"the {mid} module: the text leaves out what the {mid} module added; a module's "
-                                f"additions go only when the module is removed")
-    mine = _added_names(own)
-    for mid, text in have:
-        for what, names in _added_names(text).items():
-            for nm in sorted(names & mine.get(what, set())):
-                problems.append(f"{what} {nm}: added by the {mid} module, so the organization's text does not define it "
-                                f"again (to change it, change the module)")
-    if have:
-        return with_additions(own, have), problems
-    return (own if sent else source), problems
+

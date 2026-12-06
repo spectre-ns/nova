@@ -19,7 +19,6 @@ from datetime import date, datetime, timedelta, timezone
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import tomllib
 
 from .. import remarks
 from .. import blocks as blockmod
@@ -78,7 +77,7 @@ from .flow_details import FlowDetails
 from .structure_pages import StructurePages
 from .calendar_pages import CalendarPages
 from .work_panel import WorkPanel
-from .workflow_editor import condition_words, editor_toml, is_old_form, source_of
+from .workflow_editor import condition_words, editor_text, is_old_form, source_of
 from .mcp_pages import McpPages
 from .passes import PassPages
 from .office_pages import OfficePages
@@ -3114,7 +3113,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
     def _propose_form(self, source, note="", problems=None) -> str:
         probs = ("<div class='error'><ul>" + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
         actions = ", ".join(sorted(self._actions()))
-        return (f'{probs}<form method="post" action="/workflows/propose" class="card"><label>Workflow (TOML)'
+        return (f'{probs}<form method="post" action="/workflows/propose" class="card"><label>Workflow (JSON)'
                 f'<textarea name="source" rows="28" class="code" spellcheck="false">{e(source)}</textarea></label>'
                 f'<label>What changes, and why<input name="note" value="{e(note)}" required></label>'
                 f'<small>Actions available to automations: {e(actions)}. Roles: '
@@ -3172,13 +3171,14 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                     source = self.hub.workflow(wid)[1]["source"]
                 except NotFound:
                     source = versions[0]["source"]
+                source = remarks.shown(source)   # one stored before JSON is shown as JSON
             else:
                 source = self._new_workflow(req["me"])
         if req["query"].get("plain"):
             return self.layout(req, "Edit workflow", self._propose_form(source, note, problems))
         try:
-            data = tomllib.loads(source)  # with its remarks: the diagram carries them as any key it has no control for
-        except tomllib.TOMLDecodeError:
+            data = remarks.raw(source)  # with its remarks: the diagram carries them as any key it has no control for
+        except remarks.TextError:
             data = None
         old = is_old_form(data)  # a list of steps: the diagram edits states and edges, so it is never converted
         visual = data is not None and not old
@@ -3229,7 +3229,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         except Invalid as exc:
             try:
                 wid = remarks.loads(source).get("id")
-            except tomllib.TOMLDecodeError:
+            except remarks.TextError:
                 wid = None
             wid = wid if isinstance(wid, str) and self.hub.versions(wid) else None
             return self.page_workflow_edit(req, wid, source=source, note=f.get("note", ""),
@@ -3242,13 +3242,13 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         read back from it, whether that is the old form (a list of steps), and its conditions in words."""
         body = self.body_json(req)
         if isinstance(body.get("model"), dict):
-            source = editor_toml(body["model"])
+            source = editor_text(body["model"])
         else:
             source = str(body.get("source", ""))
         try:
-            data = tomllib.loads(source)  # with its remarks, which the editor carries like any key it has no control for
-        except tomllib.TOMLDecodeError as exc:
-            return {"ok": False, "problems": [f"The workflow is not valid TOML: {exc}"], "data": None,
+            data = remarks.raw(source)  # with its remarks, which the editor carries like any key it has no control for
+        except remarks.TextError as exc:
+            return {"ok": False, "problems": [f"The workflow is {exc}"], "data": None,
                     "source": source}
         try:
             self.hub.check_workflow(source)
@@ -4287,7 +4287,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         crumbs = [("/blocks", "Blocks")] + ([(f"/blocks/{bid}", bid)] if bid else [])
         body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it '
                 f'before any workflow uses it.</p>{agent_note}{probs}{help_}'
-                f'<form method="post" action="/blocks/propose" class="card" id="bk-form"><label>Block (TOML)'
+                f'<form method="post" action="/blocks/propose" class="card" id="bk-form"><label>Block (JSON)'
                 f'<textarea name="source" id="bk-source" rows="30" class="code" spellcheck="false">{e(source)}</textarea>'
                 f'</label><div class="status" id="bk-status"></div>'
                 f'<label>What changes, and why<input name="note" value="{e(note)}" required></label>'
@@ -4310,7 +4310,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         except Invalid as exc:
             try:
                 bid = remarks.loads(f.get("source", "")).get("id")
-            except tomllib.TOMLDecodeError:
+            except remarks.TextError:
                 bid = None
             bid = bid if isinstance(bid, str) and self.hub.block_versions(bid) else None
             return self.page_block_edit(req, bid, source=f.get("source", ""), note=f.get("note", ""),

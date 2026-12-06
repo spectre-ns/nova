@@ -52,7 +52,9 @@ import sys
 from pathlib import Path
 
 from .hub import Hub, HubError
+from . import definitions
 from . import pack as packmod
+from . import remarks
 from . import web_access
 from . import decimals
 
@@ -718,8 +720,10 @@ def cmd_module_list(args):
     hub = build_hub(args)
     for mid, why in hub.module_problems.items():
         print(f"{mid:12} {'refused':10} {why}")
-    for d in sorted(packmod.MODULES_DIR.glob("*/module.toml")):
-        m = packmod.load_module(d.parent.name, run_code=False)
+    for d in sorted(packmod.MODULES_DIR.iterdir()):
+        if not definitions.has_unit_file(d, "module"):
+            continue
+        m = packmod.load_module(d.name, run_code=False)
         st = hub.module_status(m.id)["state"]
         mark = {"running": "installed", "not_running": "not run"}.get(st, "available")
         needs = f" (needs {', '.join(packmod.needs_words(m))})" if m.requires else ""
@@ -841,6 +845,32 @@ def cmd_overlay_status(args):
             print("  reviewed by " + ", ".join(c["reviewed_by"]) if c["reviewed_by"] else "  not reviewed yet")
 
 
+def cmd_overlay_convert(args):
+    """An overlay's, module's or connector's definitions from TOML (and its comments) to JSON (and its remarks), the TOML
+    deleted only when every file is written and reads back as it did (``nova/convert.py``). Needs no organization."""
+    from . import convert
+    path = Path(args.dir)
+    if not path.is_dir():
+        raise SystemExit(f"error: {path} is not a directory")
+    rep = convert.convert(path, dry_run=args.dry_run, flat=args.flat)
+    for line in rep.lines(args.report):
+        print(line)
+    if not rep.files:
+        raise SystemExit("error: no overlay, module or connector with TOML definitions is there (--flat: a directory of "
+                         "type files)")
+    if rep.failed:
+        raise SystemExit(1)
+    if args.dry_run:
+        print("dry run: nothing was written")
+
+
+def cmd_schema_export(args):
+    """JSON Schemas of the definitions, for an editor (``nova/schema_export.py``). Needs no organization."""
+    from . import schema_export
+    for p in schema_export.export(Path(args.out)):
+        print(p)
+
+
 def cmd_overlay_review(args):
     _need_overlay(args)
     cmd_pack_review(args)
@@ -859,7 +889,7 @@ def cmd_overlay_upgrade(args):
     me = _person(hub, args.as_member)
     changed = [c for c in hub.connector_status() if c["changed"] and c.get("digest")]
     force = hub._pack_in_force() or {}
-    if packmod.load(hub._pack_path(), run_code=False, in_force=True).digest != force.get("digest") or not changed:
+    if not hub._digest_ok(force.get("digest"), packmod.load(hub._pack_path(), run_code=False, in_force=True)) or not changed:
         cmd_pack_upgrade(args)
     for c in changed:
         out = hub.upgrade_connector(me, c["id"]) if c.get("installed", True) else hub.install_connector(me, c["id"])
@@ -882,8 +912,8 @@ def cmd_pack_status(args):
         print("  " + hub.pack_problem)
     for why in hub.pack_warnings:
         print("  " + why)
-    reviewers = hub.pack_reviewers(p.digest)
-    if p.digest != force.get("digest"):
+    reviewers = hub.pack_reviewers(p)
+    if not hub._digest_ok(force.get("digest"), p):
         print("  reviewed by " + ", ".join(reviewers) if reviewers else "  not reviewed yet")
         _say_unread(web_access.unread_declared(p))  # what the files on disk name, for whoever reviews or upgrades
 
@@ -980,7 +1010,7 @@ def cmd_workflow_export_bpmn(args):
 
 
 def cmd_workflow_import_bpmn(args):
-    """A BPMN file exported from Nova as workflow TOML on stdout (what its diagram holds that is not imported
+    """A BPMN file exported from Nova as workflow JSON on stdout (what its diagram holds that is not imported
     on stderr); with --propose, proposed as a change for a policy owner who did not write it to approve. A diagram
     from another tool is refused, with the tasks it holds listed by lane. Nothing is installed directly."""
     from . import bpmn
@@ -992,6 +1022,12 @@ def cmd_workflow_import_bpmn(args):
         out = bpmn.import_bpmn(path.read_bytes(), hub.pack if hub else None)
     except bpmn.BpmnError as exc:
         raise SystemExit("error: " + "\n".join(exc.problems)) from None  # a refusal is several lines: one each
+    if hub is not None:   # over the workflow that is in force: its remarks stay
+        try:
+            wid = remarks.loads(out.source).get("id")
+            out = bpmn.keeping_remarks(out, hub.workflow(wid)[1]["source"])
+        except Exception:  # noqa: BLE001 - a new workflow has none to keep
+            pass
     for p in out.problems:
         print(f"note: {p}", file=sys.stderr)
     if not args.propose:
@@ -1042,7 +1078,7 @@ def cmd_contract_export(args):
     types = []
     if args.overlay or args.module:
         d = find(args.overlay, "organization") if args.overlay else find(args.module, "module")
-        types = list(schema.parse_all({f.name: f.read_text() for f in sorted((d / "types").glob("*.toml"))}).values())
+        types = list(schema.parse_all({f.name: remarks.read(f) for f in definitions.files(d / "types")}).values())
     print(json.dumps(contract.export(types), indent=2, default=decimals.jsonable))
 
 
@@ -1261,6 +1297,13 @@ def main(argv=None):
                                         "control").add_subparsers(dest="sub", required=True)
     p = ov.add_parser("status", help="whether the overlay on disk is the one in force")
     p.set_defaults(fn=cmd_overlay_status)
+    p = ov.add_parser("convert", help="turn an overlay's, module's or connector's TOML definitions (and their comments) "
+                                      "into JSON (and remarks); the TOML is deleted when every file is checked")
+    p.add_argument("dir", help="the overlay, module or connector, or a directory of them (modules/)")
+    p.add_argument("--dry-run", action="store_true", help="check and report; write nothing")
+    p.add_argument("--report", action="store_true", help="list the commented-out keys and what could not be placed")
+    p.add_argument("--flat", action="store_true", help="the directory itself holds definitions (the core's base types)")
+    p.set_defaults(fn=cmd_overlay_convert)
     p = ov.add_parser("review", help="sign that you reviewed the overlay on disk: a second policy owner then "
                                      "upgrades to it")
     p.add_argument("--as", dest="as_member", required=True)
@@ -1268,6 +1311,11 @@ def main(argv=None):
     p = ov.add_parser("upgrade", help="put the reviewed overlay on disk into force")
     p.add_argument("--as", dest="as_member", required=True)
     p.set_defaults(fn=cmd_overlay_upgrade)
+    sc = sub.add_parser("schema", help="JSON Schemas of the definitions").add_subparsers(dest="sub", required=True)
+    p = sc.add_parser("export", help="write a JSON Schema for each kind of definition (a file points at one with "
+                                     "\"$schema\")")
+    p.add_argument("--out", default="docs/schema", help="the directory to write them in (default docs/schema)")
+    p.set_defaults(fn=cmd_schema_export)
     mo = sub.add_parser("module", help="modules that add to an organization: list, install, upgrade, remove").add_subparsers(dest="sub",
                                                                                                    required=True)
     p = mo.add_parser("list", help="the modules Nova can install")
@@ -1310,7 +1358,7 @@ def main(argv=None):
     p.add_argument("id")
     p.add_argument("--out", help="write to this file instead of stdout")
     p.set_defaults(fn=cmd_workflow_export_bpmn)
-    p = wk.add_parser("import-bpmn", help="read a BPMN file exported from Nova as workflow TOML (stdout), or "
+    p = wk.add_parser("import-bpmn", help="read a BPMN file exported from Nova as workflow JSON (stdout), or "
                       "propose it with --propose")
     p.add_argument("file")
     p.add_argument("--propose", action="store_true", help="propose it as a workflow change (never installs it)")

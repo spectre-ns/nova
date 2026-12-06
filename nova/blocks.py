@@ -1,6 +1,6 @@
 """Blocks: reusable, parameterised steps an organization builds once and drops into any workflow.
 
-A block is a TOML document with typed ``input`` and ``output`` fields and one of three runtimes:
+A block is a JSON document with typed ``input`` and ``output`` fields and one of three runtimes:
 
 * ``python``: deterministic code, ``def run(input) -> dict``, run in the sandbox (``nova/sandbox.py``). Only a
   person may propose one, and a different policy owner approves and signs it, like a workflow change.
@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import hashlib
 import re
-import tomllib
 from dataclasses import dataclass, field
 
 from . import remarks
@@ -74,8 +73,8 @@ def parse(source: str, catalog=None) -> Block:
     """Parse and check a block. ``catalog`` (a Pack) checks the skill a prompt block extends."""
     try:
         doc = remarks.loads(source)
-    except tomllib.TOMLDecodeError as exc:
-        raise DefinitionError([f"The block is not valid TOML: {exc}"]) from None
+    except remarks.TextError as exc:
+        raise DefinitionError([f"The block is {exc}"]) from None
     problems: list[str] = []
     bid = str(doc.get("id", ""))
     if not ID.fullmatch(bid) or bid == "new":
@@ -91,8 +90,8 @@ def parse(source: str, catalog=None) -> Block:
         for spec in doc.get(key, []) or []:
             stray = [k for k in ("code", "prompt", "runtime", "engine", "target", "extends") if k in spec]
             if stray:
-                problems.append(f"{key} {spec.get('name')!r}: {', '.join(stray)} ended up inside this field; in TOML, "
-                                f"write top-level keys before the first [[input]] or [[output]]")
+                problems.append(f"{key} {spec.get('name')!r}: {', '.join(stray)} ended up inside this field; "
+                                f"write top-level keys beside input and output, not inside them")
             problems += [f"{key}: {p}" for p in check_spec(spec)]
             if spec.get("name"):
                 io[key].append(normalize(spec))

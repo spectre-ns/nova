@@ -1,28 +1,37 @@
-"""Remarks, and no comments, in the text of a definition.
+"""A definition's text: JSON, with remarks and no comments, parsed in one place and written by one writer.
 
-A definition is data. Its text carries no comment (``# ...``) that anything could act on: a ``#`` comment is refused,
-and an explanation goes in a ``remark = "..."`` key of the table it explains. A remark is a plain string on any table
-(a type, a field, a workflow, a state, an edge, a view, a skill, a block, a pack's or module's manifest...), read and
-dropped here, at the one place the text of a definition is parsed (:func:`loads`): the checks, the compiled
-definitions, the pages and the agents never see it. So a remark changes nothing that runs, and a change to remarks
-alone is no change of meaning (:func:`same_meaning`): it needs no approval.
+A definition is data. Its text is JSON, in one fixed layout (:func:`dumps`, the only writer): two-space indent, keys in the
+order they were authored, a list of plain values on one line when it fits, one trailing newline. The text carries no
+comment that anything could act on; an explanation is ``"remark": "..."`` on any table (a type, a field, a workflow, a
+state, an edge, a view, a skill, a block, a pack's or module's manifest...), read and dropped here, at the one place the
+text of a definition is parsed (:func:`loads`): the checks, the compiled definitions, the pages and the agents never see
+it. So a remark changes nothing that runs, and a change to remarks or layout alone is no change of meaning
+(:func:`same_meaning`): it needs no approval.
+
+Text that is long prose may be written as a list of its lines (:data:`PROSE`: ``remark``, ``instructions``, ``prompt``,
+``code``, ``summary``, ``changes``, ``body``, ``help``, ``notes``, ``description``), which is read joined with ``"\n"``;
+the writer does that for any of them that has more than one line, so a diff of a skill's instructions is a diff of lines.
+No other key is read that way, so a real list of text is never taken for prose.
+
+Two more keys are dropped where a text is read, and mean nothing: ``added_by`` (the hub's mark, on what a module added to
+a definition another part of the organization owns: ``nova/definitions.py``) and, at the top, ``$schema`` (an editor's
+pointer to the JSON Schema in ``docs/schema/``).
 
 The keys ``note``, ``comment`` and ``description`` mean something to the definitions that use them; ``remark`` never
 does.
 
+Text written before JSON (and texts already stored, which are never rewritten) is TOML: read as it was, here, by looking at
+its first character. A TOML text with a ``#`` comment is refused where it comes in; reading what is already stored is never
+refused. TOML is read for one more release (:func:`read` says so).
+
 Three things are kept apart on purpose:
 
 * :func:`loads` reads a definition's text as data, without its remarks (and does not mind a comment in an older text
-  already stored: reading is never refused).
-* :func:`comment_problems` and :func:`refuse_comments` say where a text carries a comment, for the places a definition
-  comes in (a file of a module or overlay, a proposal, the editor, a draft of the configuration assistant).
-* :func:`without_remarks` is the text itself with its remark lines left out, line for line otherwise: the text an
-  agent is shown.
-
-The hub marks what a module added to another's definition with two machine lines (``# >>> added by the <id> module`` and
-``# <<< <id>``, ``nova/schema.py``). They are the one thing that looks like a comment and is not read as one: the hub
-writes them, and nothing an author writes is allowed to look like them (a text is refused when it carries them that
-the version in force does not).
+  already stored: reading is never refused). :func:`raw` is the same with the remarks, for what edits a definition
+  as data and writes it back with :func:`dumps` (``nova/config_ops.py``, the editors).
+* :func:`comment_problems` and :func:`refuse_comments` say where a TOML text carries a comment, for the places a
+  definition comes in (a file of a module or overlay, a proposal, the editor, a draft of the configuration assistant).
+* :func:`without_remarks` is the text without its remarks: what an agent is shown.
 """
 from __future__ import annotations
 
@@ -30,20 +39,24 @@ import hashlib
 import json
 import re
 import tomllib
+import warnings
 from functools import lru_cache
 from pathlib import Path
 
 REMARK = "remark"
+ADDED_BY = "added_by"
+SCHEMA = "$schema"
+# the keys whose long text is written as a list of its lines (and read joined with a newline): the one documented set
+PROSE = ("remark", "instructions", "prompt", "code", "summary", "changes", "body", "help", "notes", "description")
+WIDTH = 100   # a list of plain values is written on one line when it fits in this many columns
 
-_MARKER = re.compile(r"#[ \t]*(?:>>> added by the [a-z][a-z0-9-]* module|<<< [a-z][a-z0-9-]*)")
+
+class TextError(ValueError):
+    """A text that does not read as a definition (not JSON, not TOML, or not an object): what to say, in words."""
 
 
-class RemarkError(tomllib.TOMLDecodeError):
-    """A remark that is not text. A kind of ``TOMLDecodeError``, so what reads a text that is not TOML reads this too."""
-
-    def __init__(self, message: str):
-        ValueError.__init__(self, message)   # TOMLDecodeError would add a place in the text: this says where by the table
-        self.msg, self.doc, self.pos, self.lineno, self.colno = message, "", 0, 1, 1
+class RemarkError(TextError):
+    """A remark that is not text, said by where it is."""
 
 
 # ------------------------------------------------------------------------------------------------------ comments
@@ -106,106 +119,227 @@ def _walk(text: str) -> tuple[tuple[tuple[int, int, str], ...], frozenset[int], 
     return tuple(found), frozenset(inside), tuple(depths)
 
 
-def comments(text: str, markers: bool = True) -> list[tuple[int, int, str]]:
-    """``[(line, column, comment)]`` of every ``#`` comment in a TOML text, outside every kind of string. With
-    ``markers`` (the default), the hub's two machine lines that mark a module's additions are not counted."""
-    if "#" not in text:
+def comments(text: str) -> list[tuple[int, int, str]]:
+    """``[(line, column, comment)]`` of every ``#`` comment in a TOML text, outside every kind of string. JSON has none."""
+    if "#" not in text or is_json(text):
         return []
-    found = list(_walk(text)[0])
-    if markers and found:
-        lines = text.split("\n")
-        found = [(ln, col, c) for ln, col, c in found
-                 if not (_MARKER.fullmatch(c.strip()) and not lines[ln - 1][:col - 1].strip())]
-    return found
+    return list(_walk(text)[0])
 
 
-def comment_problems(text: str, where: str = "", markers: bool = True, limit: int = 3) -> list[str]:
-    """What to say of each comment in the text (at most ``limit``, then how many more), in words that tell the author to
-    write a ``remark`` instead. ``where``: the file or definition, put before each ("types/Note.toml")."""
-    found = comments(text, markers)
+def comment_problems(text: str, where: str = "", limit: int = 3) -> list[str]:
+    """What to say of each comment in a TOML text (at most ``limit``, then how many more), in words that tell the author
+    to write a ``remark`` instead. ``where``: the file or definition, put before each ("types/Note.toml")."""
+    found = comments(text)
     out = []
     for ln, _col, c in found[:limit]:
         shown = c if len(c) <= 50 else c[:47] + "..."
         out.append(f"{where + ': ' if where else ''}line {ln}: a # comment is not allowed in a definition ({shown!r}); "
-                   f'say it in the table it explains, as remark = "..."')
+                   f'say it in the table it explains, as "remark": "..."')
     if len(found) > limit:
-        out.append(f"{where + ': ' if where else ''}{len(found) - limit} more # comments: write each as a remark = \"...\"")
+        out.append(f"{where + ': ' if where else ''}{len(found) - limit} more # comments: write each as a "
+                   f'"remark": "..."')
     return out
 
 
-def refuse_comments(text: str, where: str = "", markers: bool = True) -> None:
+def refuse_comments(text: str, where: str = "") -> None:
     """Raise ``ValueError`` (its message the problems, one to a line) when the text carries a comment."""
-    problems = comment_problems(text, where, markers)
+    problems = comment_problems(text, where)
     if problems:
         raise ValueError("\n".join(problems))
 
 
-def read(path: Path, markers: bool = False) -> str:
-    """The text of a definition file of a module, an overlay or the base organization, refused (``ValueError`` naming the
-    file and the line) when it carries a comment."""
+_told: set[str] = set()
+
+
+def read(path: Path) -> str:
+    """The text of a definition file of a module, an overlay or the base organization, as JSON: a ``.json`` file as it
+    is; a ``.toml`` one (still read, for one more release) written out as JSON with the same data, after a notice
+    (``nova overlay convert`` makes the change for good). A file with a comment is refused (``ValueError`` naming the file
+    and the line)."""
     text = path.read_text()
-    problems = comment_problems(text, f"{path.parent.name}/{path.name}" if path.parent.name else path.name, markers)
+    where = f"{path.parent.name}/{path.name}" if path.parent.name else path.name
+    if path.suffix != ".toml" and not is_toml(text):
+        try:
+            return dumps(raw(text))
+        except TextError as exc:
+            raise TextError(f"{where}: {exc}") from None
+    problems = comment_problems(text, where)
     if problems:
         raise ValueError("\n".join(problems))
-    return text
+    if str(path) not in _told:
+        _told.add(str(path))
+        warnings.warn(f"{path} is TOML: definitions are JSON now, and TOML is read for one more release; convert the "
+                      f"directory with 'nova overlay convert'", FutureWarning, stacklevel=2)
+    try:
+        return dumps(raw(text))
+    except TextError as exc:
+        raise TextError(f"{where}: {exc}") from None
 
 
-# -------------------------------------------------------------------------------------------------------- remarks
-def strip(node, path: str = ""):
-    """The data with every ``remark`` key taken out of every table, in place. A remark that is not text is a
-    ``RemarkError`` naming where it is."""
+# -------------------------------------------------------------------------------------------------------- the format
+def is_json(text: str) -> bool:
+    """A text that is JSON (its first character is ``{``); a TOML text never starts so."""
+    return text.lstrip()[:1] == "{"
+
+
+def is_toml(text: str) -> bool:
+    return not is_json(text)
+
+
+def _no_duplicates(pairs):
+    out = {}
+    for k, v in pairs:
+        if k in out:
+            raise TextError(f"the key {k!r} is written twice in one table")
+        out[k] = v
+    return out
+
+
+def _join_prose(node):
+    """Every list of lines under a prose key joined into the text it stands for, in place."""
     if isinstance(node, dict):
+        for k, v in node.items():
+            if k in PROSE and isinstance(v, list) and all(isinstance(x, str) for x in v):
+                node[k] = "\n".join(v)
+            elif isinstance(v, (dict, list)):
+                _join_prose(v)
+    elif isinstance(node, list):
+        for v in node:
+            if isinstance(v, (dict, list)):
+                _join_prose(v)
+    return node
+
+
+def raw(text: str) -> dict:
+    """A definition's text as data, remarks and all (JSON, or TOML as it was): what an editor changes and writes back with
+    :func:`dumps`. A text that does not read is a :class:`TextError`."""
+    if is_json(text):
+        try:
+            doc = json.loads(text, object_pairs_hook=_no_duplicates)
+        except json.JSONDecodeError as exc:
+            raise TextError(f"not valid JSON: {exc.msg} (line {exc.lineno}, column {exc.colno})") from None
+        except RecursionError:
+            raise TextError("not valid JSON: nested too deeply") from None
+        return _join_prose(doc)
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        raise TextError(f"not valid TOML: {exc}") from None
+
+
+def strip(node, path: str = "", top: bool = True):
+    """The data with every ``remark`` and ``added_by`` key taken out of every table (and the top's ``$schema``), in place.
+    A remark that is not text is a ``RemarkError`` naming where it is."""
+    if isinstance(node, dict):
+        if top:
+            node.pop(SCHEMA, None)
         if REMARK in node:
             if not isinstance(node[REMARK], str):
-                raise RemarkError(f"{path or 'the top'}: remark is text (remark = \"...\"), not "
+                raise RemarkError(f"{path or 'the top'}: remark is text (\"remark\": \"...\"), not "
                                   f"{type(node[REMARK]).__name__}")
             del node[REMARK]
+        if isinstance(node.get(ADDED_BY), str):
+            del node[ADDED_BY]
         for k, v in node.items():
             if isinstance(v, (dict, list)):
-                strip(v, f"{path}.{k}" if path else str(k))
+                strip(v, f"{path}.{k}" if path else str(k), False)
     elif isinstance(node, list):
         for i, v in enumerate(node):
             if isinstance(v, (dict, list)):
-                strip(v, f"{path}[{i}]")
+                strip(v, f"{path}[{i}]", False)
     return node
 
 
 def loads(text: str) -> dict:
     """A definition's text as data, with its remarks left out. The one place a definition is parsed."""
-    doc = tomllib.loads(text)
-    if REMARK in text:
+    doc = raw(text)
+    if REMARK in text or ADDED_BY in text or SCHEMA in text:
         strip(doc)
     return doc
 
 
+def shown(text: str) -> str:
+    """A stored text as it is shown to be edited: in the writer's layout (a text stored as TOML is shown as JSON). A text
+    that does not read is shown as it is."""
+    try:
+        return dumps(raw(text))
+    except TextError:
+        return text
+
+
 def meaning(text: str):
-    """What a text says, apart from how: its data without remarks (``None`` for a text that is not TOML)."""
+    """What a text says, apart from how: its data without remarks (``None`` for a text that does not read)."""
     try:
         return loads(text)
-    except tomllib.TOMLDecodeError:
+    except TextError:
         return None
 
 
 def same_meaning(a: str, b: str) -> bool:
-    """The two texts say the same: equal data once remarks, comments, spacing and the order of keys are set aside. Texts
-    that are not TOML are the same only when they are the same text."""
+    """The two texts say the same: equal data once remarks, comments, spacing, format (TOML or JSON) and the order of
+    keys are set aside. Texts that do not read are the same only when they are the same text."""
     if a == b:
         return True
     ma, mb = meaning(a), meaning(b)
     return ma is not None and ma == mb
 
 
+def canonical(data) -> str:
+    """Data as the one text its meaning has: sorted keys, no spacing. What a hash over meaning is taken of."""
+    return json.dumps(data, sort_keys=True, default=str, ensure_ascii=False, separators=(",", ":"))
+
+
 def meaning_sha256(text: str) -> str:
     """A hash of what a text says (not how), so the same meaning is the same hash."""
     m = meaning(text)
-    body = json.dumps(m, sort_keys=True, default=str, ensure_ascii=False) if m is not None else (text or "").strip()
+    body = canonical(m) if m is not None else (text or "").strip()
     return hashlib.sha256(body.encode()).hexdigest()
+
+
+# ------------------------------------------------------------------------------------------------------ the writer
+def _scalar(v) -> str:
+    if isinstance(v, float) and (v != v or v in (float("inf"), float("-inf"))):
+        raise TextError("a number that JSON cannot say (not a number, or infinite)")
+    return json.dumps(v, ensure_ascii=False)
+
+
+def _emit(v, key, col: int, pad: str) -> str:
+    """The text of ``v`` (the value of ``key``) that goes at column ``col``, its nested lines indented from ``pad``."""
+    if isinstance(v, dict):
+        if not v:
+            return "{}"
+        inner = pad + "  "
+        return "{\n" + ",\n".join(f"{inner}{json.dumps(str(k), ensure_ascii=False)}: "
+                                   f"{_emit(x, k, len(inner) + len(json.dumps(str(k), ensure_ascii=False)) + 2, inner)}"
+                                   for k, x in v.items()) + f"\n{pad}}}"
+    if isinstance(v, (list, tuple)):
+        if not v:
+            return "[]"
+        if all(not isinstance(x, (dict, list, tuple)) for x in v):
+            line = "[" + ", ".join(_scalar(x) for x in v) + "]"
+            if col + len(line) + 1 <= WIDTH:
+                return line
+        inner = pad + "  "
+        return "[\n" + ",\n".join(inner + _emit(x, None, len(inner), inner) for x in v) + f"\n{pad}]"
+    if key in PROSE and isinstance(v, str) and "\n" in v:
+        inner = pad + "  "
+        return "[\n" + ",\n".join(inner + _scalar(line) for line in v.split("\n")) + f"\n{pad}]"
+    return _scalar(v)
+
+
+def dumps(data: dict) -> str:
+    """The one text a definition's data is written as: JSON, two spaces to a level, keys in their order, a list of plain
+    values on one line when it fits, the lines of long prose (:data:`PROSE`) one to a line of a list, a newline at the end.
+    Writing what :func:`raw` read gives the same text again."""
+    if not isinstance(data, dict):
+        raise TextError("a definition is a JSON object")
+    return _emit(data, None, 0, "") + "\n"
 
 
 def string_lines(text: str) -> set[int]:
     """The lines of a text (counted from 0) that start inside a multi-line string: what they say is text, never a key or a
     table header."""
-    return {k - 1 for k in _walk(text)[1]}
+    return set() if is_json(text) else {k - 1 for k in _walk(text)[1]}
 
 
 # the line a remark starts on: ``remark = "..."`` at the left of a line, not inside a string
@@ -215,7 +349,7 @@ _REMARK_LINE = re.compile(r"[ \t]*remark[ \t]*=")
 def remark_spans(text: str) -> list[tuple[int, int]]:
     """Where the remark keys of a text are, as ``(first line, last line)`` counted from 0: a ``remark = ...`` at the left of
     a line outside a string, with the lines its multi-line value runs over."""
-    if REMARK not in text:
+    if REMARK not in text or is_json(text):
         return []
     inside = _walk(text)[1]
     lines = text.split("\n")
@@ -233,7 +367,13 @@ def remark_spans(text: str) -> list[tuple[int, int]]:
 
 
 def without_remarks(text: str) -> str:
-    """The text with the lines of its remarks left out and every other line as it was: what an agent is shown."""
+    """The text without its remarks: what an agent is shown. A JSON text is written again without them (:func:`dumps`); a TOML
+    one has its remark lines left out and every other line as it was."""
+    if is_json(text):
+        try:
+            return dumps(strip(raw(text))) if REMARK in text else text
+        except TextError:
+            return text
     spans = remark_spans(text)
     if not spans:
         return text
@@ -243,7 +383,8 @@ def without_remarks(text: str) -> str:
 
 def without_head_remark(text: str) -> str:
     """The text without a ``remark`` written before its first table. For a fragment that is put after other text (a
-    module's additions to a definition), where such a key would fall into the table that comes before it."""
+    module's additions to a definition), where such a key would fall into the table that comes before it. (A TOML text:
+    what a module adds is data now, ``nova/definitions.py``.)"""
     spans = remark_spans(text)
     if not spans:
         return text

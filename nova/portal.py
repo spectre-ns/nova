@@ -181,19 +181,18 @@ def config(pack) -> dict:
 
 def _type_doc(pack, tid: str) -> dict:
     """The source of the pack's type ``tid`` as a table, with the keys other modules add to it that it leaves unset
-    (``[also]`` of their ``extends/types/<Type>.toml``: ``abstract``, ``active``, ``workflow``...)."""
-    import tomllib
+    (``[also]`` of their ``extends/types/<Type>.json``: ``abstract``, ``active``, ``workflow``...)."""
     for p in pack.all_parts():
         src = p.type_sources.get(tid)
         if src:
             try:
                 doc = remarks.loads(src)
-            except tomllib.TOMLDecodeError:
+            except remarks.TextError:
                 return {}
             for q in pack.all_parts():
                 try:
                     also = remarks.loads(getattr(q, "extensions", {}).get(("type", tid)) or "").get("also") or {}
-                except tomllib.TOMLDecodeError:
+                except remarks.TextError:
                     continue
                 doc = {**{k: v for k, v in also.items() if isinstance(k, str)}, **doc}
             return doc

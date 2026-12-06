@@ -13,7 +13,7 @@ import logging
 import re
 import urllib.parse
 
-from .. import markup
+from .. import definitions, markup
 from .. import pack as packmod
 from .. import export as exportmod
 from .. import defaults, keep, listing, schema, visibility
@@ -2113,7 +2113,7 @@ class RecordPages:
 
     def shortcuts(self, me) -> list[str]:
         """The record types the organization works in most, as the pack and the modules installed name them
-        (``shortcuts`` in pack.toml or module.toml): the Organization section's links. Only those the member may read."""
+        (``shortcuts`` in pack.json or module.json): the Organization section's links. Only those the member may read."""
         out = []
         for t in self._shortcut_entries():
             rt = None if t.startswith("start:") else self.hub.record_type(t)  # read once: it may change between reads
@@ -4300,11 +4300,11 @@ class RecordPages:
         may = me["kind"] == "person" and hub.is_policy_owner(me)
         reasons = self.module_reasons()  # why each installed one is here: the pack, its overlay, another module
         rows = []
-        for d in sorted(packmod.MODULES_DIR.glob("*/module.toml")):
+        for d in sorted(x for x in packmod.MODULES_DIR.iterdir() if definitions.has_unit_file(x, "module")):
             try:  # read what it says it is; its code is not run to list it
-                m = packmod.load_module(d.parent.name, run_code=False)
+                m = packmod.load_module(d.name, run_code=False)
             except Exception as exc:  # noqa: BLE001 - a broken module on disk is shown, not fatal
-                rows.append(f"<tr><td>{e(d.parent.name)}</td><td colspan=4 class='error'>{e(str(exc))}</td></tr>")
+                rows.append(f"<tr><td>{e(d.name)}</td><td colspan=4 class='error'>{e(str(exc))}</td></tr>")
                 continue
             st = hub.module_status(m.id)
             missing = [r for r in m.requires if hub.module_status(r)["state"] != "running"]
@@ -4313,7 +4313,7 @@ class RecordPages:
                        f'{e(st["why"])}: {e(st["next"])}.</span>'
                        + (f' <a href="/modules/{e(m.id)}">Review</a>' if may else ""))
             elif st["state"] == "running":
-                changed = m.digest != hub._module_digest(m.id)
+                changed = not hub._digest_ok(hub._module_digest(m.id), m)
                 act = ('<span class="loz success">installed, running</span>'
                        + (f' <a href="/modules/{e(m.id)}">{"Upgrade to version " + e(m.version) if changed else "Manage"}'
                           f'</a>' if may else ""))
@@ -4345,7 +4345,7 @@ class RecordPages:
 
     @staticmethod
     def _module_changes_html(plan: dict) -> str:
-        """The module's own note of what this version changed (``changes`` in its module.toml), in its words."""
+        """The module's own note of what this version changed (``changes`` in its module.json), in its words."""
         note = (plan or {}).get("changes") or ""
         if not note:
             return ""

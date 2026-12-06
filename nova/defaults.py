@@ -108,7 +108,7 @@ def _make(catalog, doc: dict) -> viewmod.View | None:
     """A view from its document (written as the editor writes one, so it reads, checks and edits like any); None when
     it does not check against the types as they are (a default never breaks a page)."""
     try:
-        v = viewmod.parse(viewmod.to_toml(doc), catalog)
+        v = viewmod.parse(viewmod.to_text(doc), catalog)
     except DefinitionError:
         return None
     return replace(v, generated=True)

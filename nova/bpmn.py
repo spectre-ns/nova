@@ -1,5 +1,5 @@
 """BPMN 2.0 interchange for workflows: export a workflow as BPMN XML, and read a file we exported back into
-workflow TOML.
+workflow JSON.
 
 A workflow is written as its record's states and the edges between them (``nova/states.py``). Export draws it
 for BPMN tools (Camunda Modeler, bpmn.io) as the steps it runs as: a pool with one lane per role (and one for the
@@ -21,7 +21,7 @@ are never read from the diagram, because they come from the states and edges: th
 added or removed there, and names, in plain words, what else was added that a workflow has no place for
 (sub-processes, message flows, more pools...). A file from another tool carries no states and edges, and is refused
 rather than guessed at: the refusal lists the tasks it holds, by lane, for whoever writes the workflow by hand. The
-TOML an import gives is never installed: it goes to the editor or to ``Hub.propose_workflow`` like any edit, so a
+JSON an import gives is never installed: it goes to the editor or to ``Hub.propose_workflow`` like any edit, so a
 policy owner who did not write it approves it.
 
 Untrusted XML is read defensively: a size cap, an element cap, and no DOCTYPE or entity declarations at all (so no
@@ -36,10 +36,9 @@ import xml.etree.ElementTree as ET
 import xml.parsers.expat
 from dataclasses import dataclass, field
 
-from . import remarks
+from . import definitions, remarks
 from . import workflows as wfmod
 from .states import compile_states
-from . import decimals
 
 BPMN = "http://www.omg.org/spec/BPMN/20100524/MODEL"
 BPMNDI = "http://www.omg.org/spec/BPMN/20100524/DI"
@@ -65,7 +64,7 @@ class BpmnError(ValueError):
 
 @dataclass
 class Imported:
-    source: str                                       # workflow TOML, for the editor or propose_workflow
+    source: str                                       # workflow JSON, for the editor or propose_workflow
     problems: list[str] = field(default_factory=list)  # what the diagram holds that is not imported, and what to fix
 
 
@@ -180,77 +179,13 @@ def slug(text: str, fallback: str = "step") -> str:
 _OUTCOME = re.compile(r"\s*([a-z][a-z0-9\-]*)\.outcome\s*==\s*'([^']*)'\s*")
 
 
-# ================================================================================================ TOML writer
-_BARE = re.compile(r"[A-Za-z0-9_\-]+")
-
-
-def _key(k) -> str:
-    k = str(k)
-    return k if _BARE.fullmatch(k) else json.dumps(k, ensure_ascii=False, default=decimals.jsonable)
-
-
-def _str(s: str, inline: bool) -> str:
-    if "\n" in s and not inline:
-        body = s.replace("\\", "\\\\").replace('"', '\\"').replace("\r", "\\r")
-        body = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", lambda m: f"\\u{ord(m.group()):04X}", body)
-        return f'"""\n{body}"""'
-    return json.dumps(s, ensure_ascii=False, default=decimals.jsonable).replace("\x7f", "\\u007F")
-
-
-def _value(v, inline: bool = True) -> str:
-    if isinstance(v, bool):
-        return "true" if v else "false"
-    if isinstance(v, (int, float)):
-        if isinstance(v, float) and v != v:
-            return "nan"
-        if isinstance(v, float) and v in (float("inf"), float("-inf")):
-            return "inf" if v > 0 else "-inf"
-        return repr(v)
-    if isinstance(v, str):
-        return _str(v, inline)
-    if isinstance(v, dict):
-        if not v:
-            return "{}"
-        return "{ " + ", ".join(f"{_key(k)} = {_value(x)}" for k, x in v.items()) + " }"
-    if isinstance(v, (list, tuple)):
-        return "[" + ", ".join(_value(x) for x in v) + "]"
-    if hasattr(v, "isoformat"):  # a TOML date or time
-        return v.isoformat()
-    return _str(str(v), inline)
-
-
-def dumps_toml(doc: dict) -> str:
-    """A TOML document a person can read: top-level and step-level tables as [sections], deeper ones inline."""
-    lines: list[str] = []
-
-    def table(path: list[str], t: dict, depth: int):
-        subs, arrays = [], []
-        for k, v in t.items():
-            if v is None:
-                continue
-            if isinstance(v, dict) and v and depth < 3:
-                subs.append((k, v))
-            elif isinstance(v, list) and v and all(isinstance(x, dict) for x in v) and depth < 2:
-                arrays.append((k, v))
-            else:
-                lines.append(f"{_key(k)} = {_value(v, inline=False)}")
-        for k, v in subs:
-            lines.extend(["", f"[{'.'.join(_key(p) for p in path + [k])}]"])
-            table(path + [k], v, depth + 1)
-        for k, items in arrays:
-            for item in items:
-                lines.extend(["", f"[[{'.'.join(_key(p) for p in path + [k])}]]"])
-                table(path + [k], item, depth + 1)
-
-    table([], doc, 0)
-    return "\n".join(lines).strip() + "\n"
-
-
 # ================================================================================================ export
-def _raw(workflow) -> tuple[dict, wfmod.Workflow]:
+def _raw(workflow) -> tuple[dict, wfmod.Workflow, dict]:
+    """The workflow's data without its remarks (what the diagram is drawn from), the compiled workflow, and its data with
+    its remarks (what the diagram carries, so an import gives them back)."""
     source = workflow.source if isinstance(workflow, wfmod.Workflow) else str(workflow)
     wf = workflow if isinstance(workflow, wfmod.Workflow) else wfmod.parse(source)
-    return remarks.loads(source), wf
+    return remarks.loads(source), wf, remarks.raw(source)
 
 
 def _ext(parent, tag: str, data=None, **attrs):
@@ -273,8 +208,8 @@ def _expr(parent, tag: str, text: str):
 
 
 def export_bpmn(workflow) -> str:
-    """A workflow (a parsed Workflow, or its TOML) as BPMN 2.0 XML with a diagram."""
-    raw, wf = _raw(workflow)
+    """A workflow (a parsed Workflow, or its text) as BPMN 2.0 XML with a diagram."""
+    raw, wf, full = _raw(workflow)
     # drawn as the steps it runs as; the states and edges travel in the workflow's own extension, and come back
     # from it on import
     steps = [dict(s) for s in compile_states(raw, [])[0]]
@@ -293,7 +228,7 @@ def export_bpmn(workflow) -> str:
         ET.SubElement(defs, q(BPMN, "message"), {"id": msg_id, "name": str(trig["event"])})
     proc = ET.SubElement(defs, q(BPMN, "process"), {"id": pid, "name": wf.title, "isExecutable": "false"})
     _doc(proc, raw.get("summary"))
-    _ext(proc, "workflow", raw)
+    _ext(proc, "workflow", full)
 
     # ---- lanes: one per role, in order of appearance, then the automatic steps (and the start and end)
     def lane_of(s) -> str:
@@ -725,8 +660,19 @@ def _refusal(root) -> list[str]:
     return out
 
 
+def keeping_remarks(imported: Imported, existing: str) -> Imported:
+    """The import with the remarks of the workflow it is brought in over (its text, in force or proposed) put back on the
+    tables that are still there (``definitions.carry_remarks``): a diagram edited in another tool carries none of its own,
+    and an import should not lose what people wrote beside the states and edges."""
+    try:
+        kept = definitions.carry_remarks(remarks.raw(imported.source), remarks.raw(existing))
+    except remarks.TextError:
+        return imported
+    return Imported(source=remarks.dumps(kept), problems=imported.problems)
+
+
 def import_bpmn(data, catalog=None) -> Imported:
-    """A BPMN file we exported as workflow TOML, and the problems: what the diagram holds that is not imported, then
+    """A BPMN file we exported as workflow JSON, and the problems: what the diagram holds that is not imported, then
     what the workflow still needs (the checks ``workflows.parse`` makes). The states and edges are the extension's;
     the title, the summary and how the workflow starts are the diagram's. Raises BpmnError when the file cannot be
     read at all, or is a diagram from another tool."""
@@ -829,13 +775,13 @@ def import_bpmn(data, catalog=None) -> Imported:
         wdoc["trigger"] = trig
     else:
         wdoc.pop("trigger", None)
-    order = ("id", "title", "record", "summary", "trigger", "input")
+    order = ("remark", "id", "title", "record", "summary", "trigger", "input")
     out = {**{k: wdoc[k] for k in order if k in wdoc}, **{k: v for k, v in wdoc.items() if k not in order}}
     # the steps are the states' and edges', never the diagram's: say so when the diagram no longer shows the same ones
     if sorted(drawn) != sorted(str(s.get("id")) for s in compile_states(out, [])[0]):
         problems.append("A workflow's steps come from its states and edges, so steps added or removed in the diagram "
                         "are not imported. Change its states and edges instead.")
-    source = dumps_toml(out)
+    source = remarks.dumps(out)
     try:
         wfmod.parse(source, catalog)
     except wfmod.DefinitionError as exc:

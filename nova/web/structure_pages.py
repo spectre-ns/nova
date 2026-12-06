@@ -12,7 +12,7 @@ import urllib.parse
 
 from .. import remarks
 from .. import schema
-from .definitions_pages import _tk, _tv, toml_dumps
+from .definitions_pages import json_dumps
 
 e = html.escape
 
@@ -286,7 +286,7 @@ class StructurePages:
         rt = rts[t]
         versions = hub.definition_versions("type", t)
         src = schema.own_text(next((v for v in versions if v["status"] == "active"), versions[0])["source"])
-        doc = remarks.loads(src)
+        doc = remarks.raw(src)   # with its remarks: a change here changes what it says and nothing else
         if op == "add-link":
             label = str(one("label")).strip()
             rel = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")
@@ -300,9 +300,8 @@ class StructurePages:
                 link["many"] = False
             if str(one("help")).strip():
                 link["help"] = str(one("help")).strip()
-            # added as a table at the end: the rest of the text, its remarks too, stays as it was
-            extra = "\n[[link]]\n" + "".join(f"{_tk(k)} = {_tv(v)}\n" for k, v in link.items())
-            return src.rstrip() + "\n" + extra, f"Add the link {label} to {rt.plural.lower()}"
+            doc["link"] = [*(doc.get("link") or []), link]   # added at the end: the rest of the text stays as it was
+            return json_dumps(doc), f"Add the link {label} to {rt.plural.lower()}"
         if op == "drop-link":
             rel = str(one("rel"))
             links = [x for x in doc.get("link", []) if x.get("rel") != rel]
@@ -312,7 +311,7 @@ class StructurePages:
                 doc["link"] = links
             else:
                 doc.pop("link", None)
-            return toml_dumps(doc), f"Remove the link {rel} from {rt.plural.lower()}"
+            return json_dumps(doc), f"Remove the link {rel} from {rt.plural.lower()}"
         if op == "owner":
             new = str(one("owner"))
             if new and new not in rts:
@@ -325,7 +324,7 @@ class StructurePages:
             fields = doc.setdefault("field", [])
             if not new:
                 doc.pop("part_of", None)
-                return toml_dumps(doc), f"{rt.plural} stand alone (no longer part of another record)"
+                return json_dumps(doc), f"{rt.plural} stand alone (no longer part of another record)"
             fd = next((x for x in fields if x.get("type") == "reference"
                        and new in hub.concrete([x["target"]] if isinstance(x.get("target"), str)
                                                else x.get("target") or [])), None)
@@ -347,5 +346,5 @@ class StructurePages:
                     if fd["name"] not in names:
                         at = names.index(old_part) + 1 if old_part in names else 0
                         names.insert(at, fd["name"])
-            return toml_dumps(doc), f"{rt.plural} are part of {rts[new].plural.lower()}"
+            return json_dumps(doc), f"{rt.plural} are part of {rts[new].plural.lower()}"
         raise Invalid(f"there is no change {op!r}")

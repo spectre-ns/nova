@@ -2,10 +2,10 @@
 an organization's overlay. A connector is not a module: it is not in the stack the organization is built on, nothing requires it,
 and it is found apart from the modules.
 
-A connector is a directory, ``connectors/<id>/``, laid out as a module is (``nova/pack.py``) with ``connector.toml``
-and a ``[connector]`` table in place of ``module.toml`` and ``[module]``:
+A connector is a directory, ``connectors/<id>/``, laid out as a module is (``nova/pack.py``) with ``connector.json``
+and a ``[connector]`` table in place of ``module.json`` and ``[module]``:
 
-    connector.toml     ``[connector]``: id (its directory's name), name, version, requires_core, summary, and ``needs``
+    connector.json     ``[connector]``: id (its directory's name), name, version, requires_core, summary, and ``needs``
                        (the modules of the overlay it works on: ``["project-management>=3"]``); roles, data classes,
                        grants and events as a module has them
     pack.py, lib/*.py  its hook tables (ACTIONS, PROVIDERS, GUARDS, STANDINS, OUTSIDE, UNREAD, PANELS, PAGES, TICKS, ...)
@@ -15,7 +15,7 @@ and a ``[connector]`` table in place of ``module.toml`` and ``[module]``:
                        block or view; a type's id starts with the connector's name, ``GitHubPullRequest`` for ``github``)
     extends/           additions to definitions of the modules it ``needs`` (and of what they require), nothing else
 
-An overlay attaches connectors in its pack.toml, by name:
+An overlay attaches connectors in its pack.json, by name:
 
     connectors = ["github"]            # attached with no settings, or
     [connectors.github]                # attached, and its settings (the connector's code reads them: ``settings``)
@@ -34,21 +34,23 @@ import os
 import re
 from pathlib import Path
 
+from . import definitions, remarks
 from . import pack as packmod
 
 CONNECTORS_DIRS: list[Path] = [Path(d) for d in os.environ.get("NOVA_CONNECTORS", "").split(os.pathsep) if d] + \
     [Path(__file__).resolve().parent.parent / "connectors"]
 CONNECTOR_ID = re.compile(r"[a-z][a-z0-9-]*")
-MARKER = packmod.UNIT_FILES["connector"]
+MARKER = "connector"   # the stem of its file: connector.json (connector.toml is read one more release)
 
 
 def find(name_or_path: str) -> Path:
     """A connector's directory, by path or by name (looked up in every connectors directory)."""
     p = Path(name_or_path)
-    if (p / MARKER).exists():
+    if definitions.has_unit_file(p, MARKER):
         return p.resolve()
     if CONNECTOR_ID.fullmatch(name_or_path or ""):
-        seen = {(top / name_or_path).resolve() for top in CONNECTORS_DIRS if (top / name_or_path / MARKER).exists()}
+        seen = {(top / name_or_path).resolve() for top in CONNECTORS_DIRS
+                if definitions.has_unit_file(top / name_or_path, MARKER)}
         if len(seen) > 1:
             raise ValueError(f"the connector {name_or_path} is found in more than one place "
                              f"({', '.join(sorted(map(str, seen)))}): a name is kept by one only; pass the path of the "
@@ -59,15 +61,14 @@ def find(name_or_path: str) -> Path:
 
 
 def load_connector(name_or_path: str, expect_sha256: str | None = None, *, run_code: bool = True,
-                   expect_digest: str | None = None) -> packmod.Pack:
+                   expect_digest: str | None = None, aliases: dict | None = None) -> packmod.Pack:
     """A connector as a Pack (``kind = "connector"``), read like a module. ``expect_sha256``: the pack.py (and lib/)
     that was installed; ``expect_digest``: every file as it was reviewed and installed. Other files are refused before
     any of its code runs. ``run_code=False`` reads its definitions only."""
-    import tomllib
     d = find(name_or_path)
     if expect_digest:
         now = packmod.digest(d)
-        if now != expect_digest:
+        if not packmod.digest_is(expect_digest, now, packmod.byte_digest(d), aliases):
             load_connector(name_or_path, run_code=False)  # a file that does not read is named as such first
             raise packmod.ModuleChanged(
                 f"the files of the {d.name} connector are not the ones that were reviewed and installed (it was "
@@ -75,9 +76,9 @@ def load_connector(name_or_path: str, expect_sha256: str | None = None, *, run_c
                 f"upgrades it")
     try:
         c = packmod._load(d, "connector", expect_sha256, run_code)
-    except (KeyError, TypeError, AttributeError, tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+    except (KeyError, TypeError, AttributeError, remarks.TextError, UnicodeDecodeError) as exc:
         raise ValueError(f"the connector {d.name} has a file that does not read: {type(exc).__name__} {exc}") from None
-    if expect_digest and c.digest != expect_digest:  # changed between the check and the read
+    if expect_digest and not packmod.digest_is(expect_digest, c.digest, c.byte_digest, aliases):  # changed between the check and the read
         raise packmod.ModuleChanged(f"the files of the {c.id} connector changed while it was being loaded: it is not "
                                     f"run until a policy owner reviews and upgrades it")
     return c

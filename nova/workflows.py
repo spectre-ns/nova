@@ -1,6 +1,6 @@
 """Workflow definitions: how an organization writes down the way it works.
 
-A workflow is a TOML document an administrator can read and edit. It is written as its record's states and the
+A workflow is a JSON document an administrator can read and edit. It is written as its record's states and the
 edges between them (``nova/states.py``): a state is where the record waits, with the work done there; an edge
 is a way out of it, with the automations that run on the way. That text is compiled to steps, which are what a run
 walks and what the rest of this page describes: the work on a state is a step, and so is each automation of an edge.
@@ -123,7 +123,6 @@ organization's escalation role is told).
 from __future__ import annotations
 
 import re
-import tomllib
 from dataclasses import dataclass, field
 
 from . import remarks
@@ -364,8 +363,8 @@ def parse(source: str, catalog=None) -> Workflow:
     (``Hub.workflows`` leaves it out and says why) until a version that passes is approved."""
     try:
         doc = remarks.loads(source)
-    except tomllib.TOMLDecodeError as exc:
-        raise DefinitionError([f"The workflow is not valid TOML: {exc}"]) from None
+    except remarks.TextError as exc:
+        raise DefinitionError([f"The workflow is {exc}"]) from None
     problems: list[str] = []
     wid = str(doc.get("id", ""))
     if not ID.fullmatch(wid) or wid in RESERVED_IDS:

@@ -1,7 +1,7 @@
 """Records brought in from a file (CSV or NDJSON), as a mapping says: which record type, which column fills which
 field, and how a row finds a record already there.
 
-A mapping is TOML (or the same as a dict)::
+A mapping is TOML or JSON (or the same as a dict)::
 
     type = "Contact"
     format = "csv"            # or "ndjson": a JSON object a line, whose keys are its columns
@@ -50,9 +50,8 @@ import csv
 import io
 import json
 import re
-import tomllib
 
-from . import decimals, schema
+from . import decimals, remarks, schema
 from .hub import Conflict, Denied, HubError, Invalid, NotFound, _unique_value
 from .records import fold
 
@@ -114,9 +113,9 @@ def parse_mapping(hub, spec, of: str | None = None) -> Mapping:
     ``of``: the type the import is for where it says (a page's, a route's): the mapping's, when it names none."""
     if isinstance(spec, (bytes, str)):
         try:
-            spec = tomllib.loads(spec.decode() if isinstance(spec, bytes) else spec)
-        except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
-            raise Invalid(f"the mapping is not TOML: {exc}")
+            spec = remarks.raw(spec.decode() if isinstance(spec, bytes) else spec)
+        except (remarks.TextError, UnicodeDecodeError) as exc:
+            raise Invalid(f"the mapping is not TOML or JSON: {exc}")
     if not isinstance(spec, dict):
         raise Invalid("the mapping is a table of type, format, match, on_match, group, [set] and [columns]")
     if of is not None and spec.get("type") in (None, ""):

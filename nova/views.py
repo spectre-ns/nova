@@ -196,7 +196,7 @@ Every widget is computed for the member looking at it: records only from data cl
 runs only with what visibility allows.
 
 The graphical editor (``nova/web/dashboard_pages.py``) works on the document ``doc_of`` reads from the text
-and writes it back with ``to_toml``; what it offers (kinds, sources, operators) is ``editor_spec``, from the lists
+and writes it back with ``to_text``; what it offers (kinds, sources, operators) is ``editor_spec``, from the lists
 below, so the editor and the checks never disagree. A filter it builds with pickers is ``{"match": "all"|"any",
 "rules": [{"path", "op", "value"|"today"}]}``, written as a ``where`` condition by ``where_of`` and read back by
 ``where_parts`` (None when a condition says more than pickers can: it stays as written).
@@ -204,9 +204,7 @@ below, so the editor and the checks never disagree. A filter it builds with pick
 
 from __future__ import annotations
 
-import json
 import re
-import tomllib
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
@@ -856,8 +854,8 @@ def _numbers_problems(w: dict, kind: str, src, where: str) -> list[str]:
 def parse(source: str, catalog=None) -> View:
     try:
         doc = remarks.loads(source)
-    except tomllib.TOMLDecodeError as exc:
-        raise DefinitionError([f"The view is not valid TOML: {exc}"]) from None
+    except remarks.TextError as exc:
+        raise DefinitionError([f"The view is {exc}"]) from None
     problems = []
     vid = str(doc.get("id", ""))
     if not ID.fullmatch(vid) or vid in RESERVED:
@@ -978,39 +976,18 @@ WIDGET_KEYS = ("kind", "title", "source", "type", "via", "workflow", "role", "st
                "series", "columns", "group_by", "lanes", "stack", "days", "window", "kept", "guide", "sort", "descending", "limit",
                "links", "grid", "column", "order", "sections", "unsectioned", "quick", "start", "end", "add", "empty",
                "progress", "every_kind")
-_BARE = re.compile(r"[A-Za-z0-9_-]+")
-
-
-def _tk(k: str) -> str:
-    return k if _BARE.fullmatch(k) else json.dumps(k, ensure_ascii=False, default=decimals.jsonable)
-
-
-def _tv(v) -> str:
-    """A TOML value: JSON's strings, numbers and arrays are TOML's; a table is written inline."""
-    if isinstance(v, bool):
-        return "true" if v else "false"
-    if isinstance(v, (int, float)):
-        return repr(v)
-    if isinstance(v, decimals.Decimal):
-        return decimals.text(v)
-    if isinstance(v, list):
-        return "[" + ", ".join(_tv(x) for x in v) + "]"
-    if isinstance(v, dict):
-        return "{ " + ", ".join(f"{_tk(str(k))} = {_tv(x)}" for k, x in v.items()) + " }" if v else "{}"
-    return json.dumps(v if isinstance(v, str) else str(v), ensure_ascii=False, default=decimals.jsonable)
-
-
 def _prefix(source: str | None) -> str:
     return "row." if source in ("items", "runs", "signatures") else "record."
 
 
 def doc_of(source: str) -> dict:
     """The editor's document from a view's text (the organization's own part): its keys as written, each widget's
-    filter as pickers when its condition is one they can show. Invalid TOML raises DefinitionError."""
+    filter as pickers when its condition is one they can show. Invalid text raises DefinitionError."""
     try:
-        doc = remarks.loads(schema.own_text(source) if source.strip() else "")
-    except tomllib.TOMLDecodeError as exc:
-        raise DefinitionError([f"The view is not valid TOML: {exc}"]) from None
+        doc = remarks.raw(schema.own_text(source)) if source.strip() else {}
+    except remarks.TextError as exc:
+        raise DefinitionError([f"The view is {exc}"]) from None
+    doc.pop(remarks.SCHEMA, None)
     out = {k: doc[k] for k in doc if k != "widget"}
     widgets = []
     for w in doc.get("widget", []) or []:
@@ -1033,34 +1010,40 @@ def doc_of(source: str) -> dict:
     return out
 
 
-def to_toml(doc: dict) -> str:
-    """The view's text from the editor's document. A widget's ``filter`` (pickers) is written as its ``where``;
-    defaults are left out, so a view read and written back reads the same."""
-    out: list[str] = []
+def to_text(doc: dict) -> str:
+    """The view's text (JSON, the one layout of ``remarks.dumps``) from the editor's document. A widget's ``filter``
+    (pickers) is written as its ``where``; defaults are left out, so a view read and written back reads the same. A
+    ``remark`` on the view or on a widget is kept, first in its table."""
+    out: dict = {}
+    if isinstance(doc.get("remark"), str) and doc["remark"]:
+        out["remark"] = doc["remark"]
     for k in TOP:
         v = doc.get(k)
         if k == "nav":
             if v is False and not doc.get("of"):
-                out.append("nav = false")
+                out["nav"] = False
         elif k in ("period", "lead"):
             if v is True:
-                out.append(f"{k} = true")
+                out[k] = True
         elif k == "roles":
             if v:
-                out.append(f"roles = {_tv(list(v))}")
+                out["roles"] = list(v)
         elif v not in (None, ""):
-            out.append(f"{k} = {_tv(v)}")
+            out[k] = v
     for k, v in doc.items():
-        if k not in TOP and k != "widget" and v is not None:
-            out.append(f"{_tk(k)} = {_tv(v)}")
+        if k not in TOP and k not in ("widget", "remark") and v is not None:
+            out[k] = v
+    widgets = []
     for w in doc.get("widget", []) or []:
         w = dict(w)
         if "filter" in w:
             f = w.pop("filter")
             w["where"] = where_of(f, w.get("source", "records")) if f else ""
-        out.extend(["", "[[widget]]"])
         kind = w.get("kind", "table")
-        for k in WIDGET_KEYS + tuple(x for x in w if x not in WIDGET_KEYS):
+        one: dict = {}
+        if isinstance(w.get("remark"), str) and w["remark"]:
+            one["remark"] = w["remark"]
+        for k in WIDGET_KEYS + tuple(x for x in w if x not in WIDGET_KEYS and x != "remark"):
             v = w.get(k)
             if v is None or v == "" or v == [] or (k in ("descending", "stack", "guide", "every_kind") and not v):
                 continue
@@ -1074,8 +1057,22 @@ def to_toml(doc: dict) -> str:
                      isinstance(c, dict) and set(c) == {"path", "label"} and not c["label"] else c for c in v]
             if k == "grid" and isinstance(v, dict):
                 v = {g: v[g] for g in ("x", "y", "w", "h") if g in v}
-            out.append(f"{_tk(k)} = {_tv(v)}")
-    return "\n".join(out).strip() + "\n"
+            one[k] = v
+        widgets.append(one)
+    if widgets:
+        out["widget"] = widgets
+    return remarks.dumps(_plain(out))
+
+
+def _plain(v):
+    """The data with a ``Decimal`` as the number it reads as (JSON has no other), any other value as its text."""
+    if isinstance(v, dict):
+        return {str(k): _plain(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_plain(x) for x in v]
+    if isinstance(v, decimals.Decimal):
+        return float(v) if "." in decimals.text(v) else int(v)
+    return v
 
 
 # ============================================================================================ filters as pickers
