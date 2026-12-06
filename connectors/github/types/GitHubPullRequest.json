@@ -1,0 +1,368 @@
+{
+  "remark": [
+    "A pull request, as GitHub has it: read from the repository by the sync (every field below is written by the sync or by",
+    "a workflow, never by hand; the type has no New and no edit), kept in the project the repository belongs to, and linked",
+    "to the stories its title, branch or description names. It keeps no description (what a stranger wrote stays on",
+    "GitHub); its title has control characters taken out and is cut at 200 characters, and the link to GitHub is built here",
+    "from the repository's name and the number, never from an address GitHub sent.",
+    "",
+    "A story follows its pull requests (github-follow); the comments sent from Nova (github-comment) are kept here, with",
+    "when, by whom, the text, and whether it really went to GitHub."
+  ],
+  "id": "GitHubPullRequest",
+  "key": "GHPR",
+  "label": "Pull request",
+  "plural": "Pull requests",
+  "data_class": "github",
+  "object_references": true,
+  "flag": "state",
+  "order": 45,
+  "title": "#{number} {title}",
+  "summary": "A pull request read from GitHub: who opened it, its review and checks, and the stories it is for.",
+  "access": {
+    "remark": "scope: seen only by the members of its project, when the project is private",
+    "scope": "project"
+  },
+  "field": [
+    {
+      "remark": "the project whose repository it is in; the sync gives it, and only keys of this project's code link it",
+      "name": "project",
+      "label": "Project",
+      "type": "reference",
+      "target": ["Project"],
+      "required": true,
+      "rel": "project"
+    },
+    {
+      "name": "repo",
+      "label": "Repository",
+      "by": "workflow",
+      "max_length": 100
+    },
+    {
+      "name": "number",
+      "label": "Number",
+      "type": "number",
+      "min": 1,
+      "by": "workflow"
+    },
+    {
+      "name": "title",
+      "label": "Title",
+      "by": "workflow",
+      "max_length": 200,
+      "help": "as GitHub has it, with control characters taken out and cut at 200 characters"
+    },
+    {
+      "remark": "a link built from the repository's name and the number (https://github.com/openteams/web/pull/12), never from a field GitHub returned",
+      "name": "on_github",
+      "label": "On GitHub",
+      "type": "markdown",
+      "by": "workflow"
+    },
+    {
+      "name": "author_login",
+      "label": "GitHub account",
+      "by": "workflow",
+      "max_length": 100
+    },
+    {
+      "name": "author",
+      "label": "Opened by",
+      "type": "member",
+      "by": "workflow",
+      "help": "the member this GitHub login belongs to; empty when Nova does not know"
+    },
+    {
+      "name": "reviewer",
+      "label": "Reviewer",
+      "type": "member",
+      "by": "workflow",
+      "help": "the first mapped person whose review is asked for, else who last reviewed it"
+    },
+    {
+      "remark": "the GitHub account behind the reviewer, as the pull request's panel says who acted (\"Reviewed as dana-r (Ana Roy)\")",
+      "name": "reviewer_login",
+      "label": "Reviewer's GitHub account",
+      "by": "workflow",
+      "max_length": 100,
+      "show": "record.reviewer_login != null and record.reviewer_login != ''"
+    },
+    {
+      "remark": "who merged it, when GitHub says (a pull request read singly names it; the demo's stand-in always does)",
+      "name": "merged_by_login",
+      "label": "Merged by (GitHub account)",
+      "by": "workflow",
+      "max_length": 100,
+      "show": "record.merged_by_login != null and record.merged_by_login != ''"
+    },
+    {
+      "name": "merged_by",
+      "label": "Merged by",
+      "type": "member",
+      "by": "workflow",
+      "help": "the member the account that merged it belongs to; empty when Nova does not know",
+      "show": "record.merged_by != null and record.merged_by != ''"
+    },
+    {
+      "name": "branch",
+      "label": "Branch",
+      "by": "workflow",
+      "max_length": 200
+    },
+    {
+      "remark": "the commit the checks were last read for (a 40-character hash), so the checks of an open pull request can be read again",
+      "name": "head_sha",
+      "label": "Commit",
+      "by": "workflow",
+      "max_length": 64,
+      "show": false
+    },
+    {
+      "name": "state",
+      "label": "State",
+      "type": "choice",
+      "choices": ["draft", "open", "merged", "closed"],
+      "labels": {
+        "draft": "Draft",
+        "open": "Open",
+        "merged": "Merged",
+        "closed": "Closed without merging"
+      },
+      "tones": {
+        "draft": "waiting",
+        "open": "active",
+        "merged": "done",
+        "closed": "ended"
+      },
+      "by": "workflow"
+    },
+    {
+      "remark": "a review asked for (a request, a re-request too) comes before changes requested, which comes before approved",
+      "name": "review",
+      "label": "Review",
+      "type": "choice",
+      "choices": ["none", "requested", "changes-requested", "approved"],
+      "labels": {
+        "none": "No review",
+        "requested": "Review requested",
+        "changes-requested": "Changes requested",
+        "approved": "Approved"
+      },
+      "tones": {
+        "requested": "active",
+        "changes-requested": "attention",
+        "approved": "done"
+      },
+      "by": "workflow"
+    },
+    {
+      "name": "checks",
+      "label": "Checks",
+      "type": "choice",
+      "choices": ["none", "pending", "passing", "failing"],
+      "labels": {
+        "none": "No checks",
+        "pending": "Running",
+        "passing": "Passing",
+        "failing": "Failing"
+      },
+      "tones": {
+        "pending": "active",
+        "failing": "attention",
+        "passing": "done"
+      },
+      "by": "workflow"
+    },
+    {
+      "name": "merged_on",
+      "label": "Merged on",
+      "type": "date",
+      "by": "workflow"
+    },
+    {
+      "remark": [
+        "the stories it is for: those its title, branch or description names (keyed) and those a person linked by hand. A",
+        "story of its own project only; the sync and github-link keep that, since a list of references cannot say \"same\"."
+      ],
+      "name": "stories",
+      "label": "Stories",
+      "type": "reference",
+      "target": ["Issue"],
+      "list": true,
+      "rel": "pull-request-for",
+      "by": "workflow"
+    },
+    {
+      "remark": "the part of the stories that came from the text (as the sync last read it), kept so a hand link can be taken off again",
+      "name": "keyed",
+      "label": "Named by its key",
+      "list": true,
+      "by": "workflow",
+      "show": false
+    },
+    {
+      "name": "hand_linked",
+      "label": "Linked by hand",
+      "type": "reference",
+      "target": ["Issue"],
+      "list": true,
+      "rel": "linked-by-hand",
+      "by": "workflow",
+      "show": "record.hand_linked != null and record.hand_linked != []"
+    },
+    {
+      "remark": [
+        "issues the pull request names that Nova did not link: it was opened by someone Nova does not know (not mapped in",
+        "[connectors.github.logins], and GitHub does not say the repository knows them), or it names too many. They stay as they",
+        "are; the project lead is told once and may link them by hand (\"Link this pull request to an issue\")."
+      ],
+      "name": "held_back",
+      "label": "Issues named but not linked",
+      "list": true,
+      "by": "workflow",
+      "show": false
+    },
+    {
+      "name": "held_why",
+      "label": "Why its issues are not linked",
+      "by": "workflow",
+      "max_length": 600,
+      "show": "record.held_why != null and record.held_why != ''"
+    },
+    {
+      "remark": [
+        "what github-follow has already told the project lead about (so the same news is not told at every poll): one entry for",
+        "each story and kind of news that holds now"
+      ],
+      "name": "told",
+      "label": "Already told",
+      "list": true,
+      "by": "workflow",
+      "show": false
+    },
+    {
+      "name": "comments_sent",
+      "label": "Comments from Nova",
+      "type": "table",
+      "by": "workflow",
+      "show": "record.comments_sent != null and record.comments_sent != []",
+      "help": "what was sent to this pull request from Nova: when, by whom, the words, and whether it reached GitHub",
+      "column": [
+        {
+          "name": "at",
+          "label": "When",
+          "type": "datetime"
+        },
+        {
+          "name": "by",
+          "label": "Sent by",
+          "type": "member"
+        },
+        {
+          "name": "text",
+          "label": "Comment",
+          "type": "text"
+        },
+        {
+          "name": "sent",
+          "label": "Reached GitHub",
+          "type": "boolean"
+        },
+        {
+          "name": "note",
+          "label": "What happened",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "remark": [
+        "the size GitHub gives the pull request (the review agent reads only a change within the organization's caps), and whether its",
+        "repository is private. Never the change itself."
+      ],
+      "name": "additions",
+      "label": "Lines added",
+      "type": "number",
+      "min": 0,
+      "by": "workflow"
+    },
+    {
+      "name": "deletions",
+      "label": "Lines removed",
+      "type": "number",
+      "min": 0,
+      "by": "workflow"
+    },
+    {
+      "name": "changed_files",
+      "label": "Files changed",
+      "type": "number",
+      "min": 0,
+      "by": "workflow"
+    },
+    {
+      "name": "repo_private",
+      "label": "Private repository",
+      "type": "boolean",
+      "by": "workflow",
+      "show": false
+    },
+    {
+      "remark": [
+        "the review agent: whether it is to review this pull request now (the sync works it out, in one place: lib/review.py), why",
+        "not in words when a review was asked for and it is not, the version it last reviewed, how many times it has, and where its",
+        "comment is. NEVER what it found: its words are in the review run's History and on GitHub, and in no record (but for the",
+        "demo's stand-in: nothing reaches GitHub there, so the comment is kept in Comments from Nova, marked as not sent)."
+      ],
+      "name": "review_wanted",
+      "label": "Waiting for the review agent",
+      "type": "boolean",
+      "by": "workflow",
+      "show": "record.review_wanted == true"
+    },
+    {
+      "name": "review_skip",
+      "label": "Why the review agent is not reviewing it",
+      "by": "workflow",
+      "max_length": 400,
+      "show": "record.review_skip != null and record.review_skip != ''"
+    },
+    {
+      "name": "reviewed_sha",
+      "label": "Version the review agent reviewed",
+      "by": "workflow",
+      "max_length": 64,
+      "show": false
+    },
+    {
+      "name": "reviews",
+      "label": "Reviews by the review agent",
+      "type": "number",
+      "min": 0,
+      "by": "workflow",
+      "show": "record.reviews != null and record.reviews > 0"
+    },
+    {
+      "name": "review_url",
+      "label": "The review's comment on GitHub",
+      "by": "workflow",
+      "max_length": 300,
+      "show": false,
+      "help": "where the posted review's comment is on GitHub, built from the configured address, the repository and the comment's number; the pull request's On GitHub panel links to it"
+    },
+    {
+      "name": "seen_at",
+      "label": "Last change on GitHub",
+      "type": "datetime",
+      "by": "workflow"
+    }
+  ],
+  "check": [
+    {
+      "remark": "only the sync and its workflows make one: this rule asks for what a person never gives, so nothing offers New",
+      "must": "record.repo != null and record.number != null",
+      "message": "a pull request is read from GitHub by the sync, never made by hand"
+    }
+  ]
+}

@@ -1,0 +1,297 @@
+{
+  "remark": [
+    "A TEST FIXTURE, not a shipped pack (it was packs/medical-device until the pack was withdrawn): the rules tests that",
+    "need a rich organization (tests/device_maker.py) run on it. A small medical device manufacturer's quality system, to ISO 13485:2016 and 21 CFR 820 (the Quality Management",
+    "System Regulation, which takes in ISO 13485 by reference), with the post-market rules it sells under: 21 CFR 803",
+    "(medical device reports) and 806 (corrections and removals) in the United States, and the Medical Devices",
+    "Regulations' mandatory problem reports and recalls in Canada. Fictional: the company, its people and its devices",
+    "are made up, and nothing here is regulatory advice.",
+    "",
+    "It is written on modules, installed with it (organization requires): dms (controlled documents and training), qms",
+    "(CAPA, internal audits and management reviews), inventory (parts, lots and serials, builds and their genealogy;",
+    "purchasing from approved suppliers, receiving inspection and nonconformance, under its regulated policy) and plm",
+    "(change orders, requirements and their verifications).",
+    "Its own types are the device's:",
+    "  - the device itself, the organization's subject: its classes, its intended use and its master record's documents;",
+    "  - its design project (the design history file), each phase reviewed by someone not responsible for it, its inputs",
+    "    the project's requirements (plm), each approved and then verified before the verification is reviewed;",
+    "  - its risk management file (ISO 14971), approved by management;",
+    "  - complaints, the adverse event reports and the field actions they lead to;",
+    "  - the equipment that measures it, calibrated when it falls due;",
+    "  - the production record of each lot or serial built, released by quality.",
+    "",
+    "How the work is split: an agent reads each complaint as it comes in (what happened, whether anyone was hurt, whether",
+    "it may have to be reported) and drafts the adverse event report a person decided to make. People make every decision",
+    "the regulations put on a person: whether a complaint is reportable, each design review, each requirement and",
+    "verification, the risk acceptance, a supplier's approval, a purchase order, a received lot's release, a",
+    "nonconformance's disposition, a built lot's release, a field action. Each is an electronic signature (21 CFR 11) with",
+    "its meaning, never an agent's. The hub sends nothing to a regulator: a person files the report and records the",
+    "acknowledgement.",
+    "2: a management review covers the twelve inputs ISO 13485 5.6.2 lists ([organization.qms] review_inputs_required): a",
+    " review being prepared starts with a row for each, and is not recorded as held until each is written. Design reviews,",
+    " CAPA actions, adverse event reports and field actions name who decided by name, not by member id. The device",
+    " history record is the production record, as the QMSR names it; its id and key (DHR) stay. Needs dms 9 (a document is",
+    " in force from its approval) and qms 9. An adverse event report's work is due by the report's own due date (its",
+    " review two days before), not two days from when it opened. A complaint's triage note says why it may be reportable",
+    " (its summary is on it already). The demo's agent reads its complaints with the hub's model, not a stand-in, unless",
+    " the hub's default is the stand-in. Needs inventory 12 and plm 9 (a part's or a requirement's reason for being made",
+    " obsolete is given in that move).",
+    "3: Paul LeBlanc is a product owner too, beside June Pyke. A change order's release is kept from whoever revised a",
+    " part or a requirement it names, so with one product owner a change whose requirement she revised could be released",
+    " by nobody. The demo's Mini talks to the clinic's tablet over a \"wireless link\" (DI-301, SPEC-301 and its",
+    " requirement), naming no standard by its trademark.",
+    "4: quality rejects, signed, a lot in production that failed an acceptance test and cannot be reworked. A design's",
+    " transfer waits for its risk management file to be approved. Calibration work is due by the equipment's own",
+    " calibration date, and a calibration's result reads in words and in its tone (In tolerance, Out of tolerance). The",
+    " complaint triage tells its model what each field means and to answer rather than hand over; a triage that decides",
+    " reportability in any words is refused, quoting them. The demo's documents are owned by their authors (June Pyke",
+    " and Kayla Doucet, not Omar Haddad), its CAPA names the document it affects as it is investigated, and it has dated",
+    " records for document control's morning checks (a review due, a reading overdue). Needs dms 10, qms 10 (a CAPA's",
+    " investigation names the documents it affects), inventory 13 and plm 10.",
+    "5: the product is called Nova: the adverse event report's help and confirmation and the reporting workflows say Nova",
+    " sends nothing to a regulator, not \"the hub\".",
+    "6: the demo's quality engineer is Kayla Doucet, member id kayla (was Ines Doucet, ines), here, in the demo's records",
+    " and in a former overlay's people; her title, roles and work are unchanged.",
+    "7: [subject] is written subjects (an organization may name more than one; the device is the main one). An organization",
+    " installed before keeps its device as its subject on its own; the rest waits for a policy owner's upgrade."
+  ],
+  "version": "7",
+  "base": "base",
+  "organization": {
+    "remark": [
+      "the records worked every day, in the sidebar's Organization section before the modules' (documents, CAPAs, parts...)",
+      "the modules its own types and workflows are written on: installed with it, first, and not removed while it runs"
+    ],
+    "requires_core": "1.2",
+    "id": "fundy-medical",
+    "kind": "device-maker",
+    "name": "Fundy Medical Instruments",
+    "jurisdiction": "Nova Scotia, Canada",
+    "data_residency": "Canada",
+    "timezone": "America/Halifax",
+    "escalation_role": "regulatory-affairs",
+    "shortcuts": ["Complaint", "DesignProject", "DeviceHistoryRecord", "AdverseEventReport"],
+    "requires": ["dms>=10", "qms>=10", "inventory>=13", "plm>=10"],
+    "qms": {
+      "remark": [
+        "The inputs every management review covers (ISO 13485 5.6.2 a) to l)): a review being prepared starts with a row for",
+        "each, and it is not recorded as held until each says what it showed."
+      ],
+      "review_inputs_required": [
+        "feedback",
+        "complaints",
+        "regulatory-reporting",
+        "audits",
+        "processes",
+        "product",
+        "corrective-action",
+        "preventive-action",
+        "previous-reviews",
+        "changes",
+        "recommendations",
+        "regulatory-requirements"
+      ],
+      "review_figures": [
+        {
+          "remark": [
+            "What a management review counts besides the CAPAs and audits of its period: complaint handling and reporting to the",
+            "regulators are inputs to it (ISO 13485 5.6.2). The complaints received in the period, by the state each is in now;",
+            "the adverse event reports filed in it, by the day filed (a report not yet filed is not counted) and the regulator."
+          ],
+          "type": "Complaint",
+          "topic": "complaints",
+          "measure": "complaints received"
+        },
+        {
+          "type": "AdverseEventReport",
+          "topic": "regulatory-reporting",
+          "measure": "adverse event reports filed",
+          "date": "submitted_on",
+          "by": ["regulator"]
+        }
+      ]
+    }
+  },
+  "subjects": [
+    {
+      "type": "Device",
+      "label": "Device",
+      "plural": "Devices",
+      "path": "devices",
+      "registered_event": "device.registered",
+      "register_label": "Add a device"
+    }
+  ],
+  "roles": [
+    {
+      "id": "management",
+      "name": "Management",
+      "description": "Top management (ISO 13485 5): sets the quality policy, accepts the residual risk of a device, and decides on a field action."
+    },
+    {
+      "id": "regulatory-affairs",
+      "name": "Regulatory affairs",
+      "description": "Decides whether a complaint is reportable, files adverse event reports and field action reports with the regulators, and releases a device for sale."
+    },
+    {
+      "id": "design-engineer",
+      "name": "Design engineer",
+      "description": "Leads a device's design and development, and reviews the phases of designs they are not responsible for."
+    },
+    {
+      "id": "production",
+      "name": "Production",
+      "description": "Builds the devices, completes each lot's production record, and calibrates the measuring equipment."
+    },
+    {
+      "id": "complaint-handler",
+      "name": "Complaint handler",
+      "description": "Investigates complaints (ISO 13485 8.2.2; complaint records, 21 CFR 820.35(a))."
+    },
+    {
+      "id": "complaint-intake",
+      "name": "Complaint intake",
+      "description": "Reads a complaint as it comes in and drafts the adverse event report a person decided to make. The complaint agent's role: it decides nothing."
+    }
+  ],
+  "data_classes": [
+    {
+      "id": "devices",
+      "name": "Device and design records",
+      "description": "Each device's master record, design history file and risk management file. No patient information.",
+      "record_types": ["Device", "DesignProject", "RiskFile"]
+    },
+    {
+      "id": "complaints",
+      "name": "Complaints and post-market records",
+      "description": "Complaints, adverse event reports and field actions. They may name a patient or a reporter.",
+      "record_types": ["Complaint", "AdverseEventReport", "FieldAction"]
+    },
+    {
+      "id": "production",
+      "name": "Production and equipment records",
+      "description": "Production records, the measuring equipment and its calibrations. No patient information.",
+      "record_types": ["DeviceHistoryRecord", "Equipment", "Calibration"]
+    }
+  ],
+  "grants": {
+    "everyone": {
+      "remark": "everyone who works here may see what the company makes",
+      "read": ["devices"]
+    },
+    "management": {
+      "read": [
+        "devices",
+        "complaints",
+        "production",
+        "quality",
+        "documents",
+        "products",
+        "inventory",
+        "stock-ledger"
+      ],
+      "write": ["devices", "complaints", "production"],
+      "policy_owner": true,
+      "member_admin": true
+    },
+    "regulatory-affairs": {
+      "read": [
+        "devices",
+        "complaints",
+        "production",
+        "quality",
+        "documents",
+        "products",
+        "inventory",
+        "stock-ledger"
+      ],
+      "write": ["devices", "complaints"],
+      "policy_owner": true
+    },
+    "design-engineer": {
+      "read": ["devices", "complaints", "production", "documents", "products", "inventory"],
+      "write": ["devices"]
+    },
+    "production": {
+      "read": ["devices", "production", "documents", "inventory", "stock-ledger"],
+      "write": ["production"]
+    },
+    "complaint-handler": {
+      "read": ["devices", "complaints", "production", "quality", "inventory", "stock-ledger"],
+      "write": ["complaints"]
+    },
+    "complaint-intake": {
+      "remark": "reads the complaint and the device; its answers are written by the workflow",
+      "read": ["devices", "complaints"]
+    }
+  },
+  "members": [
+    {
+      "id": "ruth",
+      "name": "Ruth Comeau",
+      "title": "President",
+      "roles": ["management", "top-management", "change-board"],
+      "owner": true
+    },
+    {
+      "id": "omar",
+      "name": "Omar Haddad",
+      "title": "Regulatory and quality manager",
+      "roles": [
+        "regulatory-affairs",
+        "quality-manager",
+        "document-controller",
+        "change-board",
+        "internal-auditor",
+        "stock-quality"
+      ]
+    },
+    {
+      "id": "june",
+      "name": "June Pyke",
+      "title": "Design engineer",
+      "roles": ["design-engineer", "product-owner", "document-author", "verification-engineer"]
+    },
+    {
+      "id": "paul",
+      "name": "Paul LeBlanc",
+      "title": "Design engineer",
+      "roles": [
+        "design-engineer",
+        "product-owner",
+        "document-author",
+        "internal-auditor",
+        "verification-engineer"
+      ]
+    },
+    {
+      "id": "ken",
+      "name": "Ken Boudreau",
+      "title": "Production lead",
+      "roles": ["production", "stock-keeper", "purchaser"]
+    },
+    {
+      "id": "kayla",
+      "name": "Kayla Doucet",
+      "title": "Quality engineer",
+      "roles": [
+        "quality-manager",
+        "complaint-handler",
+        "stock-quality",
+        "inventory-manager",
+        "document-author"
+      ]
+    },
+    {
+      "id": "complaint-agent",
+      "kind": "agent",
+      "name": "Complaint agent",
+      "sponsor": "omar",
+      "roles": ["complaint-intake"],
+      "profile": {
+        "max_risk": "medium",
+        "skills": ["device-maker-complaint-triage", "device-maker-mdr-draft"]
+      }
+    }
+  ]
+}

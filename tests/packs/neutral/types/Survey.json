@@ -1,0 +1,32 @@
+{
+  "remark": "A survey of a vessel: a part of the second subject, reached under it.",
+  "id": "Survey",
+  "label": "Survey",
+  "plural": "Surveys",
+  "data_class": "berths",
+  "strict": true,
+  "date": "on",
+  "part_of": "vessel",
+  "title": "{finding}",
+  "field": [
+    {
+      "name": "vessel",
+      "label": "Vessel",
+      "type": "reference",
+      "target": ["Vessel"],
+      "rel": "subject",
+      "required": true
+    },
+    {
+      "name": "on",
+      "label": "Surveyed on",
+      "type": "date"
+    },
+    {
+      "name": "finding",
+      "label": "Finding",
+      "type": "string",
+      "required": true
+    }
+  ]
+}

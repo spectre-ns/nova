@@ -1,0 +1,248 @@
+{
+  "remark": [
+    "The PurchaseOrder type names this workflow: making an order starts it, and its status is this work's position.",
+    "Written as the order's states and the edges between them (nova/states.py), listed in the order a pass goes",
+    "through them. Sent back (refused by the check, not approved, or its supplier lapsed before it was placed), it goes",
+    "to draft, which ends the pass; the next run walks it again. Below the regulated level an order needs no approval:",
+    "checked, it is ready to place."
+  ],
+  "id": "inventory-purchase",
+  "title": "Order stock",
+  "summary": [
+    "A purchase order submitted is checked (the supplier and the parts may be bought from, the purchasing",
+    "requirements are written when the policy asks for them) and its lines frozen. Under a policy that orders through",
+    "approved orders (regulated) someone other than its author approves it; then a purchaser places it with the supplier.",
+    "Goods receipts against its lines count what comes in: it completes when every line has, or is closed short."
+  ],
+  "record": "PurchaseOrder",
+  "start": {
+    "to": "draft",
+    "label": "Written"
+  },
+  "state": [
+    {
+      "id": "draft",
+      "label": "Draft",
+      "tone": "active",
+      "work": [
+        {
+          "id": "submit",
+          "title": "Write the order and submit it",
+          "kind": "wait",
+          "until": "record.status != 'draft'",
+          "instructions": [
+            "Say who it is from, what is ordered (part, quantity, unit price) and what the supplier must meet,",
+            "then submit it on its page."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "in-approval",
+      "label": "In approval",
+      "tone": "attention",
+      "work": [
+        {
+          "remark": [
+            "Two alternative pieces of work, as the policy's sign-off says: by someone other than its author (second), or by its",
+            "author too (one person)."
+          ],
+          "id": "approve",
+          "title": "Approve the order",
+          "kind": "gate",
+          "role": "inventory-manager",
+          "signer": "person",
+          "when": "policy.signoff == 'second'",
+          "not_by": ["record.editors"],
+          "meaning": "I approve this order: the supplier, the parts, the quantities and the purchasing requirements are right",
+          "context": ["record:inventory"],
+          "due": "3d",
+          "escalate_to": "inventory-manager",
+          "instructions": [
+            "Check who it is from, what is ordered and what the supplier must meet. Approve it, and a purchaser",
+            "places it; or send it back with what to change. Someone other than whoever wrote it approves it."
+          ]
+        },
+        {
+          "id": "approve-own",
+          "title": "Approve the order",
+          "kind": "gate",
+          "role": "inventory-manager",
+          "signer": "person",
+          "when": "policy.signoff != 'second'",
+          "meaning": "I approve this order: the supplier, the parts, the quantities and the purchasing requirements are right",
+          "context": ["record:inventory"],
+          "due": "3d",
+          "instructions": [
+            "Check who it is from, what is ordered and what the supplier must meet. Approve it, and a purchaser",
+            "places it; or send it back with what to change."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "approved",
+      "label": "Ready to place",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "place",
+          "title": "Place the order with the supplier",
+          "kind": "task",
+          "role": "purchaser",
+          "context": ["record:inventory"],
+          "due": "2d",
+          "instructions": [
+            "Send the order to the supplier as it stands (its lines and purchasing requirements), then say so",
+            "here, with the supplier's reference for it if it gave one."
+          ],
+          "fields": [
+            {
+              "name": "supplier_reference",
+              "label": "Supplier's reference",
+              "type": "string"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "placed",
+      "label": "Placed",
+      "tone": "waiting",
+      "work": [
+        {
+          "id": "receive",
+          "title": "Receive what was ordered",
+          "kind": "wait",
+          "until": "record.open_lines == 0 or record.status != 'placed'",
+          "instructions": [
+            "Each delivery is a goods receipt against one of its lines. It completes when every line has come in;",
+            "close it short (say why) when the rest will not come."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "complete",
+      "label": "Complete",
+      "tone": "done"
+    },
+    {
+      "id": "closed-short",
+      "label": "Closed short",
+      "tone": "done"
+    },
+    {
+      "id": "cancelled",
+      "label": "Cancelled",
+      "tone": "ended"
+    }
+  ],
+  "edge": [
+    {
+      "id": "cancel",
+      "label": "Cancelled",
+      "from": "draft",
+      "to": "cancelled",
+      "when": "record.status == 'cancelled'"
+    },
+    {
+      "id": "submit",
+      "label": "Submit",
+      "from": "draft",
+      "to": "in-approval",
+      "do": [
+        {
+          "id": "policy",
+          "title": "Read the inventory policy in force",
+          "action": "inventory.policy"
+        },
+        {
+          "id": "check",
+          "title": "Check the order and freeze its lines",
+          "after": ["policy"],
+          "action": "inventory.order-check"
+        },
+        {
+          "remark": [
+            "when: inventory.order-check wrote why on the order",
+            "to: back with its author: the next pass is the next run's"
+          ],
+          "id": "refused",
+          "title": "Send the order back: it cannot go to the supplier as it is",
+          "when": "not check.ok",
+          "to": "draft"
+        },
+        {
+          "id": "no-approval",
+          "title": "Ready to place: the policy asks for no approval",
+          "when": "check.ok and not policy.po_required",
+          "to": "approved"
+        }
+      ]
+    },
+    {
+      "id": "approve",
+      "label": "Approve",
+      "from": "in-approval",
+      "to": "approved"
+    },
+    {
+      "remark": "to: back with its author: the next pass is the next run's",
+      "id": "send-back",
+      "label": "Send back",
+      "from": "in-approval",
+      "to": "draft",
+      "do": [
+        {
+          "id": "sent-back",
+          "title": "Write why it was sent back on the order",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "return_reason": "{{approve.comment}}{{approve-own.comment}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "place",
+      "label": "Placed",
+      "from": "approved",
+      "to": "placed",
+      "do": [
+        {
+          "id": "placing",
+          "title": "Check the supplier again and note the order placed",
+          "action": "inventory.order-place",
+          "params": {
+            "supplier_reference": "{{place.supplier_reference}}"
+          }
+        },
+        {
+          "remark": "when: inventory.order-place wrote why on the order",
+          "id": "lapsed",
+          "title": "Send the order back: its supplier may no longer be ordered from",
+          "when": "not placing.ok",
+          "to": "draft"
+        }
+      ]
+    },
+    {
+      "id": "close-short",
+      "label": "Closed short",
+      "from": "placed",
+      "to": "closed-short",
+      "when": "record.status == 'closed-short'"
+    },
+    {
+      "id": "complete",
+      "label": "Everything came in",
+      "from": "placed",
+      "to": "complete"
+    }
+  ]
+}

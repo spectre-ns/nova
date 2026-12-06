@@ -1,0 +1,55 @@
+{
+  "id": "github-pull-requests",
+  "title": "Pull requests",
+  "summary": "The pull requests on GitHub that an issue is for: their state, review and checks, who opened them and when they were merged. A pull request is linked when its title or branch names the issue's key, or by “Link this pull request to an issue” on its page.",
+  "of": "Issue",
+  "widget": [
+    {
+      "remark": [
+        "A tab on an issue's page (a view of one record). The pull requests are the records whose Stories field names the issue,",
+        "by the key in their title or branch, the line in their description, or a link a person made by hand (github-link)."
+      ],
+      "kind": "table",
+      "title": "Pull requests",
+      "type": "GitHubPullRequest",
+      "via": "stories",
+      "columns": [
+        {
+          "path": "title",
+          "label": "Title"
+        },
+        {
+          "path": "on_github",
+          "label": "On GitHub"
+        },
+        {
+          "path": "state",
+          "label": "State"
+        },
+        {
+          "path": "review",
+          "label": "Review"
+        },
+        {
+          "path": "checks",
+          "label": "Checks"
+        },
+        {
+          "path": "author",
+          "label": "Opened by"
+        },
+        {
+          "path": "merged_on",
+          "label": "Merged on"
+        }
+      ],
+      "sort": "state",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 1
+      }
+    }
+  ]
+}

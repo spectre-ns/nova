@@ -1,0 +1,37 @@
+{
+  "remark": "A boat the yard looks after: the organization's second subject, with pages of its own beside the berth holders'.",
+  "id": "Vessel",
+  "label": "Vessel",
+  "plural": "Vessels",
+  "data_class": "berths",
+  "extends": "Subject",
+  "strict": true,
+  "title": "{name}[ ({hull})]",
+  "base": {
+    "identifier": "hull",
+    "contact": false,
+    "responsible": false
+  },
+  "field": [
+    {
+      "name": "name",
+      "label": "Name",
+      "type": "string",
+      "required": true,
+      "match": true
+    },
+    {
+      "name": "hull",
+      "label": "Hull number",
+      "type": "string",
+      "fact": true
+    },
+    {
+      "name": "keeper",
+      "label": "Kept by",
+      "type": "reference",
+      "target": ["Holder"],
+      "fact": true
+    }
+  ]
+}

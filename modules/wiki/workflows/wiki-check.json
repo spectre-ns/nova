@@ -1,0 +1,75 @@
+{
+  "remark": [
+    "The WikiPage type names this workflow: a page flagged as out of date is walked by it until it is checked, and its",
+    "status is this work's position. Each flag is one run; while it is flagged, its check confirms or archives it.",
+    "Written as the page's states and the edges between them (nova/states.py)."
+  ],
+  "id": "wiki-check",
+  "title": "Check a wiki page",
+  "summary": "A page flagged as out of date is checked by a wiki owner: confirmed as current (signed), or archived.",
+  "record": "WikiPage",
+  "start": {
+    "to": "needs-check",
+    "label": "Flagged as out of date"
+  },
+  "state": [
+    {
+      "id": "needs-check",
+      "label": "Needs a check",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "check",
+          "title": "Check the page is current",
+          "kind": "gate",
+          "role": "wiki-owner",
+          "signer": "person",
+          "meaning": "I have checked this page is current",
+          "context": ["record:wiki"],
+          "due": "7d",
+          "instructions": [
+            "Read the page. If something in it is wrong, edit the page first, then confirm it. Archive a page",
+            "that is no longer true and that nobody should follow."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "published",
+      "label": "Published",
+      "tone": "done"
+    },
+    {
+      "id": "archived",
+      "label": "Archived",
+      "tone": "done"
+    }
+  ],
+  "edge": [
+    {
+      "id": "confirm",
+      "label": "Confirm it is current",
+      "from": "needs-check",
+      "to": "published",
+      "do": [
+        {
+          "id": "checked",
+          "title": "Note when it was checked",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "checked": "{{run.today}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "archive",
+      "label": "Archive",
+      "from": "needs-check",
+      "to": "archived"
+    }
+  ]
+}

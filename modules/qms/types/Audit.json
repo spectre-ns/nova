@@ -1,0 +1,189 @@
+{
+  "remark": [
+    "An internal audit (ISO 13485 8.2.4, ISO 9001 9.2): what it covers, what it audits against (controlled documents,",
+    "dms), who leads it and whose work it audits, and what it found, one row per finding.",
+    "Every audit is worked from planned to closed by one workflow: prepared and carried out by its lead auditor, who then",
+    "signs its report; closing it opens a CAPA for each nonconformity it found. Its status is where that work is."
+  ],
+  "id": "Audit",
+  "key": "AUD",
+  "label": "Internal audit",
+  "plural": "Internal audits",
+  "data_class": "quality",
+  "date": "planned",
+  "flag": "status",
+  "order": 21,
+  "workflow": {
+    "id": "qms-audit",
+    "when": "record.status in ['planned', 'in-progress', 'reporting']"
+  },
+  "summary": "An internal audit: its scope and criteria, who led it, and what it found.",
+  "field": [
+    {
+      "name": "title",
+      "required": true,
+      "max_length": 200
+    },
+    {
+      "name": "scope",
+      "type": "text",
+      "required": true,
+      "help": "the processes, areas or sites audited"
+    },
+    {
+      "name": "criteria",
+      "label": "Audited against",
+      "type": "list",
+      "help": "the controlled documents the audit checks the work against: procedures, the quality manual, the standard"
+    },
+    {
+      "name": "criterion",
+      "label": "Document audited against",
+      "path": "criteria.*",
+      "type": "reference",
+      "target": ["Document"],
+      "rel": "audits against"
+    },
+    {
+      "name": "planned",
+      "label": "Planned for",
+      "type": "date"
+    },
+    {
+      "name": "lead_auditor",
+      "label": "Lead auditor",
+      "type": "member",
+      "help": "leads the audit and signs its report; not the auditee"
+    },
+    {
+      "name": "auditee",
+      "type": "member",
+      "help": "whose work is audited: the owner of the process or area"
+    },
+    {
+      "name": "findings",
+      "type": "table",
+      "help": "one row per finding; each major or minor nonconformity opens its own CAPA when the audit closes",
+      "column": [
+        {
+          "name": "number",
+          "label": "No.",
+          "type": "number",
+          "min": 1,
+          "required": true
+        },
+        {
+          "name": "clause",
+          "label": "Clause",
+          "max_length": 60,
+          "help": "the clause of the standard or the procedure the finding is against"
+        },
+        {
+          "name": "finding",
+          "label": "Finding",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "grade",
+          "label": "Grade",
+          "type": "choice",
+          "choices": ["major", "minor", "observation", "opportunity"],
+          "labels": {
+            "major": "Major nonconformity",
+            "minor": "Minor nonconformity",
+            "observation": "Observation",
+            "opportunity": "Opportunity for improvement"
+          },
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "summary",
+      "label": "Audit summary",
+      "type": "markdown",
+      "help": "what was audited, how, and what the audit concluded"
+    },
+    {
+      "remark": "the audit programme: each audit, as it closes, plans the next one of its scope",
+      "name": "next_audit",
+      "label": "Next audit of this scope",
+      "type": "date",
+      "help": "when this scope is audited again: closing the audit plans that one (same scope, criteria, lead auditor and auditee)"
+    },
+    {
+      "name": "previous",
+      "label": "Follows",
+      "type": "reference",
+      "target": ["Audit"],
+      "rel": "follows",
+      "help": "the audit of the same scope before this one"
+    },
+    {
+      "remark": "by: the lead auditor's comment when the report goes back for more fieldwork",
+      "name": "returned_because",
+      "label": "Returned because",
+      "type": "text",
+      "by": "workflow",
+      "show": true
+    },
+    {
+      "remark": "by: given as the cancel move is made, never in a plain edit",
+      "name": "cancel_reason",
+      "label": "Why it was cancelled",
+      "type": "text",
+      "show": true,
+      "by": "move"
+    },
+    {
+      "name": "status",
+      "type": "choice",
+      "choices": ["planned", "in-progress", "reporting", "closed", "cancelled"]
+    }
+  ],
+  "check": [
+    {
+      "remark": "auditors do not audit their own work (8.2.4)",
+      "when": "record.lead_auditor != null and record.auditee != null",
+      "must": "record.lead_auditor != record.auditee",
+      "message": "the lead auditor is not the auditee: auditors do not audit their own work"
+    }
+  ],
+  "lifecycle": {
+    "remark": [
+      "locked: the report signed is the audit as it was reported",
+      "abandoned: a report not signed goes back to fieldwork, which a person may cancel"
+    ],
+    "field": "status",
+    "initial": "planned",
+    "locked": ["reporting", "closed", "cancelled"],
+    "abandoned": {
+      "reporting": "in-progress"
+    },
+    "transition": [
+      {
+        "remark": "the qms-audit workflow's edges are its other moves; these two do its open work on the audit's page",
+        "from": ["planned"],
+        "to": "in-progress",
+        "label": "Start the audit",
+        "asks": ["lead_auditor", "auditee"],
+        "requires": ["lead_auditor", "auditee"]
+      },
+      {
+        "from": ["in-progress"],
+        "to": "reporting",
+        "label": "Report the findings",
+        "requires": ["summary"]
+      },
+      {
+        "remark": "from: once it is reported, its workflow closes it or a quality manager cancels the run",
+        "from": ["planned", "in-progress"],
+        "to": "cancelled",
+        "label": "Cancel",
+        "asks": ["cancel_reason"],
+        "requires": ["cancel_reason"]
+      }
+    ]
+  }
+}

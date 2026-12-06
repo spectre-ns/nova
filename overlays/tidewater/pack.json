@@ -1,0 +1,770 @@
+{
+  "remark": [
+    "Tidewater Chartered Professional Accountants: a fictional accounting office, one organization on Nova, as a custom overlay on",
+    "the base organization with the modules it runs. The trade is the accounting module's (T1, bookkeeping, T2, GST/HST,",
+    "payroll, assurance); who it is for is crm's Client (leads and proposals before a client signs an engagement come with",
+    "it); its messages are the correspondence module's. What is here is the firm's own: its name and settings, its people and",
+    "agents, its portal, its office hours and filing dates, its client numbers (TW-), and the demo (scripts/demo.py:",
+    "Harbourview Bakery, Chen Design, Bluenose Marine Supply...). The firm, its people and its clients are fictional.",
+    "",
+    "Its agents work only on the firm's own model, in Canada: no models.hosted, so a profile naming a model off the",
+    "premises is refused, the hub's sidebar says the data stays in Canada, and the portal says so (privacy, and the notice",
+    "before a client sends a document). That is the more conservative posture; the returns and books agents need no hosted",
+    "model for the demo. A firm that wants Opus for them adds the table, and says so in its portal.",
+    "",
+    "Modules that suit this organization (recommended, not required): dms (engagement letter templates, the firm's policies and",
+    "procedures under document control)."
+  ],
+  "base": "base",
+  "requires": ["accounting>=1", "crm>=14", "correspondence>=1"],
+  "types": {
+    "Client": {
+      "remark": [
+        "The firm's client numbers: TW-0001 on (the module's own series for a Client is CL-0001), and its invoices'",
+        "TW-2026-0001 (the module's is INV-2026-0001). Say the pattern before the first client is made: records keep the number",
+        "they were given."
+      ],
+      "number": "TW-{seq:04}"
+    },
+    "Invoice": {
+      "number": "TW-{year}-{seq:04}"
+    }
+  },
+  "organization": {
+    "remark": "requires_core: types.<Id> number: the organization says the pattern of a module's number series (core contract 1.19)",
+    "requires_core": "1.19",
+    "id": "tidewater",
+    "name": "Tidewater Chartered Professional Accountants",
+    "jurisdiction": "Nova Scotia, Canada",
+    "privacy_law": "PIPEDA (Personal Information Protection and Electronic Documents Act)",
+    "data_residency": "Canada",
+    "timezone": "America/Halifax",
+    "escalation_role": "accounting-manager",
+    "message_class": "correspondence",
+    "free_text_class": "correspondence",
+    "notes": [
+      "Agents here do the preparation: they sort and read slips, chase what is missing, compare with last year,",
+      "draft returns and client messages, and flag what changed. People review every return and approve anything over the",
+      "risk line. Only a partner files, from the firm's tax software, and records it here by signing: Nova sends nothing",
+      "to the CRA. No agent ever signs, files, or tells a client what they owe as final."
+    ],
+    "agent_rules": [
+      "You never sign, file, or tell a client a return is final: a person reviews and a partner files.",
+      "You never give tax planning or legal advice: a question that needs a judgement is escalated to a person.",
+      "A SIN or business number is never written in a message."
+    ],
+    "accounting": {
+      "remark": [
+        "What the accounting module reads of the firm: its name in what it writes (letters, reports), where it is, how a slip",
+        "read from a photo is checked, which engagements get a quality review, and its fees by service.",
+        "A T4's CPP may be a part year's (an employee who started in the year has less of the exemption): t4_full_year = true",
+        "holds every T4 to a full year of regular pay (its CPP the full year's to the dollar, box 26 box 14 up to the maximum),",
+        "for a firm whose clients' T4s all are; any other goes to a person. quality_review: which kinds of assurance are given",
+        "an engagement quality review (CSQM 2), by a partner who is not on the engagement team, signed before the report is",
+        "dated."
+      ],
+      "firm": "Tidewater CPA",
+      "place": "Halifax, Nova Scotia",
+      "slips": {
+        "t4_full_year": false
+      },
+      "assurance": {
+        "quality_review": ["audit"]
+      },
+      "fees": {
+        "t1": 350,
+        "bookkeeping": 400,
+        "t2": 2400,
+        "gst-hst": 300,
+        "payroll": 150,
+        "compilation": 2800,
+        "review": 6500,
+        "audit": 15000
+      }
+    },
+    "outbox": {
+      "email": {
+        "remark": "How long a queued message may wait for its delivery connector before someone sends it by hand.",
+        "deadline_minutes": 240,
+        "deliver_role": "accounting-admin",
+        "task": "Email this to {to}"
+      },
+      "portal": {
+        "deadline_minutes": 240,
+        "deliver_role": "accounting-admin",
+        "task": "Reach the client another way"
+      }
+    },
+    "crm": {
+      "remark": [
+        "The crm module (leads and proposals before a client signs an engagement): the services an",
+        "enquiry may be about, for the agent that reads it to pick from, and what a won enquiry opens. A won enquiry from a",
+        "business (it named one) opens a Business client, else an Individual, with the name and contact details it gave and",
+        "a note of what they asked and their consent; then, when it was about one of the firm's services, that service's",
+        "engagement for the year, which a partner accepts first, as every engagement (engagement workflow). The enquiry's",
+        "Became points at the client."
+      ],
+      "services": [
+        {
+          "value": "t1",
+          "label": "Personal tax (T1)"
+        },
+        {
+          "value": "bookkeeping",
+          "label": "Monthly bookkeeping"
+        },
+        {
+          "value": "t2",
+          "label": "Corporate year-end (T2)"
+        },
+        {
+          "value": "gst-hst",
+          "label": "GST/HST returns"
+        },
+        {
+          "value": "payroll",
+          "label": "Payroll"
+        }
+      ],
+      "won": [
+        {
+          "id": "client",
+          "type": "Business",
+          "when": "record.organisation",
+          "values": {
+            "name": "{{record.organisation}}",
+            "email": "{{record.email}}",
+            "phone": "{{record.phone}}",
+            "services": "{{enquiry.services}}",
+            "active": true,
+            "notes": "Came to the firm as the enquiry {{enquiry.reference}}, from {{record.name}} of {{record.organisation}}, won {{run.today}}. They asked: {{record.message}} Consent to messages: {{enquiry.consent}}."
+          }
+        },
+        {
+          "id": "client",
+          "type": "Individual",
+          "values": {
+            "name": "{{record.name}}",
+            "email": "{{record.email}}",
+            "phone": "{{record.phone}}",
+            "services": "{{enquiry.services}}",
+            "active": true,
+            "notes": "Came to the firm as the enquiry {{enquiry.reference}}, won {{run.today}}. They asked: {{record.message}} Consent to messages: {{enquiry.consent}}."
+          }
+        },
+        {
+          "id": "engagement",
+          "type": "Engagement",
+          "when": "record.service in ['t1', 'bookkeeping', 't2', 'gst-hst', 'payroll']",
+          "values": {
+            "client": "{{client.reference}}",
+            "client_name": "{{enquiry.who}}",
+            "service": "{{record.service}}",
+            "year": "{{enquiry.year}}"
+          }
+        }
+      ]
+    }
+  },
+  "subjects": [
+    {
+      "remark": "subject",
+      "type": "Client",
+      "label": "Client",
+      "plural": "Clients",
+      "path": "clients",
+      "registered_event": "client.registered",
+      "register_label": "Open a client file"
+    }
+  ],
+  "grants": {
+    "accounting-partner": {
+      "remark": [
+        "grants",
+        "Who may change the firm's policy and its people: the partners, and a second policy owner so approvals never wait on",
+        "one person (the manager). What each role may read and write is the accounting module's."
+      ],
+      "policy_owner": true,
+      "member_admin": true
+    },
+    "accounting-manager": {
+      "policy_owner": true
+    }
+  },
+  "calendar": {
+    "remark": [
+      "calendar",
+      "Office hours, and the filing deadlines the accounting module dates work by. Each deadline: a month and day of the year after the",
+      "tax year (T1) or counted from a fiscal year end (later sections). `who` says whom it applies to."
+    ],
+    "slot_minutes": 30,
+    "hours": {
+      "mon": ["08:30", "17:00"],
+      "tue": ["08:30", "17:00"],
+      "wed": ["08:30", "17:00"],
+      "thu": ["08:30", "17:00"],
+      "fri": ["08:30", "16:00"]
+    },
+    "deadlines": [
+      {
+        "remark": "T1 deadlines",
+        "id": "t1-filing",
+        "label": "T1 filing deadline",
+        "service": "t1",
+        "month": 4,
+        "day": 30,
+        "who": "everyone"
+      },
+      {
+        "id": "t1-filing-self-employed",
+        "label": "T1 filing deadline (self-employed and their spouses)",
+        "service": "t1",
+        "month": 6,
+        "day": 15,
+        "who": "self-employed"
+      },
+      {
+        "remark": [
+          "BOOKS deadlines: none yet.",
+          "T2 deadlines: none yet.",
+          "GST-PAYROLL deadlines: none yet."
+        ],
+        "id": "t1-balance",
+        "label": "T1 balance owing due (everyone, self-employed too)",
+        "service": "t1",
+        "month": 4,
+        "day": 30,
+        "who": "everyone"
+      }
+    ]
+  },
+  "portal": {
+    "remark": [
+      "portal",
+      "The client portal (nova portal serve; docs/portal.md). A client signs in with their client number, date of",
+      "birth and a code by email, and may approve a return (the T183 authorisation) or sign an engagement. It never",
+      "books time. A company's return is approved by its owner, signed in as themselves."
+    ],
+    "member": "client-portal",
+    "title": "Tidewater CPA: client portal",
+    "welcome": "Send us everything for your return (slips, receipts, statements), approve your return, or sign this year's engagement.",
+    "privacy": "What you give here is used only for your work with Tidewater CPA, under PIPEDA: what you send and answer, to do the work you engage us for (your returns, your financial statements); an enquiry, to reply to it (and to send you our news, if you ask for it). It is all kept in Canada and worked on here: our agents run on the firm's own model, in Canada, and a person at the firm checks their work.",
+    "contact_line": "For anything else, call the office at 902-555-0140.",
+    "wording": {
+      "requested": "Thank you: we have your answer. If you asked a question, we will contact you within one working day.",
+      "request_next": "We will contact you within one working day.",
+      "front": "Client portal",
+      "home": "Your page",
+      "coming_up": "Appointments",
+      "nothing_coming": "None booked. To meet with us, call the office.",
+      "choose": "Approve or sign",
+      "sign_in": "Sign in to approve your return or sign your engagement",
+      "sign_in_send": "Sign in to send us your documents, approve your return or sign your engagement"
+    },
+    "identity": {
+      "remark": "type: individuals sign in (a business has no date of birth); registering online makes one",
+      "type": "Individual",
+      "check": [
+        {
+          "field": "birth_date",
+          "autocomplete": "bday"
+        }
+      ],
+      "identifier_label": "Client number",
+      "identifier_help": "On every letter from us, for example TW-0042."
+    },
+    "code": {
+      "channel": "email",
+      "minutes": 10,
+      "length": 6
+    },
+    "kinds": {
+      "approve-return": {
+        "label": "Approve my tax return",
+        "description": "Your return is ready: read the summary we sent you, then authorise us to file it (form T183).",
+        "mode": "request",
+        "slot": "none",
+        "workflow": "accounting-client-sign",
+        "about": {
+          "type": "T1Return",
+          "when": "record.status in ['with-client', 't183-overdue'] and record.t183_signed_on == null",
+          "input": "about"
+        },
+        "questions": [
+          {
+            "input": "answer",
+            "label": "Your answer",
+            "choices": {
+              "approve": "I have read the summary and authorise Tidewater CPA to file my return electronically (T183)",
+              "question": "I have a question first"
+            }
+          }
+        ],
+        "max_upcoming": 3
+      },
+      "sign-engagement": {
+        "label": "Sign this year's engagement",
+        "description": "What we will do for you this year, and our fee. Signing lets us start.",
+        "mode": "request",
+        "slot": "none",
+        "workflow": "accounting-client-sign",
+        "about": {
+          "type": "Engagement",
+          "when": "record.status in ['proposed', 'overdue'] and record.client_signed_on == null",
+          "input": "about"
+        },
+        "questions": [
+          {
+            "input": "answer",
+            "label": "Your answer",
+            "choices": {
+              "approve": "I have read the engagement letter and accept it",
+              "question": "I have a question first"
+            }
+          }
+        ],
+        "max_upcoming": 3
+      },
+      "approve-statements": {
+        "label": "Approve your financial statements",
+        "description": "Your financial statements for the year, as we prepared them from your books (attached to our message). Approving them says they are yours to give to your bank or shareholders.",
+        "mode": "request",
+        "slot": "none",
+        "workflow": "accounting-client-sign",
+        "max_upcoming": 3,
+        "about": {
+          "type": "FinancialStatements",
+          "when": "record.status in ['with-client', 'approval-overdue'] and record.client_signed_on == null",
+          "input": "about"
+        },
+        "questions": [
+          {
+            "input": "answer",
+            "label": "Your answer",
+            "choices": {
+              "approve": "I have read the financial statements and approve them",
+              "question": "I have a question first"
+            }
+          }
+        ]
+      },
+      "sign-representations": {
+        "label": "Sign management's representations",
+        "description": "The letter in which management confirms in writing what it told us during our review or audit of your financial statements (attached to our message). Signing it is the last step before our report.",
+        "mode": "request",
+        "slot": "none",
+        "workflow": "accounting-client-sign",
+        "max_upcoming": 3,
+        "about": {
+          "type": "RepresentationLetter",
+          "when": "record.status in ['with-client', 'overdue'] and record.client_signed_on == null",
+          "input": "about"
+        },
+        "questions": [
+          {
+            "input": "answer",
+            "label": "Your answer",
+            "choices": {
+              "approve": "I have read the representation letter and sign it for management",
+              "question": "I have a question first"
+            }
+          }
+        ]
+      },
+      "tax-questions": {
+        "remark": [
+          "The questions about the client's year that the return needs beyond their slips: answered once a year, for a return",
+          "still gathering. Each is a choice, a figure or a date (nothing in their own words, so nothing to screen); what they",
+          "do not know they leave blank, and the office asks."
+        ],
+        "label": "Answer the questions about your year",
+        "description": "A few questions your return needs beyond your slips: your family, where you lived, a business or a rental, a home office. Leave blank what does not apply or you do not know.",
+        "mode": "request",
+        "slot": "none",
+        "workflow": "accounting-t1-questions",
+        "about": {
+          "type": "T1Return",
+          "when": "record.status in ['organizer', 'gathering', 'chasing', 'reminded', 'slips-missing'] and record.questions_answered_on == null",
+          "input": "about"
+        },
+        "max_upcoming": 3,
+        "questions": [
+          {
+            "input": "marital_status",
+            "label": "Your marital status on December 31",
+            "choices": {
+              "single": "Single",
+              "married": "Married",
+              "common-law": "Living common-law",
+              "separated": "Separated",
+              "divorced": "Divorced",
+              "widowed": "Widowed"
+            }
+          },
+          {
+            "input": "spouse_net_income",
+            "label": "Your spouse's or partner's net income for the year (line 23600 of their return), if you know it"
+          },
+          {
+            "input": "spouse_working_income",
+            "label": "Their income from work: employment, plus any self-employment profit"
+          },
+          {
+            "input": "children_under_7",
+            "label": "How many of your children were under 7 at the end of the year"
+          },
+          {
+            "input": "children_7_to_16",
+            "label": "How many were 7 to 16"
+          },
+          {
+            "input": "young_child_months",
+            "label": "For each child under 6, the months of the year they were under 6, added up (12 for each child under 6 all year)"
+          },
+          {
+            "input": "eligible_dependant",
+            "label": "If you have no spouse or partner: do you support a child, parent or grandparent who lives with you?",
+            "choices": {
+              "no": "No",
+              "yes": "Yes"
+            }
+          },
+          {
+            "input": "dependant_net_income",
+            "label": "That dependant's net income for the year (0 if none)"
+          },
+          {
+            "input": "dependant_special",
+            "label": "Do you pay support for them, share their custody, or do they have an impairment?",
+            "choices": {
+              "no": "No",
+              "yes": "Yes"
+            }
+          },
+          {
+            "input": "province",
+            "label": "Where you lived on December 31",
+            "choices": {
+              "NS": "Nova Scotia",
+              "other": "Another province or territory"
+            }
+          },
+          {
+            "input": "moved",
+            "label": "Did you move to or from another province during the year?",
+            "choices": {
+              "no": "No",
+              "yes": "Yes"
+            }
+          },
+          {
+            "input": "resident",
+            "label": "Did you live in Canada all year?",
+            "choices": {
+              "yes": "Yes",
+              "no": "No"
+            }
+          },
+          {
+            "input": "full_time_student",
+            "label": "Were you a full-time student for more than 13 weeks of the year?",
+            "choices": {
+              "no": "No",
+              "yes": "Yes"
+            }
+          },
+          {
+            "input": "self_employed",
+            "label": "Were you self-employed, or did you run a business on the side?",
+            "choices": {
+              "no": "No",
+              "yes": "Yes"
+            }
+          },
+          {
+            "input": "business_income_type",
+            "label": "If so, what kind of work is it?",
+            "choices": {
+              "business": "A business",
+              "professional": "A profession (doctor, lawyer, accountant, ...)",
+              "commission": "Commission sales"
+            }
+          },
+          {
+            "input": "home_office",
+            "label": "If so, did you work from an office at home?",
+            "choices": {
+              "no": "No",
+              "yes": "Yes"
+            }
+          },
+          {
+            "input": "office_area",
+            "label": "The office's area (square feet)"
+          },
+          {
+            "input": "home_area",
+            "label": "Your whole home's area (square feet)"
+          },
+          {
+            "input": "vehicle_business_km",
+            "label": "Kilometres you drove for the business"
+          },
+          {
+            "input": "vehicle_total_km",
+            "label": "Kilometres you drove in all in the year"
+          },
+          {
+            "input": "rental",
+            "label": "Did you rent out a property (a home, an apartment, a room)?",
+            "choices": {
+              "no": "No",
+              "yes": "Yes"
+            }
+          },
+          {
+            "input": "rental_share",
+            "label": "Your share of the rental, as a percentage (100 if it is all yours)"
+          },
+          {
+            "input": "rrsp_limit",
+            "label": "Your RRSP deduction limit (on last year's notice of assessment)"
+          },
+          {
+            "input": "instalments_paid",
+            "label": "Tax instalments you paid for the year, if any"
+          },
+          {
+            "input": "foreign_property",
+            "label": "Did you own property outside Canada costing over $100,000 in all, at any time in the year?",
+            "choices": {
+              "no": "No",
+              "yes": "Yes"
+            }
+          },
+          {
+            "input": "foreign_income",
+            "label": "Did you have income from outside Canada?",
+            "choices": {
+              "no": "No",
+              "yes": "Yes"
+            }
+          },
+          {
+            "input": "sold_property",
+            "label": "Did you sell a home, land or other property (not shares in an investment account)?",
+            "choices": {
+              "no": "No",
+              "yes": "Yes"
+            }
+          },
+          {
+            "input": "pension_split",
+            "label": "Do you and your spouse want to split pension income?",
+            "choices": {
+              "no": "No",
+              "yes": "Yes"
+            }
+          }
+        ]
+      }
+    },
+    "checklists": {
+      "needed": {
+        "remark": [
+          "What a client still has to send or answer for a return being gathered, on their page: the hub keeps the list as",
+          "their slips, statements and answers come in (refresh_still_needed)."
+        ],
+        "type": "T1Return",
+        "label": "Still needed for your return",
+        "items": "still_needed",
+        "when": "record.status in ['organizer', 'gathering', 'chasing', 'reminded', 'slips-missing']",
+        "intro": "What we still need from you. Send documents with \"Send us your documents\", and answer questions with \"Answer the questions about your year\".",
+        "done": "We have everything we asked for. Thank you: we will tell you when your return is ready to approve."
+      }
+    },
+    "uploads": {
+      "slips": {
+        "remark": [
+          "What a client sends: each file a document of theirs, received from the portal today, which document-intake sorts",
+          "into the slips in it (each read by slip-intake) and the bank and card statements in it, read line by line."
+        ],
+        "label": "Send us your documents",
+        "description": "Everything for your return, as PDFs or photos: T4s, T5s and other slips, RRSP, donation, medical and childcare receipts, bank and investment statements, your notice of assessment. Several slips scanned together in one PDF are fine: we sort them. Bank and card statements can be the PDFs your bank gives you, or CSV or OFX (QFX) files downloaded from its website: we read every line of those.",
+        "type": "ReceivedDocument",
+        "accept": ["pdf", "picture", "csv", "ofx"],
+        "file": "file",
+        "values": {
+          "status": "received",
+          "source": "portal"
+        },
+        "today": ["received_on"],
+        "max_files": 20,
+        "per_day": 100,
+        "notice": "Tidewater CPA keeps what you send in Canada, and reads it here: our agents run on the firm's own model, in Canada, and nothing you send is worked on anywhere else. A person at the firm checks every return, and a partner signs it."
+      }
+    }
+  },
+  "record_labels": {
+    "Client": "Client",
+    "Individual": "Individual",
+    "Business": "Business",
+    "Relationship": "Relationship",
+    "Engagement": "Engagement",
+    "ReceivedDocument": "Document received",
+    "TaxSlip": "Slip or document",
+    "Receipt": "Receipt",
+    "Statement": "Statement",
+    "T1Return": "T1 return",
+    "Invoice": "Invoice",
+    "Communication": "Message",
+    "TaxRate": "Tax rate"
+  },
+  "members": [
+    {
+      "remark": [
+        "members",
+        "People first; every agent and service has a person as sponsor, accountable for what it does."
+      ],
+      "id": "anne",
+      "name": "Anne Saulnier, CPA",
+      "title": "Partner",
+      "roles": ["accounting-partner"],
+      "owner": true
+    },
+    {
+      "id": "nicole",
+      "name": "Nicole Gallant, CPA",
+      "title": "Partner (engagement quality reviewer)",
+      "roles": ["accounting-partner"]
+    },
+    {
+      "id": "rob",
+      "name": "Rob MacIntyre, CPA",
+      "title": "Tax manager",
+      "roles": ["accounting-manager"]
+    },
+    {
+      "id": "priya",
+      "name": "Priya Das, CPA",
+      "title": "Senior accountant",
+      "roles": ["accounting-senior"]
+    },
+    {
+      "id": "ethan",
+      "name": "Ethan Boudreau",
+      "title": "Staff accountant",
+      "roles": ["accounting-staff"]
+    },
+    {
+      "id": "colleen",
+      "name": "Colleen Fraser",
+      "title": "Bookkeeper",
+      "roles": ["accounting-bookkeeper"]
+    },
+    {
+      "id": "marc",
+      "name": "Marc Gaudet",
+      "title": "Payroll administrator",
+      "roles": ["accounting-payroll-admin"]
+    },
+    {
+      "id": "sophie",
+      "name": "Sophie Comeau",
+      "title": "Office administrator",
+      "roles": ["accounting-admin"]
+    },
+    {
+      "remark": [
+        "FOUNDATION and T1 agents",
+        "a slip that is a photo is read first by a model made to read documents (GLM-OCR reads its words, and a T4's boxes),",
+        "and answered from what it read; with no reading model it is shown to a model that can see it (qwen3.5:4b). Anything",
+        "else is read with the hub's default model"
+      ],
+      "id": "documents-agent",
+      "kind": "agent",
+      "name": "Documents agent",
+      "title": "Sends organizers, reads slips, chases what is missing",
+      "sponsor": "sophie",
+      "roles": ["accounting-document-clerk"],
+      "profile": {
+        "max_risk": "low",
+        "skills": [
+          "accounting-engagement-letter",
+          "accounting-t1-organizer",
+          "accounting-document-sort",
+          "accounting-slip-extract",
+          "accounting-receipt-read",
+          "accounting-slip-chase"
+        ],
+        "vision_model": "ollama/qwen3.5:4b",
+        "reading_model": "ollama/glm-ocr"
+      }
+    },
+    {
+      "remark": [
+        "the senior, who would draft a return by hand, answers for the agent's drafts over the risk line (approving one is",
+        "doing it, for separation of duties): the manager reviews them"
+      ],
+      "id": "tax-agent",
+      "kind": "agent",
+      "name": "Tax preparation agent",
+      "title": "Drafts returns and client letters for review",
+      "sponsor": "priya",
+      "roles": ["accounting-tax-preparer"],
+      "profile": {
+        "max_risk": "high",
+        "skills": ["accounting-t1-draft", "accounting-t1-client-letter"]
+      }
+    },
+    {
+      "remark": [
+        "BOOKS agents",
+        "ASSURANCE agents"
+      ],
+      "id": "bookkeeping-agent",
+      "kind": "agent",
+      "name": "Bookkeeping agent",
+      "title": "Categorises transactions and proposes reconciliations",
+      "sponsor": "colleen",
+      "roles": ["accounting-bookkeeping-assistant"],
+      "profile": {
+        "max_risk": "medium",
+        "skills": [
+          "accounting-statement-categorise",
+          "accounting-receipt-categorise",
+          "accounting-account-map",
+          "accounting-statement-notes",
+          "accounting-management-commentary"
+        ]
+      }
+    },
+    {
+      "remark": [
+        "drafts the memos on an engagement file, and a review's questions for management (its words: code puts every figure",
+        "there); the senior, who would write them by hand and does not review them, answers for it. It runs on the hub's own",
+        "model, on the premises",
+        "T2 agents: none yet.",
+        "GST-PAYROLL agents: none yet."
+      ],
+      "id": "assurance-agent",
+      "kind": "agent",
+      "name": "Assurance agent",
+      "title": "Drafts the memos on an engagement file",
+      "sponsor": "priya",
+      "roles": ["accounting-assurance-assistant"],
+      "profile": {
+        "max_risk": "low",
+        "skills": ["accounting-assurance-memo", "accounting-assurance-inquiries"]
+      }
+    },
+    {
+      "remark": "Services",
+      "id": "client-portal",
+      "kind": "service",
+      "name": "Client portal",
+      "sponsor": "sophie",
+      "roles": ["accounting-client-portal"]
+    }
+  ]
+}

@@ -1,0 +1,209 @@
+{
+  "remark": [
+    "The production record of one lot or serial built (ISO 13485 7.5.1, 7.5.8, 7.5.9, 8.2.6; 21 CFR 820 as the QMSR",
+    "keeps it; before the QMSR it was the device history record, hence its id and key): what was built, when and how",
+    "many, which build made it (its genealogy is the build's: inventory), the master record's documents as they stood,",
+    "every acceptance test and its result, the label and UDI, and any deviation. Production completes it; quality, who",
+    "did not build it, releases the lot or rejects it. A lot is released only when every acceptance test passed; one",
+    "that failed a test and cannot be reworked, quality rejects while it is still in production."
+  ],
+  "id": "DeviceHistoryRecord",
+  "key": "DHR",
+  "label": "Production record",
+  "plural": "Production records",
+  "data_class": "production",
+  "strict": true,
+  "title": "{number}[, lot {lot}]",
+  "date": "built_on",
+  "flag": "status",
+  "order": 50,
+  "workflow": {
+    "id": "md-dhr",
+    "when": "not (record.status in ['released', 'rejected'])"
+  },
+  "summary": "The record of one lot or serial built: its acceptance results, its label, and quality's release.",
+  "number": {
+    "field": "number",
+    "pattern": "DHR-{year}-{seq:04}",
+    "date": "built_on"
+  },
+  "field": [
+    {
+      "name": "number",
+      "label": "Record number",
+      "type": "string"
+    },
+    {
+      "name": "device",
+      "type": "reference",
+      "target": ["Device"],
+      "rel": "subject",
+      "required": true
+    },
+    {
+      "name": "lot",
+      "label": "Lot or serial",
+      "required": true,
+      "max_length": 40,
+      "match": true
+    },
+    {
+      "name": "build",
+      "type": "reference",
+      "target": ["Build"],
+      "rel": "built-by",
+      "help": "the inventory build that made it: what went into it, lot by lot"
+    },
+    {
+      "name": "built_on",
+      "label": "Built on",
+      "type": "date",
+      "required": true
+    },
+    {
+      "name": "quantity",
+      "type": "number",
+      "min": 1,
+      "required": true
+    },
+    {
+      "name": "builder",
+      "label": "Built by",
+      "type": "member",
+      "required": true
+    },
+    {
+      "name": "documents",
+      "label": "Master record documents used",
+      "type": "reference",
+      "list": true,
+      "target": ["Document"],
+      "rel": "built-to",
+      "pin": true,
+      "help": "the documents it was built and accepted by, at the revision they were in when it was built"
+    },
+    {
+      "name": "acceptance",
+      "label": "Acceptance tests",
+      "type": "table",
+      "column": [
+        {
+          "name": "test",
+          "required": true
+        },
+        {
+          "name": "specification"
+        },
+        {
+          "name": "result"
+        },
+        {
+          "name": "equipment",
+          "label": "Equipment used"
+        },
+        {
+          "name": "passed",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "name": "udi",
+      "label": "UDI on the label",
+      "max_length": 80,
+      "help": "the UDI printed on its label: its device identifier and the lot or serial"
+    },
+    {
+      "name": "deviations",
+      "type": "text",
+      "help": "every departure from the master record, and who approved it; none, if there were none"
+    },
+    {
+      "name": "released_by",
+      "label": "Released by",
+      "type": "member"
+    },
+    {
+      "name": "released_on",
+      "label": "Released on",
+      "type": "date"
+    },
+    {
+      "name": "rejected_because",
+      "label": "Why it was rejected",
+      "type": "text",
+      "by": "move",
+      "show": true
+    },
+    {
+      "name": "status",
+      "type": "choice",
+      "choices": ["in-production", "release-review", "released", "rejected"]
+    }
+  ],
+  "lifecycle": {
+    "field": "status",
+    "initial": "in-production",
+    "locked": ["release-review", "released", "rejected"],
+    "final": ["released", "rejected"],
+    "abandoned": {
+      "in-production": "in-production",
+      "release-review": "in-production"
+    },
+    "transition": [
+      {
+        "remark": "what goes for release: every acceptance test recorded and passed, the label's UDI, the deviations said",
+        "from": ["in-production"],
+        "to": "release-review",
+        "by": "workflow",
+        "label": "Submit for release",
+        "requires": ["udi", "deviations"],
+        "check": [
+          {
+            "must": "count(record.acceptance.*) > 0",
+            "message": "it records no acceptance tests"
+          },
+          {
+            "must": "count(record.acceptance.*, not it.passed) == 0",
+            "message": "a lot with a failed acceptance test is not submitted for release: record the nonconformance, then rework and retest it, or have quality reject it"
+          },
+          {
+            "must": "count(record.documents.*) > 0",
+            "message": "name the master record documents it was built to"
+          }
+        ]
+      },
+      {
+        "remark": [
+          "a lot that cannot be reworked is rejected by quality while it is still in production (md-dhr's complete lets it",
+          "through), signed as a rejection at release review is; its builder's work ends with it"
+        ],
+        "from": ["in-production"],
+        "to": "rejected",
+        "label": "Reject the lot",
+        "sign": "I reviewed this lot's production record: the lot is rejected",
+        "asks": ["rejected_because"],
+        "requires": ["rejected_because"]
+      },
+      {
+        "remark": "released by quality's signed decision (md-dhr): whoever signed it is stamped as its releaser",
+        "from": ["release-review"],
+        "to": "released",
+        "by": "workflow",
+        "label": "Release",
+        "stamp": ["released_by", "released_on"]
+      }
+    ]
+  },
+  "signature": [
+    {
+      "remark": [
+        "quality, who did not build it or write its record, rejects a lot in production (release review's own decision is",
+        "md-dhr's signed gate, whose rejection means the same)"
+      ],
+      "meaning": "I reviewed this lot's production record: the lot is rejected",
+      "roles": ["quality-manager"],
+      "not_by": ["record.builder", "record.editors"]
+    }
+  ]
+}

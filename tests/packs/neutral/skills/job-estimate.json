@@ -1,0 +1,17 @@
+{
+  "id": "job-estimate",
+  "title": "Estimate a yard job",
+  "instructions": "Read what the berth holder asked for and estimate the hours. Do not promise a date.",
+  "output": [
+    {
+      "name": "hours",
+      "type": "number",
+      "required": true
+    },
+    {
+      "name": "summary",
+      "type": "text",
+      "required": true
+    }
+  ]
+}

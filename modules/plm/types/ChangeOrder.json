@@ -1,0 +1,176 @@
+{
+  "remark": [
+    "A change order: why parts change, which parts (inventory's), requirements and documents it changes, and (when it",
+    "came from one) the CAPA it answers. It names the plm-change workflow, which walks its status from draft to",
+    "implemented: making one starts it, and a change order returned or rejected and revised is walked again from draft.",
+    "Approved, its parts and requirements are held in draft for their next revision and its documents are revised; once",
+    "the documents are all approved again it waits to be released (releasing), and releasing puts its parts back in use",
+    "and its requirements back to approved at their next revision."
+  ],
+  "id": "ChangeOrder",
+  "key": "ECO",
+  "label": "Change order",
+  "plural": "Change orders",
+  "data_class": "products",
+  "date": "raised",
+  "title": "{title}",
+  "flag": "status",
+  "order": 31,
+  "workflow": {
+    "id": "plm-change",
+    "when": "record.status in ['draft', 'review', 'approved', 'releasing', 'rejected']"
+  },
+  "summary": "A change to parts in use, their requirements and documents: reviewed, made at new revisions, released.",
+  "field": [
+    {
+      "name": "title",
+      "required": true,
+      "max_length": 200
+    },
+    {
+      "name": "reason",
+      "label": "Why",
+      "type": "markdown",
+      "required": true
+    },
+    {
+      "name": "raised",
+      "type": "date"
+    },
+    {
+      "name": "owner",
+      "type": "member"
+    },
+    {
+      "name": "opened",
+      "label": "Parts and documents opened",
+      "type": "boolean",
+      "by": "workflow"
+    },
+    {
+      "name": "status",
+      "type": "choice",
+      "choices": [
+        "draft",
+        "review",
+        "approved",
+        "releasing",
+        "implemented",
+        "rejected",
+        "cancelled"
+      ]
+    },
+    {
+      "name": "parts",
+      "label": "Parts changed",
+      "type": "list",
+      "help": "the parts (assemblies included) it changes: held in draft once it is approved, released at their next revision"
+    },
+    {
+      "name": "part",
+      "label": "Part changed",
+      "path": "parts.*",
+      "type": "reference",
+      "target": ["Part"],
+      "rel": "changes"
+    },
+    {
+      "name": "requirements",
+      "label": "Requirements changed",
+      "type": "list",
+      "help": "the approved requirements it changes: held in draft once it is approved, approved again at their next revision when it is released"
+    },
+    {
+      "name": "requirement",
+      "label": "Requirement changed",
+      "path": "requirements.*",
+      "type": "reference",
+      "target": ["Requirement"],
+      "rel": "revises"
+    },
+    {
+      "name": "documents",
+      "label": "Documents changed",
+      "type": "list"
+    },
+    {
+      "name": "document",
+      "label": "Document changed",
+      "path": "documents.*",
+      "type": "reference",
+      "target": ["Document"],
+      "rel": "affects"
+    },
+    {
+      "name": "capa",
+      "label": "From CAPA",
+      "type": "reference",
+      "target": ["CAPA"],
+      "rel": "answers"
+    },
+    {
+      "name": "impact",
+      "label": "Impact",
+      "type": "markdown",
+      "help": "what else it touches: stock on hand, assemblies the parts are used in, training, suppliers, people already given the product"
+    },
+    {
+      "remark": "by: the change board's (or product owner's) comment on its decision, kept on the change order",
+      "name": "decision",
+      "label": "Board's note",
+      "type": "text",
+      "by": "workflow",
+      "show": true
+    },
+    {
+      "remark": "by: given only in the move that asks for it: never on the edit form",
+      "name": "cancel_reason",
+      "label": "Why it was cancelled",
+      "type": "text",
+      "by": "move"
+    }
+  ],
+  "lifecycle": {
+    "remark": [
+      "abandoned: work cancelled part way: back to its author",
+      "locked: what was reviewed is what is released"
+    ],
+    "field": "status",
+    "initial": "draft",
+    "abandoned": {
+      "review": "draft",
+      "approved": "draft",
+      "releasing": "draft"
+    },
+    "locked": ["review", "approved", "releasing", "implemented", "cancelled"],
+    "transition": [
+      {
+        "from": ["draft"],
+        "to": "review",
+        "label": "Send for review",
+        "requires": ["reason"]
+      },
+      {
+        "remark": [
+          "Approving, rejecting, releasing and returning it are the plm-change workflow's edges; only the moves people make by",
+          "hand are listed here. Where cancelled work leaves it is abandoned, above."
+        ],
+        "from": ["rejected"],
+        "to": "draft",
+        "label": "Revise"
+      },
+      {
+        "remark": [
+          "from: not while the board has it: its review ends it",
+          "No signature: the plm-change workflow's review gate is where the change board signs its approval; a second",
+          "meaning on the record only said the same thing again."
+        ],
+        "from": ["draft", "rejected"],
+        "to": "cancelled",
+        "label": "Cancel",
+        "asks": ["cancel_reason"],
+        "requires": ["cancel_reason"]
+      }
+    ]
+  }
+}

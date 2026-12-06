@@ -1,0 +1,708 @@
+{
+  "id": "contracts-proposal",
+  "title": "Take a contract proposal to the agency's answer",
+  "summary": [
+    "A proposal for one solicitation topic, from picked to the agency's answer. The analyst agent drafts the application from the topic,",
+    "the month's review and the company's own pages; the SME reads it and keeps it (written on the proposal's own page; or has it redrafted once, or drops",
+    "it for an outline to write in); the SME reviews and improves it and sends it to management; a manager (picked when it is sent)",
+    "submits it or sends it back to the SME with a note (a comment on the proposal, one for each time it is sent back); the SME records the agency's answer, selected for award or not selected. It may be",
+    "withdrawn, with a reason, at any of those stages. The proposal's status is where this work is. The agent only drafts: its words are",
+    "text a stranger wrote, so nothing is written or moved before the SME decides."
+  ],
+  "record": "ContractProposal",
+  "start": {
+    "remark": [
+      "Started when the proposal is made (the type names this workflow), in `open`: the analyst's draft. A pass that ends where it",
+      "came back to an earlier state (management's send-back) starts again in SME review, by the diversion below.",
+      "",
+      "The analyst's steps (draft, redo) read words strangers wrote (the provider contracts-topic is listed in OUTSIDE): each is a low-risk",
+      "plain skill task whose state has exactly one way out, with no condition and nothing on it, to a state that is none of the",
+      "proposal's statuses and whose work is a person's alone, shown the draft. Only that decision and the edges out of it read what",
+      "the agent wrote and make the page or the move (web_access.work_problems)."
+    ],
+    "to": "open",
+    "label": "Picked from a batch",
+    "do": [
+      {
+        "id": "from-sme-review",
+        "title": "Sent back to the SME",
+        "when": "record.status == 'sme-review'",
+        "to": "sme-review"
+      }
+    ]
+  },
+  "state": [
+    {
+      "remark": "the analyst's draft",
+      "id": "open",
+      "label": "Drafting",
+      "tone": "active",
+      "work": [
+        {
+          "remark": "no `internet`: the company's pages are in the context and must not leave in a search",
+          "id": "draft",
+          "title": "Draft the application for the topic",
+          "kind": "task",
+          "role": "contracts-analyst",
+          "skill": "contracts-application",
+          "risk": "low",
+          "context": ["provider:contracts-topic", "provider:contracts-pages"],
+          "due": "2h",
+          "escalate_to": "contracts-manager",
+          "people_role": "contracts-sme",
+          "instructions": [
+            "Draft the application for the topic, from the topic, the month's review and the company's pages. You only",
+            "draft: the proposal's SME reads your draft and keeps it, asks for another, or drops it."
+          ]
+        }
+      ]
+    },
+    {
+      "remark": "the SME keeps it",
+      "id": "to-keep",
+      "label": "To keep or drop",
+      "tone": "attention",
+      "work": [
+        {
+          "remark": "skill: for its guard: keeping is refused once the proposal's body is kept",
+          "id": "read",
+          "title": "Read the draft application, then keep it, ask for another draft, or drop it",
+          "kind": "task",
+          "role": "contracts-sme",
+          "persons_only": true,
+          "assign_to": "{{record.sme}}",
+          "skill": "contracts-application",
+          "context": ["draft"],
+          "due": "3d",
+          "escalate_to": "contracts-manager",
+          "instructions": [
+            "Read the draft: an agent wrote it after reading the agency's words, and no person has checked it. Keep it to",
+            "write it on this page (you edit it there, with others, as any page), or ask for another draft (once) and say what to change,",
+            "or drop it to get an outline to write in yourself. Or withdraw the proposal."
+          ],
+          "fields": [
+            {
+              "name": "changes",
+              "label": "What to change",
+              "type": "text",
+              "required": true,
+              "outcomes": ["redraft"],
+              "help": "given to the analyst for its second draft; it does not see the first"
+            },
+            {
+              "name": "reason",
+              "label": "Why it is withdrawn",
+              "type": "text",
+              "required": true,
+              "outcomes": ["withdraw-draft"]
+            },
+            {
+              "name": "comment",
+              "label": "Note",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "remark": "one more draft",
+      "id": "redrafting",
+      "label": "Being redrafted",
+      "tone": "active",
+      "work": [
+        {
+          "id": "redo",
+          "title": "Draft the application again, with what the SME asked to change",
+          "kind": "task",
+          "role": "contracts-analyst",
+          "skill": "contracts-application",
+          "risk": "low",
+          "context": ["provider:contracts-topic", "provider:contracts-pages", "read.changes"],
+          "due": "2h",
+          "escalate_to": "contracts-manager",
+          "people_role": "contracts-sme",
+          "instructions": [
+            "The SME read a first draft and asked for another. Their note is in your context (changes): draft the application",
+            "again with it in mind. You are not shown the first draft."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "to-keep-again",
+      "label": "To keep or drop the second draft",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "read-again",
+          "title": "Read the second draft, then keep it or drop it",
+          "kind": "task",
+          "role": "contracts-sme",
+          "persons_only": true,
+          "assign_to": "{{record.sme}}",
+          "skill": "contracts-application",
+          "context": ["redo"],
+          "due": "3d",
+          "escalate_to": "contracts-manager",
+          "instructions": [
+            "The second draft: keep it to write it on this page, or drop it to get an outline to write in. There is no",
+            "third. Or withdraw the proposal."
+          ],
+          "fields": [
+            {
+              "name": "reason",
+              "label": "Why it is withdrawn",
+              "type": "text",
+              "required": true,
+              "outcomes": ["withdraw-again"]
+            },
+            {
+              "name": "comment",
+              "label": "Note",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "remark": "SME review",
+      "id": "sme-review",
+      "label": "SME review",
+      "tone": "active",
+      "work": [
+        {
+          "id": "sme",
+          "title": "Improve the application, then send it to management",
+          "kind": "task",
+          "role": "contracts-sme",
+          "persons_only": true,
+          "assign_to": "{{record.sme}}",
+          "due": "{{record.close_date}} - 10d",
+          "escalate_to": "contracts-manager",
+          "instructions": [
+            "Improve the application on this page until you would put your name to it, then send it to management: you pick the",
+            "manager. If management sent it back, their notes are in the comments on the proposal (the latest is the last). Or withdraw the proposal, with a reason."
+          ],
+          "fields": [
+            {
+              "name": "reason",
+              "label": "Why it is withdrawn",
+              "type": "text",
+              "required": true,
+              "outcomes": ["withdraw-sme"]
+            },
+            {
+              "name": "comment",
+              "label": "Note",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "remark": "management review",
+      "id": "management-review",
+      "label": "Management review",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "manage",
+          "title": "Review the proposal for management, then submit it or send it back",
+          "kind": "task",
+          "role": "contracts-manager",
+          "persons_only": true,
+          "due": "{{record.close_date}} - 3d",
+          "escalate_to": "contracts-lead",
+          "instructions": [
+            "Read the application on this page. Submit it to the agency (then say when and the confirmation the agency's portal gave),",
+            "or send it back to the SME with a note saying what to change, or withdraw the proposal, with a reason."
+          ],
+          "fields": [
+            {
+              "name": "submitted_on",
+              "label": "Submitted on",
+              "type": "date",
+              "required": true,
+              "outcomes": ["submitted"]
+            },
+            {
+              "name": "confirmation",
+              "label": "Confirmation",
+              "type": "string",
+              "outcomes": ["submitted"],
+              "help": "the confirmation number or note the agency's portal gave"
+            },
+            {
+              "name": "note",
+              "label": "What to change",
+              "type": "text",
+              "required": true,
+              "outcomes": ["send-back"],
+              "help": "added as a comment on the proposal for the SME"
+            },
+            {
+              "name": "reason",
+              "label": "Why it is withdrawn",
+              "type": "text",
+              "required": true,
+              "outcomes": ["withdraw-mgmt"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "remark": "the agency's answer",
+      "id": "submitted",
+      "label": "Submitted",
+      "tone": "waiting",
+      "work": [
+        {
+          "id": "answer",
+          "title": "Record the result when the agency tells you",
+          "kind": "task",
+          "role": "contracts-sme",
+          "persons_only": true,
+          "assign_to": "{{record.sme}}",
+          "instructions": [
+            "The proposal is with the agency. When they answer, record it: selected for award or not selected, the day you heard,",
+            "and what they said. Or withdraw the proposal, with a reason."
+          ],
+          "fields": [
+            {
+              "name": "result_on",
+              "label": "Answer received on",
+              "type": "date",
+              "required": true,
+              "outcomes": ["accept", "reject"]
+            },
+            {
+              "name": "result_note",
+              "label": "What the agency said",
+              "type": "text",
+              "outcomes": ["accept", "reject"]
+            },
+            {
+              "name": "reason",
+              "label": "Why it is withdrawn",
+              "type": "text",
+              "required": true,
+              "outcomes": ["withdraw-submitted"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "accepted",
+      "label": "Selected for award",
+      "tone": "done"
+    },
+    {
+      "id": "rejected",
+      "label": "Not selected",
+      "tone": "done"
+    },
+    {
+      "id": "withdrawn",
+      "label": "Withdrawn",
+      "tone": "done"
+    }
+  ],
+  "edge": [
+    {
+      "id": "drafted",
+      "label": "Drafted",
+      "from": "open",
+      "to": "to-keep"
+    },
+    {
+      "id": "keep",
+      "label": "Keep it",
+      "from": "to-keep",
+      "to": "sme-review",
+      "do": [
+        {
+          "id": "file",
+          "title": "Write the application on this page",
+          "action": "contracts.keep-application",
+          "params": {
+            "title": "{{draft.title}}",
+            "body": "{{draft.body}}",
+            "gaps": "{{draft.gaps}}",
+            "agent": "{{draft.by_name}}",
+            "person": "{{read.by_name}}",
+            "by": "{{read.by}}",
+            "outside": "{{draft.outside}}",
+            "date": "{{run.today}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "redraft",
+      "label": "Ask for another draft",
+      "from": "to-keep",
+      "to": "redrafting"
+    },
+    {
+      "id": "drop",
+      "label": "Drop it",
+      "from": "to-keep",
+      "to": "sme-review",
+      "do": [
+        {
+          "id": "outline",
+          "title": "Write an outline on this page to write in",
+          "action": "contracts.keep-application",
+          "params": {
+            "blank": true,
+            "person": "{{read.by_name}}",
+            "by": "{{read.by}}",
+            "date": "{{run.today}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "withdraw-draft",
+      "label": "Withdraw the proposal",
+      "from": "to-keep",
+      "to": "withdrawn",
+      "do": [
+        {
+          "id": "unkept-draft",
+          "title": "Put the unkept draft on this page",
+          "action": "contracts.keep-application",
+          "params": {
+            "withdrawn": true,
+            "title": "{{draft.title}}",
+            "body": "{{draft.body}}",
+            "gaps": "{{draft.gaps}}",
+            "agent": "{{draft.by_name}}",
+            "person": "{{read.by_name}}",
+            "by": "{{read.by}}",
+            "outside": "{{draft.outside}}",
+            "date": "{{run.today}}"
+          }
+        },
+        {
+          "id": "withdrawn-draft-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "withdrawn_reason": "{{read.reason}}"
+            }
+          }
+        },
+        {
+          "id": "lead-told-withdrawn-draft",
+          "title": "Tell the lead it was withdrawn",
+          "action": "contracts.tell",
+          "params": {
+            "ref": "{{run.record}}",
+            "reason": "{{read.reason}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "redrafted",
+      "label": "Drafted again",
+      "from": "redrafting",
+      "to": "to-keep-again"
+    },
+    {
+      "id": "keep-again",
+      "label": "Keep it",
+      "from": "to-keep-again",
+      "to": "sme-review",
+      "do": [
+        {
+          "id": "file-again",
+          "title": "Write the application on this page",
+          "action": "contracts.keep-application",
+          "params": {
+            "title": "{{redo.title}}",
+            "body": "{{redo.body}}",
+            "gaps": "{{redo.gaps}}",
+            "agent": "{{redo.by_name}}",
+            "person": "{{read-again.by_name}}",
+            "by": "{{read-again.by}}",
+            "outside": "{{redo.outside}}",
+            "date": "{{run.today}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "drop-again",
+      "label": "Drop it",
+      "from": "to-keep-again",
+      "to": "sme-review",
+      "do": [
+        {
+          "id": "outline-again",
+          "title": "Write an outline on this page to write in",
+          "action": "contracts.keep-application",
+          "params": {
+            "blank": true,
+            "person": "{{read-again.by_name}}",
+            "by": "{{read-again.by}}",
+            "date": "{{run.today}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "withdraw-again",
+      "label": "Withdraw the proposal",
+      "from": "to-keep-again",
+      "to": "withdrawn",
+      "do": [
+        {
+          "id": "unkept-draft-again",
+          "title": "Put the unkept draft on this page",
+          "action": "contracts.keep-application",
+          "params": {
+            "withdrawn": true,
+            "title": "{{redo.title}}",
+            "body": "{{redo.body}}",
+            "gaps": "{{redo.gaps}}",
+            "agent": "{{redo.by_name}}",
+            "person": "{{read-again.by_name}}",
+            "by": "{{read-again.by}}",
+            "outside": "{{redo.outside}}",
+            "date": "{{run.today}}"
+          }
+        },
+        {
+          "id": "withdrawn-again-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "withdrawn_reason": "{{read-again.reason}}"
+            }
+          }
+        },
+        {
+          "id": "lead-told-withdrawn-again",
+          "title": "Tell the lead it was withdrawn",
+          "action": "contracts.tell",
+          "params": {
+            "ref": "{{run.record}}",
+            "reason": "{{read-again.reason}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "to-management",
+      "label": "Send to management",
+      "from": "sme-review",
+      "to": "management-review"
+    },
+    {
+      "id": "withdraw-sme",
+      "label": "Withdraw the proposal",
+      "from": "sme-review",
+      "to": "withdrawn",
+      "do": [
+        {
+          "id": "withdrawn-sme-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "withdrawn_reason": "{{sme.reason}}"
+            }
+          }
+        },
+        {
+          "id": "lead-told-withdrawn-sme",
+          "title": "Tell the lead it was withdrawn",
+          "action": "contracts.tell",
+          "params": {
+            "ref": "{{run.record}}",
+            "reason": "{{sme.reason}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "submitted",
+      "label": "Submitted to the agency",
+      "from": "management-review",
+      "to": "submitted",
+      "do": [
+        {
+          "id": "submitted-said",
+          "title": "Write down the submission",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "submitted_on": "{{manage.submitted_on}}",
+              "confirmation": "{{manage.confirmation}}",
+              "manager": "{{manage.by}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "remark": "an edge back to SME review ends this pass; the next one starts there (the diversion in start)",
+      "id": "send-back",
+      "label": "Send back to the SME",
+      "from": "management-review",
+      "to": "sme-review",
+      "do": [
+        {
+          "id": "sent-back-said",
+          "title": "Write the note as a comment on the proposal",
+          "action": "record.comment",
+          "params": {
+            "by": "{{manage.by}}",
+            "body": "Sent back to the SME: {{manage.note}}"
+          }
+        },
+        {
+          "id": "sent-back-by",
+          "title": "Write who sent it back",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "manager": "{{manage.by}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "withdraw-mgmt",
+      "label": "Withdraw the proposal",
+      "from": "management-review",
+      "to": "withdrawn",
+      "do": [
+        {
+          "id": "withdrawn-mgmt-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "withdrawn_reason": "{{manage.reason}}",
+              "manager": "{{manage.by}}"
+            }
+          }
+        },
+        {
+          "id": "lead-told-withdrawn-mgmt",
+          "title": "Tell the lead it was withdrawn",
+          "action": "contracts.tell",
+          "params": {
+            "ref": "{{run.record}}",
+            "reason": "{{manage.reason}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "accept",
+      "label": "Selected for award",
+      "from": "submitted",
+      "to": "accepted",
+      "do": [
+        {
+          "id": "accepted-said",
+          "title": "Write down the answer",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "result_on": "{{answer.result_on}}",
+              "result_note": "{{answer.result_note}}"
+            }
+          }
+        },
+        {
+          "id": "accepted-told",
+          "title": "Tell the lead and managers the answer",
+          "action": "contracts.tell",
+          "params": {
+            "ref": "{{run.record}}",
+            "managers": true,
+            "answer": "Selected for award"
+          }
+        }
+      ]
+    },
+    {
+      "id": "reject",
+      "label": "Not selected",
+      "from": "submitted",
+      "to": "rejected",
+      "do": [
+        {
+          "id": "rejected-said",
+          "title": "Write down the answer",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "result_on": "{{answer.result_on}}",
+              "result_note": "{{answer.result_note}}"
+            }
+          }
+        },
+        {
+          "id": "rejected-told",
+          "title": "Tell the lead and managers the answer",
+          "action": "contracts.tell",
+          "params": {
+            "ref": "{{run.record}}",
+            "managers": true,
+            "answer": "Not selected"
+          }
+        }
+      ]
+    },
+    {
+      "id": "withdraw-submitted",
+      "label": "Withdraw the proposal",
+      "from": "submitted",
+      "to": "withdrawn",
+      "do": [
+        {
+          "id": "withdrawn-submitted-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "withdrawn_reason": "{{answer.reason}}"
+            }
+          }
+        },
+        {
+          "id": "lead-told-withdrawn-submitted",
+          "title": "Tell the lead it was withdrawn",
+          "action": "contracts.tell",
+          "params": {
+            "ref": "{{run.record}}",
+            "reason": "{{answer.reason}}"
+          }
+        }
+      ]
+    }
+  ]
+}

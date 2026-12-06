@@ -1,0 +1,239 @@
+{
+  "remark": [
+    "Clinic: a family medicine organization's clinical work. Its record types are FHIR R4 resources (Patient, Encounter,",
+    "Observation...), so they can move to Medplum unchanged; its workflows walk those records (a visit from booking to",
+    "the claim, a lab result from the lab's feed to the patient, a renewal, a referral, a patient's question, a new",
+    "patient's intake, a privacy request); its agents (intake, scheduling, scribe, clinical admin, billing) do the",
+    "administrative work and a clinician decides and signs. It knows no one clinic: the organization's name, people, hours,",
+    "portal and demo are an overlay's or a pack's.",
+    "",
+    "Version 1 is the clinical content of the general-practice pack as it stood at its version 5.6 (the pack's history is in",
+    "git); the pack is now the thin root of one organization."
+  ],
+  "module": {
+    "requires_core": "1.1",
+    "id": "clinic",
+    "name": "Clinic",
+    "version": "1",
+    "changes": [
+      "First version of the module. The clinical content of the general-practice pack: nineteen FHIR types, nine",
+      "workflows, eight skills, five blocks, the roles and data classes they name (every id carries the clinic- prefix), and",
+      "the module's code (actions clinic.*, guards, stand-ins, summaries). The organization's own settings (name, people, hours,",
+      "portal, demo) stay with the organization. A patient's message is the correspondence module's Communication, which the",
+      "clinic gives a status, a handling lifecycle and the clinic-patient-question workflow ([also]), where the pack replaced",
+      "it before."
+    ],
+    "summary": "A family medicine organization: patients, visits, results, prescriptions, referrals, messages, claims, and the agents that prepare them.",
+    "requires": ["correspondence"]
+  },
+  "roles": [
+    {
+      "remark": [
+        "roles",
+        "A role is held by people, agents or both. Workflows name roles, never people."
+      ],
+      "id": "clinic-physician",
+      "name": "Physician",
+      "description": "Sees patients, writes and signs notes, prescribes, reviews results, refers."
+    },
+    {
+      "id": "clinic-nurse",
+      "name": "Nurse",
+      "description": "Triage, follow-up calls, patient education."
+    },
+    {
+      "id": "clinic-front-desk",
+      "name": "Front desk",
+      "description": "Registers patients, accepts new patients, books and changes appointments."
+    },
+    {
+      "id": "clinic-scheduler",
+      "name": "Scheduler",
+      "description": "Finds and books appointment slots. Sees contact details and the calendar, never clinical notes."
+    },
+    {
+      "id": "clinic-intake-coordinator",
+      "name": "Intake coordinator",
+      "description": "Checks new-patient paperwork is complete and flags what a person should look at."
+    },
+    {
+      "id": "clinic-documentation-assistant",
+      "name": "Documentation assistant",
+      "description": "Drafts visit notes from the visit transcript for the physician to edit and sign."
+    },
+    {
+      "id": "clinic-clinical-assistant",
+      "name": "Clinical assistant",
+      "description": "Prepares renewals, sorts incoming results and drafts referral letters for a physician's decision."
+    },
+    {
+      "id": "clinic-billing",
+      "name": "Billing",
+      "description": "Codes visits and submits claims."
+    },
+    {
+      "id": "clinic-practice-manager",
+      "name": "Practice manager",
+      "description": "Runs the organization: owns its workflows and policies, manages the team, handles what goes wrong."
+    },
+    {
+      "id": "clinic-medical-director",
+      "name": "Medical director",
+      "description": [
+        "Owns clinical policy with the practice manager: approves workflow and block changes that touch clinical",
+        "work, so no change waits on a single policy owner."
+      ]
+    },
+    {
+      "id": "clinic-patient-portal",
+      "name": "Patient portal",
+      "description": "The online portal: registers patients, takes their requests. A service, not a worker."
+    },
+    {
+      "id": "clinic-lab-interface",
+      "name": "Lab interface",
+      "description": "The laboratory feed: files results and starts their review. A service, not a worker."
+    }
+  ],
+  "data_classes": [
+    {
+      "remark": [
+        "data classes",
+        "Permissions are granted per data class. Record types are FHIR R4 resources, so they can move to Medplum unchanged."
+      ],
+      "id": "clinic-demographics",
+      "name": "Demographics and contact",
+      "record_types": ["Patient", "RelatedPerson", "Coverage"]
+    },
+    {
+      "id": "clinic-intake",
+      "name": "Intake forms",
+      "record_types": ["QuestionnaireResponse"]
+    },
+    {
+      "id": "clinic-visits",
+      "name": "Visits: bookings, and what billing needs",
+      "record_types": ["Encounter"]
+    },
+    {
+      "id": "clinic-clinical",
+      "name": "Clinical record",
+      "record_types": [
+        "Composition",
+        "Observation",
+        "Condition",
+        "AllergyIntolerance",
+        "MedicationRequest",
+        "MedicationStatement",
+        "ServiceRequest",
+        "DiagnosticReport",
+        "Immunization",
+        "Task"
+      ]
+    },
+    {
+      "id": "clinic-billing",
+      "name": "Billing",
+      "record_types": ["ChargeItem", "Claim"]
+    },
+    {
+      "id": "clinic-privacy",
+      "name": "Consent directives (what a patient asked to have withheld)",
+      "record_types": ["Consent"]
+    }
+  ],
+  "grants": {
+    "clinic-physician": {
+      "remark": [
+        "grants",
+        "Writing a class implies reading it.",
+        "break_glass: may open what a patient asked to withhold, in an emergency, with a reason (reviewed)"
+      ],
+      "write": ["clinic-clinical", "clinic-visits", "correspondence"],
+      "read": ["clinic-demographics", "clinic-intake", "clinic-billing"],
+      "break_glass": true
+    },
+    "clinic-nurse": {
+      "remark": "write: a nurse checks patients in and triages",
+      "write": ["clinic-clinical", "clinic-visits", "correspondence", "clinic-intake"],
+      "read": ["clinic-demographics"],
+      "break_glass": true
+    },
+    "clinic-front-desk": {
+      "write": ["clinic-demographics", "clinic-visits", "correspondence"],
+      "read": ["clinic-intake"]
+    },
+    "clinic-scheduler": {
+      "remark": "read: never clinical: a scheduling agent does not read notes",
+      "write": ["clinic-visits"],
+      "read": ["clinic-demographics"]
+    },
+    "clinic-intake-coordinator": {
+      "write": ["clinic-intake"],
+      "read": ["clinic-demographics", "clinic-visits"]
+    },
+    "clinic-documentation-assistant": {
+      "remark": "read: drafts go back to the physician, never into the chart",
+      "read": ["clinic-clinical", "clinic-intake", "clinic-demographics", "clinic-visits"]
+    },
+    "clinic-clinical-assistant": {
+      "read": ["clinic-clinical", "clinic-demographics", "clinic-intake", "clinic-visits"],
+      "write": ["correspondence"]
+    },
+    "clinic-billing": {
+      "write": ["clinic-billing"],
+      "read": ["clinic-visits", "clinic-demographics"]
+    },
+    "clinic-practice-manager": {
+      "remark": "write: the privacy officer: records and changes a patient's consent directive",
+      "read": ["clinic-demographics", "clinic-billing", "clinic-visits"],
+      "write": ["clinic-privacy"]
+    },
+    "clinic-medical-director": {
+      "read": ["clinic-clinical", "clinic-visits", "clinic-demographics", "clinic-privacy"]
+    },
+    "clinic-patient-portal": {
+      "remark": "visits: written, never read, and only by a move the visit's own workflow waits on (a patient cancelling online)",
+      "write": ["clinic-demographics", "clinic-intake", "correspondence", "clinic-visits"]
+    },
+    "clinic-lab-interface": {
+      "write": ["clinic-clinical"]
+    }
+  },
+  "events": [
+    {
+      "remark": [
+        "events",
+        "Every event the organization's workflows listen for, with the fields it carries (they become the run's input)."
+      ],
+      "id": "patient.registered",
+      "label": "A patient registered (desk or portal)",
+      "fields": []
+    },
+    {
+      "id": "appointment.requested",
+      "label": "A patient asked for an appointment",
+      "fields": ["reason", "urgency", "preferences", "kind", "slot"]
+    },
+    {
+      "id": "lab.result",
+      "label": "A lab result arrived",
+      "fields": ["test", "value", "unit", "range", "flag", "observation"]
+    },
+    {
+      "id": "renewal.requested",
+      "label": "A patient or pharmacy asked for a prescription renewal",
+      "fields": ["medication", "pharmacy"]
+    },
+    {
+      "id": "patient.question",
+      "label": "A patient sent a question through the portal",
+      "fields": ["question"]
+    },
+    {
+      "id": "visit.ended",
+      "label": "A visit ended",
+      "fields": ["appointment", "visit_type", "minutes", "start", "end", "transcript"]
+    }
+  ]
+}

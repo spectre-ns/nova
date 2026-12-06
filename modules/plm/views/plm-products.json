@@ -1,0 +1,28 @@
+{
+  "id": "plm-products",
+  "title": "Products",
+  "summary": "The assemblies the organization makes, and the changes to them in progress.",
+  "widget": [
+    {
+      "kind": "table",
+      "title": "Assemblies",
+      "type": "Part",
+      "where": "record.bom and record.status != 'obsolete'",
+      "columns": ["code", "name", "revision", "status", "held_by"]
+    },
+    {
+      "kind": "board",
+      "title": "Change orders",
+      "type": "ChangeOrder",
+      "group_by": "status",
+      "columns": ["title", "raised"]
+    },
+    {
+      "kind": "table",
+      "source": "items",
+      "title": "Changes waiting for the board",
+      "workflow": "plm-change",
+      "status": ["open", "claimed"]
+    }
+  ]
+}
