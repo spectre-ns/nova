@@ -5,14 +5,14 @@ GitHub by polling, so that a story follows GitHub's own review and merge. A pull
 to the stories it is for. A story shows where its pull requests stand and moves with them. A person may also send a
 comment to a pull request from Nova, and a repository may opt in to a review of its pull requests by an agent, posted as a
 comment. This page says what it holds, how it is set up, how a pull request finds its story, what it does to the story,
-how the review works, and what it will never do. GitHub comes from outside Nova, so it is a **connector**, not a module: an overlay attaches it with `connectors = ["github"]`
-(or a `[connectors.github]` table, which also holds its settings), and it needs the project-management module in the
-overlay's `requires` (`needs = ["project-management>=15"]` in its `connector.toml`). It needs core 1.10, for the clock work it
+how the review works, and what it will never do. GitHub comes from outside Nova, so it is a **connector**, not a module: an overlay attaches it with `"connectors": ["github"]`
+(or a `connectors.github` object, which also holds its settings), and it needs the project-management module in the
+overlay's `requires` (`"needs": ["project-management>=15"]` in its `connector.json`). It needs core 1.10, for the clock work it
 polls with, the outside client it reads with, the action that moves a story by its own workflow and a page of its own (the
 demo's stand-in page). It assumes no kind of organization. Its files are reviewed by digest as a module's are: a change on disk
 is not run until a policy owner has reviewed it (`nova overlay review`) and another has put it into force (`nova overlay
 upgrade`); `nova overlay status` lists it. The record type is `GitHubPullRequest` (a connector's type ids start with its name;
-it was `PullRequest`: `replaces_types = { GitHubPullRequest = "PullRequest" }` in its `connector.toml` makes the upgrade turn each stored pull request into the new type in place, keeping its id, key GHPR and links), its workflows, views and skills start with `github-`. A connector the overlay names after the hub
+it was `PullRequest`: `"replaces_types": { "GitHubPullRequest": "PullRequest" }` in its `connector.json` makes the upgrade turn each stored pull request into the new type in place, keeping its id, key GHPR and links), its workflows, views and skills start with `github-`. A connector the overlay names after the hub
 was set up is attached with the steps in docs/customizing.md, "Change what is already installed".
 
 ## What it holds
@@ -47,34 +47,52 @@ or branch: it says `owner/name#number`, and the Pull requests tab carries the li
 title, the branch, a login) have every control character and every Unicode format character taken out (bidi marks, zero-width
 spaces, soft hyphens, tag characters) and are cut short.
 
-## Settings: `[connectors.github]`
+## Settings: `connectors.github`
 
-The overlay says which repositories to read, and with which tokens, under `[connectors.github]` in its `pack.toml` (they
-were `[organization.github]`; the connector's code reads them with `connectors.settings(hub.pack, "github")`). They change by a
-reviewed overlay upgrade, as any organization setting does: take `[connectors.github]` out of the overlay and upgrade, and the
+The overlay says which repositories to read, and with which tokens, under `connectors.github` in its `pack.json` (they
+were `organization.github`; the connector's code reads them with `connectors.settings(hub.pack, "github")`). They change by a
+reviewed overlay upgrade, as any organization setting does: take `connectors.github` out of the overlay and upgrade, and the
 connector names no repository and polls nothing.
 
-```toml
-[connectors.github]
-api = "https://api.github.com"        # https only; the default. A GitHub Enterprise server's own address works too
-read_env = "GITHUB_READ_TOKEN"        # the NAME of an environment variable: the token that reads
-write_env = "GITHUB_WRITE_TOKEN"      # the NAME of the one that comments; leave it empty and Nova never posts
-poll_seconds = 60                     # how often to ask; 30 or more
-stand_in = false                      # true in a demo: no network, canned pull requests
-# web = "https://github.com"          # where GitHub's own pages are, when it cannot be worked out from api
-review_env = "GITHUB_REVIEW_TOKEN"    # the NAME of the review agent's own token (the default); needed once a repository opts in
-review_max_lines = 1500               # a pull request with more changed lines (added and removed) is left to a person
-review_max_files = 40                 # ... or with more changed files
-review_per_hour = 10                  # reviews started in an hour, for each repository
-
-[[connectors.github.repo]]
-name = "openteams/web"                # owner/name
-project = "WEB"                       # the code of the project its pull requests belong to
-review = "comment"                    # optional: the review agent reviews its pull requests (leave it out: no review)
-
-[connectors.github.logins]              # a GitHub login, and the member it is
-ethan-b = "ethan"
+```json
+{
+  "connectors": {
+    "github": {
+      "api": "https://api.github.com",
+      "read_env": "GITHUB_READ_TOKEN",
+      "write_env": "GITHUB_WRITE_TOKEN",
+      "poll_seconds": 60,
+      "stand_in": false,
+      "review_env": "GITHUB_REVIEW_TOKEN",
+      "review_max_lines": 1500,
+      "review_max_files": 40,
+      "review_per_hour": 10,
+      "repo": [
+        { "name": "openteams/web", "project": "WEB", "review": "comment" }
+      ],
+      "logins": {
+        "ethan-b": "ethan"
+      }
+    }
+  }
+}
 ```
+
+What each setting says:
+
+- `api`: https only; the default. A GitHub Enterprise server's own address works too.
+- `read_env`: the name of an environment variable holding the token that reads.
+- `write_env`: the name of the one that comments. Leave it empty and Nova never posts.
+- `poll_seconds`: how often to ask; 30 or more.
+- `stand_in`: true in a demo: no network, canned pull requests.
+- `web`: where GitHub's own pages are, when it cannot be worked out from `api` (optional).
+- `review_env`: the name of the review agent's own token (the default is shown); needed once a repository opts in.
+- `review_max_lines`: a pull request with more changed lines (added and removed) is left to a person.
+- `review_max_files`: the same for changed files.
+- `review_per_hour`: reviews started in an hour, for each repository.
+- `repo`: a list of repositories. `name` is owner/name, `project` is the code of the project its pull requests belong
+  to, and `review` (optional) lets the review agent review its pull requests; leave it out for no review.
+- `logins`: a GitHub login, and the member it is.
 
 - **A repository belongs to one project.** That is the scope of its pull requests, and only keys of that project's code
   link a story. A repository named twice is refused.
@@ -136,7 +154,7 @@ status, never a header, a token or a body.
 Matching is narrow on purpose: a wrong match costs a story moved on.
 
 - **Only a pull request from someone Nova knows is matched.** Its author's GitHub login must be one the organization mapped
-  (`[connectors.github.logins]`), or GitHub must say the repository's own people know them (`author_association` `OWNER`,
+  (`connectors.github.logins`), or GitHub must say the repository's own people know them (`author_association` `OWNER`,
   `MEMBER` or `COLLABORATOR`). A pull request that names issues but was opened by anyone else is still recorded as a pull
   request, its issues are left alone, and the project lead is told once: "Pull request owner/name#12 names WEB-3 but was
   opened by someone Nova does not know (login). To follow it, open it and choose “Link this pull request to an issue”."
@@ -264,7 +282,7 @@ can be done:
 
 | What happened | What the person is told |
 |---|---|
-| No write variable named in `[connectors.github]` | Nova has no permission to comment on GitHub yet. Ask whoever runs the server to set it up (`write_env`) |
+| No write variable named in `connectors.github` | Nova has no permission to comment on GitHub yet. Ask whoever runs the server to set it up (`write_env`) |
 | The variable is not set | Nova has no permission to comment on GitHub yet. Ask whoever runs the server to set that variable |
 | 401 | GitHub did not accept Nova's permission. Ask whoever runs the server to check the token: it may have expired |
 | 403 | GitHub refused Nova's permission to comment. Ask whoever runs the server to check the token: it needs permission to write pull requests or issues |
@@ -299,7 +317,7 @@ and their GitHub pages do not exist.”
 
 ## The stand-in for a demo
 
-For a demo, `stand_in = true` in `[connectors.github]` makes the connector a stand-in for GitHub, as a model has a stand-in; a
+For a demo, `"stand_in": true` in `connectors.github` makes the connector a stand-in for GitHub, as a model has a stand-in; a
 person reads it as “Not sent: GitHub is not connected here.” (the comment is kept on the pull request's page, in Comments from Nova, as a row that did not reach GitHub). The
 poll makes no call at all. The connector's `demo_pulls` makes canned pull requests, in GitHub's own shapes, against the demo's
 real story keys, one for each way a pull request can stand (draft, review requested, changes requested, approved, merged,
@@ -327,7 +345,7 @@ pull request's.
 
 ### The GitHub stand-in page
 
-Where `stand_in = true`, a page called **GitHub stand-in** (`/pages/github/stand-in`, a `PAGES` entry of the connector) plays
+Where `"stand_in": true`, a page called **GitHub stand-in** (`/pages/github/stand-in`, a `PAGES` entry of the connector) plays
 GitHub for the demo. At its top it says: “GitHub is not connected here. This page plays GitHub for the demo: what you do
 here is what GitHub would tell Nova.” It lists the stand-in's pull requests for each repository, newest first, with their
 state, review and checks, who opened them and from which branch, which stories their title and branch name, and whether
@@ -349,7 +367,7 @@ An act changes **only the stand-in's own data**: no record is written and nothin
 to `poll_seconds`) or when someone presses Sync now, through the same `apply_pulls` and `github-follow` as GitHub's own, so a
 story moves to In progress when a pull request is opened for it, to In review when a review is asked for, and to Done when
 it is merged, by its project's own workflow. Each act goes on the track as `github.stand_in.<act>` by the person who did it,
-with the words “On the demo's stand-in for GitHub: nothing went to GitHub”, never as GitHub. The track names each in plain words ("GitHub stand-in: pull request merged", "... pull requests synced"), from the events the connector declares. **Which login it was done as.** The person who pressed the button is the track's actor (the real actor on the stand-in), and an act done as a GitHub login also records that login: opening, Request review and Push a commit are done as the author (or the login named), Approve and Request changes as the reviewer, Merge as "Merged by". The track row reads, besides the repository and number, "Done: merged as hannah-ot (Hannah Roy)" (the person the login is mapped to in `[connectors.github.logins]`, when it is) and "Login: hannah-ot"; the stand-in's page says it under each pull request ("Opened as ethan-b (Ethan Brown)", "Approved as dana-r (Dana Reid)", "Merged as hannah-ot (Hannah Roy)"); and once the sync has made the record, so does its On GitHub panel, from the fields Reviewer's GitHub account, Merged by (GitHub account) and Merged by (the mapped member). A merge on the stand-in carries `merged_by` as GitHub's own payload does. A whole review loop can be acted out this way: review asked, the review agent comments, changes asked (the story goes back to In progress), a commit pushed (a new head, checks running, then Set checks to passing), review asked again (the agent reviews the new head), approved, merged (the story is Done). The open form says which keys a
+with the words “On the demo's stand-in for GitHub: nothing went to GitHub”, never as GitHub. The track names each in plain words ("GitHub stand-in: pull request merged", "... pull requests synced"), from the events the connector declares. **Which login it was done as.** The person who pressed the button is the track's actor (the real actor on the stand-in), and an act done as a GitHub login also records that login: opening, Request review and Push a commit are done as the author (or the login named), Approve and Request changes as the reviewer, Merge as "Merged by". The track row reads, besides the repository and number, "Done: merged as hannah-ot (Hannah Roy)" (the person the login is mapped to in `connectors.github.logins`, when it is) and "Login: hannah-ot"; the stand-in's page says it under each pull request ("Opened as ethan-b (Ethan Brown)", "Approved as dana-r (Dana Reid)", "Merged as hannah-ot (Hannah Roy)"); and once the sync has made the record, so does its On GitHub panel, from the fields Reviewer's GitHub account, Merged by (GitHub account) and Merged by (the mapped member). A merge on the stand-in carries `merged_by` as GitHub's own payload does. A whole review loop can be acted out this way: review asked, the review agent comments, changes asked (the story goes back to In progress), a commit pushed (a new head, checks running, then Set checks to passing), review asked again (the agent reviews the new head), approved, merged (the story is Done). The open form says which keys a
 title or branch may name: a key of the repository's own project (`WEB-12` for a repository whose project is WEB), of a
 story, task or bug; an epic's key links the pull request to the epic itself, so it is for a pull request that is for the
 whole epic.
@@ -358,14 +376,14 @@ The page is **not found (404)** when `stand_in` is not true, and refused (403), 
 project work or may not read pull requests. A link to it is drawn only where it is there and for people who may use it: on the
 Pull requests list and in a story's Development panel.
 
-**A stand-in says it is one.** An overlay copied from `openteams` keeps `stand_in = true` until a reviewed overlay upgrade
+**A stand-in says it is one.** An overlay copied from `openteams` keeps `"stand_in": true` until a reviewed overlay upgrade
 removes it; while it is set the poll reads nothing. On a hub that is not a demo (`Hub.is_demo`: it was not set up with
 `init --demo`) the first poll tells the organization's escalation role, once: “GitHub is not connected here: Nova reads nothing from
-GitHub and sends no comment while `stand_in = true` is in [connectors.github]. An overlay upgrade that takes it out connects it.” A demo says nothing.
+GitHub and sends no comment while `"stand_in": true` is in `connectors.github`. An overlay upgrade that takes it out connects it.” A demo says nothing.
 
 ## Review by an agent
 
-A repository may opt in to an agent's review of its pull requests (`review = "comment"` on the repository). When a review is
+A repository may opt in to an agent's review of its pull requests (`"review": "comment"` on the repository). When a review is
 asked for on one of its pull requests, an agent reads the change and posts what it found as **one comment** on the pull
 request. The comment's first line is Nova's signature, "Review by Nova's review agent, not a person.", with its verdict (Looks
 fine, Concerns, or Could not review); the agent's findings follow as a quoted block, every line starting `> `, so no line of
@@ -398,7 +416,7 @@ pull request read now from GitHub with the read token: its title, branch and bas
 characters, and the changed files, each with its patch, all of it at most 24000 characters, framed as words from outside.
 It is shown **nothing of Nova's own**: no story, no title of a story, nobody's name, since what it writes may be public. It
 may be told it was shown only part of the change, and then must say so. The connector's role reads pull requests and
-writes nothing in Nova. **The review agent must be a web agent**: an agent the overlay lists in `[internet] agents` (the openteams
+writes nothing in Nova. **The review agent must be a web agent**: an agent the overlay lists in `internet.agents` (the openteams
 overlay's `pr-reviewer` is one), because among agents only one with internet access does outside work: an agent that is not
 is refused the step and the role, and an overlay that gives it the role is not loaded. It needs no internet switch for this
 (`NOVA_ALLOW_INTERNET`), as the step names no internet tool.

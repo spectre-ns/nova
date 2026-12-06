@@ -1,0 +1,317 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "workflow.json",
+  "type": "object",
+  "properties": {
+    "cancel_by": {},
+    "deadline": {},
+    "edge": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "do": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {},
+                "after": {},
+                "block": {},
+                "context": {},
+                "for_each": {},
+                "id": {},
+                "kind": {},
+                "on_fail": {},
+                "params": {
+                  "type": "object"
+                },
+                "title": {},
+                "to": {},
+                "unread": {},
+                "when": {},
+                "where": {},
+                "remark": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "from": {},
+          "help": {},
+          "id": {},
+          "label": {},
+          "outcome": {},
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "to": {},
+          "when": {}
+        }
+      }
+    },
+    "id": {
+      "type": "string"
+    },
+    "input": {
+      "type": "array"
+    },
+    "new_record": {},
+    "on_cancel": {},
+    "record": {},
+    "start": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "action": {},
+              "after": {},
+              "block": {},
+              "context": {},
+              "for_each": {},
+              "id": {},
+              "kind": {},
+              "on_fail": {},
+              "params": {
+                "type": "object"
+              },
+              "title": {},
+              "to": {},
+              "unread": {},
+              "when": {},
+              "where": {},
+              "remark": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "label": {},
+        "open": {},
+        "to": {},
+        "remark": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "state": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "help": {},
+          "id": {
+            "type": "string"
+          },
+          "label": {},
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "tone": {},
+          "work": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {},
+                "agent_criteria": {},
+                "assign_to": {},
+                "at": {},
+                "block": {},
+                "context": {},
+                "due": {},
+                "escalate_to": {},
+                "fields": {
+                  "type": "array"
+                },
+                "for": {},
+                "for_each": {},
+                "id": {},
+                "instructions": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                },
+                "internet": {},
+                "kind": {},
+                "meaning": {},
+                "meanings": {},
+                "meanings_if_did": {},
+                "moves": {},
+                "not_by": {},
+                "own_record_only": {},
+                "params": {},
+                "people_role": {},
+                "persons_only": {},
+                "priority": {},
+                "requires_links": {},
+                "review_of": {},
+                "risk": {},
+                "role": {},
+                "signer": {},
+                "skill": {},
+                "timeout": {},
+                "title": {},
+                "until": {},
+                "when": {},
+                "where": {},
+                "remark": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        }
+      }
+    },
+    "steps": {},
+    "summary": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "title": {
+      "type": "string"
+    },
+    "trigger": {
+      "type": "object",
+      "properties": {
+        "allow_duplicate": {},
+        "ends_when_not": {},
+        "event": {},
+        "for_each": {},
+        "one_open_per": {},
+        "one_open_same": {},
+        "one_open_while": {},
+        "one_open_within": {},
+        "schedule": {},
+        "start_guard": {},
+        "starters": {
+          "type": "array"
+        },
+        "when": {},
+        "where": {},
+        "where_says": {},
+        "remark": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "remark": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "$schema": {
+      "type": "string"
+    }
+  },
+  "title": "A Nova workflow",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "title"
+  ]
+}

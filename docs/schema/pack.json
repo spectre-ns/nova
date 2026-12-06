@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pack.json",
+  "type": "object",
+  "properties": {
+    "base": {
+      "type": "string"
+    },
+    "calendar": {},
+    "connectors": {},
+    "data_classes": {},
+    "events": {},
+    "grants": {},
+    "internet": {},
+    "members": {
+      "type": "array"
+    },
+    "models": {},
+    "modules": {},
+    "organization": {
+      "type": "object"
+    },
+    "portal": {},
+    "record_labels": {},
+    "requires": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "role_words": {},
+    "roles": {
+      "type": "array"
+    },
+    "shortcuts": {},
+    "subjects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "icon": {},
+          "label": {},
+          "path": {},
+          "plural": {},
+          "register_label": {},
+          "registered_event": {},
+          "search_hint": {},
+          "type": {},
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "types": {},
+    "version": {},
+    "remark": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "$schema": {
+      "type": "string"
+    }
+  },
+  "title": "A Nova overlay (pack.json)"
+}

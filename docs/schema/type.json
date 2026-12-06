@@ -1,0 +1,447 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "type.json",
+  "type": "object",
+  "properties": {
+    "abstract": {
+      "type": "boolean"
+    },
+    "access": {},
+    "active": {},
+    "adds": {},
+    "adds_when": {},
+    "alert": {},
+    "also": {
+      "type": "object"
+    },
+    "base": {},
+    "booking": {},
+    "check": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "code": {},
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "must": {},
+          "when": {},
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "closing": {},
+    "consent": {},
+    "contact": {},
+    "covers": {},
+    "data_class": {},
+    "date": {},
+    "extends": {
+      "type": "string"
+    },
+    "field": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "above": {},
+          "advanced": {},
+          "agents": {},
+          "back": {},
+          "by": {},
+          "change_by": {},
+          "choices": {
+            "type": "array"
+          },
+          "choices_from": {},
+          "column": {},
+          "data_class": {},
+          "default": {},
+          "empty": {},
+          "fact": {},
+          "from_file": {},
+          "graph": {},
+          "help": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "identifier": {},
+          "key_code": {},
+          "label": {},
+          "labels": {},
+          "list": {},
+          "live": {},
+          "match": {},
+          "max": {},
+          "max_length": {},
+          "max_rows": {},
+          "min": {},
+          "min_rows": {},
+          "name": {
+            "type": "string"
+          },
+          "note": {},
+          "office": {},
+          "path": {},
+          "people": {},
+          "pin": {},
+          "rank": {},
+          "rel": {},
+          "required": {
+            "type": [
+              "boolean",
+              "string"
+            ]
+          },
+          "required_unless": {},
+          "roles": {},
+          "row_key": {},
+          "same": {},
+          "scale": {},
+          "show": {},
+          "target": {},
+          "tones": {},
+          "type": {
+            "type": "string"
+          },
+          "unit": {},
+          "with": {},
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "flag": {},
+    "flag_tones": {},
+    "followers": {},
+    "hidden": {},
+    "id": {
+      "type": "string"
+    },
+    "keep": {},
+    "key": {},
+    "label": {},
+    "layout": {},
+    "lifecycle": {
+      "type": "object",
+      "properties": {
+        "abandoned": {},
+        "field": {},
+        "final": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "in_use": {},
+        "initial": {},
+        "labels": {
+          "type": "object"
+        },
+        "locked": {},
+        "starts": {},
+        "states": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tones": {
+          "type": "object"
+        },
+        "transition": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "asks": {},
+              "by": {},
+              "check": {},
+              "comment": {},
+              "confirm": {},
+              "from": {
+                "type": [
+                  "string",
+                  "array"
+                ]
+              },
+              "label": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              },
+              "only_by": {},
+              "opens": {},
+              "requires": {},
+              "screen": {},
+              "sign": {},
+              "stamp": {},
+              "to": {},
+              "today": {},
+              "writes": {},
+              "remark": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "remark": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "link": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "back": {},
+          "help": {},
+          "label": {},
+          "many": {},
+          "rel": {},
+          "to": {},
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "links": {
+      "type": "object"
+    },
+    "members": {},
+    "navigator": {},
+    "number": {},
+    "object_references": {},
+    "order": {},
+    "owner": {},
+    "parent": {},
+    "part_of": {},
+    "period": {},
+    "plural": {},
+    "reverses": {},
+    "screen": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "id": {},
+          "label": {},
+          "on": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tab": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "label": {},
+                "remark": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "short_title": {},
+    "signature": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "meaning": {},
+          "moves_to": {},
+          "not_by": {},
+          "readers": {},
+          "roles": {},
+          "states": {},
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "slug": {},
+    "standard": {},
+    "strict": {},
+    "subject": {},
+    "summary": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "title": {},
+    "unique": {},
+    "version": {},
+    "workflow": {},
+    "remark": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "$schema": {
+      "type": "string"
+    }
+  },
+  "title": "A Nova record type",
+  "additionalProperties": false,
+  "required": [
+    "id"
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "extension.json",
+  "type": "object",
+  "title": "What a module adds to another part's definition (extends/<kind>/<id>.json)",
+  "properties": {
+    "remark": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "$schema": {
+      "type": "string"
+    },
+    "links": {
+      "type": "object"
+    },
+    "also": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": {
+    "type": [
+      "array",
+      "object"
+    ]
+  }
+}

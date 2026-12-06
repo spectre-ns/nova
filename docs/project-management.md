@@ -280,7 +280,7 @@ where the plan needs facts and cites each page. When they say the planning is co
 Goal, Scope, Design (with its decisions), Stages (`### Stage N: title`), Out of scope, Risks, Open questions, Verification and
 Sources. Before it answers or plans, it lists the questions it has to settle, researches each from primary sources (the web, and the
 company's code through read-only GitHub tools) and does not answer while one is open (docs/customizing.md, Settle). The person keeps it with "Keep…" under the answer, then "Keep as a wiki page": a draft in their own name, with a note that it was
-kept from the researcher after it read the web and should be checked, and the page is marked so (docs/overlays.md, `[keep]`). The page stays
+kept from the researcher after it read the web and should be checked, and the page is marked so (docs/overlays.md, `keep`). The page stays
 a draft until its owner (the person who kept it) publishes it, or a holder of the **Wiki owner** role when the owner has left: no
 other wiki editor does, so whoever keeps an agent's answer is the one who checks its outside words first. "Plan an epic from
 this page" starts only from a published page (on a draft it is not offered, and a start is refused: "Publish the page
@@ -442,7 +442,7 @@ own files; this one is the overlay that requires it.
 
 A person who holds the wiki editor role may choose **Research this page** on a wiki page with no text yet
 (`project-management-research-page`, the module `wiki-research` as it was): they say what the page should answer, and an agent that holds the
-`project-management-researcher` role and the `project-management-research` skill, and that the organization names in `[internet] agents`, reads the web for that
+`project-management-researcher` role and the `project-management-research` skill, and that the organization names in `internet.agents`, reads the web for that
 question only (its search and fetch tools; it reads nothing else in Nova and writes nothing) and drafts the page with its
 sources and what it could not find. The person reads the draft and opens its sources, then keeps it (the page gets the text, a
 note saying who drafted it and when, and its Sources, and stays a draft) or drops it. While the server's internet access is off,

@@ -17,7 +17,7 @@ It requires `correspondence` (the shared `Communication` and the data class `cor
   the patient is owned by its patient (or visit) and listed on the chart.
 - **Messages**: a patient's message is the correspondence module's `Communication`. The clinic adds a `status`, the
   `handling` of a message from received to closed (its lifecycle) and the `clinic-patient-question` workflow through
-  `extends/types/Communication.toml`, whose `[also]` table adds the type-level keys the shared type leaves unset
+  `extends/types/Communication.json`, whose `also` object adds the type-level keys the shared type leaves unset
   ([overlays.md](overlays.md#modules-an-overlay-requires)). A clinic message is therefore not a FHIR resource: it keeps
   the shared shape (`direction`, `channel`, `subject` line, `body`, `at`), and its owner is the patient.
 - **Workflows**: `clinic-appointment-request` (a visit from request to the end of the visit and its note),
@@ -31,13 +31,13 @@ It requires `correspondence` (the shared `Communication` and the data class `cor
   `-documentation-assistant`, `-clinical-assistant`, `-billing`, `-practice-manager`, `-medical-director`,
   `-patient-portal`, `-lab-interface`. **Data classes**: `clinic-demographics`, `-intake`, `-visits`, `-clinical`,
   `-billing`, `-privacy` (and `correspondence`, the shared one). Which roles own the organization's policy
-  (`policy_owner`, `member_admin`) is the organization's say, in its overlay's `pack.toml`.
+  (`policy_owner`, `member_admin`) is the organization's say, in its overlay's `pack.json`.
 - **Code** (`pack.py`): the actions `clinic.clock-now`, `clinic.lab-flag`, `clinic.notice-send`, `clinic.patient-details`,
   `clinic.visit-not-held`, `clinic.visits-missed`, the guards on skills' answers, the stand-ins that let the organization
   run with no model, and the one-line summaries of its records.
 
 ## What an organization brings
 
-Its `[organization]` settings (name, time zone, privacy law, outbox rules), `[[subjects]]` (the patient), `[calendar]`
-(hours, slot length), the booking `[portal]`, its members and agents, and its demo. Another clinic is another overlay on
-the base organization (see `overlays/harbourview`) that `requires = ["clinic>=1", "correspondence>=1"]`.
+Its `organization` settings (name, time zone, privacy law, outbox rules), `subjects` (the patient), `calendar`
+(hours, slot length), the booking `portal`, its members and agents, and its demo. Another clinic is another overlay on
+the base organization (see `overlays/harbourview`) that `"requires": ["clinic>=1", "correspondence>=1"]`.

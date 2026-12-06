@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "base.json",
+  "type": "object",
+  "properties": {
+    "base": {
+      "type": "object"
+    },
+    "calendar": {},
+    "data_classes": {},
+    "events": {},
+    "grants": {},
+    "internet": {},
+    "members": {},
+    "models": {},
+    "portal": {},
+    "record_labels": {},
+    "requires": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "roles": {},
+    "shortcuts": {},
+    "version": {},
+    "remark": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "$schema": {
+      "type": "string"
+    }
+  },
+  "title": "The base organization (base.json)",
+  "additionalProperties": false
+}

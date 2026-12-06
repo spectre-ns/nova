@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "connector.json",
+  "type": "object",
+  "properties": {
+    "calendar": {},
+    "connector": {
+      "type": "object",
+      "properties": {
+        "id": {},
+        "name": {},
+        "needs": {},
+        "requires_core": {},
+        "settings": {},
+        "summary": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "version": {},
+        "remark": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "data_classes": {},
+    "events": {},
+    "grants": {},
+    "internet": {},
+    "members": {},
+    "models": {},
+    "needs": {},
+    "portal": {},
+    "roles": {},
+    "shortcuts": {},
+    "remark": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "$schema": {
+      "type": "string"
+    }
+  },
+  "title": "A Nova connector (connector.json)"
+}

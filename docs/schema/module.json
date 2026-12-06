@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "module.json",
+  "type": "object",
+  "properties": {
+    "calendar": {},
+    "data_classes": {},
+    "events": {},
+    "grants": {},
+    "internet": {},
+    "members": {},
+    "models": {},
+    "module": {
+      "type": "object",
+      "properties": {
+        "changes": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {},
+        "replaces": {},
+        "replaces_types": {},
+        "requires": {},
+        "requires_core": {},
+        "shortcuts": {},
+        "summary": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "version": {},
+        "remark": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "portal": {},
+    "requires": {},
+    "roles": {
+      "type": "array"
+    },
+    "shortcuts": {},
+    "remark": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "$schema": {
+      "type": "string"
+    }
+  },
+  "title": "A Nova module (module.json)"
+}

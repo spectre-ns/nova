@@ -108,7 +108,7 @@ The `inventory-nonconformance` workflow walks it.
    in this pass or an earlier one. This is the re-inspection of reworked stock, which is released only when it closes.
    The outcomes are:
    - **close**;
-   - **close with corrective action**: only once a corrective action is linked (`[[link]]` `corrective-action`, to
+   - **close with corrective action**: only once a corrective action is linked (a `link` item `corrective-action`, to
      any record, the core's Record: a qms CAPA, or whatever an organization keeps one in);
    - **reopen**: back to open, its stock held again.
 

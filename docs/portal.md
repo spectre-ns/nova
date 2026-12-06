@@ -4,7 +4,7 @@ The portal lets the people an organization serves book online and send the organ
 the internet. Nova itself, where the staff work, stays inside.
 
 The portal process has no database and none of Nova's secrets. It does not hold the MongoDB URI or
-`NOVA_SECRET`. It talks to Nova over a private link, acting as the `[portal] member` service (`portal` in
+`NOVA_SECRET`. It talks to Nova over a private link, acting as the `portal.member` service (`portal` in
 the harbourview overlay), with a token whose scope is `portal`. That token opens Nova's `/api/portal/` and nothing else,
 and no other token opens `/api/portal/`. Everything the portal does is kept on Nova's side, in `nova/portal.py`:
 the codes, the sessions, the counts, the answers to forms, the bookings and the track. The portal keeps the
@@ -91,12 +91,12 @@ server {
 }
 ```
 
-Set `[portal] public_origin = "https://book.example.ca"` in the overlay, or pass `--public-origin`. The portal then
+Set `portal.public_origin` to `"https://book.example.ca"` in the overlay, or pass `--public-origin`. The portal then
 accepts only forms posted from that address.
 
 ## What it does, as whom
 
-The portal acts as the `[portal] member`. In the clinic, that member holds `clinic-patient-portal`, which writes contact
+The portal acts as the `portal.member`. In the clinic, that member holds `clinic-patient-portal`, which writes contact
 details, intake, messages and visits, and reads no clinical record. It makes only five kinds of change:
 
 - **A booking or a request** starts the kind's workflow about the person (`hub.engine.start`). In the clinic, both
@@ -106,7 +106,7 @@ details, intake, messages and visits, and reads no clinical record. It makes onl
   move only where the visit's lifecycle has it as a move made by people (`planned → cancelled`) and the workflow is
   waiting on it (`checked-in` waits until the visit is cancelled), so that run moves on in the same transaction. The
   portal never writes a status any other way.
-- **Someone new** gets a record with `[portal.register] pending` values (`active = false`), and the intake workflow
+- **Someone new** gets a record with `portal.register.pending` values (`"active": false`), and the intake workflow
   starts about it.
 - **A file a person sends** becomes a record of the upload's type about them (`Portal.upload`), made through
   `hub.create_record`, so its type's own workflow takes it in as it does any record made. In the accounting office
@@ -126,13 +126,13 @@ lifecycle's words. They never see why.
 
 ## Signing in (people on file only)
 
-1. The person gives their identifier (the subject type's `[base] identifier`; in the clinic, the health card) and
-   whatever else the organization asks with it (`[portal.identity] check`: a date of birth, given as day, month and year,
+1. The person gives their identifier (the subject type's `base.identifier`; in the clinic, the health card) and
+   whatever else the organization asks with it (`portal.identity.check`: a date of birth, given as day, month and year,
    which the browser fills from `bday-*`; nothing, where the code that follows is enough).
    - The answer is the same whether or not anyone matches, and whether or not a code went out.
    - Only an active record is found. A registration not yet accepted is not.
 2. A one-time code (6 digits, 10 minutes by default) goes to the outbox, addressed to the contact on file
-   (`[portal.code] channel`).
+   (`portal.code.channel`).
    - The code and the sign-in token are kept only as hashes.
    - Each try spends one of the code's 5 attempts in a single atomic update, guarded on the code being unused, with
      attempts left and not expired. Only then is the code compared.
@@ -146,7 +146,7 @@ lifecycle's words. They never see why.
    - Codes sent to one record are capped at 3 a quarter hour and 10 a day. Past the cap, the person gets the same
      answer and nothing is sent. The withheld sends become one `portal.code_withheld` event per window, with its
      count.
-   - All sign-ins and registrations together are capped at `[portal] per_minute` (default 60). Past that, everyone
+   - All sign-ins and registrations together are capped at `portal.per_minute` (default 60). Past that, everyone
      is told to try again in a minute.
 
 `nova tick`, and the clock in `nova serve`, sweep spent codes (their messages withdrawn), ended
@@ -159,10 +159,10 @@ delivers them, and that provider must keep the data in Canada.
 
 **Register** (`/new`) is a request to join, not a sign-up.
 
-- The record is made with `[portal.register] pending` (`active = false` in the clinic), so nobody can sign in as it
+- The record is made with `portal.register.pending` (`"active": false` in the clinic), so nobody can sign in as it
   or book for it.
 - `clinic-new-patient-intake` starts about it. Someone at the front desk accepts the patient (`accept`), and only then does
-  the `activate` step set `active = true`.
+  the `activate` step set `"active": true`.
 - Registration is counted per address and against the per-minute ceiling.
 - Duplicates are not detected online; the intake review catches them.
 
@@ -189,21 +189,21 @@ Cancelling is a link, **Cancel this visit**, to a confirm page. Nothing is cance
 Nova's `/api/portal/` answers 503, and the portal shows "Online booking is closed for now. Call the organization."
 (`wording.closed`), in any of these cases:
 
-- **The overlay has a problem** (`pack_problem`). For example, `pack.toml` changed on disk and the change has
+- **The overlay has a problem** (`pack_problem`). For example, `pack.json` changed on disk and the change has
   not yet been reviewed and upgraded.
 - **A workflow the portal starts is not an active definition in Nova**, or the definition in force no longer
   screens what the kind asks.
 
-`[portal]` is one of the overlay's pinned settings. A change to it on an existing Nova install waits for `nova overlay
+`portal` is one of the overlay's pinned settings. A change to it on an existing Nova install waits for `nova overlay
 review` and `overlay upgrade` by two policy owners, like any other overlay setting. A Nova install that pinned its settings before
-`[portal]` was a setting takes it from disk only if the files are exactly the ones put into force. Otherwise it
+`portal` was a setting takes it from disk only if the files are exactly the ones put into force. Otherwise it
 starts with no portal until the upgrade.
 
-## `[portal]` in the overlay
+## `portal` in the overlay
 
 It is checked when the overlay loads, and a mistake stops the load with a clear problem
-(`nova/portal.py: check_config`). Modules may add kinds under `[portal.kinds]` and uploads under
-`[portal.uploads]`.
+(`nova/portal.py: check_config`). Modules may add kinds under `portal.kinds` and uploads under
+`portal.uploads`.
 
 | Key | |
 |---|---|
@@ -214,37 +214,44 @@ It is checked when the overlay loads, and a mistake stops the load with a clear 
 | `per_minute` | sign-ins and registrations from everyone in a minute (default 60) |
 | `wording.*` | `booking sent no_match duplicate clash requested booked registered cancelled emergency working too_many at_limit over_limit safety busy failed closed visit_next request_next no_cancel_soon no_cancel about choose_about nothing_about uploaded upload_limit choose_files notice_first noticed front home coming_up nothing_coming choose sign_in sign_in_send asked ask_here` |
 | `over_limit.workflow`, `over_limit.input` | what takes a person's own words once they are at a kind's limit (below) |
-| `subject` | which of the organization's `[[subjects]]` signs in here; required when there are several |
+| `subject` | which of the organization's `subjects` signs in here; required when there are several |
 | `identity.type` | the type whose records sign in: the portal's subject (the default) or a type under it, such as `Individual` under `Client`. Records of every type under it sign in too, each as its own type, and a person who registers online is made as this type, so it may be abstract only when no one registers online |
 | `identity.check` | up to three fields of that type a person gives with their identifier, each `{field, label, help, autocomplete}`; a date or a line of text, and the record must hold the same. None asks for the identifier and the code alone. `autocomplete` is what a browser may fill it from (`bday`, `tel`, `email`, `name`, `given-name`, `family-name`, `organization`, `postal-code`, `street-address`, `off`); `bday` also makes a date a date of birth, from 1900 to today |
 | `identity.identifier_label`, `inputmode` | the identifier's label; `numeric` for a number card |
 | `identity.digits`, `identifier_help` | how many digits the identifier has, and the help line under it. The form checks each date (day 1 to 31, a month, a 4-digit year, a day that exists) and the digit count before anything is asked of Nova, and keeps what was typed |
 | `code` | `channel`, `minutes` (2 to 30), `length` (6 to 10) |
-| `register.fields`, `register.pending`, `intake_workflow` | the form for someone new, the values that keep them a request, and the workflow that takes them in. A field is a name, or `{field, label, help, required, autocomplete}` in the portal's words (`required = true` only adds to what the type requires) |
+| `register.fields`, `register.pending`, `intake_workflow` | the form for someone new, the values that keep them a request, and the workflow that takes them in. A field is a name, or `{field, label, help, required, autocomplete}` in the portal's words (`"required": true` only adds to what the type requires) |
 | `session_minutes` | 5 to 120, default 30 |
 | `uploads.<id>` | what a signed-in person may send (below) |
 | `asks.<id>` | what anyone may send without signing in, such as an enquiry (below). A module may add one |
 
-Each `[portal.kinds.<id>]` takes these keys.
+Each `portal.kinds.<id>` takes these keys.
 
 **What the kind is and what it starts:**
 
 - `label`, `description`.
 - `mode`: `book` (booked once the screen allows) or `request` (someone at the organization arranges it).
 - `workflow`: started about the person. The portal's role must be one of its starters. Its record type is the
-  subject type, or it makes its own record about the person (`[new_record]`).
+  subject type, or it makes its own record about the person (`new_record`).
 - `inputs`: fixed inputs.
 
 **What it is about:**
 
-- `about = { type, when, input }`: the kind answers for one of the person's own records, and they choose which.
-  `type` is a record type about the subject type (it has a `rel = "subject"` reference to it), `when` is an `expr`
+- `"about": { type, when, input }`: the kind answers for one of the person's own records, and they choose which.
+  `type` is a record type about the subject type (it has a `"rel": "subject"` reference to it), `when` is an `expr`
   condition over `record.<field>` and `today` that says which of theirs it is for (say, those waiting for them), and
   `input` is the workflow's reference input the chosen record goes to.
 
-  ```toml
-  [portal.kinds.approve-return]
-  about = { type = "Return", when = "record.status == 'with-client'", input = "about" }
+  ```json
+  {
+    "portal": {
+      "kinds": {
+        "approve-return": {
+          "about": { "type": "Return", "when": "record.status == 'with-client'", "input": "about" }
+        }
+      }
+    }
+  }
   ```
 
 - The form lists the person's records of that type where `when` holds now, each by its title, as radio buttons; a
@@ -271,7 +278,7 @@ Each `[portal.kinds.<id>]` takes these keys.
 **Screening:**
 
 - `screen`: the workflow's step that screens the person's own words. It is required when any question is free
-  text. The step's params must read each such input, and a kind with `mode = "book"` must name in `booked` a step
+  text. The step's params must read each such input, and a kind with `"mode": "book"` must name in `booked` a step
   that runs after the screen and depends on it.
 - `advice`: a path into the run's results that holds the say-now advice.
 - `alarm`: an `expr` condition for showing the advice loudly. If it cannot be read, the advice is shown loudly.
@@ -282,7 +289,7 @@ Each `[portal.kinds.<id>]` takes these keys.
 - `booking_kind`: the bookings' kind, so the person's view can name them.
 - `max_upcoming`: how many open bookings or requests of this kind a person may have (default 2). Their page and
   the form say so up front (`at_limit`), and the form then offers no times. What they write is still screened, with
-  the kind's `screen`, before the limit is applied: anything not plainly routine starts `[portal.over_limit]`'s
+  the kind's `screen`, before the limit is applied: anything not plainly routine starts `portal.over_limit`'s
   workflow with their words in its `input` (the clinic's `clinic-patient-question`, which screens them again and sends a red
   flag to a nurse), and the page shows the screen's advice, loudly on a red flag. Plainly routine words, or no
   `over_limit`, are refused (`too_many`). Every refusal page says what to do in an emergency (`safety`).
@@ -300,30 +307,37 @@ The clinic has two kinds. Both go through `clinic-appointment-request`:
 The time a person picks is checked again when they submit. If it has been taken, the form comes back with fresh
 times.
 
-## Sending documents (`[portal.uploads.<id>]`)
+## Sending documents (`portal.uploads.<id>`)
 
 A signed-in person may send the organization files: a PDF, or a photo of each page of a paper document. Their page
 lists each upload under **Send us documents**, at `/send/<id>`, with one file input that takes several files. Each
 file becomes a record of the upload's type about them, and that type's own workflow takes it in. Nothing sent lies
 unread, because Nova refuses an upload whose type starts no workflow.
 
-```toml
-[portal.uploads.slips]
-label = "Send us your documents"
-description = "Everything for your return, as PDFs or photos. Several slips scanned together in one PDF are fine."
-type = "ReceivedDocument"
-file = "file"
-values = { status = "received", source = "portal" }
-today = ["received_on"]
-max_files = 20
-per_day = 100
+```json
+{
+  "portal": {
+    "uploads": {
+      "slips": {
+        "label": "Send us your documents",
+        "description": "Everything for your return, as PDFs or photos. Several slips scanned together in one PDF are fine.",
+        "type": "ReceivedDocument",
+        "file": "file",
+        "values": { "status": "received", "source": "portal" },
+        "today": ["received_on"],
+        "max_files": 20,
+        "per_day": 100
+      }
+    }
+  }
+}
 ```
 
 | Key | |
 |---|---|
 | `label`, `description` | what the person sees it as (`label` is required) |
-| `type` | the record type each file becomes. It must be about the type that signs in (a `rel = "subject"` reference to it or a type above it), not abstract, name a workflow of the organization, and have a data class the portal member's roles may write |
-| `file` | the type's attachment field for one file: not a list, not `by = "workflow"` |
+| `type` | the record type each file becomes. It must be about the type that signs in (a `"rel": "subject"` reference to it or a type above it), not abstract, name a workflow of the organization, and have a data class the portal member's roles may write |
+| `file` | the type's attachment field for one file: not a list, not `"by": "workflow"` |
 | `values` | the fields each record gets as they are. A choice must be one of the field's choices. The file, the subject and the `today` fields are the portal's to set |
 | `today` | the type's date fields set to the day the file was sent |
 | `accept` | `pdf`, `picture` or both (the default) |
@@ -361,36 +375,43 @@ by a model off the premises (the documents themselves are read here, and never s
 `/send/<id>` that comes from the portal's own pages with a session cookie Nova accepts
 (`PortalApp.body_limit`, given to the listener as `max_body`). Those may be up to `UPLOAD_BODY`, about 19 MB in
 all, so that the files in base64 still fit Nova's own 26 MB limit (`MAX_BODY`). A stranger's large body is never
-read. The portal sends the files to Nova's `upload` operation as `files = [{name, data}]`, each in base64.
+read. The portal sends the files to Nova's `upload` operation as `"files": [{name, data}]`, each in base64.
 
 The send is a form like any other: it carries the session's form token and its own submit token, so a second tap or
 a reload keeps the files once, and `/done/<id>` shows **Sent** with the names kept, **Send more**, and **Your
 bookings**.
 
-## What anyone may ask (`[portal.asks.<id>]`)
+## What anyone may ask (`portal.asks.<id>`)
 
 Anyone may send the organization a question without signing in: an enquiry from someone who is not a client yet. The
 home page lists each ask under **Write to us** (`wording.ask_here`), at `/ask/<id>`. What they send becomes a record
 of the ask's type, written as the portal's member, and that type's own workflow takes it in. The crm module adds one
-(`[portal.asks.enquiry]` in `modules/crm/module.toml`; shortened here):
+(`portal.asks.enquiry` in `modules/crm/module.json`; shortened here):
 
-```toml
-[portal.asks.enquiry]
-label = "Ask about our services"
-type = "Enquiry"
-fields = [
-  { field = "name", label = "Your name", required = true },
-  { field = "email", label = "Your email", required = true, help = "where we reply" },
-  { field = "message", label = "What you would like to ask", required = true },
-  { field = "consent", label = "What we may email you", required = true, choices = { implied = "Only a reply to this", express = "A reply, and the organization's news" } },
-]
-today = ["received", "consent_date"]
-done = "Thank you. We have your message, and someone at the organization will reply."
-
-[portal.asks.enquiry.values]
-title = "Enquiry from {{ask.name}}"
-source = "The portal's enquiry form"
-consent_source = "They asked through the portal's enquiry form on {{today}}"
+```json
+{
+  "portal": {
+    "asks": {
+      "enquiry": {
+        "label": "Ask about our services",
+        "type": "Enquiry",
+        "fields": [
+          { "field": "name", "label": "Your name", "required": true },
+          { "field": "email", "label": "Your email", "required": true, "help": "where we reply" },
+          { "field": "message", "label": "What you would like to ask", "required": true },
+          { "field": "consent", "label": "What we may email you", "required": true, "choices": { "implied": "Only a reply to this", "express": "A reply, and the organization's news" } }
+        ],
+        "today": ["received", "consent_date"],
+        "done": "Thank you. We have your message, and someone at the organization will reply.",
+        "values": {
+          "title": "Enquiry from {{ask.name}}",
+          "source": "The portal's enquiry form",
+          "consent_source": "They asked through the portal's enquiry form on {{today}}"
+        }
+      }
+    }
+  }
+}
 ```
 
 | Key | |
@@ -403,7 +424,7 @@ consent_source = "They asked through the portal's enquiry form on {{today}}"
 | `done` | what the page says once it is sent (default `wording.asked`) |
 
 Nova checks an ask when it starts the portal. Every field must exist, and a field the type requires must be
-asked or given. An ask in the organization's own `[portal]` must name a type its member may write. An ask a module adds
+asked or given. An ask in the organization's own `portal` must name a type its member may write. An ask a module adds
 is offered only once the organization gives the portal's member a role that writes its type: for the enquiry form, the
 crm module's `enquiry-intake`. Until then it is not listed and `/ask/<id>` is not found.
 

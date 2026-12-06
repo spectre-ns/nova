@@ -1,115 +1,151 @@
 # Writing workflows
 
-A workflow is how the organization does one piece of work, written as TOML. It is about one **record** (a renewal
+A workflow is how the organization does one piece of work, written as JSON (`workflows/<id>.json`). It is about one **record** (a renewal
 request, a lab result, a job), and it is written as that record's **states** (where the record stops, and the work
 done there) and the **edges** between them (the ways on, and the automations that run on the way), the way an issue
 tracker writes a workflow. Work is done by **roles**, never by named people. Whether a person or an agent does it
 depends on who holds the role and on the rules below.
 
-> A list of `[[steps]]` with `after` is not a way to write a workflow, and is refused wherever one is read. Write states
+> A list of `steps` with `after` is not a way to write a workflow, and is refused wherever one is read. Write states
 > and edges.
 >
-> A workflow's text has no `#` comments (one is refused): explain a state, an edge or its work with `remark = "..."`. The `#` after a line in the examples below is for the reader.
+> A workflow's text has no comments (JSON has none, and a `#` comment in an old TOML workflow is refused): explain a
+> state, an edge or its work with `"remark": "..."` (a list of lines for more than one line). A remark is read and
+> dropped where the text is parsed, so no check, page, compiled definition or agent sees it. Changing only remarks or
+> layout says the same thing, so it needs no approval (see [overlays.md](overlays.md#definitions-are-json-with-remarks-and-no-comments)). TOML workflows still load
+> for one release (with a notice); `nova overlay convert` writes them as JSON.
 > Nova still compiles a workflow to steps internally (`nova/states.py`, `compile_states`), so runs, their
 > history, analytics and the BPMN export read as before.
 
-```toml
-id = "prescription-renewal"          # lower-case letters, digits and dashes
-title = "Prescription renewal"
-record = "MedicationRequest"         # the record a run walks (required: see "The record" below)
-summary = """A patient asks for a renewal..."""
-
-[trigger]
-starters = ["front-desk", "patient-portal"]   # roles that may start it by hand or through the API
-event = "renewal.requested"                   # and/or: an event that starts it (POST /api/events)
-
-[new_record]                         # optional: started on what the record is about (a patient), the run makes it
-status = "draft"
-medication_text = "{{input.medication}}"
-
-[[input]]                            # what the starter gives; same field types as work fields
-name = "medication"
-type = "string"
-required = true
-
-[start]
-to = "requested"
-
-[[state]]
-id = "requested"
-label = "Requested"
-tone = "active"
-[[state.work]]
-id = "decide"
-title = "Decide on the renewal"
-kind = "gate"
-role = "physician"
-signer = "person"
-meaning = "I have reviewed this renewal and I am responsible for the decision"
-
-[[edge]]
-id = "renew"
-from = "requested"
-to = "renewed"
-
-[[edge]]
-id = "decline"
-from = "requested"
-to = "declined"
-[[edge.do]]
-id = "tell-declined"
-action = "message.send"
-[edge.do.params]
-to = "{{run.subject}}"
-body = "Your renewal was declined: {{decide.comment}}"
-
-[[state]]
-id = "renewed"
-tone = "done"
-
-[[state]]
-id = "declined"
-tone = "done"
+```json
+{
+  "id": "prescription-renewal",
+  "title": "Prescription renewal",
+  "record": "MedicationRequest",
+  "summary": "A patient asks for a renewal...",
+  "trigger": {
+    "starters": ["front-desk", "patient-portal"],
+    "event": "renewal.requested"
+  },
+  "new_record": {
+    "status": "draft",
+    "medication_text": "{{input.medication}}"
+  },
+  "input": [
+    {
+      "name": "medication",
+      "type": "string",
+      "required": true
+    }
+  ],
+  "start": {
+    "to": "requested"
+  },
+  "state": [
+    {
+      "id": "requested",
+      "label": "Requested",
+      "tone": "active",
+      "work": [
+        {
+          "id": "decide",
+          "title": "Decide on the renewal",
+          "kind": "gate",
+          "role": "physician",
+          "signer": "person",
+          "meaning": "I have reviewed this renewal and I am responsible for the decision"
+        }
+      ]
+    },
+    {
+      "id": "renewed",
+      "tone": "done"
+    },
+    {
+      "id": "declined",
+      "tone": "done"
+    }
+  ],
+  "edge": [
+    {
+      "id": "renew",
+      "from": "requested",
+      "to": "renewed"
+    },
+    {
+      "id": "decline",
+      "from": "requested",
+      "to": "declined",
+      "do": [
+        {
+          "id": "tell-declined",
+          "action": "message.send",
+          "params": {
+            "to": "{{run.subject}}",
+            "body": "Your renewal was declined: {{decide.comment}}"
+          }
+        }
+      ]
+    }
+  ]
+}
 ```
+
+In this example the `id` is lower-case letters, digits and dashes; `record` is the record a run walks (required: see "The
+record" below); `trigger.starters` are the roles that may start it by hand or through the API, and `trigger.event` is an
+event that starts it (`POST /api/events`), either or both; `new_record` is optional: a workflow started on what the record
+is about (a patient) makes its own record from it; `input` is what the starter gives, with the same field types as work
+fields.
 
 ### One open run at a time
 
-```toml
-[trigger]
-one_open_per = "record"           # or "input.<name>": one open run per value
-allow_duplicate = true            # optional: the starter may confirm "Start another anyway"
+```json
+{
+  "trigger": {
+    "one_open_per": "record",
+    "allow_duplicate": true
+  }
+}
 ```
+
+`one_open_per` is `"record"` or `"input.<name>"` (one open run per value). `allow_duplicate` is optional: the starter may
+confirm "Start another anyway".
 
 With `one_open_per`, starting the workflow by hand (the start form, a calendar slot, the API) while another open run
 of it has the same value (the same record, or the same value of that input) is refused in the same transaction that
 would start it, so pressing Start twice, or two people taking the same call, starts one. The refusal names the open
-item: its key with a link, who holds it and the work it is at (to whoever may see it). Only with `allow_duplicate =
-true` does the form offer **Start another anyway** (the API: `"allow_duplicate": true`); otherwise there is just the
-link. A record's page does not offer a workflow with `one_open_per = "record"` while a run of it is open there (unless `allow_duplicate = true`). An event or a schedule always starts its run: a request that came in is never dropped. An empty value is never
+item: its key with a link, who holds it and the work it is at (to whoever may see it). Only with `"allow_duplicate": true` does the form offer **Start another anyway** (the API: `"allow_duplicate": true`); otherwise there is just the
+link. A record's page does not offer a workflow with `"one_open_per": "record"` while a run of it is open there (unless `"allow_duplicate": true`). An event or a schedule always starts its run: a request that came in is never dropped. An empty value is never
 a duplicate. Forms also post once: a second press while one is being sent does nothing.
 
 ### Cancelling a run
 
 Whoever started a run, or a policy owner, may cancel it. Two settings change what a cancel does:
 
-```toml
-cancel_by = ["physician"]            # once work for this role is claimed, only this role or a policy owner cancels
-
-[[on_cancel]]                        # run in the transaction that cancels the run
-id = "tell"
-title = "Tell the patient and the physician"
-action = "message.send"
-when = "cancel.reason != ''"         # optional
-[on_cancel.params]
-to = "{{run.subject}}"
-body = "Your renewal was cancelled: {{cancel.reason}}"
+```json
+{
+  "cancel_by": ["physician"],
+  "on_cancel": [
+    {
+      "id": "tell",
+      "title": "Tell the patient and the physician",
+      "action": "message.send",
+      "when": "cancel.reason != ''",
+      "params": {
+        "to": "{{run.subject}}",
+        "body": "Your renewal was cancelled: {{cancel.reason}}"
+      }
+    }
+  ]
+}
 ```
 
 - `cancel_by` lists roles. When someone claims work for one of them, cancelling passes to that role. From then on,
   only someone who holds it, or a policy owner, may cancel the run. Before anyone has claimed such work, the usual
   rule applies. `Engine.cancel_refusal(actor, run)` gives the reason in words, or None, so a page can leave out a
   Cancel button that would be refused.
-- `[[on_cancel]]` actions are written like an automation's `action` and `params`. Their placeholders can also read
+- `on_cancel` actions run in the transaction that cancels the run. They are written like an automation's `action` and
+  `params`, with an optional `when`. Their placeholders can also read
   `cancel.reason` and `cancel.by` (the canceller's name). They run inside the cancel. If one fails, the cancel is
   refused ("it cannot be cancelled now: 'Tell the patient' did not go through (...)") and nothing of it is kept, so
   nobody is left untold.
@@ -118,21 +154,21 @@ body = "Your renewal was cancelled: {{cancel.reason}}"
 
 ## States and edges
 
-`modules/clinic/workflows/clinic-lab-result-review.toml` and `clinic-patient-follow-up.toml` are worked examples.
+`modules/clinic/workflows/clinic-lab-result-review.json` and `clinic-patient-follow-up.json` are worked examples.
 
-- **`[start]`** is the edge a record enters by: `to` (the state it enters), an optional `label`, and automations of
-  its own (`[[start.do]]`). A run that starts on its record again (a corrected result) enters by it too. `open = "<id>"`
+- **`start`** is the edge a record enters by: `to` (the state it enters), an optional `label`, and automations of
+  its own (`do`). A run that starts on its record again (a corrected result) enters by it too. `"open": "<id>"`
   names one of its automations that makes a record (`record.create`): the person who started the workflow from its
   form lands on that record's page, once it is made and when they may read it, instead of back where they were.
-- **A state** (`[[state]]`) is where the record waits. It takes `id`, `label`, `tone` (`active`, `attention`,
+- **A state** (an item of `state`) is where the record waits. It takes `id`, `label`, `tone` (`active`, `attention`,
   `done`...), `help` and `work`. Its id is a value of the record type's state field; its label and tone are what the
   record page shows.
-- **Its work** (`[[state.work]]`) is what is done while the record is there. It is either **a person's** (`task` or
+- **Its work** (the `work` list of a state) is what is done while the record is there. It is either **a person's** (`task` or
   `gate`: an agent may do a task) or **automated** (`automation` or `wait`), never both on one state. Several pieces
   of work may each have their own `when`: the ones that hold are done (a critical result's review is urgent, any
   other is not). Work takes any key a piece of work can have (see [Work and automations](#work-and-automations)),
   except `after`, `outcomes` and `state`, which the workflow works out from its states and edges.
-- **An edge** (`[[edge]]`) is a way out of a state: `id`, `label`, `from`, `to`, `when`, `help` and `do`. **People
+- **An edge** (an item of `edge`) is a way out of a state: `id`, `label`, `from`, `to`, `when`, `help` and `do`. **People
   choose the edge, never the state it leads to.**
   - From **a person's state** with several edges out, the work's outcomes are the edge ids, in order, shown as one
     button each, labelled with the edge's `label`. Later work reads the choice as `<work>.outcome` (the edge id). An
@@ -144,7 +180,7 @@ body = "Your renewal was cancelled: {{cancel.reason}}"
     The choice is made once, before any edge moves the record (by a step `<state>--route`, whose output `edge` the
     edges' steps read), so an edge whose automations change what the conditions read never sends the record down a
     second edge.
-- **Edge automations** (`[[edge.do]]`, any automation) run as the record moves along the edge. Each waits only for
+- **Edge automations** (the `do` list of an edge, any automation) run as the record moves along the edge. Each waits only for
   the from-state's work and for an earlier automation on the same edge whose output it reads (`{{x.y}}`, or `x.y` in
   its `when`), so one that fails holds up only what needs it. The record moves once they have all run. An automation
   may have its own `when`: it runs only on this edge, and only then.
@@ -152,15 +188,15 @@ body = "Your renewal was cancelled: {{cancel.reason}}"
   instead of the edge's `to` (where the last diversion that ran sent it). To always send it there, make it the
   edge's own `to`.
 - **A failure that must not move the record on** (an email the outbox refuses, a screen that cannot run): give the
-  automation `on_fail = "<state>"`. If it fails, the record goes to that state instead of along the edge, the
+  automation `"on_fail": "<state>"`. If it fails, the record goes to that state instead of along the edge, the
   edge's other automations that wait on it and its move are passed over, and the run goes on from that state's
   work (give it an edge out, such as "followed up another way"). Whoever is told hears where the record went; the
   step is not tried again. Without `on_fail`, a failed automation holds the record where it was until a policy
   owner retries it. A task whose state has one edge out with an `on_fail` (or a diversion) does not move the record
   by itself: the move waits for the edge's automations.
-- **A workflow that only acts** (a sweep that must never move its record) has a `[start]` with automations
-  (`[[start.do]]`) and no `to`, and no states or edges: the run ends once they are done. It may be started by an event as
-  well as by hand or the clock: `trigger.event = "record.transitioned:Issue"` with a `trigger.where` over the record starts
+- **A workflow that only acts** (a sweep that must never move its record) has a `start` with automations
+  (`do`) and no `to`, and no states or edges: the run ends once they are done. It may be started by an event as
+  well as by hand or the clock: `"trigger": { "event": "record.transitioned:Issue" }` with a `trigger.where` over the record starts
   one for each record that move concerns, and it only acts on it (the project-management module's `project-management-epic-close` is one: when
   an issue is completed, it closes the epics above it, moving each by its own workflow's edge).
 - **A state with no edge out** is where the record ends. Every state with work needs an edge out, and an edge in.
@@ -168,87 +204,117 @@ body = "Your renewal was cancelled: {{cancel.reason}}"
   by an edge's `workflow.start`, so the source record can close. Do not keep a record open only because something it
   asked for is still being done.
 
-```toml
-[start]
-to = "checking"
-label = "Filed by the lab"
-
-[[state]]
-id = "checking"                      # automated: the range check, then out by the first edge whose when holds
-label = "Checking"
-[[state.work]]
-id = "check"
-kind = "automation"
-block = "lab-range-check"
-
-[[edge]]
-id = "critical"
-from = "checking"
-to = "received"
-when = "check.band == 'critical'"
-[[edge.do]]                          # runs on the way: the physicians are paged
-id = "page"
-action = "message.send"
-[edge.do.params]
-channel = "page"
-to = "role:physician"
-body = "Critical result for {{run.subject}}. Review now."
-
-[[edge]]
-id = "to-sort"                       # the otherwise: no when
-from = "checking"
-to = "sorting"
-
-[[state]]
-id = "sorting"
-label = "To sort"
-[[state.work]]
-id = "sort"
-kind = "task"
-role = "clinical-assistant"
-skill = "lab-triage"
-
-[[edge]]
-id = "sorted"
-from = "sorting"
-to = "received"
-
-[[state]]
-id = "received"
-label = "In review"
-tone = "attention"
-[[state.work]]
-id = "review"
-kind = "gate"
-role = "physician"
-signer = "person"
-meaning = "I have reviewed this result"
-
-[[edge]]
-id = "file-normal"                   # a button only while this holds
-from = "received"
-to = "closed"
-when = "sort.category == 'normal' and check.band == 'normal'"
-
-[[edge]]
-id = "call-patient"
-from = "received"
-to = "closed"
-[[edge.do]]                          # the call is a follow-up of its own: the result closes
-id = "follow-up"
-action = "workflow.start"
-[edge.do.params]
-workflow = "patient-follow-up"
-record = "{{run.subject}}"
-[edge.do.params.input]
-what = "Call about the result"
-because_of = "{{run.record}}"
-
-[[state]]
-id = "closed"
-label = "Closed"
-tone = "done"
+```json
+{
+  "start": {
+    "to": "checking",
+    "label": "Filed by the lab"
+  },
+  "state": [
+    {
+      "id": "checking",
+      "label": "Checking",
+      "work": [
+        {
+          "id": "check",
+          "kind": "automation",
+          "block": "lab-range-check"
+        }
+      ]
+    },
+    {
+      "id": "sorting",
+      "label": "To sort",
+      "work": [
+        {
+          "id": "sort",
+          "kind": "task",
+          "role": "clinical-assistant",
+          "skill": "lab-triage"
+        }
+      ]
+    },
+    {
+      "id": "received",
+      "label": "In review",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "review",
+          "kind": "gate",
+          "role": "physician",
+          "signer": "person",
+          "meaning": "I have reviewed this result"
+        }
+      ]
+    },
+    {
+      "id": "closed",
+      "label": "Closed",
+      "tone": "done"
+    }
+  ],
+  "edge": [
+    {
+      "id": "critical",
+      "from": "checking",
+      "to": "received",
+      "when": "check.band == 'critical'",
+      "do": [
+        {
+          "id": "page",
+          "action": "message.send",
+          "params": {
+            "channel": "page",
+            "to": "role:physician",
+            "body": "Critical result for {{run.subject}}. Review now."
+          }
+        }
+      ]
+    },
+    {
+      "id": "to-sort",
+      "from": "checking",
+      "to": "sorting"
+    },
+    {
+      "id": "sorted",
+      "from": "sorting",
+      "to": "received"
+    },
+    {
+      "id": "file-normal",
+      "from": "received",
+      "to": "closed",
+      "when": "sort.category == 'normal' and check.band == 'normal'"
+    },
+    {
+      "id": "call-patient",
+      "from": "received",
+      "to": "closed",
+      "do": [
+        {
+          "id": "follow-up",
+          "action": "workflow.start",
+          "params": {
+            "workflow": "patient-follow-up",
+            "record": "{{run.subject}}",
+            "input": {
+              "what": "Call about the result",
+              "because_of": "{{run.record}}"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
 ```
+
+In this example `checking` is automated: the range check runs, then the record goes out by the first edge whose `when`
+holds (`critical`, which pages the physicians on the way), and `to-sort` is the otherwise, with no `when`. `file-normal`
+is a button only while its `when` holds. `call-patient` makes the call a follow-up of its own (`workflow.start`), so the
+result closes.
 
 ### Reading a workflow's page
 
@@ -288,7 +354,7 @@ what the Team pages say to every member. Nothing on the page writes.
 
 ### The record
 
-A workflow is about a record (`record = "<Type>"`). The states form moves that record:
+A workflow is about a record (`"record": "<Type>"`). The states form moves that record:
 
 - **A type with a lifecycle**: each state id is a value of its state field. The type lists the values the field
   takes, the moves people make **by hand** (corrections, putting a job on hold) and where a record goes when its
@@ -299,7 +365,7 @@ A workflow is about a record (`record = "<Type>"`). The states form moves that r
 - **Where the state field is a fixed standard vocabulary** (a FHIR status) that cannot say every stop, the type
   gets a separate stage field as its lifecycle field (Observation's `review`, Task's `stage`), and edge automations
   set the standard status with `record.update`.
-- **A type with no lifecycle** (no `[lifecycle]`, a patient, say) may still be walked: the run keeps where the
+- **A type with no lifecycle** (no `lifecycle`, a patient, say) may still be walked: the run keeps where the
   record is (`run["at"]`) instead of moving it. So does a state the record's field has no value for (a stop only the
   run knows, such as a final sign-off that moves nothing): the field stays where it was. Prefer a value: then the
   record itself says where it is. Every module Nova ships lists each of its workflows' states on the
@@ -315,37 +381,46 @@ A workflow is about a record (`record = "<Type>"`). The states form moves that r
 
 ### What the type says, and what its workflow says
 
-A record type that names its own workflow (`workflow = "<id>"` in the type) and that workflow each say their part
+A record type that names its own workflow (`"workflow": "<id>"` in the type) and that workflow each say their part
 once. Nova checks the pair (`catalog.lifecycle_fit`) when either is proposed or approved, against the other as
 it is in force, and when an overlay or module installs both.
 
 | The type says | The workflow says |
 |---|---|
 | the values its state field takes (`choices`), every state of the workflow among them | its states, each with its `label` and `tone` |
-| the moves people make by hand (`[[lifecycle.transition]]`), and what each asks, requires or signs | the moves it makes: its edges |
+| the moves people make by hand (`lifecycle.transition`), and what each asks, requires or signs | the moves it makes: its edges |
 | where a record goes when its work is cancelled (`abandoned`) | |
 | words and a tone for a value the workflow has no state for (`lifecycle.labels`, `tones`) | |
 
-```toml
-[lifecycle]                              # in the record type
-field = "status"
-initial = "draft"
-abandoned = { in-review = "draft", sent = "sent" }   # cancelled in review: back to a draft; once sent: it stays
-[[lifecycle.transition]]                 # a move by hand
-from = ["approved"]
-to = "draft"
-label = "Revise"
+```json
+{
+  "lifecycle": {
+    "field": "status",
+    "initial": "draft",
+    "abandoned": {
+      "in-review": "draft",
+      "sent": "sent"
+    },
+    "transition": [
+      {
+        "from": ["approved"],
+        "to": "draft",
+        "label": "Revise"
+      }
+    ]
+  }
+}
 ```
 
 - **`abandoned`** (state = the state it goes to) is itself the move a record makes when the run about it is
-  cancelled: no transition is written for it, and a `by = "workflow"` row that only repeats it is refused. A state
+  cancelled: no transition is written for it, and a `"by": "workflow"` row that only repeats it is refused. A state
   named as its own target stays where it is. A state that only the workflow moves a record out of, counting the
   type's moves and the workflow's edges together, must be listed, so a cancelled run never strands a record where
   nobody can move it.
 - **A state is named once.** The field that holds the state takes no `labels`, and the type gives no label or tone
   to a state its workflow has.
 - **A move is written once.** The type does not repeat a move one of its workflow's edges makes. A transition
-  `by = "workflow"` is still the type's to write for a move no edge of its own workflow makes (another workflow's
+  `"by": "workflow"` is still the type's to write for a move no edge of its own workflow makes (another workflow's
   run retiring the policy it replaces, a signature's `moves_to`), for a move from a value the workflow has no state
   for, and where the type attaches `asks`, `requires` or `sign` to the move: an edge that makes the same move then
   goes through that transition.
@@ -353,15 +428,15 @@ label = "Revise"
 **The order to change them in.** Add to the type first, then to the workflow: a new state's value goes on the
 field (without it the run alone keeps that stop), and a state that only the workflow will leave gets its `abandoned`
 entry, before the workflow version that uses them is approved. Remove from the workflow first, then from the type:
-a value goes once no state of the workflow in force is it. A label, a tone or a `by = "workflow"` row that the
+a value goes once no state of the workflow in force is it. A label, a tone or a `"by": "workflow"` row that the
 workflow is about to say itself comes off the type first.
 
 ### Which workflow walks a record
 
-A record type names its workflow (`workflow = "<id>"`). The workflow may be about the type or one above it: one whose
+A record type names its workflow (`"workflow": "<id>"`). The workflow may be about the type or one above it: one whose
 `record` is an abstract type walks the records of every type under it, and starts on each as it is made.
 
-A type may leave the choice to a **scope record**: `workflow = { id = "<default>", from = "<reference field>.<choice
+A type may leave the choice to a **scope record**: `"workflow": { "id": "<default>", "from": "<reference field>.<choice
 field>" }`. The reference field names the scope; its choice field lists the workflows its records may follow. Each is
 written as states and edges, uses only values of the type's state field, starts where the type starts, and fits the
 type (`catalog.lifecycle_fit`); a state two of them share has the same label and tone in both. A record is given the
@@ -384,44 +459,56 @@ ids (`{{decide.by}}`, `{{review.outcome}}`, `{{check.band}}`), and the run's his
 as any workflow's. Keep ids stable: other workflows, blocks and tests refer to them.
 
 Workflows are written only this way, and every version is read by the same rules, whenever it was approved. A list of
-`[[steps]]` is refused wherever a workflow is read. A version in force that a newer rule refuses is not read: it is
+`steps` is refused wherever a workflow is read. A version in force that a newer rule refuses is not read: it is
 left out of the workflows and starts nothing, its page and its runs say why, and the clock goes on for everyone
 else's work. The way back is to approve a version that passes; proposing the refused text again is refused too.
 
 ### A module adding to another module's workflow
 
-A module may add to a workflow another module installed (`extends/workflows/<id>.toml` in the module), but never
+A module may add to a workflow another module installed (`extends/workflows/<id>.json` in the module), but never
 change or remove what that workflow says:
 
-- new states (`[[state]]` with an `id`) and new edges (`[[edge]]` with an `id`);
-- work on an existing state: `[[state]]` with `state = "<id>"` and its `[[state.work]]`;
-- automations on an existing edge: `[[edge]]` with `edge = "<id>"` and its `[[edge.do]]`.
+- new states (an item of `state` with an `id`) and new edges (an item of `edge` with an `id`);
+- work on an existing state: an item of `state` with `"state": "<id>"` and its `work` list;
+- automations on an existing edge: an item of `edge` with `"edge": "<id>"` and its `do` list.
 
-```toml
-# modules/dms-notify/extends/workflows/dms-document.toml
-[[edge]]
-edge = "approve"            # the approve edge dms-document has
-[[edge.do]]
-id = "tell-owner"
-action = "message.send"
-after = ["publish"]         # once the edge's own publish has run
-[edge.do.params]
-to = "{{record.keeper}}"
-subject = "Reviewed"
-body = "Your document was reviewed."
-
-[[edge]]                    # a new edge, from a state the workflow has to one the module adds
-id = "hold"
-from = "in-review"
-to = "on-hold"
+```json
+{
+  "edge": [
+    {
+      "edge": "approve",
+      "do": [
+        {
+          "id": "tell-owner",
+          "action": "message.send",
+          "after": ["publish"],
+          "params": {
+            "to": "{{record.keeper}}",
+            "subject": "Reviewed",
+            "body": "Your document was reviewed."
+          }
+        }
+      ]
+    },
+    {
+      "id": "hold",
+      "from": "in-review",
+      "to": "on-hold"
+    }
+  ]
+}
 ```
 
-The additions are merged into the workflow's authored text (between the two lines `# >>> added by the <module> module`
-and `# <<< <module>`, which the hub writes: the one thing that looks like a comment and is not read as one, and nothing an
-author writes may look like them) before it is compiled, so the result compiles and runs like any workflow; taking the module out
+This is `modules/dms-notify/extends/workflows/dms-document.json`. Its first edge item adds an automation to the `approve`
+edge the workflow has, to run once the edge's own `publish` has run (`after`); its second is a new edge, from a state the
+workflow has to one the module adds.
+
+The additions are merged into the workflow's data, each added state, edge, work and automation marked `"added_by":
+"<module id>"` (a key dropped where text is read, like a remark; the organization's own text is what has no mark), before
+it is compiled, so the result compiles and runs like any workflow; taking the module out
 takes them out again, and the organization's own later versions of the workflow keep them on. Anything else is refused
-when the module is installed: keys of the workflow's own (`title`, `[start]`, `[[steps]]`), a state or edge id the
-workflow already has, work or an automation id it already has, and anything on `state = ...` or `edge = ...` but its
+when the module is installed: keys of the workflow's own (`title`, `start`, `steps`), a state or edge id the
+workflow already has, work or an automation id it already has, and anything on a `state` or `edge` item that names an existing one, but its
 work or automations (a label, an edge's `from`, `to` or `when`). An organization changes or removes what another part owns
 through change control, not by a module.
 
@@ -492,20 +579,34 @@ edge's name, who chose it, or the ways out it was chosen over (`Viewer.edge_visi
 
 Every piece of work on a state, and every automation on an edge, takes these keys:
 
-```toml
-[[state.work]]
-id = "prepare"
-title = "Prepare the renewal"
-kind = "task"                        # task | gate (a person's) | automation | wait (automated)
-role = "clinical-assistant"
-when = "input.urgency == 'routine'"  # optional: otherwise this work is not done here
-risk = "medium"                      # low | medium | high (see "Risk" below)
-skill = "renewal-prep"               # what an agent uses to do it; its output fields come from the skill
-context = ["record:clinical", "record:visits", "input"]
-instructions = "Check the last visit and the dose."
+```json
+{
+  "state": [
+    {
+      "id": "preparing",
+      "work": [
+        {
+          "id": "prepare",
+          "title": "Prepare the renewal",
+          "kind": "task",
+          "role": "clinical-assistant",
+          "when": "input.urgency == 'routine'",
+          "risk": "medium",
+          "skill": "renewal-prep",
+          "context": ["record:clinical", "record:visits", "input"],
+          "instructions": "Check the last visit and the dose."
+        }
+      ]
+    }
+  ]
+}
 ```
 
-An edge automation (`[[edge.do]]`) is always `kind = "automation"` (it may be left out) and takes `action` or
+`kind` is `task` or `gate` (a person's), or `automation` or `wait` (automated). `when` is optional: otherwise the work is
+not done here. `risk` is `low`, `medium` or `high` (see "Risk" below). `skill` is what an agent uses to do it; its output
+fields come from the skill.
+
+An edge automation (an item of an edge's `do`) is always `"kind": "automation"` (it may be left out) and takes `action` or
 `block`, `params`, `when`, `for_each`/`where`, `to` for a diversion, and `on_fail`. A person's work never goes on an
 edge.
 
@@ -520,7 +621,7 @@ when the item reached the current work.
 
 While an automation runs or a wait waits, the item says so ("waiting: Send the reminder", "waiting until 9 Mar
 09:00") and is in nobody's to-do list. Work that runs side by side (several pieces on one state whose `when` all
-hold), and a task done once per person (`for_each = "{{input.reviewers}}"`), are **child items**: each has its own
+hold), and a task done once per person (`"for_each": "{{input.reviewers}}"`), are **child items**: each has its own
 key, is listed on the run's item, and closes back into it (its work joins the history). The run's item says
 "waiting on 1 of 2" until they are done. Notices are separate items, as before.
 
@@ -543,14 +644,14 @@ The work counted is:
 
 The dialog's "What follows", and the work it asks about, are read as if the move goes through. The edge's
 automations have not run yet, so what they make is taken as made, unless that would divert the record from the
-edge's `to`. A diversion that runs only when an earlier automation failed (`when = "not hold.ok"`) is not listed,
+edge's `to`. A diversion that runs only when an earlier automation failed (`"when": "not hold.ok"`) is not listed,
 and neither is the work waiting where it would send the record. An automation that runs only when the earlier one
-worked (`when = "hold.ok"`) is listed. A `when` that reads the record or earlier work is read as it is now, so one
+worked (`"when": "hold.ok"`) is listed. A `when` that reads the record or earlier work is read as it is now, so one
 already false is not listed.
 
 A record move's screen cannot know what its own automations will make (the policy its edge reads), so work whose
 `when` reads it may go either way. The same work written two ways is one question: an approval by a second person
-(`when = "policy.signoff == 'second'"`) and the same approval by anyone (`policy.signoff != 'second'`), with the
+(`"when": "policy.signoff == 'second'"`) and the same approval by anyone (`policy.signoff != 'second'`), with the
 same title and role in the same state. The person chosen gets whichever of the two the move sets going. Only the
 people both ways allow are offered, and the others are listed with why: whoever wrote the record is not offered the
 approval by a second person, even when the move starts the run. Over the API, either work's key may carry the pick.
@@ -558,7 +659,7 @@ approval by a second person, even when the move starts the run. Over the API, ei
 A task with one way on (its state has one edge out, so it has no outcomes) is read the same way. Its "Done…" dialog
 lists what that edge carries, the move and the work where it lands, and asks who does that work. That holds once the
 task is the last of its state's work to finish; before then, finishing it sets nothing going, and the dialog lists
-nothing and asks no one. Its answer is not typed yet, so a `when` that reads it (`when = "qualify.value != null"`)
+nothing and asks no one. Its answer is not typed yet, so a `when` that reads it (`"when": "qualify.value != null"`)
 is read as an automation's output is: taken as given, unless that would divert the record.
 
 The page refuses the transition until each piece of work has a person. The person is kept on the run until that work
@@ -579,7 +680,7 @@ Over the API, `assign` (`{"<workflow>/<work>": "<member>"}`) on `complete`, `dec
 the same way, but is optional.
 
 A role only limits who can be picked; the record's scope limits it further. Work about a record that falls under a scope
-record (`[access] scope`, such as a project) is given only to people who reach the record and, where the scope record
+record (`access.scope`, such as a project) is given only to people who reach the record and, where the scope record
 lists its members, to those members (and holders of its override role), whether or not the scope is limited for reading.
 A project that is open to every reader but lists its team still offers only its team under "Who does it", and a pick of
 anyone else, by hand or over the API, is refused: "Ana Roy is not a member of this project, so cannot be picked". A scope
@@ -599,15 +700,25 @@ People do the work on the record's own page, as in an issue tracker: the open wo
 choosing one moves the record along it. The record type's own transitions are the moves people make by hand, and
 say what such a move needs:
 
-```toml
-[[lifecycle.transition]]           # in the record type
-from = ["doing"]
-to = "on-hold"
-label = "Put on hold"
-asks = ["reason"]                  # the move's screen asks for these, and they are written with the state, in one go
-requires = ["reason"]              # these must hold something once it has moved; the type's field rules check them
-# sign = "Approved"                # the mover signs with this meaning (one of the type's [[signature]] meanings)
+```json
+{
+  "lifecycle": {
+    "transition": [
+      {
+        "from": ["doing"],
+        "to": "on-hold",
+        "label": "Put on hold",
+        "asks": ["reason"],
+        "requires": ["reason"]
+      }
+    ]
+  }
+}
 ```
+
+This sits in the record type. `asks` are what the move's screen asks for, written with the state in one go. `requires` are
+what must hold something once it has moved; the type's field rules check them. A move may also carry `sign` (for example
+`"sign": "Approved"`): the mover signs with that meaning, one of the type's `signature` meanings.
 
 A move that leaves a `requires` field empty is refused, naming the field ("to move a job to on hold, fill in
 Reason"). This applies to every move: by hand, by a workflow, or by a signature. A person's work that makes the move
@@ -632,8 +743,8 @@ make that move now:
   those roles' whoever holds the work (quality rejecting a lot its builder is still completing); the signature's own
   rules (its roles, its `not_by`) keep everyone else off, and a move to a state no transition leaves ends the work.
 
-A correction open from every state (`from = ["*"]`) stays anyone's who may write the record. A person's work, or a
-wait, may list `moves = ["<state>", ...]`: the states a person may move the record to by hand while it is open
+A correction open from every state (`"from": ["*"]`) stays anyone's who may write the record. A person's work, or a
+wait, may list `"moves": ["<state>", ...]`: the states a person may move the record to by hand while it is open
 (starting the work, stepping out of a visit and back). Only a person makes them: an agent doing the work, or holding
 its role, moves the record only along the work's own edges, by its answer.
 
@@ -642,9 +753,9 @@ Once a record has moved, an open task or decision whose `when` no longer holds o
 clock started that never moves it. The run goes on without that work, and ends if nothing else is left.
 
 **A write that is not a move can start the work again.** A record type names its workflow with
-`workflow = { id = "...", when = "...", again = "..." }`. Take a write that does not move the record, such as a lab
-writing `status = "corrected"` on a result already reviewed. If `again` holds after that write and did not hold
-before it, the type's workflow starts about the record again, entering by `[start]`. The last run becomes its
+`"workflow": { "id": "...", "when": "...", "again": "..." }`. Take a write that does not move the record, such as a lab
+writing `"status": "corrected"` on a result already reviewed. If `again` holds after that write and did not hold
+before it, the type's workflow starts about the record again, entering by `start`. The last run becomes its
 previous run. This happens only when no run of the workflow is walking the record. `when` does not apply here, and a
 write that leaves `again` as it was starts nothing.
 
@@ -671,17 +782,17 @@ Someone holding the role fills in the work's `fields`, or the skill's output fie
 agent answers with JSON. Both answers are validated the same way. With several edges out of its state, the task ends
 with a button per edge (unsigned).
 
-- `fields`: the output, as a list of `[[state.work.fields]]` tables. A task needs fields, or a skill that defines
+- `fields`: the output, as a list of field objects. A task needs fields, or a skill that defines
   them.
-- `review_of = "draft"`: the person sees earlier work's output as a draft, prefilled into the form.
-- `persons_only = true`: agents may not take it.
-- `internet = ["search", "fetch", "mcp:<server id>"]`: what an agent that reads the web may read for this step, and only a
+- `"review_of": "draft"`: the person sees earlier work's output as a draft, prefilled into the form.
+- `"persons_only": true`: agents may not take it.
+- `"internet": ["search", "fetch", "mcp:<server id>"]`: what an agent that reads the web may read for this step, and only a
   plain skill task for a role a web agent holds may say it. It is read in a first stage of at most 100 calls and 24000 characters,
   of addresses the step has already seen, before the agent answers. See "An agent that reads outside words" below.
 - `people_role`: when an agent's work here goes back to people (its sponsor rejected it, or the agent gave it up),
   it goes to this role. A step that reads the web (`internet`) goes to it (when a person holds it), for people only, while the server's internet
   access is off, and work already waiting for the agent's role then may be taken by this role's holders.
-- `assign_to = "{{run.record.generalPractitioner}}"`: offered first to that member (still only if eligibility
+- `"assign_to": "{{run.record.generalPractitioner}}"`: offered first to that member (still only if eligibility
   allows). It may name an agent: the work goes to it when it holds the step's role and could take the work (its
   risk, its skill, an active sponsor), and the agent's runner finds it in its inbox. An agent that could not, or any
   agent on a `persons_only` step or a decision a person signs, is not given it: the work waits for the role. Agents
@@ -690,8 +801,8 @@ with a button per edge (unsigned).
   that they understood it). It goes to them when they are an active person. Nobody else takes it, does it or is
   given it, an agent never does, and it has no `escalate_to` or `people_role`. When there is nobody to do it (the
   member it names is an agent, or is not active), the organization's escalation role is told. A gate always names a role.
-- `requires_links = ["report"]` (tasks and gates): the record must have these links before the work is done. On a
-  gate, `{ rel = "report", outcomes = ["send"] }` asks for one only before those decisions. The work's page says what
+- `"requires_links": ["report"]` (tasks and gates): the record must have these links before the work is done. On a
+  gate, `{ "rel": "report", "outcomes": ["send"] }` asks for one only before those decisions. The work's page says what
   is still to link, and of which decisions when only some need it ("Before “Send” is decided, the record needs:
   report").
 - `instructions`: shown to whoever does it.
@@ -701,18 +812,31 @@ with a button per edge (unsigned).
 Someone decides by choosing an edge out of the state. **The decision is an electronic signature** with the work's
 `meaning`.
 
-```toml
-[[state.work]]
-id = "decide"
-kind = "gate"
-role = "physician"
-meaning = "I have reviewed this renewal and I am responsible for the decision"
-meanings = { decline = "I decline this prescription renewal" }   # by edge id: what signing that edge says
-signer = "person"                    # person: never an agent | any: agents too, within agent_criteria
-agent_criteria = "code.amount <= 80" # only with signer = "any": an agent may decide while this holds
-not_by = ["code"]                    # whoever did this earlier work may not decide (also "run", "record.editors",
-                                     #   "record.<reference field>.editors", "record.<member field>")
-meanings_if_did = { edit = "I am the author of this note and it is accurate" }
+```json
+{
+  "state": [
+    {
+      "id": "deciding",
+      "work": [
+        {
+          "id": "decide",
+          "kind": "gate",
+          "role": "physician",
+          "meaning": "I have reviewed this renewal and I am responsible for the decision",
+          "meanings": {
+            "decline": "I decline this prescription renewal"
+          },
+          "signer": "person",
+          "agent_criteria": "code.amount <= 80",
+          "not_by": ["code"],
+          "meanings_if_did": {
+            "edit": "I am the author of this note and it is accurate"
+          }
+        }
+      ]
+    }
+  ]
+}
 ```
 
 The gate's choices are its state's edges (`renew`, `decline`, `see-first`), so `meanings` is keyed by edge id.
@@ -724,35 +848,61 @@ meaning that applies to them before they sign, and the track keeps the one they 
 
 A deterministic action. No model runs in an automation. It is an automated state's work, or an edge's automation.
 
-```toml
-[[edge.do]]
-id = "write"
-action = "record.create"             # record.create | record.update | record.advance | record.child | record.comment |
-                                     # message.send | workflow.start | context.set, or an action a module adds (appointment.book)
-[edge.do.params]
-type = "MedicationRequest"
-[edge.do.params.data]
-subject = { reference = "{{run.subject}}" }
-note = [{ text = "{{decide.comment}}" }]
+```json
+{
+  "edge": [
+    {
+      "id": "renew",
+      "do": [
+        {
+          "id": "write",
+          "action": "record.create",
+          "params": {
+            "type": "MedicationRequest",
+            "data": {
+              "subject": {
+                "reference": "{{run.subject}}"
+              },
+              "note": [
+                {
+                  "text": "{{decide.comment}}"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
 ```
 
-`record.update` with `by_signature = true` makes a signed move (a transition with `sign`) by the person's signature
+`record.update` with `"by_signature": true` makes a signed move (a transition with `sign`) by the person's signature
 that started the run, as that person. The run must have been started by `record.signed:<Type>` (below), the
 transition must be signed with that signature's meaning, and `set` names the state field alone:
 
-```toml
-[trigger]
-event = "record.signed:Document"     # a person signed on a document's page; event.meaning, event.by,
-when = "event.meaning == 'I have read and understood this document'"   # event.seq, event.version
-
-[[start.do]]
-id = "complete"
-action = "record.update"
-[start.do.params]
-ref = "{{find.training}}"            # another record, whose move is signed with the same meaning
-by_signature = true
-[start.do.params.set]
-status = "completed"
+```json
+{
+  "trigger": {
+    "event": "record.signed:Document",
+    "when": "event.meaning == 'I have read and understood this document'"
+  },
+  "start": {
+    "do": [
+      {
+        "id": "complete",
+        "action": "record.update",
+        "params": {
+          "ref": "{{find.training}}",
+          "by_signature": true,
+          "set": {
+            "status": "completed"
+          }
+        }
+      }
+    ]
+  }
+}
 ```
 
 The move's stamps name the signer and its checks hold, as for any move. A run no signature started makes no such
@@ -766,8 +916,8 @@ and never evaluated. `{{<work>.by}}` inside a sentence (`"{{run.today}}, {{revie
 name, as a reader knows them; where it is the whole value, sits only beside other placeholders, or is part of a
 reference (`Practitioner/{{sign.by}}`), it is the member's id, as a member field or a reference needs.
 
-A `record.update` may add to a number: `increment = ["revision"]` (each up by one), or a table `increment = { hours =
-1.5 }`, `decrement = { on_hand = "{{record.quantity}}" }` (the amount a number or one placeholder). A decimal is added
+A `record.update` may add to a number: `"increment": ["revision"]` (each up by one), or an object `"increment": { "hours":
+1.5 }`, `"decrement": { "on_hand": "{{record.quantity}}" }` (the amount a number or one placeholder). A decimal is added
 exactly, never as a float: a decimal field's value and its exact text (`"0.30"`) are added as the decimals they are
 (2.25 and 1.5 make 3.75; the field then rounds half up to its places), and whole numbers add as whole numbers. An
 amount that is not a number fails the step.
@@ -782,11 +932,11 @@ a record that is not its own (a draft of stories, a triage) has stops of its own
 record being done, so that move is left out, and what the move makes (the stories, the cleared draft) is listed.
 A record's status line names the step being done as "Now: <step>".
 
-An automation with `for_each = "{{record.documents}}"` runs its action once per item of the list, in order, all or
-nothing; `{{each}}` is the item and `each_record` the record it points at. `where = "each_record.status ==
+An automation with `"for_each": "{{record.documents}}"` runs its action once per item of the list, in order, all or
+nothing; `{{each}}` is the item and `each_record` the record it points at. `"where": "each_record.status ==
 'approved'"` keeps only some items. Its output is `each` (one output per item that ran) and `passed_over`.
 
-`for_each = "{{linked.Part.owner}}"` goes through the records of type `Part` (and the types under it) whose reference
+`"for_each": "{{linked.Part.owner}}"` goes through the records of type `Part` (and the types under it) whose reference
 field `owner` names the run's record: `each` is each of them and `each_record` reads it as it stands. It goes through
 500 at most; with more the step fails, saying `more than 500 parts name Owner/x in owner; a step goes through 500
 records at most, so narrow them first`, and nothing is done. A wait may do the same (`until` over each); a task may
@@ -798,13 +948,24 @@ not, as it is done once per person. The type must exist and the field must be a 
 a decision (why a review was declined) is kept as one more comment on the record rather than a field written over. Each pass
 adds one, so several cycles leave their notes in order:
 
-```toml
-[[edge.do]]
-id = "note"
-action = "record.comment"
-[edge.do.params]
-by = "{{review.by}}"                 # the member who writes it: the person who made the move
-body = "{{review.note}}"             # nothing is written when it is empty
+```json
+{
+  "edge": [
+    {
+      "id": "decline",
+      "do": [
+        {
+          "id": "note",
+          "action": "record.comment",
+          "params": {
+            "by": "{{review.by}}",
+            "body": "{{review.note}}"
+          }
+        }
+      ]
+    }
+  ]
+}
 ```
 
 It is a comment as a person types one (`Live.comment`): the same checks, `comment.added` on the track, and @names in it are
@@ -815,16 +976,28 @@ told. It never changes the record's fields (a move's `writes` do not count it).
 A record's status belongs to its own workflow: no other workflow may `record.update` it. `record.advance` is how one workflow
 moves another record along the walk of its own, by the edge that leads to the state it names:
 
-```toml
-[[start.do]]
-id = "close"
-action = "record.advance"
-[start.do.params]
-ref = "{{each.ref}}"                 # the record, as Type/id
-to = "done"                          # the state its own workflow's edge leads to
-answer = { note = "Closed by Nova" } # the fields the open work asks, as its person's answer would carry
-assign = { "project-management-review/review" = "kim" }   # who the work the move sets going is given to, as a person's pick
-say = "Moved to Done: the release shipped"     # optional: why, in words a person reads; the record's History says them on the move
+```json
+{
+  "start": {
+    "do": [
+      {
+        "id": "close",
+        "action": "record.advance",
+        "params": {
+          "ref": "{{each.ref}}",
+          "to": "done",
+          "answer": {
+            "note": "Closed by Nova"
+          },
+          "assign": {
+            "project-management-review/review": "kim"
+          },
+          "say": "Moved to Done: the release shipped"
+        }
+      }
+    ]
+  }
+}
 ```
 
 It finishes the open task of the record's own run, as a person finishing it would, taking the edge from that state that
@@ -869,24 +1042,44 @@ step, in words, and changes nothing.
 `message.send` puts a message in the outbox, where a delivery connector sends it. `to` is `role:<id>`,
 `member:<id>` or a record. A record whose type names its address field goes to that address:
 
-```toml
-# types/Lender.toml: a bank asked to confirm a balance
-contact = { fax = "fax", email = "email" }   # one field per channel; contact = "email" for every channel
+In the type (`types/Lender.json`, a bank asked to confirm a balance), `contact` names one field per channel (`"contact": "email"` for every channel):
 
-# the workflow
-[[edge.do]]
-id = "send-letter"
-action = "message.send"
-[edge.do.params]
-channel = "fax"
-to = "{{record.lender.reference}}"
-subject = "Please confirm the balance"
-body = "Please confirm the balance shown in the attached letter."
-files = "{{record.signed_letter}}"   # an attachment field's value: one file or a list
+```json
+{
+  "contact": {
+    "fax": "fax",
+    "email": "email"
+  }
+}
+```
+
+In the workflow, `files` is an attachment field's value: one file or a list:
+
+```json
+{
+  "edge": [
+    {
+      "id": "ask",
+      "do": [
+        {
+          "id": "send-letter",
+          "action": "message.send",
+          "params": {
+            "channel": "fax",
+            "to": "{{record.lender.reference}}",
+            "subject": "Please confirm the balance",
+            "body": "Please confirm the balance shown in the attached letter.",
+            "files": "{{record.signed_letter}}"
+          }
+        }
+      ]
+    }
+  ]
+}
 ```
 
 - **The address is copied onto the message when it is queued.** The message keeps where it went even if the record
-  changes later. The field may be kept in a list (a Person's email at `telecom.1.value`, `with = { system =
+  changes later. The field may be kept in a list (a Person's email at `telecom.1.value`, `"with": { "system":
   "email" }`): its address is read as the record page reads it, wherever the entry sits.
 - **A message is refused when the record has no address on that channel.** It is also refused when there is no such
   record. A channel the type names no field for (the portal) goes to the record as before. A commercial message to
@@ -910,10 +1103,10 @@ step's output, a draft, and Nova checks the workflow's shape so that no edge sav
 person has decided on it:
 
 - the step is a low-risk plain skill task; its state has exactly one edge out, with no `when` and no automation on it;
-- that edge leads to a state all of whose work is for a person only (`persons_only = true`, a decision with `signer =
+- that edge leads to a state all of whose work is for a person only (`"persons_only": true`, a decision with `signer =
   "person"`, or a task with `assign_to` and no role), and each piece lists the agent's step in its `context`, so the person
   is shown the draft;
-- nothing else reads the draft: no other state's work, edge, `when`, `[start]` or `on_cancel`;
+- nothing else reads the draft: no other state's work, edge, `when`, `start` or `on_cancel`;
 - the draft does not choose who decides on it: nothing in the deciding work that says who is given it (`role`, `assign_to`,
   `people_role`, `escalate_to`, `for_each`) reads the draft;
 - the edge does not move the record: the state it leads to is not a value of the record type's state field (nor of a type
@@ -921,18 +1114,29 @@ person has decided on it:
   or start other workflows before the person decides. A workflow already in force that does is held at run time: the record
   stays as it is, the run goes on to where the person decides, and the track says `step.not_moved`.
 
-An automation that says `unread = true` is the one exception: it sends the agent's words as they are, and is allowed only
+An automation that says `"unread": true` is the one exception: it sends the agent's words as they are, and is allowed only
 on an action its module lists in `UNREAD`, as the only automation on that edge, with each parameter one placeholder over the
 draft.
 
-```toml
-[[edge.do]]
-id = "post"
-action = "example.post"              # listed in the module's UNREAD
-unread = true
-on_fail = "by-hand"                  # a state for a person only, whose work lists the draft in its context
-[edge.do.params]
-text = "{{review.findings}}"
+```json
+{
+  "edge": [
+    {
+      "id": "send",
+      "do": [
+        {
+          "id": "post",
+          "action": "example.post",
+          "unread": true,
+          "on_fail": "by-hand",
+          "params": {
+            "text": "{{review.findings}}"
+          }
+        }
+      ]
+    }
+  ]
+}
 ```
 
 The state the edge leads to is then for a person only (as above) or a state worked by automations alone whose automations and
@@ -941,23 +1145,72 @@ falls to is shown what the agent wrote and can send it by hand; that work, and t
 that state, may read the draft. The check runs when a workflow is proposed or approved, when an overlay or module is loaded, when a web
 agent is given a role and when the work is taken, and the owners who approve a workflow that sends unread are told so. The
 person who decides is shown a note above the draft that it was written after reading outside words. Among agents only one
-listed in `[internet] agents` does outside work of either kind: any other agent is not given, offered or let take such a
+listed in `internet.agents` does outside work of either kind: any other agent is not given, offered or let take such a
 step, and may not hold its role (an overlay that gives it one is not loaded). See docs/customizing.md, "Internet access".
 
 ### wait
 
 Automated work that does nothing until what it waits for comes; one of:
 
-```toml
-[[state.work]]
-id = "chase"
-kind = "wait"
-until = "record.status == 'approved'"   # checked whenever a record changes, and by the clock's tick
-timeout = "2d"                          # optional, with until only: then it ends anyway, as timed out
-# or
-for = "3d"                              # a duration: 30m, 4h, 3d, 1w
-# or
-at = "{{input.appointment}} - 1d"       # one placeholder, optionally moved by + or - a duration
+- `until`, a condition, checked whenever a record changes and by the clock's tick. `timeout` is optional, with `until`
+  only: then the wait ends anyway, as timed out.
+- `for`, a duration.
+- `at`, a moment.
+
+```json
+{
+  "state": [
+    {
+      "id": "chasing",
+      "work": [
+        {
+          "id": "chase",
+          "kind": "wait",
+          "until": "record.status == 'approved'",
+          "timeout": "2d"
+        }
+      ]
+    }
+  ]
+}
+```
+
+`for` takes `30m`, `4h`, `3d` or `1w`:
+
+```json
+{
+  "state": [
+    {
+      "id": "chasing",
+      "work": [
+        {
+          "id": "chase",
+          "kind": "wait",
+          "for": "3d"
+        }
+      ]
+    }
+  ]
+}
+```
+
+`at` takes one placeholder, optionally moved by `+` or `-` a duration:
+
+```json
+{
+  "state": [
+    {
+      "id": "chasing",
+      "work": [
+        {
+          "id": "chase",
+          "kind": "wait",
+          "at": "{{input.appointment}} - 1d"
+        }
+      ]
+    }
+  ]
+}
 ```
 
 `at` takes a date (`2026-12-01`: its midnight), a wall time (`2026-12-01T09:30`) or an instant (`...Z`, or with an
@@ -968,28 +1221,33 @@ With `for_each`, it waits until `until` holds for every item. Its `role`, if giv
 work waits for. The output is `waited_for`; a wait with `timeout` also has `timed_out` (true or false). The state's
 edges route on it, and a timeout is on the track as `step.timed_out`:
 
-```toml
-[[edge]]
-id = "gave-up"
-from = "chasing"
-to = "to-call"
-when = "chase.timed_out"
-
-[[edge]]
-id = "came-in"
-from = "chasing"
-to = "to-file"
+```json
+{
+  "edge": [
+    {
+      "id": "gave-up",
+      "from": "chasing",
+      "to": "to-call",
+      "when": "chase.timed_out"
+    },
+    {
+      "id": "came-in",
+      "from": "chasing",
+      "to": "to-file"
+    }
+  ]
+}
 ```
 
 ### Timing: due dates, deadlines and schedules
 
-A task or gate may have `due = "2d"` (or `"4h"`, `"30m"`): when it passes, the item is flagged overdue, and with
-`escalate_to = "<role>"` a notice goes to that role. `priority = "urgent"` puts the work at the top of every queue.
-Work that is due by a date the record holds says so, written as a wait's `at` is: `due = "{{record.due}}"` or
-`due = "{{record.due}} - 2d"`. A date is due at the end of that day in the organization's time zone, a time as it is,
+A task or gate may have `"due": "2d"` (or `"4h"`, `"30m"`): when it passes, the item is flagged overdue, and with
+`"escalate_to": "<role>"` a notice goes to that role. `"priority": "urgent"` puts the work at the top of every queue.
+Work that is due by a date the record holds says so, written as a wait's `at` is: `"due": "{{record.due}}"` or
+`"due": "{{record.due}} - 2d"`. A date is due at the end of that day in the organization's time zone, a time as it is,
 then moved by the duration; it is worked out as the work opens, so the work says the date its record does (a report
 due on the 26th is reviewed by the 24th and filed by the 26th, not "in 2 days"). The placeholder may move the date
-as any may: `due = "{{record.consent_date + 2y}} - 1d"` is due by the end of the last day an implied consent given
+as any may: `"due": "{{record.consent_date + 2y}} - 1d"` is due by the end of the last day an implied consent given
 then still holds. A record with no date there gives the work no due time.
 
 The overdue notice ("Overdue: ... You may take it over.") is about that work at that step. Once the work is done, by
@@ -997,21 +1255,27 @@ whoever does it, or cancelled with its run, or the item has moved on to another 
 track as `notice.closed`), and the next tick closes any whose work ended another way. A due time counts from when the
 work opens, in real time.
 
-```toml
-[deadline]
-within = "5d"                    # a run still open after this is late
-escalate_to = "practice-manager" # told once (else the organization's escalation role)
-
-[trigger]
-schedule = "weekly mon,wed,fri 08:00"
-for_each = "Job"                 # one run per record of the workflow's record type
-where = "record.status == 'open'"
+```json
+{
+  "deadline": {
+    "within": "5d",
+    "escalate_to": "practice-manager"
+  },
+  "trigger": {
+    "schedule": "weekly mon,wed,fri 08:00",
+    "for_each": "Job",
+    "where": "record.status == 'open'"
+  }
+}
 ```
+
+`deadline.within`: a run still open after this is late. `deadline.escalate_to` is told once (else the organization's
+escalation role). `trigger.for_each` makes one run per record of the workflow's record type.
 
 A scheduled workflow that people may also start by hand (`starters`) is for the records its `where` picks: a record's
 page offers it only where the condition holds now, and a start by hand on any other record of that type is refused.
 
-A record's own events start a workflow too: `trigger.event = "record.created:<Type>"`, `record.updated:<Type>`,
+A record's own events start a workflow too: `"trigger": { "event": "record.created:<Type>" }`, `record.updated:<Type>`,
 `record.transitioned:<Type>` (moved through its lifecycle), and `record.signed:<Type>` (a person signed it on its
 page, with `event.meaning`, `event.by`, `event.seq` and `event.version` for `trigger.when`). A signed move is heard as
 the move it makes. Every record event carries `event.by` (who made the change: a member's id), `event.by_kind` (`person`,
@@ -1024,11 +1288,11 @@ moving it has not finished with (it has not set the next state's work going yet)
 escalation role, and neither stops the others nor the move that settled). A type above the record's own hears its records' events as well.
 
 An event workflow about a record may say `trigger.where` too: it starts only for a record the condition holds for. The
-condition reads `record` and, for a type keyed from another record (`key = { from = ... }`), `scope`, that other record as
-stored: `where = "scope.review == true"` is for the records whose scope asks for it. A start by hand the condition refuses says only that
-the workflow is not for the record as it is now, unless the trigger gives words of its own (`trigger.where_says = "publish the
-page first"`, said as a sentence, and the record's page does not offer the start either). With `trigger.ends_when_not =
-true` the condition must go on holding while the run is unbegun: each time its record is saved, a run (of this workflow,
+condition reads `record` and, for a type keyed from another record (`"key": { "from": ... }`), `scope`, that other record as
+stored: `"where": "scope.review == true"` is for the records whose scope asks for it. A start by hand the condition refuses says only that
+the workflow is not for the record as it is now, unless the trigger gives words of its own (`"trigger": { "where_says": "publish the
+page first" }`, said as a sentence, and the record's page does not offer the start either). With `"trigger": { "ends_when_not":
+true }` the condition must go on holding while the run is unbegun: each time its record is saved, a run (of this workflow,
 about this record) whose record no longer meets `where` is withdrawn if nobody has begun it: no work of it was claimed,
 held, taken over, passed on, answered or decided, an agent's included (the track has no `item.claimed` still standing,
 `item.held`, `item.taken_over`, `item.passed_on`, `item.completed` or `gate.decided` for it). A claim that was given back
@@ -1037,7 +1301,7 @@ held, taken over, passed on, answered or decided, an agent's included (the track
 record's History shows. A run someone has begun is left alone, and one whose record still meets the condition is not
 touched. Needs `where` and a `record`.
 
-A workflow may refuse a start in its own words: `trigger.start_guard = "<guard>"` names a guard in a module's pack.py `GUARDS`
+A workflow may refuse a start in its own words: `"trigger": { "start_guard": "<guard>" }` names a guard in a module's pack.py `GUARDS`
 (the organization's or a module's), a function `(values, ctx)` (and `hub`, if it takes it) that returns a list of
 problems. It is given the start form's values and `ctx` with `run` (`record`, `subject`, `started_by`, `workflow`),
 `input` and `by`. When it returns problems, the start is refused with them and nothing is made: no run, nothing on the
@@ -1056,30 +1320,52 @@ A block is work the organization builds once (on **Blocks** in the sidebar) and 
 automation names it with `block` and fills its inputs with `params`; the block's outputs become its output, so later
 work reads `<id>.<output>` as usual.
 
-```toml
-[[edge.do]]
-id = "assess"
-block = "clinic-missed-appointment-fee"      # a python or engine block: an automation
-[edge.do.params]
-notice_hours = "{{input.notice_hours}}"
-fee = 50
-
-[[state.work]]
-id = "draft"
-kind = "task"
-role = "clinical-assistant"
-block = "patient-reply-draft"         # a prompt block: a task an agent carries out
-context = ["input.question"]          # whatever the params read must be in what the work reads
-[state.work.params]
-question = "{{input.question}}"
-tone = "warm"
+```json
+{
+  "state": [
+    {
+      "id": "drafting",
+      "work": [
+        {
+          "id": "draft",
+          "kind": "task",
+          "role": "clinical-assistant",
+          "block": "patient-reply-draft",
+          "context": ["input.question"],
+          "params": {
+            "question": "{{input.question}}",
+            "tone": "warm"
+          }
+        }
+      ]
+    }
+  ],
+  "edge": [
+    {
+      "id": "assess-fee",
+      "do": [
+        {
+          "id": "assess",
+          "block": "clinic-missed-appointment-fee",
+          "params": {
+            "notice_hours": "{{input.notice_hours}}",
+            "fee": 50
+          }
+        }
+      ]
+    }
+  ]
+}
 ```
+
+A `block` that is a python or engine block is an automation. A prompt block is a task an agent carries out. A task's
+`context` must hold whatever its `params` read.
 
 | Runtime | What it is | Who may write it |
 |---|---|---|
 | `python` | `def run(input) -> dict`, run in a sandbox: its own process, an empty environment, 5 s wall clock, 2 s CPU, 512 MB, no files, network or processes, a short list of standard modules. Its SHA-256 is in every `action.ran` event | people only |
 | `prompt` | an injected prompt that becomes the agent's instructions; the answer is checked against the block's outputs. An agent takes it only if its profile lists the block (or the skill the block `extends`) | anyone, agents included |
-| `external` | runs on an automation engine under Nova (`engine = "webhook"` or `"kestra"`, `target` = what to run there). The engine sees the inputs only | people only |
+| `external` | runs on an automation engine under Nova (`"engine": "webhook"` or `"kestra"`, `target` = what to run there). The engine sees the inputs only | people only |
 
 - **Plain params in a prompt block are written into the prompt; params read from the run are not.** The prompt says
   `[question: see block-input.question in the context]` and the value travels as data (`block-input.question`), so a
@@ -1113,7 +1399,7 @@ tone = "warm"
 
 | Entry | Gives |
 |---|---|
-| `record:<class>` | the run's record and its subject's records in that data class (e.g. `record:clinical`); with `own_record_only = true` on the step, only the run's record and its subject, not the subject's other records of the class |
+| `record:<class>` | the run's record and its subject's records in that data class (e.g. `record:clinical`); with `"own_record_only": true` on the step, only the run's record and its subject, not the subject's other records of the class |
 | `input` / `input.<name>` | the run's inputs, or one of them |
 | `<work>` | earlier work's (or an automation's) whole output |
 | `<work>.<field>` | one field of it |
@@ -1130,7 +1416,7 @@ that needs what it shows escalates. Setting or changing an agent's `vision_model
 second policy owner, as a change of its model is.
 
 **What a model holds.** A step about one record of many (one statement, one document a client sent) sets
-`own_record_only = true`, so that what it reads does not grow with everything else on file. A file's words a record
+`"own_record_only": true`, so that what it reads does not grow with everything else on file. A file's words a record
 beside it already holds (a `from_file` field) are sent once. A local model is never given a prompt cut to fit:
 Ollama is asked to refuse one its window does not hold, and the work goes to a person.
 
@@ -1206,24 +1492,24 @@ written.
 
 ## Fields
 
-The types are `string`, `text`, `number`, `boolean`, `date`, `datetime`, `choice` (with `choices = [...]` or
-`choices_from = "<context entry>"`), `list` and `member`. The options are `required`, `default`, `help`, `min`, `max`
+The types are `string`, `text`, `number`, `boolean`, `date`, `datetime`, `choice` (with `"choices": [...]` or
+`"choices_from": "<context entry>"`), `list` and `member`. The options are `required`, `default`, `help`, `min`, `max`
 and `max_length`; a choice may give `labels` (each value in words), and a `member` field `roles` (only holders of one
-may be picked: an answer naming anyone else is refused), and `agents = true`: an agent may be picked too. Its dialog then offers the active agents who hold the field's `roles` beside the people; where a later step's `assign_to` reads the field (`assign_to = "{{pick.biller}}"`), only the agents that could take that step's work (its role, risk, skill, an active sponsor), and none when that step is for `persons_only` or a decision a person signs. A `reference` input takes `target` (the record types it names), `of_record = false` (it need not be about the same
-subject as the record the work is about) and `same = "<field>"`: the name of a field that the workflow's record and
+may be picked: an answer naming anyone else is refused), and `"agents": true`: an agent may be picked too. Its dialog then offers the active agents who hold the field's `roles` beside the people; where a later step's `assign_to` reads the field (`"assign_to": "{{pick.biller}}"`), only the agents that could take that step's work (its role, risk, skill, an active sponsor), and none when that step is for `persons_only` or a decision a person signs. A `reference` input takes `target` (the record types it names), `"of_record": false` (it need not be about the same
+subject as the record the work is about) and `"same": "<field>"`: the name of a field that the workflow's record and
 each type the input takes both have, with one value (a reference such as `project`, or a plain value). Only a record
 with the same value of it as the record the work is about is offered in the picker, and a start naming any other is refused
 before anything runs ("Pick a story, bug or task of its own project"); a pull request's "Link this pull request to an issue" says
-`same = "project"`. The load check refuses a `same` that names a field either side lacks, or on any other input.
+`"same": "project"`. The load check refuses a `same` that names a field either side lacks, or on any other input.
 A `list` with `choices` or `choices_from` is a choice of
 several: its form ticks or picks any number, and sends each one. A `default` may be one placeholder read from the run
-as it is now: `default = "{{record.documents}}"` starts the answer with what the record holds (ticked in the form),
+as it is now: `"default": "{{record.documents}}"` starts the answer with what the record holds (ticked in the form),
 and is the answer where none is given for the field (an agent's that leaves it out), so a CAPA's investigation names
 the documents it affects in its own dialog, starting from those the CAPA names already. A start input may read its
-`default` from the record the work is about (`default = "{{record.title}}"`): the start form opened on the record
+`default` from the record the work is about (`"default": "{{record.title}}"`): the start form opened on the record
 starts filled in with that value as the starter may read it, and it is the value where none is given. On a task with outcomes (a
 state with several edges out: the edge ids), a field may name the `outcomes` that ask it, e.g.
-`outcomes = ["reached"]`: only those ways of ending it show the field in their dialog and, if it is `required`, refuse
+`"outcomes": ["reached"]`: only those ways of ending it show the field in their dialog and, if it is `required`, refuse
 an answer without it; any other way it is neither asked nor taken, whatever is sent. Naming a way the task does not
 end is refused. A field answering one of the record's own fields takes that field's label when it gives none of its
 own, so a draft, and an earlier step's answer where a later step reads it, read as the record does; an action's

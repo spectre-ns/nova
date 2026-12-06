@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "skill.json",
+  "type": "object",
+  "properties": {
+    "chat": {},
+    "id": {
+      "type": "string"
+    },
+    "instructions": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "organization_rules": {},
+    "output": {
+      "type": "array"
+    },
+    "reading": {},
+    "title": {},
+    "remark": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "$schema": {
+      "type": "string"
+    }
+  },
+  "title": "A Nova skill",
+  "required": [
+    "id",
+    "instructions"
+  ]
+}

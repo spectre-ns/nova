@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "view.json",
+  "type": "object",
+  "properties": {
+    "default_for": {},
+    "id": {
+      "type": "string"
+    },
+    "lead": {},
+    "nav": {},
+    "of": {},
+    "period": {},
+    "roles": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "summary": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "title": {},
+    "widget": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "add": {},
+          "column": {},
+          "columns": {
+            "type": "array"
+          },
+          "days": {},
+          "descending": {},
+          "empty": {},
+          "end": {},
+          "every_kind": {},
+          "grid": {
+            "type": "object"
+          },
+          "group_by": {},
+          "guide": {},
+          "kept": {},
+          "kind": {},
+          "lanes": {},
+          "limit": {},
+          "links": {},
+          "measure": {},
+          "order": {},
+          "progress": {},
+          "quick": {},
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "role": {},
+          "rows": {},
+          "sections": {},
+          "series": {},
+          "sort": {},
+          "source": {},
+          "stack": {},
+          "start": {},
+          "status": {},
+          "title": {},
+          "type": {},
+          "unsectioned": {},
+          "via": {},
+          "where": {},
+          "window": {},
+          "workflow": {},
+          "x": {}
+        }
+      }
+    },
+    "remark": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "$schema": {
+      "type": "string"
+    }
+  },
+  "title": "A Nova view",
+  "required": [
+    "id",
+    "title"
+  ]
+}

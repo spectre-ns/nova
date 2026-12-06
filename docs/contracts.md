@@ -3,7 +3,7 @@
 The contracts module (`modules/contracts`) holds the workflows an organization runs to win and carry out contracts. SBIR
 proposals are the first of them: the module checks the US government's open SBIR and STTR solicitations once a month, has an
 analyst agent measure each new topic against what the company has already done, and walks the topics a person picks
-through proposal, review and submission to the agency's answer. It builds on the wiki (`requires = ["wiki>=14"]`) and
+through proposal, review and submission to the agency's answer. It builds on the wiki (`"requires": ["wiki>=14"]`) and
 assumes no kind of organization: which agencies, programs and words, who leads and which wiki pages are the company's
 evidence are the organization's own settings. It needs core 1.18 (owners): the keyless public outside client it reads SBIR.gov with, the `record.comment` action, and the core's `Page`, which the batch and each proposal are kinds of.
 
@@ -22,22 +22,22 @@ evidence are the organization's own settings. It needs core 1.18 (owners): the k
 ## What the organization calls them: the ID and the words
 
 The module's types are general, so an organization that follows SBIR solicitations (or any other) chooses its own record keys and words in
-its overlay, without replacing the types (`[types.<TypeId>]`, [overlays.md](overlays.md#an-organizations-words-for-a-modules-type-typestypeid)):
+its overlay, without replacing the types (`types.<TypeId>`, [overlays.md](overlays.md#an-organizations-words-for-a-modules-type-typestypeid)):
 
-```toml
-[types.ContractBatch]
-key = "SBIRB"                    # SBIRB-1, SBIRB-2...
-label = "SBIR batch"
-plural = "SBIR batches"
-
-[types.ContractProposal]
-key = "SBIR"                     # SBIR-1, SBIR-2...
-label = "SBIR proposal"
-plural = "SBIR proposals"
-
-[organization.contracts]
-name = "SBIR"                    # "SBIR topics: December 2026"; the space made when none exists is "SBIR opportunities"
+```json
+{
+  "types": {
+    "ContractBatch": { "key": "SBIRB", "label": "SBIR batch", "plural": "SBIR batches" },
+    "ContractProposal": { "key": "SBIR", "label": "SBIR proposal", "plural": "SBIR proposals" }
+  },
+  "organization": {
+    "contracts": { "name": "SBIR" }
+  }
+}
 ```
+
+The keys are SBIRB-1, SBIRB-2... for a batch and SBIR-1, SBIR-2... for a proposal. `organization.contracts.name` begins each
+batch's title ("SBIR topics: December 2026"); the space made when none exists is "SBIR opportunities".
 
 Without them the keys are `CB-1` and `CP-1`, the labels "Contract batch" and "Contract proposal", the batch is titled "Contract topics:
 December 2026" and the space made is "Contract opportunities". A key is set before the first record is made: once records hold a key the type
@@ -49,7 +49,7 @@ is one source the module reads (the keyless public API, or an export a person at
 
 Once a minute the module's clock work (`contracts.collect`, outside any database transaction) takes the oldest batch that is
 waiting and asks SBIR.gov's public API (`/solicitations?open=1`, no key, no sign-in) for one page for one agency, and
-keeps what it read until every agency in `[organization.contracts] agencies` is done. Only the solicitations of the programs the
+keeps what it read until every agency in `organization.contracts.agencies` is done. Only the solicitations of the programs the
 organization follows are kept, and of those only the topics that name one of its `keywords` (when it lists any); a topic an
 earlier batch already holds (same solicitation number and topic number) is left out, and a batch holds at most
 `max_topics`. A page that is too large is asked for again half the size.
@@ -68,7 +68,7 @@ table (the record of what was collected: nothing is ticked or picked in it) read
 `[[WIKI-11]]`; the table and the proposals, which show no links, read it as "WIKI-11 (the page's title)", and the kept review
 keeps the real links.
 
-In a demo (`stand_in = true`) no call is made: the module makes invented solicitations and topics whose numbers start
+In a demo (`"stand_in": true`) no call is made: the module makes invented solicitations and topics whose numbers start
 `DEMO`, through the same code the real collection uses. The stand-in's feed is ten topics: this month's eight, and two from the
 month before that the demo's earlier batch already holds, so the demo's current batch shows 8 new topics and 2 left out. That
 earlier batch (period one month back, Closed, "Rejected: No topic picked") is made the way a real one is: the lead starts the
@@ -80,8 +80,8 @@ rejecting the batch. The hosted analyst never runs on it.
 The batch and each proposal are kinds of the core's `Page`: they sit in the wiki's tree beside wiki pages, link to them by title
 (`[[Capability statement]]`), and are laid out as a page, but keep their own class (`contracts`), key, statuses and workflow. They
 are kinds of `Page`, not of `WikiPage`, because a type under another keeps its parent's class, states and workflow, and these keep
-their own; the wiki's owners are said on them instead (`owner = ["WikiSpace", "WikiPage"]` on a batch, `owner = "ContractBatch"` on a
-proposal). The organization's space is a wiki space named by `[organization.contracts] space` (its name or key; "<name> opportunities" when none
+their own; the wiki's owners are said on them instead (`"owner": ["WikiSpace", "WikiPage"]` on a batch, `"owner": "ContractBatch"` on a
+proposal). The organization's space is a wiki space named by `organization.contracts.space` (its name or key; "<name> opportunities" when none
 is named; a wiki page of that title or key is used as it is, for an organization that has one). The monthly check finds it or, when it is not
 there, makes it as a wiki space with one line saying the month's contract batches sit in it for the contracts roles. Each batch is made in it
 (owned by the space, at the top of its tree), titled "SBIR topics: December 2026" (the `name` setting, here "SBIR"), and each proposal is made under the batch it was
@@ -144,33 +144,43 @@ the SME records the agency's answer, selected for award or not selected (the sta
 words are the agencies' own, as a portal's "accepted" means a proposal was received). The contracts lead and each manager are sent a notice with the answer.
 A proposal may be withdrawn, with a reason, from the SME's decision on a
 draft, SME review, management review or while it is submitted, and the contracts lead is told which proposal and why (the lead
-`[organization.contracts] lead` names, else each person holding `contracts-lead`; a person only, never an agent). The SME's review is due ten days, and management's three days, before the topic closes.
+`organization.contracts.lead` names, else each person holding `contracts-lead`; a person only, never an agent). The SME's review is due ten days, and management's three days, before the topic closes.
 
 ## Setting it up
 
-```toml
-[organization.contracts]
-name = "SBIR"                                      # what the organization calls its contracts; "Contract" when none
-stand_in = false                                   # true in a demo
-api = "https://api.www.sbir.gov/public/api"
-agencies = ["DOE", "NSF", "NASA"]
-programs = ["SBIR", "STTR"]
-keywords = ["open-source", "python", "machine learning"]
-max_topics = 30
-lead = "priya"                                     # holds contracts-lead
-space = "SBIR opportunities"                       # a wiki space (name or key); each month's batch goes in it; made when it is not there
-company_pages = ["Capability statement", "Past performance: Open-source data platform"]
+```json
+{
+  "organization": {
+    "contracts": {
+      "name": "SBIR",
+      "stand_in": false,
+      "api": "https://api.www.sbir.gov/public/api",
+      "agencies": ["DOE", "NSF", "NASA"],
+      "programs": ["SBIR", "STTR"],
+      "keywords": ["open-source", "python", "machine learning"],
+      "max_topics": 30,
+      "lead": "priya",
+      "space": "SBIR opportunities",
+      "company_pages": ["Capability statement", "Past performance: Open-source data platform"]
+    }
+  }
+}
 ```
 
+- `name`: what the organization calls its contracts ("Contract" when none).
+- `stand_in`: true in a demo.
+- `lead`: who holds `contracts-lead`.
+- `space`: a wiki space (name or key); each month's batch goes in it. It is made when it is not there.
+
 The overlay `overlays/openteams` runs it: the analyst `contracts-analyst` is on Anthropic's Opus (`NOVA_ALLOW_EXTERNAL_MODELS=1`, with the
-key in the server's environment) and is one of its `[internet] agents`, because an agent whose role reads an outside provider's words must be a web agent (`web_access.plain_role_problems`). It is limited with `[internet.only]` to `fetch` (the smallest grant that table allows): it can open a page by its address but has no search, so it cannot search with words from the company's pages; its demo makes the space page, the capability and past-performance pages under it
+key in the server's environment) and is one of its `internet.agents`, because an agent whose role reads an outside provider's words must be a web agent (`web_access.plain_role_problems`). It is limited with `internet.only` to `fetch` (the smallest grant that table allows): it can open a page by its address but has no search, so it cannot search with words from the company's pages; its demo makes the space page, the capability and past-performance pages under it
 (invented clients) and two batches under the space: last month's, closed (SBIRB-1), and this month's, collected from the stand-in with eight topics kept and two left out as already seen (SBIRB-2).
 
 Version 2 has no upgrade from version 1 (a batch's review page and a proposal's application page were wiki pages of their own): version 1 has run on demonstration data only, so rebuild a demo under a new database name.
 
 Version 7 renames the types (`SbirBatch` is `ContractBatch`, `SbirProposal` is `ContractProposal`) and makes the keys, labels and roles general.
-Version 8 carries the stored records of 6 over: the module says `replaces_types = { ContractBatch = "SbirBatch", ContractProposal = "SbirProposal" }` in its
-`[module]`, and an upgrade turns each record of the old types into the new ones in place (same id, key, links, versions and track, sealed records too; see
+Version 8 carries the stored records of 6 over: the module says `"replaces_types": { "ContractBatch": "SbirBatch", "ContractProposal": "SbirProposal" }` in its
+`module` object, and an upgrade turns each record of the old types into the new ones in place (same id, key, links, versions and track, sealed records too; see
 "A module renames one of its types" in docs/overlays.md). A hub whose records are keyed SBIRB-1 and SBIR-1 keeps those keys when its overlay says them
-(`[types.ContractBatch] key = "SBIRB"`, `[types.ContractProposal] key = "SBIR"`). The version's workflows, skills and views are proposed as any module change is;
+(`types.ContractBatch.key` is `"SBIRB"`, `types.ContractProposal.key` is `"SBIR"`). The version's workflows, skills and views are proposed as any module change is;
 until a second policy owner approves them, the old workflow versions, which name the old types, run for the work under way.

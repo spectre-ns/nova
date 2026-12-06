@@ -17,137 +17,241 @@ requires), then the base organization, then the overlay last.
 
 [Customizing Nova](customizing.md) says which to write: an overlay for your own organization, a module for a capability
 any organization could install. `overlays/harbourview`, `overlays/tidewater` and `overlays/openteams` are the examples: a
-clinic, an accounting office and a software company, each about a page of TOML and a demo script. The overlays shipped
+clinic, an accounting office and a software company, each about a page of JSON and a demo script. The overlays shipped
 here are examples. A real overlay lives in its client's own repository.
 
 ## An overlay
 
 ```
-pack.toml          the organization: base, requires, settings, subjects, roles, data classes and grants, members, calendar
-types/*.toml       its own record types (a kind of a module's type), or a module's type replaced by id
-workflows/*.toml   its own workflows, or a module's replaced by id (the organization changes them through change control)
-skills/*.toml      what its agents know how to do, or a module's skill replaced by id
-blocks/*.toml      its own blocks, or a module's replaced by id
-views/*.toml       its own screens and dashboards, or a module's or the base's replaced by id
+pack.json          the organization: base, requires, settings, subjects, roles, data classes and grants, members, calendar
+types/*.json       its own record types (a kind of a module's type), or a module's type replaced by id
+workflows/*.json   its own workflows, or a module's replaced by id (the organization changes them through change control)
+skills/*.json      what its agents know how to do, or a module's skill replaced by id
+blocks/*.json      its own blocks, or a module's replaced by id
+views/*.json       its own screens and dashboards, or a module's or the base's replaced by id
 scripts/*.py       its own code: actions, guards and checks, demo data, stored-data upgrades (below)
 ```
 
-Only `pack.toml` is needed. (The file keeps the name it always had; an overlay is the only thing it describes.) An overlay
+Only `pack.json` is needed. (The file keeps the name it always had; an overlay is the only thing it describes.) An overlay
 has no `pack.py` and no `lib/`: its code is `scripts/`, and everything else it runs is a module's, reviewed with that
 module. Set one up with `nova init --overlay <path or example name>`; an example is looked up in `overlays/`, or in the
 directories of `$NOVA_OVERLAYS` (a path list), and a name found in more than one place is refused. Add `--demo` for demo
 records and open work.
 
-## No comments: `remark`
+## Definitions are JSON, with remarks and no comments
 
-A definition's text (every `.toml` of a module, an overlay, the base organization and a connector: `pack.toml`,
-`module.toml`, types, workflows, views, skills, blocks) carries no `#` comment, and one that does is refused when it is
-loaded, proposed or edited (`nova/remarks.py`; the message names the file and line). A comment could change what Nova does
-(an upgrade compared the raw text, so a comment alone looked like a change to approve; an agent read the text and was
-steered by it). To explain a table, give it a `remark`:
+A definition's text (every definition file of a module, an overlay, the base organization and a connector: `pack.json`,
+`module.json`, `connector.json`, `base/base.json`, types, workflows, views, skills, blocks, and a module's `extends/`
+additions) is JSON, in one fixed layout written by one writer (`remarks.dumps`, in `nova/remarks.py`): two-space indent,
+keys in the order they were authored, a list of plain values on one line when it fits, and a trailing newline. JSON has no
+comments, and a TOML `#` comment is still refused when it is loaded, proposed or edited (the message names the file and
+line). A comment could change what Nova does (an upgrade compared the raw text, so a comment alone looked like a change to
+approve; an agent read the text and was steered by it). To explain a definition, give it a `remark`:
 
-```toml
-[[field]]
-remark = "Set by the intake workflow; people never type it."
-name = "channel"
-type = "string"
+```json
+{
+  "field": [
+    {
+      "remark": "Set by the intake workflow; people never type it.",
+      "name": "channel",
+      "type": "string"
+    }
+  ]
+}
 ```
 
-`remark` is a string (more than one line is fine) on any table: a type, a field, a state, an edge, a widget, a manifest,
-`[organization]`. It is read and dropped where the text is parsed, so no check, page, agent or compiled definition ever
-sees it, and the keys `note`, `comment` and `description`, which mean something to the definition that has them, are not
-`remark`. A change to remarks or layout alone says the same thing, so an upgrade that brings one puts it in force with no
-approval (a `<kind>.remarked` event on the track, `type.remarked` for a type); a change to what the text says is proposed as ever.
-`scripts/comments_to_remarks.py` turns an older overlay's comments into remarks. In this page and the others, a `#` after
-an example line is for the reader; in a real file it is a remark.
+File names are the id and `.json`: `pack.json` (an overlay), `module.json`, `connector.json`, `base/base.json`,
+`types/<Id>.json`, `workflows/<id>.json`, `skills/<id>.json`, `blocks/<id>.json`, `views/<id>.json` and
+`extends/{types,views,workflows}/<id>.json`. The core's base types are `nova/base/*.json`.
+
+**What TOML's tables become.** The data is exactly what the TOML said; only the notation changes.
+
+| TOML | JSON |
+|---|---|
+| `[organization]` | the key `"organization": {...}` |
+| `[[subjects]]`, `[[field]]`, `[[state]]`, `[[edge]]` | a key holding a list of objects: `"subjects": [{...}, {...}]` |
+| `[[state.work]]`, `[[edge.do]]` | a `"work"` list in the state object, a `"do"` list in the edge object |
+| `[lifecycle]` with `[[lifecycle.transition]]` | `"lifecycle": {"transition": [...]}` |
+| `[grants.preparer]` | `"grants": {"preparer": {...}}` |
+| an inline table `{ x = 1 }`, a dotted key `a.b = 1` | an object, a nested object |
+
+The examples in this page are JSON, and a fragment (a `"state"` list without the rest of its workflow) is shown as the
+keys it would add. Where an explanation belongs to the definition, the example carries it as a `remark`; where it is
+only for the reader, it is in the prose below the example.
+
+**`remark`.** A string on any object: a type, a field, a state, an edge, a widget, a manifest, `"organization"`. It is read
+and dropped where the text is parsed, so no check, page, agent or compiled definition ever sees it, and the keys `note`,
+`comment` and `description`, which mean something to the definition that has them, are not `remark`. A remark of more
+than one line is written as a list of lines (see the next paragraph).
+
+**Prose as lines.** Long text may be written as a list of lines, which is read joined with a newline. Only these keys are
+read that way: `remark`, `instructions`, `prompt`, `code`, `summary`, `changes`, `body`, `help`, `notes` and `description`.
+The writer emits any of them that has more than one line as a list of lines, so a diff of a skill's instructions is a diff
+of lines. No other key is read that way, so a real list of text (a field's `choices`) is never taken for prose.
+
+**Two more keys mean nothing where a text is read.** `"added_by"` (below) and a top-level `"$schema"`, an editor's pointer
+to the JSON Schema in `docs/schema/`.
+
+**A change of remarks, layout or format alone needs no approval.** It says the same thing, so an upgrade that brings one
+puts it in force (a `<kind>.remarked` event on the track, `type.remarked` for a type). The same holds for an edit by a
+policy owner through the web editor, the type builder, the view canvas or the workflow editor: it is recorded at once as a
+`.remarked` version, with no second owner, unless a proposal is already waiting on that definition. Any real change is a
+proposal as ever. The editors, the type builder, the view canvas, BPMN import and the configuration chat work on the
+parsed data and keep every remark.
+
+**What a module adds to another's definition is marked.** A module's `extends/<kind>/<id>.json` adds to a type, view or
+workflow another part owns. The hub puts the addition into that definition's data with each added table marked
+`"added_by": "<module id>"`, a key dropped where text is read, like a remark. The organization's own text is what has no
+mark, so the owner of a definition can see what is theirs and what a module put in. A type's `links` addition is added as
+`link` items, and its `also` is filed under the module's id (`also.<module>`). (Before this release the hub marked
+additions with two `#` lines in the stored text; definitions stored before still read.)
+
+**Reviews are over the meaning.** The review digest of a module, an overlay or a connector ("I have reviewed it", the gate
+before a second policy owner installs or upgrades) is taken over what the definitions say (the parsed data without
+remarks, in canonical JSON, so a `types/Note.toml` and a `types/Note.json` are the same) and over the bytes of any other
+file (code, scripts). A change of remarks, layout or format alone needs no new review, and a real change still needs a
+review by another policy owner. Sign-offs and installs recorded before, under a hash of all file bytes, are still
+honoured: for files unchanged since, and for files converted with the same meaning (the hub notes the older digest and
+what it covered, as `module.meaning_noted` and the like; Nova ships those for its own modules).
+
+**Converting offline keeps the reviews.** An overlay or module a client converts with `nova overlay convert` before a hub
+running this release has seen its old files needs no new review, as long as `.nova-converted.json` stays beside it. The
+command writes that file into each unit it converts: the TOML the definitions were, byte for byte, and the digest the unit
+had. It is left out of every digest. When the hub next starts it rebuilds the old digest from those bytes and the files that
+were never converted (so a file cannot name a digest it does not hash to), checks that each JSON file says what its TOML
+said, and, only then, notes in the track that the old digest covered what the files say now (`<kind>.meaning_noted`). A
+review or install recorded under the old digest then counts. The file is safe to delete once the hub has noted it, and
+it is not read for a unit whose files changed in meaning since: that is a change, and is reviewed as one. The command
+prints the digest each unit had and has.
+
+**Converting TOML.** `nova overlay convert <dir>` turns an overlay, a module, a connector, or a directory of them
+(`modules/`) from TOML to JSON. Comments become remarks (`nova/convert.py` has the rules), and each TOML file becomes the
+same-named `.json`. The meaning is checked unchanged and re-read from the written file, and the TOML is deleted only when
+every file is written and checked. It needs no organization. `--dry-run` checks and reports and writes nothing,
+`--report` lists the commented-out keys and what could not be placed, and `--flat` is for a directory that itself holds
+definitions (the core's base types). TOML is still read for one more release: a `.toml` definition loads with a
+deprecation notice (its comments are still refused) and is shown to editors as JSON. If a definition exists as both `x.json`
+and `x.toml`, the load is refused with a message. `[practice]` written in an old overlay still reads as `organization`, in
+both formats.
+
+**The JSON Schemas.** `nova schema export [--out docs/schema]` writes a JSON Schema of each kind of definition (type,
+workflow, view, skill, block, pack for an overlay, module, connector, base) into `docs/schema/*.json`, with `remark`
+allowed everywhere. Point an editor at one from the top of a definition: `"$schema": "../../docs/schema/type.json"`, with the
+path relative to the file.
 
 What an overlay says:
 
-- **`base = "base"`**: the base organization it stands on. The base brings no types; it adapts to whatever the modules
+- **`"base": "base"`**: the base organization it stands on. The base brings no types; it adapts to whatever the modules
   bring, with a list view, a tree, a record screen and an "owned records" tab for every type, written against `Record`
   and `Page`, so a new type works before anyone writes a screen for it.
-- **`requires = [...]`**: the modules it runs, each by id and least version (`"project-management>=15"`). They install
+- **`"requires": [...]`**: the modules it runs, each by id and least version (`"project-management>=15"`). They install
   first, in dependency order, and are not removed while the organization runs. An overlay does not carry a module's content
   itself; it requires the module.
-- **Settings and people**: `[organization]`, `[[subjects]]`, roles, data classes, grants, members and agents, the calendar.
-- **Words for a module**: `[types.<TypeId>]`, `[role_words.<role id>]` (below).
-- **Connectors**: `connectors = ["github"]`, or `[connectors.github]` with the connector's settings (below).
+- **Settings and people**: `organization`, `subjects`, roles, data classes, grants, members and agents, the calendar.
+- **Words for a module**: `types.<TypeId>`, `role_words.<role id>` (below).
+- **Connectors**: `"connectors": ["github"]`, or `"connectors": {"github": {...}}` with the connector's settings (below).
 - **Replacements by id**: a type, workflow, skill, block or view the overlay defines with the id of one a module or the
   base has, replaces it for this organization. The module's later upgrades then leave it alone and `nova overlay status`
   says it is overridden.
 
-## pack.toml
+## pack.json
 
-```toml
-base = "base"
-requires = ["accounting>=1", "crm>=14", "correspondence>=1"]   # least versions; "dms" alone means any
-# connectors = ["github"]
-
-[organization]
-id = "lighthouse"
-kind = "accounting"
-name = "Lighthouse Accounting"
-jurisdiction = "Nova Scotia, Canada"
-data_residency = "Canada"
-escalation_role = "partner"          # who gets items no one else can take
-
-[[subjects]]                         # who or what the work is about; one table each, the first is the main one
-type = "Client"                      # the record type, from a module (crm's Client); a run's `record` points at one
-label = "Client"
-plural = "Clients"
-path = "clients"                     # its web pages: /clients, /clients/<id>, and its parts under it
-icon = "people"                      # its mark in the sidebar: people, records, list, board, team or module
-registered_event = "client.signed-up"  # emitted when someone registers one (a workflow can listen for it); "" for none
-register_label = "Start onboarding"  # the box on the register form that emits it
-search_hint = "name or client number"  # what its list says it can be found by
-# The register form is the type's own create form (types/Client.toml).
-# An organization whose work is about more than one kind of thing adds a table for each:
-#   [[subjects]]
-#   type = "Matter"
-#   path = "matters"
-# Each has its own list, register form and file page, and its own entry in the sidebar. The top bar searches the
-# first. A path may not be an address the hub serves itself (records, team, settings and so on).
-
-[[roles]]
-id = "preparer"
-name = "Return preparer"
-
-[[data_classes]]                     # permissions are per data class, never per record type
-id = "tax"
-name = "Tax documents and returns"
-record_types = ["TaxSlip", "TaxReturn"]
-# restricted = false                 # only for data anyone may see (opening hours): giving an agent or service a role
-                                     # that reaches a restricted class waits for a second policy owner
-
-[grants.preparer]
-read = ["profile", "tax"]
-# write = [...], policy_owner = true (approves workflow changes), member_admin = true (manages members)
-
-[[members]]
-id = "lee"
-name = "Lee Marsh, CPA"
-roles = ["partner"]
-owner = true
-
-[[members]]
-id = "prep-agent"
-kind = "agent"
-name = "Preparation agent"
-sponsor = "lee"                      # required: an active person
-roles = ["preparer"]
-profile = { model = "litellm/firm-local", max_risk = "medium", skills = ["return-prep"] }
+```json
+{
+  "base": "base",
+  "requires": ["accounting>=1", "crm>=14", "correspondence>=1"],
+  "organization": {
+    "id": "lighthouse",
+    "kind": "accounting",
+    "name": "Lighthouse Accounting",
+    "jurisdiction": "Nova Scotia, Canada",
+    "data_residency": "Canada",
+    "escalation_role": "partner"
+  },
+  "subjects": [
+    {
+      "remark": "Who or what the work is about; one object each, the first is the main one. The register form is the type's own create form (types/Client.json).",
+      "type": "Client",
+      "label": "Client",
+      "plural": "Clients",
+      "path": "clients",
+      "icon": "people",
+      "registered_event": "client.signed-up",
+      "register_label": "Start onboarding",
+      "search_hint": "name or client number"
+    }
+  ],
+  "roles": [
+    {
+      "id": "preparer",
+      "name": "Return preparer"
+    }
+  ],
+  "data_classes": [
+    {
+      "remark": "Permissions are per data class, never per record type.",
+      "id": "tax",
+      "name": "Tax documents and returns",
+      "record_types": ["TaxSlip", "TaxReturn"]
+    }
+  ],
+  "grants": {
+    "preparer": {
+      "read": ["profile", "tax"]
+    }
+  },
+  "members": [
+    {
+      "id": "lee",
+      "name": "Lee Marsh, CPA",
+      "roles": ["partner"],
+      "owner": true
+    },
+    {
+      "id": "prep-agent",
+      "kind": "agent",
+      "name": "Preparation agent",
+      "sponsor": "lee",
+      "roles": ["preparer"],
+      "profile": {
+        "model": "litellm/firm-local",
+        "max_risk": "medium",
+        "skills": ["return-prep"]
+      }
+    }
+  ]
+}
 ```
 
-A table the overlay says replaces the base's whole (`roles`, `members`...), except `[organization]`, which is said a key at a
-time, and `[types.X]` and `[role_words.X]`, which are said a type or a role at a time.
+What the lines say:
 
-A module or overlay names an event it declares (`[[events]]` with an `id`, a `label` and the `fields` it carries). The
+- `requires` gives least versions; `"dms"` alone means any.
+- `"connectors": ["github"]` attaches a connector.
+- `escalation_role` is who gets items no one else can take.
+- A subject's `type` is the record type, from a module (crm's `Client`); a run's `record` points at one. `path` is its web
+  pages: `/clients`, `/clients/<id>`, and its parts under it. `icon` is its mark in the sidebar: `people`, `records`,
+  `list`, `board`, `team` or `module`. `registered_event` is emitted when someone registers one (a workflow can listen
+  for it), `""` for none; `register_label` is the box on the register form that emits it; `search_hint` is what its
+  list says it can be found by.
+- An organization whose work is about more than one kind of thing adds an object to `subjects` for each (`{"type":
+  "Matter", "path": "matters"}`). Each has its own list, register form and file page, and its own entry in the sidebar.
+  The top bar searches the first. A path may not be an address the hub serves itself (records, team, settings and so on).
+- A data class's `"restricted": false` is only for data anyone may see (opening hours). Giving an agent or service a role
+  that reaches a restricted class waits for a second policy owner.
+- A grant may carry `"write": [...]`, `"policy_owner": true` (approves workflow changes) and `"member_admin": true` (manages
+  members), as well as `read`.
+- A member that is an agent needs a `sponsor`: an active person.
+
+A key the overlay says replaces the base's whole (`roles`, `members`...), except `organization`, which is said a key at a
+time, and `types.X` and `role_words.X`, which are said a type or a role at a time.
+
+A module or overlay names an event it declares (an `events` list of objects with an `id`, a `label` and the `fields` it carries). The
 track names the event by that label, so a module's own events (`github.stand_in.merge`: "GitHub stand-in: pull request
 merged") read in plain words and not as their key; an event with no label is named from its key.
 
 An agent that names no `model` is given Nova's default when it is installed: `NOVA_DEFAULT_MODEL`, else
 `ollama/qwen3.5:4b`, a local model through Ollama (`OLLAMA_URL`). It is written into the agent's profile, so a
-later change of the default moves no agent. `model = "standin"` answers from the `STANDINS` of the module or overlay
+later change of the default moves no agent. `"model": "standin"` answers from the `STANDINS` of the module or overlay
 that brings the skill, with no model. `vision_model` names the model a picture is shown to, and `reading_model` the one
 a picture is read with first ([workflows.md](workflows.md#context-what-work-reads)).
 
@@ -155,33 +259,38 @@ a picture is read with first ([workflows.md](workflows.md#context-what-work-read
 
 Each module comes as it would from `nova module install`, including what it adds to types, views and workflows another
 unit owns (its `extends/types`, `extends/views` and `extends/workflows`, additions only: a field, a widget, a state, an
-edge): they are put in once every unit's own definitions are in, each module after the ones it `requires`.
+edge, each marked `"added_by"` with the module's id): they are put in once every unit's own definitions are in, each module after the ones it `requires`.
 `nova module plan <module>` on a new organization therefore shows nothing to change. Because the additions come after every
 definition, a module's own types, workflows and views cannot use a field or widget that another module installed with it
 adds; install such a module afterwards with `nova module install`.
 
-A module may itself `requires` other modules (`requires = ["wiki>=14"]`), and its types may extend only the core's, its
+A module may itself `requires` other modules (`"requires": ["wiki>=14"]`), and its types may extend only the core's, its
 own, and those of the modules it requires. A role or code id a module brings that already exists refuses the module, and
 the organization stays unchanged.
 
 Two shared modules: `correspondence` brings `Communication` (a message to or from the subject it is about, owned by
-it: `owner = "Subject"`) and the data class `correspondence`, so an organization names the class once whatever its trade; a
-trade adds fields to it in `extends/types/Communication.toml`, and what a type says about itself as a whole when the
-type leaves it unset: under `[also]` a module may add `standard`, `active`, `date`, `workflow`, `lifecycle`, `flag`, `flag_tones`, `number`, `unique` or
+it: `"owner": "Subject"`) and the data class `correspondence`, so an organization names the class once whatever its trade; a
+trade adds fields to it in `extends/types/Communication.json`, and what a type says about itself as a whole when the
+type leaves it unset: under `also` a module may add `standard`, `active`, `date`, `workflow`, `lifecycle`, `flag`, `flag_tones`, `number`, `unique` or
 `abstract` (never one the type already has; two modules never open the same table: the hub files each module's
-`[also]` as `[also.<module id>]`). The clinic does this: it gives `Communication` a status, a handling lifecycle and
+`also` as `also.<module id>`). The clinic does this: it gives `Communication` a status, a handling lifecycle and
 the `clinic-patient-question` workflow, and nothing replaces the module's type (a clinic message is not a FHIR
 resource: it takes the shared shape, `direction`, `channel`, `subject` line, `body`, owned by the patient). `crm` brings `Client` (a core `Subject`) and `crm-client-setup`.
 
-### Connectors (`connectors`, `[connectors.<id>]`)
+### Connectors (`connectors`)
 
 GitHub, mail, chat and outside MCP servers come from outside Nova, so they are not in the module stack. A connector is a
-directory (`connectors/<id>/connector.toml`, or in a path of `$NOVA_CONNECTORS`) laid out as a module is, and the overlay
-attaches it by name. Its settings are the overlay's, read by the connector's code:
+directory (`connectors/<id>/connector.json`, or in a path of `$NOVA_CONNECTORS`) laid out as a module is, and the overlay
+attaches it by name. Its settings are the overlay's, read by the connector's code (`"connectors": ["github"]` is the short form, for a connector with no settings):
 
-```toml
-[connectors.github]                  # or just connectors = ["github"] for none
-repos = ["owner/name"]
+```json
+{
+  "connectors": {
+    "github": {
+      "repos": ["owner/name"]
+    }
+  }
+}
 ```
 
 A connector `needs` modules the overlay requires (the github connector needs `project-management`), may add to those
@@ -204,17 +313,23 @@ agent may read unread and stay with modules.
   to the records an older one left (below).
 - Any other script holds actions, guards, checks, stand-ins and helpers the overlay's workflows name.
 
-### An organization's words for a module's type (`[types.<TypeId>]`)
+### An organization's words for a module's type (`types.<TypeId>`)
 
 A module's record types are general: their keys are neutral and their words are the module's own. An organization that
-builds on the module chooses its own, in its overlay's pack.toml, without replacing the type:
+builds on the module chooses its own, in its overlay's `pack.json`, without replacing the type:
 
-```toml
-[types.ContractProposal]
-key = "SBIR"                     # the "ID": the prefix of its records' keys (SBIR-1, SBIR-2...)
-label = "SBIR proposal"
-plural = "SBIR proposals"
-summary = "A proposal for one SBIR topic."
+```json
+{
+  "types": {
+    "ContractProposal": {
+      "remark": "key is the \"ID\": the prefix of its records' keys (SBIR-1, SBIR-2...)",
+      "key": "SBIR",
+      "label": "SBIR proposal",
+      "plural": "SBIR proposals",
+      "summary": "A proposal for one SBIR topic."
+    }
+  }
+}
 ```
 
 Only `key`, `label`, `plural`, `summary` and `number` may be said. The first four are the module's text with those
@@ -232,25 +347,32 @@ existing organization that adopts a module's renamed type writes the key its rec
 
 The contracts module is the usual example: `ContractBatch` and `ContractProposal` are kinds of the core's `Page` (owned in the
 wiki: a batch by a space or a page, a proposal by its batch), and an overlay of an SBIR company names its key
-`[types.ContractProposal] key = "SBIR"`. They extend `Page` and not the wiki's `WikiPage`, so each keeps its own data class, states
+`"types": {"ContractProposal": {"key": "SBIR"}}`. They extend `Page` and not the wiki's `WikiPage`, so each keeps its own data class, states
 and workflow while sharing the wiki's tree.
 
 #### The pattern of a number series (`number`)
 
-A type's number series (`[number]`, e.g. a client number or an invoice number) is the module's; its **pattern** is the
+A type's number series (`number`, e.g. a client number or an invoice number) is the module's; its **pattern** is the
 organization's to say:
 
-```toml
-[types.Client]
-number = "TW-{seq:04}"                # the module's own is CL-0001: this firm's clients are TW-0001, TW-0002...
-
-[types.Invoice]
-number = "TW-{year}-{seq:04}"         # the module's own is INV-2026-0001
+```json
+{
+  "types": {
+    "Client": {
+      "remark": "The module's own is CL-0001: this firm's clients are TW-0001, TW-0002...",
+      "number": "TW-{seq:04}"
+    },
+    "Invoice": {
+      "remark": "The module's own is INV-2026-0001.",
+      "number": "TW-{year}-{seq:04}"
+    }
+  }
+}
 ```
 
-The pattern is a `[number]` pattern (`{seq}` once, `{year}` and `{month}` of the record's date if the series has one,
+The pattern is a `number` pattern (`{seq}` once, `{year}` and `{month}` of the record's date if the series has one,
 letters, digits and `- / . _` between, 40 characters at most). It is set whether the module declares the series in the
-type itself (`[number]`) or adds it to another module's type (`[also.number]` in an extension, as accounting does for crm's
+type itself (`number`) or adds it to another module's type (`also.number` in an extension, as accounting does for crm's
 `Client`), and it is **not** a replacement of the type: nothing is flagged as overridden, and it holds through every
 module upgrade, because it is applied each time the type is read (`schema._parse`). It is pinned with the organization's other
 settings (`Hub.PACK_CONFIG`, `type_numbers`), so a change goes through `nova overlay review` and `nova overlay upgrade`
@@ -259,15 +381,20 @@ and a pattern that is not one. The core refuses the rest when the type goes in (
 with no date field). Say it before the first record: records keep the number they were given, and a new pattern starts a
 series of its own, from 1.
 
-### An organization's words for a module's role (`[role_words.<role id>]`)
+### An organization's words for a module's role (`role_words.<role id>`)
 
-A module's roles have names a module chooses; the organization that builds on it says its own, in its overlay's pack.toml, without
+A module's roles have names a module chooses; the organization that builds on it says its own, in its overlay's `pack.json`, without
 replacing the role:
 
-```toml
-[role_words.contracts-lead]
-name = "SBIR lead"                       # shown wherever the role's name is: the members page, a transition's picker of who
-description = "Runs the monthly SBIR review."   # may take the work
+```json
+{
+  "role_words": {
+    "contracts-lead": {
+      "name": "SBIR lead",
+      "description": "Runs the monthly SBIR review."
+    }
+  }
+}
 ```
 
 Only `name` (one line) and `description` may be said. The role's id and what it is granted stay the module's: a grant is
@@ -275,21 +402,27 @@ the module's own, and the organization gives the role to people. The words are p
 (`nova overlay review`, then `nova overlay upgrade` by a second policy owner): a hub that already has the role gets its new
 name then (`role.words_set` on the track, with what it was), and a module upgrade that brings a new role names it
 with the words at once. Refused in words: a role no module (or connector) the organization builds on brings (a near id is
-offered), a role the overlay defines itself in `[[roles]]` (change it there), and a word other than those two. The table
-is `[role_words.<id>]` and not `[roles.<id>]` because TOML reads `[roles.x]` after a `[[roles]]` as part of that role: an overlay with roles of its own
+offered), a role the overlay defines itself in `roles` (change it there), and a word other than those two. The key
+is `role_words` and not a `roles` object because `roles` is already the list of the roles the overlay defines itself: an overlay with roles of its own
 (the openteams one has some) could not say both.
 
 ### A module renames one of its types (`replaces_types`)
 
-A module (or a connector, in `[connector]`) may rename a record type in an upgrade, and keep the records:
+A module (or a connector, in `connector`) may rename a record type in an upgrade, and keep the records:
 
-```toml
-[module]
-version = "8"
-replaces_types = { ContractProposal = "SbirProposal", ContractBatch = "SbirBatch" }   # the new id = the id it had
+```json
+{
+  "module": {
+    "version": "8",
+    "replaces_types": {
+      "ContractProposal": "SbirProposal",
+      "ContractBatch": "SbirBatch"
+    }
+  }
+}
 ```
 
-Each new id is a type of the module's own and each old id one it no longer ships (refused otherwise, in words). On upgrade
+Each pair is the new id and the id it had. Each new id is a type of the module's own and each old id one it no longer ships (refused otherwise, in words). On upgrade
 (`nova module upgrade`), every record of the old type becomes one of the new **in place**, whatever its state: the same
 record id, key (and counter, and number), links, versions and track; a sealed record too (a retype is not an edit: nothing
 it says changes, so nothing is signed again, and what a person signed on it still covers it). One `record.retyped` event
@@ -304,12 +437,12 @@ approve; until then the active versions, which name the old type, work for the r
 setting `type_renames`), so a second rename of the same type finds its way.
 
 The upgrade is refused while the old type belongs to another module, or there are records of the new type already. The
-keys stay with the records: an organization that has `SBIR-1` says `[types.ContractProposal] key = "SBIR"` in its overlay (above),
+keys stay with the records: an organization that has `SBIR-1` says `"types": {"ContractProposal": {"key": "SBIR"}}` in its overlay (above),
 and the new type takes the key its records were given (the type's own default, `CP`, is what a new hub's records get).
 Reached through `nova overlay upgrade`: the retype happens when the module is upgraded, the overlay's words come with the
 overlay's own upgrade, which a second policy owner approves.
 
-### Models off the premises (`[[models.hosted]]`)
+### Models off the premises (`models.hosted`)
 
 Some models send what they are given off the premises:
 
@@ -327,12 +460,19 @@ An agent uses one only when both of these hold:
    this server. Both name what to set, and nothing is sent.
 2. The organization's overlay lists it for that agent:
 
-```toml
-[[models.hosted]]
-provider = "Anthropic"
-region = "outside Canada"              # where it works on the data, as the pages say it
-models = ["anthropic/claude-opus-5-5"]
-agents = ["tax-agent", "bookkeeping-agent"]
+```json
+{
+  "models": {
+    "hosted": [
+      {
+        "provider": "Anthropic",
+        "region": "outside Canada",
+        "models": ["anthropic/claude-opus-5-5"],
+        "agents": ["tax-agent", "bookkeeping-agent"]
+      }
+    ]
+  }
+}
 ```
 
 Or, for Claude only, a second policy owner approves the agent's profile with that model (see
@@ -399,16 +539,18 @@ that let it do its job. A scheduling agent needs demographics and appointments, 
 
 ## Record types
 
-`types/*.toml` holds the first version of each record type: its fields, lifecycle, screens and signatures. The whole
+`types/*.json` holds the first version of each record type: its fields, lifecycle, screens and signatures. The whole
 language is in the docstring of `nova/schema.py`. A type's records are keyed in it:
 
-```toml
-id = "T1Return"
-label = "T1 return"
-key = "T1"            # its records are T1-1, T1-2...: one to eight capital letters and digits, starting with a letter
+```json
+{
+  "id": "T1Return",
+  "label": "T1 return",
+  "key": "T1"
+}
 ```
 
-The key is given when a record is made, counted per type, and never changes. Work on the record shows it. A type
+Its records are `T1-1`, `T1-2`...: the key is one to eight capital letters and digits, starting with a letter. The key is given when a record is made, counted per type, and never changes. Work on the record shows it. A type
 that sets no key takes one from its label (`Engagement`: `ENG`). Once records carry a key, the type keeps it: a
 change, another type taking it (even after this one is retired), or the organization's code as a key is refused. The
 key opens the record (`/T1-12`, the search box, `GET /api/keys/T1-12`, the MCP tool `find_by_key`).
@@ -416,14 +558,36 @@ key opens the record (`/T1-12`, the search box, `GET /api/keys/T1-12`, the MCP t
 A record may be keyed by the record it belongs to instead. The type names a required reference to one type and the
 field of that type that holds the code:
 
-```toml
-# Engagement.toml                      # Client.toml
-key = { from = "client.code" }         [[field]]
-[[field]]                              name = "code"
-name = "client"                        required = true
-type = "reference"                     key_code = true
-target = "Client"
-required = true
+`types/Engagement.json`:
+
+```json
+{
+  "id": "Engagement",
+  "key": {"from": "client.code"},
+  "field": [
+    {
+      "name": "client",
+      "type": "reference",
+      "target": "Client",
+      "required": true
+    }
+  ]
+}
+```
+
+`types/Client.json`:
+
+```json
+{
+  "id": "Client",
+  "field": [
+    {
+      "name": "code",
+      "required": true,
+      "key_code": true
+    }
+  ]
+}
 ```
 
 A client coded `WEB` then has engagements keyed `WEB-1`, `WEB-2`, and one coded `OPS` has `OPS-1`: counted for each
@@ -439,13 +603,16 @@ server) keys nothing from a record.
 
 A type whose records need a number of their own, in a series with no gaps (a document number), says so:
 
-```toml
-[number]
-field = "number"                # a string field, not required: Nova writes it, and nobody else does
-pattern = "INV-{year}-{seq:04}" # {seq} once ({seq:04}: at least four digits); {year}, {month}; letters, digits, - / . _
-date = "issued_on"              # the date it reads (default: the type's date); needed when the pattern names one
-when = ["sent"]                 # given by the move into one of these states (default: when the record is made)
-scope = "account"               # optional: a required reference to one type; each record it names counts from 1
+```json
+{
+  "number": {
+    "field": "number",
+    "pattern": "INV-{year}-{seq:04}",
+    "date": "issued_on",
+    "when": ["sent"],
+    "scope": "account"
+  }
+}
 ```
 
 The number is the next in its series (each year or month the pattern names starts again at 1), taken in the write
@@ -462,9 +629,9 @@ so it does not find a record alone; the record's key does.
 
 A record of a tree type (one with a `parent`) lists what is under it, with an "Add a ... under this one" button for each
 kind that may sit there, in a row under the heading. They come in the order of `adds`, a list of type ids the type puts
-first (`adds = ["Page", "Procedure", "Note"]`); a kind it does not name follows, by label. Without `adds`, all
+first (`"adds": ["Page", "Procedure", "Note"]`); a kind it does not name follows, by label. Without `adds`, all
 follow by label. A name that is no kind of the tree is skipped. `adds_when` is a condition over the record
-(`adds_when = "record.status != 'done' and record.status != 'wont-do'"`): the buttons are offered only while it holds, so a closed record
+(`"adds_when": "record.status != 'done' and record.status != 'wont-do'"`): the buttons are offered only while it holds, so a closed record
 is not offered new work under it (the rule that refuses it is a check).
 
 ### Following a record
@@ -472,8 +639,10 @@ is not offered new work under it (the rule that refuses it is a check).
 A person follows a record with the Follow button on its page (and stops with Unfollow), and whoever comments on a
 record follows it, unless they chose already. A type says whose records people follow without asking:
 
-```toml
-followers = ["reporter", "assignee"]   # member fields: the people in them follow its records
+```json
+{
+  "followers": ["reporter", "assignee"]
+}
 ```
 
 Each entry is a member field (one person or a list). A type under another inherits it. Whoever is named follows until
@@ -486,19 +655,22 @@ state moved to; whoever opens the record sees what they may read of it. Nobody i
 whoever may no longer read the record is told nothing more. Nova sends no email for this: a connector that delivers the
 outbox is how email gets out.
 
-### A type that a chat answer can be kept as: `[keep]`
+### A type that a chat answer can be kept as: `keep`
 
 A person may keep one answer an agent gave them in a chat as a record. The type says it can be made that way:
 
-```toml
-[keep]
-text = "body"      # the markdown or text field the answer goes in
-title = "title"    # the string field its first heading goes in
-by = "owner"       # optional: the member field that says who kept it
+```json
+{
+  "keep": {
+    "text": "body",
+    "title": "title",
+    "by": "owner"
+  }
+}
 ```
 
 Each is a field of one value that whoever may make the record may write (not one only a workflow or a move gives), and the
-type is one a person makes by hand: not abstract, and not one a check makes a workflow's. A type under it inherits `[keep]`
+type is one a person makes by hand: not abstract, and not one a check makes a workflow's. A type under it inherits `keep`
 and may say its own. The wiki's `WikiPage` says it.
 
 Nothing is made for the agent. In the chat, under the agent's answer, each person who may make a record of the type is offered
@@ -514,15 +686,20 @@ counts, never words). See docs/customizing.md, "Talking to an agent".
 
 ### A file edited in the office suite
 
-An attachment field that says `office = true` holds a file edited in the browser, together, in the office suite
+An attachment field that says `"office": true` holds a file edited in the browser, together, in the office suite
 (Collabora Online, over WOPI): an OpenDocument file (`.odt`, `.ods`, `.odp`). The capability is the field's, not the
 type's (a core type names no module):
 
-```toml
-[[field]]
-name = "file"
-type = "attachment"
-office = true
+```json
+{
+  "field": [
+    {
+      "name": "file",
+      "type": "attachment",
+      "office": true
+    }
+  ]
+}
 ```
 
 A person who may write the record, while its lifecycle does not lock it, sees **Edit together** beside the file and
@@ -535,14 +712,20 @@ field only. A type with a lifecycle `locked` state (a document in review or rele
 
 A text field may hold the words of an attachment field's file, read by Nova when the file is attached:
 
-```toml
-[[field]]
-name = "file"
-type = "attachment"
-[[field]]
-name = "text"
-type = "text"
-from_file = "file"      # an attachment field of this type: one file, not a list
+```json
+{
+  "field": [
+    {
+      "name": "file",
+      "type": "attachment"
+    },
+    {
+      "name": "text",
+      "type": "text",
+      "from_file": "file"
+    }
+  ]
+}
 ```
 
 When a write names a new file in `file`, `text` is set to its words: a PDF's text layer, an OpenDocument or Word
@@ -557,61 +740,82 @@ A type may extend another: one of the core's base types (`Record`, `Page`, `Subj
 an overlay's own. Every type is a `Record` at the top of its chain; `Page` is an abstract record that puts every type under
 it in one tree. It is its parent and more, and a chain runs from a core base through as many as eight types, never in a loop:
 
-```toml
-id = "Party"            # the parent: no record is ever only a Party
-abstract = true
-extends = "Subject"
-data_class = "contacts"
-key = "PTY"
-[base]
-name = "name"
-[[field]]
-name = "name"
-required = true
-[[field]]
-name = "email"
+`types/Party.json`, the parent:
 
-# types/Person.toml
-id = "Person"
-extends = "Party"
-[[field]]
-name = "birth_date"      # its own
-type = "date"
-[[field]]
-name = "email"           # its parent's, narrowed
-required = true
+```json
+{
+  "remark": "The parent: no record is ever only a Party.",
+  "id": "Party",
+  "abstract": true,
+  "extends": "Subject",
+  "data_class": "contacts",
+  "key": "PTY",
+  "base": {
+    "name": "name"
+  },
+  "field": [
+    {
+      "name": "name",
+      "required": true
+    },
+    {
+      "name": "email"
+    }
+  ]
+}
+```
+
+`types/Person.json`, a type under it:
+
+```json
+{
+  "id": "Person",
+  "extends": "Party",
+  "field": [
+    {
+      "remark": "its own",
+      "name": "birth_date",
+      "type": "date"
+    },
+    {
+      "remark": "its parent's, narrowed",
+      "name": "email",
+      "required": true
+    }
+  ]
+}
 ```
 
 - **It inherits everything.** The parent's fields come first, then its own; its checks, signatures, links, unique keys
   and screens are added to the parent's (a screen of the same id replaces the parent's; a parent's screen it keeps
   gets a last tab, named by its label, of the fields it adds, so its own fields are on every form). Its id, label,
   plural, slug and `abstract` are its own.
-- **It never changes what is its parent's.** Its data class, `[base]`, lifecycle, `[number]`, `reverses`,
-  `covers`, `[period]`, `[closing]`, `[members]`, `[access]`, `part_of`, `hidden`, `parent`, `[consent]`, `[booking]`, `standard`, `strict`,
+- **It never changes what is its parent's.** Its data class, `base`, lifecycle, `number`, `reverses`,
+  `covers`, `period`, `closing`, `members`, `access`, `part_of`, `hidden`, `parent`, `consent`, `booking`, `standard`, `strict`,
   `subject`, `active`, `date`, `flag` and `version` are the parent's; saying another is refused. A signature or link meaning what
   one of the parent's means is refused.
-- **Its owner is inherited and may be narrowed.** `owner = "..."` (a type or a list) is its parent's unless it names some of
+- **Its owner is inherited and may be narrowed.** `"owner": "..."` (a type or a list) is its parent's unless it names some of
   the parent's owners (a subset), never others; its `owned_by` reference narrows with it.
-  A family may make its owners its tree (`parent = "owned_by"` on the type that every kind of the family extends): an epic's stories and
-  their subtasks are then one tree, the types of the family walk it together, and a widget's `via = "owned_by"` reads every record below
-  the one it is of. The owner's scope (`[access]`, `[members]`) reaches every record it owns, listed or hidden, to any depth.
+  A family may make its owners its tree (`"parent": "owned_by"` on the type that every kind of the family extends): an epic's stories and
+  their subtasks are then one tree, the types of the family walk it together, and a widget's `"via": "owned_by"` reads every record below
+  the one it is of. The owner's scope (`access`, `members`) reaches every record it owns, listed or hidden, to any depth.
 - **An owned record in a tree is owned by what it sits under.** A type with an `owner` that may be a record of its own tree
-  (`owner = ["WikiSpace", "WikiPage"]` and a `parent` that targets pages) has its owner and its parent as one record when it
+  (`"owner": ["WikiSpace", "WikiPage"]` and a `parent` that targets pages) has its owner and its parent as one record when it
   sits under a page: naming the page as the parent makes it the owner (and the owner, the parent); a record moved to an owner
   outside the tree (a space) sits at the top. Both given and different is the type's own check's to refuse (the wiki's
   `wiki.page-tree`). The tree's navigator lists the records outside it that own its pages (the wiki's spaces), in place of its top
   pages. A type under another keeps the parent's data class, lifecycle and parent field, so a kind of page with a class and states
   of its own (the contracts module's SBIR batch) extends `Page` and says the same owners itself.
 - **Links are permitted by the type.** A type lists the link kinds it permits and the types each may point at:
-  `[links]` with `links.blocks = ["Story", "Bug"]` (or `links.blocks = { to = [...], many = false, back = "Blocked by" }`),
-  or `[[link]]` with `rel`, `to`, `many`, `label`, `help`, `back`; both are one list. A type under another has its
+  `"links": {"blocks": ["Story", "Bug"]}` (or `"blocks": {"to": [...], "many": false, "back": "Blocked by"}`),
+  or a `link` list of objects with `rel`, `to`, `many`, `label`, `help`, `back`; both are one list. A type under another has its
   parent's links, adds its own, and may name a parent's rel again to narrow it: to some of its targets (or types under
   them), or to a single one; never to more. The core checks each link when it is made and refuses an unpermitted one;
   making or removing one is written on the track of both records, and each shows it (a backlink). A module's type
   points only at the core's types (`Record` for any record), its own module's and those of the modules it requires;
-  `to = ["*"]` is for an organization's own types. A module's `extends/types/<Type>.toml` may add `[links]` or `[[link]]`
+  `"to": ["*"]` is for an organization's own types. A module's `extends/types/<Type>.json` may add `links` or `link`
   to a type another module owns, reaching as far as the adding module does.
-- **Its workflow is its own when it names one** (`workflow = { id = "..." }`), else its parent's: a kind of record that walks
+- **Its workflow is its own when it names one** (`"workflow": {"id": "..."}`), else its parent's: a kind of record that walks
   a workflow of its own (an epic among issues) names it, over the same lifecycle states, and neither its parent's workflow
   nor the scope record's choice of one (`workflow.from`) applies to it. The workflow must be about it (`record`), and its
   states are states of the lifecycle it shares.
@@ -620,7 +824,7 @@ required = true
   picked, point at types under the parent's target, and say its own label, help or default. Its type, path, list-ness,
   data class, `by`, `pin`, scale and unit stay. A field of the core base the parent did not write is the base's.
 - **Its key is its parent's** unless it sets its own: a family shares one count (`PTY-1` a person, `PTY-2` another).
-- **Any type may be abstract** (`abstract = true`): nothing creates a record of it, whoever asks (a person, an agent, a
+- **Any type may be abstract** (`"abstract": true`): nothing creates a record of it, whoever asks (a person, an agent, a
   workflow, a conversion). Its records are of the types under it, and a reference to it takes any of them. A type
   that had records before it became abstract keeps them: they are read and found as before, and change only by
   moving each to a type under it (the approval note counts them).
@@ -634,7 +838,7 @@ required = true
 
 | Where it is named | What counts |
 |---|---|
-| a reference's `target`, a `[[link]]`'s `to`, `parent`, `part_of`, `covers` | a record of any type in the family |
+| a reference's `target`, a `link`'s `to`, `parent`, `part_of`, `covers` | a record of any type in the family |
 | its list, search and search words; an export of its list | the family's records, each saying its own type |
 | a view's `type` (and a reference a view follows) | the family's records, read by the named type's fields |
 | a workflow's `record`, its `record.<change>:<Type>` trigger, `for_each` | a record of any type in the family: an event about a record is about its own type and each type above it |
@@ -644,19 +848,19 @@ required = true
 A reference that names a type above a record's own (`Party/7f3a` for a person) finds it. A record is stored, and its
 page is, as its own type. An abstract type has no `create_` tool, and a workflow whose `record` is abstract works only
 on records that exist (`new_record` is refused). A type that names a workflow about an abstract type above it
-(`workflow = "<id>"`, the workflow's `record` the abstract type) walks its own records with it: the workflow starts
+(`"workflow": "<id>"`, the workflow's `record` the abstract type) walks its own records with it: the workflow starts
 on each record of each type under that one, and gives each its moves.
 
 **A family shares what makes a record one of a kind.**
 
 - **Its key and counter**, for the types that set no key of their own (one keyed `from` a record shares that, and
   keeps each code's counter, whichever type of the family a record is).
-- **Its number.** `[number]` is the top type's, so its series is too: a person and an organisation under `Party` take
+- **Its number.** `number` is the top type's, so its series is too: a person and an organisation under `Party` take
   `P-001`, `P-002` from one count, and no two records of the family have the same number.
-- **Each unique key**, across the family of the type that set it: `unique = ["code"]` on `Party` holds between a
-  person and an organisation; `unique = ["email"]` on `Org` only between organisations.
+- **Each unique key**, across the family of the type that set it: `"unique": ["code"]` on `Party` holds between a
+  person and an organisation; `"unique": ["email"]` on `Org` only between organisations.
 - **Its ids.** No two records of the family share an id, so `Party/7f3a` names one record. Duplicates at registration,
-  and a `[[title]]` in formatted text, are looked for across the family.
+  and a `title` in formatted text, are looked for across the family.
 
 **A record moved within its family is the same record.** Converting it into another type of the family (a party filed
 as the person it is) keeps its id, its key (when the new type has the same) and its number. Into a type of the family
@@ -665,26 +869,32 @@ type's key, and a numbered record is not moved.
 
 ### A workflow chosen by a scope record
 
-A type's workflow need not be one for all its records. `workflow = { id = "<default>", from = "<reference field>.<choice
-field>" }` leaves the choice to the record the reference names, its **scope** (a client, a team, a ledger): that
+A type's workflow need not be one for all its records. `"workflow": {"id": "<default>", "from": "<reference field>.<choice
+field>"}` leaves the choice to the record the reference names, its **scope** (a client, a team, a ledger): that
 record's choice field lists the workflows its records may follow, and the one it holds is theirs.
 
-```toml
-# types/Engagement.toml (abstract: the types under it share the rule)
-workflow = { id = "engagement-simple", from = "client.workflow" }   # the id is the default
-[[field]]
-name = "client"
-type = "reference"
-target = "Client"
-
-# types/Client.toml
-[[field]]
-name = "workflow"
-type = "choice"
-choices = ["engagement-simple", "engagement-review"]   # each an approved workflow, with its own version
+```json
+{
+  "workflow": {
+    "id": "engagement-simple",
+    "from": "client.workflow"
+  },
+  "field": [
+    {
+      "name": "client",
+      "type": "reference",
+      "target": "Client"
+    },
+    {
+      "name": "workflow",
+      "type": "choice",
+      "choices": ["engagement-simple", "engagement-review"]
+    }
+  ]
+}
 ```
 
-The same scope may also key its records (`key = { from = "client.code" }`, above): the client's code and its choice of
+The same scope may also key its records (`"key": {"from": "client.code"}`, above): the client's code and its choice of
 workflow are two fields of one record, and a record moved to another client takes both in the one write.
 
 - **What each choice must be.** The default and every choice is an approved workflow about the type (or one above
@@ -705,8 +915,8 @@ workflow are two fields of one record, and a record moved to another client take
   workflow. A new workflow with no state for where a record is refuses the change, naming the state: move the record
   to a state both have first.
 - **A run started because of a condition ends when the record no longer meets it.** An event workflow about a record
-  may say `trigger.where` (over `record`, and `scope`: the record its type is keyed from) and `trigger.ends_when_not =
-  true`: it starts only for a record the condition holds for, and on each save of the record a run nobody has begun
+  may say `trigger.where` (over `record`, and `scope`: the record its type is keyed from) and `trigger.ends_when_not`
+  as `true`: it starts only for a record the condition holds for, and on each save of the record a run nobody has begun
   (no work of it claimed and kept, held, taken over, passed on, answered or decided: a claim given back, or an agent's escalated to people, is not a beginning) whose record no longer meets the condition is
   withdrawn (`run.stopped`, "withdrawn: the record no longer meets its start condition"). So a companion started for a
   record in a scope that asks for it (`scope.<flag> == true`) is withdrawn when the record moves to a scope that does not;
@@ -721,19 +931,36 @@ its **members** is a **scope**; a type under it (and its parts) is seen only by 
 subject's directive (who is kept out): here the record names who is let in. It only narrows: reading still needs the
 data class, and membership grants nothing by itself.
 
-```toml
-# types/Client.toml, the scope                 # types/Engagement.toml (abstract: the types under it share the rule)
-[members]                                      [access]
-field = "people"        # a member field,      scope = "client"    # a required reference to one scope record
-                        #   list = true
-override = ["auditor"]  # roles that reach every record of this type
-restricted = "private"  # optional boolean field: only a record with it true is limited
+`types/Client.json`, the scope:
+
+```json
+{
+  "members": {
+    "field": "people",
+    "override": ["auditor"],
+    "restricted": "private"
+  }
+}
 ```
+
+`types/Engagement.json`, abstract (the types under it share the rule):
+
+```json
+{
+  "access": {
+    "scope": "client"
+  }
+}
+```
+
+The scope's `field` is a member field (`list`: true), `override` names the roles that reach every record of this type,
+and `restricted` is an optional boolean field: only a record with it true is limited. The access `scope` is a required
+reference to one scope record.
 
 - **Who sees what.** A record under a scope is seen by the members its scope record lists (people and agents, one
   list) and by whoever holds one of the scope type's `override` roles (a person or an agent: a role is a role). The scope
-  record itself is seen by the same. A record with an `owner` (a part, or a record listed in its own right, as an issue is under its epic and its project) takes its owner's scope with no `[access]` of its own, to any depth; the owner records are followed when it moves.
-  A type under a scope type is a scope too (`[members]` is its parent's, as `[access]` is); a record of a scoped type
+  record itself is seen by the same. A record with an `owner` (a part, or a record listed in its own right, as an issue is under its epic and its project) takes its owner's scope with no `access` of its own, to any depth; the owner records are followed when it moves.
+  A type under a scope type is a scope too (`members` is its parent's, as `access` is); a record of a scoped type
   that names no scope (made before the field was required) is open to its readers.
 - **Nothing hides on upgrade.** With a `restricted` field only a scope that has it true is limited, the others stay open
   to every reader of the data class; make them limited one by one, or by an import, under the track. With none, every
@@ -752,7 +979,7 @@ restricted = "private"  # optional boolean field: only a record with it true is 
   members and holders of the override role: a form's picker leaves the others out, and a save that adds anyone else, by
   hand or over the API, is refused ("Reviewer: Dr. Liam Fraser is not a member of this client, so cannot be picked");
   whoever the field already names stays and is shown, so saving the other fields is never blocked. A member field
-  that starts as the person making the record (`default = "me"`, who raised it) is not limited to the listed members,
+  that starts as the person making the record (`"default": "me"`, who raised it) is not limited to the listed members,
   but under a scope that limits who may read it still offers and accepts only people who can read the scope. Taking the last member
   off a limited scope is refused ("a client needs at least one member") unless the writer holds an override role.
 - **Kept in the database.** Each record of a scoped type has `scope` (its scope record; a part: its owner's, which
@@ -762,8 +989,8 @@ restricted = "private"  # optional boolean field: only a record with it true is 
   `.filter()` is the database condition for a query. `verify` fails if a column disagrees with its record
   (`LocalRecordStore.give_scopes` writes them anew).
 - **Refused in words.** Both only in Nova's own store (a FHIR server cannot be filtered in the query); `field` is a
-  member field that holds a list; `override` names real roles; `[access] scope` is a required reference of one value that
-  points at scope types and nothing else; one hop only (a scope is never under a scope, an owned record has no `[access]`); and no
+  member field that holds a list; `override` names real roles; `access.scope` is a required reference of one value that
+  points at scope types and nothing else; one hop only (a scope is never under a scope, an owned record has no `access`); and no
   portal kind, upload or checklist is about a record in a scope (a person on the portal is no member).
 - **What it is not.** No team or role in the list (people and agents), no levels of membership (what a person may do is
   roles and fields), no implicit reach for a policy owner or admin (name the role), no default reach for agents. The
@@ -772,16 +999,19 @@ restricted = "private"  # optional boolean field: only a record with it true is 
 ### Sign-off that holds
 
 A state can be **final**: once a record is in it, nothing changes it, not a person, its workflow, an overlay or module upgrade or a
-signature's move, and no move leaves it (`from = ["*"]` does not match it). A final state is locked too. A record in
+signature's move, and no move leaves it (`"from": ["*"]` does not match it). A final state is locked too. A record in
 one is corrected by another record of its type that reverses it:
 
-```toml
-reverses = "reversal_of"        # a reference field to this same type, not required
-[lifecycle]
-final = ["posted"]
+```json
+{
+  "reverses": "reversal_of",
+  "lifecycle": {
+    "final": ["posted"]
+  }
+}
 ```
 
-The reversing record reverses one that is final, that no other record reverses, and which one it reverses never
+`reverses` is a reference field to this same type, not required. The reversing record reverses one that is final, that no other record reverses, and which one it reverses never
 changes. The record page offers "Reverse it": the new record's form holds a copy of the final one's values. What the
 reversal changes (a sign, say) is the module's or overlay's to say, in its form or its workflow; the core copies. The copy leaves
 out a unique key's fields that are not required (a key given by another system, say), since the whole key copied
@@ -789,27 +1019,34 @@ would be refused as the record it reverses.
 
 A reference can **pin** what it refers to: it keeps the record's version and hash as they were when it was given.
 
-```toml
-[[field]]
-name = "counted"
-type = "reference"
-target = ["Slip"]
-list = true
-pin = true                      # one field (list = true for several), not a path through a list
+```json
+{
+  "field": [
+    {
+      "name": "counted",
+      "type": "reference",
+      "target": ["Slip"],
+      "list": true,
+      "pin": true
+    }
+  ]
+}
 ```
 
+A pin is on one field (`"list": true` for several), not on a path through a list.
+
 The page names the version a pin keeps as its readers know it: where the pinned type names the field it numbers its
-versions by (`version = "revision"`, a document's revision), by that field as the version held it ("revision 4");
+versions by (`"version": "revision"`, a document's revision), by that field as the version held it ("revision 4");
 else by Nova's count of the record's writes ("version 1"). A later write keeps the pin whatever it says; only
 "Use revision 5" ("Use version M"; "Use it as it is now" where the number is the same) on the record page
 (`Hub.repin`) moves it on. A signature on the record covers what it pins, and the parts its type **covers**
-(`covers = ["Line"]`, part types whose `part_of` points here): a change to either leaves the signature not current. A
+(`"covers": ["Line"]`, part types whose `part_of` points here): a change to either leaves the signature not current. A
 pinned record is covered where it was in its lifecycle too, so moving it (a document sent back to be read again) is
 such a change. The record is not signed while a pin is behind. While the record is locked people do not add or
 change the parts it covers (its workflow still does); while it is final no one does. A type with no pins and no
 `covers` is signed exactly as before.
 
-What a workflow writes on a record as its **note** (`note = true`, on a field `by = "workflow"`: the verification
+What a workflow writes on a record as its **note** (`"note": true`, on a field `"by": "workflow"`: the verification
 that traces a requirement and its result, a part's stock on hand, a document's next review date) is not what the
 record says, so a signature does not cover it: the trace written on an approved requirement leaves its approval on
 this version. Neither does where the record is in its lifecycle: a signed decision covers the record as its own run
@@ -819,30 +1056,47 @@ changed back is covered again, as for a plain signature, which compares what the
 pin, a stamp or a path through a list, and a type under another keeps its parent's. A table's column only a workflow
 writes may be a note too (below): a signature covers each row without it.
 
-```toml
-[[field]]
-name = "verification"
-type = "reference"
-target = ["Verification"]
-by = "workflow"
-note = true
+```json
+{
+  "field": [
+    {
+      "name": "verification",
+      "type": "reference",
+      "target": ["Verification"],
+      "by": "workflow",
+      "note": true
+    }
+  ]
+}
 ```
 
 A **closed period** keeps everything dated in it as it was. One type says what closes it, another closes it:
 
-```toml
-# on the dated type
-[period]
-closed_by = "PeriodClose"       # a type with [closing]
-date = "posted_on"              # a required date or datetime (default: the type's date)
-scope = "book"                  # optional: a reference; a close reaches only records with its own
-
-# on the closing type
-[closing]
-through = "through"             # its required date: the last day it closes
-states = ["closed"]             # it closes while in these
-scope = "book"                  # names the same type as the period's scope
+```json
+{
+  "remark": "on the dated type",
+  "period": {
+    "closed_by": "PeriodClose",
+    "date": "posted_on",
+    "scope": "book"
+  }
+}
 ```
+
+```json
+{
+  "remark": "on the closing type",
+  "closing": {
+    "through": "through",
+    "states": ["closed"],
+    "scope": "book"
+  }
+}
+```
+
+In `period`, `closed_by` is a type with `closing`, `date` a required date or datetime (default: the type's date), and
+`scope` an optional reference: a close reaches only records with its own. In `closing`, `through` is its required date,
+the last day it closes; `states` are the states it closes while in; `scope` names the same type as the period's scope.
 
 While a close is in one of its closing states, nothing dated on or before its `through` is written, moved into the
 period or out of it, by anyone. A closing state is locked, nothing changes a close in it, and every transition out
@@ -852,13 +1106,18 @@ of one carries `sign`: only a signed move reopens a period.
 
 A `decimal` field keeps an exact number with a set number of places, as a `number` field keeps a float:
 
-```toml
-[[field]]
-name = "amount"
-type = "decimal"
-scale = 2                       # places, a whole number from 0 to 10 (required)
-unit = "CAD"                    # optional, at most 20 characters, shown beside the value (also on a number field)
-min = 0                         # bounds are exact too
+```json
+{
+  "field": [
+    {
+      "name": "amount",
+      "type": "decimal",
+      "scale": 2,
+      "unit": "CAD",
+      "min": 0
+    }
+  ]
+}
 ```
 
 A value is rounded half up (away from zero) to its places when it is written, whoever writes it: 12.345 is 12.35,
@@ -873,38 +1132,47 @@ given it as a `Decimal`. There is no currency key: a module that keeps one says 
 
 A `table` field holds rows (line items), each the same few columns:
 
-```toml
-[[field]]
-name = "lines"
-type = "table"
-min_rows = 1                    # optional
-max_rows = 200                  # optional, at most 1000 (the default)
-[[field.column]]                # a field without a path: string, text, number, decimal, boolean, date, datetime,
-name = "item"                   # choice, member or reference; never another table
-type = "reference"
-target = ["Item"]
-[[field.column]]
-name = "amount"
-type = "decimal"
-scale = 2
-required = true                 # in every row
+```json
+{
+  "field": [
+    {
+      "name": "lines",
+      "type": "table",
+      "min_rows": 1,
+      "max_rows": 200,
+      "column": [
+        {
+          "name": "item",
+          "type": "reference",
+          "target": ["Item"]
+        },
+        {
+          "name": "amount",
+          "type": "decimal",
+          "scale": 2,
+          "required": true
+        }
+      ]
+    }
+  ]
+}
 ```
 
 Every row is checked against its columns ("Lines, row 2: What is required"); a cell that is no column is refused, and
 decimal cells are rounded in every row. A column is read at `lines.*.amount`, so a reference column links its record
 (by the column's name) as a reference field does. The form shows a grid, a row left blank being dropped, each row with a
-Remove button (it clears the row, which is then dropped when the form is saved); a column that says `row_key = true` is the
+Remove button (it clears the row, which is then dropped when the form is saved); a column that says `"row_key": true` is the
 one a row cannot do without, so a row left without it is dropped as a blank one is (the draft stories of an epic: blank the
 story's title to take the row out), where a column that is only `required` refuses the row. The record
 page shows a table; a list, CSV or spreadsheet shows "2 rows" in its cell.
 
-A column may say `by = "workflow"` (what came in against an order's line): only a workflow writes it. The form's grid
+A column may say `"by": "workflow"` (what came in against an order's line): only a workflow writes it. The form's grid
 and the MCP tools' inputs leave it out, the record page shows it, and a person's write that sets or changes it is
 refused ("Lines: Received and Accepted change only through a workflow"). People still add rows and take them out: a
 row taken out takes its values with it, and each row kept keeps its own, in its order (the form keeps them for it; a
 tool's rows, which cannot say them, replace the table's). Otherwise a column takes its table's `by`.
 
-Such a column (or any column of a table that says `by = "workflow"`) may also say `note = true`, as a field may: it is
+Such a column (or any column of a table that says `"by": "workflow"`) may also say `"note": true`, as a field may: it is
 the workflow's note on each row, not what the row says, so a signature covers every row without it. The receipts
 against an approved order count `received` and `accepted` on its lines (and `open_lines`, a note field), and its
 approval stays on this version through to complete; a line's part, quantity or price changed after it leaves the
@@ -915,38 +1183,51 @@ workflow writes").
 
 A date, member or yes-or-no field may say what a new record's form starts it with:
 
-```toml
-[[field]]
-name = "on"
-type = "date"
-default = "today"         # the organization's today
-
-[[field]]
-name = "who"
-type = "member"
-default = "me"            # whoever is making the record, when a person
-
-[[field]]
-name = "private"
-type = "boolean"
-default = true            # the form starts at Yes (true or false)
+```json
+{
+  "field": [
+    {
+      "name": "on",
+      "type": "date",
+      "default": "today"
+    },
+    {
+      "name": "who",
+      "type": "member",
+      "default": "me"
+    },
+    {
+      "name": "private",
+      "type": "boolean",
+      "default": true
+    }
+  ]
+}
 ```
 
 It is the form only: a record made another way (the API, a workflow, an agent) takes what it is given, an edit shows what
 the record holds, and a form shown again after a refusal keeps what was typed. A value in the address (`?who=lee`) wins.
-Anything else, or a field of another type, is refused: "default is for a date field (default = "today") or a member field
-(default = "me", ...) or a yes-or-no field (default = true or false)".
+Anything else, or a field of another type, is refused: "default is for a date field ("default": "today") or a member field
+("default": "me", ...) or a yes-or-no field ("default": true or false)".
 
 ### A field only some people change (`change_by`)
 
 A field may say who changes it once its record exists:
 
-```toml
-[[field]]
-name = "sharers"
-type = "member"
-list = true
-change_by = { fields = ["owner"], roles = ["physician"] }
+```json
+{
+  "field": [
+    {
+      "name": "sharers",
+      "type": "member",
+      "list": true,
+      "change_by": {
+        "fields": ["owner"],
+        "roles": ["physician"]
+      }
+    }
+  ]
+}
 ```
 
 A write that changes the field is refused ("Sharers: only the owner or a physician may change it") unless its writer is
@@ -961,35 +1242,56 @@ An optional choice's form offers an empty option, which says "None" (or "Not set
 None). A field says what leaving it empty means in its own words with `empty`, at most 60 characters, on a type's field
 and on a step's field in a workflow alike; the stored value stays empty:
 
-```toml
-[[state.work.fields]]
-name = "move_to"
-type = "choice"
-choices_from = "provider_batches"
-empty = "Left unplaced"         # the option that picks none of them, in the dialog's own words
+```json
+{
+  "state": [
+    {
+      "id": "triage",
+      "work": [
+        {
+          "id": "place",
+          "fields": [
+            {
+              "remark": "empty is the option that picks none of them, in the dialog's own words",
+              "name": "move_to",
+              "type": "choice",
+              "choices_from": "provider_batches",
+              "empty": "Left unplaced"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
 ```
 
 On a step's field `empty` is for a choice (anything else is refused: "empty is a few words (at most 60) for what leaving a
 choice empty means").
 
-A list of a type's records shows no column for the field its title is wholly made of (`title = "{name}"`: the title column
-shows it), and, for a type keyed from another record (`key = { from = "client.code" }`), names that record first.
+A list of a type's records shows no column for the field its title is wholly made of (`"title": "{name}"`: the title column
+shows it), and, for a type keyed from another record (`"key": {"from": "client.code"}`), names that record first.
 
 ### A reference that shares a scope
 
 A reference field may say that the record it names has the same value of another field as this record:
 
-```toml
-[[field]]
-name = "site"
-type = "reference"
-target = ["Site"]
-
-[[field]]
-name = "crate"
-type = "reference"
-target = ["Crate"]
-same = "site"             # a Crate of the same site: its own `site` is this record's
+```json
+{
+  "field": [
+    {
+      "name": "site",
+      "type": "reference",
+      "target": ["Site"]
+    },
+    {
+      "name": "crate",
+      "type": "reference",
+      "target": ["Crate"],
+      "same": "site"
+    }
+  ]
+}
 ```
 
 The named field is one value of this type, and each type the reference may point at has a field of that name and kind.
@@ -997,7 +1299,7 @@ Every write keeps it, whoever writes it, when it adds the reference or changes t
 record kept as it was, do not run it): "Crate: Crate 3 is not of the same site as this parcel: choose a crate of its own
 site". When the write changed the field they share and kept the reference, it says what to do about it: "Crate: Crate 3
 is not of the same site as this parcel: clear crate or choose a crate of its own site" (the record's form clears the
-reference and changes the field in one save). A `[[check]]` reads only its own record, so it cannot say this.
+reference and changes the field in one save). A `check` reads only its own record, so it cannot say this.
 
 The other way round, a record that others name through a `same` reference does not change the field it shares while any
 of them is left at the old value: a bin moved to another depot with cartons still naming it is refused, naming the first
@@ -1006,9 +1308,9 @@ for them: they are cleared first, or moved to the same depot, in their own saves
 
 ### How a reference is held
 
-A reference field holds `{ reference = "Type/id" }` (with `display`, `version` and `sha256` beside it when it has
+A reference field holds `{"reference": "Type/id"}` (with `display`, `version` and `sha256` beside it when it has
 them) or the plain text `"Type/id"`: a form sends the text, a workflow step, an import and most demos the
-object. A type that says `object_references = true` holds the object whoever wrote it: a write that gives the text is
+object. A type that says `"object_references": true` holds the object whoever wrote it: a write that gives the text is
 held as the object, for a field, each item of a list of references and a table's column alike, and the type's records
 under it (`extends`) do the same. What reads such a type's references (`{{record.client.reference}}`, a link
 pre-filled on a form, a comparison) reads one shape. A type that does not say it keeps a reference as it was given, so a
@@ -1020,38 +1322,54 @@ as the object the next time it is saved.
 
 ### Checks
 
-A type's `[[check]]` is a rule every write of its records keeps, whoever writes (a person, the API, MCP, a workflow,
+A type's `check` is a rule every write of its records keeps, whoever writes (a person, the API, MCP, a workflow,
 Nova itself); an upgrade does not run it, as it does not run `unique`:
 
-```toml
-[[check]]
-when = "count(record.lines.*) > 0"                    # optional: the check applies while this holds
-must = "record.amount == sum(record.lines.*.amount)"
-message = "the amount is the sum of its lines"         # the refusal, in the module's words
+```json
+{
+  "check": [
+    {
+      "when": "count(record.lines.*) > 0",
+      "must": "record.amount == sum(record.lines.*.amount)",
+      "message": "the amount is the sum of its lines"
+    }
+  ]
+}
 ```
 
 A check may instead name code, for a rule a condition cannot say, such as one that reads another record
-(`code = "project-management.parent-is-open"`: a `CHECKS` function of the module's `pack.py` (or an overlay script), given the record as it would
+(`"code": "project-management.parent-is-open"`: a `CHECKS` function of the module's `pack.py` (or an overlay script), given the record as it would
 be written and, as `before`, as it was, none for a new one). It says what does not hold itself, so it has no `must` or
 `message`.
 
 A check reads the record's fields by name (`record.<field>`, wherever its path puts it) and `today`. A check that
-reads only fields a person never gives (`by = "workflow"` or `"move"`, a stamp, the number) and does not hold without
+reads only fields a person never gives (`"by": "workflow"` or `"move"`, a stamp, the number) and does not hold without
 them makes the type a workflow's to make: no page offers anyone New or Create for it, nor MCP a create tool, and its
 create form's address says who makes one, in the check's words (dms's training record, which document control makes,
 is one). A move can have checks of its own, kept by whoever makes the move, a person's step that would make it
 included (the step is not finished):
 
-```toml
-[[lifecycle.transition]]
-from = ["in-review"]
-to = "approved"
-[[lifecycle.transition.check]]
-must = "count(parts.Point.*, it.record.status != 'closed') == 0"
-message = "every review point is closed"
-[[lifecycle.transition.check]]
-must = "count(parts.Point.*, 'I checked it' in it.signed) == count(parts.Point.*)"
-message = "every review point is signed"
+```json
+{
+  "lifecycle": {
+    "transition": [
+      {
+        "from": ["in-review"],
+        "to": "approved",
+        "check": [
+          {
+            "must": "count(parts.Point.*, it.record.status != 'closed') == 0",
+            "message": "every review point is closed"
+          },
+          {
+            "must": "count(parts.Point.*, 'I checked it' in it.signed) == count(parts.Point.*)",
+            "message": "every review point is signed"
+          }
+        ]
+      }
+    ]
+  }
+}
 ```
 
 Only a move's check reads its record's parts, `parts.<part type>.*` (a type whose `part_of` points here), each with
@@ -1060,28 +1378,72 @@ its `record` and `signed` (the meanings of its current signatures). It can also 
 or an item of a list (`list.*`), each with its `record` and `signed` the same way. A project waits for its
 requirements (plm's), and a requirement for a verification that passed and was reviewed:
 
-```toml
-[[lifecycle.transition.check]]
-must = "count(linked.Requirement.of.*, it.record.status != 'verified' and it.record.status != 'obsolete') == 0"
-message = "every requirement of it is verified"
+```json
+{
+  "lifecycle": {
+    "transition": [
+      {
+        "from": ["in-review"],
+        "to": "approved",
+        "check": [
+          {
+            "must": "count(linked.Requirement.of.*, it.record.status != 'verified' and it.record.status != 'obsolete') == 0",
+            "message": "every requirement of it is verified"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
 
-[[lifecycle.transition.check]]   # on the Requirement's move to verified
-must = "count(linked.Verification.requirement.*, 'I confirm this verification passed' in it.signed) > 0"
-message = "a verification of it has passed and been reviewed"
+and, on the Requirement's own move to verified:
+
+```json
+{
+  "lifecycle": {
+    "transition": [
+      {
+        "from": ["approved", "draft"],
+        "to": "verified",
+        "check": [
+          {
+            "must": "count(linked.Verification.requirement.*, 'I confirm this verification passed' in it.signed) > 0",
+            "message": "a verification of it has passed and been reviewed"
+          }
+        ]
+      }
+    ]
+  }
+}
 ```
 
 The field must be a reference that can point at this type. Both are read for Nova, whatever the mover may see;
-the mover is told only the message. A record's own `[[check]]` reads neither: a part, or a record pointing at it, is
+the mover is told only the message. A record's own `check` reads neither: a part, or a record pointing at it, is
 written apart from it. A workflow's edge into the state keeps the same checks.
 
 A rule a condition cannot say, such as one that reads the organization's settings, is a move's check that names code: a
 function in the `pack.py` of the module (or the overlay script) that brings it (`CHECKS`, below). It says itself what does not hold, so
 it has no `must` or `message`; `when` still limits it. qms holds a management review to the inputs the organization names
-(`[organization.qms] review_inputs_required`) this way:
+(`organization.qms.review_inputs_required`) this way:
 
-```toml
-[[lifecycle.transition.check]]
-code = "qms.review-inputs"        # "to move a management review to approval: ... (not yet: Feedback, Audits)"
+```json
+{
+  "lifecycle": {
+    "transition": [
+      {
+        "from": ["preparing"],
+        "to": "held",
+        "check": [
+          {
+            "remark": "refused as: to move a management review to approval: ... (not yet: Feedback, Audits)",
+            "code": "qms.review-inputs"
+          }
+        ]
+      }
+    ]
+  }
+}
 ```
 
 A check that is not loaded (its code waits for review, or nothing brings it) refuses the move: it is never made
@@ -1089,14 +1451,24 @@ unchecked. Only a move's check names code.
 
 A move can also record who made it and when (`stamp`):
 
-```toml
-[[lifecycle.transition]]
-from = ["in-review"]
-to = "approved"
-stamp = ["reviewed_by", "reviewed_on"]   # a member field, a date or a time
-[[lifecycle.transition.check]]
-must = "record.reviewed_by != record.prepared_by"
-message = "whoever prepared it does not approve it"
+```json
+{
+  "lifecycle": {
+    "transition": [
+      {
+        "from": ["in-review"],
+        "to": "approved",
+        "stamp": ["reviewed_by", "reviewed_on"],
+        "check": [
+          {
+            "must": "record.reviewed_by != record.prepared_by",
+            "message": "whoever prepared it does not approve it"
+          }
+        ]
+      }
+    ]
+  }
+}
 ```
 
 The move sets each stamped field in its own write: a member field to whoever made the move (for a move a workflow's
@@ -1106,7 +1478,7 @@ or a tool (only an import that brings a record in as it was), so it always names
 form, it is not asked for, and it is one value (not a list, not the state). The move's checks read the record as
 stamped, so a check can keep two moves apart, as above.
 
-A move can say who makes it (`only_by`): `only_by = { fields = ["owner"], roles = ["wiki-owner"] }` on a transition lets
+A move can say who makes it (`only_by`): `"only_by": {"fields": ["owner"], "roles": ["wiki-owner"]}` on a transition lets
 only a member named in one of those fields **as the record stands before the move**, or one holding one of the roles,
 make it by hand; anyone else is refused in words that name who may ("only the owner or the wiki owner role may move it to
 published (Publish)"), and the record's page does not offer the move to them (it lists it under what they may not do, with
@@ -1121,58 +1493,87 @@ covers them (the project-management module composes a release's kept notes again
 released). It reads and never writes elsewhere; it runs for a move made by hand; a field that is not the type's, or is
 its state, is refused; code that is not loaded refuses the move.
 
-```toml
-[[lifecycle.transition]]
-from = ["unreleased"]
-to = "released"
-writes = "project-management.release-notes"
+```json
+{
+  "lifecycle": {
+    "transition": [
+      {
+        "from": ["unreleased"],
+        "to": "released",
+        "writes": "project-management.release-notes"
+      }
+    ]
+  }
+}
 ```
 
 A date the mover gives, but that is most often today, starts there on the move's screen (`today`): each is a date the
 move asks for, and it starts at the organization's today while the record holds none. The mover may change it; nothing is
 written until the move is made. qms records a management review as held this way:
 
-```toml
-[[lifecycle.transition]]
-from = ["preparing"]
-to = "held"
-asks = ["held_on", "attendees"]
-today = ["held_on"]               # "Held on" starts at today; a review held last week says so
+```json
+{
+  "lifecycle": {
+    "transition": [
+      {
+        "from": ["preparing"],
+        "to": "held",
+        "asks": ["held_on", "attendees"],
+        "today": ["held_on"]
+      }
+    ]
+  }
+}
 ```
 
-A field a later step decides is given by the move that asks for it, never at create or in a plain edit (`by =
+A field a later step decides is given by the move that asks for it, never at create or in a plain edit (`"by":
 "move"`):
 
-```toml
-[[field]]
-name = "us_report"
-label = "Report to the FDA"
-type = "choice"
-choices = ["none", "fda-30", "fda-5"]
-by = "move"                     # asked by "Decide reportability", which is signed
-
-[[lifecycle.transition]]
-from = ["reportability"]
-to = "investigation"
-asks = ["us_report"]
-sign = "Reportability decided"
+```json
+{
+  "field": [
+    {
+      "remark": "asked by \"Decide reportability\", which is signed",
+      "name": "us_report",
+      "label": "Report to the FDA",
+      "type": "choice",
+      "choices": ["none", "fda-30", "fda-5"],
+      "by": "move"
+    }
+  ],
+  "lifecycle": {
+    "transition": [
+      {
+        "from": ["reportability"],
+        "to": "investigation",
+        "asks": ["us_report"],
+        "sign": "Reportability decided"
+      }
+    ]
+  }
+}
 ```
 
 Such a field is not on the create or the edit form (nor on a create or edit screen), and a new record or a plain edit
 that changes it is refused: only a move that asks for it (its `asks`, `requires` or screen) writes it, in that move's
 own write, so what a signed move decided stays as it was signed. A workflow step and an import may write it too. A
-move must ask for it, and it is not required. A field inside one a workflow writes (`reports.*` of a `by =
+move must ask for it, and it is not required. A field inside one a workflow writes (`reports.*` of a `"by":
 "workflow"` list) is the workflow's: off every form as well.
 
 A signature may say who does not give it (`not_by`), by the record's own people: `record.editors` (whoever wrote the
 record as it stands), `record.<reference field>.editors` (whoever wrote a record it names) and `record.<member
 field>` (whoever that field names, one or a list):
 
-```toml
-[[signature]]
-meaning = "Reviewed"
-roles = ["manager", "partner"]
-not_by = ["record.editors", "record.prepared_by", "record.team"]
+```json
+{
+  "signature": [
+    {
+      "meaning": "Reviewed",
+      "roles": ["manager", "partner"],
+      "not_by": ["record.editors", "record.prepared_by", "record.team"]
+    }
+  ]
+}
 ```
 
 It holds wherever the signature is given: signing on the record page or the API, and a move that is signed with that
@@ -1188,22 +1589,31 @@ still moves one.
 
 ## Views
 
-A view (`views/<id>.toml`) is a page of widgets on a 12-column grid. Whoever opens it sees only what they may see.
+A view (`views/<id>.json`) is a page of widgets on a 12-column grid. Whoever opens it sees only what they may see.
 
-```toml
-id = "orders"
-title = "Orders"
-nav = true                    # in the sidebar (the default; nav = false keeps it off the sidebar)
-roles = ["manager"]           # who sees it and may open it, by its address too; none: everyone (a policy owner always)
-
-[[widget]]
-kind = "line"                 # count, table, list, board, chart, line, history, tree, timeline, links
-type = "Order"
-measure = "sum(total)"        # sum, avg, min or max of a number; none: how many
-x = "placed_on:month"         # a date, by day, week, month, quarter or year
-series = "customer.owner"     # a line for each (at most 8; the rest are Other)
-where = "record.status != 'void'"
-grid = { x = 0, y = 0, w = 12, h = 4 }
+```json
+{
+  "id": "orders",
+  "title": "Orders",
+  "nav": true,
+  "roles": ["manager"],
+  "widget": [
+    {
+      "kind": "line",
+      "type": "Order",
+      "measure": "sum(total)",
+      "x": "placed_on:month",
+      "series": "customer.owner",
+      "where": "record.status != 'void'",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 4
+      }
+    }
+  ]
+}
 ```
 
 | Key | Means |
@@ -1221,35 +1631,44 @@ grid = { x = 0, y = 0, w = 12, h = 4 }
 | `measure` | `sum(path)`, `avg(path)`, `min(path)` or `max(path)` (min and max also of a date); on a number, a chart or a line; `sum(a - b)` a net of two |
 | `rows` | a table of the type (`"lines"`): a number, a chart or a line of records counts each of its rows once |
 | `x`, `series` | a line's date and what it draws a line for |
-| `days`, `window`, `kept`, `stack`, `guide` | a history chart's days: the last `days` (up to 366), or `window = { from, to }` (each end a day, `today`, or `of.<field>`, or a list of them: the first set); `kept` with `via` keeps counting what left the viewed record; `group_by` with `stack = true` piles its values up; `guide = true` draws a line from the total as the window opened to zero |
+| `days`, `window`, `kept`, `stack`, `guide` | a history chart's days: the last `days` (up to 366), or `"window": {"from": ..., "to": ...}` (each end a day, `today`, or `of.<field>`, or a list of them: the first set); `kept` with `via` keeps counting what left the viewed record; `group_by` with `"stack": true` piles its values up; `"guide": true` draws a line from the total as the window opened to zero |
 | `workflow`, `role`, `status` | for work items and runs (work items are work: a notice, such as the one telling someone their work was moved, is listed only when `where` names `row.kind`) |
-| `links` | `[{ label, href }]` for `links` |
-| `grid` | `{ x, y, w, h }`; no two widgets overlap. It places the widget among the others: its card is as tall as what it shows, never taller for a larger `h`, and not stretched to the card beside it |
-| `column` | a board's own columns, `[[widget.column]]` with `label`, `states` (a list) and `wip` (see below); on a stacked bar chart, its parts (`label` and `states`, no `wip`) |
-| `quick` | `[[widget.quick]]`, each a `label` and a `where`: a board's quick filters (see below) |
-| `stack` | on a `chart`: `stack = true` draws one bar split into its groups, each as wide as its share, with each group's words and number under it (see below) |
+| `links` | `[{"label": ..., "href": ...}]` for `links` |
+| `grid` | `{"x": ..., "y": ..., "w": ..., "h": ...}`; no two widgets overlap. It places the widget among the others: its card is as tall as what it shows, never taller for a larger `h`, and not stretched to the card beside it |
+| `column` | a board's own columns, a `column` list of objects with `label`, `states` (a list) and `wip` (see below); on a stacked bar chart, its parts (`label` and `states`, no `wip`) |
+| `quick` | `quick`, a list of objects, each a `label` and a `where`: a board's quick filters (see below) |
+| `stack` | on a `chart`: `"stack": true` draws one bar split into its groups, each as wide as its share, with each group's words and number under it (see below) |
 | `add` | a record type: a widget of records with `via` offers "Add a …" (that type's create screen, its `via` field naming the viewed record; the person makes it, as any create), to whoever may create one |
 | `empty` | what the widget says when it has nothing to show (left out: "Nothing yet.") |
-| `progress` | on a timeline: `{ type, via, done, where }`, how much of what is under each bar is done (see below) |
+| `progress` | on a timeline: `{"type": ..., "via": ..., "done": ..., "where": ...}`, how much of what is under each bar is done (see below) |
 
 An unknown key is refused, with the nearest key it may mean.
 
 A board of a lifecycle has a column for each state its cards can be in: the states of the workflow each card follows
 (a type whose workflow its scope record chooses has several), those a person moves a record to by hand and the ones the cards are in (not every value the type's state field takes).
-`[[widget.column]]` names the columns instead:
+`column` names the columns instead:
 
-```toml
-[[widget]]
-kind = "board"
-type = "Order"
-group_by = "status"
-[[widget.column]]
-label = "To do"
-states = ["new"]
-[[widget.column]]
-label = "Doing"
-states = ["packing", "shipping"]   # a column may hold several states; a card dropped on it goes to the first it may move to
-wip = 3                            # the most cards it should hold: a positive whole number
+```json
+{
+  "widget": [
+    {
+      "kind": "board",
+      "type": "Order",
+      "group_by": "status",
+      "column": [
+        {
+          "label": "To do",
+          "states": ["new"]
+        },
+        {
+          "label": "Doing",
+          "states": ["packing", "shipping"],
+          "wip": 3
+        }
+      ]
+    }
+  ]
+}
 ```
 
 A card in a state no column names is under a last column, "Other" (not a place to drop a card on). A state is in one
@@ -1259,16 +1678,16 @@ says "4 of 3" and "Over the limit", and the column is marked. The limit is said,
 dragged into a full column. On a board with `lanes`, the columns are the same in every row, and a column's limit counts
 its cards over all the rows: it is said once, in a head above the rows ("5 of 3"), and each row says only how many it holds.
 
-A board whose records follow a lifecycle draws only the columns its cards can reach: a column it names (`[[widget.column]]`)
+A board whose records follow a lifecycle draws only the columns its cards can reach: a column it names (`column`)
 none of whose states a card is in or can be moved to (`views.card_states`, of the workflow each card follows) is left out,
 and one with a card in it is always kept. A board of the records of the one a view is of, by the field that chooses their
 workflow (`via`), counts that record's choice too, so a board with no card yet has the columns of the workflow its cards
 will follow. A board fits the page: its columns share the width (at least 184 px each) and, with more than fit, it scrolls
 sideways in its own box, never past the page.
 
-**Manual order.** A string field with `rank = true` keeps a record's place in an order people arrange by dragging (a
-type has one; it is not required, and a record made without a place comes last; `show = false` keeps it off the
-pages). A list or board of records with `order = "rank"` shows its records in that order (those with no place last;
+**Manual order.** A string field with `"rank": true` keeps a record's place in an order people arrange by dragging (a
+type has one; it is not required, and a record made without a place comes last; `"show": false` keeps it off the
+pages). A list or board of records with `"order": "rank"` shows its records in that order (those with no place last;
 `order` and `sort` are not both given), and whoever may edit the type drags a row, or a board's card within its
 column, to a place, or presses Alt with the up or down arrow on it. The drag posts to
 `POST /records/<Type>/<id>/place` (`after` and `before`: the records it was dropped between, by id; `rank`: the field;
@@ -1280,14 +1699,14 @@ is placed by its own type (`/records/Story/<id>/place`); a record named by the t
 is placed as the record of that id, as its page opens it. A record is placed beside any record whose type keeps its place
 in the same field, and a new record comes last among all of them.
 
-`sections = "<field>"` (with `order = "rank"`, on a list) splits the list by a reference field: a section for each
+`"sections": "<field>"` (with `"order": "rank"`, on a list) splits the list by a reference field: a section for each
 record the field may point at that the reader may read (one in a final state only while it has rows), then a last
 section for the rows that point at none, called what `unsectioned` says (the module's word: `"Backlog"`). Dropping a
 row in another section sends `sections` (the field) and `section` (the record, or empty for the last section) with its
 place, and the field is set in the same write.
 
-A list can offer only some of those records as sections: `sections = { field = "crate", where = "record.owner == of and
-record.status != 'closed'" }`. The `where` is read as a widget's `where` is, over each record the field may point at
+A list can offer only some of those records as sections: `"sections": {"field": "crate", "where": "record.owner == of and
+record.status != 'closed'"}`. The `where` is read as a widget's `where` is, over each record the field may point at
 (`record` is that record; `of` the record the view is of, `me` and `period` as there; `record.owner == of` is true of a
 record whose `owner` reference names the viewed one). A record that does not hold it is no section (one the rows still
 name is drawn with them, but takes no drop). The page sends the list it was drawn for (`view`, `widget` its place in the
@@ -1300,43 +1719,53 @@ A path is a field's name or path. A computed widget may follow one reference to 
 (`customer.owner`, when `customer` is one reference to one type), and may group a date by `:day`, `:week` (from its
 Monday), `:month`, `:quarter` or `:year` (in Nova's time zone). A board groups by its records' own fields, unbucketed.
 
-A timeline (`kind = "timeline"`, `type`, `start`, `end`, optionally `group_by`, `where`, `limit` up to 500 by default) draws
+A timeline (`"kind": "timeline"`, `type`, `start`, `end`, optionally `group_by`, `where`, `limit` up to 500 by default) draws
 each record as a bar from its `start` date to its `end` date, in a band for each value of `group_by` (none: one band), with a
 line across for today, and each bar opens its record. A record with only one of the two dates is drawn as a point; a record
 with neither is not drawn, and a line under the chart counts them. It only shows: nothing on it moves a record. `start` and
 `end` must be date or time fields of the type, and `group_by` a field of its own records (not a date by month, nor one a
 reference reaches). In a view `of` a type it draws that record's related records, as every widget does.
 
-A timeline's `progress = { type = "Issue", via = "parent", done = "record.status == 'done'", where = "record.status !=
-'wont-do'" }` says, on each bar, how much of what is under its record is done: the records of `type` whose `via` field
+A timeline's `"progress": {"type": "Issue", "via": "parent", "done": "record.status == 'done'", "where": "record.status !=
+'wont-do'"}` says, on each bar, how much of what is under its record is done: the records of `type` whose `via` field
 names it (its whole subtree when `via` is that type's own tree field, as a widget's `via` reads it) that hold `where`,
 and of those, the ones that hold `done`. The bar is drawn faint with its done share solid from its start, and "4 of 9
 done" is in its name, its tooltip and the table of dates. Only what the reader may read is counted. `via` must point at
 the timeline's type and the conditions name fields `type` has, or the view is refused.
 
-A bar chart with `stack = true` is one bar split into its groups, each as wide as its share of the total, then each
+A bar chart with `"stack": true` is one bar split into its groups, each as wide as its share of the total, then each
 group's words and number (a measure's total for a chart with one). A chart of a lifecycle's states lists them in the
-lifecycle's order, stacked or not. Its own parts are `[[widget.column]]` (`label`, `states`), as a board's columns are:
+lifecycle's order, stacked or not. Its own parts are `column` (`label`, `states`), as a board's columns are:
 each part holds its states (in its order; the groups none names follow as "Other"), and a part of a lifecycle's states
 takes its first state's tone (done green, in progress blue). An epic's progress, by issue and by points:
 
-```toml
-[[widget]]
-kind = "chart"
-title = "Progress"
-type = "Issue"
-via = "parent"
-group_by = "status"
-stack = true
-[[widget.column]]
-label = "Done"
-states = ["done"]
-[[widget.column]]
-label = "In progress"
-states = ["in-progress", "in-review"]
-[[widget.column]]
-label = "To do"
-states = ["todo"]
+```json
+{
+  "widget": [
+    {
+      "kind": "chart",
+      "title": "Progress",
+      "type": "Issue",
+      "via": "parent",
+      "group_by": "status",
+      "stack": true,
+      "column": [
+        {
+          "label": "Done",
+          "states": ["done"]
+        },
+        {
+          "label": "In progress",
+          "states": ["in-progress", "in-review"]
+        },
+        {
+          "label": "To do",
+          "states": ["todo"]
+        }
+      ]
+    }
+  ]
+}
 ```
 
 A tree with `columns` lines them up on the right of each row under their names, a state as its lozenge; a column that
@@ -1351,7 +1780,7 @@ leaves it empty for the others. A value its subject withheld from the reader is 
 may not see (a hidden field, a type they may not read) shows "needs access to …" in place of a number. A Nova install whose
 records are kept in another store shows a note in place of these widgets.
 
-A widget with `rows = "lines"` counts each row of that table once, not each record; each row carries its record's
+A widget with `"rows": "lines"` counts each row of that table once, not each record; each row carries its record's
 fields. Its `group_by`, `x` and `series` may name a column of the table (`lines.*.account`) or a field one reference
 column reaches (`lines.*.account.group`), as well as the record's own fields, and its measure is a column of the
 rows: a field of the record is in each of its rows, so it is refused. `sum(lines.*.amount_in - lines.*.amount_out)`
@@ -1361,21 +1790,26 @@ of two fields of the record (`sum(paid - refunded)`) is summed the same way, and
 '2026-01-01'`). A record withheld from the reader as a whole adds none of its rows, and the widget says how many
 records it left out. One widget so gives the totals of an entry's lines by what each line names:
 
-```toml
-[[widget]]
-kind = "chart"
-type = "Entry"
-rows = "lines"
-group_by = "lines.*.account"
-measure = "sum(lines.*.amount_in - lines.*.amount_out)"
+```json
+{
+  "widget": [
+    {
+      "kind": "chart",
+      "type": "Entry",
+      "rows": "lines",
+      "group_by": "lines.*.account",
+      "measure": "sum(lines.*.amount_in - lines.*.amount_out)"
+    }
+  ]
+}
 ```
 
-Sign-offs (`source = "signatures"`) list each signature on a record and each signed gate or hold decision: `at`,
+Sign-offs (`"source": "signatures"`) list each signature on a record and each signed gate or hold decision: `at`,
 `by` (the person), `meaning`, `record`, `type`, `title`, `version`, `comment`, and, in a table or list, `current`
 (whether it still covers the record as it is now; not filtered or charted on). One that no longer does says which
 version was signed and what changed after it, as the record's Signatures tab does ("No: signed version 3, before
 Lines changed"; `Hub.signed_covers`). A chart or line of sign-offs counts
-them (`group_by = "by"`, `x = "at:month"`). The newest 5000 are read, and a record withheld from the reader as a
+them (`"group_by": "by"`, `"x": "at:month"`). The newest 5000 are read, and a record withheld from the reader as a
 whole is left out, with a note saying how many.
 
 ### A history chart
@@ -1384,35 +1818,43 @@ A `history` widget shows how many records, or the sum of a measure, stood under 
 On a day, a record is as its latest version at or before the end of that day (in Nova's time zone) left it, so a
 record that moved on, or was edited, counts as it was; the `where` is read of each record so (`today` is still now).
 
-```toml
-[[widget]]
-kind = "history"
-title = "Left to deliver"
-type = "Parcel"
-where = "record.status != 'delivered'"
-measure = "sum(weight)"       # sum of a number or decimal field, exact; left out: how many records
-window = { from = "of.starts", to = "of.ends" }   # in a view of a Shipment: the days its own dates give
-guide = true                  # a dashed line from the total as the window opened to zero on its last day
-
-[[widget]]
-kind = "history"
-title = "Where the parcels were"
-type = "Parcel"
-group_by = "status"           # a line per value (8 at most, the rest Other); a lifecycle's in its order
-stack = true                  # piled up, the last state at the bottom: a cumulative flow
-days = 30                     # the last 30 days, ending today
+```json
+{
+  "widget": [
+    {
+      "kind": "history",
+      "title": "Left to deliver",
+      "type": "Parcel",
+      "where": "record.status != 'delivered'",
+      "measure": "sum(weight)",
+      "window": {
+        "from": "of.starts",
+        "to": "of.ends"
+      },
+      "guide": true
+    },
+    {
+      "kind": "history",
+      "title": "Where the parcels were",
+      "type": "Parcel",
+      "group_by": "status",
+      "stack": true,
+      "days": 30
+    }
+  ]
+}
 ```
 
-The window is `days = N` (1 to 366, ending today) or `window = { from, to }`, each a day (`2026-03-01`), `today`, or
+The window is `"days": N` (1 to 366, ending today) or `"window": {"from": ..., "to": ...}`, each a day (`2026-03-01`), `today`, or
 `of.<field>` (`record.<field>` says the same): a date or time field of the record a view is of, so a view of a
-Shipment draws the days from its `starts` to its `ends`. An end may be a list, `from = ["of.started", "of.starts"]`: the
+Shipment draws the days from its `starts` to its `ends`. An end may be a list, `"from": ["of.started", "of.starts"]`: the
 first that the record has set is the day (a Shipment that records the day it really began is drawn from then, and from
 its plan when it does not). A day after today is left empty: a line stops, a guide goes on.
 The guide starts at the total that stood as the window opened (when nothing stood then, at the total of the first day with anything). The badge beside a chart with a `measure` is that measure's total on the last day drawn, in the field's own unit, not a count of records. In a view of one record, a record counts on the days it
-is about that one (it leaves the chart on the day it is moved to another). With `via = "<field>"` (a reference of the
+is about that one (it leaves the chart on the day it is moved to another). With `"via": "<field>"` (a reference of the
 records' type that points at the viewed type: a record of any type, not only a subject) it counts on the days that field,
 as that version of the record had it, named the viewed record; a record moved from one to another counts for each on
-its own days. `kept = "<field>"` (with `via`) names a list of references on the viewed record that says which records
+its own days. `"kept": "<field>"` (with `via`) names a list of references on the viewed record that says which records
 left it (a shipment's `returned`): each goes on counting, as it stood when it left, for the rest of the window, so the
 chart reads as things stood when the window ended, not as the move after it left them; a record not in the list counts
 only on its own days. A reader who may not read that field is told what they need. The reader sees what they may read: a field
@@ -1424,23 +1866,31 @@ says so ("a history chart covers at most 366 days; this window is 1402", "a hist
 and 6,200 are about this one"). A view with no `of` refuses a window that reads `of.<field>`; a record with no such date
 says "the window needs this shipment's ends, and it has none". Its measure is `sum(field)` of the record's own
 number or decimal field. The graphical editor does not offer it in its palette: it is written in the view's text.
+
 ### Quick filters on a board
 
 A board may offer quick filters: a chip above it for each, switched on and off with a click.
 
-```toml
-[[widget]]
-kind = "board"
-type = "Request"
-group_by = "status"
-
-[[widget.quick]]
-label = "Due this week"
-where = "record.due <= today + 7d"
-
-[[widget.quick]]
-label = "Urgent"
-where = "record.priority == 'urgent'"
+```json
+{
+  "widget": [
+    {
+      "kind": "board",
+      "type": "Request",
+      "group_by": "status",
+      "quick": [
+        {
+          "label": "Due this week",
+          "where": "record.due <= today + 7d"
+        },
+        {
+          "label": "Urgent",
+          "where": "record.priority == 'urgent'"
+        }
+      ]
+    }
+  ]
+}
 ```
 
 A chip's `where` is a condition as a widget's own is (over `record`, `row` and `today`, and `me`: the reader's own id, so
@@ -1455,29 +1905,33 @@ is proposed. What the reader may read does not change with a chip: a chip only k
 
 A view may be of one record (`of`), a type work is about (a subject type), and may ask for a period (`period`):
 
-```toml
-id = "client-books"
-title = "Books"
-of = "Client"                 # a tab on each client's page; not in the sidebar
-period = true                 # From and Through to choose (left out: the year so far)
-lead = true                   # the page opens on this tab, first of its tabs; Details is the next (left out: opens on Details)
-
-[[widget]]
-kind = "chart"
-type = "Entry"
-rows = "lines"
-group_by = "lines.*.account"
-measure = "sum(lines.*.amount_in - lines.*.amount_out)"
-where = "record.on <= period.through"
+```json
+{
+  "id": "client-books",
+  "title": "Books",
+  "of": "Client",
+  "period": true,
+  "lead": true,
+  "widget": [
+    {
+      "kind": "chart",
+      "type": "Entry",
+      "rows": "lines",
+      "group_by": "lines.*.account",
+      "measure": "sum(lines.*.amount_in - lines.*.amount_out)",
+      "where": "record.on <= period.through"
+    }
+  ]
+}
 ```
 
 It is a tab on the page of each record of that type, or a type under it, and its own page (`/views/client-books`)
 asks which one, the address naming it (`?of=Client/…&from=2026-01-01&through=2026-03-31`). Its widgets count only
-records about that one: those that name it (by its own type or one above it) in their `rel = "subject"` reference;
+records about that one: those that name it (by its own type or one above it) in their `"rel": "subject"` reference;
 its sign-offs are those on such records. In a `where`, `of` is the record as the reader may read it (`of.name`), and
 `period.from`, `period.through` and `period.before` (the day before it starts) are its days, as text compared with a
 date field. A view of one record shows records and sign-offs, not work items or runs, and it is in no sidebar
-(`nav = true` is refused). Opened for no record, each widget says to open it from one. Its tool (MCP) takes the
+(`"nav": true` is refused). Opened for no record, each widget says to open it from one. Its tool (MCP) takes the
 record (`of`) and the days (`from`, `through`).
 
 ### A view of a record of any type: `via`
@@ -1486,25 +1940,29 @@ A view may be of a record of any type, not only one work is about. A widget of r
 at the viewed record (`via`), and lists the records whose reference field names it, read from the links index (by the
 record's own type or one above it):
 
-```toml
-id = "client-work"
-title = "Client work"
-of = "Client"                 # any type: a tab on each client's page
-
-[[widget]]
-kind = "board"                # every kind of records widget may say via: a board, a table, a count, a chart
-type = "Engagement"
-via = "client"                # a reference field of Engagement that points at a Client
-group_by = "status"
+```json
+{
+  "id": "client-work",
+  "title": "Client work",
+  "of": "Client",
+  "widget": [
+    {
+      "kind": "board",
+      "type": "Engagement",
+      "via": "client",
+      "group_by": "status"
+    }
+  ]
+}
 ```
 
-A widget without `via` still counts records about the viewed one (their `rel = "subject"` reference), so a view of a
+A widget without `via` still counts records about the viewed one (their `"rel": "subject"` reference), so a view of a
 type work is about may mix the two; a view of any other type says `via` in every widget of records, and has no
 sign-offs to show. It is refused when `via` is on a widget of work items or runs, or in a view of no record; when the
 type has no such field; when the field is not a reference; and when the field does not point at the type the view is
 of. A field the reader may not read is not listed through: the widget says what it needs.
 
-A widget of records whose `via` is its type's own tree field (the type's `parent`, `via = "parent"`) is the exception: of
+A widget of records whose `via` is its type's own tree field (the type's `parent`, `"via": "parent"`) is the exception: of
 any kind (a tree, a list, a count, a chart, a measure), it reads the viewed record's whole subtree, every level below it, not
 only the records directly under it, so an epic's counts, its chart, its points and its outline agree. It follows the type's
 tree (`Hub.tree_types`, so across the types that share it), and reads none of the records outside the viewed one's subtree.
@@ -1520,8 +1978,8 @@ any module upgrade is approved.
 ### `me` in a view's condition
 
 In a view's `where`, `me` is the member looking at it, as their id, so one view is each reader's own:
-`where = "record.assignee == me"` (a view with `nav = true` is in each reader's sidebar). A member field holds that
-id. `me` has no fields (`me.name` is refused). A type's `[[check]]` and a workflow's conditions are refused if they
+`"where": "record.assignee == me"` (a view with `"nav": true` is in each reader's sidebar). A member field holds that
+id. `me` has no fields (`me.name` is refused). A type's `check` and a workflow's conditions are refused if they
 say `me`: they are the same for whoever writes the record or whatever starts the run, so no one is reading.
 
 A reference in a condition (`record.client == 'Client/7f3a'`) is the record it names, however it is written: plainly,
@@ -1533,24 +1991,28 @@ The base organization (`base/skills/`) carries skills every organization has (th
 and `config-drafting`): an organization on the base has them as its first layer, and an overlay is given
 them under its own (a skill of the same id in the overlay replaces the base's).
 
-```toml
-id = "return-prep"
-title = "Prepare a personal return"
-instructions = "Total the client's slips into a draft return. Do not file anything."
-
-[[output]]
-name = "income"
-type = "number"
-required = true
+```json
+{
+  "id": "return-prep",
+  "title": "Prepare a personal return",
+  "instructions": "Total the client's slips into a draft return. Do not file anything.",
+  "output": [
+    {
+      "name": "income",
+      "type": "number",
+      "required": true
+    }
+  ]
+}
 ```
 
-A skill that says `organization_rules = false` is not told the organization's `agent_rules` (a trade's rules, which a
+A skill that says `"organization_rules": false` is not told the organization's `agent_rules` (a trade's rules, which a
 module's work outside any trade has no use for, and a small model repeats into its notes).
 
-A skill that says `chat = true` (default false; anything but true or false is refused) is how its agent talks with a
+A skill that says `"chat": true` (default false; anything but true or false is refused) is how its agent talks with a
 person: its instructions are said to the agent in every chat, whether or not the agent has internet access. Without
 the key a skill is for the steps that name it (and, for an agent with internet access that has no skill saying
-`chat = true`, for its chat as well, as before).
+`"chat": true`, for its chat as well, as before).
 
 The instructions go to the model with the step's context, marked as data. The output fields become a JSON schema
 for structured output, and the answer is validated against them. The model is asked for every field, in the order
@@ -1563,18 +2025,26 @@ they say) lists that field first.
 A skill whose step carries a picture can say how it is read first, by the agent's `reading_model`
 ([workflows.md](workflows.md#context-what-work-reads)):
 
-```toml
-[reading]
-words = "text"            # the text output field its words go in, as read: the answering model is not asked it
-
-[[reading.form]]          # a kind of document, and the fields read from a picture of one
-says = ["Statement of Remuneration Paid", "T4"]   # known by any of these words, whole, in any case
-fields = ["year", "box_14_employment_income", "box_16_cpp", "box_22_income_tax_deducted"]   # named for what they hold
-always = ["year", "box_14_employment_income"]    # every such document has these: one left out is asked again, alone
-
-[reading.form.answer]     # output fields filled as read: the answering model is not asked them
-amount = "box_14_employment_income"              # takes that field's value
-boxes = { "16" = "box_16_cpp", "22" = "box_22_income_tax_deducted" }   # a text field: a line, 16: 3629.50, each read
+```json
+{
+  "reading": {
+    "words": "text",
+    "form": [
+      {
+        "says": ["Statement of Remuneration Paid", "T4"],
+        "fields": ["year", "box_14_employment_income", "box_16_cpp", "box_22_income_tax_deducted"],
+        "always": ["year", "box_14_employment_income"],
+        "answer": {
+          "amount": "box_14_employment_income",
+          "boxes": {
+            "16": "box_16_cpp",
+            "22": "box_22_income_tax_deducted"
+          }
+        }
+      }
+    ]
+  }
+}
 ```
 
 The reading model is asked for each field by its key, so a key says what it holds; it reads best the fields it is
@@ -1604,9 +2074,9 @@ below and none other). Everything is optional. These module-level names are pick
 | `PANELS = {"<module>.<name>": {"of": "Type", "show": fn(hub, member, ref, record)}}` | side panels a module brings to the page of a record of that type (or one under it), drawn near the top of the side column. `show` returns `None` (no panel) or `{"title", "tags": [{"text", "tone"}], "lines": [text], "link": {"href", "text"}, "rows": [{"ref", "text", "tags", "detail", "link"}], "copy": [{"label", "text"}], "note": text or [text]}`. It is called for the person looking and must read only as they may (`hub.linked`, `hub.read_record`, `hub.may_read`); it writes nothing. Every word is escaped, a row's `ref` becomes a link to that record, a `link` is shown only when it is an `http` or `https` address with a host and opens in a new tab, and a `copy` is a button that copies its text (nothing is written). A function that raises is logged and shows no panel; the page is drawn without it. Code that is not running shows none |
 | `PAGES = {"<module>.<name>": {"title", "show": fn(hub, member, query), "act": fn(hub, member, verb, fields), "exists": fn(hub), "may": fn(hub, member), "list_of": "Type"}}` | a page of the module's own at `/pages/<module>/<name>` (core 1.10). `show` returns `{"intro", "lines", "forms", "sections": [{"title", "lines", "forms", "rows": [{"text", "ref", "tags", "detail", "lines", "forms"}]}]}`; a form is `{"label", "verb", "hidden", "submit", "tone", "open", "help", "fields": [{"name", "label", "kind": text, select, textarea or check, "value", "options", "suggest", "help", "required"}]}` (one with no field is a button), and every word is escaped. `exists(hub)` false makes the page a 404 and `may(hub, member)` false refuses the person in words (left out, it lets any person in and no agent: a module that wants an agent on its page says so in its own `may`); a link to it appears on the list page of `list_of` and in a side panel that gives `"page": "<module>.<name>"`, only for who may use it. A change is a POST that carries a verb: `act` runs it and returns the words that say it was done (shown once, in green, on the person's next load of the page: kept by Nova, never in the address, so no link can put words there), or raises `Invalid`, which shows the page again with what was typed. It must change only what the module owns |
 | `OUTSIDE = {"provider id": "words"}` | the providers whose text strangers wrote (a pull request's title, an email): a step an agent does that reads one is outside work, so its answer is only a draft a person decides on (docs/customizing.md, "Internet access"; docs/workflows.md). The words are shown to the owners before they sign (the module's page, `nova module review`, `nova module plan`, `nova overlay review`) and said again at install and upgrade. Written as a literal table in pack.py (see below) |
-| `UNREAD = {"action id": {"params": ["text"], "words": "..."}}` | the actions an automation may use with `unread = true`: they send an agent's words as they are, to the one place the record names, with no person reading them first. `params` are the only parameters the action takes there, `words` what it does, in a sentence. Listed to the owners who approve a workflow that uses one, to those who review a module that has one before they sign, and at install and upgrade. Written as a literal table in pack.py (see below). A module's code only: an overlay's scripts bring none |
-| `WRITES = {"id": fn(record) -> {field: value}}` | what a move writes besides the fields it asks for, as code (`writes = "<id>"` on a `[[lifecycle.transition]]`): given the record as it would be once moved, it returns the fields to write in the move's own write. It takes `hub`, `ref`, `today` and `record_type` when it names them; not loaded, it refuses the move |
-| `CHECKS = {"id": fn(record) -> [problems]}` | a move's check that is code (`[[lifecycle.transition.check]] code = "<id>"`): given the record as it would be once moved (its fields, by name), it says in words what does not hold. One that takes `hub` is given the `Hub`, to read the organization's settings and what it has on file (it reads, never writes); `today`, the organization's date; `record_type`, the record's type. One not loaded refuses the move |
+| `UNREAD = {"action id": {"params": ["text"], "words": "..."}}` | the actions an automation may use with `"unread": true`: they send an agent's words as they are, to the one place the record names, with no person reading them first. `params` are the only parameters the action takes there, `words` what it does, in a sentence. Listed to the owners who approve a workflow that uses one, to those who review a module that has one before they sign, and at install and upgrade. Written as a literal table in pack.py (see below). A module's code only: an overlay's scripts bring none |
+| `WRITES = {"id": fn(record) -> {field: value}}` | what a move writes besides the fields it asks for, as code (`"writes": "<id>"` on a transition of the `lifecycle`): given the record as it would be once moved, it returns the fields to write in the move's own write. It takes `hub`, `ref`, `today` and `record_type` when it names them; not loaded, it refuses the move |
+| `CHECKS = {"id": fn(record) -> [problems]}` | a move's check that is code (a `check` of a transition with `"code": "<id>"`): given the record as it would be once moved (its fields, by name), it says in words what does not hold. One that takes `hub` is given the `Hub`, to read the organization's settings and what it has on file (it reads, never writes); `today`, the organization's date; `record_type`, the record's type. One not loaded refuses the move |
 | `STANDINS = {"skill-id": fn(ctx) -> {answer, escalate, reason}}` | deterministic answers, so tests and a demo's past need no model (`ModelGateway(hub, scripted=True)`). `"block:<id>"` answers a prompt block, `"research:<skill id>"` scripts what a step that names `internet` searches and reads before it answers (`fn(ctx) -> {text, calls}`), `"mention"` an agent's reply where it is mentioned (`fn(ctx) -> {body}`; `ctx` is what it was given there: `mention`, `record`, `thread`), and `"chat"` an agent's next move in a chat (`fn(ctx) -> {text, calls: [{name, args}]}`; `ctx` has the chat's `messages`, the `tools` by name and the `system` prompt) |
 | `demo(hub)` | demo records and runs, for `init --demo`. `with hub.as_of(12, "14:30"):` sets the clock back to that time on the day 12 days ago (the organization's own), so what is written there (versions, track events, work items) is dated then and goes on from there; a demo that walks its records through the past in order makes charts that read history (history charts, ages) look real, and the track still verifies. Never nested; not forward |
 | `DEMO_REPLACES = ["inventory", ...]` | modules whose own demos (written for any organization) are not run beside the organization's: its `demo` makes their records itself, as that organization keeps them |
@@ -1675,9 +2145,9 @@ In the clinic module:
 Nova called an organization a "practice" until the word was changed to "organization". What an older Nova or a client's
 own files hold keeps working, and the track is never rewritten:
 
-- **An overlay's `[practice]` table** (and `[practice.<module>]`, `[[practice.qms.review_figures]]`) is read as
-  `[organization]`. An overlay that has both is refused, with a message saying they are the same table. A skill's
-  `practice_rules = false` is read as `organization_rules = false`.
+- **An overlay's `practice` key** (and `practice.<module>`, `practice.qms.review_figures`; in an old TOML overlay, the
+  `[practice]` table) is read as `organization`, in both formats. An overlay that has both is refused, with a message saying
+  they are the same. A skill's `"practice_rules": false` is read as `"organization_rules": false`.
 - **Stored data** is moved when the hub opens (once; nothing is left under the old name): the settings (`practice`,
   `practice_local`, the pinned pack settings' `practice` key, the MCP access and requests of the `practice` server), and the
   authorization tuples of the object `practice:main`, which become `organization:main` (the hub's own tuples; an OpenFGA store

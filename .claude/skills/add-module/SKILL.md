@@ -11,7 +11,7 @@ nothing about any one organization: a module carries a domain (the accounting mo
 before writing anything:
 
 - `docs/customizing.md` §5 (modules), §4 (types, workflows, views), §8 (upgrades)
-- `docs/overlays.md`: the layers, and the type language (keys, `[number]`, final/reverses, pins, periods, decimals,
+- `docs/overlays.md`: the layers, and the type language (keys, `number`, final/reverses, pins, periods, decimals,
   tables, checks, stamps, types under types, owners, permitted links), views, skills, a module's `pack.py`
 - `docs/workflows.md`: states and edges, work, automations, "A module adding to another module's workflow"
 - `nova/schema.py` docstring: the whole type language
@@ -27,8 +27,8 @@ before writing anything:
 |---|---|
 | A capability any kind of organization could use (documents, quality, stock, a wiki, a CRM, project management) | a module |
 | A kind of business (anything clinical, a T1 return, a law firm's matters) | a module of its own (`modules/clinic`, `modules/accounting`) that carries the trade; the organization that runs it is an overlay |
-| One client's choices of modules, people, agents and words | an overlay (the `add-overlay` skill; `base = "base"`, e.g. `overlays/harbourview`) |
-| GitHub, mail, chat, an outside MCP server: it comes from outside Nova | a connector (`connectors/<id>/connector.toml`, `nova/connectors.py`), not a module: it `needs` modules, an overlay attaches it |
+| One client's choices of modules, people, agents and words | an overlay (the `add-overlay` skill; `"base": "base"`, e.g. `overlays/harbourview`) |
+| GitHub, mail, chat, an outside MCP server: it comes from outside Nova | a connector (`connectors/<id>/connector.json`, `nova/connectors.py`), not a module: it `needs` modules, an overlay attaches it |
 | Something the core cannot do yet | add it to the core as something any organization could use, then the module |
 
 If the core needs a change, it must stay neutral: `tests/test_other_organization.py` fails if the core starts assuming patients (or any module's type),
@@ -43,87 +43,102 @@ states, who does what (roles), and what is signed. Ask only what the request and
 
 ```
 modules/<id>/
-  module.toml         [module], roles, data classes, grants
-  types/*.toml        record types
-  workflows/*.toml    workflows, ids "<id>-..."
-  views/*.toml        views, ids "<id>-..."
-  skills/*.toml       skills, ids "<id>-..." (by convention)
-  blocks/*.toml       blocks, ids "<id>-..."
-  extends/{types,views,workflows}/<target>.toml   additions to what another unit owns (additions only)
+  module.json         "module", roles, data classes, grants
+  types/*.json        record types
+  workflows/*.json    workflows, ids "<id>-..."
+  views/*.json        views, ids "<id>-..."
+  skills/*.json       skills, ids "<id>-..." (by convention)
+  blocks/*.json       blocks, ids "<id>-..."
+  extends/{types,views,workflows}/<target>.json   additions to what another unit owns (additions only)
   pack.py             optional: ACTIONS, PROVIDERS, GUARDS, CHECKS, WRITES, STANDINS, TICKS, OUTSIDE, UNREAD, UPGRADES, summarize, demo
   lib/*.py            optional, with pack.py: more of its code, one module a file
 ```
 
-The module's code file is still called `pack.py`. The names it may hold, and `lib/`, are listed in `docs/overlays.md` under "A module's code (pack.py)".
+Every definition file is JSON, in the one layout `nova/remarks.py` writes (`remarks.dumps`: two-space indent, keys in
+the order written, a list of plain values on one line when it fits). A definition in TOML is still read for one release,
+with a deprecation notice; `nova overlay convert modules/<id>` converts it. The module's code file is still called `pack.py`. The names it may hold, and `lib/`, are listed in `docs/overlays.md` under "A module's code (pack.py)".
 
 Hard rules the loader enforces (`load`, `add_module` in `nova/pack.py`):
 
-- The directory's name is the module's id (`[module] id`).
+- The directory's name is the module's id (`"id"` in `"module"`).
 - Workflow, block and view ids start with `<id>-`.
 - Roles, and the names in `ACTIONS`, `PROVIDERS`, `GUARDS`, `CHECKS`, `WRITES`, `STANDINS`, `TICKS`, `OUTSIDE` and
   `UNREAD`, that clash with the organization or another module are refused. A `TICKS` id starts with the module's id and a
   dot (`github.sync`), and `every` is 30 seconds or more.
-- `requires = [...]` in `[module]` names the modules this one builds on (id, and `"inventory>=7"` for the least version);
+- `"requires"` in `"module"` names the modules this one builds on (id, and `"inventory>=7"` for the least version);
   they are installed first and never removed under it. A module's types extend only the core's (`Record`, `Page`,
   `Subject`...), its own and those of the modules it requires, and its links point only at those too. A module a
   organization wants without it knowing the trade (a wiki under project-management) is required, never copied.
 - `requires_core` is the least core contract the module needs, at most `CORE_CONTRACT` in `nova/contract.py`
   and of its major version (1.0 base, 1.1 decimals and tables, 1.2 types under types and abstract types, 1.3 a key from
   a scope record and a workflow it chooses, 1.4 a move that names code to write (`WRITES`), a trigger's `where` and `ends_when_not`, 1.5 access scoped
-  to a record's members, 1.6 a type's `[keep]`, counts over a type's own tree (`via` its parent field covers every level),
+  to a record's members, 1.6 a type's `keep`, counts over a type's own tree (`via` its parent field covers every level),
   clock work (`TICKS`), `Hub.outside`, the action `record.advance`, and work for an agent that reads outside words: a step's
   `internet`, an automation's `unread`, and the literal `OUTSIDE` and `UNREAD` tables). Write the least version that has what
   the module uses.
-- `everyone` is reserved: `[grants.everyone]` gives read only.
-- `extends/` only adds lists of tables. It never changes or removes anything; a workflow extension adds states, edges,
-  work on an existing state (`state = "<id>"`), or automations on an existing edge (`edge = "<id>"`); a type extension
-  adds fields, checks, links and widgets (`extends/types/<Type>.toml`), a view extension widgets. To give a type of another module keys it leaves unset (`standard`, `active`,
-  `date`, `workflow`, `lifecycle`, `flag`, `flag_tones`, `number`, `unique`, `abstract`), put them in an `[also]` table
+- `everyone` is reserved: `"grants": {"everyone": ...}` gives read only.
+- `extends/` only adds lists of objects. It never changes or removes anything; a workflow extension adds states, edges,
+  work on an existing state (`"state": "<id>"`), or automations on an existing edge (`"edge": "<id>"`); a type extension
+  adds fields, checks, links and widgets (`extends/types/<Type>.json`), a view extension widgets. The hub marks what a
+  module added to another's definition with `"added_by"`, which is dropped where the file is read: write none. To give a type of another module keys it leaves unset (`standard`, `active`,
+  `date`, `workflow`, `lifecycle`, `flag`, `flag_tones`, `number`, `unique`, `abstract`), put them in an `"also"` object
   there: never one the type already says, and two modules never open the same one (accounting does it for crm's `Client`,
   the clinic for correspondence's `Communication`).
 - A role or code id that already exists refuses the module, and the organization stays unchanged.
-- `replaces_types = { NewId = "OldId" }` in `[module]` renames a type of the module in a later version and keeps the
+- `"replaces_types": {"NewId": "OldId"}` in `"module"` renames a type of the module in a later version and keeps the
   records, in place (`nova/retype.py`): each new id is a type of the module and each old id one it no longer ships.
   Write it in the version that renames, and say so in `changes`.
 
-## 3. module.toml
+## 3. module.json
 
-Follow the shipped headers: a `remark = """..."""` at the top saying what the module is, that it knows nothing about any one
+Follow the shipped headers: a `remark` at the top saying what the module is, that it knows nothing about any one
 organization, and what it must never hold (crm: "NO PERSONAL HEALTH INFORMATION"), and in it one line per version saying
-what changed. **There are no `#` comments in a definition file** (the loader refuses them, with the file and line): to
-explain a table, give it `remark = "..."` (any table: a type, a field, a state, an edge, a widget; several lines are
-fine). A remark is plain data that nothing which runs and no agent reads. Never write `note`, `comment` or `description`
-for this: they mean something to the definitions that have them. A change to remarks alone upgrades with no approval.
-Every example below shows `#` after a line for you; in the file it is a `remark`.
+what changed. **JSON has no comments, and a TOML `#` comment is refused** (with the file and line): to explain a
+definition, give any object `"remark": "..."` (a type, a field, a state, an edge, a widget). For more than one line a
+remark may be a list of lines. A remark is read and dropped where the file is parsed, so no check, page, compiled
+definition or agent ever sees it. Never write `note`, `comment` or `description` for this: they mean something to the
+definitions that have them. A change to remarks or layout alone says the same thing, so an upgrade
+puts it in force with no approval, and it needs no new review. Long prose (`remark`, `changes`, `instructions`,
+`prompt`, `code`, `summary`, `body`, `help`, `notes`, `description`) may be a list of lines, read joined with a newline;
+the writer emits any of them that has more than one line that way.
 
-```toml
-[module]
-requires_core = "1.0"                # the least it needs: 1.1 decimals and tables, 1.2 types under types, ... 1.5 access by members, 1.6 `[keep]`, `TICKS`, outside words
-id = "<id>"
-name = "<Name>"
-version = "1"
-changes = """What this version changed, for the policy owner who reviews it."""
-summary = "One sentence: what it keeps and does."
-requires = []                        # ["dms", "inventory>=7"]; installed first, and never removed under it
-shortcuts = ["<Type>"]               # sidebar entries
-
-[[roles]]
-id = "<role>"
-name = "<Role name>"
-description = "What they do, and what they never do (an agent may hold it / never the one who wrote it)."
-
-[[data_classes]]
-id = "<class>"
-name = "<Class name>"
-description = "What it holds, and what it never holds."
-
-[grants.everyone]                    # optional, read only
-read = ["<class>"]
-
-[grants.<role>]
-read = ["<class>"]
-write = ["<class>"]
+```json
+{
+  "remark": ["<Name>: what it keeps and does, that it knows nothing about any one organization, and what it never holds."],
+  "module": {
+    "requires_core": "1.0",
+    "id": "<id>",
+    "name": "<Name>",
+    "version": "1",
+    "changes": "What this version changed, for the policy owner who reviews it.",
+    "summary": "One sentence: what it keeps and does.",
+    "requires": [],
+    "shortcuts": ["<Type>"]
+  },
+  "roles": [
+    {
+      "id": "<role>",
+      "name": "<Role name>",
+      "description": "What they do, and what they never do (an agent may hold it / never the one who wrote it)."
+    }
+  ],
+  "data_classes": [
+    {
+      "id": "<class>",
+      "name": "<Class name>",
+      "description": "What it holds, and what it never holds."
+    }
+  ],
+  "grants": {
+    "everyone": {"read": ["<class>"]},
+    "<role>": {"read": ["<class>"], "write": ["<class>"]}
+  }
+}
 ```
+
+`requires_core` is the least it needs (1.1 decimals and tables, 1.2 types under types, ... 1.5 access by members, 1.6
+`keep`, `TICKS`, outside words). `requires` names the modules built on, installed first and never removed under it
+(`["dms", "inventory>=7"]`). `shortcuts` are sidebar entries, and the `"everyone"` grants are optional.
 
 Design the data classes first: permissions are per data class, never per type. Give each role the narrowest grants
 that let it do its job. A role an agent may hold reads only what its work needs and usually writes nothing (crm's
@@ -132,69 +147,69 @@ that let it do its job. A role an agent may hold reads only what its work needs 
 ## 4. Types
 
 - `key`: one to eight capitals and digits, starting with a letter, not taken by any other type in any module or connector
-  (`grep -rh '^key' modules connectors tests/packs`). Once records carry it, it never changes. Keep keys and words neutral
-  where an overlay may want its own (`CP`, "Contract proposal"): the overlay says `[types.X] key`, `label`, `plural`,
-  `summary` and `number` without replacing the type.
+  (`grep -rh '^  "key"' modules connectors tests/packs`). Once records carry it, it never changes. Keep keys and words neutral
+  where an overlay may want its own (`CP`, "Contract proposal"): the overlay says `key`, `label`, `plural`,
+  `summary` and `number` under `"types"` for that type, without replacing it.
 - `data_class`: one of the module's own, or one of a required module's.
 - Every type extends `Record`, directly or through another type. `extends` names a core base (`Record`, `Page`, `Subject`,
   `Booking`...), the module's own types, or those of modules it `requires`; at most eight deep, never in a loop. A type
   under another inherits everything and only adds or narrows. What is fixed by the parent (data class, lifecycle, number
   series, period, members, access) a child may not say otherwise; fields, checks, signatures, links and unique keys are
   added to; a field may be narrowed (required, fewer choices, tighter limits); workflow, key, title, layout and screens
-  are its own, else the parent's. `abstract = true` types cannot be made. A type that belongs in the wiki's tree extends
+  are its own, else the parent's. `"abstract": true` types cannot be made. A type that belongs in the wiki's tree extends
   `Page` (the core's abstract tree of pages) and keeps its own class, states and workflow, as contracts' `ContractBatch`
   and `ContractProposal` do.
-- A record belonging to another says so with `owner = "<Type>"` (a type or a list): each owned record has exactly one
-  owner of a type its type names, the core refuses an orphan, and the key can come from the owner (`key = { from = "owner" }`)
-  and the workflow from the owner too (`workflow = { id, from = "owner" }`). The base organization then shows the owner's
+- A record belonging to another says so with `"owner": "<Type>"` (a type or a list): each owned record has exactly one
+  owner of a type its type names, the core refuses an orphan, and the key can come from the owner (`"key": {"from": "owner"}`)
+  and the workflow from the owner too (`"workflow": {"id": "...", "from": "owner"}`). The base organization then shows the owner's
   records on its page with no screen written.
-- A type lists the links it permits and their targets (`links.blocks = ["Story", "Bug"]`); the core refuses an
+- A type lists the links it permits and their targets (`"links": {"blocks": ["Story", "Bug"]}`); the core refuses an
   unpermitted link and shows each on both records. Point only at the core's types, the module's own and its requirements'.
 - Money and quantities are `decimal` with a `scale`, never `number`.
-- A document number is `[number]`, never a field people type.
-- A type that a person may make from a chat answer says `[keep]` (`text`, `title`, optionally `by`: the field the answer
+- A document number is `number`, never a field people type.
+- A type that a person may make from a chat answer says `keep` (`text`, `title`, optionally `by`: the field the answer
   goes in, the one its first heading names, and the member field that is the person keeping it; see the wiki's `WikiPage`).
 - What must never change once done is a `final` state, corrected by a record that `reverses` it.
-- Rules every write keeps are `[[check]]`; rules on a move are `[[lifecycle.transition.check]]`; who moved it and when
+- Rules every write keeps are `check` entries; rules on a move are `check` entries on a transition in `lifecycle`; who moved it and when
   is `stamp`.
-- A type walked by its workflow names it: `workflow = { id = "<id>-...", when = "..." }`. Every state of that
+- A type walked by its workflow names it: `"workflow": {"id": "<id>-...", "when": "..."}`. Every state of that
   workflow is a value of the type's state field, and every value the state field lists is reachable (the suite checks
   this for every shipped type).
 
 ## 5. Workflows: states and edges only
 
-The old `[[steps]]` form is abandoned. Write every workflow as the record's states and the edges between them, with
-`modules/wiki/workflows/wiki-check.toml` as the pattern:
+The old `steps` form is abandoned. Write every workflow as the record's states and the edges between them, with
+`modules/wiki/workflows/wiki-check.json` as the pattern:
 
-- `[start]` is the edge in. `[[state]]` holds the work done while the record waits there (`[[state.work]]`: a person's
-  `task` or `gate`, or an `automation` or `wait`, never both on one state). `[[edge]]` is a way out, carrying its
-  automations (`[[edge.do]]`). People choose the edge, never the state.
+- `start` is the edge in. Each object of `state` holds the work done while the record waits there (its `work` list: a
+  person's `task` or `gate`, or an `automation` or `wait`, never both on one state). Each object of `edge` is a way out,
+  carrying its automations (its `do` list). People choose the edge, never the state.
 - One item walks the run, reassigned at each state. Parallel people's work is child items (`for_each`).
 - A role on work only limits who may be picked; the person is chosen when the record is moved.
 - Follow-up work becomes its own record and the source closes; do not keep a record open waiting on it.
 - A state that holds a gate needs at least two edges out. Every state of a type's own workflow is a value of the
   type's state field.
-- The levers on work: `role`, `skill`, `risk`, `signer = "person"` (agents never sign), `persons_only`, `review_of`,
+- The levers on work: `role`, `skill`, `risk`, `"signer": "person"` (agents never sign), `persons_only`, `review_of`,
   `not_by` (separation of duties, e.g. `["record.editors"]`), `context` (all an agent reads), `due`.
-- `[trigger]` says who may start it (`starters`), what event starts it, `one_open_per`.
+- `trigger` says who may start it (`starters`), what event starts it, `one_open_per`.
 - Work an agent does that reads the web or text a stranger wrote is outside work (docs/customizing.md, "Internet access"):
-  a step names what it may read with `internet = ["search", "fetch", "mcp:<id>"]` (the overlay must also name the agent in
-  `[internet] agents`, and the server allows it with `NOVA_ALLOW_INTERNET=1`), its answer is only a draft a person decides
-  on, and no edge saves, sends or starts from it before then. The one exception is an automation that says `unread = true`
+  a step names what it may read with `"internet": ["search", "fetch", "mcp:<id>"]` (the overlay must also name the agent in
+  `"internet"` `agents`, and the server allows it with `NOVA_ALLOW_INTERNET=1`), its answer is only a draft a person decides
+  on, and no edge saves, sends or starts from it before then. The one exception is an automation that says `"unread": true`
   on an action the module lists in `UNREAD`: it sends the agent's words as they are, at most one in a workflow, and its
   `on_fail` goes to a state for a person only.
 
 ## 6. Skills, agents and pack.py
 
 - A skill's output fields are asked in order: put the field the model writes from first.
-- A skill whose work is in no trade's words says `organization_rules = false`, so the organization's own rules for its
-  agents (`[organization] agent_rules`, about its trade) are not put in front of it (project-management skills do).
-- A skill that says how an agent talks with a person in a chat says `chat = true`: only those are said to an agent in a
+- A skill whose work is in no trade's words says `"organization_rules": false`, so the organization's own rules for its
+  agents (`agent_rules` in `"organization"`, about its trade) are not put in front of it (project-management skills do).
+- A skill that says how an agent talks with a person in a chat says `"chat": true`: only those are said to an agent in a
   chat (a web agent with none is told all its skills).
 - Every skill an agent may do needs a `STANDINS` entry: the suite and the demo's past run on stand-ins
   (`NOVA_DEFAULT_MODEL=standin`, no model server), and without one the agent's work goes to a person.
 - A module ships no members (an overlay brings its people and agents). The demo's agent is made in `demo(hub)`, as crm does: a sponsor (an active person), the
-  narrowest role, `max_risk = "low"`, its skills, and no `model` (it is given the hub's default, a local Ollama model,
+  narrowest role, `"max_risk": "low"`, its skills, and no `model` (it is given the hub's default, a local Ollama model,
   `NOVA_DEFAULT_MODEL`).
   Agents change afterwards only through reviewed profile changes, never by code that edits them.
 - Clock work is a `TICKS = {"<id>.<verb>": {"every": seconds, "run": fn(hub, now)}}` entry, run outside any
@@ -207,10 +222,10 @@ The old `[[steps]]` form is abandoned. Write every workflow as the record's stat
 - Name actions `"<id>.<verb>"` (`wiki-sop.file-page`). An action raises `ValueError` with a sentence a person can act
   on; it writes through `hub.create_record` / `hub.update_record` as its actor, with `run_id`.
 - A guard holds a hard rule on an answer, whoever gives it, and reads only. A move's rule that is code is a `CHECKS`
-  entry (`code = "<id>"` on a `[[lifecycle.transition.check]]`), and what a move writes as code a `WRITES` entry.
+  entry (`"code": "<id>"` on a transition's `check`), and what a move writes as code a `WRITES` entry.
 - `demo(hub)`: demo records and runs for `init --demo` / `module install --demo`. It must run safely on an organization
   that lacks what it looks for (return early).
-- Keep `pack.py` small. Most of a module is TOML a manager can read and change under change control. A changed
+- Keep `pack.py` small. Most of a module is JSON a manager can read and change under change control. A changed
   `pack.py` runs only after review, and every step its guards cover waits until then.
 
 ## 7. Changing a module that is already installed
@@ -222,7 +237,7 @@ was already installed; a module that builds on this one cannot be installed unti
 
 ## 8. Wire it in
 
-- To show it in a demo: add it to `requires = [...]` in the example overlay that suits (`overlays/harbourview/pack.toml`: id and
+- To show it in a demo: add it to `"requires"` in the example overlay that suits (`overlays/harbourview/pack.json`: id and
   least version, a module's requirements before it), and to the list `test_a_custom_overlay_is_the_base_organization_with_its_own_modules_and_changes` in
   `tests/test_rules.py` asserts for it. An overlay names every module it runs in `requires` (`tidewater` requires `accounting`, `crm` and `correspondence`).
   The module's own generic demo runs unless the overlay's `scripts/demo.py` lists it in `DEMO_REPLACES`.

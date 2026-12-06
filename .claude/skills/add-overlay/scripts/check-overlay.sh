@@ -41,21 +41,21 @@ trap cleanup EXIT
 
 echo "== 1. reading $overlay"
 OVERLAY="$overlay" "$py" - <<'EOF'
-import os, tomllib
-from nova import pack as packmod
+import os
+from nova import definitions, pack as packmod, remarks
 
 ov = packmod.load(os.environ["OVERLAY"])
-own = packmod.older_table_name(tomllib.loads((ov.dir / "pack.toml").read_text()), ov.dir.name)
+own = packmod.older_table_name(remarks.loads(remarks.read(definitions.unit_file(ov.dir, "pack"))), ov.dir.name)
 if own.get("base") != "base":
-    raise SystemExit(f'{ov.dir}/pack.toml must say base = "base" (the base organization)')
-base = tomllib.loads((packmod.find_base() / "base.toml").read_text())
+    raise SystemExit(f'{ov.dir}/pack.json must say "base": "base" (the base organization)')
+base = remarks.loads(remarks.read(definitions.unit_file(packmod.find_base(), "base")))
 print(f"organization: {ov.organization.get('name')} (id {ov.organization.get('id')}), version {ov.version}, on the base organization")
 print(f"modules it requires, in install order: {', '.join(m.id for m in ov.modules) or 'none'}")
 print(f"connectors it attaches: {', '.join(c.id for c in ov.connectors) or 'none'}")
 for key in sorted(k for k in own if k not in ("base", "version", "requires", "organization", "connectors", "types", "role_words")):
     print(f"replaces the base's whole {key!r}" if key in base else f"sets {key!r}")
 if own.get("organization"):
-    print(f"[organization] keys it sets: {', '.join(sorted(own['organization']))}")
+    print(f"the \"organization\" keys it sets: {', '.join(sorted(own['organization']))}")
 if ov.type_words or ov.type_numbers:
     print(f"words or numbers it sets on module types: {', '.join(sorted(set(ov.type_words) | set(ov.type_numbers)))}")
 if ov.role_words:

@@ -23,7 +23,7 @@ How it is built:
 
 | Idea | Here |
 |---|---|
-| Procedures are configuration | **Workflows**: TOML a manager can read; modules and overlays ship the first versions |
+| Procedures are configuration | **Workflows**: JSON a manager can read; modules and overlays ship the first versions |
 | Agents hold roles like people | **Members**: `person`, `agent` or `service`; workflows name roles, never people |
 | Checks are deterministic | **Eligibility** (one function, `Engine.eligibility`), field validation, module guards. No model in any guard |
 | Decisions are e-signatures | **Gate steps**: every decision is signed with the step's meaning ("I approve this request") |
@@ -76,7 +76,7 @@ A delivery connector, such as an email or SMS gateway, is a `service` member wit
 channels with `nova member channel <service> <channel> --as <member admin>`. It lists queued messages with
 `GET /api/outbox`, claims one with `POST /api/outbox/<id>/claim`, and reports it with `.../sent` or with
 `.../failed {"reason": ...}`. Run `nova tick`, or `serve`, which ticks on its own. It escalates a message
-still undelivered past its channel's deadline (`[organization.outbox.<channel>]` in the overlay's pack.toml).
+still undelivered past its channel's deadline (`outbox.<channel>` under `"organization"` in the overlay's `pack.json`).
 
 Tests: `pip install -e '.[dev]' && scripts/test-mongo.sh && python -m pytest -q` (the script starts the tests' MongoDB
 in Docker).
@@ -84,31 +84,45 @@ in Docker).
 ## Customizing
 
 The core knows nothing about any one business. What makes a Nova install your organization and not another
-is a set of definitions in TOML: record types, workflows, views, skills, roles and grants. There are four ways to
-change them, from least effort to most:
+is a set of definitions in JSON: record types, workflows, views, skills, roles and grants (`pack.json`, `module.json`,
+`types/*.json`, `workflows/*.json`...). Every definition is in one fixed layout, written by one writer (two-space
+indent, keys in the order they were written, a short list on one line), so a diff shows only what changed. Long prose
+(`instructions`, `prompt`, `summary`, `help`, `code`, `remark` and a few more) is written as a list of lines, which is read
+joined with a newline; no other key is read that way. JSON has no comments, and a `#` comment in a definition's text is
+refused. An explanation is a `"remark"` on any object: Nova reads it and drops it, so no check, page or agent ever sees it,
+and a change of remarks or layout alone needs no approval and no new review. Definitions written in TOML still load for one
+more release, with a notice; `nova overlay convert <dir>` converts an older overlay, module or connector (its comments
+become remarks, the meaning is checked unchanged, and the TOML is deleted only when every file is written and checked).
+`nova schema export` writes JSON Schemas of the definitions to `docs/schema/`, which a file names with `"$schema"` for an
+editor to check it as it is written. There are four ways to change them, from least effort to most:
 
 | You want to | Do this |
 |---|---|
 | Change how a running organization works | Use the pages under **Settings**: workflows, record types, views, blocks, skills, the team and its agents. Nothing to write |
-| Run your own organization | Write an **overlay** on the base organization: a `pack.toml` with `base = "base"`, the modules you run (`requires`), your organization's name and people |
+| Run your own organization | Write an **overlay** on the base organization: a `pack.json` with `"base": "base"`, the modules you run (`requires`), your organization's name and people |
 | Add a capability any organization can install | Write a **module** in `modules/<id>/`: types, views, workflows and roles |
 | Set up a different kind of business | Write a **module** for the trade (its types, workflows, skills, roles and data classes, and a small `pack.py`), and an **overlay** that requires it |
 
 An overlay is a few lines:
 
-```toml
-# northside/pack.toml, in your own repository (overlays/ here holds examples)
-base = "base"                        # the base organization every overlay starts from
-requires = ["clinic>=1", "correspondence>=1", "wiki>=14"]   # the modules it runs (id and least version)
-
-[organization]
-id = "northside"
-name = "Northside"
-timezone = "America/Toronto"
-
-[[subjects]]
-type = "Patient"                     # a type the clinic module brings
+```json
+{
+  "remark": "northside/pack.json, in your own repository (overlays/ here holds examples)",
+  "base": "base",
+  "requires": ["clinic>=1", "correspondence>=1", "wiki>=14"],
+  "organization": {
+    "id": "northside",
+    "name": "Northside",
+    "timezone": "America/Toronto"
+  },
+  "subjects": [
+    {"type": "Patient"}
+  ]
+}
 ```
+
+`base` is the base organization every overlay starts from. `requires` is the modules it runs (id and least version).
+A subject's `type` is one the clinic module brings.
 
 ```sh
 nova init --overlay northside --demo
@@ -217,11 +231,11 @@ These rules are enforced in code and each one has a test (`tests/test_rules.py`)
     Ollama model, written into its profile; any other model is a reviewed profile change.
   - A model off the premises (Claude, a hosted Ollama model, a LiteLLM route elsewhere) is refused unless the
     server sets `NOVA_ALLOW_EXTERNAL_MODELS=1` and the organization approved it for that agent: its overlay lists it
-    (`[[models.hosted]]`, changed only by a reviewed overlay upgrade), or, for Claude, a second policy owner approved
+    (`models.hosted`, changed only by a reviewed overlay upgrade), or, for Claude, a second policy owner approved
     the agent's profile change. What each call sent, and to whom, is on the
     track (`item.model_used`, `chat.model_used`). A file never goes: an agent off the premises is given a
     record's values, read here from the file by an agent whose models are on the premises.
-  - An overlay says what its agents must never do (`agent_rules` in `[organization]`), and every agent of the organization is
+  - An overlay says what its agents must never do (`agent_rules` in `"organization"`), and every agent of the organization is
     told so in its system prompt.
 
 ## The stack
@@ -261,7 +275,7 @@ to `deploy/.env` first. Ports 8080, 9980 and 11434 are never bound. The track's 
 purpose: it sets the dropped track's anchors aside, kept beside them, and the new install's start afresh.
 
 Nova's clock is the organization's, not the server's: "now" and "today" (a record's date, a booking's period, the
-calendar's today and free slots, `run.today`, due times) are in the organization's time zone (`[organization] timezone`, changeable on
+calendar's today and free slots, `run.today`, due times) are in the organization's time zone (`timezone` in `"organization"`, changeable on
 the organization settings page), whatever zone the container runs in. Record and calendar times are stored as the
 organization's wall time without an offset; the track and work items keep instants in UTC (`...Z`) and pages show them in
 the organization's zone (`nova/clock.py`). The image installs `tzdata`; a Nova install with an unknown zone, or on a machine
@@ -334,7 +348,7 @@ diagram:
 - add tasks, decisions and automations;
 - drop in a **block** (Python, an agent prompt or an engine step) and fill its parameters;
 - select a step to set its role, risk, agent skill, signer, fields and what it reads;
-- or switch to the TOML tab and edit the text directly.
+- or switch to the Text tab and edit the workflow's JSON directly.
 
 Nova checks the workflow as you edit it and lists every problem, in words. Saving is a proposal: another policy
 owner approves it, after seeing the diff and what agents may now do. Runs that have already started finish on the
@@ -398,7 +412,7 @@ most 20,000 runs of the period and says so when there were more.
   gateways where branches split or join, due times as timers, and a diagram. The workflow itself (its states and
   edges, and everything else it says) travels in a `ph:` extension, so a file exported and read back gives the same
   workflow. **Import BPMN** on the Workflows page (or `nova workflow import-bpmn <file>`, which prints the
-  TOML, or proposes it with `--propose --as <member>`) reads such a file back and opens it in the editor. The title,
+  JSON, or proposes it with `--propose --as <member>`) reads such a file back and opens it in the editor. The title,
   the summary and how the workflow starts (a timer start is its schedule, a message start its event) come back as
   the BPMN tool left them. The steps do not: they come from the states and edges, so the import says when tasks were
   added or removed in the diagram, and names what else was drawn there that a workflow has no place for
@@ -441,7 +455,7 @@ policy owner reviews a module's code and another installs it (`nova module revie
     reported with its findings, each graded. The lead auditor signs the report, and the auditee never does. Closing
     it opens a CAPA for each major or minor nonconformity, raised from the audit, and can plan the next one.
   - **Management reviews:** a review counts the CAPAs and audits of its period, whichever the organization has, and any
-    other records the organization names in its overlay (`[[organization.qms.review_figures]]`: a type and the topic it goes
+    other records the organization names in its overlay (`review_figures` under `"organization"` `"qms"`: a type and the topic it goes
     under, and if wanted its words, the date field that puts a record in the period, and the choice fields to count
     by), such as the complaints received and the reports filed with a regulator. Its inputs and its outputs (each
     decision with its owner and due date) are written on it, and top management signs to approve them, or sends it
@@ -519,13 +533,13 @@ policy owner reviews a module's code and another installs it (`nova module revie
     (`POST /api/events` with `{"type": "crm.enquiry", "data": {...}}`, by a service member holding `enquiry-intake`).
     Each has who asked, how to reach them, what they asked, when, and their consent.
   - **An agent reads each one** (`crm-enquiry-read`): what kind it is, which of the organization's services it is about
-    (`[organization.crm] services`), how urgent, whether it looks like spam (with why), whom on file it matches, and a
+    (`services` under `"organization"` `"crm"`), how urgent, whether it looks like spam (with why), whom on file it matches, and a
     draft reply. It only suggests. Its guard refuses a draft that promises a price, a date or an outcome, or says
     anything was sent or closed.
   - **A person works it:** they name its owner, send the reply through the outbox, qualify it, and mark it won or
     lost. A reply to someone who may not be written to is refused there and the enquiry is Not sent, for its owner to
     answer another way. The agent makes none of these moves.
-  - **Won opens the work** the organization sets up in `[[organization.crm.won]]` (in the accounting office, the client and
+  - **Won opens the work** the organization sets up as `won` under `"organization"` `"crm"` (in the accounting office, the client and
     the engagement for the service asked about), each record starting its own workflow, and Became points at it. A
     organization that sets nothing up picks Became by hand.
 
@@ -618,8 +632,8 @@ policy owner reviews a module's code and another installs it (`nova module revie
   - **Compliance:** [docs/inventory.md](docs/inventory.md) maps each control to its ISO 13485, 21 CFR 820 and Part 11
     clause, and says what the software does not satisfy alone.
 
-Each module, and the overlay, names its **shortcuts** (`shortcuts = ["Part", "StockMove", "Build"]` in
-`[module]`, or in `[organization]`). These are the record types people work in most, listed in the sidebar and first in
+Each module, and the overlay, names its **shortcuts** (`"shortcuts": ["Part", "StockMove", "Build"]` in
+`"module"`, or in `"organization"`). These are the record types people work in most, listed in the sidebar and first in
 Start work. An entry `"start:<workflow>"` puts that workflow on the top bar as a button.
 
 These core rules came with inventory, and any module can use them:
@@ -639,7 +653,7 @@ These core rules came with inventory, and any module can use them:
     before the type said unique can still be edited.
 
 Assemblies brought these, for any module. A bill of materials, a build's lots and a lot's contents are tables
-(`type = "table"` with `[[field.column]]`, as invoice lines are; see `nova/schema.py`):
+(`"type": "table"` with a `column` list on the field, as invoice lines are; see `nova/schema.py`):
 
 - **Times in a table's grid:** a date-and-time cell shows the minute; one sent back as it was keeps its seconds and
   time zone.
@@ -827,7 +841,7 @@ A lifecycle with `in_use = "<state>"` keeps a record's approved revision in use 
 - **Readers:** someone who may only read the record reads the version in use, under a banner saying a new revision is
   being written.
 - **Writers:** someone who may write it switches between the version in use and the draft.
-- **Read and sign:** a `[[signature]]` with `readers = true` asks every reader to read and sign the version they read.
+- **Read and sign:** a `signature` with `"readers": true` asks every reader to read and sign the version they read.
   Its page says whether you signed it, and tells writers who has.
 - **Workflow dates:** a workflow template can count days, months and years (`{{run.today + 1y}}`,
   `{{record.effective + 30d}}`). A scheduled workflow's `where` can use `run.today`.
@@ -847,7 +861,7 @@ servers (JSON-RPC 2.0, revision 2025-06-18 and later, negotiated at `initialize`
 
 Tools are never written by hand. They are generated on every call from the approved, versioned definitions in force:
 `search_<type>`, `read_<type>`, `create_<type>`, `update_<type>`, `move_<type>` (an enum of the lifecycle's moves,
-with the fields each needs), `start_<workflow>` and `view_<view>`. Their input schemas come from the TOML fields
+with the fields each needs), `start_<workflow>` and `view_<view>`. Their input schemas come from the type's fields
 (required, choices as enums, references as `Type/id`). The list is filtered to what the calling member may do. A
 definition change, proposed and then approved by a second person, is the only thing that changes it. Clients learn of
 the change through `notifications/tools/list_changed`. `resources/list` gives the record types as JSON Schema and the
