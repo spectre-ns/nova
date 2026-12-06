@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+import defs
 from nova import pack as packmod
 from nova.hub import Hub
 
@@ -34,7 +35,7 @@ def _overlay(where: Path, head: str = 'requires = ["gadgets>=2"]\n', organizatio
 
 def test_the_base_organization_ships_with_nova_and_brings_no_types():
     d = packmod.find_base()
-    assert d == ROOT / "base" and (d / "base.toml").exists()
+    assert d == ROOT / "base" and (d / "base.json").exists()
     assert not (d / "types").exists() and not (d / "pack.py").exists()
     b = packmod.load_base()
     assert b.dir == d and b.version and b.organization["requires_core"] and b.requires == []
@@ -62,7 +63,7 @@ def test_a_base_with_a_pack_py_or_subjects_is_refused(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="brings no code"):
         packmod.find_base()
     (base / "pack.py").unlink()
-    (base / "base.toml").write_text((ROOT / "base" / "base.toml").read_text() + SUBJECT)
+    defs.edit(base / "base", lambda x: x.update(subjects=[{"type": "Gadget"}]))
     with pytest.raises(ValueError, match="names no subjects"):
         packmod.find_base()
 
@@ -91,15 +92,16 @@ def test_the_overlay_s_digest_covers_the_base_too(tmp_path, monkeypatch):
     shutil.copytree(ROOT / "base", base)
     monkeypatch.setattr(packmod, "BASE_DIR", base)
     assert packmod.digest(d) == before
-    (base / "base.toml").write_text((ROOT / "base" / "base.toml").read_text() + "\n\n")  # changed
+    defs.edit(base / "base", lambda x: x.update(remark="explained"))    # only a remark: the same files, said again
+    assert packmod.digest(d) == before
+    defs.edit(base / "base", lambda x: x.update(version="9"))           # changed in what it says
     assert packmod.digest(d) != before
 
 
 def test_requires_merge_with_the_base_s_and_the_organization_table(tmp_path, monkeypatch):
     base = tmp_path / "base"
     shutil.copytree(ROOT / "base", base)
-    (base / "base.toml").write_text((ROOT / "base" / "base.toml").read_text().replace(
-        'version = "1"', 'version = "1"\nrequires = ["gadgets"]'))
+    defs.edit(base / "base", lambda x: x.update(requires=["gadgets"]))
     monkeypatch.setattr(packmod, "BASE_DIR", base)
     assert packmod.load_base().requires == ["gadgets"]
     d = _overlay(tmp_path / "client", head='requires = ["tags>=1", "gadgets>=2"]\n')
@@ -164,7 +166,7 @@ def test_an_overlay_can_not_stand_on_itself_as_the_base(tmp_path, monkeypatch):
     base = tmp_path / "base"
     shutil.copytree(ROOT / "base", base)
     monkeypatch.setattr(packmod, "BASE_DIR", base)
-    (base / "pack.toml").write_text('base = "base"\n')
+    (base / "pack.json").write_text('{"base": "base"}\n')
     with pytest.raises(ValueError, match="base names itself"):
         packmod.load(str(base), run_code=False)
 

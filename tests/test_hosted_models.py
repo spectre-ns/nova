@@ -12,7 +12,7 @@ ENTRY = {"provider": "Anthropic", "region": "outside Canada", "models": ["anthro
 
 def test_a_pack_lists_which_agents_may_use_a_model_off_the_premises_and_says_where_it_goes():
     got = _models({"hosted": [ENTRY, {**ENTRY, "models": ["anthropic/claude-opus-5-5"], "agents": ["tax-agent"]}]},
-                  "pack.toml")
+                  "pack.json")
     assert got["hosted"][0]["agents"] == ["documents-agent", "tax-agent"]
     assert hosted_for(got, "tax-agent") == {s: {"provider": "Anthropic", "region": "outside Canada"}
                                             for s in ("anthropic/claude-sonnet-5-5", "anthropic/claude-opus-5-5")}
@@ -27,7 +27,7 @@ def test_a_pack_lists_which_agents_may_use_a_model_off_the_premises_and_says_whe
                       ({"hosted": [{**ENTRY, "agents": [""]}]}, "agents is a list"),
                       ({"hosted": [ENTRY, ENTRY]}, "listed already, in entry 1")):
         with pytest.raises(ValueError, match=says):
-            _models(bad, "pack.toml")
+            _models(bad, "pack.json")
 
 
 def test_a_pack_does_not_put_an_agent_on_a_model_off_the_premises_without_listing_it_nor_read_a_document_there():

@@ -5,10 +5,10 @@ of steps) is never opened in the diagram, nor converted: the page says so and of
 import html
 import json
 import re
-import tomllib
 
 from nova.web.assets import JS
-from nova.web.workflow_editor import condition_words, editor_toml, is_old_form, source_of
+from nova import remarks
+from nova.web.workflow_editor import condition_words, editor_text, is_old_form, source_of
 from nova.workflows import parse
 from test_web import call, server, token  # noqa: F401
 
@@ -49,27 +49,29 @@ MODEL = {
 
 
 def test_the_editors_model_is_written_as_states_and_edges():
-    source = editor_toml(MODEL)
-    assert "[[steps]]" not in source and "[start]" in source and "[[state.work]]" in source
-    assert "[[state.work.fields]]" in source and "[[edge.do]]" in source and "[edge.do.params]" in source
+    source = editor_text(MODEL)
+    assert remarks.is_json(source) and remarks.dumps(remarks.raw(source)) == source   # the one layout
+    doc = remarks.raw(source)
+    assert "steps" not in doc and "start" in doc and doc["state"][0]["work"] and doc["state"][1]["work"][0]["fields"]
+    assert doc["edge"][1]["do"][0]["params"] and "do" in doc["edge"][1]
     wf = parse(source)
     assert wf.shape and [s["id"] for s in wf.shape["states"]] == ["checking", "sorting", "deciding", "closed"]
     assert wf.step("decide").kind == "gate" and wf.step("sort").fields[1]["required"]
     tell = wf.step("straight-to-close")
     assert tell.state == "closed" and "tell" in tell.after
     # what an empty control leaves is not written; what was said reads back the same
-    back = tomllib.loads(source)
+    back = remarks.raw(source)
     assert "summary" not in back and "event" not in back["trigger"] and "do" not in back["start"]
     assert "persons_only" not in back["state"][1]["work"][0] and "required" not in back["state"][1]["work"][0]["fields"][0]
     assert back["edge"][1]["do"][1] == {k: v for k, v in MODEL["edge"][1]["do"][1].items()}
-    # each state is followed by the ways out of it, as a person would write it
-    assert source.index('id = "sorted"') < source.index('id = "deciding"') < source.index('id = "approve"')
-    assert editor_toml(back) == source  # written out again, it does not move
+    # the states, then the ways out of each in the order of the states
+    assert [e["id"] for e in back["edge"]] == ["checked", "sorted", "approve", "send-back"]
+    assert editor_text(back) == source  # written out again, it does not move
 
 
 def test_the_form_sends_the_model_or_the_text():
     assert source_of({"source": "id = 'x'\n", "model": json.dumps(MODEL)}) == "id = 'x'\n"
-    assert source_of({"source": "", "model": json.dumps(MODEL)}) == editor_toml(MODEL)
+    assert source_of({"source": "", "model": json.dumps(MODEL)}) == editor_text(MODEL)
     assert source_of({"source": "", "model": "not json"}) == ""
     assert not is_old_form(MODEL) and is_old_form({"id": "x", "steps": [{"id": "a"}]})
     assert condition_words(MODEL)["sort.urgent == true"] == "urgent"
@@ -90,7 +92,7 @@ def test_the_check_writes_the_text_and_says_the_conditions(hub, server):  # noqa
     code, page = call(server, "POST", "/api/workflows/check", token(hub, "jo"), body={"model": MODEL})
     res = json.loads(page)
     assert code == 200 and res["ok"], res["problems"]
-    assert res["source"] == editor_toml(MODEL) and res["data"]["state"][0]["id"] == "checking" and not res["old"]
+    assert res["source"] == editor_text(MODEL) and res["data"]["state"][0]["id"] == "checking" and not res["old"]
     assert res["words"]["sort.note == 'nothing'"] == "note is nothing"
     broken = {**MODEL, "edge": [dict(MODEL["edge"][0], to="nowhere"), *MODEL["edge"][1:]]}
     res = json.loads(call(server, "POST", "/api/workflows/check", token(hub, "jo"), body={"model": broken})[1])

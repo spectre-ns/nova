@@ -12,6 +12,7 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
+import defs
 from conftest import M
 from nova import pack as packmod
 from nova.hub import Hub
@@ -40,8 +41,7 @@ def _earlier(tmp_path, monkeypatch, name):
     hub = Hub(state, pack=str(copy))
     hub.install(str(copy))
     old = _as_installed_before(hub)
-    toml = copy / "pack.toml"
-    toml.write_text(toml.read_text() + "\n\n")  # a later version, on disk
+    defs.edit(copy / "pack", lambda d: d["organization"].update(name=d["organization"]["name"] + " Ltd"))  # a later version, on disk
     return state, copy, old
 
 

@@ -102,25 +102,29 @@ def test_a_part_lives_under_whichever_subject_owns_it(yard):  # noqa: F811
 
 
 def _pack_with(tmp_path, edit):
-    """The neutral pack, copied, with its pack.toml changed by ``edit(text) -> text``."""
+    """The neutral pack, copied, with its pack.json changed by ``edit(data)``."""
     import shutil
+    import defs
     from test_core_is_neutral import NEUTRAL
     shutil.copytree(NEUTRAL, tmp_path / "pack")
-    f = tmp_path / "pack" / "pack.toml"
-    f.write_text(edit(f.read_text()))
+    defs.edit(tmp_path / "pack" / "pack", edit)
     return str(tmp_path / "pack")
 
 
+def _subject(**kw):
+    """An edit of the neutral pack's second subject (the vessel)."""
+    return lambda d: d["subjects"][1].update(**kw)
+
+
 @pytest.mark.parametrize("edit, why", [
-    (lambda t: t.replace("[[subjects]]\ntype = \"Holder\"", "[subject]\ntype = \"Holder\""), r"\[subject\] is written \[\[subjects\]\]"),
-    (lambda t: t.replace('path = "vessels"', 'path = "holders"'), "two subjects have the path 'holders'"),
-    (lambda t: t.replace('path = "vessels"', 'path = "records"'), "/records is an address of the hub's own"),
-    (lambda t: t.replace('path = "vessels"', 'path = "pages"'), "/pages is an address of the hub's own"),
-    (lambda t: t.replace('path = "vessels"', 'path = "Our Vessels"'), "lower-case letters, digits and dashes"),
-    (lambda t: t.replace('icon = "records"', 'ikon = "records"'), r"unknown key 'ikon' \(did you mean 'icon'\?\)"),
-    (lambda t: t.replace('icon = "records"', 'icon = "anchor"'), "icon is one of people"),
-    (lambda t: t.replace('type = "Vessel"\nlabel = "Vessel"', 'type = "Holder"\nlabel = "Vessel"'),
-     "two subjects have the type 'Holder'"),
+    (lambda d: d.update(subject=d["subjects"].pop(0)), r"\[subject\] is written \[\[subjects\]\]"),
+    (_subject(path="holders"), "two subjects have the path 'holders'"),
+    (_subject(path="records"), "/records is an address of the hub's own"),
+    (_subject(path="pages"), "/pages is an address of the hub's own"),
+    (_subject(path="Our Vessels"), "lower-case letters, digits and dashes"),
+    (lambda d: d["subjects"][1].update(ikon=d["subjects"][1].pop("icon")), r"unknown key 'ikon' \(did you mean 'icon'\?\)"),
+    (_subject(icon="anchor"), "icon is one of people"),
+    (_subject(type="Holder"), "two subjects have the type 'Holder'"),
 ])
 def test_a_pack_s_subjects_are_checked_when_it_is_read(tmp_path, edit, why):
     from nova import pack as packmod
@@ -134,8 +138,8 @@ def test_a_module_names_no_subject_of_its_own(tmp_path):
     from pathlib import Path
     from nova import pack as packmod
     shutil.copytree(Path(packmod.MODULES_DIR) / "wiki", tmp_path / "wiki")
-    f = tmp_path / "wiki" / "module.toml"
-    f.write_text(f.read_text() + '\n[[subjects]]\ntype = "Page"\n')
+    import defs
+    defs.edit(tmp_path / "wiki" / "module", lambda d: d.update(subjects=[{"type": "Page"}]))
     with pytest.raises(ValueError, match="the organization's \\[\\[subjects\\]\\] say who its work is about"):
         packmod.load_module(str(tmp_path / "wiki"), run_code=False)
 
@@ -198,10 +202,9 @@ def test_a_person_is_found_by_everything_the_organization_asks(yard):  # noqa: F
 
 
 @pytest.mark.parametrize("edit, why", [
-    (lambda t: t.replace('subject = "Holder"\n', ""), "which of the organization's subjects signs in here \\(Holder, Vessel\\)"),
-    (lambda t: t.replace('subject = "Holder"\n', 'subject = "Job"\n'), "signs in here \\(Holder, Vessel\\), not 'Job'"),
-    (lambda t: t.replace('identifier_label = "Berth"', 'identifier_label = "Berth"\ncheck = [{ field = "asked" }]'),
-     "Holder has no field 'asked'"),
+    (lambda d: d["portal"].pop("subject") and None, "which of the organization's subjects signs in here \\(Holder, Vessel\\)"),
+    (lambda d: d["portal"].update(subject="Job"), "signs in here \\(Holder, Vessel\\), not 'Job'"),
+    (lambda d: d["portal"]["identity"].update(check=[{"field": "asked"}]), "Holder has no field 'asked'"),
 ])
 def test_a_portal_says_which_subject_signs_in_when_there_are_several(tmp_path, edit, why):
     from nova import pack as packmod

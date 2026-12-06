@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from nova import schema
+from nova import remarks, schema
 from tests.conftest import M, item_for, quiet, run_all_local, run_of, visit_run
 
 def read(hub, ref):
@@ -16,7 +16,7 @@ PACK = Path(__file__).resolve().parent.parent / "modules" / "clinic"
 
 @pytest.fixture(scope="module")
 def types():
-    return {p.stem: schema.parse(p.read_text()) for p in sorted((PACK / "types").glob("*.toml"))}
+    return {p.stem: schema.parse(p.read_text()) for p in sorted((PACK / "types").glob("*.json"))}
 
 
 def test_every_type_parses_and_matches_its_file(types):
@@ -362,8 +362,7 @@ def test_the_range_check_reads_values_and_ranges(hub):
 ])
 def test_critical_limits_hold_in_any_unit(test, value, unit, rng, want):
     from nova import sandbox
-    import tomllib
-    code = tomllib.loads((PACK / "blocks" / "clinic-lab-range-check.toml").read_text())["code"]
+    code = remarks.loads((PACK / "blocks" / "clinic-lab-range-check.json").read_text())["code"]
     out = sandbox.run_code(code, {"test": test, "value": value, "unit": unit, "range": rng})["output"]
     if want == "abnormal" and not rng:
         assert out["band"] == "unknown", out
@@ -372,9 +371,8 @@ def test_critical_limits_hold_in_any_unit(test, value, unit, rng, want):
 
 
 def _screen():
-    import tomllib
     ns = {}
-    exec(tomllib.loads((PACK / "blocks" / "clinic-patient-message-screen.toml").read_text())["code"], ns)  # the pack's own code
+    exec(remarks.loads((PACK / "blocks" / "clinic-patient-message-screen.json").read_text())["code"], ns)  # the pack's own code
     return ns["run"]
 
 

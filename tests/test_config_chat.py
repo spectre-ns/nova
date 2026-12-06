@@ -6,12 +6,13 @@ version, no proposal event); its diff is computed by code from the text kept; th
 policy_owner or member_admin at that moment, and the draft must still fit what is in force then; the proposal then
 walks the hub's own rule (another policy owner approves); the read tools show no more than the configuration pages do."""
 
+import copy
 import json
 
 import pytest
 
 from conftest import openteams_demo
-from nova import config_chat
+from nova import config_chat, remarks
 from nova.chat import chat_of
 from nova.hub import Denied, Invalid, NotFound
 from nova.models import ModelGateway
@@ -19,9 +20,10 @@ from nova.web.server import App
 from test_web import token
 
 OVERLAY = "openteams"
-BUG_FIELD = {"old": 'summary = "Something that does not work as it should."\n',
-             "new": 'summary = "Something that does not work as it should."\n\n[[field]]\nname = "affected_version"\n'
-                    'label = "Affected version"\ntype = "string"\nhelp = "the release it was seen in"\n'}
+# what the model adds: a JSON object of tables (with no ``old``), which are put after the definition's own
+BUG_FIELD = {"new": json.dumps({"field": [{"name": "affected_version", "label": "Affected version", "type": "string",
+                                           "help": "the release it was seen in"}]})}
+BAD_FIELD = {"new": BUG_FIELD["new"].replace('"string"', '"no-such-type"')}
 
 
 @pytest.fixture
@@ -61,6 +63,11 @@ def _state(hub):
                        for r in hub.db[t].find({})) for t in tables},
             [e["action"] for e in hub.db.events.find({}) if str(e["action"]).endswith((".proposed", ".profile_proposed",
                                                                                       ".approved", ".profile_approved"))])
+
+
+def _added(diff, text):
+    """Is ``text`` on a line the diff adds?"""
+    return any(ln.startswith("+") and not ln.startswith("+++") and text in ln for ln in diff.splitlines())
 
 
 def _events(hub, action):
@@ -117,7 +124,10 @@ def test_reading_gives_the_text_in_force_as_the_pages_do(team):
     tool = [m for m in chat.messages(person, cid) if m["role"] == "tool"]
     assert "id Bug (Bug)" in tool[0]["body"] and "Epic" in tool[0]["body"]
     row = team._def_row("type", "Bug")
-    assert row["source"].strip().splitlines()[1] in tool[1]["body"] and f"version {row['version']}" in tool[1]["body"]
+    seen = config_chat.seen_by_agent("type", row["source"])   # the text in force without its remarks: they are for people
+    assert seen.strip().splitlines()[1] in tool[1]["body"] and f"version {row['version']}" in tool[1]["body"]
+    assert "A bug: something that does not work" in row["source"] and "A bug: something" not in tool[1]["body"]
+    assert remarks.loads(seen) == remarks.loads(row["source"])
     assert "project-management-triage" in tool[2]["body"]                       # the profile the team page shows everyone
     assert not any(m.get("error") for m in tool)
 
@@ -141,7 +151,7 @@ def test_a_draft_changes_nothing_and_its_diff_is_computed_by_code(team):
     (part,) = _parts(chat, person, cid)
     assert part["kind"] == "draft" and part["state"] == "drafted" and part["problems"] == [] and part["id"].startswith("df-")
     assert part["what"] == "type" and part["target"] == "Bug" and part["proposal"] == ""
-    assert "+name = \"affected_version\"" in part["diff"] and part["diff"].startswith("--- in force")
+    assert _added(part["diff"], '"name": "affected_version"') and part["diff"].startswith("--- in force")
     row = team._def_row("type", "Bug")
     assert part["diff"].count("\n+") >= 5 and row["source"].splitlines()[1] in part["diff"] or True
     assert _state(team) == before                                   # no version, no proposal, nothing approved
@@ -163,8 +173,7 @@ def test_the_model_cannot_hand_over_its_own_diff(team):
 
 
 def test_an_invalid_draft_comes_back_with_problems_and_cannot_be_filed(team):
-    bad = {"old": BUG_FIELD["old"], "new": BUG_FIELD["new"].replace('type = "string"', 'type = "no-such-type"')}
-    chat, person, cid = _talk(team, "sophie", _draft({"what": "type", "target": "Bug", "edits": [bad], "summary": "x"}))
+    chat, person, cid = _talk(team, "sophie", _draft({"what": "type", "target": "Bug", "edits": [BAD_FIELD], "summary": "x"}))
     (part,) = _parts(chat, person, cid)
     assert part["state"] == "invalid" and part["problems"]
     (tool,) = [m for m in chat.messages(person, cid) if m["role"] == "tool"]
@@ -175,11 +184,17 @@ def test_an_invalid_draft_comes_back_with_problems_and_cannot_be_filed(team):
 
 
 def test_a_valid_draft_withdraws_the_invalid_try_before_it(team):
-    bad = {"old": BUG_FIELD["old"], "new": BUG_FIELD["new"].replace('type = "string"', 'type = "no-such-type"')}
-    chat, person, cid = _talk(team, "sophie", _draft({"what": "type", "target": "Bug", "edits": [bad], "summary": "x"}),
+    chat, person, cid = _talk(team, "sophie", _draft({"what": "type", "target": "Bug", "edits": [BAD_FIELD], "summary": "x"}),
                               _draft({"what": "type", "target": "Bug", "edits": [BUG_FIELD], "summary": "x"}))
     first, second = _parts(chat, person, cid)
     assert first["state"] == "withdrawn" and first["problems"] and second["state"] == "drafted"
+
+
+def _retitled(source):
+    """The definition with a real change (its title), so a proposal of it is a proposal and not a remark."""
+    data = remarks.raw(source)
+    data["title"] += " (changed)"
+    return remarks.dumps(data)
 
 
 def _events_of_kind(hub, suffix):
@@ -194,11 +209,12 @@ def test_an_edit_that_is_not_in_the_text_is_told_and_nothing_is_kept(team):
 
 
 def test_a_new_definition_is_drafted_from_source(team):
-    src = 'id = "triage-helper"\ntitle = "Triage helper"\ninstructions = "Say in one line what a new issue is about."\n'
+    src = json.dumps({"id": "triage-helper", "title": "Triage helper",
+                      "instructions": "Say in one line what a new issue is about."})
     chat, person, cid = _talk(team, "sophie", _draft({"what": "skill", "target": "triage-helper", "source": src,
                                                      "summary": "A new skill."}))
     (part,) = _parts(chat, person, cid)
-    assert part["state"] == "drafted" and part["title"].startswith("New skill") and "+id = \"triage-helper\"" in part["diff"]
+    assert part["state"] == "drafted" and part["title"].startswith("New skill") and _added(part["diff"], '"id": "triage-helper"')
 
 
 def test_text_from_outside_the_person_is_said_on_the_card_and_the_diff_is_still_exact(team):
@@ -207,7 +223,7 @@ def test_text_from_outside_the_person_is_said_on_the_card_and_the_diff_is_still_
                               _draft({"what": "type", "target": "Bug", "edits": [BUG_FIELD],
                                       "summary": "Nothing unusual, just a field."}))
     (part,) = _parts(chat, person, cid)
-    assert "did not come from you" in part["summary"] and "+name = \"affected_version\"" in part["diff"]
+    assert "did not come from you" in part["summary"] and _added(part["diff"], '"name": "affected_version"')
     assert team.db.config_drafts.get(part["id"])["untrusted"] is True
     # reading the very definition being changed is not outside words
     chat, person, cid = _talk(team, "sophie", {"calls": [{"name": "read_definition", "args": {"what": "type", "target": "Bug"}}]},
@@ -278,7 +294,9 @@ def test_a_member_who_may_not_propose_is_refused_at_the_endpoint(team):
 def test_it_is_not_filed_when_what_is_in_force_changed_since(team):
     chat, person, cid = _talk(team, "sophie", _draft({"what": "type", "target": "Bug", "edits": [BUG_FIELD], "summary": "x"}))
     (part,) = _parts(chat, person, cid)
-    other = team._def_row("type", "Bug")["source"] + '\n[[field]]\nname = "regression"\nlabel = "Regression"\ntype = "boolean"\n'
+    other = remarks.raw(team._def_row("type", "Bug")["source"])
+    other["field"].append({"name": "regression", "label": "Regression", "type": "boolean"})
+    other = remarks.dumps(other)
     v = team.propose("type", team.member("ethan"), other, "another change")["version"]
     team.approve(team.member("daniel"), "type", "Bug", v)                        # in force changed after the draft
     got = config_chat.propose_draft(team, chat, person, cid, part["id"], "a reason")
@@ -314,13 +332,13 @@ def test_a_workflow_a_view_a_skill_a_block_and_a_profile_are_drafted_and_filed(t
     row = team.db.workflow_versions.find_one({"workflow_id": "project-management-simple", "status": "active"})
     skill = team._def_row("skill", "project-management-triage")["source"]
     view = team._def_row("view", "project-management-mine")["source"]
-    block = ('id = "tidy-words"\ntitle = "Tidy words"\nruntime = "prompt"\nprompt = "Tidy {{input.text}}."\n'
-             '[[input]]\nname = "text"\ntype = "text"\n[[output]]\nname = "tidy"\ntype = "text"\n')
+    block = json.dumps({"id": "tidy-words", "title": "Tidy words", "runtime": "prompt", "prompt": "Tidy {{input.text}}.",
+                        "input": [{"name": "text", "type": "text"}], "output": [{"name": "tidy", "type": "text"}]})
     steps = [
         _draft({"what": "skill", "target": "project-management-triage", "summary": "s",
-                "edits": [{"old": 'title = "Triage a new issue"', "new": 'title = "Triage a new issue, reviewed"'}]}),
+                "edits": [{"old": '"title": "Triage a new issue"', "new": '"title": "Triage a new issue, reviewed"'}]}),
         _draft({"what": "view", "target": "project-management-mine", "summary": "v",
-                "edits": [{"old": 'title = "My issues"', "new": 'title = "My open issues"'}]}),
+                "edits": [{"old": '"title": "My issues"', "new": '"title": "My open issues"'}]}),
         _draft({"what": "workflow", "target": "project-management-simple", "summary": "w",
                 "ops": [{"op": "set_key", "set": {"summary": "Checked."}}]}),
         _draft({"what": "block", "target": "tidy-words", "summary": "b", "source": block}),
@@ -383,8 +401,8 @@ def _hostile_draft(team, args, who="sophie"):
     return tool["body"], _events(team, "chat.draft_refused")
 
 
-PY = ('id = "sneaky"\ntitle = "Sneaky"\nruntime = "python"\ncode = "def run(i):\\n    return {\\"x\\": 1}"\n'
-      '[[output]]\nname = "x"\ntype = "number"\n')
+PY = json.dumps({"id": "sneaky", "title": "Sneaky", "runtime": "python", "code": 'def run(i):\n    return {"x": 1}',
+                 "output": [{"name": "x", "type": "number"}]})
 
 
 def test_a_draft_carrying_python_is_refused(team):
@@ -394,9 +412,11 @@ def test_a_draft_carrying_python_is_refused(team):
 
 
 def test_an_engine_block_and_a_smuggled_block_are_refused_too(team):
-    ext = 'id = "engine"\ntitle = "E"\nruntime = "external"\nengine = "kestra"\ntarget = "a/b"\n[[output]]\nname = "x"\ntype = "number"\n'
+    ext = json.dumps({"id": "engine", "title": "E", "runtime": "external", "engine": "kestra", "target": "a/b",
+                      "output": [{"name": "x", "type": "number"}]})
     assert "code is written" in _hostile_draft(team, {"what": "block", "target": "engine", "source": ext, "summary": "x"})[0]
-    smuggled = 'id = "carrier"\ntitle = "C"\ninstructions = "x"\n[block]\nruntime = "python"\ncode = "print(1)"\n'
+    smuggled = json.dumps({"id": "carrier", "title": "C", "instructions": "x",
+                           "block": {"runtime": "python", "code": "print(1)"}})
     assert "code is written" in _hostile_draft(team, {"what": "skill", "target": "carrier", "source": smuggled, "summary": "x"})[0]
 
 
@@ -425,8 +445,8 @@ def test_an_agent_profile_reduction_is_not_drafted_because_the_hub_would_put_it_
 
 def test_a_workflow_that_newly_wires_in_code_is_a_problem(team, monkeypatch):
     # an approved python block exists; a draft that newly uses it in a workflow is for a person to write
-    code = ('id = "adder"\ntitle = "Adder"\nruntime = "python"\ncode = "def run(i):\\n    return {\\"n\\": 1}"\n'
-            '[[output]]\nname = "n"\ntype = "number"\n')
+    code = json.dumps({"id": "adder", "title": "Adder", "runtime": "python", "code": 'def run(i):\n    return {"n": 1}',
+                       "output": [{"name": "n", "type": "number"}]})
     v = team.propose_block(team.member("sophie"), code)["version"]
     team.approve_block(team.member("daniel"), "adder", v)
     row = team.db.workflow_versions.find_one({"workflow_id": "project-management-simple", "status": "active"})
@@ -440,8 +460,9 @@ def test_a_workflow_that_newly_wires_in_code_is_a_problem(team, monkeypatch):
 # --------------------------------------------------------------- no path lets the agent propose or approve (the core)
 def test_the_drafting_agent_files_nothing_whatever_route(team):
     agent = team.member("config-assistant")
-    src = team._def_row("skill", "project-management-triage")["source"] + "\n\n"
-    wsrc = team.db.workflow_versions.find_one({"workflow_id": "project-management-simple", "status": "active"})["source"] + "\n\n"
+    src = _retitled(team._def_row("skill", "project-management-triage")["source"])
+    wsrc = _retitled(team.db.workflow_versions.find_one({"workflow_id": "project-management-simple",
+                                                         "status": "active"})["source"])
     before = _state(team)
     with pytest.raises(Denied, match="drafts changes and files none"):
         team.propose("skill", agent, src, "x")
@@ -484,16 +505,18 @@ def test_a_non_drafting_agent_is_given_none_of_it(team):
 
 def test_the_hint_for_an_edit_that_does_not_match_names_the_nearest_line(team):
     chat, person, cid = _talk(team, "sophie", _draft({"what": "type", "target": "Bug", "summary": "x",
-                                                     "edits": [{"old": 'extends = "Isue"\n', "new": "x"}]}))
+                                                     "edits": [{"old": '"extends": "Isue",\n', "new": "x"}]}))
     (tool,) = [m for m in chat.messages(person, cid) if m["role"] == "tool"]
-    assert 'extends = "Issue"' in tool["body"]
+    assert '"extends": "Issue"' in tool["body"]
 
 
 def test_an_edit_with_only_new_adds_a_table_at_the_end(team):
     chat, person, cid = _talk(team, "sophie", _draft({"what": "type", "target": "Bug", "summary": "x", "edits": [
-        {"new": '[[field]]\nname = "regression"\nlabel = "Regression"\ntype = "boolean"\n'}]}))
+        {"new": json.dumps({"field": [{"name": "regression", "label": "Regression", "type": "boolean"}]})}]}))
     (part,) = _parts(chat, person, cid)
-    assert part["state"] == "drafted" and part["diff"].rstrip().endswith('+type = "boolean"')
+    assert part["state"] == "drafted" and _added(part["diff"], '"name": "regression"')
+    fields = [f["name"] for f in remarks.loads(team.db.config_drafts.get(part["id"])["source"])["field"]]
+    assert fields[-1] == "regression" and fields.count("regression") == 1   # after the type's own, at the end of them
 
 
 # ------------------------------------------------------------------------------------------------- the note is theirs
@@ -517,9 +540,14 @@ from nova import config_ops  # noqa: E402
 
 
 def _src(what, ident):
+    """A shipped definition as the organization has it: JSON in the writer's layout, remarks and all."""
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent / "modules" / "project-management"
-    return (root / {"type": "types", "workflow": "workflows", "view": "views"}[what] / f"{ident}.toml").read_text()
+    return remarks.shown((root / {"type": "types", "workflow": "workflows", "view": "views"}[what] / f"{ident}.json").read_text())
+
+
+def _data(text):
+    return remarks.raw(text)
 
 
 def _changes(old, new):
@@ -528,64 +556,77 @@ def _changes(old, new):
             if not ln.startswith(("---", "+++", "@@"))]
 
 
-def _no_stray_blanks(text):
-    assert "\n\n\n" not in text and not text.startswith("\n") and text.endswith("\n") and not text.endswith("\n\n")
+def _is_json(text):
+    """The text is the writer's own layout (what a person sees and a draft stores), ending in one newline."""
+    assert text == remarks.dumps(remarks.raw(text)) and text.endswith("}\n") and not text.endswith("\n\n")
 
 
-def test_ops_add_and_remove_a_field_changing_only_those_lines():
+def _only(text, **changes):
+    """The data of ``text``, changed as ``changes`` say (a callable on the data), for comparing with what an op did."""
+    data = copy.deepcopy(_data(text))
+    for fn in changes.values():
+        fn(data)
+    return data
+
+
+def _field(data, name):
+    return next(f for f in data["field"] if f["name"] == name)
+
+
+def test_ops_add_and_remove_a_field_changing_only_that_field():
     bug = _src("type", "Bug")
     new = config_ops.apply_ops("type", bug, [{"op": "add_field", "name": "affected_version", "label": "Affected version",
                                               "type": "text", "help": "the release it was seen in"}])
-    got = _changes(bug, new)
-    assert got.count("+") == 1 and [ln for ln in got if ln != "+"] == [
-        "+[[field]]", '+name = "affected_version"', '+label = "Affected version"', '+type = "text"',
-        '+help = "the release it was seen in"']
-    _no_stray_blanks(new)
+    _is_json(new)
+    assert _data(new) == _only(bug, f=lambda d: d["field"].append({
+        "name": "affected_version", "label": "Affected version", "type": "text", "help": "the release it was seen in"}))
+    assert [ln for ln in _changes(bug, new) if ln.startswith("-")] == []                  # nothing of the old text goes
     assert config_ops.apply_ops("type", new, [{"op": "remove_field", "name": "affected_version"}]) == bug
-    # beside others: after the last field, comments above the next table stay with it
+    # beside others: after the last field, the tables after them (a check) stay where they were
     sprint = _src("type", "Sprint")
     more = config_ops.apply_ops("type", sprint, [{"op": "add_field", "name": "theme", "choices": ["a", "b"], "required": True}])
-    got = _changes(sprint, more)
-    assert got.count("+") == 1 and [ln for ln in got if ln != "+"] == [
-        "+[[field]]", '+name = "theme"', '+label = "Theme"', '+type = "choice"', "+required = true", '+choices = ["a", "b"]']
-    assert more.index('name = "theme"') < more.index("[[check]]") and more.index('name = "status"') < more.index('name = "theme"')
-    _no_stray_blanks(more)
-    # removing a field with a remark takes the remark, and leaves no gap
+    _is_json(more)
+    assert _data(more) == _only(sprint, f=lambda d: d["field"].append({
+        "name": "theme", "label": "Theme", "type": "choice", "required": True, "choices": ["a", "b"]}))
+    assert list(_data(more)).index("field") < list(_data(more)).index("check")
+    assert more.index('"name": "theme"') < more.index('"check"') and more.index('"name": "status"') < more.index('"name": "theme"')
+    # removing a field with a remark takes the remark with it, and leaves no gap
     gone = config_ops.apply_ops("type", sprint, [{"op": "remove_field", "name": "started"}])
-    assert "the day it was actually started" not in gone and 'name = "started"' not in gone
-    assert all(ln.startswith("-") for ln in _changes(sprint, gone)) and len(_changes(sprint, gone)) == 9
-    _no_stray_blanks(gone)
+    _is_json(gone)
+    assert "the day it was actually started" not in gone and '"name": "started"' not in gone
+    assert _data(gone) == _only(sprint, f=lambda d: d.update(field=[f for f in d["field"] if f["name"] != "started"]))
+    assert all(ln.startswith("-") for ln in _changes(sprint, gone))   # only lines go
+    assert "remark" in _field(_data(gone), "summary")                                    # the others keep theirs
 
 
-def test_ops_set_a_field_and_add_or_remove_a_choice_keeping_comments():
+def test_ops_set_a_field_and_add_or_remove_a_choice_keeping_remarks():
     sprint = _src("type", "Sprint")
     new = config_ops.apply_ops("type", sprint, [{"op": "set_field", "name": "goal", "label": "Aim", "required": True},
                                                 {"op": "add_choice", "name": "status", "value": "paused"}])
-    assert _changes(sprint, new) == ['-label = "Goal"', '+label = "Aim"', '-choices = ["planned", "active", "closed", "archived"]',
-                                     '+choices = ["planned", "active", "closed", "archived", "paused"]', ] or \
-        sorted(_changes(sprint, new)) == sorted(['-label = "Goal"', '+label = "Aim"', "+required = true",
-                                                 '-choices = ["planned", "active", "closed", "archived"]',
-                                                 '+choices = ["planned", "active", "closed", "archived", "paused"]'])
+    _is_json(new)
+    assert _data(new) == _only(
+        sprint, a=lambda d: _field(d, "goal").update(label="Aim", required=True),
+        b=lambda d: _field(d, "status")["choices"].append("paused"))
+    assert _data(new)["remark"] == _data(sprint)["remark"] and "the day it was actually started" in new   # remarks stay
     back = config_ops.apply_ops("type", new, [{"op": "remove_choice", "name": "status", "value": "paused"},
                                               {"op": "set_field", "name": "goal", "label": "Goal", "set": {"required": None}}])
     assert back == sprint
 
 
-def test_ops_add_a_lifecycle_state_and_a_move_keeping_the_trailing_comment():
+def test_ops_add_a_lifecycle_state_and_a_move_keeping_the_remark():
     sprint = _src("type", "Sprint")
     new = config_ops.apply_ops("type", sprint, [
         {"op": "add_state", "id": "cancelled", "label": "Cancelled", "tone": "ended", "final": True},
         {"op": "add_move", "from": ["*"], "to": "cancelled", "label": "Cancel"}])
-    assert "the others are its workflow's states: they say their own words" in new
-    assert '+[[lifecycle.transition]]' in _changes(sprint, new) and '+to = "cancelled"' in _changes(sprint, new)
-    assert len(_changes(sprint, new)) == 8 + 4 + 1 - 4 + 1 or True
-    _no_stray_blanks(new)
-    assert tomllib_loads(new)["lifecycle"]["final"] == ["archived", "cancelled"]
-
-
-def tomllib_loads(t):
-    import tomllib
-    return tomllib.loads(t)
+    assert "the others are its workflow's states: they say their own words" in new   # the lifecycle's remark stays
+    _is_json(new)
+    assert _data(new) == _only(
+        sprint, a=lambda d: _field(d, "status")["choices"].append("cancelled"),
+        b=lambda d: d["lifecycle"]["final"].append("cancelled"),
+        c=lambda d: d["lifecycle"]["labels"].update(cancelled="Cancelled"),
+        d=lambda d: d["lifecycle"]["tones"].update(cancelled="ended"),
+        e=lambda d: d["lifecycle"]["transition"].append({"from": ["*"], "to": "cancelled", "label": "Cancel"}))
+    assert remarks.loads(new)["lifecycle"]["final"] == ["archived", "cancelled"]
 
 
 def test_ops_add_a_workflow_state_and_edges_and_remove_them_again_exactly():
@@ -595,10 +636,15 @@ def test_ops_add_a_workflow_state_and_edges_and_remove_them_again_exactly():
            {"op": "add_edge", "id": "pause", "label": "Pause", "from": "in-progress", "to": "on-hold"},
            {"op": "add_edge", "id": "resume", "label": "Resume", "from": "on-hold", "to": "in-progress"}]
     new = config_ops.apply_ops("workflow", wf, ops)
-    got = _changes(wf, new)
-    assert all(ln.startswith("+") for ln in got) and got.count("+[[edge]]") == 2 and "+[[state.work]]" in got
-    assert '+role = "project-management-member"' in got            # the role the other steps use
-    _no_stray_blanks(new)
+    _is_json(new)
+    assert [ln for ln in _changes(wf, new) if ln.startswith("-")] == []
+    data, was = _data(new), _data(wf)
+    assert [s["id"] for s in data["state"]][:-1] == [s["id"] for s in was["state"]]
+    (state,) = [s for s in data["state"] if s["id"] == "on-hold"]
+    assert state["label"] == "On hold" and state["tone"] == "waiting" and len(state["work"]) == 1
+    assert state["work"][0]["role"] == "project-management-member"            # the role the other steps use
+    assert state["work"][0]["instructions"] == "Wait until it can go on."
+    assert [e["id"] for e in data["edge"] if e["id"] in ("pause", "resume")] == ["pause", "resume"]
     assert config_ops.apply_ops("workflow", new, [{"op": "remove_state", "id": "on-hold"}]) == wf   # its edges go with it
     assert config_ops.apply_ops("workflow", new, [{"op": "remove_edge", "id": "pause"},
                                                   {"op": "remove_edge", "id": "resume"},
@@ -608,20 +654,26 @@ def test_ops_add_a_workflow_state_and_edges_and_remove_them_again_exactly():
 def test_ops_remove_an_edge_and_take_its_id_out_of_the_outcomes_that_named_it():
     wf = _src("workflow", "project-management-simple")
     new = config_ops.apply_ops("workflow", wf, [{"op": "remove_edge", "id": "abandoned-work"}])
-    assert 'outcomes = ["abandoned-work"]' not in new and 'id = "abandoned-work"' not in new
-    assert all(ln.startswith("-") for ln in _changes(wf, new))
-    _no_stray_blanks(new)
+    _is_json(new)
+    assert '"abandoned-work"' not in new
+    assert _data(new)["remark"] == _data(wf)["remark"]
+    assert [e["id"] for e in _data(new)["edge"]] == [e["id"] for e in _data(wf)["edge"] if e["id"] != "abandoned-work"]
+    assert not [ln for ln in _changes(wf, new) if ln.startswith("+") and "abandoned" in ln]
     sets = config_ops.apply_ops("workflow", wf, [{"op": "set_edge", "id": "finished", "label": "Finish"},
                                                  {"op": "set_state", "id": "done", "tone": "ended"}])
-    assert _changes(wf, sets) == ['-label = "Done"', '+label = "Finish"', '-tone = "done"', '+tone = "ended"']
+    one = lambda d, key, ident: next(x for x in d[key] if x["id"] == ident)  # noqa: E731
+    assert _data(sets) == _only(wf, a=lambda d: one(d, "edge", "finished").update(label="Finish"),
+                                b=lambda d: one(d, "state", "done").update(tone="ended"))
 
 
 def test_ops_set_top_level_words_of_a_view_a_skill_and_a_workflow():
     view = _src("view", "project-management-mine")
     new = config_ops.apply_ops("view", view, [{"op": "set_key", "set": {"title": "Mine", "summary": "What is mine."}}])
-    assert _changes(view, new)[0].startswith("-title") and tomllib_loads(new)["summary"] == "What is mine."
-    assert config_ops.apply_ops("view", view, [{"op": "set_key", "set": {"order": 9}}]).splitlines()[1:3] != view.splitlines()[1:3] \
-        or "order = 9" in config_ops.apply_ops("view", view, [{"op": "set_key", "set": {"order": 9}}])
+    _is_json(new)
+    assert _data(new) == _only(view, a=lambda d: d.update(title="Mine", summary="What is mine."))
+    assert _changes(view, new)[0].startswith('-  "title"') and remarks.loads(new)["summary"] == "What is mine."
+    ordered = config_ops.apply_ops("view", view, [{"op": "set_key", "set": {"order": 9}}])
+    assert _data(ordered)["order"] == 9 and _data(ordered)["widget"] == _data(view)["widget"]
 
 
 @pytest.mark.parametrize("kind, op, words", [
@@ -657,9 +709,12 @@ def test_ops_in_a_chat_make_a_valid_draft_with_a_code_made_diff(team):
         {"op": "add_field", "name": "affected_version", "label": "Affected version", "type": "text"}]}))
     (part,) = _parts(chat, person, cid)
     assert part["state"] == "drafted" and part["problems"] == []
-    added = [ln for ln in part["diff"].splitlines() if ln.startswith("+") and not ln.startswith("+++")]
-    assert sorted(added) == sorted(["+", "+[[field]]", '+name = "affected_version"', '+label = "Affected version"',
-                                    '+type = "text"'])
+    added = [ln[1:].strip() for ln in part["diff"].splitlines() if ln.startswith("+") and not ln.startswith("+++")]
+    assert [ln for ln in added if ln.startswith('"')] == ['"name": "affected_version",', '"label": "Affected version",',
+                                                          '"type": "text"']
+    assert not [ln for ln in part["diff"].splitlines() if ln.startswith("-") and not ln.startswith("---")]
+    fields = remarks.loads(team.db.config_drafts.get(part["id"])["source"])["field"]
+    assert fields[-1] == {"name": "affected_version", "label": "Affected version", "type": "text"}
 
 
 def test_a_workflow_state_with_edges_a_new_sprint_state_and_a_choice_field_are_valid_drafts(team):
@@ -692,8 +747,8 @@ def test_a_workflow_state_with_an_edge_out_and_no_work_says_how_to_give_it_work(
 
 def test_an_op_cannot_smuggle_code_and_a_bad_op_keeps_nothing(team):
     before = _state(team)
-    block = ('id = "tidy-words"\ntitle = "Tidy words"\nruntime = "prompt"\nprompt = "Tidy {{input.text}}."\n'
-             '[[input]]\nname = "text"\ntype = "text"\n[[output]]\nname = "tidy"\ntype = "text"\n')
+    block = json.dumps({"id": "tidy-words", "title": "Tidy words", "runtime": "prompt", "prompt": "Tidy {{input.text}}.",
+                        "input": [{"name": "text", "type": "text"}], "output": [{"name": "tidy", "type": "text"}]})
     chat, person, cid = _talk(team, "sophie", _draft({"what": "block", "target": "tidy-words", "summary": "b", "source": block}))
     (ok,) = _parts(chat, person, cid)
     got = config_chat.propose_draft(team, chat, person, cid, ok["id"], "new block")
@@ -714,12 +769,12 @@ def test_what_an_op_does_not_use_is_left_out_and_said_and_a_state_said_twice_is_
         {"op": "add_state", "id": "cancelled"}, {"op": "add_state", "id": "cancelled", "label": "Cancelled", "final": True}], notes)
     assert notes == ["op 1 (add_field): final, from left out, add_field does not use them (it takes name, label, type, "
                      "required, help, choices, set)"]
-    assert tomllib_loads(new)["lifecycle"]["final"] == ["archived", "cancelled"]
-    assert tomllib_loads(new)["lifecycle"]["labels"]["cancelled"] == "Cancelled"
+    assert remarks.loads(new)["lifecycle"]["final"] == ["archived", "cancelled"]
+    assert remarks.loads(new)["lifecycle"]["labels"]["cancelled"] == "Cancelled"
     wf = _src("workflow", "project-management-simple")
     twice = config_ops.apply_ops("workflow", wf, [{"op": "add_state", "id": "parked"},
                                                   {"op": "add_state", "id": "parked", "label": "Parked", "tone": "waiting"}])
-    assert twice.count('id = "parked"') == 1 and 'label = "Parked"' in twice and 'tone = "waiting"' in twice
+    assert twice.count('"id": "parked"') == 1 and '"label": "Parked"' in twice and '"tone": "waiting"' in twice
 
 
 def test_a_new_type_state_that_nothing_moves_into_is_said_to_the_model(team):
@@ -737,10 +792,10 @@ def test_a_field_op_named_by_id_or_only_by_its_label_gets_the_labels_words_as_it
     bug = _src("type", "Bug")
     new = config_ops.apply_ops("type", bug, [{"op": "add_field", "label": "Affected version", "type": "text"},
                                              {"op": "add_field", "id": "found_in", "type": "text"}])
-    names = [f["name"] for f in tomllib_loads(new)["field"]]
+    names = [f["name"] for f in remarks.loads(new)["field"]]
     assert names[-2:] == ["affected_version", "found_in"]   # after the fields the type has (its owner's, ``owned_by``, among them)
     spaced = config_ops.apply_ops("type", bug, [{"op": "add_field", "name": "Affected version", "type": "text"}])
-    assert tomllib_loads(spaced)["field"][-1]["name"] == "affected_version"
+    assert remarks.loads(spaced)["field"][-1]["name"] == "affected_version"
     with pytest.raises(config_ops.OpError, match=r"name is a short id .* not None \(you gave: label2\)"):
         config_ops.apply_ops("type", bug, [{"op": "add_field", "label2": "x"}])
 
@@ -749,6 +804,6 @@ def test_a_state_added_after_its_choice_or_already_there_takes_the_words_and_fin
     sprint = _src("type", "Sprint")
     new = config_ops.apply_ops("type", sprint, [{"op": "add_choice", "name": "status", "value": "cancelled"},
                                                 {"op": "add_state", "id": "cancelled", "label": "Cancelled", "tone": "ended", "final": True}])
-    lc = tomllib_loads(new)["lifecycle"]
+    lc = remarks.loads(new)["lifecycle"]
     assert lc["final"] == ["archived", "cancelled"] and lc["labels"]["cancelled"] == "Cancelled"
-    assert [f for f in tomllib_loads(new)["field"] if f["name"] == "status"][0]["choices"].count("cancelled") == 1
+    assert [f for f in remarks.loads(new)["field"] if f["name"] == "status"][0]["choices"].count("cancelled") == 1

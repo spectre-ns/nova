@@ -99,7 +99,7 @@ def test_the_module_is_version_10_and_its_types_fit_their_workflows(quality):
                           ("ManagementReview", "qms-management-review", "MR")):
         rt = hub.record_type(tid)
         assert rt.key == key and rt.data_class == "quality" and rt.workflow["id"] == wid
-        written = schema.parse((mod.dir / "types" / f"{tid}.toml").read_text())  # as written, as installing checks it
+        written = schema.parse((mod.dir / "types" / f"{tid}.json").read_text())  # as written, as installing checks it
         assert catalog.lifecycle_fit(written, hub._own_workflow(rt)) == []
     assert {"internal-auditor", "top-management", "quality-manager"} <= {r["id"] for r in hub.roles()}
 

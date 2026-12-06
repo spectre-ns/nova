@@ -13,7 +13,7 @@ import pytest
 
 from conftest import M, follow_up_run, item_for, quiet, run_of, visit_run
 from nova.agents.runner import AgentRunner, HttpClient, Refused
-from nova import decimals
+from nova import decimals, remarks
 from nova.hub import Denied, Invalid
 from nova.web.server import App, Redirect, make_handler
 
@@ -475,7 +475,9 @@ def test_a_manager_changes_a_record_type_from_the_web(hub, server):
     src = next(v for v in hub.definition_versions("type", "Document") if v["status"] == "active")["source"]
     bad = call(server, "POST", "/define/types/propose", rana, form={"source": "id = 3", "note": "x"})[1]
     assert "It was not saved" in bad
-    new = src + '\n[[field]]\nname = "owner_note"\nlabel = "Owner note"\ntype = "text"\n'
+    data = remarks.raw(src)
+    data["field"].append({"name": "owner_note", "label": "Owner note", "type": "text"})
+    new = remarks.dumps(data)
     code, _ = call(server, "POST", "/define/types/propose", rana, form={"source": new, "note": "add a note"})
     assert code == 303
     ver = next(v for v in hub.definition_versions("type", "Document") if v["status"] == "proposed")["version"]
@@ -531,12 +533,12 @@ def _textarea(page, name):
     return html.unescape(re.search(rf'<textarea name="{name}"[^>]*>(.*?)</textarea>', page, re.S).group(1))
 
 
-def test_the_type_builder_round_trips_through_toml(hub, server):
-    """The form is the default editor; "Edit as TOML" gives the text the validator checks, and back to the form gives
+def test_the_type_builder_round_trips_through_json(hub, server):
+    """The form is the default editor; "Edit as JSON" gives the text the validator checks, and back to the form gives
     the same form: nothing is lost either way."""
     rana = _modules(hub, server)
     code, page = call(server, "GET", "/define/types/Document/edit", rana)
-    assert code == 200 and 'id="type-builder"' in page and "Edit as TOML" in page
+    assert code == 200 and 'id="type-builder"' in page and "Edit as JSON" in page
     # its workflow's edges are its moves too: said, with where they are changed, above the moves people make by hand
     assert page.index('href="/workflows/dms-document"') < page.index('id="b-lc-trans"')
     assert "Not by hand (a workflow or a signature)" in page
@@ -546,7 +548,7 @@ def test_the_type_builder_round_trips_through_toml(hub, server):
     code, page = call(server, "POST", "/define/types/build", rana, form=form + [("op", "toml")])
     assert code == 200
     source = _textarea(page, "source")
-    doc = __import__("tomllib").loads(source)
+    doc = remarks.loads(source)
     assert doc["id"] == "Document" and doc["field"]
     assert any(t.get("requires") == ["obsolete_reason"] == t.get("asks") for t in doc["lifecycle"]["transition"])
     code, page = call(server, "POST", "/define/types/build", rana,
@@ -593,19 +595,26 @@ def test_the_editors_show_what_a_module_added_but_never_let_it_be_changed(hub, s
     assert ("f.0.name", "site") not in form and not any(v == "site" for k, v in form if k.endswith(".name"))
     toml = call(server, "GET", "/define/types/Document/edit?as=toml", rana)[1]
     own = _textarea(toml, "source")
-    assert "# >>>" not in own and "From modules" in toml
+    assert "added_by" not in own and "From modules" in toml   # the organization's own part: what a module added is not in it
     full = next(v for v in hub.definition_versions("type", "Document") if v["status"] == "active")["source"]
-    altered = full.replace('choices = ["north", "south"]', 'choices = ["north", "east"]')
+    assert '"added_by": "dms-site"' in full and '"choices": ["north", "south"]' in full
+    altered = full.replace('"choices": ["north", "south"]', '"choices": ["north", "east"]')
     code, page = call(server, "POST", "/define/types/propose", rana, form={"source": altered, "note": "x"})
     assert code == 200 and "It was not saved" in page and "cannot be changed here" in html.unescape(page)
-    redefined = own + '\n[[field]]\nname = "site"\ntype = "string"\n'
+    redefined = remarks.raw(own)
+    redefined["field"].append({"name": "site", "type": "string"})
+    redefined = remarks.dumps(redefined)
     page = call(server, "POST", "/define/types/propose", rana, form={"source": redefined, "note": "x"})[1]
     assert "added by the dms-site module" in html.unescape(page)
     assert not any(v["status"] == "proposed" for v in hub.definition_versions("type", "Document"))
     code, page = call(server, "POST", "/define/types/build", rana, form=form + [("note", "same"), ("op", "propose")])
-    assert code == 303  # the organization's own part, proposed from the form: the module's part comes back on its own
-    prop = next(v for v in hub.definition_versions("type", "Document") if v["status"] == "proposed")["source"]
-    assert "# >>> added by the dms-site module" in prop and 'name = "site"' in prop
+    assert code == 303  # the organization's own part, filed from the form: the module's part comes back on its own
+    # nothing in it changes the meaning, so a person who owns policy has it in force at once, as a remarked version
+    latest = hub.definition_versions("type", "Document")[0]
+    assert latest["status"] == "active" and latest["version"] > 1 and not any(
+        v["status"] == "proposed" for v in hub.definition_versions("type", "Document"))
+    prop = latest["source"]
+    assert '"added_by": "dms-site"' in prop and '"name": "site"' in prop
 
 
 def test_views_show_in_the_sidebar_and_work_starts_about_any_record(hub, server):
@@ -1598,7 +1607,7 @@ def test_the_type_builder_says_what_a_type_is_a_kind_of_and_whether_it_is_abstra
     form = [(k, v) for k, v in _BuilderForm(call(server, "GET", "/define/types/Errand/edit", rana)[1]).pairs]
     source = _textarea(call(server, "POST", "/define/types/build", rana,
                             form=form + [("t.abstract", "1"), ("op", "toml")])[1], "source")
-    doc = __import__("tomllib").loads(source)
+    doc = remarks.loads(source)
     assert doc["abstract"] is True and "extends" not in doc
 
 

@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+import defs
 from conftest import quiet, snapshot_hub
 from nova.agents.runner import run_all_local
 from nova.hub import Denied
@@ -162,14 +163,13 @@ def test_a_pack_for_another_contract_is_refused(tmp_path):
     from nova.pack import load
     d = tmp_path / "acct"
     shutil.copytree(PACK, d)
-    toml = (d / "pack.toml").read_text()
-    (d / "pack.toml").write_text(toml.replace('requires_core = "1"', 'requires_core = "2"'))
+    defs.edit(d / "pack", lambda data: data["organization"].update(requires_core="2"))
     with pytest.raises(ValueError, match="data contract 2; this core keeps 1"):
         load(str(d))
     from nova import contract
     major, minor = map(int, contract.CORE_CONTRACT.split("."))
     newer = f"{major}.{minor + 1}"  # a minor the core has not reached yet (not a fixed number: the core keeps moving)
-    (d / "pack.toml").write_text(toml.replace('requires_core = "1"', f'requires_core = "{newer}"'))
+    defs.edit(d / "pack", lambda data: data["organization"].update(requires_core=newer))
     with pytest.raises(ValueError, match=f"needs the core's data contract {newer}"):
         load(str(d))
     # versions compare as numbers, not as text: 1.9 is older than 1.10, and 1.10 older than 1.11

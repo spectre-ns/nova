@@ -1,4 +1,4 @@
-"""Record is the root of every record type: ``nova/base/Record.toml`` is abstract and keeps no fields; the core's base
+"""Record is the root of every record type: ``nova/base/Record.json`` is abstract and keeps no fields; the core's base
 types (Page, Subject, Booking, Restriction) extend it; a type that extends nothing is under it; everything is a Record,
 but Record is never a family root (keys and counters stay per chain); depth counts from Record everywhere."""
 
@@ -7,7 +7,7 @@ import tomllib
 import pytest
 
 from conftest import M
-from nova import schema
+from nova import remarks, schema
 from nova.hub import Invalid
 
 THING = 'id = "Thing"\ndata_class = "clinic-clinical"\nkey = "THG"\n[[field]]\nname = "name"\n'
@@ -34,15 +34,17 @@ def test_record_is_an_abstract_root_with_no_fields():
 
 def test_core_base_types_extend_record_but_do_not_list_it_as_an_ancestor():
     for name in ("Page", "Subject", "Booking", "Restriction"):
-        text = (schema.BASE_DIR / f"{name}.toml").read_text()
-        assert tomllib.loads(text)["extends"] == "Record"
+        text = (schema.BASE_DIR / f"{name}.json").read_text()
+        assert remarks.loads(text)["extends"] == "Record"
         b = schema.bases()[name]
         assert b.ancestors == () and b.base is None and b.depth == 1
         assert b.is_a("Record") and b.is_a("*") and b.is_a(name)
 
 
 def test_a_core_base_type_extends_only_record():
-    text = (schema.BASE_DIR / "Page.toml").read_text().replace('extends = "Record"', 'extends = "Subject"')
+    data = remarks.loads((schema.BASE_DIR / "Page.json").read_text())
+    data["extends"] = "Subject"
+    text = remarks.dumps(data)
     with pytest.raises(schema.DefinitionError, match="extends only Record"):
         schema.parse(text, base_ok=True)
 

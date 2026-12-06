@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from conftest import M
-from nova import mcp
+from nova import mcp, remarks
 from nova.hub import Denied
 from nova.web.server import App, make_handler
 
@@ -296,7 +296,9 @@ def test_an_approved_definition_change_changes_the_tools(hub, server):
     _, _, body = rpc(server, "clinic", tok, "tools/list", headers=sess)
     before = {t["name"]: t for t in json.loads(body)["result"]["tools"]}
     assert "plan_code" not in before["create_coverage"]["inputSchema"]["properties"]
-    src = hub.record_type("Coverage").source + '\n[[field]]\nname = "plan_code"\nlabel = "Plan code"\n'
+    data = remarks.raw(hub.record_type("Coverage").source)
+    data["field"].append({"name": "plan_code", "label": "Plan code"})
+    src = remarks.dumps(data)
     p = hub.propose("type", M(hub, "scribe-agent"), src, "add a plan code")
     assert "plan_code" not in mcp.tools(hub, "clinic", M(hub, "jo"))[0]["inputSchema"]["properties"]  # proposed only
     st, _, body = rpc(server, "clinic", tok, "ping", headers=sess)
@@ -451,7 +453,7 @@ def test_an_agents_decision_is_only_a_proposal_its_sponsor_signs(hub):
 def test_the_mcp_core_names_no_module_or_organization(hub):
     import nova
     from nova import pack as packmod
-    words = set(packmod.MODULES_DIR.glob("*/module.toml"))
+    words = set(packmod.MODULES_DIR.glob("*/module.json"))
     banned = {d.parent.name for d in words} | {"Document", "Patient", "clinic"}
     root = Path(nova.__file__).parent
     for f in (root / "mcp.py", root / "mcp_bridge.py", root / "web" / "mcp_pages.py", root / "chat.py"):

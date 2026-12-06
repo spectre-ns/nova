@@ -8,10 +8,10 @@ return by the bookkeeping agent, from what was read of it alone (never its words
 as money in, and only on the client's own schedules. A return counts a receipt placed, and waits for one not read or
 placed yet. A photo the slip reader finds is a store's receipt becomes a Receipt; a text PDF of one is sorted as one."""
 
-import tomllib
 from decimal import Decimal
 from pathlib import Path
 
+import defs
 from conftest import acct, quiet
 from test_accounting_office import _signed_up, _the_return
 from test_accounting_office import firm  # noqa: F401 - firm is a fixture: the accounting firm's hub
@@ -51,9 +51,9 @@ def _receipts(firm, cref):
 
 def test_a_receipt_s_categories_are_the_statement_s(firm):
     mod = acct(firm)
-    skill = tomllib.loads((MODULE_DIR / "skills" / "accounting-receipt-categorise.toml").read_text())
+    skill = defs.meaning(MODULE_DIR / "skills" / "accounting-receipt-categorise")
     assert tuple(next(o for o in skill["output"] if o["name"] == "category")["choices"]) == mod.CATEGORIES
-    rtype = tomllib.loads((MODULE_DIR / "types" / "Receipt.toml").read_text())
+    rtype = defs.meaning(MODULE_DIR / "types" / "Receipt")
     field = next(f for f in rtype["field"] if f["name"] == "category")
     assert tuple(field["choices"]) == mod.CATEGORIES and set(field["labels"]) == set(mod.CATEGORIES)
 

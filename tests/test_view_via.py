@@ -220,7 +220,8 @@ def test_via_says_what_is_wrong_with_it_in_words(hub):
         viewmod.parse(src, hub)
     assert any("via: Engagement's client points at Client, not at a patient" in p for p in exc.value.problems)
     # read and written back, it reads the same
-    assert viewmod.to_toml(viewmod.doc_of(CLIENT_WORK)) == CLIENT_WORK
+    written = viewmod.to_text(viewmod.doc_of(CLIENT_WORK))
+    assert viewmod.doc_of(written) == viewmod.doc_of(CLIENT_WORK) and viewmod.to_text(viewmod.doc_of(written)) == written
 
 
 def test_via_shows_nothing_the_reader_may_not_read(hub, server):

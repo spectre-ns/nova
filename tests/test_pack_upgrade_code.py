@@ -3,10 +3,12 @@ against what the reviewed code names, not against the older code still in force 
 
 import shutil
 
+import defs
 from conftest import M
 from nova import pack as packmod
 from nova.hub import Hub
 
+JO = {"id": "jo", "name": "Jo Fraser, CPA", "roles": ["partner"]}
 HELLO = '''id = "hello"
 title = "Say hello"
 summary = "A workflow whose one step is an action the overlay's new code brings."
@@ -35,8 +37,7 @@ def test_a_pack_upgrade_checks_a_new_workflow_against_the_actions_of_the_reviewe
     copy = tmp_path / "overlays" / "accounting"
     shutil.copytree("tests/packs/accounting", copy,
                     ignore=shutil.ignore_patterns("__pycache__"))
-    toml = copy / "pack.toml"  # a second policy owner, to review and to upgrade
-    toml.write_text(toml.read_text() + '\n[[members]]\nid = "jo"\nname = "Jo Fraser, CPA"\nroles = ["partner"]\n')
+    defs.edit(copy / "pack", lambda d: d["members"].append(JO))  # a second policy owner, to review and to upgrade
     state = tmp_path / "state"
     hub = Hub(state, pack=str(copy))
     hub.install(str(copy))
@@ -65,16 +66,16 @@ def test_a_table_the_pack_drops_from_its_organization_settings_is_not_in_force_a
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     copy = tmp_path / "overlays" / "accounting"
     shutil.copytree("tests/packs/accounting", copy, ignore=shutil.ignore_patterns("__pycache__"))
-    toml = copy / "pack.toml"
-    kept = toml.read_text() + '\n[[members]]\nid = "jo"\nname = "Jo Fraser, CPA"\nroles = ["partner"]\n'
-    toml.write_text(kept.replace('[[subjects]]', '[organization.shop]\nopen = "yes"\n\n[[subjects]]', 1))
+    defs.edit(copy / "pack", lambda d: d["members"].append(JO))
+    kept = defs.load(copy / "pack")
+    defs.edit(copy / "pack", lambda d: d["organization"].update(shop={"open": "yes"}))
     state = tmp_path / "state"
     hub = Hub(state, pack=str(copy))
     hub.install(str(copy))
     owners = [m["id"] for m in hub.members("person") if hub.is_policy_owner(m)]
     assert hub.organization["shop"] == {"open": "yes"}
     hub.set_organization(M(hub, owners[0]), {"name": "Lighthouse Books"})
-    toml.write_text(kept)  # the next version has no [organization.shop]
+    defs.write(copy / "pack", kept)  # the next version has no [organization.shop]
     hub = Hub(state)
     assert hub.organization["shop"] == {"open": "yes"}  # in force until a reviewed upgrade
     hub.review_pack(M(hub, owners[0]))

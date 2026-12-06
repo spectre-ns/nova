@@ -16,6 +16,7 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
+import defs
 from conftest import item_for, quiet, snapshot_hub
 from nova.agents.runner import run_all_local
 from nova import mcp, schema
@@ -672,7 +673,7 @@ def test_the_dialog_that_starts_work_offers_the_projects_agent_and_in_review_s_n
 
 def test_it_names_no_organization_and_no_shared_pack_installs_it_by_default():
     mod = ROOT / "modules" / "project-management"
-    text = "\n".join(p.read_text() for p in mod.rglob("*") if p.is_file() and p.suffix in (".toml", ".py"))
+    text = "\n".join(p.read_text() for p in mod.rglob("*") if p.is_file() and p.suffix in (".json", ".py"))
     for word in ("patient", "diagnos", "physician", "Patient", "Practitioner", "Observation", "lighthouse", "Lighthouse",
                  "clinic", "Clinic", "accounting", "tax"):
         assert word not in text, word
@@ -979,7 +980,7 @@ def test_a_project_agent_is_not_told_the_organization_s_trade_rules_and_the_modu
     trade = re.compile(r"\b(clinic\w*|patients?|physicians?|diagnos\w*|prescri\w*|medic\w*|invoices?|ledgers?|"
                        r"bookkeep\w*|tax(?:es)?)\b", re.I)
     found = [f"{p.relative_to(ROOT)}: {m.group(0)}" for p in sorted((ROOT / "modules" / "project-management").rglob("*"))
-             if p.is_file() and p.suffix in (".toml", ".py") for m in trade.finditer(p.read_text())]
+             if p.is_file() and p.suffix in (".json", ".py") for m in trade.finditer(p.read_text())]
     assert found == [], "a trade's words in the project-management module"
 
 
@@ -1056,10 +1057,9 @@ def test_an_agent_can_be_picked_as_the_assignee_and_does_the_work_in_progress(fi
 def test_every_skill_of_the_module_says_the_organization_s_rules_are_not_for_it():
     """A clinic's "no clinical advice" turned up in the projects-agent's work once: a skill without
     ``organization_rules = false`` is told the organization's rules for its agents, so each of the module's says it."""
-    import tomllib
-    skills = sorted((ROOT / "modules" / "project-management" / "skills").glob("*.toml"))
+    skills = defs.each(ROOT / "modules" / "project-management", "skills")
     assert len(skills) >= 5
-    assert [p.stem for p in skills if tomllib.loads(p.read_text()).get("organization_rules") is not False] == []
+    assert [p.stem for p in skills if defs.meaning(p).get("organization_rules") is not False] == []
 
 
 def test_an_agent_finishes_an_issue_only_with_what_it_wrote_and_a_change_outside_nova_goes_to_a_person(firm):

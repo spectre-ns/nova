@@ -139,8 +139,11 @@ def test_a_lane_is_a_field_as_it_is_that_is_not_the_columns(jobs):
 
 
 def test_lanes_are_written_and_read_back_with_the_widget(jobs):
-    src = ('id = "t"\ntitle = "T"\n\n[[widget]]\nkind = "board"\ntype = "Job"\ngroup_by = "status"\nlanes = "owner"\n')
-    assert viewmod.to_toml(viewmod.doc_of(src)) == src
+    doc = {"id": "t", "title": "T", "widget": [{"kind": "board", "type": "Job", "group_by": "status", "lanes": "owner"}]}
+    src = viewmod.to_text(doc)
+    assert '"lanes": "owner"' in src
+    assert viewmod.doc_of(src) == doc
+    assert viewmod.to_text(viewmod.doc_of(src)) == src
     assert "lanes" in viewmod.KINDS["board"]["options"] and "lanes" not in viewmod.KINDS["chart"]["options"]
 
 

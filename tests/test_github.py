@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+import defs
 from conftest import item_for, overlay_on, snapshot_hub
 from fake_github import FakeGitHub, pull, review
 from nova import schema
@@ -750,17 +751,16 @@ def test_nothing_a_pull_request_wrote_is_in_what_the_stories_notices_and_runs_ca
 
 
 def test_the_pull_request_class_is_read_by_people_and_not_by_the_role_agents_hold(gh):
-    import tomllib
     from nova.hub import member_ref
     can = lambda name: gh.can(gh.member(name), "reader", "data_class:github")   # noqa: E731
     assert can("lee") and not can("kim") and not can("ana")      # a project-management-member does not read it; the lead does
     gh.authz.write([("role:github-reader", "assignee", member_ref("kim"))])
     assert can("kim") and not can("ana")                         # whoever the pack gives github-reader (a person)
-    doc = tomllib.loads((ROOT / "connectors" / "github" / "connector.toml").read_text())
+    doc = defs.meaning(ROOT / "connectors" / "github" / "connector")
     readers = sorted(r for r, g in doc["grants"].items() if "github" in g.get("read", []) + g.get("write", []))
     assert readers == ["github-reader", "project-management-admin", "project-management-lead"]    # no role an agent holds (not project-management-member, not the reviewer)
     assert "github-reader" in {r["id"] for r in doc["roles"]}
-    overlay = tomllib.loads((ROOT / "overlays" / "openteams" / "pack.toml").read_text())
+    overlay = defs.meaning(ROOT / "overlays" / "openteams" / "pack")
     for m in overlay["members"]:
         roles = set(m.get("roles") or [])
         if m.get("kind") == "agent":
@@ -1294,7 +1294,6 @@ def test_a_persons_comment_is_checked_as_the_findings_are_and_refused_in_words_t
 
 
 def test_a_comment_too_long_is_refused_never_cut_and_one_that_fits_with_its_signature_is_sent_whole(gh):
-    import tomllib
     readers(gh, "kim")
     s = story(gh, "OPS")
     gh._fake.put(OPS, pull(OPS, 132, f"{gh.key_of(s)} x"))
@@ -1302,7 +1301,7 @@ def test_a_comment_too_long_is_refused_never_cut_and_one_that_fits_with_its_sign
     ref = f"GitHubPullRequest/{prs(gh)[132]['id']}"
     kim = gh.member("kim")
     send, cap = gh._lib.send, gh._lib.client.COMMENT_CAP
-    wf = tomllib.loads((ROOT / "connectors" / "github" / "workflows" / "github-comment.toml").read_text())
+    wf = defs.meaning(ROOT / "connectors" / "github" / "workflows" / "github-comment")
     field = next(f for f in wf["state"][0]["work"][0]["fields"] if f["name"] == "body")
     assert wf["input"][0]["max_length"] == field["max_length"] == send.room(True) < cap     # the form says what is sent
     words = ("lorem ipsum " * 2000)

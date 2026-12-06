@@ -5,8 +5,9 @@ key another family has, or a bad one, or a change of the key once records hold t
 
 import pytest
 
+import defs
 from conftest import M
-from nova import pack as packmod
+from nova import pack as packmod, remarks
 from nova.hub import Hub, Invalid
 from test_load_order import installed, make_module, make_root, modules_dir  # noqa: F401  (fixture)
 
@@ -50,8 +51,7 @@ def test_the_rest_of_the_module_s_type_is_kept(hub, modules_dir):  # noqa: F811
     mine = hub._active_row("type", "Alpha")["source"]
     assert mine != own
     drop = {"key", "label", "plural", "summary"}
-    import tomllib
-    was, now = tomllib.loads(own), tomllib.loads(mine)
+    was, now = remarks.loads(own), remarks.loads(mine)
     assert {k: v for k, v in was.items() if k not in drop} == {k: v for k, v in now.items() if k not in drop}
     assert [f["name"] for f in hub.record_type("Alpha").fields][:3] == ["serial", "phone", "name"]
 
@@ -121,9 +121,9 @@ def test_two_types_may_not_be_given_one_key(tmp_path, modules_dir):  # noqa: F81
 
 def test_a_type_the_organization_defines_itself_is_changed_in_its_file(tmp_path, modules_dir):  # noqa: F811
     make_module(modules_dir, "alpha")
-    text = (modules_dir / "alpha" / "types" / "Alpha.toml").read_text()
-    root = overlay(tmp_path, '[types.Alpha]\nkey = "AA"\n', extra_files={"Alpha.toml": text})
-    with pytest.raises(ValueError, match=r"the organization defines Alpha itself \(types/Alpha.toml\)"):
+    text = defs.text(modules_dir / "alpha" / "types" / "Alpha")
+    root = overlay(tmp_path, '[types.Alpha]\nkey = "AA"\n', extra_files={"Alpha.json": text})
+    with pytest.raises(ValueError, match=r"the organization defines Alpha itself \(types/Alpha.json\)"):
         packmod.load(str(root), run_code=False)
 
 
@@ -158,16 +158,20 @@ def test_a_module_upgrade_leaves_the_words_and_says_the_module_moved_on(hub, mod
     assert hub.record_type("Alpha").key == "ALP" and hub.record_type("Alpha").label == "Alpha thing"
     # the overlay on disk is the module's new text with the words, so the overlay's own upgrade brings the field in
     again = packmod.load(str(hub._pack_path()), run_code=False)
-    assert 'name = "size"' in again.type_sources["Alpha"] and 'key = "ALP"' in again.type_sources["Alpha"]
+    got = remarks.loads(again.type_sources["Alpha"])
+    assert "size" in [f["name"] for f in got["field"]] and got["key"] == "ALP"
 
 
-def test_the_text_edit_keeps_comments_and_other_lines_and_sets_missing_ones():
-    src = '# a type\nid = "T"\nkey = "OLD"   # was\nlabel = "Old"\nextends = "Subject"\n\n[base]\nlabel = "inner"\n'
+def test_the_edit_keeps_remarks_and_other_keys_and_sets_missing_ones():
+    src = remarks.dumps({"remark": "a type", "id": "T", "key": "OLD", "label": "Old", "extends": "Subject",
+                         "base": {"label": "inner"}})
     out = packmod.type_with_words(src, {"key": "NEW", "plural": "News"}, "t")
-    assert 'key = "NEW"\n' in out and 'plural = "News"\n' in out and 'label = "Old"' in out and 'label = "inner"' in out
-    assert out.startswith("# a type\n")
+    got = remarks.raw(out)
+    assert got["key"] == "NEW" and got["plural"] == "News" and got["label"] == "Old" and got["base"]["label"] == "inner"
+    assert got["remark"] == "a type" and list(got)[:2] == ["remark", "id"]
+    assert [k for k in got if k in ("id", "plural")] == ["id", "plural"]  # a word it had not said stands after the id
     with pytest.raises(ValueError, match="cannot be set this way"):
-        packmod.type_with_words('id = "T"\nsummary = """two\nlines"""\n', {"summary": "one"}, "t")
+        packmod.type_with_words("{not json", {"summary": "one"}, "t")
 
 
 # ------------------------------------------------------------------------------------- the pattern of a number series

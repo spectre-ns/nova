@@ -26,7 +26,7 @@ from pathlib import Path
 import pytest
 
 from conftest import quiet, snapshot_hub
-from nova import pack as packmod
+from nova import pack as packmod, remarks
 
 ROOT = Path(__file__).parent.parent
 CORE = ROOT / "nova"
@@ -80,11 +80,11 @@ def allowances() -> dict:
 def vocabulary() -> dict[str, str]:
     """Every word the core may not say, and where it comes from."""
     out: dict[str, str] = {}
-    places = [(d, "organization") for d in sorted((ROOT / "overlays").iterdir()) if (d / "pack.toml").exists()]
-    places += [(d, "module") for d in sorted((ROOT / "modules").iterdir()) if (d / "module.toml").exists()]
+    places = [(d, "organization") for d in sorted((ROOT / "overlays").iterdir()) if (d / "pack.json").exists()]
+    places += [(d, "module") for d in sorted((ROOT / "modules").iterdir()) if (d / "module.json").exists()]
     # thin-root is a loader fixture: the module it requires is found only by tests/test_thin_root.py
     places += [(d, "organization") for d in sorted((Path(__file__).parent / "packs").iterdir())
-               if (d / "pack.toml").exists() and str(d) != NEUTRAL and d.name != "thin-root"]
+               if (d / "pack.json").exists() and str(d) != NEUTRAL and d.name != "thin-root"]
     for d, kind in places:
         for part in _load(d, kind):
             for w, why in _words_of(part).items():
@@ -149,7 +149,7 @@ def source_hits() -> dict[tuple[str, str], list[int]]:
                 found = ({name} & set(vocab)) | (set(name.lower().split("_")) & plain)
             for w in found:
                 hits.setdefault((rel, w), []).append(n.lineno)
-    for p in sorted((CORE / "base").glob("*.toml")):
+    for p in sorted((CORE / "base").glob("*.json")):
         def values(v):
             if isinstance(v, dict):
                 for k, x in v.items():
@@ -160,7 +160,7 @@ def source_hits() -> dict[tuple[str, str], list[int]]:
                     yield from values(x)
             elif isinstance(v, str):
                 yield v
-        for w in said_in("\n".join(values(tomllib.loads(p.read_text()))), vocab):
+        for w in said_in("\n".join(values(remarks.loads(p.read_text()))), vocab):
             hits.setdefault((f"base/{p.name}", w), []).append(0)
     return hits
 
@@ -440,7 +440,7 @@ def test_the_core_names_no_trade_s_own_words():
     """Whole words of one trade, any case (\"syntax\" and \"credentials\" are not \"tax\" and \"credit\"), in any line
     of the core's code or base types, comments and docstrings too."""
     found = []
-    for path in sorted(CORE.rglob("*.py")) + sorted((CORE / "base").glob("*.toml")):
+    for path in sorted(CORE.rglob("*.py")) + sorted((CORE / "base").glob("*.json")):
         for n, line in enumerate(path.read_text().splitlines(), 1):
             if m := TRADE.search(line):
                 found.append(f"{path.relative_to(ROOT)}:{n}: {m.group(0)!r}")

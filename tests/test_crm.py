@@ -951,8 +951,8 @@ def test_its_mcp_server_offers_records_moves_and_views_never_sending(firm):
 
 def test_it_holds_no_health_information_and_names_no_organization():
     mod = ROOT / "modules" / "crm"
-    assert "NO PERSONAL HEALTH INFORMATION" in (mod / "module.toml").read_text()
-    text = "\n".join(p.read_text() for p in mod.rglob("*") if p.is_file() and p.suffix in (".toml", ".py"))
+    assert "NO PERSONAL HEALTH INFORMATION" in (mod / "module.json").read_text()
+    text = "\n".join(p.read_text() for p in mod.rglob("*") if p.is_file() and p.suffix in (".json", ".toml", ".py"))
     for word in ("patient", "diagnos", "physician", "Patient", "Practitioner", "Observation", "lighthouse"):
         assert word not in text, word
 
@@ -999,7 +999,7 @@ def test_tidewater_says_what_is_true_of_it_on_its_portal():
     from nova.pack import load
     mine = load(str(ROOT / "overlays" / "tidewater"))
     assert (mine.models or {}).get("hosted", []) == []
-    text = (ROOT / "overlays" / "tidewater" / "pack.toml").read_text()
+    text = (ROOT / "overlays" / "tidewater" / "pack.json").read_text()
     for name in ("Anthropic", "Claude", "OpenAI", "Google", "Microsoft", "Amazon", "AWS"):
         assert name not in text, name
     privacy = mine.portal["privacy"]

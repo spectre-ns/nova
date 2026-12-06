@@ -16,8 +16,9 @@ from types import SimpleNamespace
 
 import pytest
 
+import defs
 from conftest import M, item_for, quiet, snapshot_hub
-from nova import bpmn, web_access
+from nova import bpmn, remarks, web_access
 from nova import pack as packmod
 from nova import workflows as wfmod
 from nova.agents.runner import RESEARCH_CALLS, AgentRunner, Refused, _Sent, run_all_local
@@ -1167,9 +1168,16 @@ def note_pack(tmp_path_factory):
     (copy / "types" / "Note.toml").write_text(NOTE)
     (copy / "workflows" / "note-research.toml").write_text(NOTE_FLOW)
     (copy / "skills" / "accounting-note-draft.toml").write_text(NOTE_SKILL)
-    toml = (copy / "pack.toml").read_text().replace('record_types = ["Client", "Meeting", "Complaint"]',
-                                                    'record_types = ["Client", "Meeting", "Complaint", "Note"]')
-    (copy / "pack.toml").write_text(toml + NOTE_PACK)
+    extra = remarks.loads(NOTE_PACK)
+
+    def add(pack):
+        next(c for c in pack["data_classes"] if c["id"] == "profile")["record_types"].append("Note")
+        for key, value in extra.items():
+            if isinstance(value, list):
+                pack.setdefault(key, []).extend(value)
+            else:
+                pack.setdefault(key, {}).update(value)
+    defs.edit(copy / "pack", add)
     (copy / "scripts" / "standins.py").write_text((copy / "scripts" / "standins.py").read_text() + f"""
 
 def standin_note_draft(ctx):

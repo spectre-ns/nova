@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+import defs
 from nova import pack as packmod
 from nova.hub import Hub
 
@@ -127,8 +128,8 @@ def test_a_different_pack_of_the_same_name_is_still_a_change_waiting_for_review(
     hub = Hub(state, pack=str(old / "harbourview"))
     hub.install(str(old / "harbourview"))
     shutil.copytree(old / "harbourview", new / "harbourview")
-    toml = new / "harbourview" / "pack.toml"
-    toml.write_text(toml.read_text() + "\n\n")  # another organization's file of the same name
+    # another organization's file of the same name
+    defs.edit(new / "harbourview" / "pack", lambda d: d["organization"].update(name="Another Harbour"))
     shutil.rmtree(old / "harbourview")
     monkeypatch.setattr(packmod, "OVERLAYS_DIRS", [new])
     again = Hub(state)

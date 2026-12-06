@@ -5,28 +5,21 @@ current one written back with the old type names (the files copied and the two n
 The overlay of that hub says its old keys in ``[types.*]`` once the module brings the new types; the keys the records hold are then
 the keys of the types."""
 
-import re
 import shutil
 from pathlib import Path
 
 import pytest
 
+import defs
 from nova import pack as packmod
 from nova.hub import Hub, Invalid, member_ref
 
 ROOT = Path(__file__).parent.parent
 ACCOUNTING = ROOT / "tests" / "packs" / "accounting"
-WORDS = '''
-[types.ContractBatch]
-key = "SBIRB"
-label = "SBIR batch"
-plural = "SBIR batches"
-
-[types.ContractProposal]
-key = "SBIR"
-label = "SBIR proposal"
-plural = "SBIR proposals"
-'''
+WORDS = {
+    "ContractBatch": {"key": "SBIRB", "label": "SBIR batch", "plural": "SBIR batches"},
+    "ContractProposal": {"key": "SBIR", "label": "SBIR proposal", "plural": "SBIR proposals"},
+}
 OLD_NAMES = (("ContractBatch", "SbirBatch"), ("ContractProposal", "SbirProposal"))
 ME = {"id": "pack:contracts", "kind": "automation", "name": "Demo", "status": "active"}
 
@@ -35,19 +28,21 @@ def written_back(modules: Path) -> None:
     """The contracts module as version 6 had it: its types under their old names and keys, no ``replaces_types``."""
     d = modules / "contracts"
     for p in sorted(d.rglob("*")):
-        if p.is_file() and p.suffix in (".toml", ".py", ".md"):
+        if p.is_file() and p.suffix in (".json", ".toml", ".py", ".md"):
             text = p.read_text()
             for new, old in OLD_NAMES:
                 text = text.replace(new, old)
             p.write_text(text)
     for new, old in OLD_NAMES:
-        (d / "types" / f"{new}.toml").rename(d / "types" / f"{old}.toml")
+        defs.path_of(d / "types" / new).rename(d / "types" / f"{old}.json")
     for t, key in (("SbirBatch", "SBIRB"), ("SbirProposal", "SBIR")):
-        f = d / "types" / f"{t}.toml"
-        f.write_text(re.sub(r'^key = "[A-Z]+"', f'key = "{key}"', f.read_text(), count=1, flags=re.M))
-    m = d / "module.toml"
-    text = re.sub(r"^replaces_types = .*\n", "", m.read_text(), flags=re.M)
-    m.write_text(text.replace('version = "8"', 'version = "6"', 1))
+        defs.edit(d / "types" / t, lambda data, key=key: data.update(key=key))
+
+    def old_module(data):
+        data["module"].pop("replaces_types", None)
+        data["module"]["version"] = "6"
+
+    defs.edit(d / "module", old_module)
 
 
 @pytest.fixture
@@ -61,7 +56,7 @@ def old(tmp_path, monkeypatch):
     monkeypatch.setattr(packmod, "MODULES_DIR", modules)
     organization = tmp_path / "accounting"
     shutil.copytree(ACCOUNTING, organization, ignore=shutil.ignore_patterns("__pycache__"))
-    (organization / "pack.toml").write_text('modules = ["wiki", "contracts"]\n' + (organization / "pack.toml").read_text())
+    defs.edit(organization / "pack", lambda d: d.update(modules=["wiki", "contracts"]))
     h = Hub(None, pack=str(organization))
     h.install(str(organization))
     lee = h.member("lee")
@@ -116,7 +111,7 @@ def test_the_upgrade_keeps_the_records_and_their_keys_under_the_overlay_s_words(
     assert old._active_row("type", "SbirBatch") is None and old._active_row("type", "ContractBatch") is not None
     assert old.track.verify()["ok"]
     # the organization then says the keys its records have, in the overlay; the type the module brought takes them
-    (old.pack_dir / "pack.toml").write_text((old.pack_dir / "pack.toml").read_text() + WORDS)
+    defs.edit(old.pack_dir / "pack", lambda d: d.setdefault("types", {}).update(WORDS))
     old.review_pack(kai)
     done = old.upgrade_pack(lee)
     assert {(p["kind"], p["id"]) for p in done["proposed"]} >= {("type", "ContractBatch"), ("type", "ContractProposal")}

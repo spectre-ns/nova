@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from conftest import M
-from nova import schema
+from nova import remarks, schema
 from nova.hub import Invalid
 from nova.workflows import DefinitionError
 
@@ -30,7 +30,7 @@ def ok(src: str) -> schema.RecordType:
 def test_every_shipped_type_still_parses():
     """The allow-lists are what parse reads: every type a pack, module or test pack ships is within them."""
     paths = [p for pat in ("overlays/*/types", "modules/*/types", "modules/*/extends/types",
-                           "tests/packs/*/types") for p in glob.glob(str(ROOT / pat / "*.toml"))]
+                           "tests/packs/*/types") for p in glob.glob(str(ROOT / pat / "*.json"))]
     assert paths
     unknown = []
     for p in paths:
@@ -229,21 +229,19 @@ def test_every_shipped_type_has_a_key_no_other_shipped_type_has():
     into any organization. (Two overlays are never in one hub, so an overlay's type may share a key with another's.) A type
     under one of its own overlay's types shares its parent's key, as a family does (an Individual is a CLI, as a Business
     is)."""
-    import tomllib
-
     def parent_of(p, doc):
         part = Path(p).parent.parent
-        if (part / "types" / f"{doc.get('extends')}.toml").exists():
-            return part / "types" / f"{doc.get('extends')}.toml"
-        for d in sorted((ROOT / "modules").glob(f"*/types/{doc.get('extends')}.toml")):  # a module's kind under another's type
+        if (part / "types" / f"{doc.get('extends')}.json").exists():
+            return part / "types" / f"{doc.get('extends')}.json"
+        for d in sorted((ROOT / "modules").glob(f"*/types/{doc.get('extends')}.json")):  # a module's kind under another's type
             return d
-        return Path(p).parent / f"{doc.get('extends')}.toml"
+        return Path(p).parent / f"{doc.get('extends')}.json"
     owners, scoped = {}, []
-    for p in sorted(glob.glob(str(ROOT / "overlays/*/types/*.toml")) + glob.glob(str(ROOT / "modules/*/types/*.toml"))):
-        doc = tomllib.loads(Path(p).read_text())
+    for p in sorted(glob.glob(str(ROOT / "overlays/*/types/*.json")) + glob.glob(str(ROOT / "modules/*/types/*.json"))):
+        doc = remarks.loads(Path(p).read_text())
         parent = parent_of(p, doc)
         if "key" not in doc and parent.exists():
-            assert tomllib.loads(parent.read_text()).get("key") or "extends" in tomllib.loads(parent.read_text()), p
+            assert remarks.loads(parent.read_text()).get("key") or "extends" in remarks.loads(parent.read_text()), p
             continue
         assert "key" in doc, f"{p}: no key of its own"
         if isinstance(doc["key"], dict):  # a scoped key (key = { from = "project.code" }): keyed by a scope record's code
@@ -264,9 +262,9 @@ def test_every_shipped_type_has_a_key_no_other_shipped_type_has():
         fields = {f["name"]: f for f in doc.get("field", [])}
         assert ref in fields and fields[ref].get("type") == "reference", f"{p}: key.from {ref!r} is no reference field"
         for target in fields[ref].get("target", []):
-            ttoml = glob.glob(str(ROOT / f"overlays/*/types/{target}.toml")) + glob.glob(str(ROOT / f"modules/*/types/{target}.toml"))
+            ttoml = glob.glob(str(ROOT / f"overlays/*/types/{target}.json")) + glob.glob(str(ROOT / f"modules/*/types/{target}.json"))
             assert ttoml, f"{p}: key.from target {target} is no shipped type"
-            tfields = tomllib.loads(Path(ttoml[0]).read_text()).get("field", [])
+            tfields = remarks.loads(Path(ttoml[0]).read_text()).get("field", [])
             assert any(f["name"] == code and f.get("key_code") for f in tfields), \
                 f"{p}: {target} has no key_code field {code!r}"
 

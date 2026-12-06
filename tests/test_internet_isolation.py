@@ -20,6 +20,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import defs
 from conftest import M, snapshot_hub
 from nova import mcp, web_access
 from nova import pack as packmod
@@ -295,21 +296,21 @@ def test_a_real_overlay_that_gives_the_web_agent_a_write_role_is_not_loaded(tmp_
     """Through ``pack.load``, so install and upgrade refuse it (they load the pack)."""
     d = tmp_path / "bad"
     d.mkdir()
-    toml = (ROOT / "overlays" / "openteams" / "pack.toml").read_text().replace(
-        'roles = ["projects-researcher", "project-management-researcher"]\nprofile', 'roles = ["projects-researcher", "director"]\nprofile')
-    assert toml != (ROOT / "overlays" / "openteams" / "pack.toml").read_text()
-    (d / "pack.toml").write_text(toml)
+    pack = defs.load(ROOT / "overlays" / "openteams" / "pack")
+    (researcher,) = [m for m in pack["members"] if m["id"] == "projects-researcher"]
+    good_roles = researcher["roles"]
+    assert good_roles == ["projects-researcher", "project-management-researcher"]
+    researcher["roles"] = ["projects-researcher", "director"]
+    defs.write(d / "pack", pack)
     (d / "skills").mkdir()
-    (d / "skills" / "projects-researcher.toml").write_text(
-        (ROOT / "overlays" / "openteams" / "skills" / "projects-researcher.toml").read_text())
+    shutil.copy(defs.path_of(ROOT / "overlays" / "openteams" / "skills" / "projects-researcher"), d / "skills")
     with pytest.raises(ValueError, match="the agent projects-researcher has internet access.*writes crm-clients"):
         packmod.load(str(d), run_code=False, run_modules=False)
     # an MCP server for an agent that is not a web agent, in the same overlay, is refused too
-    good = toml.replace('roles = ["projects-researcher", "director"]', 'roles = ["projects-researcher", "project-management-researcher"]')
-    (d / "pack.toml").write_text(good.replace('allow_domains = []', 'allow_domains = []\n\n[[internet.mcp]]\n'
-                                              'id = "docs"\ntransport = "http"\nurl = "https://example.org/mcp"\n'
-                                              'agents = ["projects-agent"]\n').replace(
-        '[internet.search]\nprovider = "searxng"\nurl = "http://127.0.0.1:8260"\n', ""))
+    researcher["roles"] = good_roles
+    pack["internet"]["mcp"].append({"id": "docs", "transport": "http", "url": "https://example.org/mcp",
+                                    "agents": ["projects-agent"]})
+    defs.write(d / "pack", pack)
     with pytest.raises(ValueError, match="projects-agent is not in \\[internet\\] agents"):
         packmod.load(str(d), run_code=False, run_modules=False)
 
@@ -812,44 +813,43 @@ def test_search_results_are_kept_to_the_allowed_domains_and_a_client_failure_is_
 
 # ------------------------------------------------------------------------------------------------ pinned, under review
 def _installed(tmp_path, monkeypatch):
-    """OpenTeams installed from a copy of its files (the state, and the copy's pack.toml)."""
+    """OpenTeams installed from a copy of its files (the state, and the copy's directory)."""
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv(web_access.ENV, raising=False)
     copy = tmp_path / "overlays" / "openteams"
     shutil.copytree(ROOT / "overlays" / "openteams", copy, ignore=shutil.ignore_patterns("__pycache__"))
     state = tmp_path / "state"
     Hub(state, pack=str(copy)).install(str(copy))
-    return state, copy / "pack.toml"
+    return state, copy
 
 
-DOCS = ('\n[[internet.mcp]]\nid = "docs"\ntransport = "http"\nurl = "https://example.org/mcp"\n'
-        'agents = ["projects-researcher"]\ntools = ["lookup"]\n')
+DOCS = {"id": "docs", "transport": "http", "url": "https://example.org/mcp", "agents": ["projects-researcher"],
+        "tools": ["lookup"]}
 
 
-def _loosened(toml):
-    """The files as someone with file access would loosen them: the reviewer's tool limit removed, an outside server
+def _loosen(copy):
+    """Change the files as someone with file access would loosen them: the reviewer's tool limit removed, an outside server
     added for the researcher, and another agent made a web agent."""
-    text = toml.read_text()
-    out = text.replace('pr-reviewer = ["mcp:github"]\n', "").replace('contracts-analyst = ["fetch"]\n', "").replace(
-        'agents = ["projects-researcher", "pr-reviewer", "contracts-analyst"]',
-        'agents = ["projects-researcher", "pr-reviewer", "contracts-analyst", "config-assistant"]')
-    assert out.count("config-assistant") == text.count("config-assistant") + 1 and "mcp:github" not in out.split(
-        "[internet.only]")[1].split("[[internet.mcp]]")[0]
-    return out + DOCS
+    def loosen(data):
+        net = data["internet"]
+        assert "mcp:github" in net["only"].pop("pr-reviewer") and net["only"].pop("contracts-analyst") == ["fetch"]
+        net["agents"].append("config-assistant")
+        net["mcp"].append(DOCS)
+    defs.edit(copy / "pack", loosen)
 
 
 def test_internet_is_pinned_so_an_edit_of_the_files_changes_nothing_in_force_until_it_is_reviewed(tmp_path, monkeypatch):
     """Rule: ``[internet]`` is pinned with the pack's other settings. Removing an ``[internet.only]`` line, adding an
     outside server or a web agent in the files changes nothing in force after a restart; the hub says the setting
     changed (``organization.refused``), and a policy owner's review and another's upgrade put it in force."""
-    state, toml = _installed(tmp_path, monkeypatch)
+    state, copy = _installed(tmp_path, monkeypatch)
     hub = Hub(state)
     in_force = json.loads(json.dumps(hub.pack.internet))
     assert hub.pack_problem is None and in_force["only"] == {"pr-reviewer": ["mcp:github"], "contracts-analyst": ["fetch"]}
     assert hub.db.get_setting("pack_config")["internet"] == in_force and "internet" in Hub.PACK_CONFIG
     assert json.dumps(in_force).count("GITHUB_READ_TOKEN") == 2 and "ghp_" not in json.dumps(in_force)  # a NAME only (the reviewer's server and the researcher's)
 
-    toml.write_text(_loosened(toml))
+    _loosen(copy)
     again = Hub(state)
     assert again.pack.internet == in_force  # nothing of it is in force
     assert web_access.only_of(again.pack, "pr-reviewer") == ["mcp:github"]
@@ -858,7 +858,7 @@ def test_internet_is_pinned_so_an_edit_of_the_files_changes_nothing_in_force_unt
     assert "changed on disk" in again.pack_problem and "(internet)" in again.pack_problem
     (refused,) = [e for e in again.db.events.find({"action": "organization.refused"}) if "(internet)" in e["data"]["problem"]]
     assert "is not used until a policy owner reviews it" in refused["data"]["problem"]
-    disk = packmod.load(str(toml.parent), run_code=False, run_modules=False).internet
+    disk = packmod.load(str(copy), run_code=False, run_modules=False).internet
     assert disk["mcp"][2]["id"] == "docs" and "only" not in disk and disk != in_force  # what the files now say
     assert Hub(state).pack.internet == in_force  # and the same on the next start
 
@@ -880,7 +880,7 @@ def test_a_hub_made_before_the_pin_keeps_what_the_files_it_runs_say_and_never_ta
     are the ones put into force are pinned as they are (it was running exactly them). Files that differ from those put
     into force are not taken: its web agents stay web agents with no tool, nothing of the search, the domains and the
     servers is pinned, and what the files say waits for review and upgrade."""
-    state, toml = _installed(tmp_path, monkeypatch)
+    state, copy = _installed(tmp_path, monkeypatch)
     hub = Hub(state)
     in_force = json.loads(json.dumps(hub.pack.internet))
 
@@ -894,7 +894,7 @@ def test_a_hub_made_before_the_pin_keeps_what_the_files_it_runs_say_and_never_ta
     assert first.db.get_setting("pack_config")["internet"] == in_force
 
     before_the_pin()
-    toml.write_text(_loosened(toml))
+    _loosen(copy)
     held = Hub(state)  # the files are not
     assert "(internet)" in held.pack_problem and "another upgrades to it" in held.pack_problem
     cfg = held.db.get_setting("pack_config")["internet"]
@@ -907,15 +907,14 @@ def test_a_hub_made_before_the_pin_keeps_what_the_files_it_runs_say_and_never_ta
     owners = [m["id"] for m in held.members("person") if held.is_policy_owner(m)]
     held.review_pack(M(held, owners[0]))
     held.upgrade_pack(M(held, owners[1]))
-    assert Hub(state).pack.internet == packmod.load(str(toml.parent), run_code=False, run_modules=False).internet
+    assert Hub(state).pack.internet == packmod.load(str(copy), run_code=False, run_modules=False).internet
 
 
-def _with_empty_tools(toml):
-    text = toml.read_text()
-    out = text.replace('tools = [\n  "get_pull_request",\n  "get_pull_request_files",\n  "get_pull_request_diff",\n'
-                       '  "get_pull_request_reviews",\n  "get_pull_request_status",\n]', "tools = []")
-    assert out != text
-    return out
+def _with_empty_tools(copy):
+    def empty(data):
+        assert data["internet"]["mcp"][0]["tools"]
+        data["internet"]["mcp"][0]["tools"] = []
+    defs.edit(copy / "pack", empty)
 
 
 def test_an_old_pack_whose_server_names_no_tool_opens_gives_none_and_says_so_but_is_refused_at_review(
@@ -923,7 +922,7 @@ def test_an_old_pack_whose_server_names_no_tool_opens_gives_none_and_says_so_but
     """Rule: an ``[[internet.mcp]]`` with an empty or missing ``tools`` is refused when a pack is reviewed, installed,
     upgraded or checked. A hub that already has such a table in force (written for an earlier core) opens; that server
     gives no tool (never every tool), and the hub says so where a pack's problems are said."""
-    state, toml = _installed(tmp_path, monkeypatch)
+    state, copy = _installed(tmp_path, monkeypatch)
     hub = Hub(state)
     owners = [m["id"] for m in hub.members("person") if hub.is_policy_owner(m)]
     # the files of an old hub: pinned with the empty list, as the files said when they were put into force
@@ -940,19 +939,19 @@ def test_an_old_pack_whose_server_names_no_tool_opens_gives_none_and_says_so_but
     assert len(list(Hub(state).db.events.find({"action": "organization.warned"}))) == 1  # said once
     # (the portal closes while pack_problem is set: it is None, so an organization with a portal stays open)
 
-    toml.write_text(_with_empty_tools(toml))
+    _with_empty_tools(copy)
     # review and upgrade read the files as a new pack: refused, in words
     for step in (opened.review_pack, opened.upgrade_pack):
         with pytest.raises(ValueError, match="tools is the list of the tool names allowed, and is never empty"):
             step(M(opened, owners[0]))
     with pytest.raises(ValueError, match="never empty"):
-        packmod.load(str(toml.parent), run_code=False, run_modules=False)
+        packmod.load(str(copy), run_code=False, run_modules=False)
     with pytest.raises(ValueError, match="never empty"):
         web_access.parse({"agents": ["bot"], "mcp": [{"id": "d", "transport": "http", "url": "http://x/y",
                                                       "agents": ["bot"]}]}, "x")
     assert Hub(state).pack_warnings == [warning]  # files with the empty list on disk: still opens
     # the fallback load, with the pack's code not run, does not raise either (a strict load does)
-    assert packmod.load(str(toml.parent), run_code=False, run_modules=False, in_force=True).internet["mcp"][0]["tools"] == []
+    assert packmod.load(str(copy), run_code=False, run_modules=False, in_force=True).internet["mcp"][0]["tools"] == []
     monkeypatch.setenv(web_access.ENV, "1")
     web_access.forget_tools()
     monkeypatch.setattr(web_access, "_outside_tools", lambda srv: [{"name": "get_pull_request"}, {"name": "delete"}])

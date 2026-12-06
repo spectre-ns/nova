@@ -8,7 +8,7 @@ from decimal import Decimal
 import pytest
 
 from conftest import M
-from nova import expr
+from nova import remarks, expr
 from nova import views as viewmod
 from nova import views_query as vq
 from nova.web import charts
@@ -568,7 +568,7 @@ rows = "lines"
 measure = "sum(lines.*.amount_in - lines.*.amount_out)"
 group_by = "lines.*.account"
 '''
-    assert viewmod.to_toml(viewmod.doc_of(src)) == src
+    assert remarks.loads(viewmod.to_text(viewmod.doc_of(src))) == remarks.loads(src)
     assert viewmod.parse(src, hub).widgets[0]["rows_of"] == "lines"
 
 
@@ -709,7 +709,7 @@ def test_a_view_of_one_record_says_what_it_cannot_show(hub):
         with pytest.raises(viewmod.DefinitionError) as exc:
             viewmod.parse(src, hub)
         assert any(says in p for p in exc.value.problems), (src, exc.value.problems)
-    assert viewmod.to_toml(viewmod.doc_of(BOOKS_OF)) == BOOKS_OF  # read and written back, it reads the same
+    assert remarks.loads(viewmod.to_text(viewmod.doc_of(BOOKS_OF))) == remarks.loads(BOOKS_OF)  # read and written back, it reads the same
 
 
 @pytest.mark.parametrize("unit,keys,labels", [
@@ -836,6 +836,6 @@ def test_a_view_says_what_is_wrong_with_a_quick_filter(hub):
     with pytest.raises(viewmod.DefinitionError) as exc:
         viewmod.parse(table + '[[widget.quick]]\nlabel = "Big"\nwhere = "record.qty > 1"\n', hub)
     assert "widget 1: quick filters are for a board ([[widget.quick]] is the chips above it)" in exc.value.problems
-    assert viewmod.to_toml(viewmod.doc_of(QUICK)).count("[[widget]]") == 1
-    assert [q["label"] for q in viewmod.parse(viewmod.to_toml(viewmod.doc_of(QUICK)), hub).widgets[0]["quick"]] == [
+    assert len(remarks.loads(viewmod.to_text(viewmod.doc_of(QUICK)))["widget"]) == 1
+    assert [q["label"] for q in viewmod.parse(viewmod.to_text(viewmod.doc_of(QUICK)), hub).widgets[0]["quick"]] == [
         "Won", "Big", "Web"]  # the editor writes them back

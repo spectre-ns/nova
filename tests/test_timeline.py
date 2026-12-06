@@ -173,9 +173,9 @@ def test_the_editor_writes_a_timeline_and_reads_it_back_the_same():
     doc = {"id": "plan", "title": "Plan", "widget": [{"kind": "timeline", "title": "When", "type": "Window",
                                                        "start": "opens_on", "end": "closes_on", "group_by": "desk",
                                                        "grid": {"x": 0, "y": 0, "w": 12, "h": 5}}]}
-    text = viewmod.to_toml(doc)
-    assert 'start = "opens_on"' in text and 'end = "closes_on"' in text
-    assert viewmod.to_toml(viewmod.doc_of(text)) == text
+    text = viewmod.to_text(doc)
+    assert '"start": "opens_on"' in text and '"end": "closes_on"' in text
+    assert viewmod.to_text(viewmod.doc_of(text)) == text
     assert viewmod.editor_spec()["kinds"]["timeline"]["options"] == ["filter", "group_by", "start", "end", "limit"]
 
 

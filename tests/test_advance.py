@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from conftest import M, item_for
-from nova import web_access
+from nova import remarks, web_access
 from nova.following import following_of
 from test_wiki_research import firm, internet, pack_dir, researched  # noqa: F401 - fixtures of the page-research firm
 
@@ -548,10 +548,10 @@ def _draft_decision_hub(firm, internet):
     hub = firm
     ref, run_id = researched(hub)
     lee = hub.member("lee")
-    text = (ROOT / "modules" / "wiki" / "types" / "WikiPage.toml").read_text()
-    swapped = text.replace('''workflow = { id = "wiki-check", when = "record.status == 'needs-check'" }''',
-                           '''workflow = { id = "project-management-research-page" }''')
-    assert swapped != text
+    data = remarks.loads((ROOT / "modules" / "wiki" / "types" / "WikiPage.json").read_text())
+    assert data["workflow"] == {"id": "wiki-check", "when": "record.status == 'needs-check'"}
+    data["workflow"] = {"id": "project-management-research-page"}
+    swapped = remarks.dumps(data)
     row = hub.propose("type", hub.member("kim"), swapped, "walked by the research flow")
     hub.approve(lee, "type", "WikiPage", row["version"])
     return hub, ref, run_id

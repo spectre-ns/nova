@@ -3,7 +3,7 @@
 its own and its required modules', and the core checks each link when made, tracking it on both records."""
 import pytest
 
-from nova import schema
+from nova import definitions, remarks, schema
 from nova import workflows as wfmod
 from nova.hub import Invalid
 
@@ -48,14 +48,16 @@ def test_a_link_written_in_both_forms_or_wrongly_is_refused():
 
 
 def test_a_module_extension_may_write_the_links_table_beside_a_links_table_of_the_types_own():
-    own = head() + '[links]\nblocks = ["A"]\n'
-    frag = '[links]\nbudget = ["Document"]\nsees = { to = ["B"], many = false }\n'
-    folded = schema.links_as_tables(frag)
-    assert "[links]" not in folded
-    rt = schema.parse(own + "\n" + folded)
+    own = remarks.loads(head() + '[links]\nblocks = ["A"]\n')
+    frag = {"links": {"budget": ["Document"], "sees": {"to": ["B"], "many": False}}}
+    folded = definitions.fold_links(frag)
+    assert "links" not in folded
+    own["link"] = [*schema.fold_links_table({"links": own.pop("links")}, [])["link"], *folded["link"]]
+    rt = schema.parse(remarks.dumps(own))
     assert sorted(rels(rt)) == ["blocks", "budget", "sees"] and rels(rt)["sees"]["many"] is False
-    assert schema.links_as_tables("[[link]]\nrel = \"a\"\nto = [\"B\"]\n") == "[[link]]\nrel = \"a\"\nto = [\"B\"]\n"
-    assert schema._added_names(frag)["link"] == {"budget", "sees"}
+    spelled = {"link": [{"rel": "a", "to": ["B"]}]}
+    assert definitions.fold_links(spelled) == spelled
+    assert {x["rel"] for x in folded["link"]} == {"budget", "sees"}
 
 
 # --------------------------------------------------------------------------------------------- inheritance
@@ -167,7 +169,7 @@ def test_a_module_that_adds_a_link_to_a_type_it_does_not_own_reaches_as_far_as_i
     base = hub.record_type("Anchor")
     assert rels(base)["budget"]["to"] == ["Document"]
     src = next(v for v in hub.definition_versions("type", "Anchor") if v["status"] == "active")["source"]
-    assert [mid for mid, _ in schema.module_additions(src)] == ["lk-ext"] and "[[link]]" in src
+    assert [mid for mid, _ in schema.module_additions(src)] == ["lk-ext"] and "added_by" in src and '"link"' in src
     hub.uninstall_module(M(hub, "rana"), "lk-ext", "no longer needed")
     assert not rels(hub.record_type("Anchor"))
     _module(mods, "lk-ext2", {}, requires=["lk-anchor"], extends={"Anchor": '[links]\nbudget = ["Document"]\n'})

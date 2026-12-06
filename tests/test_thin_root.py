@@ -4,12 +4,12 @@ data classes, grants, workflows and code. Every setting of the root that names a
 workflow may name the module's, the module's ``facts`` answers for its own subjects, and a root with no code of its own
 is reviewed, installed and upgraded as one with code is. The fixtures: tests/packs/thin-root (marina) over tests/packs/thin-modules/kit."""
 
-import re
 import shutil
 from pathlib import Path
 
 import pytest
 
+import defs
 from conftest import M, quiet
 from nova import pack as packmod
 from nova.hub import Denied, Hub, Invalid
@@ -138,14 +138,14 @@ def test_each_setting_of_the_root_that_names_a_module_s_thing_is_checked_against
         d = tmp_path / "thin"
         shutil.rmtree(d, ignore_errors=True)
         shutil.copytree(THIN, d)
-        (d / "pack.toml").write_text(edit((d / "pack.toml").read_text()))
+        defs.edit(d / "pack", edit)
         return packmod.load(str(d), run_code=False)
     with pytest.raises(ValueError, match="workflow"):
-        broken(lambda t: t.replace('workflow = "kit-inspect"', 'workflow = "kit-nothing"'))
+        broken(lambda d: d["portal"]["kinds"]["inspect"].update(workflow="kit-nothing"))
     with pytest.raises(FileNotFoundError, match="kit-missing"):
-        broken(lambda t: t.replace('requires = ["kit"]', 'requires = ["kit-missing"]'))
+        broken(lambda d: d["organization"].update(requires=["kit-missing"]))
     with pytest.raises(ValueError, match="Gadget"):
-        broken(lambda t: t.replace('type = "Widget"\nlabel', 'type = "Gadget"\nlabel'))
+        broken(lambda d: d["subjects"][0].update(type="Gadget"))
 
 
 def test_a_subject_naming_a_type_nobody_defines_is_refused_as_the_organization_loads(tmp_path, monkeypatch):
@@ -154,17 +154,18 @@ def test_a_subject_naming_a_type_nobody_defines_is_refused_as_the_organization_l
     is asked for. (Here the portal names no workflow of the subject, so nothing else would catch it.)"""
     d = tmp_path / "thin"
     shutil.copytree(THIN, d)
-    toml = (d / "pack.toml").read_text()
-    portal = toml.index("[portal]")
-    cut = toml[:portal] + toml[toml.index("[calendar]"):]  # no portal: nothing else names the subject's type
-    (d / "pack.toml").write_text(cut)
+    def cut(data):  # no portal: nothing else names the subject's type
+        data.pop("portal")
+        data.pop("calendar", None)
+    defs.edit(d / "pack", cut)
     assert packmod.load(str(d), run_code=False).subject_type == "Widget"  # the module's type, as it is
-    (d / "pack.toml").write_text(cut.replace('type = "Widget"\nlabel', 'type = "Gadget"\nlabel'))
+    defs.edit(d / "pack", lambda data: data["subjects"][0].update(type="Gadget"))
     with pytest.raises(ValueError, match=r"\[\[subjects\]\] Gadget: no record type of that name is defined by the "
                                          r"organization or by any module it requires or names"):
         packmod.load(str(d), run_code=False)
     # a second subject is checked as the first is; a near miss is offered
-    (d / "pack.toml").write_text(cut + '\n[[subjects]]\ntype = "Widgit"\nlabel = "Widgit"\n')
+    defs.edit(d / "pack", lambda data: data["subjects"].__setitem__(0, {**data["subjects"][0], "type": "Widget"}) or
+              data["subjects"].append({"type": "Widgit", "label": "Widgit"}))
     with pytest.raises(ValueError, match=r"Widgit: no record type.*did you mean 'Widget'"):
         packmod.load(str(d), run_code=False)
     # an overlay on the base organization is held to what it requires too
@@ -191,7 +192,7 @@ def test_a_root_with_no_code_is_reviewed_and_upgraded_like_one_with_code(marina,
     # force by the other, with no pack.py anywhere in it
     copy = tmp_path / "thin"
     shutil.copytree(THIN, copy)
-    (copy / "pack.toml").write_text((copy / "pack.toml").read_text().replace("Marina Kit Shop", "Marina Kit Shop Ltd"))
+    defs.edit(copy / "pack", lambda d: d["organization"].update(name=d["organization"]["name"] + " Ltd"))
     marina.db.set_setting("pack", str(copy))
     changed = packmod.load(str(copy), run_code=False)
     assert changed.digest != p.digest and not (copy / "pack.py").exists()
@@ -221,8 +222,7 @@ def test_a_grant_the_root_gives_a_module_s_role_is_taken_back_when_a_reviewed_up
     assert root_grant in held() and module_grant in held()
     copy = tmp_path / "thin"
     shutil.copytree(THIN, copy)
-    toml = copy / "pack.toml"
-    toml.write_text(re.sub(r'\[grants\.kit-desk\]\nremark = "[^"]*"\nread = \["kit-notes"\]\n', "", toml.read_text()))
+    defs.edit(copy / "pack", lambda d: d["grants"].pop("kit-desk") and None)
     marina.db.set_setting("pack", str(copy))
     marina.review_pack(lee)
     marina.upgrade_pack(kai)

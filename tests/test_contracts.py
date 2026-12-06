@@ -9,7 +9,6 @@ import json
 import re
 import shutil
 import threading
-import tomllib
 import csv
 import io
 from datetime import date, datetime, timedelta
@@ -19,6 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import defs
 from conftest import item_for, openteams_demo, quiet, snapshot_hub
 from nova import keep, remarks, web_access, workflows
 from nova.agents.runner import run_all_local
@@ -73,7 +73,15 @@ def pack_dir(tmp_path_factory):
     copy = tmp_path_factory.mktemp("contracts") / "accounting"
     shutil.copytree(ACCOUNTING, copy, ignore=shutil.ignore_patterns("__pycache__"))
     # the organization names its modules, so its [types.*] words reach the module's types
-    (copy / "pack.toml").write_text('modules = ["wiki", "contracts"]\n' + (copy / "pack.toml").read_text() + INTERNET)
+    more = remarks.raw(INTERNET)
+
+    def add(d):
+        d["modules"] = ["wiki", "contracts"]
+        d.setdefault("members", []).extend(more.pop("members"))
+        for k, v in more.items():
+            d.setdefault(k, {}).update(v)
+
+    defs.edit(copy / "pack", add)
     return str(copy)
 
 
@@ -283,7 +291,7 @@ def test_the_module_loads_and_its_workflows_lead_the_agent_s_drafts_to_a_person(
     pack = SimpleNamespace(outside_read={k: "x" for k in ("contracts-batch", "contracts-topic", "contracts-pages")}, outside={}, unread={}, unread_read={},
                            internet={"agents": ["x"], "mcp": []})
     for wid in ("contracts-batch", "contracts-proposal"):
-        wf = workflows.parse((MODULE / "workflows" / f"{wid}.toml").read_text())
+        wf = workflows.parse(defs.text(MODULE / "workflows" / wid))
         life = {"contracts-batch": {"pending", "to-load", "drafting", "redrafting", "under-review", "closed"},
                 "contracts-proposal": {"open", "redrafting", "sme-review", "management-review", "submitted", "accepted", "rejected", "withdrawn"}}[wid]
         assert web_access.work_problems(wf, frozenset({"contracts-analyst"}), pack, frozenset(life)) == [], wid
@@ -292,7 +300,7 @@ def test_the_module_loads_and_its_workflows_lead_the_agent_s_drafts_to_a_person(
 
 
 def test_its_class_is_read_by_people_s_roles_and_never_by_the_role_an_agent_holds():
-    doc = remarks.loads((MODULE / "module.toml").read_text())
+    doc = defs.meaning(MODULE / "module")
     readers = sorted(r for r, g in doc["grants"].items() if "contracts" in g.get("read", []) + g.get("write", []))
     assert readers == ["contracts-lead", "contracts-manager", "contracts-sme"]
     assert doc["grants"]["contracts-analyst"] == {"read": ["wiki"]}   # the company's own pages, and nothing of a batch or a proposal
@@ -301,7 +309,7 @@ def test_its_class_is_read_by_people_s_roles_and_never_by_the_role_an_agent_hold
 
 
 def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
-    overlay = tomllib.loads((ROOT / "overlays" / "openteams" / "pack.toml").read_text())
+    overlay = defs.meaning(ROOT / "overlays" / "openteams" / "pack")
     required = [r.split(">")[0] for r in overlay["requires"]]   # the modules it stands on, each with its least version
     assert overlay["base"] == "base" and required.index("contracts") == required.index("wiki") + 1
     members = {m["id"]: m for m in overlay["members"]}
@@ -331,14 +339,14 @@ def test_the_module_names_no_one_program_in_its_types_roles_views_skills_and_wor
     """The types are keyed CB and CP and labelled Contract batch and Contract proposal until an organization says its own; SBIR is a program
     the organization follows and SBIR.gov a source the module reads, never a name its types, roles or words carry."""
     for tid, key, label in (("ContractBatch", "CB", "Contract batch"), ("ContractProposal", "CP", "Contract proposal")):
-        doc = tomllib.loads((MODULE / "types" / f"{tid}.toml").read_text())
+        doc = defs.meaning(MODULE / "types" / tid)
         assert (doc["id"], doc["key"], doc["label"]) == (tid, key, label) and "SBIR" not in doc["plural"] + doc["summary"]
     assert not list((MODULE / "types").glob("Sbir*"))
-    roles = tomllib.loads((MODULE / "module.toml").read_text())["roles"]
+    roles = defs.meaning(MODULE / "module")["roles"]
     assert [r["name"] for r in roles] == ["Contracts lead", "Contracts manager", "Subject-matter expert", "Contracts analyst"]
-    allowed = re.compile(r"key = \"SBIRB?\"|SBIR\.gov|SBIR and STTR|SBIR or STTR|SBIR ones|SBIR export|sbir_|sbir-gov|SBIR, for instance")
+    allowed = re.compile(r"\"key\": \"SBIRB?\"|key = \\\"SBIRB?\\\"|SBIR\.gov|SBIR and STTR|SBIR or STTR|SBIR ones|SBIR export|sbir_|sbir-gov|SBIR, for instance")
     for sub in ("types", "views", "skills", "workflows"):
-        for f in (MODULE / sub).glob("*.toml"):
+        for f in defs.each(MODULE, sub):
             left = [ln for ln in f.read_text().splitlines() if "SBIR" in allowed.sub("", ln)]
             assert left == [], (f.name, left)
 
@@ -358,7 +366,7 @@ def test_the_module_installs_with_the_wiki_and_its_workflows_pass_the_core_s_che
     assert {"contracts.open-batch", "contracts.load-export", "contracts.keep-review", "contracts.keep-application"} <= set(firm.pack.actions)
     assert {"contracts-batch", "contracts-topic", "contracts-pages"} <= set(firm.pack.providers) and "contracts.collect" in firm.pack.ticks
     for wid in ("contracts-monthly", "contracts-batch", "contracts-proposal"):
-        firm.check_workflow((MODULE / "workflows" / f"{wid}.toml").read_text())   # as the core checks a proposal, outside-work shape too
+        firm.check_workflow(defs.text(MODULE / "workflows" / wid))   # as the core checks a proposal, outside-work shape too
     web_roles = firm.web_roles()
     assert "contracts-analyst" in web_roles
     for w in firm.workflows():
@@ -1400,11 +1408,11 @@ def test_the_outcome_words_are_the_agencies_and_the_ids_stay(firm):
     rt = firm.record_type("ContractProposal")
     assert rt.state_label("accepted") == "Selected for award" and rt.state_label("rejected") == "Not selected"
     assert {"accepted", "rejected"} <= set(rt.lifecycle["final"])
-    src = (MODULE / "workflows" / "contracts-proposal.toml").read_text()
-    edges = {e["id"]: e for e in tomllib.loads(src)["edge"]}
+    src = defs.meaning(MODULE / "workflows" / "contracts-proposal")
+    edges = {e["id"]: e for e in src["edge"]}
     assert edges["accept"]["label"] == "Selected for award" and edges["accept"]["to"] == "accepted"
     assert edges["reject"]["label"] == "Not selected" and edges["reject"]["to"] == "rejected"
-    states = {s["id"]: s["label"] for s in tomllib.loads(src)["state"]}
+    states = {s["id"]: s["label"] for s in src["state"]}
     assert states["accepted"] == "Selected for award" and states["rejected"] == "Not selected"
     # the move dialog reads each automation's title before the person confirms
     titles = {e["id"]: [d["title"] for d in e.get("do", [])] for e in edges.values()}
@@ -1412,7 +1420,7 @@ def test_the_outcome_words_are_the_agencies_and_the_ids_stay(firm):
         assert "Tell the lead it was withdrawn" in titles[eid]
     for eid in ("accept", "reject"):
         assert "Tell the lead and managers the answer" in titles[eid]
-    view = tomllib.loads((MODULE / "views" / "contracts-proposals.toml").read_text())
+    view = defs.meaning(MODULE / "views" / "contracts-proposals")
     assert "Selected for award" in [w["title"] for w in view["widget"]] and "Accepted" not in [w["title"] for w in view["widget"]]
 
 
@@ -1453,15 +1461,29 @@ def test_an_agent_not_listed_in_internet_agents_is_refused_the_steps_and_not_rou
 
 
 def test_a_workflow_that_lets_the_agent_s_draft_write_before_a_person_decides_is_refused(firm):
-    text = (MODULE / "workflows" / "contracts-batch.toml").read_text()
-    firm.check_workflow(text)
-    # the person's decision is no longer a person's alone
-    assert refused(lambda: firm.check_workflow(text.replace('persons_only = true\nassign_to = "{{record.keeper}}"\nskill = "contracts-review"\ncontext = ["review"]',
-                                                          'role = "contracts-analyst"\nskill = "contracts-review"\ncontext = ["review"]', 1)), workflows.DefinitionError)
-    # the agent's edge saves something
-    assert refused(lambda: firm.check_workflow(text.replace('id = "drafted"\nlabel = "Reviewed"', 'id = "drafted"\nlabel = "Reviewed"\n[[edge.do]]\nid = "w"\naction = "record.update"\n[edge.do.params]\nref = "{{run.record}}"\n[edge.do.params.set]\noutcome = "{{review.title}}"', 1)), workflows.DefinitionError)
-    # the state it leads to is a status of the batch: finishing the agent's work would move the record
-    assert refused(lambda: firm.check_workflow(text.replace('from = "drafting"\nto = "to-keep"', 'from = "drafting"\nto = "under-review"', 1)), workflows.DefinitionError)
+    data = defs.meaning(MODULE / "workflows" / "contracts-batch")
+    firm.check_workflow(remarks.dumps(data))
+
+    def refused_after(change):
+        changed = json.loads(json.dumps(data))
+        change(changed)
+        return refused(lambda: firm.check_workflow(remarks.dumps(changed)), workflows.DefinitionError)
+
+    def agent_decides(d):    # the person's decision is no longer a person's alone
+        look = next(w for st in d["state"] for w in st.get("work", []) if w.get("persons_only") and w.get("skill") == "contracts-review")
+        look.pop("persons_only"), look.pop("assign_to")
+        look["role"] = "contracts-analyst"
+
+    def agent_edge_saves(d):    # the agent's edge saves something
+        edge = next(e for e in d["edge"] if e["id"] == "drafted")
+        edge["do"] = [{"id": "w", "action": "record.update", "params": {"ref": "{{run.record}}", "set": {"outcome": "{{review.title}}"}}}]
+
+    def leads_to_a_status(d):    # the state it leads to is a status of the batch: finishing the agent's work would move the record
+        next(e for e in d["edge"] if e["from"] == "drafting" and e["to"] == "to-keep")["to"] = "under-review"
+
+    assert refused_after(agent_decides)
+    assert refused_after(agent_edge_saves)
+    assert refused_after(leads_to_a_status)
 
 
 # --------------------------------------------------------------------------------------------------------- the demo
@@ -1513,7 +1535,7 @@ def test_the_demo_makes_the_company_s_pages_and_a_collected_batch_and_does_nothi
 
 
 def test_it_names_no_organization_and_holds_nothing_about_the_people_an_organization_serves():
-    words = " ".join(p.read_text().lower() for p in MODULE.rglob("*") if p.suffix in (".toml", ".py") and p.is_file())
+    words = " ".join(p.read_text().lower() for p in MODULE.rglob("*") if p.suffix in (".json", ".py") and p.is_file())
     for banned in ("patient", "clinic", "diagnos", "hub-erp"):
         assert banned not in words, banned
 
@@ -2140,7 +2162,7 @@ def test_a_proposal_that_reaches_a_final_state_is_sealed_with_its_body_and_a_liv
 
 def test_the_words_on_screen_are_the_video_script_s_and_the_statuses_read_as_the_owner_says(firm):
     def flow(wid):
-        doc = tomllib.loads((MODULE / "workflows" / f"{wid}.toml").read_text())
+        doc = defs.meaning(MODULE / "workflows" / wid)
         edges = {e["id"]: e for e in doc["edge"]}
         works = {w["id"]: w for st in doc["state"] for w in st.get("work", [])}
         return edges, {e: [d["title"] for d in x.get("do", [])] for e, x in edges.items()}, works

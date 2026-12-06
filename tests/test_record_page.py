@@ -13,6 +13,7 @@ from http.server import ThreadingHTTPServer
 import pytest
 
 from conftest import M, follow_up_run, item_for, quiet, visit_run
+from nova import remarks
 from nova.agents.runner import AgentRunner, HttpClient
 from nova.web.server import App, make_handler
 from test_crm import firm  # noqa: F401 - a fixture: an accounting firm with the relationships module
@@ -407,7 +408,7 @@ def test_the_record_structure_is_drawn_and_each_change_is_a_proposal_another_pol
         "type": "ServiceRequest", "op": "add-link", "label": "Follow-up visit", "to": "Encounter", "help": "x"})
     assert code == 303
     ver = hub.definition_versions("type", "ServiceRequest")[0]
-    assert ver["status"] == "proposed" and "[[link]]" in ver["source"] and 'rel = "follow-up-visit"' in ver["source"]
+    assert ver["status"] == "proposed" and '"link": [' in ver["source"] and '"rel": "follow-up-visit"' in ver["source"]
     assert "A referral to a specialist" in ver["source"]  # an added link keeps the text's remarks
     assert hub.record_type("ServiceRequest").link("follow-up-visit") is None  # not before it is approved
     hub.approve(M(hub, "dr-amara"), "type", "ServiceRequest", ver["version"])
@@ -421,18 +422,17 @@ def test_the_record_structure_is_drawn_and_each_change_is_a_proposal_another_pol
 
 
 def test_moving_a_type_under_another_proposes_a_required_reference_to_its_new_owner(hub, server):
-    import tomllib
     rana = token(hub, "rana")
     code, page = call(server, "POST", "/define/structure", rana,
                       form={"type": "AllergyIntolerance", "op": "owner", "owner": "Encounter"})
     assert code == 303, page
-    doc = tomllib.loads(hub.definition_versions("type", "AllergyIntolerance")[0]["source"])
+    doc = remarks.loads(hub.definition_versions("type", "AllergyIntolerance")[0]["source"])
     f = next(x for x in doc["field"] if x["name"] == doc["part_of"])
     assert f["type"] == "reference" and f["required"] and "Encounter" in str(f["target"])
     code, page = call(server, "POST", "/define/structure", rana,
                       form={"type": "Immunization", "op": "owner", "owner": ""})
     assert code == 303, page
-    assert "part_of" not in tomllib.loads(hub.definition_versions("type", "Immunization")[0]["source"])
+    assert "part_of" not in remarks.loads(hub.definition_versions("type", "Immunization")[0]["source"])
 
 
 def _called_back(hub):

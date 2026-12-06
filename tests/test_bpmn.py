@@ -5,7 +5,6 @@ hostile XML is refused, and an import only ever becomes a proposal."""
 import dataclasses
 import glob
 import json
-import tomllib
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -19,8 +18,8 @@ from nova.web.records_pages import Download
 from nova.web.server import App
 
 ROOT = Path(__file__).resolve().parent.parent
-SHIPPED = sorted(glob.glob(str(ROOT / "overlays/*/workflows/*.toml")) + glob.glob(str(ROOT / "modules/*/workflows/*.toml"))
-                 + glob.glob(str(ROOT / "tests/packs/*/workflows/*.toml")))
+SHIPPED = sorted(glob.glob(str(ROOT / "overlays/*/workflows/*.json")) + glob.glob(str(ROOT / "modules/*/workflows/*.json"))
+                 + glob.glob(str(ROOT / "tests/packs/*/workflows/*.json")))
 B = f"{{{bpmn.BPMN}}}"
 
 
@@ -45,7 +44,7 @@ def test_every_shipped_workflow_round_trips(path):
 
 
 def test_the_export_maps_each_kind_of_step():
-    wf = wfmod.parse((ROOT / "modules/clinic/workflows/clinic-prescription-renewal.toml").read_text())
+    wf = wfmod.parse((ROOT / "modules/clinic/workflows/clinic-prescription-renewal.json").read_text())
     root = ET.fromstring(bpmn.export_bpmn(wf))
     proc = root.find(B + "process")
     assert proc.find(f"{B}userTask[@id='decide']") is not None          # a decision
@@ -62,7 +61,7 @@ def test_the_export_maps_each_kind_of_step():
     start = proc.find(f"{B}startEvent[@id='Start_event']/{B}messageEventDefinition")
     msg = root.find(f"{B}message[@id='{start.get('messageRef')}']")
     assert msg.get("name") == "renewal.requested"
-    capa = ET.fromstring(bpmn.export_bpmn(wfmod.parse((ROOT / "modules/qms/workflows/qms-capa.toml").read_text())))
+    capa = ET.fromstring(bpmn.export_bpmn(wfmod.parse((ROOT / "modules/qms/workflows/qms-capa.json").read_text())))
     wait = capa.find(f"{B}process/{B}intermediateCatchEvent[@id='documents-approved']")
     assert "each_record.status == 'released'" in wait.find(f"{B}conditionalEventDefinition/{B}condition").text
 
@@ -196,13 +195,13 @@ def test_a_file_we_exported_read_back_unchanged_gives_the_same_workflow(src):
     out = bpmn.import_bpmn(bpmn.export_bpmn(wf))
     assert out.problems == []
     assert same(wf, wfmod.parse(out.source))
-    assert tomllib.loads(out.source) == tomllib.loads(src)
+    assert remarks.loads(out.source) == remarks.loads(src)
 
 
 def test_a_diagram_changed_in_another_tool_brings_back_its_title_summary_and_trigger():
     """What a BPMN tool may change: the process's name (the title), its documentation (the summary) and its start
     events (a timer start is the schedule, a message start the event). The states and edges stay the extension's."""
-    was = tomllib.loads(RENEWAL)
+    was = remarks.loads(RENEWAL)
     root, proc = _exported(RENEWAL)
     proc.set("name", "Renewal of a prescription")
     proc.find(B + "documentation").text = "A physician decides on each renewal."
@@ -212,7 +211,7 @@ def test_a_diagram_changed_in_another_tool_brings_back_its_title_summary_and_tri
     ET.SubElement(ET.SubElement(proc, B + "startEvent", {"id": "on-asked"}), B + "messageEventDefinition",
                   {"messageRef": "asked"})
     out = bpmn.import_bpmn(ET.tostring(root))
-    doc = tomllib.loads(out.source)
+    doc = remarks.loads(out.source)
     assert out.problems == []
     assert doc["title"] == "Renewal of a prescription" and doc["summary"] == "A physician decides on each renewal."
     assert doc["trigger"] == {"starters": ["clinic-physician"], "schedule": "daily 07:00", "event": "renewal.requested"}
@@ -221,19 +220,19 @@ def test_a_diagram_changed_in_another_tool_brings_back_its_title_summary_and_tri
     root, proc = _exported(SWEEP)   # a schedule changed in the tool, then one a workflow cannot keep, then none
     cycle = proc.find(f"{B}startEvent/{B}timerEventDefinition/{B}timeCycle")
     cycle.text = "R/PT1H"
-    doc = tomllib.loads(bpmn.import_bpmn(ET.tostring(root)).source)
-    assert doc["trigger"] == {**tomllib.loads(SWEEP)["trigger"], "schedule": "hourly"}
+    doc = remarks.loads(bpmn.import_bpmn(ET.tostring(root)).source)
+    assert doc["trigger"] == {**remarks.loads(SWEEP)["trigger"], "schedule": "hourly"}
     cycle.text = "R/PT5M"
     assert any("is not a schedule a workflow can keep" in p for p in bpmn.import_bpmn(ET.tostring(root)).problems)
     proc.remove(proc.find(f"{B}startEvent[@id='Start_schedule']"))
-    assert "trigger" not in tomllib.loads(bpmn.import_bpmn(ET.tostring(root)).source)  # nor for_each, with no schedule
+    assert "trigger" not in remarks.loads(bpmn.import_bpmn(ET.tostring(root)).source)  # nor for_each, with no schedule
 
 
 def test_a_diagram_never_brings_back_its_steps():
     """The steps come from the states and edges. A task renamed, moved to another lane, given another condition or
     due time, or written in another place in the file changes nothing; tasks added or removed are reported, and the
     states and edges are still the extension's."""
-    was = tomllib.loads(RENEWAL)
+    was = remarks.loads(RENEWAL)
     said = "steps added or removed in the diagram are not imported"
     root, proc = _exported(RENEWAL)
     prepare = proc.find(f"{B}userTask[@id='prepare']")
@@ -250,7 +249,7 @@ def test_a_diagram_never_brings_back_its_steps():
     proc.append(prepare)   # a tool may write the tasks in another order: none was added or removed
     out = bpmn.import_bpmn(ET.tostring(root))
     assert not any(said in p for p in out.problems)
-    assert tomllib.loads(out.source) == was
+    assert remarks.loads(out.source) == was
     step = wfmod.parse(out.source).step("prepare")
     assert (step.title, step.role, step.due) == ("Prepare the renewal", "clinic-clinical-assistant", "1d")
     assert wfmod.parse(out.source).step("tell-declined").when == "decide.outcome == 'decline'"
@@ -258,13 +257,13 @@ def test_a_diagram_never_brings_back_its_steps():
     ET.SubElement(proc, B + "userTask", {"id": "Activity_1", "name": "Call the patient"})  # drawn in the tool
     out = bpmn.import_bpmn(ET.tostring(root))
     assert any(said in p for p in out.problems)
-    assert tomllib.loads(out.source) == was
+    assert remarks.loads(out.source) == was
 
     root, proc = _exported(RENEWAL)
     proc.remove(proc.find(f"{B}serviceTask[@id='prescribe']"))
     out = bpmn.import_bpmn(ET.tostring(root))
     assert any(said in p for p in out.problems)
-    assert tomllib.loads(out.source) == was and wfmod.parse(out.source).step("prescribe").action == "record.update"
+    assert remarks.loads(out.source) == was and wfmod.parse(out.source).step("prescribe").action == "record.update"
 
 
 def test_what_a_tool_added_that_a_workflow_has_no_place_for_is_named():
@@ -284,7 +283,7 @@ def test_what_a_tool_added_that_a_workflow_has_no_place_for_is_named():
     for words in ("'Appeal' is a sub-process", "'The chart' is a data object", "'Recall' starts on a signal",
                   "several pools", "Message flows"):
         assert words in text, words
-    assert tomllib.loads(out.source) == tomllib.loads(RENEWAL)
+    assert remarks.loads(out.source) == remarks.loads(RENEWAL)
 
 
 FOREIGN = """<?xml version="1.0" encoding="UTF-8"?>
@@ -432,11 +431,11 @@ def test_download_and_import_only_propose(hub):
     dl = app.page_workflow_bpmn({"me": rana, "query": {}, "path": "/workflows/clinic-referral/bpmn"}, "clinic-referral")
     assert isinstance(dl, Download) and "attachment" in dl[0]["Content-Disposition"]
     root = ET.fromstring(dl[1])
-    root.find(f"{B}process").set("name", "Referral to a specialist")
+    root.find(f"{B}process").set("name", "Referral to a specialist, again")   # a real change: a changed title
     data = ET.tostring(root)
     req = {**_upload(data), "me": rana}
     page = app.post_import_bpmn(req)
-    assert "Imported from BPMN" in page and 'id="wf-editor"' in page and "Referral to a specialist" in page
+    assert "Imported from BPMN" in page and 'id="wf-editor"' in page and "Referral to a specialist, again" in page
     assert hub.workflow("clinic-referral")[1]["version"] == before  # nothing installed
     assert not [v for v in hub.versions("clinic-referral") if v["status"] == "proposed"]
     source = bpmn.import_bpmn(data, hub.pack).source
@@ -453,16 +452,16 @@ def test_download_and_import_only_propose(hub):
     assert "The file could not be imported." in page and "<li>Billing clerk: Review the claim</li>" in page
 
 
-def test_the_command_line_prints_toml_or_proposes(hub, tmp_path, capsys, monkeypatch):
+def test_the_command_line_prints_json_or_proposes(hub, tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(cli, "build_hub", lambda args, pack=None: hub)
     cli.main(["workflow", "export-bpmn", "clinic-referral"])
     xml = capsys.readouterr().out
     f = tmp_path / "referral.bpmn"
-    f.write_text(xml.replace('name="Referral"', 'name="Referral to a specialist"'))
+    f.write_text(xml.replace('name="Referral to a specialist"', 'name="Referral to a specialist, again"'))
     before = hub.workflow("clinic-referral")[1]["version"]
     cli.main(["workflow", "import-bpmn", str(f)])
     toml_out = capsys.readouterr().out
-    assert wfmod.parse(toml_out).title == "Referral to a specialist"
+    assert wfmod.parse(toml_out).title == "Referral to a specialist, again"
     assert hub.workflow("clinic-referral")[1]["version"] == before
     cli.main(["workflow", "import-bpmn", str(f), "--propose", "--as", "rana"])
     assert "proposed clinic-referral" in capsys.readouterr().out

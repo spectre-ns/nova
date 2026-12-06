@@ -6,11 +6,11 @@ bookkeeping agent on a line of their T2125 or T776, on "personal", or on "ask th
 with neither keeps it, read. The client answers the questions about their year on the portal (t1-questions), and
 their return lists, on their portal page, what it still needs from them."""
 
-import tomllib
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
+import defs
 from conftest import acct, quiet
 from test_accounting_office import IMPORTER, T4, _run_on, _signed_up, _the_return
 from test_accounting_office import firm  # noqa: F401 - firm is a fixture: the accounting firm's hub
@@ -58,7 +58,7 @@ def test_a_bank_s_export_is_read_line_by_line_and_one_that_does_not_add_up_is_no
 
 def test_the_categories_are_the_statement_s_choices_each_with_its_words(firm):
     mod = acct(firm)
-    raw = tomllib.loads((MODULE_DIR / "types" / "Statement.toml").read_text())
+    raw = defs.meaning(MODULE_DIR / "types" / "Statement")
     col = next(c for f in raw["field"] if f["name"] == "lines" for c in f["column"] if c["name"] == "category")
     assert tuple(col["choices"]) == mod.CATEGORIES
     assert set(col["labels"]) == set(mod.CATEGORIES)

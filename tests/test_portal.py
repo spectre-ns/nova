@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+import defs
 from conftest import M, clinic_overlay, item_for
 from nova import portal as portal_mod
 from nova.hub import Denied, Invalid
@@ -133,8 +134,7 @@ def test_a_question_in_a_persons_own_words_needs_a_screen(hub, kind):
 def test_a_bad_portal_stops_the_pack_loading(tmp_path):
     from nova.pack import load as load_pack
     dst = Path(clinic_overlay(tmp_path))
-    toml = (dst / "pack.toml").read_text()
-    (dst / "pack.toml").write_text(toml.replace('roles = ["clinic-physician"]', 'roles = ["astronaut"]', 1))
+    defs.edit(dst / "pack", lambda d: d["portal"]["kinds"]["new-concern"].update(roles=["astronaut"]))
     with pytest.raises(ValueError, match=r"\[portal\].*astronaut"):
         load_pack(dst)
 
@@ -146,10 +146,9 @@ def test_the_type_that_signs_in_may_be_one_under_the_subject_type(tmp_path, monk
     from nova.pack import load as load_pack
     dst = Path(clinic_overlay(tmp_path))
     (dst / "types").mkdir(exist_ok=True)
-    (dst / "types" / "Resident.toml").write_text('id = "Resident"\nextends = "Patient"\nlabel = "Resident"\n'
-                                                 '[[field]]\nname = "farm"\nlabel = "Farm"\n')
-    toml = (dst / "pack.toml").read_text()
-    (dst / "pack.toml").write_text(toml.replace('[portal.identity]\n', '[portal.identity]\ntype = "Resident"\n', 1))
+    defs.write(dst / "types" / "Resident", {"id": "Resident", "extends": "Patient", "label": "Resident",
+                                            "field": [{"name": "farm", "label": "Farm"}]})
+    defs.edit(dst / "pack", lambda d: d["portal"]["identity"].update(type="Resident"))
     pack = load_pack(dst)
     assert pack.portal["identity"]["type"] == "Resident" and check_config(pack) == []
     real = portal_mod._type_doc

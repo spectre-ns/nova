@@ -7,6 +7,7 @@ scheduled sweep, a reaction) start on their schedule or event and never move a s
 import re
 import shutil
 
+import defs
 import pytest
 
 from conftest import M, item_for, snapshot_onto
@@ -321,16 +322,13 @@ def earlier_dms(hub, tmp_path, monkeypatch):
         shutil.rmtree(d, ignore_errors=True)
         shutil.copytree(shipped, d, ignore=shutil.ignore_patterns("__pycache__"))
 
-    def change(name, pattern, to):
-        text, n = re.subn(pattern, to, (d / name).read_text(), flags=re.M)
-        assert n == 1, f"{name}: {pattern!r} is there {n} times, not once"
-        (d / name).write_text(text)
+    def earlier_version(m):
+        m["module"]["version"] = str(int(m["module"]["version"]) - 1)
 
     copy()
-    change("types/Document.toml", r"^workflow = .*\n", "")
-    change("workflows/dms-document.toml", r'^record = "Document"\n',
-           'record = "Document"\n\n[trigger]\nevent = "record.created:Document"\n')
-    change("module.toml", r'^version = "(\d+)"$', lambda m: f'version = "{int(m.group(1)) - 1}"')
+    defs.edit(d / "types" / "Document", lambda t: t.pop("workflow") and None)
+    defs.edit(d / "workflows" / "dms-document", lambda w: w.update(trigger={"event": "record.created:Document"}))
+    defs.edit(d / "module", earlier_version)
     monkeypatch.setattr(packmod, "MODULES_DIR", d.parent)
     install(hub, "dms")
     demo(hub, "dms")  # the policy owners hold its roles
@@ -1024,14 +1022,9 @@ def test_a_module_upgrade_stops_the_runs_of_a_workflow_it_replaces_and_carries_r
         shutil.rmtree(d, ignore_errors=True)
         shutil.copytree(shipped, d, ignore=shutil.ignore_patterns("__pycache__"))
 
-    def edit(name, pattern, to):
-        text, n = re.subn(pattern, to, (d / name).read_text(), flags=re.M)
-        assert n == 1, (name, pattern, n)
-        (d / name).write_text(text)
-
     copy()  # the earlier version: one workflow more, and a version less
     (d / "workflows" / "dms-old-check.toml").write_text(OLD_CHECK)
-    edit("module.toml", r'^version = "(\d+)"$', lambda m: f'version = "{int(m.group(1)) - 1}"')
+    defs.edit(d / "module", lambda m: m["module"].update(version=str(int(m["module"]["version"]) - 1)))
     install(hub, "dms")
     demo(hub, "dms")
     ref = _document(hub, "Cover rota")
@@ -1044,7 +1037,7 @@ def test_a_module_upgrade_stops_the_runs_of_a_workflow_it_replaces_and_carries_r
         hub.upgrade_module(M(hub, "rana"), "dms")
     assert any("dms-old-check" in p and "under way" in p for p in refused.value.problems), refused.value.problems
     assert not hub.db.get_setting("test_carried") and open_run(hub, "dms-old-check", ref)
-    edit("module.toml", r'^replaces = \["dms-review"\]$', 'replaces = ["dms-review", "dms-old-check"]')
+    defs.edit(d / "module", lambda m: m["module"].update(replaces=["dms-review", "dms-old-check"]))
     hub.approve_module_code(M(hub, "dr-amara"), "dms")
     hub.upgrade_module(M(hub, "rana"), "dms")
     (stopped,) = runs(hub, "dms-old-check", ref)
@@ -1060,10 +1053,8 @@ def test_a_module_may_not_say_it_replaces_a_workflow_it_still_has_or_one_that_is
     from nova import pack as packmod
     d = tmp_path / "modules" / "dms"
     shutil.copytree(packmod.MODULES_DIR / "dms", d, ignore=shutil.ignore_patterns("__pycache__"))
-    text = re.sub(r'^replaces = .*\n', "", (d / "module.toml").read_text(), flags=re.M)
-    for bad in ('replaces = ["dms-document"]', 'replaces = ["qms-capa"]', 'replaces = "dms-old"'):
-        (d / "module.toml").write_text(re.sub(r'^version = "(\d+)"$', lambda m: f'version = "{m.group(1)}"\n' + bad, text,
-                                              count=1, flags=re.M))
+    for bad in (["dms-document"], ["qms-capa"], "dms-old"):
+        defs.edit(d / "module", lambda m: m["module"].update(replaces=bad))
         with pytest.raises(ValueError, match="replaces"):
             packmod.load_module(str(d))
 

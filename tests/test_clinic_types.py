@@ -89,7 +89,7 @@ def clinic(monkeypatch):
 
 def test_every_clinic_type_says_what_it_is():
     from pathlib import Path
-    for p in sorted((Path(__file__).parent.parent / "modules/clinic/types").glob("*.toml")):
+    for p in sorted((Path(__file__).parent.parent / "modules/clinic/types").glob("*.json")):
         rt = schema.parse(p.read_text())
         assert rt.summary, f"{rt.id} has no summary"
         labels = [f["label"] for f in rt.fields]
@@ -101,7 +101,7 @@ def test_every_clinic_type_says_what_it_is():
         if rt.lifecycle:
             lc = rt.lifecycle
             assert lc["initial"] in lc["states"], f"{rt.id}: no initial state"
-            flow = p.parent.parent / "workflows" / f"{(rt.workflow or {}).get('id')}.toml"
+            flow = p.parent.parent / "workflows" / f"{(rt.workflow or {}).get('id')}.json"
             wf = wfmod.parse(flow.read_text()) if rt.workflow and flow.exists() else None
             if wf is not None and wf.shape:  # written as states and edges: its edges move the record
                 # a state the record's field has no value for is a stop kept on the run (a renewal being prepared)

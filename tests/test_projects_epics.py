@@ -9,6 +9,7 @@ import html
 
 import pytest
 
+import defs
 from conftest import item_for, quiet
 from nova.agents.runner import run_all_local
 from nova.hub import Invalid, member_ref
@@ -414,7 +415,7 @@ def test_a_draft_is_given_what_is_under_the_epic_already_and_may_not_repeat_it(f
     assert any("already made under the epic" in p for p in said), said
     firm.engine.complete(agent, item, {"stories": ["Coupons | 2 | New"]})
     assert [r["title"] for r in _rows(firm, epic)] == ["Coupons"]
-    assert lee and "never draft a story that repeats" in open("modules/project-management/skills/project-management-breakdown.toml").read()
+    assert lee and "never draft a story that repeats" in defs.text("modules/project-management/skills/project-management-breakdown")
 
 
 def test_a_source_the_lead_or_the_project_may_not_read_is_not_given_to_the_assistant_only_a_note(firm):
@@ -483,7 +484,7 @@ def test_a_draft_row_is_dropped_by_blanking_its_story_or_all_of_it_and_the_grid_
     code, _ = save(**{"1.title": "", "1.points": "", "1.description": ""})  # the whole row blanked
     assert [r["title"] for r in _rows(firm, epic)] == [rows[0]["title"]]
     # the step says how: it names the Edit and the Remove button
-    flow = open("modules/project-management/workflows/project-management-epic.toml").read()
+    flow = defs.text("modules/project-management/workflows/project-management-epic")
     assert "Remove" in flow and "under Draft stories" not in flow
 
 

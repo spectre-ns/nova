@@ -17,7 +17,7 @@ import json
 import pytest
 
 from conftest import a_space, item_for, openteams_demo, quiet
-from nova import keep
+from nova import definitions, keep
 from nova import pack as packmod
 from nova import web_access
 from nova.agents.runner import run_all_local
@@ -140,7 +140,7 @@ def test_what_the_github_connector_adds_to_the_projects_types_and_views_came_wit
     (status,) = team.connector_status()
     assert status["id"] == "github" and not status["changed"] and status["running"] and not status["problem"]
     for kind, did in (("type", "Issue"), ("view", "project-management-epic")):
-        assert "added by the github module" in team._def_row(kind, did)["source"]
+        assert "github" in definitions.added_by(team._def_row(kind, did)["source"])
     assert not [n for n in team.db.notices.find({}) if "could not be written" in json.dumps(n, default=str)]
 
 

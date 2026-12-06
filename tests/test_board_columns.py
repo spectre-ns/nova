@@ -60,7 +60,7 @@ def test_a_board_names_its_own_columns_with_label_states_and_a_limit(hub):
     assert v.widgets[0]["board_columns"] == [{"label": "To do", "states": ["open"], "wip": None},
                                             {"label": "Doing", "states": ["doing", "done"], "wip": 3}]
     assert _board()[0]["board_columns"] == []
-    assert viewmod.to_toml(viewmod.doc_of(v.source)).count("column = ") == 1  # the editor keeps them
+    assert viewmod.to_text(viewmod.doc_of(v.source)).count('"column": [') == 1  # the editor keeps them
 
 
 def test_a_column_is_only_for_a_board_and_needs_states(hub):

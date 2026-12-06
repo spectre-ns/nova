@@ -46,24 +46,24 @@ def _same(a, b):
 
 # ---------------------------------------------------------------------------------------------- the text it writes
 def test_the_editor_s_document_writes_a_view_that_reads_back_the_same():
-    text = viewmod.to_toml(DOC)
+    text = viewmod.to_text(DOC)
     v = viewmod.parse(text)
     assert [w["kind"] for w in v.widgets] == ["count", "table", "chart", "board", "list", "links"]
-    assert "record.status == 'planned'" in text and "today + 7d" in text and "grid = { x = 3" in text
+    assert "record.status == 'planned'" in text and "today + 7d" in text and '"grid": {\n        "x": 3' in text
     back = viewmod.doc_of(text)
     assert back["widget"][1]["filter"] == DOC["widget"][1]["filter"]  # the pickers come back as they were
-    assert viewmod.to_toml(back) == text  # edit -> text -> edit -> the same text
+    assert viewmod.to_text(back) == text  # edit -> text -> edit -> the same text
     table = v.widgets[1]
     assert table["sort"] == "plannedStartDate" and table["descending"] and table["grid"]["w"] == 9
 
 
 def test_every_view_a_module_or_pack_ships_reads_back_the_same():
-    files = sorted(ROOT.glob("modules/*/views/*.toml")) + sorted(ROOT.glob("overlays/*/views/*.toml"))
+    files = sorted(ROOT.glob("modules/*/views/*.json")) + sorted(ROOT.glob("overlays/*/views/*.json"))
     assert files and any(f.parts[-3] == "accounting" for f in files)
     for f in files:
         text = f.read_text()
         doc = viewmod.doc_of(text)
-        again = viewmod.to_toml(doc)
+        again = viewmod.to_text(doc)
         assert viewmod.parse(again).widgets == viewmod.parse(text).widgets, f.name
         assert _same(viewmod.doc_of(again), doc), f.name
 
@@ -72,13 +72,13 @@ def test_a_condition_the_pickers_cannot_show_stays_as_written():
     w = "record.status == 'planned' and (record.class == 'AMB' or record.class == 'VR')"
     assert viewmod.where_parts(w) is None
     doc = viewmod.doc_of(f'id = "x"\ntitle = "X"\n[[widget]]\nkind = "count"\ntype = "Encounter"\nwhere = "{w}"\n')
-    assert "filter" not in doc["widget"][0] and viewmod.to_toml(doc).count(w) == 1
+    assert "filter" not in doc["widget"][0] and viewmod.to_text(doc).count(w) == 1
 
 
 def test_the_editor_cannot_write_what_a_view_may_not_say():
     def problems(**w):
         try:
-            viewmod.parse(viewmod.to_toml({"id": "x", "title": "X", "widget": [{"kind": "count", "type": "Patient", **w}]}))
+            viewmod.parse(viewmod.to_text({"id": "x", "title": "X", "widget": [{"kind": "count", "type": "Patient", **w}]}))
         except DefinitionError as exc:
             return exc.problems
         return []
@@ -86,7 +86,7 @@ def test_the_editor_cannot_write_what_a_view_may_not_say():
     assert any("y is 0" in p for p in problems(grid={"x": 0, "y": 0, "w": 4, "h": 99}))
     bad = {"id": "x", "title": "X", "widget": [{"kind": "links", "links": [{"label": "x", "href": "javascript:alert(1)"}]}]}
     with pytest.raises(DefinitionError):
-        viewmod.parse(viewmod.to_toml(bad))
+        viewmod.parse(viewmod.to_text(bad))
     with pytest.raises(DefinitionError):  # a value is data: one with both kinds of quote cannot be written as one
         viewmod.where_of({"rules": [{"path": "status", "op": "==", "value": "it's \"x\""}]})
     with pytest.raises(DefinitionError):  # nor a path that is not one
@@ -111,19 +111,19 @@ def test_a_view_s_numbers_read_back_the_same():
         {"kind": "table", "title": "Sign-offs", "source": "signatures", "type": "Order",
          "columns": [{"path": "by"}, {"path": "current"}]},
         {"kind": "line", "title": "Signed", "source": "signatures", "x": "at:month"}]}
-    text = viewmod.to_toml(doc)
+    text = viewmod.to_text(doc)
     v = viewmod.parse(text)
     assert [w["kind"] for w in v.widgets] == ["count", "chart", "line", "table", "line"]
     assert v.widgets[2]["measure"] == "sum(lines.*.amount)" and v.widgets[2]["x"] == "placed_on:quarter"
     assert v.widgets[2]["series"] == "customer.owner" and v.widgets[4]["source"] == "signatures"
-    assert 'x = "at:month"' in text and 'source = "signatures"' in text
+    assert '"x": "at:month"' in text and '"source": "signatures"' in text
     back = viewmod.doc_of(text)
-    assert viewmod.to_toml(back) == text
+    assert viewmod.to_text(back) == text
     assert [w.get("measure") for w in back["widget"]] == ["sum(total)", "avg(total)", "sum(lines.*.amount)", None, None]
 
 
 def test_the_hub_checks_the_fields_a_view_sorts_by(hub):
-    text = viewmod.to_toml({"id": "x", "title": "X", "widget": [{"kind": "table", "type": "Encounter", "sort": "nope"}]})
+    text = viewmod.to_text({"id": "x", "title": "X", "widget": [{"kind": "table", "type": "Encounter", "sort": "nope"}]})
     with pytest.raises(DefinitionError) as exc:
         hub.check_definition("view", text)
     assert any("no field 'nope'" in p for p in exc.value.problems)
@@ -144,7 +144,7 @@ def test_the_editor_page_offers_every_kind_from_the_definitions(hub, server):
 def test_a_draft_is_written_checked_and_previewed_with_the_member_s_own_data(hub, server):
     code, out = call(server, "POST", "/api/views/draft", token(hub, "rana"), body={"doc": DOC})
     out = json.loads(out)
-    assert code == 200 and out["problems"] == [] and out["source"] == viewmod.to_toml(DOC)
+    assert code == 200 and out["problems"] == [] and out["source"] == viewmod.to_text(DOC)
     assert len(out["widgets"]) == 6 and all("html" in w for w in out["widgets"])
     assert 'href="https://example.org/help"' in out["widgets"][5]["html"]
     # and back: the text to the document, every widget placed
@@ -169,7 +169,7 @@ def test_a_draft_is_written_checked_and_previewed_with_the_member_s_own_data(hub
 
 def test_saving_from_the_canvas_proposes_and_never_activates(hub, server):
     rana, amara = token(hub, "rana"), token(hub, "dr-amara")
-    source = viewmod.to_toml(DOC)
+    source = viewmod.to_text(DOC)
     code, page = call(server, "POST", "/define/views/design", rana, form={"source": source, "note": "for the desk"})
     assert code == 303
     assert hub.view("front-desk-day") is None  # proposed, not in force
@@ -185,7 +185,7 @@ def test_saving_from_the_canvas_proposes_and_never_activates(hub, server):
     boot = json.loads(re.search(r'id="dz-boot">(.*?)</script>', page, re.S).group(1))
     assert boot["locked_id"] and len(boot["doc"]["widget"]) == 6
     # a change from the canvas is a new proposal; the version in force stays until it is approved
-    changed = viewmod.to_toml({**DOC, "title": "Desk"})
+    changed = viewmod.to_text({**DOC, "title": "Desk"})
     code, _ = call(server, "POST", "/define/views/design", rana,
                    form={"source": changed, "note": "shorter", "did": "front-desk-day"})
     assert code == 303 and hub.view("front-desk-day").title == "Front desk day"
@@ -263,5 +263,5 @@ def test_the_editor_offers_a_tables_rows_to_count_and_previews_a_net(hub, server
         "measure": "sum(lines.*.amount_in - lines.*.amount_out)"}]}
     _, out = call(server, "POST", "/api/views/draft", token(hub, "dr-amara"), body={"doc": doc})
     out = json.loads(out)
-    assert out["problems"] == [] and 'rows = "lines"' in out["source"]
+    assert out["problems"] == [] and '"rows": "lines"' in out["source"]
     assert "11.50 CAD" in out["widgets"][0]["html"] and "-11.50 CAD" in out["widgets"][0]["html"]

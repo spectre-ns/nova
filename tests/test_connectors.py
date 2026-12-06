@@ -3,13 +3,17 @@
 tests/packs/thin-modules, attached to a copy of the thin root (tests/packs/thin-root) in each test."""
 
 import shutil
+import tomllib
 from pathlib import Path
 
 import pytest
 
 from nova import connectors as conn
+from nova import definitions
 from nova import pack as packmod
 from nova.hub import Hub
+
+import defs
 
 HERE = Path(__file__).parent / "packs"
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,11 +28,16 @@ def places(monkeypatch):
 
 
 def _overlay(tmp_path, attach: str = 'connectors = ["beacon"]\n', name: str = "marina") -> Path:
-    """A copy of the thin root with ``attach`` on top of its pack.toml (top-level keys come before any table)."""
+    """A copy of the thin root with ``attach`` (TOML text, read as data) added to its pack.json."""
     d = tmp_path / "overlays" / name
     shutil.copytree(HERE / "thin-root", d, ignore=IGNORE)
-    (d / "pack.toml").write_text(attach + (d / "pack.toml").read_text())
+    _attach(d, attach)
     return d
+
+
+def _attach(root: Path, text: str) -> None:
+    """Add what the TOML ``text`` says to the overlay's pack.json."""
+    defs.edit(root / "pack", lambda d: d.update(tomllib.loads(text)))
 
 
 def _connector(tmp_path, edit=None) -> Path:
@@ -45,6 +54,11 @@ def _sed(path: Path, old: str, new: str) -> None:
     text = path.read_text()
     assert old in text
     path.write_text(text.replace(old, new))
+
+
+def _connector_says(d: Path, **changes) -> None:
+    """Change what the connector's own table says (``needs``, ``id``...)."""
+    defs.edit(d / "connector", lambda data: data["connector"].update(changes))
 
 
 # ------------------------------------------------------------------------------------------------ the loader
@@ -92,20 +106,23 @@ def test_the_repository_directory_and_the_environment_name_where_connectors_are_
 
 
 def test_a_connector_names_its_needs_not_its_requires(tmp_path):
-    _connector(tmp_path, lambda d: _sed(d / "connector.toml", 'needs = ["kit"]', 'requires = ["kit"]'))
+    _connector(tmp_path, lambda d: defs.edit(d / "connector", lambda x: x["connector"].update(
+        requires=x["connector"].pop("needs"))))
     with pytest.raises(ValueError, match="says needs, not requires"):
         conn.load_connector("beacon", run_code=False)
 
 
-@pytest.mark.parametrize("path, old, new, message", [
-    ("workflows/beacon-follow.toml", 'id = "beacon-follow"', 'id = "follow"', "workflow ids start with 'beacon-'"),
-    ("views/beacon-signals.toml", 'id = "beacon-signals"', 'id = "signals"', "view ids start with 'beacon-'"),
-    ("skills/beacon-note.toml", 'id = "beacon-note"', 'id = "note"', "skill ids start with 'beacon-'"),
-    ("types/BeaconSignal.toml", 'id = "BeaconSignal"', 'id = "Signal"', "type ids start with the connector's name"),
-    ("connector.toml", 'id = "beacon"\nname', 'id = "beacon2"\nname', "calls itself beacon2"),
+@pytest.mark.parametrize("path, new, message", [
+    ("workflows/beacon-follow", "follow", "workflow ids start with 'beacon-'"),
+    ("views/beacon-signals", "signals", "view ids start with 'beacon-'"),
+    ("skills/beacon-note", "note", "skill ids start with 'beacon-'"),
+    ("types/BeaconSignal", "Signal", "type ids start with the connector's name"),
+    ("connector", "beacon2", "calls itself beacon2"),
 ])
-def test_a_connector_s_own_definitions_carry_its_name(tmp_path, path, old, new, message):
-    _connector(tmp_path, lambda d: _sed(d / path, old, new))
+def test_a_connector_s_own_definitions_carry_its_name(tmp_path, path, new, message):
+    def rename(data):
+        (data["connector"] if path == "connector" else data)["id"] = new
+    _connector(tmp_path, lambda d: defs.edit(d / path, rename))
     with pytest.raises(ValueError, match=message):
         conn.load_connector("beacon", run_code=False)
 
@@ -117,8 +134,7 @@ def test_a_connector_s_hook_ids_start_with_its_id(tmp_path):
 
 
 def test_a_connector_adds_no_subjects(tmp_path):
-    _connector(tmp_path, lambda d: (d / "connector.toml").write_text(
-        (d / "connector.toml").read_text() + '\n[[subjects]]\ntype = "Widget"\n'))
+    _connector(tmp_path, lambda d: defs.edit(d / "connector", lambda x: x.update(subjects=[{"type": "Widget"}])))
     with pytest.raises(ValueError, match="adds to an organization"):
         conn.load_connector("beacon", run_code=False)
 
@@ -132,7 +148,7 @@ def test_a_connector_s_files_are_held_to_the_digest_that_was_reviewed(tmp_path):
         conn.load_connector("beacon", expect_digest=c.digest)
     with pytest.raises(packmod.ModuleChanged, match="not the code that was installed"):
         conn.load_connector("beacon", expect_sha256=c.module_sha256)
-    _sed(d / "views" / "beacon-signals.toml", "Signals", "Things")  # a definition, not code: the digest sees it
+    defs.edit(d / "views" / "beacon-signals", lambda x: x["widget"][0].update(title="Things"))  # a definition, not code: the digest sees it
     with pytest.raises(packmod.ModuleChanged, match="not the ones that were reviewed"):
         conn.load_connector("beacon", expect_digest=c.digest, run_code=False)
 
@@ -155,7 +171,7 @@ def test_an_overlay_gives_a_connector_its_settings_as_a_table(tmp_path):
     p = packmod.load(str(_overlay(tmp_path, attach="")), run_code=False)
     assert p.connectors == []  # the connector is not attached unless the overlay names it
     root = _overlay(tmp_path, attach='', name="withsettings")
-    (root / "pack.toml").write_text((root / "pack.toml").read_text() + '\n[connectors.beacon]\nsite = "north"\nlimit = 3\n')
+    _attach(root, '[connectors.beacon]\nsite = "north"\nlimit = 3\n')
     p = packmod.load(str(root))
     assert [c.id for c in p.connectors] == ["beacon"]
     assert p.connector_settings == {"beacon": {"site": "north", "limit": 3}}
@@ -176,19 +192,19 @@ def test_a_badly_named_connector_is_refused_in_words(tmp_path, attach, message):
 
 def test_a_table_of_settings_must_be_tables(tmp_path):
     root = _overlay(tmp_path, attach="")
-    (root / "pack.toml").write_text((root / "pack.toml").read_text() + '\n[connectors]\nbeacon = 3\n')
+    _attach(root, '[connectors]\nbeacon = 3\n')
     with pytest.raises(ValueError, match="connectors.beacon is a table"):
         packmod.load(str(root), run_code=False)
 
 
 def test_a_connector_is_refused_by_an_overlay_without_the_modules_it_needs(tmp_path):
-    _connector(tmp_path, lambda d: _sed(d / "connector.toml", 'needs = ["kit"]', 'needs = ["kit", "accounts"]'))
+    _connector(tmp_path, lambda d: _connector_says(d, needs=["kit", "accounts"]))
     with pytest.raises(ValueError, match=r"the connector beacon needs accounts, which the overlay does not require"):
         packmod.load(str(_overlay(tmp_path)), run_code=False)
 
 
 def test_a_connector_is_refused_when_what_it_needs_is_too_old(tmp_path):
-    _connector(tmp_path, lambda d: _sed(d / "connector.toml", 'needs = ["kit"]', 'needs = ["kit>=9"]'))
+    _connector(tmp_path, lambda d: _connector_says(d, needs=["kit>=9"]))
     with pytest.raises(ValueError, match=r"the connector beacon needs kit 1 \(needs 9 or later\)"):
         packmod.load(str(_overlay(tmp_path)), run_code=False)
 
@@ -197,13 +213,13 @@ def test_a_connector_may_not_have_a_modules_id(tmp_path, monkeypatch):
     modules = tmp_path / "modules"
     shutil.copytree(HERE / "thin-modules", modules, ignore=IGNORE)
     shutil.copytree(modules / "kit", modules / "beacon")
-    (modules / "beacon" / "module.toml").write_text(
-        '[module]\nid = "beacon"\nname = "Beacon"\nversion = "1"\nrequires_core = "1"\nrequires = []\n')
+    defs.write(modules / "beacon" / "module", {"module": {"id": "beacon", "name": "Beacon", "version": "1",
+                                                          "requires_core": "1", "requires": []}})
     shutil.rmtree(modules / "beacon" / "types"), shutil.rmtree(modules / "beacon" / "workflows")
     (modules / "beacon" / "pack.py").unlink()
     monkeypatch.setattr(packmod, "MODULES_DIR", modules)
     root = _overlay(tmp_path)
-    _sed(root / "pack.toml", 'requires = ["kit"]', 'requires = ["kit", "beacon"]')
+    defs.edit(root / "pack", lambda d: d["organization"].update(requires=["kit", "beacon"]))
     with pytest.raises(ValueError, match="has the id of a module the organization has"):
         packmod.load(str(root), run_code=False)
 
@@ -213,13 +229,13 @@ def test_a_connector_adds_only_to_the_modules_it_needs(tmp_path, monkeypatch):
     shutil.copytree(HERE / "thin-modules", modules, ignore=IGNORE)
     extra = modules / "extra"
     (extra / "types").mkdir(parents=True)
-    (extra / "module.toml").write_text('[module]\nid = "extra"\nname = "Extra"\nversion = "1"\nrequires_core = "1"\n'
-                                       'requires = []\n')
+    defs.write(extra / "module", {"module": {"id": "extra", "name": "Extra", "version": "1", "requires_core": "1",
+                                              "requires": []}})
     (extra / "types" / "Gizmo.toml").write_text('id = "Gizmo"\nlabel = "Gizmo"\nextends = "Record"\n'
                                                 '[[field]]\nname = "name"\nlabel = "Name"\ntype = "string"\n')
     monkeypatch.setattr(packmod, "MODULES_DIR", modules)
     root = _overlay(tmp_path)
-    _sed(root / "pack.toml", 'requires = ["kit"]', 'requires = ["kit", "extra"]')
+    defs.edit(root / "pack", lambda d: d["organization"].update(requires=["kit", "extra"]))
 
     def adds_to_gizmo(d):
         (d / "extends" / "types" / "Gizmo.toml").write_text('[[field]]\nname = "tag"\nlabel = "Tag"\ntype = "string"\n')
@@ -229,7 +245,7 @@ def test_a_connector_adds_only_to_the_modules_it_needs(tmp_path, monkeypatch):
                                          r"those of the modules it needs"):
         packmod.load(str(root), run_code=False)
     # once it needs it, it may
-    _sed(tmp_path / "outside" / "beacon" / "connector.toml", 'needs = ["kit"]', 'needs = ["kit", "extra"]')
+    _connector_says(tmp_path / "outside" / "beacon", needs=["kit", "extra"])
     assert [c.id for c in packmod.load(str(root), run_code=False).connectors] == ["beacon"]
 
 
@@ -255,7 +271,7 @@ def test_a_connector_may_not_add_to_the_overlay_s_own_definitions(tmp_path):
 
 
 def test_a_connector_may_not_add_what_the_organization_already_has(tmp_path):
-    _connector(tmp_path, lambda d: _sed(d / "connector.toml", 'id = "beacon-reader"', 'id = "kit-lead"'))
+    _connector(tmp_path, lambda d: defs.edit(d / "connector", lambda x: x["roles"][0].update(id="kit-lead")))
     with pytest.raises(ValueError, match="roles kit-lead already exist"):
         packmod.load(str(_overlay(tmp_path)))
 
@@ -276,7 +292,7 @@ def test_an_installed_connector_brings_its_definitions_and_its_additions(tmp_pat
     assert hub._owner_of("skill", "beacon-note") == "beacon" and hub._owner_of("view", "beacon-signals") == "beacon"
     assert {r["id"] for r in hub.roles()} >= {"beacon-reader", "kit-lead"}
     widget = hub._def_row("type", "Widget")["source"]
-    assert "beacon_state" in widget and "added by the beacon module" in widget  # what it adds to a module's type
+    assert "beacon_state" in widget and definitions.added_by(widget) == ["beacon"]  # what it adds to a module's type
     assert hub._owner_of("type", "Widget") == "kit"
     ev = hub.track.trusted({"action": "connector.installed"})
     assert [e["subject"] for e in ev] == ["connector:beacon"]
@@ -311,8 +327,7 @@ def test_a_connector_that_changed_on_disk_is_not_run_until_reviewed(tmp_path):
 
 def test_a_connector_the_overlay_names_but_nobody_installed_is_left_out(tmp_path):
     state, root, hub = _installed(tmp_path, attach="")
-    _sed(root / "pack.toml", 'requires_core = "1"', 'requires_core = "1"')  # the overlay file is read as it is
-    (root / "pack.toml").write_text('connectors = ["beacon"]\n' + (root / "pack.toml").read_text())
+    _attach(root, 'connectors = ["beacon"]\n')
     again = Hub(state)
     assert "never installed" in again.connector_problems["beacon"] and again.pack.connectors == []
     assert "beacon.ping" not in again.pack.actions
@@ -320,14 +335,14 @@ def test_a_connector_the_overlay_names_but_nobody_installed_is_left_out(tmp_path
 
 def test_the_connector_s_settings_are_pinned_with_the_overlay_s_own(tmp_path):
     root = _overlay(tmp_path, attach="")
-    (root / "pack.toml").write_text((root / "pack.toml").read_text() + '\n[connectors.beacon]\nsite = "north"\n')
+    _attach(root, '[connectors.beacon]\nsite = "north"\n')
     state = tmp_path / "state"
     hub = Hub(state, pack=str(root))
     hub.install(str(root))
     assert hub.db.get_setting("pack_config")["connector_settings"] == {"beacon": {"site": "north"}}
     assert conn.settings(hub.pack, "beacon") == {"site": "north"}
     # the files then change: what was put into force holds until a reviewed upgrade
-    _sed(root / "pack.toml", 'site = "north"', 'site = "south"')
+    defs.edit(root / "pack", lambda d: d["connectors"]["beacon"].update(site="south"))
     again = Hub(state)
     assert conn.settings(again.pack, "beacon") == {"site": "north"} and again.pack_problem
 
@@ -340,7 +355,7 @@ def test_a_changed_connector_is_reviewed_by_one_policy_owner_and_put_into_force_
     assert [(c["id"], c["changed"], c["running"]) for c in hub.connector_status()] == [("beacon", False, True)]
     # new code, and a new skill and a changed one on disk
     (d / "lib" / "helper.py").write_text("def shout(word):\n    return 'changed'\n")
-    (d / "skills" / "beacon-extra.toml").write_text((d / "skills" / "beacon-note.toml").read_text()
+    (d / "skills" / "beacon-extra.json").write_text((d / "skills" / "beacon-note.json").read_text()
                                                     .replace("beacon-note", "beacon-extra"))
     again = Hub(state)
     assert "beacon" in again.connector_problems and "beacon.ping" not in again.pack.actions
@@ -369,7 +384,7 @@ def test_a_connector_the_overlay_names_later_is_reviewed_and_installed_by_two_po
     from conftest import M
     from nova.hub import Denied
     state, root, hub = _installed(tmp_path, attach="")
-    (root / "pack.toml").write_text('connectors = ["beacon"]\n' + (root / "pack.toml").read_text())
+    _attach(root, 'connectors = ["beacon"]\n')
     again = Hub(state)
     assert "never installed" in again.connector_problems["beacon"]
     (status,) = again.connector_status()
@@ -395,10 +410,10 @@ def test_a_connector_that_renames_a_type_keeps_its_records_through_the_upgrade(t
     owners = [m["id"] for m in hub.members("person") if hub.is_policy_owner(m)]
     made = hub.create_record(M(hub, owners[0]), "BeaconSignal", {"name": "North light", "serial": "N-1", "strength": 3})
     old_ref, key = f"BeaconSignal/{made['id']}", hub.key_of(f"BeaconSignal/{made['id']}")
-    for path in [d / "types" / "BeaconSignal.toml", d / "views" / "beacon-signals.toml"]:
+    for path in [d / "types" / "BeaconSignal.json", d / "views" / "beacon-signals.json"]:
         path.write_text(path.read_text().replace("BeaconSignal", "BeaconPing"))
-    (d / "types" / "BeaconSignal.toml").rename(d / "types" / "BeaconPing.toml")
-    _sed(d / "connector.toml", 'needs = ["kit"]', 'needs = ["kit"]\nreplaces_types = { BeaconPing = "BeaconSignal" }')
+    (d / "types" / "BeaconSignal.json").rename(d / "types" / "BeaconPing.json")
+    _connector_says(d, replaces_types={"BeaconPing": "BeaconSignal"})
     again = Hub(state)
     again.approve_connector_code(M(again, owners[0]), "beacon")
     out = again.upgrade_connector(M(again, owners[1]), "beacon")

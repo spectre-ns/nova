@@ -4,7 +4,6 @@ project they reach with the page as its source, its stories drafted from the pag
 import html
 import re
 import threading
-import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -13,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+import defs
 from conftest import a_space, item_for, quiet, snapshot_hub
 from nova.agents.runner import run_all_local
 from nova.hub import Invalid, member_ref
@@ -158,7 +158,7 @@ def test_an_epic_with_no_title_given_is_called_what_the_page_is_and_the_run_link
     assert done["ctx"]["made"]["summary"] == f"Made the epic Epic/{epic['id']}. Open it to read it and to see its stories."
     named = plan_it(plan, lee, page(plan, title="Other"), web, title="  Its own   name ")
     assert plan.engine.run(named["id"])["ctx"]["named"]["title"] == "Its own name"  # the lead's words win, tidied
-    flow = tomllib.loads((Path(__file__).parent.parent / "modules" / "project-management" / "workflows" / "project-management-epic-plan.toml").read_text())
+    flow = defs.meaning(Path(__file__).parent.parent / "modules" / "project-management" / "workflows" / "project-management-epic-plan")
     assert flow["start"]["label"] == "Epic planned"  # what the page's activity says it did
 
 

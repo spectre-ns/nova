@@ -9,13 +9,13 @@ STANDINS["project-management-research"] the page it hands in."""
 
 import shutil
 import sys
-import tomllib
 import types
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+import defs
 from conftest import a_space, item_for, quiet, snapshot_hub
 from nova import keep, remarks, web_access, workflows
 from nova.agents.runner import run_all_local
@@ -25,7 +25,7 @@ from test_internet_isolation import Blocked, InternetError, head, own_events
 ROOT = Path(__file__).parent.parent
 ACCOUNTING = ROOT / "tests" / "packs" / "accounting"
 MODULE = ROOT / "modules" / "project-management"
-FLOW = MODULE / "workflows" / "project-management-research-page.toml"  # a module's workflow ids start with the module's id and a dash
+FLOW = MODULE / "workflows" / "project-management-research-page"  # a module's workflow ids start with the module's id and a dash
 WORKFLOW = "project-management-research-page"
 INSTALLER = {"id": "installer", "kind": "installer", "name": "Installer", "status": "active"}
 AGENT = "researcher"
@@ -58,7 +58,14 @@ url = "http://127.0.0.1:8260"
 def pack_dir(tmp_path_factory):
     copy = tmp_path_factory.mktemp("wiki_research") / "accounting"
     shutil.copytree(ACCOUNTING, copy, ignore=shutil.ignore_patterns("__pycache__"))
-    (copy / "pack.toml").write_text((copy / "pack.toml").read_text() + INTERNET)
+    more = remarks.raw(INTERNET)
+
+    def add(d):
+        d.setdefault("members", []).extend(more.pop("members"))
+        for k, v in more.items():
+            d.setdefault(k, {}).update(v)
+
+    defs.edit(copy / "pack", add)
     return str(copy)
 
 
@@ -155,7 +162,7 @@ def test_the_module_loads_with_workflow_ids_that_start_with_its_own_and_the_work
     assert {"project-management.research-file", "project-management.research-question"} <= set(m.actions)
     assert {"project-management-research", "project-management.research-start"} <= set(m.guards)
     assert {"project-management-research", "research:project-management-research"} <= set(m.standins)
-    wf = workflows.parse(FLOW.read_text())
+    wf = workflows.parse(defs.text(FLOW))
     assert wf.id == WORKFLOW
     pack = SimpleNamespace(outside={}, unread={}, internet={"agents": ["x"], "mcp": []})
     assert web_access.work_problems(wf, frozenset({"project-management-researcher"}), pack) == []
@@ -217,21 +224,21 @@ def test_the_module_installs_with_the_wiki_and_its_workflow_passes_the_core_s_ch
     wf = flows[WORKFLOW]
     assert wf.record == "WikiPage" and wf.starters == ["wiki-editor"] and wf.one_open_per == "record"
     # the same text, checked again as the core checks a proposal: its roles, skill, action, and the outside-work shape
-    firm.check_workflow(FLOW.read_text())
+    firm.check_workflow(defs.text(FLOW))
     assert firm.skill("project-management-research").organization_rules is False
 
 
 def test_its_role_is_given_no_data_class_and_it_says_what_installing_it_allows():
-    doc = remarks.loads((MODULE / "module.toml").read_text())
+    doc = defs.meaning(MODULE / "module")
     assert doc["module"]["requires"] == ["wiki"] and doc["module"]["requires_core"] == "1.12"
     assert "project-management-researcher" in [r["id"] for r in doc["roles"]]
     assert doc["grants"]["project-management-researcher"] == {"read": []}  # no data class, no write
-    words = (MODULE / "module.toml").read_text().lower()
+    words = defs.text(MODULE / "module").lower()
     assert "internet access" in words and "approve" in words
 
 
 def test_the_agent_s_step_is_outside_work_that_leads_to_a_person_s_own_decision():
-    wf = tomllib.loads(FLOW.read_text())
+    wf = defs.meaning(FLOW)
     states = {s["id"]: s for s in wf["state"]}
     (draft,) = states["drafting"]["work"]
     assert draft["internet"] == ["search", "fetch"] and draft["risk"] == "low" and draft["skill"] == "project-management-research"
@@ -336,14 +343,14 @@ def test_keeping_the_draft_writes_the_title_the_text_the_note_and_the_sources_an
 
 
 def test_one_name_for_the_action_and_plain_labels_on_what_the_person_and_the_agent_fill_in():
-    wf = tomllib.loads(FLOW.read_text())
+    wf = defs.meaning(FLOW)
     assert wf["title"] == "Research this page"
-    assert "Ask for research" not in MODULE.joinpath("module.toml").read_text()
+    assert "Ask for research" not in defs.text(MODULE / "module")
     states = {s["id"]: s for s in wf["state"]}
     fields = {f["name"]: f for f in states["to-approve"]["work"][0]["fields"]}
     assert fields["title"]["outcomes"] == ["keep"]  # dropping it asks for no title
     assert "outcomes" not in fields["comment"]
-    outputs = {o["name"]: o for o in tomllib.loads((MODULE / "skills" / "project-management-research.toml").read_text())["output"]}
+    outputs = {o["name"]: o for o in defs.meaning(MODULE / "skills" / "project-management-research")["output"]}
     assert outputs["gaps"]["label"] == "What it could not find" and outputs["body"]["label"] == "Text"
 
 

@@ -262,10 +262,9 @@ def test_a_window_past_a_year_or_a_count_past_the_limits_is_refused_in_words(hub
                      ({"days": 3, "group_by": "starts:month"}, "a history chart groups by a field's value"),
                      ({"days": 3, "x": "name"}, "x is for a line chart"),
                      ({"kind": "chart", "group_by": "status", "days": 3}, "days is for a history chart")]:
-        src = "\n".join(f"{k} = {_toml(v)}" for k, v in {"kind": "history", "type": "Parcel", **kw}.items()
-                        if v is not None)
+        widget = {k: v for k, v in {"kind": "history", "type": "Parcel", **kw}.items() if v is not None}
         with pytest.raises(DefinitionError) as exc:
-            viewmod.parse(f'id = "x"\ntitle = "X"\n\n[[widget]]\n{src}\n', hub)
+            viewmod.parse(viewmod.to_text({"id": "x", "title": "X", "widget": [widget]}), hub)
         assert any(says in p for p in exc.value.problems), (kw, exc.value.problems)
     # the hub checks the fields it reads
     assert any("no field 'nope'" in p for p in _problems(hub, days=3, group_by="nope"))
@@ -297,10 +296,6 @@ def test_a_window_the_record_cannot_give_or_too_many_records_say_so_and_draw_not
     monkeypatch.setattr(views_history, "MAX_RECORDS", 2)
     said = viewmod.compute(hub, amara, one, viewmod.context(hub, amara, one, s))[0]["note"]
     assert said == "a history chart reads at most 2 records, and 5 are about this one"
-
-
-def _toml(v):
-    return viewmod._tv(v)
 
 
 def test_a_reader_who_may_not_read_a_field_is_told_what_they_need_and_given_no_number(hub):

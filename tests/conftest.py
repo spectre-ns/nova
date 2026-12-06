@@ -17,7 +17,7 @@ os.environ["NOVA_DEFAULT_MODEL"] = "standin"
 os.environ["OLLAMA_URL"] = "http://127.0.0.1:9"
 os.environ.pop("LITELLM_URL", None)
 
-from nova import sandbox  # noqa: E402
+from nova import remarks, sandbox  # noqa: E402
 from nova.agents.runner import run_all_local  # noqa: E402
 from nova.hub import Hub  # noqa: E402
 
@@ -269,18 +269,6 @@ def _as_built(h, modules) -> None:
 
 
 
-def _toml_value(v) -> str:
-    """A TOML value (an inline table for a dict) for the settings of a connector in a test overlay."""
-    import json
-    if isinstance(v, bool):
-        return "true" if v else "false"
-    if isinstance(v, dict):
-        return "{ " + ", ".join(f"{json.dumps(str(k))} = {_toml_value(x)}" for k, x in v.items()) + " }"
-    if isinstance(v, (list, tuple)):
-        return "[" + ", ".join(_toml_value(x) for x in v) + "]"
-    return json.dumps(v)
-
-
 def clinic_overlay(dest: Path | None = None, requires=("clinic>=1", "correspondence>=1")) -> str:
     """The path of Harbourview as a clinic with only ``requires`` (by default the clinic module and the correspondence
     module it shares messages with): overlays/harbourview as it is (its settings, people, agents, portal, calendar and
@@ -292,21 +280,22 @@ def clinic_overlay(dest: Path | None = None, requires=("clinic>=1", "corresponde
     import shutil
     import tempfile
     src = Path(__file__).resolve().parent.parent / "overlays" / "harbourview"
-    toml = (src / "pack.toml").read_text()
-    toml, n = re.subn(r"(?m)^requires = \[[^\]]*\]", "requires = " + _toml_value(list(requires)), toml, count=1)
-    assert n == 1
+    data = remarks.raw((src / "pack.json").read_text())
+    assert "requires" in data
+    data["requires"] = list(requires)
+    text = remarks.dumps(data)
     demo = (src / "scripts" / "demo.py").read_text()
     shared = dest is None
     if shared:
-        key = hashlib.sha256((toml + demo).encode()).hexdigest()[:16]
+        key = hashlib.sha256((text + demo).encode()).hexdigest()[:16]
         dest = Path(tempfile.gettempdir()) / "nova-test-overlays" / f"clinic-only-{key}"
     d = Path(dest) / "clinic-only"
-    if shared and (d / "pack.toml").exists():
+    if shared and (d / "pack.json").exists():
         return str(d)
     d.parent.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix="stage-", dir=d.parent))
     (stage / "scripts").mkdir()
-    (stage / "pack.toml").write_text(toml)
+    (stage / "pack.json").write_text(text)
     (stage / "scripts" / "demo.py").write_text(demo)
     try:
         os.rename(stage, d)
@@ -324,15 +313,16 @@ def overlay_on(base_pack: str, modules=(), connectors=None) -> str:
     import shutil
     import tempfile
     src = Path(base_pack)
-    text = f"modules = {_toml_value(list(modules))}\n\n" + (src / "pack.toml").read_text() + "\n"  # top-level keys first
+    data = {"modules": list(modules), **remarks.raw((src / "pack.json").read_text())}   # top-level keys first
     for cid, table in (connectors or {}).items():
-        text += f"[connectors.{cid}]\n" + "".join(f"{k} = {_toml_value(v)}\n" for k, v in table.items()) + "\n"
+        data.setdefault("connectors", {})[cid] = dict(table)
+    text = remarks.dumps(data)
     d = Path(tempfile.gettempdir()) / "nova-test-overlays" / hashlib.sha256((str(src) + text).encode()).hexdigest()[:16] / src.name
-    if not (d / "pack.toml").exists() or (d / "pack.toml").read_text() != text:
+    if not (d / "pack.json").exists() or (d / "pack.json").read_text() != text:
         stage = d.parent / f"{src.name}.{os.getpid()}"
         shutil.rmtree(stage, ignore_errors=True)
         shutil.copytree(src, stage, ignore=shutil.ignore_patterns("__pycache__"))
-        (stage / "pack.toml").write_text(text)
+        (stage / "pack.json").write_text(text)
         d.parent.mkdir(parents=True, exist_ok=True)
         if d.exists():
             shutil.rmtree(d, ignore_errors=True)

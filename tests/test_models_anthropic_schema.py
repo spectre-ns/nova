@@ -165,11 +165,11 @@ def _parts():
     """Every pack and overlay with its modules, as it loads, and every module alone."""
     for top in ("overlays",):
         for d in sorted((ROOT / top).iterdir()):
-            if (d / "pack.toml").exists():
+            if (d / "pack.json").exists():
                 p = packmod.load(str(d), run_code=False, run_modules=False)
                 yield d.name, p.all_parts()
     for d in sorted((ROOT / "modules").iterdir()):
-        if (d / "module.toml").exists():
+        if (d / "module.json").exists():
             yield f"module {d.name}", [packmod.load_module(str(d), run_code=False)]
 
 

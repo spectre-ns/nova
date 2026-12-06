@@ -5,14 +5,16 @@ are checked before they go and are written into no record. GitHub is the in-proc
 
 import json
 import shutil
+import tomllib
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
+import defs
 from conftest import overlay_on, quiet, snapshot_hub
 from fake_github import FakeGitHub, HttpGitHub, pull, review, sha_of
-from nova import mcp_client, web_access
+from nova import mcp_client, remarks, web_access
 from nova.agents.runner import run_all_local
 from nova.hub import Denied, Invalid, member_ref
 from test_github import ghweb  # noqa: F401 - a fixture: the hub served
@@ -53,7 +55,8 @@ SETTINGS_REVIEW = {"github": {**SETTINGS["github"], "repo": [{"name": WEB, "proj
 def review_pack_dir(tmp_path_factory):
     copy = tmp_path_factory.mktemp("github_review") / "accounting"
     shutil.copytree(ACCOUNTING, copy, ignore=shutil.ignore_patterns("__pycache__"))
-    (copy / "pack.toml").write_text((copy / "pack.toml").read_text() + AGENT_PACK)
+    add = tomllib.loads(AGENT_PACK)
+    defs.edit(copy / "pack", lambda d: d["members"].extend(add["members"]) or d.update(internet=add["internet"]))
     return str(copy)
 
 
@@ -462,8 +465,12 @@ def test_the_review_workflow_passes_the_cores_check_of_outside_work(gh):
     assert "github-pr" in outside and "github.post-review" in web_access.unread_of(gh.pack)
     assert web_access.outside_kind(wf.step("review"), set(), outside) == "words"
     assert web_access.work_problems(wf, set(), gh.pack) == []
-    assert "unread = true" in source
-    broken = workflows.parse(source.replace("unread = true\n", ""))
+    data = remarks.raw(source)
+    automations = [a for edge in data["edge"] for a in edge.get("do", [])]
+    assert [a["id"] for a in automations if a.get("unread")] == ["post"]
+    for a in automations:
+        a.pop("unread", None)
+    broken = workflows.parse(remarks.dumps(data))
     problems = web_access.work_problems(broken, set(), gh.pack)
     assert problems and any("before a person has decided" in p or "unread" in p for p in problems), problems
 
@@ -929,15 +936,15 @@ def test_a_pack_whose_review_agent_has_no_internet_access_is_not_loaded(tmp_path
     src = ROOT / "overlays" / "openteams"
     d = tmp_path / "openteams"
     shutil.copytree(src, d, ignore=shutil.ignore_patterns("__pycache__"))
-    toml = (src / "pack.toml").read_text()
     loaded = packmod.load(str(d), run_code=False, run_modules=False)                      # as it ships: fine
     assert "pr-reviewer" in web_access.agent_ids(loaded)
-    cut = (toml.replace('agents = ["projects-researcher", "pr-reviewer", "contracts-analyst"]',
-                        'agents = ["projects-researcher", "contracts-analyst"]')
-           .replace('pr-reviewer = ["mcp:github"]\n', "")
-           .replace('agents = ["pr-reviewer"]', 'agents = ["projects-researcher"]'))
-    assert cut != toml
-    (d / "pack.toml").write_text(cut)
+
+    def cut(data):
+        data["internet"]["agents"].remove("pr-reviewer")
+        del data["internet"]["only"]["pr-reviewer"]
+        for entry in data["internet"]["mcp"]:
+            entry["agents"] = ["projects-researcher" if a == "pr-reviewer" else a for a in entry["agents"]]
+    defs.edit(d / "pack", cut)
     with pytest.raises(ValueError, match="the agent pr-reviewer is not in \\[internet\\] agents.*outside work.*"
                                          "github-review.*only one with internet access"):
         packmod.load(str(d), run_code=False, run_modules=False)

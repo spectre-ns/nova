@@ -10,7 +10,7 @@ import tempfile
 
 import pytest
 
-from nova import views as viewmod
+from nova import remarks, views as viewmod
 from nova.web import assets
 from test_projects import firm, issue, project, sprint, today, web  # noqa: F401 - the fixtures
 from test_web import call, token
@@ -123,7 +123,7 @@ def test_a_view_that_leads_is_of_one_record_and_is_true_or_false():
         with pytest.raises(Exception) as exc:
             viewmod.parse(text)
         assert said in str(exc.value.args[0] if exc.value.args else exc.value), exc.value
-    assert viewmod.to_toml(viewmod.doc_of(base + 'of = "Job"\nlead = true\n' + widget)).count("lead = true") == 1
+    assert remarks.loads(viewmod.to_text(viewmod.doc_of(base + 'of = "Job"\nlead = true\n' + widget)))["lead"] is True
 
 
 # ------------------------------------------------------------------------------------------------- in a browser

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+import defs
 from nova import pack as packmod
 from nova.authz import AUTHZ_MODEL_DSL, model_json
 from nova.hub import Hub
@@ -25,8 +26,10 @@ def modules_on_offer(monkeypatch):
 
 def _older(d: Path) -> None:
     """The overlay as a client wrote it before the word changed: ``[practice]``, and a table under it."""
-    f = d / "pack.toml"
-    f.write_text(f.read_text().replace("[organization]", "[practice]", 1) + "\n[practice.crm]\nservices = [\"x\"]\n")
+    def rename(data):
+        return {("practice" if k == "organization" else k): ({**v, "crm": {"services": ["x"]}} if k == "organization" else v)
+                for k, v in data.items()}
+    defs.edit(d / "pack", rename)
 
 
 # ---------------------------------------------------------------------------------------------------- 1: the TOML table
@@ -42,8 +45,7 @@ def test_an_overlay_that_says_practice_is_read_as_organization(modules_on_offer,
 
 def test_an_overlay_with_both_tables_is_refused_and_says_so(modules_on_offer, tmp_path):
     d = _overlay(tmp_path)
-    f = d / "pack.toml"
-    f.write_text(f.read_text() + "\n[practice]\nname = \"Other\"\n")
+    defs.edit(d / "pack", lambda data: data.update(practice={"name": "Other"}))
     with pytest.raises(ValueError, match=r"has both \[practice\] and \[organization\]"):
         packmod.load(str(d), run_code=False)
 

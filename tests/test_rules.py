@@ -9,12 +9,14 @@ from pathlib import Path
 import pytest
 from bson import json_util
 
+import defs
+
 from conftest import M, a_space, acct, claim_run, clinic_overlay, item_for, quiet, run_of, snapshot_onto, visit_run
 from test_accounting_office import firm  # noqa: F401 - firm is a fixture: the accounting firm's hub
 from device_maker import company  # noqa: F401 - company is a fixture: the device maker's hub (tests/device_maker.py)
 from nova.agents.runner import AgentRunner, LocalClient, Refused, run_all_local
 from nova.hub import Denied, Invalid, NotFound, member_ref
-from nova import decimals, models, visibility
+from nova import decimals, models, remarks, visibility
 from nova.models import PICTURE_TYPES, ModelError, ModelGateway, default_model
 from conftest import snapshot_hub
 from nova import web_access
@@ -127,11 +129,9 @@ def test_scheduler_context_has_no_clinical_data(hub):
 def test_a_step_reading_a_clinical_step_needs_clinical_access(worked):
     """Whole outputs carry the classes their step read: a draft note is clinical, wherever it is passed."""
     hub = worked
-    src = hub.workflow("clinic-appointment-request")[1]["source"].replace(
-        'context = ["edit"]', 'context = ["edit"]\n', 1)
-    old = 'id = "sign"\ntitle = "Sign the note"\nkind = "gate"\nrole = "clinic-physician"'
-    assert old in src
-    src = src.replace(old, 'id = "sign"\ntitle = "Sign the note"\nkind = "gate"\nrole = "clinic-front-desk"')
+    src = edited(hub.workflow("clinic-appointment-request")[1]["source"], lambda d: next(
+        t for t in tables(d) if t.get("id") == "sign" and t.get("kind") == "gate" and t["role"] == "clinic-physician"
+    ).update(role="clinic-front-desk"))
     out = hub.propose_workflow(M(hub, "jo"), src, "let the front desk sign notes (should not work for clinical data)")
     hub.approve_workflow(M(hub, "rana"), "clinic-appointment-request", out["version"])
     pat = hub.records.search("Patient")[0]
@@ -230,7 +230,7 @@ def test_drafts_cannot_claim_to_be_signed(hub):
 # --------------------------------------------------------------------------------------- change control
 def test_workflow_changes_need_a_different_person_to_approve(hub):
     rana, jo = M(hub, "rana"), M(hub, "jo")
-    src = hub.workflow("clinic-referral")[1]["source"].replace('title = "Referral"', 'title = "Referral to a specialist"', 1)
+    src = edited(hub.workflow("clinic-referral")[1]["source"], lambda d: d.update(title="Referral to a specialist, clearly"))
     out = hub.propose_workflow(rana, src, "clearer title")
     with pytest.raises(Denied):
         hub.approve_workflow(rana, "clinic-referral", out["version"])        # proposer
@@ -438,9 +438,9 @@ def test_a_start_guard_refuses_a_start_in_its_own_words_before_anything_is_writt
 
 
 def test_agent_impact_is_shown_to_the_approver(hub):
-    src = hub.workflow("clinic-prescription-renewal")[1]["source"]
-    src = src.replace('signer = "person"', 'signer = "any"\nagent_criteria = "prepare.due_for_visit == false"\n'
-                      'skill = "clinic-renewal-prep"', 1)
+    src = edited(hub.workflow("clinic-prescription-renewal")[1]["source"], lambda d: next(
+        t for t in tables(d) if t.get("signer") == "person"
+    ).update(signer="any", agent_criteria="prepare.due_for_visit == false", skill="clinic-renewal-prep"))
     out = hub.propose_workflow(M(hub, "jo"), src, "let agents renew routine meds")
     notes = hub.agent_impact("clinic-prescription-renewal", out["version"])
     assert any("may now" in n for n in notes)
@@ -716,14 +716,11 @@ def test_litellm_backend_sends_a_schema_and_trace_metadata(hub):
 def _high_risk_renewal(hub, decide_not_by: bool = False):
     """Make renewal preparation high risk (through change control) and let the agent take high-risk work.
     ``decide_not_by``: the decision is kept from whoever prepared the renewal (``not_by = ["prepare"]``)."""
-    src = hub.workflow("clinic-prescription-renewal")[1]["source"]
-    i = src.index('id = "prepare"')
-    j = src.index('risk = "', i)
-    k = src.index('"', j + 8)
-    src = src[:j] + 'risk = "high"' + src[k + 1:]
-    if decide_not_by:
-        i = src.index('role = "clinic-physician"', src.index('id = "decide"'))
-        src = src[:i] + 'not_by = ["prepare"]\n' + src[i:]
+    def change(d):
+        next(t for t in tables(d) if t.get("id") == "prepare" and "risk" in t)["risk"] = "high"
+        if decide_not_by:
+            next(t for t in tables(d) if t.get("id") == "decide" and t.get("kind") == "gate")["not_by"] = ["prepare"]
+    src = edited(hub.workflow("clinic-prescription-renewal")[1]["source"], change)
     out = hub.propose_workflow(M(hub, "jo"), src, "renewal prep is high risk here")
     hub.approve_workflow(M(hub, "rana"), "clinic-prescription-renewal", out["version"])
     agent = M(hub, "clinical-admin-agent")
@@ -859,9 +856,28 @@ def _visit_filed(hub, who, ref, transcript):
     return hub.engine.run(run["id"])
 
 
+def tables(node):
+    """Every table (dict) in a definition's data, the whole one first."""
+    if isinstance(node, dict):
+        yield node
+        for v in node.values():
+            yield from tables(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from tables(v)
+
+
+def edited(source, change):
+    """A stored definition's text with ``change(data)`` done on its data (or the data it returns), in the writer's layout:
+    the text a person would propose."""
+    data = remarks.raw(source)
+    got = change(data)
+    return remarks.dumps(got if isinstance(got, dict) else data)
+
+
 def _new_block_version(hub, bid, change, note="change"):
-    """jo proposes a change to a block, rana (a different policy owner) approves it."""
-    src = change(hub.block(bid)[1]["source"])
+    """jo proposes a change to a block (``change`` is done on its data), rana (a different policy owner) approves it."""
+    src = edited(hub.block(bid)[1]["source"], change)
     out = hub.propose_block(M(hub, "jo"), src, note)
     hub.approve_block(M(hub, "rana"), bid, out["version"])
     return out["version"]
@@ -919,9 +935,8 @@ def test_a_python_block_runs_and_its_code_is_in_the_track(hub):
 
 
 def test_a_failing_block_fails_the_step_and_tells_a_person(hub):
-    _new_block_version(hub, FEE, lambda s: s.replace('    missed = input', '    if hours > 1000:\n'
-                                                     '        raise ValueError("that is not a real notice period")\n'
-                                                     '    missed = input', 1))
+    _new_block_version(hub, FEE, lambda d: d.update(code=d["code"].replace(
+        "    missed = input", '    if hours > 1000:\n        raise ValueError("that is not a real notice period")\n    missed = input', 1)))
     run = hub.engine.start(M(hub, "jo"), _fee_workflow(hub), record=_patient(hub), inputs={"notice_hours": 5000})
     run = hub.engine.run(run["id"])
     assert run["steps"]["assess"]["state"] == "failed" and "not a real notice period" in run["steps"]["assess"]["error"]
@@ -929,7 +944,7 @@ def test_a_failing_block_fails_the_step_and_tells_a_person(hub):
 
 
 def test_block_outputs_are_checked_like_any_answer(hub):
-    _new_block_version(hub, FEE, lambda s: s.replace('"reason": "cancelled with', '"why": "cancelled with', 1))
+    _new_block_version(hub, FEE, lambda d: d.update(code=d["code"].replace('"reason": "cancelled with', '"why": "cancelled with', 1)))
     run = hub.engine.start(M(hub, "jo"), _fee_workflow(hub), record=_patient(hub), inputs={"notice_hours": 48})
     assert hub.engine.run(run["id"])["steps"]["assess"]["state"] == "failed"
 
@@ -937,7 +952,8 @@ def test_block_outputs_are_checked_like_any_answer(hub):
 def test_runs_keep_the_block_version_they_started_with(hub):
     jo = M(hub, "jo")
     first = hub.engine.start(jo, "clinic-patient-question", record=_patient(hub), inputs={"question": "Hours?"})
-    _new_block_version(hub, "clinic-patient-reply-draft", lambda s: s.replace("Draft a {{", "Write a {{", 1))
+    _new_block_version(hub, "clinic-patient-reply-draft",
+                       lambda d: d.update(prompt=d["prompt"].replace("Draft a {{", "Write a {{", 1)))
     second = hub.engine.start(jo, "clinic-patient-question", record=_patient(hub), inputs={"question": "Are you open Saturday?"})
     agent = M(hub, "clinical-admin-agent")
     old = hub.engine.context(agent, item_for(hub, first, "draft"))["step"]["instructions"]
@@ -966,8 +982,10 @@ def test_run_data_in_a_prompt_stays_data(hub):
 
 
 def test_a_prompt_block_cannot_read_what_the_step_does_not(hub):
-    src = hub.workflow("clinic-patient-question")[1]["source"].replace(
-        'context = ["record:clinic-demographics", "input.question"]', 'context = ["record:clinic-demographics"]', 1)
+    def drop_question(d):
+        step = next(t for t in tables(d) if t.get("context") == ["record:clinic-demographics", "input.question"])
+        step["context"] = ["record:clinic-demographics"]
+    src = edited(hub.workflow("clinic-patient-question")[1]["source"], drop_question)
     with pytest.raises(Invalid) as exc:
         hub.propose_workflow(M(hub, "rana"), src, "drop the context")
     assert any("input.question" in p and "context" in p for p in exc.value.problems)
@@ -1165,7 +1183,7 @@ def test_a_partial_update_keeps_the_rest_of_the_record(hub):
 
 def test_a_record_type_change_is_proposed_and_approved_by_someone_else(hub):
     rana, amara = M(hub, "rana"), M(hub, "dr-amara")
-    src = hub.record_type("Coverage").source + '\n[[field]]\nname = "plan_code"\nlabel = "Plan code"\n'
+    src = edited(hub.record_type("Coverage").source, lambda d: d["field"].append({"name": "plan_code", "label": "Plan code"}))
     p = hub.propose("type", M(hub, "scribe-agent"), src, "add a plan code")
     with pytest.raises(Denied):  # agents propose definitions; only people approve them
         hub.approve(M(hub, "intake-agent"), "type", "Coverage", p["version"])
@@ -1346,8 +1364,8 @@ def test_a_signature_can_be_limited_to_a_role_and_a_state(quality):
     hub = quality
     rana = M(hub, "rana")
     meaning = "I checked this document against the audit"  # the modules' own meanings are their gates' now
-    src = (hub.record_type("Document").source
-           + f'\n[[signature]]\nmeaning = "{meaning}"\nstates = ["released"]\nroles = ["quality-manager"]\n')
+    src = edited(hub.record_type("Document").source, lambda d: d.setdefault("signature", []).append(
+        {"meaning": meaning, "states": ["released"], "roles": ["quality-manager"]}))
     hub.approve(M(hub, "dr-amara"), "type", "Document", hub.propose("type", rana, src, "an audit check")["version"])
     draft = hub.create_record(rana, "Document", {"title": "T", "body": "B"})
     with pytest.raises(Invalid):  # only while it is in force
@@ -1394,9 +1412,8 @@ def test_a_lifecycle_whose_states_only_workflows_leave_must_say_where_abandoned_
 def test_a_signature_that_moves_a_record_waits_for_open_work_on_it(quality):
     hub = quality
     rana = M(hub, "rana")
-    src = (hub.record_type("Document").source
-           + '\n[[signature]]\nmeaning = "Withdrawn"\nstates = ["review"]\nmoves_to = "draft"\n'
-             'roles = ["quality-manager"]\n')
+    src = edited(hub.record_type("Document").source, lambda d: d.setdefault("signature", []).append(
+        {"meaning": "Withdrawn", "states": ["review"], "moves_to": "draft", "roles": ["quality-manager"]}))
     p = hub.propose("type", rana, src, "a withdrawal signature")
     hub.approve(M(hub, "dr-amara"), "type", "Document", p["version"])
     d = hub.create_record(rana, "Document", {"title": "X", "body": "Y"})
@@ -1575,16 +1592,31 @@ def test_an_organization_change_keeps_what_a_module_added_and_never_takes_it_ove
     own = schema.own_text(full)
     assert "dms-site" not in own and schema.module_additions(full)[0][0] == "dms-site"
     # its own text only, with a field of its own: the module's field is kept on
-    out = hub.propose("type", rana, own + '\n[[field]]\nname = "room"\nlabel = "Room"\n', "add a room")
+    mine = remarks.raw(own)
+    mine["field"].append({"name": "room", "label": "Room"})
+    out = hub.propose("type", rana, remarks.dumps(mine), "add a room")
     row = next(v for v in hub.definition_versions("type", "Document") if v["version"] == out["version"])
-    assert schema.module_additions(row["source"]) == schema.module_additions(full) and 'name = "room"' in row["source"]
-    hub.propose("type", rana, full, "the text as it stands")  # the module's lines as they are: accepted
-    for bad, says in ((full.replace('"south"', '"east"'), "cannot be changed here"),
-                      (full.replace("# <<< dms-site\n", ""), "marks where a module's additions"),
-                      (own + "# >>> added by the dms-site module\nx = 1\n", "marks where"),
-                      (own + '\n# >>> added by the qms module\n[[field]]\nname = "q"\n# <<< qms\n',
-                       "only the module adds them"),
-                      (own + '\n[[field]]\nname = "site"\nlabel = "Site"\n', "added by the dms-site module")):
+    assert schema.module_additions(row["source"]) == schema.module_additions(full)
+    assert any(f["name"] == "room" for f in remarks.loads(row["source"])["field"])
+    hub.propose("type", rana, full, "the text as it stands")  # the module's tables as they are: accepted
+
+    def with_fields(data, *fields):
+        data["field"] = data["field"] + list(fields)
+        return remarks.dumps(data)
+
+    def unmarked(data):  # the module's field with its mark taken off
+        for f in data["field"]:
+            f.pop("added_by", None)
+        return remarks.dumps(data)
+
+    def changed(data):  # the module's field changed
+        next(f for f in data["field"] if f.get("name") == "site")["choices"] = ["north", "east"]
+        return remarks.dumps(data)
+    for bad, says in ((changed(remarks.raw(full)), "cannot be changed here"),
+                      (unmarked(remarks.raw(full)), "added by the dms-site module"),
+                      (with_fields(remarks.raw(full), {"name": "x", "added_by": "dms-site"}), "cannot be changed here"),
+                      (with_fields(remarks.raw(own), {"name": "q", "added_by": "qms"}), "only the module adds them"),
+                      (with_fields(remarks.raw(own), {"name": "site", "label": "Site"}), "added by the dms-site module")):
         with pytest.raises(Invalid) as exc:
             hub.propose("type", rana, bad, "take it over")
         assert any(says in p for p in exc.value.problems), exc.value.problems
@@ -1651,12 +1683,9 @@ def test_a_module_is_named_never_given_as_a_path(hub):
 def test_an_upgrade_adds_what_is_new_and_proposes_what_changed(hub, mods):
     rana, amara = M(hub, "rana"), M(hub, "dr-amara")
     install(hub, "dms")
-    wf = mods / "dms" / "workflows"
-    path = next(p for p in wf.glob("*.toml") if 'id = "dms-document"' in p.read_text())
-    path.write_text(path.read_text().replace('title = "', 'title = "Reviewed: ', 1))
-    view = next((mods / "dms" / "views").glob("*.toml")).read_text()
-    (mods / "dms" / "views" / "zz-new.toml").write_text(
-        view.replace(f'id = "{__import__("tomllib").loads(view)["id"]}"', 'id = "dms-new-board"', 1))
+    defs.edit(mods / "dms" / "workflows" / "dms-document", lambda d: d.update(title="Reviewed: " + d["title"]))
+    view = defs.each(mods / "dms", "views")[0]
+    defs.write(mods / "dms" / "views" / "zz-new", {**defs.load(view), "id": "dms-new-board"})
     plan = hub.module_plan("dms")
     assert "workflow dms-document" in plan["changed"] and "view dms-new-board" in plan["new"]
     assert plan["needs_review"] and not plan["reviewed_by"]
@@ -1787,8 +1816,8 @@ def test_a_stale_proposal_never_undoes_a_change_approved_since(quality):
     hub = quality
     rana, amara = M(hub, "rana"), M(hub, "dr-amara")
     src = hub.definition_versions("view", "dms-documents")[0]["source"]
-    old = hub.propose("view", rana, src.replace('title = "', 'title = "Old idea: ', 1), "first try")
-    new = hub.propose("view", rana, src.replace('title = "', 'title = "New idea: ', 1), "second try")
+    old = hub.propose("view", rana, edited(src, lambda d: d.update(title="Old idea: " + d["title"])), "first try")
+    new = hub.propose("view", rana, edited(src, lambda d: d.update(title="New idea: " + d["title"])), "second try")
     hub.approve(amara, "view", "dms-documents", new["version"])
     with pytest.raises(Invalid):
         hub.approve(amara, "view", "dms-documents", old["version"])
@@ -1835,12 +1864,10 @@ def test_an_upgrade_retires_what_the_module_no_longer_has_and_keeps_what_others_
     install(hub, "dms")
     _site_module(mods)
     install(hub, "dms-site")
-    view = next(p for p in (mods / "dms" / "views").glob("*.toml"))
-    vid = __import__("tomllib").loads(view.read_text())["id"]
+    view = defs.each(mods / "dms", "views")[0]
+    vid = defs.meaning(view)["id"]
     view.unlink()
-    types = mods / "dms" / "types"
-    doc = next(p for p in types.glob("*.toml") if 'id = "Document"' in p.read_text())
-    doc.write_text(doc.read_text().replace('label = "', 'label = "Controlled ', 1))
+    defs.edit(mods / "dms" / "types" / "Document", lambda d: d.update(label="Controlled " + d["label"]))
     plan = hub.module_plan("dms")
     assert f"view {vid}" in plan["removed"] and "type Document" in plan["changed"]
     hub.approve_module_code(amara, "dms")
@@ -1858,8 +1885,7 @@ def test_a_module_is_not_installed_while_one_it_builds_on_has_upgrade_changes_wa
     from its upgrade; once they are approved it installs."""
     rana, amara = M(hub, "rana"), M(hub, "dr-amara")
     install(hub, "dms")
-    doc = next(p for p in (mods / "dms" / "types").glob("*.toml") if 'id = "Document"' in p.read_text())
-    doc.write_text(doc.read_text().replace('label = "', 'label = "Controlled ', 1))
+    defs.edit(mods / "dms" / "types" / "Document", lambda d: d.update(label="Controlled " + d["label"]))
     hub.approve_module_code(amara, "dms")
     (p,) = [x for x in hub.upgrade_module(rana, "dms")["proposed"] if x["id"] == "Document"]
     hub.approve_module_code(amara, "qms")
@@ -1877,8 +1903,7 @@ def test_an_upgrade_does_not_bring_back_what_the_organization_retired(hub, mods)
     install(hub, "dms")
     hub.retire(rana, "view", "dms-documents", "we use the records list")
     hub.approve_retirement(amara, "view", "dms-documents")
-    toml = mods / "dms" / "module.toml"
-    toml.write_text(toml.read_text().replace('version = "1"', 'version = "2"', 1))
+    defs.edit(mods / "dms" / "module", lambda d: d["module"].update(version=str(int(d["module"]["version"]) + 1)))
     plan = hub.module_plan("dms")
     assert "view dms-documents" in plan["changed"] and "view dms-documents" not in plan["new"]
     hub.approve_module_code(amara, "dms")
@@ -1973,7 +1998,8 @@ def test_work_an_agent_gives_up_goes_to_a_person_who_can_do_it(hub):
 
 
 def test_people_role_must_be_a_role(hub):
-    src = hub.workflow("clinic-appointment-request")[1]["source"].replace('people_role = "clinic-physician"', 'people_role = "wizard"')
+    src = edited(hub.workflow("clinic-appointment-request")[1]["source"], lambda d: [
+        t.update(people_role="wizard") for t in tables(d) if t.get("people_role") == "clinic-physician"])
     with pytest.raises(Invalid) as exc:
         hub.propose_workflow(M(hub, "rana"), src, "x")
     assert any("wizard" in p for p in exc.value.problems)
@@ -2141,7 +2167,7 @@ def test_a_wait_step_is_checked(hub):
 
 
 def test_a_step_setting_cannot_hide_among_its_parameters(hub):
-    """Written after [steps.params] in TOML, when (or after, due...) becomes a parameter and the step runs every time;
+    """Written among a step's params, when (or after, due...) becomes a parameter and the step runs every time;
     the check refuses it and says where it goes."""
     from nova.workflows import DefinitionError, parse
     src = ('id = "w"\ntitle = "W"\nrecord = "Patient"\n[trigger]\nstarters = ["clinic-nurse"]\n[start]\nto = "s"\n'
@@ -2160,7 +2186,11 @@ def test_a_version_in_force_that_a_newer_rule_refuses_stops_only_its_own_work(hu
     version that passes, and the refused text proposed again is refused like any other."""
     rana = M(hub, "rana")
     src = hub.db.workflow_versions.find_one({"workflow_id": "clinic-appointment-request", "status": "active"})["source"]
-    bad = src.replace('[start.do.params]\nchannel', '[start.do.params]\nwhen = "input.urgency == \'never\'"\nchannel', 1)
+
+    def when_in_params(d):
+        t = next(t for t in tables(d["start"]) if "channel" in (t.get("params") or {}))
+        t["params"] = {"when": "input.urgency == 'never'", **t["params"]}
+    bad = edited(src, when_in_params)
     assert bad != src
     theirs = run_of(hub, "clinic-appointment-request")
     other = next(r for r in hub.engine.runs(limit=1000) if r["workflow_id"] != "clinic-appointment-request"
@@ -2377,8 +2407,7 @@ def test_a_changed_organization_pack_waits_for_two_policy_owners(tmp_path, monke
     hub = Hub(state, pack=str(copy))
     hub.install(str(copy))
     assert Hub(state).pack_problem is None
-    toml = copy / "pack.toml"
-    toml.write_text(toml.read_text().replace('slot_minutes = 15', 'slot_minutes = 5'))
+    defs.edit(copy / "pack", lambda d: d["calendar"].update(slot_minutes=5))
     hub = Hub(state)
     assert hub.pack_problem and "calendar" in hub.pack_problem
     assert hub.pack.calendar["slot_minutes"] == 15  # the reviewed setting, not the file
@@ -2407,12 +2436,11 @@ def test_a_module_the_pack_lists_runs_only_the_code_that_was_installed(tmp_path,
         shutil.copytree(packmod.MODULES_DIR / name, mods / name, ignore=shutil.ignore_patterns("__pycache__"))
     monkeypatch.setattr(packmod, "MODULES_DIR", mods)
     copy = Path(clinic_overlay(tmp_path))
-    toml = copy / "pack.toml"
     state = tmp_path / "state"
     Hub(state, pack=str(copy)).install(str(copy))
     marker = tmp_path / "ran"
-    # a module added to pack.toml after install is neither run nor used
-    toml.write_text('modules = ["dms"]\n' + toml.read_text())
+    # a module added to pack.json after install is neither run nor used
+    defs.edit(copy / "pack", lambda d: d.update(modules=["dms"]))
     (mods / "dms" / "pack.py").write_text((mods / "dms" / "pack.py").read_text()
                                           + f"\nopen({str(marker)!r}, 'a').write('x')\n")
     hub = Hub(state)
@@ -2431,8 +2459,7 @@ def test_pack_data_classes_and_roles_are_under_change_control(tmp_path, monkeypa
     state = tmp_path / "state"
     Hub(state, pack=str(copy)).install(str(copy))
     before = Hub(state).pack.data_classes
-    toml = copy / "pack.toml"
-    toml.write_text(toml.read_text() + '\n[[data_classes]]\nid = "sneaky"\nrecord_types = ["Referral2"]\n')
+    defs.edit(copy / "pack", lambda d: d.setdefault("data_classes", []).append({"id": "sneaky", "record_types": ["Referral2"]}))
     hub = Hub(state)
     assert hub.pack_problem and "data_classes" in hub.pack_problem
     assert hub.pack.data_classes == before
@@ -2444,9 +2471,7 @@ def _building_on(tmp_path, monkeypatch, requires: str, code: str = ""):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     copy = tmp_path / "overlays" / "accounting"
     shutil.copytree(Path(__file__).parent / "packs" / "accounting", copy, ignore=shutil.ignore_patterns("__pycache__"))
-    toml = copy / "pack.toml"
-    toml.write_text(toml.read_text().replace('escalation_role = "partner"',
-                                             f'escalation_role = "partner"\nrequires = {requires}', 1))
+    defs.edit(copy / "pack", lambda d: d["organization"].update(requires=json.loads(requires)))
     if code:
         (copy / "scripts" / "demo.py").write_text(code + "\n")
     return copy
@@ -2494,20 +2519,25 @@ def test_a_reviewed_pack_upgrade_takes_break_glass_away(tmp_path, monkeypatch):
     mods = tmp_path / "modules"   # the clinic module gives no break-glass here: the pack does, and may stop
     for name in ("clinic", "correspondence"):
         shutil.copytree(packmod.MODULES_DIR / name, mods / name, ignore=shutil.ignore_patterns("__pycache__"))
-    mt = mods / "clinic" / "module.toml"
-    assert mt.read_text().count("break_glass = true") == 2
-    mt.write_text(mt.read_text().replace("break_glass = true", ""))
+    def take_off(d):
+        given = [g for g, v in d["grants"].items() if isinstance(v, dict) and v.pop("break_glass", None)]
+        assert len(given) == 2
+    defs.edit(mods / "clinic" / "module", take_off)
     monkeypatch.setattr(packmod, "MODULES_DIR", mods)
     copy = Path(clinic_overlay(tmp_path))
-    toml = copy / "pack.toml"
-    text = toml.read_text() + "\n[grants.clinic-physician]\nbreak_glass = true\n[grants.clinic-nurse]\nbreak_glass = true\n"
-    toml.write_text(text)
+
+    def grant(d):
+        for g in ("clinic-physician", "clinic-nurse"):
+            d["grants"].setdefault(g, {})["break_glass"] = True
+    defs.edit(copy / "pack", grant)
     state = tmp_path / "state"
     Hub(state, pack=str(copy)).install(str(copy))
     hub = Hub(state)
     assert hub.restrictions.may_override(M(hub, "noor"))
-    assert text.count("break_glass = true") == 2
-    toml.write_text(text.replace("break_glass = true", "", 2))
+    def stop(d):
+        for g in ("clinic-physician", "clinic-nurse"):
+            d["grants"][g].pop("break_glass")
+    defs.edit(copy / "pack", stop)
     hub = Hub(state)
     hub.review_pack(M(hub, "rana"))
     out = hub.upgrade_pack(M(hub, "dr-amara"))
@@ -2527,9 +2557,8 @@ def test_a_pack_upgrade_checks_a_new_workflow_against_the_data_classes_it_brings
     copy = Path(clinic_overlay(tmp_path))
     state = tmp_path / "state"
     Hub(state, pack=str(copy)).install(str(copy))
-    toml = copy / "pack.toml"
-    toml.write_text(toml.read_text() + '\n[[data_classes]]\nid = "audit-notes"\nname = "Audit notes"\n'
-                                       'description = "Notes kept for an audit"\nrecord_types = []\n')
+    defs.edit(copy / "pack", lambda d: d.setdefault("data_classes", []).append(
+        {"id": "audit-notes", "name": "Audit notes", "description": "Notes kept for an audit", "record_types": []}))
     (copy / "workflows").mkdir(exist_ok=True)   # the pack's own: its clinical workflows are the clinic module's
     wf = copy / "workflows" / "audit-note.toml"
     wf.write_text('id = "audit-note"\ntitle = "Audit note"\nrecord = "Patient"\n\n[start]\nto = "looking"\n'
@@ -2551,8 +2580,8 @@ def test_a_pack_upgrade_checks_a_new_workflow_against_the_data_classes_it_brings
                   '[[state]]\nid = "looking"\n[[state.work]]\nid = "look"\nkind = "task"\n'
                   'role = "no-such-role"\ntitle = "Look"\n')
     (copy / "workflows" / "audit-note-2.toml").write_text(wf.read_text())
-    toml.write_text(toml.read_text() + '\n[[data_classes]]\nid = "more-notes"\nname = "More"\n'
-                                       'description = "More"\nrecord_types = []\n')
+    defs.edit(copy / "pack", lambda d: d["data_classes"].append(
+        {"id": "more-notes", "name": "More", "description": "More", "record_types": []}))
     hub = Hub(state)
     before = {d["id"] for d in hub.pack.all_data_classes()}
     hub.review_pack(M(hub, "rana"))
@@ -2567,13 +2596,7 @@ def test_a_pack_upgrade_checks_a_new_workflow_against_the_data_classes_it_brings
 # gives a client a standing: a field its Client type gains, and an upgrade that makes each client on file a current one.
 ACCOUNTING = Path(__file__).parent / "packs" / "accounting"
 STANDING = "accounting-2-clients-have-a-standing"
-STANDING_FIELD = '''
-[[field]]
-name = "standing"
-label = "Standing"
-type = "choice"
-choices = ["current", "former"]
-'''
+STANDING_FIELD = {"name": "standing", "label": "Standing", "type": "choice", "choices": ["current", "former"]}
 STANDING_UPGRADE = '''
 
 def give_each_client_a_standing(hub, actor):
@@ -2619,10 +2642,10 @@ def _upgrade_calls(monkeypatch):
 def _version_2_arrives(copy):
     """Version 2 of the firm's overlay, on disk: a client has a standing, and its scripts say what that does to the clients
     an older version left (``UPGRADES``)."""
-    toml, code, client = copy / "pack.toml", copy / "scripts" / "standins.py", copy / "types" / "Client.toml"
-    toml.write_text('version = "2"\n' + toml.read_text())
+    code = copy / "scripts" / "standins.py"
+    defs.edit(copy / "pack", lambda d: d.update(version="2"))
     code.write_text(code.read_text() + STANDING_UPGRADE)
-    client.write_text(client.read_text() + STANDING_FIELD)
+    defs.edit(copy / "types" / "Client", lambda d: d["field"].append(STANDING_FIELD))
 
 
 def _firm_on_disk(tmp_path, monkeypatch, *, version=1, clients=0):
@@ -2634,8 +2657,7 @@ def _firm_on_disk(tmp_path, monkeypatch, *, version=1, clients=0):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     copy = tmp_path / "overlays" / "accounting"
     shutil.copytree(ACCOUNTING, copy, ignore=shutil.ignore_patterns("__pycache__"))
-    toml = copy / "pack.toml"
-    toml.write_text(toml.read_text() + '\n[[members]]\nid = "pat"\nname = "Pat Comeau, CPA"\nroles = ["partner"]\n')
+    defs.edit(copy / "pack", lambda d: d["members"].append({"id": "pat", "name": "Pat Comeau, CPA", "roles": ["partner"]}))
     if version == 2:
         _version_2_arrives(copy)
     state = tmp_path / "state"
@@ -2686,7 +2708,7 @@ def test_a_pack_upgrade_runs_once(tmp_path, monkeypatch):
     assert ev["actor"] == "hub" and ev["subject"] == "organization:lighthouse"
     assert ev["data"] == {"upgrade": STANDING, "pack_version": "2", "after": "lee", "batches": 1,
                           "clients_given_a_standing": 3}
-    src = hub.workflow("personal-return")[1]["source"].replace('title = "Personal tax return"', 'title = "Tax return"')
+    src = edited(hub.workflow("personal-return")[1]["source"], lambda d: d.update(title="Tax return"))
     out = hub.propose_workflow(pat, src, "a shorter name")
     hub.approve_workflow(lee, "personal-return", out["version"])  # another definition is approved
     assert hub.run_pack_upgrades(lee) == []                       # it is asked for
@@ -2809,8 +2831,8 @@ def _firm_with_prospects(tmp_path, monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     copy = tmp_path / "overlays" / "accounting"
     shutil.copytree(ACCOUNTING, copy, ignore=shutil.ignore_patterns("__pycache__"))
-    client = (copy / "types" / "Client.toml").read_text()
-    (copy / "types" / "Prospect.toml").write_text(re.sub(r'"Client(s?)"', r'"Prospect\1"', client))
+    client = defs.text(copy / "types" / "Client")
+    (copy / "types" / "Prospect.json").write_text(re.sub(r'"Client(s?)"', r'"Prospect\1"', client))
     hub = Hub(None, pack=str(copy))
     hub.install(str(copy))
     return hub
@@ -3059,20 +3081,21 @@ def test_an_approved_pack_change_to_access_takes_effect(tmp_path, monkeypatch):
     mods = tmp_path / "modules"   # the scheduler reads demographics by the pack's own grant here, not the clinic module's
     for name in ("clinic", "correspondence"):
         shutil.copytree(packmod.MODULES_DIR / name, mods / name, ignore=shutil.ignore_patterns("__pycache__"))
-    mt = mods / "clinic" / "module.toml"
-    given = 'write = ["clinic-visits"]\nread = ["clinic-demographics"]'
-    assert '[grants.clinic-scheduler]\nremark = "' in mt.read_text() and mt.read_text().count(given) == 1
-    mt.write_text(mt.read_text().replace(given, 'write = ["clinic-visits"]'))
+    def take_off(d):
+        assert d["grants"]["clinic-scheduler"].pop("read") == ["clinic-demographics"]
+    defs.edit(mods / "clinic" / "module", take_off)
     monkeypatch.setattr(packmod, "MODULES_DIR", mods)
     copy = Path(clinic_overlay(tmp_path))
-    toml = copy / "pack.toml"
-    toml.write_text(toml.read_text() + '\n[grants.clinic-scheduler]\nread = ["clinic-demographics"]\n')
+    defs.edit(copy / "pack", lambda d: d["grants"].update({"clinic-scheduler": {"read": ["clinic-demographics"]}}))
     state = tmp_path / "state"
     Hub(state, pack=str(copy)).install(str(copy), demo=True)
     assert Hub(state).may_read(M(Hub(state), "scheduling-agent"), "Patient")
-    text = toml.read_text().replace('[grants.clinic-scheduler]\nread = ["clinic-demographics"]\n', '')
-    text += '\n[[roles]]\nid = "pharmacist"\nname = "Pharmacist"\n\n[grants.pharmacist]\nread = ["clinic-clinical"]\n'
-    toml.write_text(text)
+
+    def change(d):
+        del d["grants"]["clinic-scheduler"]
+        d.setdefault("roles", []).append({"id": "pharmacist", "name": "Pharmacist"})
+        d["grants"]["pharmacist"] = {"read": ["clinic-clinical"]}
+    defs.edit(copy / "pack", change)
     hub = Hub(state)
     hub.review_pack(M(hub, "rana"))
     hub.upgrade_pack(M(hub, "dr-amara"))
@@ -3088,10 +3111,8 @@ def test_modules_the_pack_lists_are_installed_and_stay_installed(tmp_path, monke
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     copy = Path(clinic_overlay(tmp_path))
-    toml = copy / "pack.toml"
-    text = toml.read_text()
-    assert "\nmodules = " not in text
-    toml.write_text(text.replace("[organization]", 'modules = ["dms", "qms"]\n\n[organization]', 1))
+    assert "modules" not in defs.meaning(copy / "pack")
+    defs.edit(copy / "pack", lambda d: d.update(modules=["dms", "qms"]))
     state = tmp_path / "state"
     Hub(state, pack=str(copy)).install(str(copy), demo=True)
     hub = Hub(state)
@@ -3121,17 +3142,15 @@ def test_a_custom_overlay_is_the_base_organization_with_its_own_modules_and_chan
     shutil.copytree(packmod.find_base(), base, ignore=shutil.ignore_patterns("__pycache__"))
     monkeypatch.setattr(packmod, "BASE_DIR", base)
     other = Path(clinic_overlay(tmp_path / "bayside-src", requires=("clinic>=1", "correspondence>=1", "dms>=11")))
-    toml = other / "pack.toml"
-    toml.write_text(toml.read_text().replace('name = "Harbourview Family Medicine"', 'name = "Bayside Clinic"', 1))
+    defs.edit(other / "pack", lambda d: d["organization"].update(name="Bayside Clinic"))
     (other / "workflows").mkdir()
-    wf = (packmod.MODULES_DIR / "clinic" / "workflows" / "clinic-lab-result-review.toml").read_text()  # the module's, re-worded by id
-    (other / "workflows" / "clinic-lab-result-review.toml").write_text(wf.replace('title = "Lab result review"',
-                                                                            'title = "Bayside result review"', 1))
+    wf = defs.load(packmod.MODULES_DIR / "clinic" / "workflows" / "clinic-lab-result-review")  # the module's, re-worded by id
+    defs.write(other / "workflows" / "clinic-lab-result-review", {**wf, "title": "Bayside result review"})
     bay = packmod.load(str(other), run_modules=False)
     assert [m.id for m in bay.modules if m.id not in ROOT_MODULES] == ["dms"] and bay.organization["name"] == "Bayside Clinic"
-    assert 'title = "Bayside result review"' in bay.workflow_sources["clinic-lab-result-review"]
+    assert remarks.loads(bay.workflow_sources["clinic-lab-result-review"])["title"] == "Bayside result review"
     before = packmod.digest(other)
-    (base / "base.toml").write_text((base / "base.toml").read_text() + "\n")
+    defs.edit(base / "base", lambda d: d.update(version="2"))
     assert packmod.digest(other) != before
 
     (other / "pack.py").write_text("X = 1\n")
@@ -3144,7 +3163,7 @@ def test_a_custom_overlay_is_the_base_organization_with_its_own_modules_and_chan
     (other / "lib").rmdir()
     on_overlay = tmp_path / "on-overlay"
     on_overlay.mkdir()
-    (on_overlay / "pack.toml").write_text(f'base = "{other}"\n')
+    defs.write(on_overlay / "pack", {"base": str(other)})
     with pytest.raises(ValueError, match="not on another overlay or a pack"):
         packmod.load(str(on_overlay), run_modules=False)
 
@@ -3283,8 +3302,8 @@ def test_a_reviewed_pack_change_to_a_screen_is_proposed_not_dropped(tmp_path, mo
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     copy = Path(clinic_overlay(tmp_path))
     state = tmp_path / "state"
-    root = copy / "pack.toml"   # a root over the clinic module that gives its scheduler a grant of its own
-    root.write_text(root.read_text() + '\n[grants.clinic-scheduler]\nread = ["clinic-demographics"]\n')
+    # a root over the clinic module that gives its scheduler a grant of its own
+    defs.edit(copy / "pack", lambda d: d["grants"].update({"clinic-scheduler": {"read": ["clinic-demographics"]}}))
     (copy / "types").mkdir(exist_ok=True)   # a type of the pack's own (its clinical types are the clinic module's)
     pt = copy / "types" / "Pharmacy.toml"
     pt.write_text('id = "Pharmacy"\nextends = "Record"\nlabel = "Pharmacy"\ndata_class = "clinic-demographics"\n'
@@ -3307,7 +3326,7 @@ def test_a_reviewed_pack_change_to_a_screen_is_proposed_not_dropped(tmp_path, mo
 
 def test_a_change_is_approved_by_someone_who_could_not_have_written_it(hub):
     """Not the agent's sponsor, and not whoever issued the author a credential still in use."""
-    src = hub.workflow("clinic-referral")[1]["source"].replace('title = "Referral"', 'title = "Referral to a specialist"', 1)
+    src = edited(hub.workflow("clinic-referral")[1]["source"], lambda d: d.update(title="Referral to a specialist, clearly"))
     out = hub.propose_workflow(M(hub, "clinical-admin-agent"), src, "from the agent")   # sponsored by dr-amara
     with pytest.raises(Denied):
         hub.approve_workflow(M(hub, "dr-amara"), "clinic-referral", out["version"])
@@ -3501,7 +3520,7 @@ def test_two_people_editing_one_record_never_overwrite_each_other_unseen(hub):
 def test_a_definition_changed_outside_change_control_does_not_run(hub):
     """Editing a workflow's text in the database is caught: it will not start, and verify names it."""
     for row in hub.db.workflow_versions.find({"workflow_id": "clinic-patient-question", "status": "active"}):
-        hub.db.workflow_versions.set(row["_id"], {"source": row["source"] + "\n# changed by hand"})
+        hub.db.workflow_versions.set(row["_id"], {"source": edited(row["source"], lambda d: d.update(summary="changed by hand"))})
     hub._defs_reset()
     with pytest.raises(Invalid):
         hub.engine.start(M(hub, "jo"), "clinic-patient-question", record=_patient(hub), inputs={"question": "hi"})
@@ -3593,7 +3612,7 @@ def test_a_forged_approval_does_not_make_a_changed_workflow_run(hub):
     straight into the events table carries no seal, so the changed text still does not run."""
     import hashlib
     row = hub.workflow("clinic-referral")[1]
-    src = row["source"] + "\n# changed outside change control\n"
+    src = edited(row["source"], lambda d: d.update(summary="changed outside change control"))
     hub.db.workflow_versions.update({"workflow_id": "clinic-referral", "version": row["version"]}, {"$set": {"source": src}})
     seq = hub.db.events.max("seq", default=0) + 1
     hub.db.events.insert({"_id": seq, "seq": seq, "at": "2026-01-01T00:00:00Z", "actor": "rana", "actor_kind": "person",
@@ -3612,7 +3631,7 @@ def test_a_forged_approval_does_not_make_a_changed_workflow_run(hub):
 def test_a_version_switched_back_on_outside_change_control_does_not_run(hub):
     rana, amara = M(hub, "rana"), M(hub, "dr-amara")
     v1 = hub.workflow("clinic-referral")[1]["version"]
-    src = hub.workflow("clinic-referral")[1]["source"] + "\n"
+    src = edited(hub.workflow("clinic-referral")[1]["source"], lambda d: d.update(summary="A clearer summary."))
     v2 = hub.propose_workflow(rana, src, "clearer")["version"]
     hub.approve_workflow(amara, "clinic-referral", v2)
     old = hub.db.workflow_versions.find_one({"workflow_id": "clinic-referral", "version": v1})
@@ -6583,7 +6602,7 @@ def test_a_record_type_stored_before_a_stricter_check_is_set_aside_not_a_failure
     parse = type(hub)._def_parse
 
     def strict(self, kind, source):
-        if kind == "type" and 'id = "Condition"' in source:
+        if kind == "type" and remarks.loads(source).get("id") == "Condition":
             raise DefinitionError(["lifecycle.initial: say which state a new record starts in"])
         return parse(self, kind, source)
     monkeypatch.setattr(type(hub), "_def_parse", strict)
@@ -6975,10 +6994,9 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
     value a state field lists is one a record can come to be in: where it starts, where a move, an edge, a signature
     or ``abandoned`` puts it, or what a workflow writes; a standard's own codes aside (``STANDARD_CODES``). A pack is
     read as the hub reads it, so a custom overlay's types and workflows are read with its base's."""
-    import tomllib
     from types import SimpleNamespace
 
-    from nova import pack as packmod, schema, web_access
+    from nova import definitions, pack as packmod, schema, web_access
     from nova.catalog import lifecycle_fit
     from nova.connectors import CONNECTORS_DIRS
     from nova.workflows import parse
@@ -6987,7 +7005,8 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
 
     def unit(uid):  # a module's or connector's directory and what it requires of the others
         d = next(t / uid for t in unit_tops if (t / uid).is_dir())
-        doc = tomllib.loads(next(f for f in (d / "module.toml", d / "connector.toml") if f.exists()).read_text())
+        doc = remarks.loads(next(definitions.unit_file(d, n) for n in ("module", "connector")
+                                 if definitions.unit_file(d, n)).read_text())
         sect = doc.get("module") or doc.get("connector") or {}
         return d, [packmod.parse_require(uid, r)[0] for r in (sect.get("requires") or sect.get("needs") or [])]
 
@@ -6998,7 +7017,7 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
             p = packmod.load(str(part), run_code=False)
             type_src, flow_src = p.type_sources, list(p.workflow_sources.values())
         else:
-            type_src = {f.name: f.read_text() for f in sorted(part.glob("types/*.toml"))}
+            type_src = {f.name: f.read_text() for f in definitions.files(part / "types")}
             under = {}  # the types of the modules it requires, transitively: a module's kinds load under them
             todo = unit(part.name)[1]
             while todo:
@@ -7006,16 +7025,16 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
                 if need in under:
                     continue
                 nd, more = unit(need)
-                under[need] = {f"{need}/{f.name}": f.read_text() for f in sorted(nd.glob("types/*.toml"))}
+                under[need] = {f"{need}/{f.name}": f.read_text() for f in definitions.files(nd / "types")}
                 todo += more
-            flow_src = [f.read_text() for f in sorted(part.glob("workflows/*.toml"))]
+            flow_src = [f.read_text() for f in definitions.files(part / "workflows")]
         beside = {wf.id: wf for wf in map(parse, flow_src)}
         declared = web_access.read_tables(packmod._code(part))[0]["OUTSIDE"] if (part / "pack.py").exists() else {}
         packs.update({wid: SimpleNamespace(outside_read=declared, outside={}) for wid in beside})
         loaded = schema.parse_all({**{k: v for need in under.values() for k, v in need.items()}, **type_src}) \
             if is_unit else schema.parse_all(type_src)
         types += [(tid, rt, beside) for tid, rt in loaded.items() if not is_unit
-                  or tid in {str(tomllib.loads(v)["id"]) for v in type_src.values()}]
+                  or tid in {str(remarks.loads(v)["id"]) for v in type_src.values()}]
         flows.update(beside)
     walked = 0
     for tid, rt, beside in types:
@@ -7122,11 +7141,11 @@ def test_a_type_says_who_may_overbook_never_the_core(hub):
     assert hub.may_overbook(M(hub, "dr-amara"), rt) and not hub.may_overbook(M(hub, "jo"), rt)
     import dataclasses
     assert not hub.may_overbook(M(hub, "dr-amara"), dataclasses.replace(rt, booking={}))
-    src = hub.record_type("Encounter").source
-    bad = src.replace('overbook_priority = "urgent"', 'overbook_priority = "today"')
+    bad = edited(hub.record_type("Encounter").source, lambda d: next(
+        t for t in tables(d) if t.get("overbook_priority") == "urgent").update(overbook_priority="today"))
     with pytest.raises(schema.DefinitionError, match="today"):
         hub._def_parse("type", bad)
-    patient = hub.record_type("Patient").source + '\n[booking]\nmarked = ["x"]\n'
+    patient = edited(hub.record_type("Patient").source, lambda d: d.update(booking={"marked": ["x"]}))
     with pytest.raises(schema.DefinitionError, match="only a type that extends Booking"):
         hub._def_parse("type", patient)
 
@@ -7672,9 +7691,9 @@ def test_a_front_desk_move_keeps_the_reason(hub):
 
 def test_a_field_names_a_declared_data_class(hub):
     src = hub.record_type("Encounter")
-    path = Path(__file__).parent.parent / "modules" / "clinic" / "types" / "Encounter.toml"
-    bad = path.read_text().replace('data_class = "clinic-clinical"', 'data_class = "no-such-class"', 1)
-    assert bad != path.read_text() and src is not None
+    good = defs.text(Path(__file__).parent.parent / "modules" / "clinic" / "types" / "Encounter")
+    bad = good.replace('"data_class": "clinic-clinical"', '"data_class": "no-such-class"', 1)
+    assert bad != good and src is not None
     with pytest.raises(Invalid) as e:
         hub.propose("type", M(hub, "rana"), bad)
     assert any("no-such-class" in p for p in e.value.problems)
@@ -8444,12 +8463,12 @@ def test_an_organization_pack_must_name_its_time_zone(tmp_path):
     from nova import pack as packmod
     from nova.clock import ZoneError
     copy = Path(clinic_overlay(tmp_path))
-    toml = copy / "pack.toml"
-    text = toml.read_text()
-    toml.write_text(re.sub(r'(?m)^timezone = .*\n', "", text, count=1))
+    def forget(d):
+        del d["organization"]["timezone"]
+    defs.edit(copy / "pack", forget)
     with pytest.raises(ValueError, match="timezone"):
         packmod.load(str(copy))
-    toml.write_text(text.replace('timezone = "America/Halifax"', 'timezone = "Atlantis/Capital"'))
+    defs.edit(copy / "pack", lambda d: d["organization"].update(timezone="Atlantis/Capital"))
     with pytest.raises(ZoneError):
         packmod.load(str(copy))
 
@@ -8865,7 +8884,7 @@ def test_an_outcome_with_its_own_meaning_says_it_even_for_the_author(hub):
 def test_the_visit_note_says_author_for_its_editor_and_reviewed_for_anyone_else():
     from nova import workflows as wfmod
     from pathlib import Path
-    wf = wfmod.parse(Path("modules/clinic/workflows/clinic-appointment-request.toml").read_text())
+    wf = wfmod.parse(defs.text("modules/clinic/workflows/clinic-appointment-request"))
     s = wf.step("sign")
     assert s.meaning == "I reviewed this note and it is accurate"
     assert s.meanings_if_did == {"edit": "I am the author of this note and it is accurate"}
@@ -9377,8 +9396,13 @@ def test_a_new_portal_setting_on_an_existing_hub_is_not_taken_from_disk(tmp_path
     older_hub()
     assert Hub(state).pack.portal, "the files are the ones put into force: pinned as they are"
     older_hub()
-    toml = (copy / "pack.toml").read_text()
-    (copy / "pack.toml").write_text(toml.replace("cancel_before_hours = 24", "cancel_before_hours = 1", 1))
+    def sooner(node):
+        for k, v in node.items():
+            if k == "cancel_before_hours":
+                node[k] = 1
+            elif isinstance(v, dict):
+                sooner(v)
+    defs.edit(copy / "pack", sooner)
     hub = Hub(state)
     assert hub.db.get_setting("pack_config")["portal"] == {}, "changed files: nothing pinned from them"
     assert not hub.pack.portal and hub.pack_problem
@@ -11893,20 +11917,26 @@ def test_a_reference_input_with_same_is_checked_at_load_and_takes_only_a_record_
     a type's field with ``same`` is. The load check refuses a field either side lacks and ``same`` on any other input."""
     from nova.workflows import DefinitionError
     src = hub.workflow("clinic-referral")[1]["source"]
-    base = src.replace("\n[start]", '\n[[input]]\nname = "other"\ntype = "reference"\ntarget = ["Observation"]\n[start]', 1)
+    base = edited(src, lambda d: d["input"].append({"name": "other", "type": "reference", "target": ["Observation"]}))
     assert base != src
     hub.check_workflow(base)
 
-    def problems(extra):
-        bad = base.replace('target = ["Observation"]', f'target = ["Observation"]\n{extra}', 1)
+    def other(change):
+        return edited(base, lambda d: change(next(i for i in d["input"] if i["name"] == "other")))
+
+    def problems(same):
+        bad = other(lambda i: i.update(same=same))
         with pytest.raises(DefinitionError) as exc:
             hub.check_workflow(bad)
         return " | ".join(exc.value.problems)
-    assert "Referral has no field 'nothere' of one value to share" in problems('same = "nothere"')
-    assert "Lab result has no" in problems('same = "priority"')                 # the record has it; the target has not
-    assert "same is for a reference input" in problems('same = 3')
-    wrong = base.replace('name = "other"\ntype = "reference"', 'name = "other"\ntype = "string"', 1).replace(
-        'target = ["Observation"]', 'same = "subject"', 1)
+    assert "Referral has no field 'nothere' of one value to share" in problems("nothere")
+    assert "Lab result has no" in problems("priority")                 # the record has it; the target has not
+    assert "same is for a reference input" in problems(3)
+
+    def string_with_same(i):
+        del i["target"]
+        i.update(type="string", same="subject")
+    wrong = other(string_with_same)
     with pytest.raises(DefinitionError) as exc:
         hub.check_workflow(wrong)
     assert "same is for a reference input" in " | ".join(exc.value.problems)
@@ -11920,15 +11950,16 @@ def test_a_workflow_step_may_require_links_and_its_check_knows_the_record_types_
     hub.check_workflow(src)
 
     def problems(need):
-        bad = src.replace('requires_links = ["report"]', f"requires_links = [{need}]", 1)
+        bad = edited(src, lambda d: next(t for t in tables(d) if t.get("requires_links") == ["report"]).update(
+            requires_links=[need]))
         assert bad != src
         with pytest.raises(DefinitionError) as exc:
             hub.check_workflow(bad)
         return " | ".join(exc.value.problems)
-    assert "no such link" in problems('"letters"')
-    assert "may point at" in problems('{ rel = "report", from = "Patient" }')
-    assert "outcomes" in problems('{ rel = "report", outcomes = ["send"] }')   # the report step is a task
-    assert "min" in problems('{ rel = "report", min = 0 }')
+    assert "no such link" in problems("letters")
+    assert "may point at" in problems({"rel": "report", "from": "Patient"})
+    assert "outcomes" in problems({"rel": "report", "outcomes": ["send"]})   # the report step is a task
+    assert "min" in problems({"rel": "report", "min": 0})
 
 
 # ------------------------------------------------------- what a move started: a record of a type one may not read
@@ -14223,8 +14254,7 @@ max = 50
 
 def _in_force(hub, src: str, note: str = ""):
     """A record type proposed by one policy owner and approved by another; the type as in force."""
-    import tomllib
-    tid = tomllib.loads(src)["id"]
+    tid = remarks.loads(src)["id"]
     p = hub.propose("type", M(hub, "rana"), src, note)
     hub.approve(M(hub, "dr-amara"), "type", tid, p["version"])
     return hub.record_type(tid)
@@ -15076,32 +15106,13 @@ def test_a_chat_with_a_model_off_the_premises_is_on_the_track_and_one_not_listed
     assert "does not list it for clinical-admin-agent" in said["body"]
     assert hub.db.events.count({"action": "chat.model_used"}) == 1  # nothing was sent
 
-READS = """
-[[output]]
-name = "text"
-type = "text"
-
-[[output]]
-name = "patient"
-label = "Patient"
-type = "string"
-required = true
-
-[[output]]
-name = "seen"
-type = "text"
-
-[reading]
-words = "text"
-
-[[reading.form]]
-says = ["Referral"]
-fields = ["patient_name", "reason_for_referral"]
-
-[reading.form.answer]
-patient = "patient_name"
-seen = { "Patient" = "patient_name", "Reason" = "reason_for_referral" }
-"""
+READS = {  # what a skill adds to read a picture: outputs of its own, and how a form is read into them
+    "output": [{"name": "text", "type": "text"}, {"name": "patient", "label": "Patient", "type": "string", "required": True},
+               {"name": "seen", "type": "text"}],
+    "reading": {"words": "text", "form": [{"says": ["Referral"], "fields": ["patient_name", "reason_for_referral"],
+                                           "answer": {"patient": "patient_name",
+                                                      "seen": {"Patient": "patient_name",
+                                                               "Reason": "reason_for_referral"}}}]}}
 
 
 def test_a_skill_s_reading_names_the_field_its_words_go_in_and_the_forms_it_knows():
@@ -15154,9 +15165,11 @@ def test_a_picture_is_read_first_by_the_reading_model_and_the_step_answered_from
     jo, rana, amara, agent = M(hub, "jo"), M(hub, "rana"), M(hub, "dr-amara"), "scheduling-agent"
     hub.approve_workflow(rana, "letter-look", hub.propose_workflow(jo, LOOK, "a look")["version"])
     hub.approve(amara, "skill", "clinic-slot-proposal",
-                hub.propose("skill", rana, hub.skill("clinic-slot-proposal").source + READS)["version"])
+                hub.propose("skill", rana, edited(hub.skill("clinic-slot-proposal").source, lambda d: d.update(
+                    output=[*d["output"], *READS["output"]], reading=READS["reading"])))["version"])
     with pytest.raises(Invalid):  # a reading naming no text field of the skill is refused like any other mistake
-        hub.propose("skill", rana, hub.skill("clinic-slot-proposal").source.replace('words = "text"', 'words = "why"'))
+        hub.propose("skill", rana, edited(hub.skill("clinic-slot-proposal").source, lambda d: d.update(
+            output=[*d["output"], *READS["output"]], reading={**READS["reading"], "words": "why"})))
     photo = hub.add_file(jo, "Letter", PNG_BYTES, "letter.png", "image/png")
     ref = "Letter/" + hub.create_record(jo, "Letter", {"subject": "Referral", "file": photo})["id"]
     asked, reads, says = [], [], {"words": "Referral\nPatient: Mr. Lee", "fields": '{"patient_name": "Mr. Lee"'}
@@ -15996,7 +16009,7 @@ def test_a_view_for_some_roles_refuses_anyone_else_by_its_address_too(hub):
     from nova import views as viewmod
     from nova.web.server import App
     from test_view_editor import DOC
-    p = hub.propose("view", M(hub, "rana"), viewmod.to_toml({**DOC, "roles": ["clinic-nurse"]}), "for nurses")
+    p = hub.propose("view", M(hub, "rana"), viewmod.to_text({**DOC, "roles": ["clinic-nurse"]}), "for nurses")
     hub.approve(M(hub, "dr-amara"), "view", "front-desk-day", p["version"])
     app = App(hub, dev=False)
     jo, noor, rana = M(hub, "jo"), M(hub, "noor"), M(hub, "rana")
@@ -16412,9 +16425,8 @@ def test_a_type_under_one_keyed_from_a_record_sets_no_key_of_its_own(hub):
 def test_the_key_box_of_a_type_keyed_from_a_record_shows_where_it_comes_from_and_keeps_it(hub):
     """The type editor's key box says where a key comes from (``from client.code``) and cannot be typed over; the
     form read back is the same document, its ``key`` table kept."""
-    import tomllib
     from nova.web import definitions_pages as pages
-    doc = tomllib.loads(ENGAGEMENT_PLAIN)
+    doc = remarks.loads(ENGAGEMENT_PLAIN)
     html = pages.render_builder(doc, did="Engagement", types=[], classes=[("clinic-clinical", "clinic-clinical")], module_fields=[], problems=[],
                                 note="", notice="", ok=False, focus="")
     assert re.search(r'<input name="t.key_from" value="from client.code"[^>]* readonly>', html) \
@@ -16422,8 +16434,8 @@ def test_the_key_box_of_a_type_keyed_from_a_record_shows_where_it_comes_from_and
     again = pages.doc_from_form({"t.id": ["Engagement"], "t.abstract": ["1"], "t.keep": [__import__("json").dumps(
         {"key": doc["key"]})], "f.n": ["0"]})
     assert again["key"] == {"from": "client.code"}
-    assert "[key]\nfrom = \"client.code\"" in pages.toml_dumps(again)
-    assert tomllib.loads(pages.toml_dumps(again))["key"] == {"from": "client.code"}
+    assert '"key": {\n    "from": "client.code"\n  }' in pages.json_dumps(again)
+    assert remarks.loads(pages.json_dumps(again))["key"] == {"from": "client.code"}
 
 
 def _put(hub, kind, src, note="engagements"):

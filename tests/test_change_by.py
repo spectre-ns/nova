@@ -82,10 +82,10 @@ def test_the_projects_module_gives_private_and_lead_the_same_change_by_as_member
     """Whoever may open a private project or name its lead may change who is in it: one rule on all three fields, so a
     member cannot open the project or make themselves its lead to get round the member list. (tests/test_projects.py
     takes the real path with people, the API and the form.)"""
-    import tomllib
+    from nova import remarks
     from pathlib import Path
-    fields = {f["name"]: f for f in tomllib.loads(
-        (Path(__file__).resolve().parent.parent / "modules/project-management/types/Project.toml").read_text())["field"]}
+    fields = {f["name"]: f for f in remarks.loads(
+        (Path(__file__).resolve().parent.parent / "modules/project-management/types/Project.json").read_text())["field"]}
     want = {"fields": ["lead"], "roles": ["project-management-admin"]}
     assert [fields[n].get("change_by") for n in ("members", "private", "lead")] == [want] * 3
 
