@@ -40,7 +40,7 @@
     "version": "14",
     "changes": [
       "14: a space is now a record of its own: it has a name and says what it is for, and each page belongs to one (a page at the top of its tree) or to the page it sits under, so a page is never loose. The Wiki's side column lists the spaces and the open space's pages. Each tree you had becomes a space named after its top page, and a page's Owner (who keeps it current and publishes it) is now called its Keeper. Nothing else about your pages changes.",
-      "13: The Wiki's \"Spaces and pages\" and \"Recently changed\" now list every kind of page you may read, not wiki pages alone: another module's pages (a planning record, say) appear beside them, marked with their kind and their status. Searching wiki pages finds those too, and hovering a page in the tree shows its full title and where it stands. A person who may read only the wiki sees none of them. Nothing about your wiki pages changes."
+      "13: The Wiki's \"Spaces and pages\" and \"Recently changed\" now list every kind of page you may read, not wiki pages alone: another module's pages (an SBIR batch, say) appear beside them, marked with their kind and their status. Searching wiki pages finds those too, and hovering a page in the tree shows its full title and where it stands. A person who may read only the wiki sees none of them. Nothing about your wiki pages changes."
     ],
     "summary": "Pages of formatted text in spaces and trees, linked to records and work, checked for being out of date.",
     "shortcuts": ["WikiPage", "WikiSpace"]
