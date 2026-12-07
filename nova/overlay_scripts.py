@@ -12,14 +12,16 @@ Each script runs in name order as a module of its own that sees ``pack`` (None: 
 with the overlay's name (``<overlay>.<verb>``, or ``<overlay>-<name>`` as a module's providers and guards are named; TICKS, PANELS and
 PAGES are ``<overlay>.<verb>``):
 
-    ACTIONS, PROVIDERS, STANDINS, GUARDS, CHECKS, WRITES, TICKS, PANELS, PAGES, UPGRADES
+    ACTIONS, PROVIDERS, STANDINS, GUARDS, CHECKS, WRITES, TICKS, PANELS, PAGES, UPGRADES, OUTSIDE, UNREAD
 
 ``UPGRADES = {"<overlay>-<id>": fn(hub, actor)}`` (by convention in ``scripts/upgrades.py``) is the overlay's own home
 for what a newer version does to records an older one left, as a module's pack.py has: each runs once, when the overlay
 is upgraded (``nova overlay upgrade``, then the restart) or the hub opens with it in force (``Hub.run_pack_upgrades``; done ids are kept,
 so none runs twice, and an overlay installed afresh has none to run). The functions are code under the same review as
-the rest of the scripts. ``OUTSIDE`` and ``UNREAD`` are not for a script (they change what an agent may read
-unread): they stay with the pack and its modules. ``scripts/demo.py`` may define ``demo(hub)``, run by
+the rest of the scripts. ``OUTSIDE`` and ``UNREAD`` (they change what an agent may read unread) may be declared too, but
+only as literal tables, as a module's pack.py declares them: they are read from the bytes that are hashed, without running
+them, so the review (``nova overlay review``) and the checks on the overlay's workflows say what they are before any script
+runs; an ``UNREAD`` may name only an action the scripts give themselves. ``scripts/demo.py`` may define ``demo(hub)``, run by
 ``Hub.install(..., demo=True)`` after the base's and the modules' demos, and ``DEMO_REPLACES`` (module ids whose own
 demos it replaces). A script that defines none of these simply has helpers.
 """
@@ -28,11 +30,13 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import re
 import types
 from pathlib import Path
 
-TABLES = ("ACTIONS", "PROVIDERS", "STANDINS", "GUARDS", "CHECKS", "WRITES", "TICKS", "PANELS", "PAGES", "UPGRADES")
-NOT_FOR_SCRIPTS = ("OUTSIDE", "UNREAD")
+TABLES = ("ACTIONS", "PROVIDERS", "STANDINS", "GUARDS", "CHECKS", "WRITES", "TICKS", "PANELS", "PAGES", "UPGRADES",
+          "OUTSIDE", "UNREAD")
+LITERAL_TABLES = ("OUTSIDE", "UNREAD")   # data, not functions: each id is the overlay's, the table is a literal in the file
 
 
 def files(overlay_dir: Path) -> dict[str, bytes] | None:
@@ -91,10 +95,6 @@ def tables(ns: types.SimpleNamespace, overlay_id: str, where: str) -> dict[str, 
     # (a skill's or a block's id: "block:<id>-<name>" too)
     prefixes = (overlay_id + ".", overlay_id + "-", "block:" + overlay_id + "-")
     for stem, part in vars(ns).items():
-        bad = [t for t in NOT_FOR_SCRIPTS if getattr(part, t, None)]
-        if bad:
-            raise ValueError(f"{where}: scripts/{stem}.py declares {', '.join(bad)}: a script may not (it is for a "
-                             f"pack's or a module's code)")
         for t in TABLES:
             table = getattr(part, t, None)
             if table is None:
@@ -109,7 +109,7 @@ def tables(ns: types.SimpleNamespace, overlay_id: str, where: str) -> dict[str, 
                     if not isinstance(k, str) or not k.startswith(prefixes):
                         raise ValueError(f"{where}: scripts/{stem}.py: {t} {k!r} must start with the overlay's name "
                                          f"and a dot or a dash ({overlay_id}. or {overlay_id}-)")
-                    if not callable(v) and t != "STANDINS":
+                    if not callable(v) and t != "STANDINS" and t not in LITERAL_TABLES:
                         raise ValueError(f"{where}: scripts/{stem}.py: {t} {k} is a function")
             dup = sorted(set(table) & set(out[t.lower()]))
             if dup:
@@ -118,9 +118,37 @@ def tables(ns: types.SimpleNamespace, overlay_id: str, where: str) -> dict[str, 
     return out
 
 
-def merge(pack, ns: types.SimpleNamespace, overlay_id: str, where: str) -> None:
-    """Add the scripts' tables to the organization's. A script may not replace what the pack (or its code) defines."""
+def declared(scripts: dict[str, bytes] | None) -> tuple[dict, list, set | None]:
+    """``(tables, built, actions)``: the ``OUTSIDE`` and ``UNREAD`` the scripts declare as literal tables, read from the
+    bytes that are hashed with ``ast`` and never run (as a module's pack.py's are, ``web_access.read_tables``); what
+    they declare that is built in code, by file, so it is said and refused where the code runs; and the actions the
+    scripts' ``ACTIONS`` name (None when one is not a table written out, so only the core's own are refused here)."""
+    from .web_access import TABLE_NAMES, read_actions, read_tables
+    out, built, own = {n: {} for n in TABLE_NAMES}, [], set()
+    for path in sorted(scripts or {}):
+        part, bad = read_tables({"pack.py": scripts[path]})
+        for n in TABLE_NAMES:
+            dup = sorted(set(part[n]) & set(out[n]))
+            if dup:
+                raise ValueError(f"{path}: {n} {', '.join(dup)} is declared by more than one script")
+            out[n].update(part[n])
+        built += [f"{path}: {n}" for n in bad]
+        got = read_actions({"pack.py": scripts[path]})
+        if got is None:  # no ACTIONS at all, or one that is not a table written out
+            own = None if own is None or re.search(rb"^ACTIONS\s*[:=]", scripts[path], re.M) else own
+        elif own is not None:
+            own |= got
+    return out, built, own
+
+
+def merge(pack, ns: types.SimpleNamespace, overlay_id: str, where: str, read: dict | None = None,
+          built: list | None = None) -> None:
+    """Add the scripts' tables to the organization's. A script may not replace what the pack (or its code) defines.
+    ``read`` and ``built``: what :func:`declared` read of ``OUTSIDE`` and ``UNREAD``, which must be what runs."""
     new = tables(ns, overlay_id, where)
+    if read is not None:
+        from .web_access import agree
+        agree({"OUTSIDE": new["outside"], "UNREAD": new["unread"]}, read, [b.rpartition(": ")[2] for b in built or []], where)
     for what, table in new.items():
         have = getattr(pack, what)
         clash = sorted(k for k in table if k in have)

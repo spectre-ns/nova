@@ -518,14 +518,6 @@ policy owner reviews a module's code and another installs it (`nova module revie
   request for it is open and at least one is merged. A member can send a comment to a pull request, and a repository may opt
   in to a review by an agent, posted as one comment, checked twice and with a token of its own; Nova never approves or
   merges. A stand-in for GitHub serves demos. See [docs/github.md](docs/github.md). It needs project-management.
-- **contracts**: contract workflows, SBIR and STTR opportunities among them (SBIR.gov is one source it reads). Once a month a batch of the new topics of SBIR.gov's open solicitations is collected
-  (a page at a time by the clock, or from an export the lead attaches when the API does not answer; a stand-in serves demos),
-  and an analyst agent drafts a review of them against the company's own wiki pages (a capability statement and
-  past-performance pages). The batch and each proposal are kinds of page, in the wiki's tree (the batches in the organization's own wiki space, "SBIR opportunities" say, seen
-  only by the contracts roles; the organization chooses the record keys, SBIR-1 say, and the words). The lead keeps the review as the batch's own page, types an @person (the SME) in the Assignee of each topic worth pursuing in its
-  table, and accepts the batch; each assigned topic becomes a proposal page under the batch: the analyst drafts its application, the SME keeps it on that page, and it goes through SME review,
-  management review (send back with a note, kept as a comment, or submit) and the agency's answer, or is withdrawn. The agent only drafts, and no agent reads a
-  batch or a proposal. See [docs/contracts.md](docs/contracts.md). It needs the wiki.
 - **crm**, relationships: organisations and contacts outside the organization, their interactions, follow-ups and
   enquiries, with consent to commercial messages (CASL). Business data only. It installs alone.
   - **Enquiries come in** by hand, through the portal's enquiry form (offered once the organization gives its portal's
@@ -834,6 +826,11 @@ wiki page", a draft in their own name marked as written after the web was read. 
 it. The same overlay has a pull request reviewer that reads a pull request through GitHub's own server for
 whoever asks, and, for a repository that opts in, reviews pull requests for the github connector.
 
+The same overlay runs SBIR opportunities of its own on the wiki: once a month a batch of the new topics of SBIR.gov's open
+solicitations, an analyst agent that only drafts a review against the company's own pages, and the proposals the lead picks, through
+SME and management review to the agency's answer. They are the overlay's own types, workflows and code (`overlays/openteams`), not a
+module's. See [docs/openteams-sbir.md](docs/openteams-sbir.md).
+
 ### Released documents
 
 A lifecycle with `in_use = "<state>"` keeps a record's approved revision in use while a new one is written.
@@ -889,11 +886,11 @@ nova/          the core: hub, engine, workflows, blocks, sandbox, backends, trac
   integrations/       Keycloak; Collabora (discovery, proof keys, blank documents) and its WOPI host
 base/                 the base organization: settings, roles, views and skills every overlay starts from
 modules/              dms (document control), qms (quality), plm (changes, requirements), wiki, wiki-sop,
-                      inventory, crm, correspondence, accounting, clinic, project-management, contracts
+                      inventory, crm, correspondence, accounting, clinic, project-management
 overlays/             examples and demos of overlays on the base (harbourview, openteams, tidewater);
                       a client's own overlay normally lives in its own repository
 connectors/           what comes from outside Nova and an overlay attaches: github
 tests/                rules, web (real HTTP), an organization of another kind (tests/packs holds the test organizations)
 deploy/               docker compose, Helm chart, LiteLLM config, env example
-docs/                 getting started, customizing, workflows, overlays, accounting, clinic, project-management, github, contracts, the booking portal, inventory compliance
+docs/                 getting started, customizing, workflows, overlays, accounting, clinic, project-management, openteams SBIR, github, the booking portal, inventory compliance
 ```

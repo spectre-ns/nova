@@ -1,6 +1,6 @@
 """A page's tables and its full-window editor's title.
 
-A table in a page's text keeps a link's alias bar in its cell (``[[SBIR-1|SBIR-1]]``, as the SBIR batch writes it), wraps between
+A table in a page's text keeps a link's alias bar in its cell (``[[ABC-1|ABC-1]]``, as a page with a table of records does), wraps between
 words, breaks inside a word only when that word alone is wider than the cell, and fits the page: one wider than the page's column
 takes the comments margin's width too when no comment is there, and one still wider scrolls and says so.
 
@@ -13,14 +13,14 @@ from nova.web import assets
 from test_projects_board import _measure
 
 HEAD = ["Topic", "Title", "Agency", "Closes", "Fit", "Recommended", "Assignee", "Proposal"]
-ROWS = [["DEMO-C01-01", "Open-source workflow tools for reproducible scientific computing", "Department of Energy", "2027-01-25", "strong", "yes", "@ethan", "[[SBIR-1|SBIR-1]]"],
-        ["DEMO-C01-02", "Machine learning for noisy sensor data in energy systems", "Department of Energy", "2027-01-25", "strong", "yes", "@ethan", "[[SBIR-2|SBIR-2]]"],
+ROWS = [["DEMO-C01-01", "Open-source workflow tools for reproducible scientific computing", "Department of Energy", "2027-01-25", "strong", "yes", "@ethan", "[[ABC-1|ABC-1]]"],
+        ["DEMO-C01-02", "Machine learning for noisy sensor data in energy systems", "Department of Energy", "2027-01-25", "strong", "yes", "@ethan", "[[ABC-2|ABC-2]]"],
         ["DEMO-N02-01", "Research data pipelines on shared cloud infrastructure", "National Science Foundation", "2027-02-08", "strong", "yes", "", ""]]
 ADDRESS = ["DEMO-N02-02", "A cell with an address", "Docs", "2027-02-08", "weak", "no", "", "https://example.org/a/very/long/address/that/does/not/break/anywhere/at/all/0123456789/index.html"]
 
 
 def RESOLVE(target):                                    # a page's own links: the words are the title unless the link has its own
-    return f"/records/ContractProposal/{target.lower()}", "DEMO-C01-01 Open-source workflow tools for reproducible scientific computing", True
+    return f"/records/WikiPage/{target.lower()}", "DEMO-C01-01 Open-source workflow tools for reproducible scientific computing", True
 
 
 def table_md(rows=ROWS) -> str:
@@ -62,8 +62,8 @@ return {addr, wide: side.classList.contains('wide'), scrolls: box.scrollWidth > 
 
 
 def test_an_alias_link_stays_in_its_cell_and_shows_its_words():
-    html = markup.render("| Topic | Proposal |\n|---|---|\n| DEMO-1 | [[SBIR-1|SBIR-1]] |", RESOLVE)
-    assert html.count("<td") == 2 and 'data-mention="SBIR-1|SBIR-1"' in html and ">SBIR-1</a>" in html
+    html = markup.render("| Topic | Proposal |\n|---|---|\n| DEMO-1 | [[ABC-1|ABC-1]] |", RESOLVE)
+    assert html.count("<td") == 2 and 'data-mention="ABC-1|ABC-1"' in html and ">ABC-1</a>" in html
     assert markup._cells("| a | [[K-1|k one]] | b |") == ["a", "[[K-1|k one]]", "b"]
     assert markup._cells("| a | [[K-1]] | b |") == ["a", "[[K-1]]", "b"]
 
@@ -85,7 +85,7 @@ def test_a_pages_tables_wrap_between_words_and_the_editors_title_wraps_too():
 
 def test_in_a_browser_a_pages_table_fits_its_column_by_taking_the_free_margin_and_keeps_every_word_whole():
     got = _measure(page(), 1440, READ)
-    assert got["cells"] == len(HEAD) and got["links"][:2] == ["SBIR-1", "SBIR-2"], got
+    assert got["cells"] == len(HEAD) and got["links"][:2] == ["ABC-1", "ABC-2"], got
     assert got["broken"] == [], got["broken"]                       # no cell is narrower than its widest word (an address apart)
     assert got["wide"] and not got["scrolls"] and not got["hint"], got
     assert got["page"] <= 1440, got
@@ -106,7 +106,7 @@ def test_in_a_browser_an_address_alone_wider_than_a_cell_breaks_at_the_cells_cap
 def test_a_cell_that_is_one_key_id_or_date_stays_on_one_line_and_prose_wraps_as_before():
     md = ("| Topic | Closes | Link | Why |\n|---|---|---|---|\n"
           "| DEMO-C01-01 | 2027-01-25 | https://topics.example/demo/doe-2027-01/c01-01 | Open-source workflow tools for science |\n"
-          "| [[SBIR-1|SBIR-1]] | DEMO-DOE-2027-01 | see below | state of the art |")
+          "| [[ABC-1|ABC-1]] | DEMO-DOE-2027-01 | see below | state of the art |")
     first, second = markup.render(md, RESOLVE).split("<tr>")[2:]
     assert first.count("<td class='tok'>") == 2 and "<td class='url'>" in first and first.count("<td>") == 1
     assert "<td class='tok'>" in second and second.count("<td class='tok'>") == 2 and second.count("<td>") == 2
@@ -115,7 +115,7 @@ def test_a_cell_that_is_one_key_id_or_date_stays_on_one_line_and_prose_wraps_as_
     rules = assets.CSS
     assert ".prose td.tok{white-space:nowrap}" in rules and "overflow-wrap:anywhere" in rules.split(".prose td.url{", 1)[1].split("}", 1)[0]
     assert "table.kv table.rows td.tok{white-space:nowrap" in rules
-    # a page-layout record (the SBIR batch) shows its table fields in .page-meta, not table.kv: the same widths there
+    # a page-layout record shows its table fields in .page-meta, not table.kv: the same widths there
     for kind in ("col-short", "col-mid", "col-long", "url", "tok"):
         assert f".page-meta table.rows td.{kind},table.kv table.rows td.{kind}{{" in rules
 

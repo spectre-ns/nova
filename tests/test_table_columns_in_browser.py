@@ -16,11 +16,11 @@ AGENCIES = ["National Aeronautics and Space Administration", "Department of Ener
 
 def topics_page(columns=COLUMNS) -> str:
     """The record page's own structure for a table field: the details table, its wide row, the table in its box."""
-    rows = [{"topic_number": f"SBIR25-T0{i}{i}", "title": TITLES[i % 4], "fit": "possible", "pursue": bool(i % 2),
+    rows = [{"topic_number": f"REF25-T0{i}{i}", "title": TITLES[i % 4], "fit": "possible", "pursue": bool(i % 2),
              "reason": "", "agency": AGENCIES[i % 3], "branch": ["Advanced Computing", "Hypersonics", "Space Technology"][i % 3],
              "program": "STTR", "phase": "Phase I", "close_date": "2026-12-15",
-             "link": f"https://www.sbir.gov/topics/example/long/path/to/the/topic/page/{i}0000",
-             "solicitation_number": f"2026-DOE-SBIR-{i}"} for i in range(8)]
+             "link": f"https://example.org/topics/example/long/path/to/the/topic/page/{i}0000",
+             "solicitation_number": f"2026-DOE-REF-{i}"} for i in range(8)]
     table, *_ = _rows_table(columns, rows)
     return ('<!doctype html><meta charset=utf-8><link rel="stylesheet" href="/static/app.css"><body><main>'
             '<table class="kv"><tr class="kv-wide"><th colspan=2 scope=colgroup>New topics</th></tr>'

@@ -7029,7 +7029,8 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
                 todo += more
             flow_src = [f.read_text() for f in definitions.files(part / "workflows")]
         beside = {wf.id: wf for wf in map(parse, flow_src)}
-        declared = web_access.read_tables(packmod._code(part))[0]["OUTSIDE"] if (part / "pack.py").exists() else {}
+        declared = (web_access.read_tables(packmod._code(part))[0]["OUTSIDE"] if (part / "pack.py").exists() else {}) if is_unit \
+            else p.outside_read   # an overlay's: read from its scripts
         packs.update({wid: SimpleNamespace(outside_read=declared, outside={}) for wid in beside})
         loaded = schema.parse_all({**{k: v for need in under.values() for k, v in need.items()}, **type_src}) \
             if is_unit else schema.parse_all(type_src)
@@ -7062,8 +7063,8 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
         never = set(lc["states"]) - reached
         assert never == STANDARD_CODES.get(tid, set()), f"{tid}: nothing reaches {sorted(never)}"
     assert walked >= 20 and set(STANDARD_CODES) <= {tid for tid, _, _ in types}
-    # the exception is that narrow: in the contracts workflows only the two stops where a person reads an agent's draft qualify
-    for wid, stops in (("contracts-batch", {"to-keep", "to-keep-again"}), ("contracts-proposal", {"to-keep", "to-keep-again"})):
+    # the exception is that narrow: in the SBIR workflows only the two stops where a person reads an agent's draft qualify
+    for wid, stops in (("openteams-sbir-batch", {"to-keep", "to-keep-again"}), ("openteams-sbir-proposal", {"to-keep", "to-keep-again"})):
         wf = flows[wid]
         states = {st["id"] for st in wf.shape["states"]}
         assert _stops_that_decide_on_a_draft(wf, packs[wid], states) == stops, wid

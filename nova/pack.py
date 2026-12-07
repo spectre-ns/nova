@@ -12,7 +12,8 @@ the base organization (``base/``) and on the modules it ``requires``. It is a di
     blocks/*.json      reusable, parameterised steps: python code, injected prompts, external engine calls
     views/*.json       screens and dashboards (``nova/views.py``)
     scripts/*.py       its own code (``nova/overlay_scripts.py``): actions, providers, stand-ins, guards, checks, ticks,
-                       ``UPGRADES`` and ``scripts/demo.py``; ids start with the overlay's name. It has no pack.py or lib/
+                       ``UPGRADES``, ``OUTSIDE`` and ``UNREAD`` (literal tables) and ``scripts/demo.py``; ids start with
+                       the overlay's name. It has no pack.py or lib/
 
 It gets the base organization's roles, views and skills and each required module's definitions, and replaces what it
 has itself: a type, workflow, skill, block or view by its id. An overlay builds on the base organization only, never
@@ -977,9 +978,16 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
         pack.unread = dict(getattr(mod, "UNREAD", {}))
         agree({"OUTSIDE": pack.outside, "UNREAD": pack.unread}, declared, unreadable, f"the {kind} {pack_dir.name}")
         pack.upgrades = dict(getattr(mod, "UPGRADES", {}))
+    s_declared, s_built = {}, []
+    if scripts:  # an overlay's OUTSIDE and UNREAD, as literals read from the bytes hashed: what the checks and a reviewer read
+        s_declared, s_built, s_own = overlay_scripts.declared(scripts)
+        unread_not_own(s_declared["UNREAD"], s_own, f"the overlay {pack_dir.name}")
+        pack.outside_read = {**pack.outside_read, **s_declared["OUTSIDE"]}
+        pack.unread_read = {**pack.unread_read, **s_declared["UNREAD"]}
+        pack.built = [*pack.built, *[f"{pack_id}: {b.rpartition(': ')[2]}" for b in s_built]]
     if script_ns is not None:  # a custom overlay's scripts/: their hooks join the organization's, ids under the overlay's name
         pack.scripts = script_ns
-        overlay_scripts.merge(pack, script_ns, pack_dir.name, f"the overlay {pack_dir.name}")
+        overlay_scripts.merge(pack, script_ns, pack_dir.name, f"the overlay {pack_dir.name}", s_declared or None, s_built)
     for m in pack.modules:
         add_module(pack, m)
     if kind == "organization":  # what the overlay attaches from outside: checked against the modules it required
@@ -1094,7 +1102,7 @@ def _apply_role_words(pack: Pack, table, where: str) -> None:
 
 
 def _apply_type_words(pack: Pack, table, where: str) -> None:
-    """``[types.<TypeId>]`` in an overlay's pack.json: the key (the prefix of its records' keys: SBIR-1), the label, the
+    """``[types.<TypeId>]`` in an overlay's pack.json: the key (the prefix of its records' keys: ABC-1), the label, the
     plural and the summary of a type one of the organization's modules brings, set without replacing the type. What the
     organization then defines under the type's id is the module's text with those words, so it is installed as the
     overlay's replacement of the type, flagged (``Hub.overlay_overrides``) and left alone by a module upgrade, as any
@@ -1130,7 +1138,7 @@ def _apply_type_words(pack: Pack, table, where: str) -> None:
         if "key" in words:
             if not _TYPE_KEY.fullmatch(words["key"]):
                 raise ValueError(f"{at}: key is one to eight capital letters and digits, starting with a letter "
-                                 f"(SBIR, CP), not {words['key']!r}")
+                                 f"(ABC, CP), not {words['key']!r}")
             if words["key"] in keys:
                 raise ValueError(f"{at}: key {words['key']} is also {keys[words['key']]}'s: two types of different "
                                  f"families would have the same keys")

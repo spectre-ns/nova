@@ -108,8 +108,8 @@ NOVA_DATABASE_NAME=harbourview nova --state state-harbourview init --overlay har
 # audit engagements
 NOVA_DATABASE_NAME=accounting nova --state state-accounting init --overlay tidewater --demo
 
-# an organisation whose work is projects: openteams is an overlay on the base organization with the project-management, wiki, contracts, document
-# control and relationships modules and the GitHub connector, three projects (one private) with
+# an organisation whose work is projects: openteams is an overlay on the base organization with the project-management, wiki, document
+# control and relationships modules, SBIR opportunities of its own and the GitHub connector, three projects (one private) with
 # their sprints, and its agents
 NOVA_DATABASE_NAME=projects nova --state state-projects init --overlay openteams --demo
 ```

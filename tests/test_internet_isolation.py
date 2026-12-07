@@ -147,7 +147,7 @@ def scripted(hub, *script):
 # ------------------------------------------------------------------------------------------------ the pack's table
 def test_the_pack_pins_its_internet_table_and_an_overlay_may_set_it():
     p = packmod.load("openteams", run_code=False, run_modules=False)
-    assert p.internet["agents"] == ["contracts-analyst", "pr-reviewer", RESEARCHER] and p.internet["allow_domains"] == []
+    assert p.internet["agents"] == ["pr-reviewer", RESEARCHER, "sbir-analyst"] and p.internet["allow_domains"] == []
     assert p.internet["search"] == {"provider": "searxng", "url": "http://127.0.0.1:8260"}
     # the one outside server is GitHub's, for the pull request reviewer alone, and it names only tools that read
     gh, code = p.internet["mcp"]
@@ -832,7 +832,7 @@ def _loosen(copy):
     added for the researcher, and another agent made a web agent."""
     def loosen(data):
         net = data["internet"]
-        assert "mcp:github" in net["only"].pop("pr-reviewer") and net["only"].pop("contracts-analyst") == ["fetch"]
+        assert "mcp:github" in net["only"].pop("pr-reviewer") and net["only"].pop("sbir-analyst") == ["fetch"]
         net["agents"].append("config-assistant")
         net["mcp"].append(DOCS)
     defs.edit(copy / "pack", loosen)
@@ -845,7 +845,7 @@ def test_internet_is_pinned_so_an_edit_of_the_files_changes_nothing_in_force_unt
     state, copy = _installed(tmp_path, monkeypatch)
     hub = Hub(state)
     in_force = json.loads(json.dumps(hub.pack.internet))
-    assert hub.pack_problem is None and in_force["only"] == {"pr-reviewer": ["mcp:github"], "contracts-analyst": ["fetch"]}
+    assert hub.pack_problem is None and in_force["only"] == {"pr-reviewer": ["mcp:github"], "sbir-analyst": ["fetch"]}
     assert hub.db.get_setting("pack_config")["internet"] == in_force and "internet" in Hub.PACK_CONFIG
     assert json.dumps(in_force).count("GITHUB_READ_TOKEN") == 2 and "ghp_" not in json.dumps(in_force)  # a NAME only (the reviewer's server and the researcher's)
 
@@ -899,7 +899,7 @@ def test_a_hub_made_before_the_pin_keeps_what_the_files_it_runs_say_and_never_ta
     assert "(internet)" in held.pack_problem and "another upgrades to it" in held.pack_problem
     cfg = held.db.get_setting("pack_config")["internet"]
     assert cfg == held.pack.internet and cfg["mcp"] == [] and cfg["allow_domains"] == [] and cfg["search"] == {"provider": "none"}
-    assert cfg["agents"] == ["config-assistant", "contracts-analyst", "pr-reviewer", "projects-researcher"]  # still isolated: web agents
+    assert cfg["agents"] == ["config-assistant", "pr-reviewer", "projects-researcher", "sbir-analyst"]  # still isolated: web agents
     assert all(held.is_web_agent(M(held, a)) for a in cfg["agents"])
     monkeypatch.setenv(web_access.ENV, "1")
     assert all(web_access.chat_tools(held, M(held, a)) == [] for a in cfg["agents"])  # and given nothing to read with
