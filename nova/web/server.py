@@ -76,7 +76,7 @@ from ..visibility import Viewer, without_kept, workflow_classes as visibility_cl
 from . import prefix as prefixmod
 from .holder import HolderWords, holder
 from .analytics_pages import AnalyticsPages
-from .assets import CSS, ICON_SVG, ICONS, JS
+from .assets import CSS, ICON_SVG, ICONS, JS, font_file
 from .bpmn_pages import BpmnPages
 from .dashboard_pages import DashboardPages
 from .definitions_pages import HELP_REMARK, DefinitionPages
@@ -327,7 +327,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         self._local.reach = None  # what the reader may reach under scopes, built once a request (RecordsPages.reach_of)
         SIGNED_IN_THROUGH.set(None)  # how a signer signed in is said by this request alone (``confirm_tapas_signer``)
         try:
-            if path not in self.STATIC:
+            if path not in self.STATIC and not path.startswith("/static/fonts/"):
                 self.hub.sync_modules()  # a module the command line installed, upgraded or removed: loaded, or taken out
             if path.startswith("/wopi/"):  # Collabora, with an access token of its own (office_pages, wopi.py)
                 return self.handle_wopi(method, raw_path, headers, body)
@@ -361,6 +361,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         if method == "GET" and path in self.STATIC:
             ctype, text = self.STATIC[path]
             return 200, {"Content-Type": ctype, "Cache-Control": "no-cache"}, text.encode()
+        if method == "GET" and (face := font_file(path)) is not None:  # the bundled fonts (nova/web/fonts, SIL OFL)
+            return 200, {"Content-Type": "font/woff2", "Cache-Control": "public, max-age=604800"}, face
         if not is_api:
             # a part is addressed under its owner (/patients/7f3a/lab-results/b147): routed by its own address, and
             # shown by the nested one; its own address, asked for in a browser, goes to the nested one
@@ -1298,7 +1300,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         from ..hub import initials
         return initials(name)
 
-    AV_COLORS = ("#2f6fd6", "#1f8a5b", "#b5482c", "#7b4fc9", "#b07d12", "#2a8a9a", "#c03d77", "#5b6b84")
+    # Nebari's blue, green, red, magenta, yellow, teal, neutral and zinc steps, each 4.5:1 under the white initials
+    AV_COLORS = ("#2e63ed", "#006e2e", "#d2161c", "#9547c0", "#725600", "#2c817a", "#617388", "#5a5a61")
 
     def _av(self, m) -> str:
         """An avatar: round for people, square for agents and services."""
@@ -1311,7 +1314,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             try:
                 m = self.hub.member(m)
             except NotFound:
-                return ('<span class="av" style="background:#5b6b84" role="img" title="Someone no longer in the '
+                return ('<span class="av" style="background:#617388" role="img" title="Someone no longer in the '
                         'team" aria-label="Someone no longer in the team">?</span>')
         color = self.AV_COLORS[sum(map(ord, m["id"])) % len(self.AV_COLORS)]
         return (f'<span class="av {e(m["kind"])}" style="background:{color}" title="{e(m["name"])} ({e(m["kind"])})">'

@@ -22,7 +22,7 @@ import urllib.parse
 import urllib.request
 from http import cookies
 
-from .assets import CSS
+from .assets import CSS, font_file
 from .records_pages import multipart
 from .server import CLIENT_HEADER, FORBIDDEN_PORTS, MAX_BODY, client_address, make_handler
 from .. import decimals
@@ -53,14 +53,14 @@ PORTAL_CSS = """
 .portal footer{margin-top:32px;padding-top:12px;border-top:1px solid var(--line,#ddd);font-size:.9em}
 .portal .slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px;margin:6px 0 14px}
 .portal .slots label{display:flex;gap:6px;align-items:center;padding:10px 8px;border:1px solid var(--line,#ccc);
-  border-radius:6px;min-height:44px}
-.portal .advice{font-size:1.2em;font-weight:600;padding:16px;border-radius:8px;border:2px solid currentColor;
+  border-radius:var(--radius-md);min-height:44px}
+.portal .advice{font-size:1.2em;font-weight:600;padding:16px;border-radius:var(--radius);border:2px solid currentColor;
   margin:16px 0}
 .portal .advice.alarm{color:var(--danger-fg);background:var(--danger-bg)}
 .portal .advice.calm{font-size:1em;font-weight:400;border-width:1px}
 .portal .advice h2{margin:0 0 8px;font-size:1.25em;color:inherit}
 .portal .advice p{margin:6px 0}
-.portal .dev{border:2px dashed var(--warning-fg);color:var(--warning-fg);padding:10px;border-radius:6px;margin:12px 0}
+.portal .dev{border:2px dashed var(--warning-fg);color:var(--warning-fg);padding:10px;border-radius:var(--radius-md);margin:12px 0}
 .portal form.inline{display:inline}
 .portal fieldset{border:0;padding:0;margin:0 0 12px;min-width:0}
 .portal label,.portal legend{font-size:16px;color:var(--fg)}
@@ -74,19 +74,19 @@ PORTAL_CSS = """
 .portal .dob>div.month{flex:2}
 .portal .btn{min-height:44px;height:auto;padding-top:8px;padding-bottom:8px;white-space:normal;text-align:center;
   overflow-wrap:anywhere}
-.portal .notice{border:1px solid var(--line,#ccc);border-left:4px solid var(--brand);border-radius:6px;
+.portal .notice{border:1px solid var(--line,#ccc);border-left:4px solid var(--brand);border-radius:var(--radius-md);
   padding:12px 14px;margin:16px 0}
 .portal .notice p{margin:0 0 10px}
 .portal .notice label.check{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:600}
 .portal .notice input[type=checkbox]{width:22px;height:22px;flex:none}
 .portal .linkish{background:none;border:0;padding:8px 4px;min-height:44px;color:var(--link,var(--brand));
   text-decoration:underline;font:inherit;font-size:16px;cursor:pointer}
-.portal .hero{padding:20px;border-radius:10px;border:2px solid var(--success-fg);background:var(--success-bg);
+.portal .hero{padding:20px;border-radius:var(--radius);border:2px solid var(--success-fg);background:var(--success-bg);
   color:var(--fg);margin:16px 0}
 .portal .hero .big{font-size:1.5em;font-weight:700;margin:0 0 6px}
 .portal .hero p{margin:6px 0}
 .portal .bookings{list-style:none;padding:0;margin:0;display:grid;gap:10px}
-.portal .booking{border:1px solid var(--border,var(--line));border-radius:8px;padding:12px 14px;background:var(--surface,transparent)}
+.portal .booking{border:1px solid var(--border,var(--line));border-radius:var(--radius);padding:12px 14px;background:var(--surface,transparent)}
 .portal .booking .when{font-size:1.1em;font-weight:700;margin:0 0 4px}
 .portal .booking p{margin:4px 0}
 .portal .booking .why{color:var(--subtle)}
@@ -99,7 +99,7 @@ PORTAL_CSS = """
 .portal h4{margin:10px 0 4px;font-size:1em}
 .portal .slot-none{display:flex;gap:6px;align-items:center;min-height:44px}
 .portal .enter-default{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
-.portal .limit{display:block;padding:8px 12px;margin:8px 0;border-radius:6px;background:var(--warning-bg);color:var(--fg)}
+.portal .limit{display:block;padding:8px 12px;margin:8px 0;border-radius:var(--radius-md);background:var(--warning-bg);color:var(--fg)}
 .portal input[type=file]{display:block;width:100%;max-width:100%;min-height:44px;font-size:16px;padding:8px 0}
 .portal .sent{list-style:none;padding:0;margin:8px 0 16px}
 .portal .sent li{padding:6px 0;border-bottom:1px solid var(--line,#ddd);overflow-wrap:anywhere}
@@ -244,7 +244,7 @@ class PortalApp:
         except cookies.CookieError:
             pass
         req["cookies"] = {k: v.value for k, v in jar.items()}
-        sec = {"Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; "
+        sec = {"Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; "
                                           "frame-ancestors 'none'; base-uri 'none'",
                # Referrers go to the portal's own pages and nowhere else. Not "no-referrer": under it a browser
                # tells a form's origin as "null", and every form posted from these pages would be refused below.
@@ -256,6 +256,8 @@ class PortalApp:
         try:
             if method == "GET" and path == "/static/portal.css":
                 return 200, {"Content-Type": "text/css; charset=utf-8", **sec}, (CSS + PORTAL_CSS).encode()
+            if method == "GET" and (face := font_file(path)) is not None:
+                return 200, {"Content-Type": "font/woff2", "Cache-Control": "public, max-age=604800", **sec}, face
             if method == "POST" and not self._same_origin(headers):
                 return 403, text, b"Refused: not from this site."
             if method == "POST" and len(body or b"") > (UPLOAD_BODY if SEND.fullmatch(path + "/") else MAX_FORM):

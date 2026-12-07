@@ -2207,7 +2207,8 @@ def _contrast(tokens, fg, bg):
 
 
 _TEXT_PAIRS = [  # text: 4.5:1
-    ("fg", "bg"), ("fg", "raised"), ("fg", "sunken"), ("fg", "input-bg"), ("fg", "neutral/bg"),
+    ("fg", "bg"), ("fg", "raised"), ("fg", "sunken"), ("fg", "header"), ("fg", "input-bg"), ("fg", "neutral/bg"),
+    ("subtle", "header"), ("subtlest", "header"), ("link", "header"), ("selected-fg", "header"),
     ("fg", "info-bg"), ("fg", "success-bg"), ("fg", "danger-bg"), ("fg", "warning-bg"),
     ("subtle", "bg"), ("subtle", "raised"), ("subtle", "sunken"), ("subtle", "neutral/bg"), ("subtle", "neutral-hover/bg"),
     ("subtlest", "bg"), ("subtlest", "raised"), ("subtlest", "sunken"), ("subtlest", "neutral/bg"), ("subtlest", "raised-hover"),
@@ -2220,12 +2221,14 @@ _TEXT_PAIRS = [  # text: 4.5:1
   + [(f"lozb-{k}-fg", f"lozb-{k}-bg") for k in ("default", "inprogress", "success", "removed", "moved", "new")] \
   + [("ki-fg", f"ki-{k}") for k in ("task", "gate", "notice", "hold", "automation")]
 
-_EDGE_PAIRS = [  # input borders, button and chip edges, card edges, table rules, the focus ring: 3:1
+_EDGE_PAIRS = [  # input borders, a control's edge, the focus ring: 3:1. (border and card-edge are Nebari's hairlines
+    # between cards and rows, which are not controls: they get the 1.5:1 below)
     ("input-border", "input-bg"), ("input-border", "bg"), ("input-border", "raised"),
-    ("border", "bg"), ("border", "raised"), ("border", "sunken"), ("border-bold", "bg"), ("border-bold", "raised"),
-    ("control-border", "bg"), ("control-border", "raised"), ("card-edge", "bg"), ("card-edge", "sunken"),
+    ("border-bold", "bg"), ("border-bold", "raised"), ("control-border", "bg"), ("control-border", "raised"),
     ("focus", "bg"), ("focus", "raised"), ("focus", "sunken"), ("focus", "input-bg"), ("brand", "bg"), ("danger", "bg"),
 ]
+_HAIRLINE_PAIRS = [("border", "bg"), ("border", "raised"), ("border", "sunken"), ("card-edge", "bg"), ("card-edge", "raised"),
+                   ("card-edge", "sunken")]
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
@@ -2234,11 +2237,31 @@ def test_colour_tokens_keep_wcag_contrast_in_both_themes(theme):
     low = [f"{fg} on {bg}: {r:.2f} < {need}" for need, pairs in ((4.5, _TEXT_PAIRS), (3.0, _EDGE_PAIRS))
            for fg, bg in pairs if (r := _contrast(tokens, fg, bg)) < need]
     assert not low, low
+    faint = [f"{fg} on {bg}: {r:.2f}" for fg, bg in _HAIRLINE_PAIRS if (r := _contrast(tokens, fg, bg)) < 1.5]
+    assert not faint, faint
     # disabled reads as disabled: fainter than enabled text, yet not invisible
     assert 2.5 <= _contrast(tokens, "disabled-fg", "disabled-bg/bg") < _contrast(tokens, "subtle", "neutral/bg")
     # the focus ring and the card edges come from the tokens, not from fixed colours
     from nova.web.assets import CSS
     assert "#388BFF" not in CSS and "var(--card-edge)" in tokens["shadow-raised"]
+
+
+def test_the_look_is_nebaris_magenta_zinc_geist_and_round_corners():
+    """Nova has one look, the Nebari design system's: its brand magenta, teal for agents, zinc surfaces, Geist and
+    IBM Plex Mono served from /static/fonts (nothing from another site), and its radius steps for every corner."""
+    from nova.web import assets
+    tokens = _theme_tokens()
+    assert tokens["light"]["brand"] == "#9547c0" and tokens["dark"]["brand"] == "#b053e2"   # magenta 600 and 500
+    assert tokens["light"]["discovery"] == "#319890" and tokens["dark"]["bg"] == "#1a1a1c"  # teal 500; zinc 975
+    assert tokens["light"]["radius"] == "10px" and tokens["light"]["radius-sm"] == "6px" and tokens["light"]["radius-md"] == "8px"
+    css = assets.CSS
+    assert "fonts.googleapis" not in css and "@import" not in css
+    assert "'Geist Variable'" in css and "'IBM Plex Mono'" in css and "ui-monospace,SFMono" not in css.split("--font-mono:", 1)[1].split("\n", 1)[1]
+    for name in re.findall(r"url\(/static/fonts/([\w.-]+)\)", css):
+        assert assets.font_file(f"/static/fonts/{name}")[:4] == b"wOF2", name        # every face named is bundled
+    assert assets.font_file("/static/fonts/../assets.py") is None and assets.font_file("/static/fonts/nope.woff2") is None
+    assert (assets.FONT_DIR / "OFL-Geist.txt").read_text().count("SIL OPEN FONT LICENSE") and (assets.FONT_DIR / "OFL-IBM-Plex-Mono.txt").exists()
+    assert not re.search(r"border-radius:[3-7]px", css), "a corner is a radius token, not pixels"
 
 
 # ------------------------------------------------------------------------------------------- boards: moving cards

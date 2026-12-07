@@ -12,7 +12,7 @@ from ..hub import Denied
 e = html.escape
 
 STYLE = ("<style>.pa-neck{border-left:4px solid var(--brand);padding:8px 12px;margin:0 0 12px;background:var(--sunken);"
-         "border-radius:3px}.pa-facts{display:flex;flex-wrap:wrap;gap:8px 24px;margin:0 0 12px;padding:0;"
+         "border-radius:var(--radius-sm)}.pa-facts{display:flex;flex-wrap:wrap;gap:8px 24px;margin:0 0 12px;padding:0;"
          "list-style:none}.pa-facts b{font-size:20px;display:block}.pa-cell{display:flex;align-items:center;gap:6px;"
          "white-space:nowrap}.pa-cell .bar{min-width:2px;max-width:80px}td.num,th.num{text-align:right;"
          "white-space:nowrap}.pa-flow h2{margin:0 0 8px}.pa-flow h3{font-size:14px;margin:12px 0 4px}</style>")

@@ -388,7 +388,7 @@ def _odf(mimetype: str, content: str, title: str) -> bytes:
 ODT_STYLES = ('<office:automatic-styles>'
               '<style:style style:name="B" style:family="paragraph"><style:text-properties fo:font-weight="bold"/>'
               '</style:style>'
-              '<style:style style:name="N" style:family="paragraph"><style:text-properties fo:color="#505f79" '
+              '<style:style style:name="N" style:family="paragraph"><style:text-properties fo:color="#5a5a61" '
               'fo:font-size="9pt"/></style:style>'
               '<style:style style:name="T" style:family="table"><style:table-properties style:width="17cm" '
               'table:align="left" fo:margin-bottom="0.4cm"/></style:style>'
@@ -397,9 +397,9 @@ ODT_STYLES = ('<office:automatic-styles>'
               '<style:style style:name="V" style:family="table-column"><style:table-column-properties '
               'style:column-width="12cm"/></style:style>'
               '<style:style style:name="C" style:family="table-cell"><style:table-cell-properties fo:padding="0.1cm" '
-              'fo:border="0.5pt solid #c1c7d0"/></style:style>'
+              'fo:border="0.5pt solid #b7b7bb"/></style:style>'
               '<style:style style:name="H" style:family="table-cell"><style:table-cell-properties fo:padding="0.1cm" '
-              'fo:background-color="#f1f2f4" fo:border="0.5pt solid #c1c7d0"/></style:style>'
+              'fo:background-color="#eeeeef" fo:border="0.5pt solid #b7b7bb"/></style:style>'
               '</office:automatic-styles>')
 
 
@@ -457,7 +457,7 @@ def csv_bytes(header: list[str], rows: list[list]) -> bytes:
 
 
 PRINT_CSS = """
-:root{color-scheme:light;--fg:#172b4d;--muted:#505f79;--line:#c1c7d0;--head:#f1f2f4}
+:root{color-scheme:light;--fg:#262628;--muted:#5a5a61;--line:#b7b7bb;--head:#eeeeef}
 body{font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:var(--fg);
 background:#fff;margin:0 auto;max-width:900px;padding:24px 16px}
 h1{font-size:24px;margin:0 0 4px}h2{font-size:17px;margin:24px 0 8px;break-after:avoid}
@@ -467,7 +467,7 @@ th,td{border:1px solid var(--line);padding:4px 8px;text-align:left;vertical-alig
 overflow-wrap:anywhere}
 th{background:var(--head);font-weight:600}table.kv th{width:30%}
 tr{break-inside:avoid}.bar{display:flex;gap:8px;justify-content:flex-end;margin-bottom:16px}
-.bar button{font:inherit;padding:6px 12px;border-radius:3px;border:1px solid var(--line);background:#0c66e4;
+.bar button{font:inherit;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:#9547c0;
 color:#fff;cursor:pointer}
 @media print{.bar{display:none}body{padding:0;max-width:none;font-size:11pt}@page{margin:18mm 15mm}
 thead{display:table-header-group}}

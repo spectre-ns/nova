@@ -64,7 +64,7 @@ html,body{height:100%;overscroll-behavior:none}body.office{display:flex;flex-dir
 background:var(--surface);min-height:44px;flex-wrap:wrap}
 .office-bar .title{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1 1 200px}
 .office-bar .muted{color:var(--subtle)}#office-users{color:var(--subtle);font-size:12px}
-.office-note{font-size:12px;padding:2px 8px;border-radius:3px;background:var(--warning-bg)}
+.office-note{font-size:12px;padding:2px 8px;border-radius:var(--radius-sm);background:var(--warning-bg)}
 #office-frame{flex:1;border:0;width:100%;min-width:0;background:var(--bg)}
 .office-main{flex:1;display:flex;min-height:0}
 .office-main .office-side{flex:0 0 340px;border-left:1px solid var(--border);background:var(--surface);overflow:auto;
