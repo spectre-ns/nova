@@ -3,6 +3,7 @@
 tests/packs/thin-modules, attached to a copy of the thin root (tests/packs/thin-root) in each test."""
 
 import shutil
+from conftest import openteams_full
 import tomllib
 from pathlib import Path
 
@@ -456,7 +457,7 @@ def test_the_github_connector_is_found_as_a_connector_and_not_a_module(monkeypat
     monkeypatch.setattr(packmod, "MODULES_DIR", ROOT / "modules")
     with pytest.raises(FileNotFoundError):
         packmod.load_module("github")  # it is not a module any more
-    p = packmod.load("openteams", run_code=False, run_modules=False)  # a shipped overlay attaches it, with its settings
+    p = packmod.load(openteams_full(), run_code=False, run_modules=False)  # a shipped overlay attaches it, with its settings
     assert [c.id for c in p.connectors] == ["github"] and "github" in p.connector_settings
     assert "github" not in {m.id for m in p.modules}
     assert conn.settings(p, "github")["stand_in"] is True

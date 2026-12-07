@@ -818,7 +818,7 @@ calls, and only at addresses it has already seen. The one exception is an automa
 words unread, which the approving owners are told of (on the module's page and in `nova module review` before they
 sign, and again at install and upgrade).
 
-**A researcher that plans.** In the `openteams` overlay the researcher (internet access, a role that only reads projects,
+**A researcher that plans.** In the OpenTeams organization with everything on (`tests/packs/openteams-full`; the shipped `openteams` overlay is now the wiki, its SBIR work and its agencies, for now) the researcher (internet access, a role that only reads projects,
 their work, the wiki and the client directory) answers questions from the web and Nova, and plans a piece of work with a
 person when asked, reading the web where the plan needs facts. It writes nothing: when they
 say the plan is complete it gives the whole plan as one answer that is the page, and the person keeps it with "Keep as a
@@ -826,7 +826,7 @@ wiki page", a draft in their own name marked as written after the web was read. 
 it. The same overlay has a pull request reviewer that reads a pull request through GitHub's own server for
 whoever asks, and, for a repository that opts in, reviews pull requests for the github connector.
 
-The same overlay runs SBIR opportunities of its own on the wiki: once a month a batch of the new topics of SBIR.gov's open
+The shipped `openteams` overlay is that SBIR work and nothing else for now: it runs SBIR opportunities of its own on the wiki, with the agencies they come from (a kind of subject): once a month a batch of the new topics of SBIR.gov's open
 solicitations, an analyst agent that only drafts a review against the company's own pages, and the proposals the lead picks, through
 SME and management review to the agency's answer. They are the overlay's own types, workflows and code (`overlays/openteams`), not a
 module's. See [docs/openteams-sbir.md](docs/openteams-sbir.md).

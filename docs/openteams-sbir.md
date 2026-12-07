@@ -1,6 +1,6 @@
 # SBIR in the openteams overlay
 
-The openteams overlay (`overlays/openteams`) runs its SBIR work itself, on top of the wiki module: it checks the US
+The openteams overlay (`overlays/openteams`) is for now the wiki, its SBIR work and the agencies the topics come from, and nothing else (project management, document control, relationships and the github connector were left out of it; the tests keep the organization with them in `tests/packs/openteams-full`). It runs its SBIR work itself, on top of the wiki module: it checks the US
 government's open SBIR and STTR solicitations once a month, has an analyst agent measure each new topic against what the
 company has already done, and walks the topics a person picks through proposal, review and submission to the agency's
 answer. It is the overlay's own: its types, workflows, skills, views, roles, data class and code are files of the overlay
@@ -21,6 +21,7 @@ its own: `scripts/`"); the three `openteams-sbir-` workflows are the organizatio
 | `sbir-lead`, `sbir-manager`, `sbir-sme` | The people's roles. They read and write the class `sbir`; give them to people only |
 | `sbir-analyst`, `openteams-sbir-review`, `openteams-sbir-application` | The agent's role and skills. The role reads the wiki and nothing of a batch or a proposal |
 | `openteams-sbir-batches`, `openteams-sbir-proposals` | The views of each |
+| Agency (`Agency`, key `AGY`), a kind of the core's `Subject` | The agency a solicitation comes from (name; code: DOE, NSF, NASA), the one thing the organization's work is about, as every organization names one. The demo makes one for each code `organization.sbir.agencies` lists, and a proposal links to its agency (`agency_record`) when its topic's agency matches one by name or code, and leaves it blank when none does |
 
 The batch and each proposal are kinds of `Page`, not of `WikiPage` (a type under another keeps its parent's class, states
 and workflow, and these keep their own): they sit in the wiki's tree beside wiki pages and link to them by title, and the

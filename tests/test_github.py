@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 import defs
-from conftest import item_for, overlay_on, snapshot_hub
+from conftest import item_for, overlay_on, snapshot_hub, openteams_full
 from fake_github import FakeGitHub, pull, review
 from nova import schema
 from nova.hub import Invalid, member_ref
@@ -760,7 +760,7 @@ def test_the_pull_request_class_is_read_by_people_and_not_by_the_role_agents_hol
     readers = sorted(r for r, g in doc["grants"].items() if "github" in g.get("read", []) + g.get("write", []))
     assert readers == ["github-reader", "project-management-admin", "project-management-lead"]    # no role an agent holds (not project-management-member, not the reviewer)
     assert "github-reader" in {r["id"] for r in doc["roles"]}
-    overlay = defs.meaning(ROOT / "overlays" / "openteams" / "pack")
+    overlay = defs.meaning(Path(openteams_full()) / "pack")
     for m in overlay["members"]:
         roles = set(m.get("roles") or [])
         if m.get("kind") == "agent":

@@ -11,7 +11,7 @@ from bson import json_util
 
 import defs
 
-from conftest import M, a_space, acct, claim_run, clinic_overlay, item_for, quiet, run_of, snapshot_onto, visit_run
+from conftest import M, a_space, acct, claim_run, clinic_overlay, item_for, quiet, run_of, snapshot_onto, visit_run, openteams_full
 from test_accounting_office import firm  # noqa: F401 - firm is a fixture: the accounting firm's hub
 from device_maker import company  # noqa: F401 - company is a fixture: the device maker's hub (tests/device_maker.py)
 from nova.agents.runner import AgentRunner, LocalClient, Refused, run_all_local
@@ -17072,7 +17072,7 @@ def keep_team(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv(web_access.ENV, raising=False)
     web_access.forget_tools()
-    return snapshot_hub("keep:openteams", "openteams", lambda h: h.install("openteams", demo=True))
+    return snapshot_hub("keep:openteams", openteams_full(), lambda h: h.install(openteams_full(), demo=True))
 
 
 def test_a_type_says_it_can_be_made_from_kept_text_and_only_a_type_a_person_makes_may_say_it():

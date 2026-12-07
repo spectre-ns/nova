@@ -11,22 +11,11 @@
   ],
   "record": "SbirBatch",
   "start": {
-    "remark": [
-      "Started when the batch is made (the type names this workflow). Written as the batch's states and the edges between them, in the",
-      "order a pass goes through them: an edge back to an earlier state ends the pass, so the redraft is a second round forward",
-      "(redrafting, then to-keep-again), never a loop.",
-      "",
-      "The analyst's steps (review, redo) read words strangers wrote (the provider openteams-sbir-batch is listed in OUTSIDE), so the core",
-      "checks this workflow's shape (web_access.work_problems): each is a low-risk plain skill task whose state has exactly one way",
-      "out, with no condition and nothing on it, to a state that is none of the batch's statuses and whose work is a person's alone,",
-      "shown the draft (context). Only that decision and the edges out of it read what the agent wrote and make a page or a move."
-    ],
     "to": "pending",
     "label": "Batch opened"
   },
   "state": [
     {
-      "remark": "collecting",
       "id": "pending",
       "label": "Collecting topics",
       "tone": "waiting",
@@ -41,13 +30,11 @@
       ]
     },
     {
-      "remark": "the export",
       "id": "to-load",
       "label": "Waiting for the export",
       "tone": "attention",
       "work": [
         {
-          "remark": "skill: for its guard: loading is refused, in words, when no export is attached or it holds nothing new",
           "id": "load",
           "title": "Attach the month's export to the batch, then load it",
           "kind": "task",
@@ -80,16 +67,11 @@
       ]
     },
     {
-      "remark": "the analyst's review",
       "id": "drafting",
       "label": "Being reviewed",
       "tone": "active",
       "work": [
         {
-          "remark": [
-            "no `internet`: the company's pages are in the context and must not leave in a search",
-            "people_role: the clock started this run, so there is no starter to fall back to"
-          ],
           "id": "review",
           "title": "Review the month's topics against what the company has done",
           "kind": "task",
@@ -108,13 +90,11 @@
       ]
     },
     {
-      "remark": "the lead keeps it",
       "id": "to-keep",
       "label": "To keep or drop",
       "tone": "attention",
       "work": [
         {
-          "remark": "skill: for its guard: keeping is refused once the batch's body is kept",
           "id": "look",
           "title": "Read the review, then keep it, ask for another draft, or drop it",
           "kind": "task",
@@ -149,7 +129,6 @@
       ]
     },
     {
-      "remark": "one more draft",
       "id": "redrafting",
       "label": "Being redrafted",
       "tone": "active",
@@ -161,7 +140,11 @@
           "role": "sbir-analyst",
           "skill": "openteams-sbir-review",
           "risk": "low",
-          "context": ["provider:openteams-sbir-batch", "provider:openteams-sbir-pages", "look.changes"],
+          "context": [
+            "provider:openteams-sbir-batch",
+            "provider:openteams-sbir-pages",
+            "look.changes"
+          ],
           "due": "2h",
           "escalate_to": "sbir-lead",
           "people_role": "sbir-lead",
@@ -200,13 +183,11 @@
       ]
     },
     {
-      "remark": "the lead assigns",
       "id": "under-review",
       "label": "Assigning topics",
       "tone": "active",
       "work": [
         {
-          "remark": "skill: for its guard: at least one topic assigned on this page, each to an SME, none twice",
           "id": "assign",
           "title": "Assign the topics on this page, then accept the batch",
           "kind": "task",
@@ -246,10 +227,6 @@
   ],
   "edge": [
     {
-      "remark": [
-        "the clock could not read SBIR.gov three times in a row (it says so on the batch), or nothing was read in three days: the lead",
-        "attaches the month's export"
-      ],
       "id": "unread",
       "label": "The topics were not read",
       "from": "pending",
@@ -257,7 +234,6 @@
       "when": "collect.timed_out or record.fetch_error != null",
       "do": [
         {
-          "remark": "nothing read in three days: the batch is given a true error, so the clock stops asking and a late page cannot write topics on it",
           "id": "stop",
           "title": "Stop asking SBIR.gov for this batch",
           "action": "openteams.sbir-stop-collecting"
@@ -316,7 +292,6 @@
           "params": {
             "ref": "{{run.record}}",
             "set": {
-              "remark": "nothing was reviewed, so nothing was held: a topic read and never reviewed comes up again in the next month's batch",
               "outcome": "Closed without topics: {{load.reason}}",
               "topics": [],
               "topic_count": 0
@@ -424,10 +399,6 @@
       ]
     },
     {
-      "remark": [
-        "the batch's own body is read as it stands when the lead accepts: each row whose Assignee holds an @person becomes a proposal,",
-        "and the proposals' keys are written back into its table"
-      ],
       "id": "accept",
       "label": "Accept the batch",
       "from": "under-review",

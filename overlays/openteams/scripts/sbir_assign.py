@@ -196,6 +196,18 @@ def write_back(body: str, keys: dict[str, str]) -> str:
     return "\n".join(lines) + ("\n" if body.endswith("\n") else "")
 
 
+def find_agency(hub, said) -> str | None:
+    """``Agency/<id>`` of the agency a topic names (by its name or its code, case aside), or None: a topic whose agency is not one the
+    organization keeps is left blank, never made up."""
+    want = " ".join(str(said or "").split()).casefold()
+    if not want or hub.record_type("Agency") is None:
+        return None
+    for rec in hub.records.search("Agency", limit=None):
+        if want in {" ".join(str(rec.get(k) or "").split()).casefold() for k in ("name", "identifier")}:
+            return f"Agency/{rec['id']}"
+    return None
+
+
 def act_accept_batch(engine, run, step, params, actor):
     """``openteams.sbir-accept-batch``: the accept edge of the batch. Reads the batch's own body as it stands now (what is being typed
     is saved first), refuses in words what the rules above refuse, makes one proposal for each assigned topic (its topic, fit and
@@ -218,6 +230,9 @@ def act_accept_batch(engine, run, step, params, actor):
     for row, sme, ident in picks:
         data = {k: row[k] for k in PROPOSAL_FIELDS if row.get(k) not in (None, "")}
         data.update({"batch": {"reference": ref}, "sme": sme})
+        agency = find_agency(hub, row.get("agency"))
+        if agency:
+            data["agency_record"] = {"reference": agency}
         rec = hub.create_record(actor, "SbirProposal", data, run_id=run["id"], origin=origin)
         pref = f"SbirProposal/{rec['id']}"
         made.append(pref)

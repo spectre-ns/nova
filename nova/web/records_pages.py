@@ -457,11 +457,12 @@ class RecordPages:
         by (``/records/Composition/44de/edit``); any other path as it is. Each layer must be the part of the one above
         it: a part named under a record that does not own it is not found."""
         sp = "|".join(re.escape(sd["path"]) for sd in self.subjects)
-        m = re.fullmatch(rf"/(?:(?P<sp>{sp})/(?P<pid>[\w.-]+)|records/(?P<t>[A-Za-z]\w*)/(?P<rid>[\w.-]+))"
+        subject = rf"(?P<sp>{sp})/(?P<pid>[\w.-]+)|" if sp else ""  # none named: only a record's own address nests
+        m = re.fullmatch(rf"/(?:{subject}records/(?P<t>[A-Za-z]\w*)/(?P<rid>[\w.-]+))"
                          rf"(?P<rest>(?:/[\w.-]+)*)/?", path)
         if not m or not m.group("rest"):
             return path
-        cur = (self.subject_ref(m.group("pid"), m.group("sp")) if m.group("pid")
+        cur = (self.subject_ref(m.group("pid"), m.group("sp")) if "pid" in m.re.groupindex and m.group("pid")
                else f'{m.group("t")}/{m.group("rid")}')
         segs, i = m.group("rest").split("/")[1:], 0
         while i + 1 < len(segs):
@@ -1591,6 +1592,22 @@ class RecordPages:
         body = ('<div class="tablewrap"><table><tr><th>Records</th><th>What they are</th><th>Data class</th>'
                 '<th>Count</th></tr>' + "".join(rows) + "</table></div>") if rows else (
             "<p class='muted'>You may not read any record types.</p>")
+        from .server import SHOWN
+        q = req["query"].get("q", "").strip()  # the top bar's search, where the organization names no subject to search
+        if q:
+            found = hub.find_key(me, q)  # a key opens its record: T1-12
+            if found:
+                raise self._redirect(self._key_href(found))
+            hits = hub.search_records(me, None, text=q, limit=SHOWN + 1)
+            hub.note_list(me, hits[:SHOWN], how="search", what="records", text=q)
+            lines = "".join(f'<li>{self.record_link(f"{r["resourceType"]}/{r["id"]}")}'
+                            f' <span class="muted">{e(getattr(hub.record_type(r["resourceType"]), "label", ""))}</span></li>'
+                            for r in hits[:SHOWN])
+            body = (f'<h2>Matching &ldquo;{e(q)}&rdquo;</h2>'
+                    + (f"<ul>{lines}</ul>" if lines else "<p class='muted'>Nothing matches. Check the spelling, or search by "
+                       "another detail.</p>")
+                    + (f"<p class='muted'>The {SHOWN} most recently changed are shown.</p>" if len(hits) > SHOWN else "")
+                    + body)
         return self.layout(req, "Records", body)
 
     def page_records(self, req, rtype):

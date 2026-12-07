@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import item_for, openteams_demo, quiet
+from conftest import item_for, openteams_demo, quiet, openteams_full
 from nova import pack as packmod
 from nova.agents.runner import run_all_local
 from nova.hub import Denied, Invalid
@@ -49,7 +49,7 @@ def _project(h, code):
 
 # ------------------------------------------------------------------------------------------------ the overlay
 def test_the_overlay_stands_on_the_base_organization_with_the_modules_it_requires_and_github_attached():
-    p = packmod.load(str(ROOT / "overlays" / OVERLAY))
+    p = packmod.load(str(Path(openteams_full())))
     assert p.base == "base" and p.requires == ["wiki", "project-management", "dms", "crm"]
     assert [m.id for m in p.modules] == ["wiki", "project-management", "dms", "crm"]
     assert [c.id for c in p.connectors] == ["github"] and set(p.connector_settings) == {"github"}  # from outside, not a module
@@ -88,7 +88,7 @@ def test_the_overlay_stands_on_the_base_organization_with_the_modules_it_require
     assert reviewer["roles"] == ["pr-reviewer", "github-reviewer"] and "direct_writes" not in reviewer["profile"]
     assert reviewer["profile"]["skills"] == ["github-review", "pr-reviewer"]
     assert len({m["id"] for m in p.members}) == len(p.members)
-    assert not (ROOT / "overlays" / OVERLAY / "pack.py").exists()  # an overlay brings no code
+    assert not (Path(openteams_full()) / "pack.py").exists()  # an overlay brings no code
 
 
 def only_project_roles(agents):
@@ -101,7 +101,7 @@ def only_project_roles(agents):
 def test_the_overlay_says_nothing_but_its_name_of_the_company():
     """It will be shown to the company: its files name it and nothing of what it makes or sells, and say nothing against
     anyone."""
-    text = " ".join((p.read_text() for p in (ROOT / "overlays" / OVERLAY).rglob("*") if p.is_file())).lower()
+    text = " ".join((p.read_text() for p in (Path(openteams_full())).rglob("*") if p.is_file())).lower()
     for word in ("collab", "competitor", "worse", "unlike", "instead of", "replace openteams", "problem with"):
         assert word not in text, word
 
@@ -109,7 +109,7 @@ def test_the_overlay_says_nothing_but_its_name_of_the_company():
 def test_the_overlay_makes_no_claim_about_where_its_data_stays(team):
     """Nothing has been checked of the company's data, so its sidebar and settings name no jurisdiction and no
     residency."""
-    p = packmod.load(str(ROOT / "overlays" / OVERLAY)).organization
+    p = packmod.load(str(Path(openteams_full()))).organization
     assert not p.get("data_residency") and not p.get("jurisdiction")
     app = App(team, dev=False)
     req = {"me": team.member("jacob"), "query": {}, "path": "/"}

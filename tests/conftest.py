@@ -398,15 +398,39 @@ def snapshot_onto(h, key: str, build, modules=()):
     return copy.deepcopy(got[1])
 
 
+_FULL: list = []
+
+
+def openteams_full() -> str:
+    """The OpenTeams overlay as it was with everything on (project management, document control, relationships, the GitHub connector,
+    the researcher and the reviewer), for the tests of those modules that reach them through an organization like it. The shipped
+    overlay is the wiki, its SBIR work and its agencies only; this is built once per process in a temporary directory named
+    ``openteams`` (its scripts name themselves by it) from the shipped files with the delta in tests/packs/openteams-full laid
+    over them, so the SBIR files are the shipped ones."""
+    if not _FULL:
+        import atexit
+        import shutil
+        import tempfile
+        root = Path(tempfile.mkdtemp(prefix="nova-openteams-full-"))
+        atexit.register(shutil.rmtree, root, True)
+        here = Path(__file__).parent
+        dest = root / "overlays" / "openteams"
+        keep = shutil.ignore_patterns("__pycache__")
+        shutil.copytree(here.parent / "overlays" / "openteams", dest, ignore=keep)
+        shutil.copytree(here / "packs" / "openteams-full", dest, dirs_exist_ok=True, ignore=keep)
+        _FULL.append(str(dest))
+    return _FULL[0]
+
+
 def openteams_demo(monkeypatch):
-    """OpenTeams as its demo leaves it, under the one snapshot key ``pm:openteams``: every file that wants it calls
+    """OpenTeams with everything on (``openteams_full``) as its demo leaves it, under the one snapshot key ``pm:openteams``: every file that wants it calls
     this, so whichever runs first on a worker builds the same demo (no internet switch in the environment, no tool
     list kept from an earlier test)."""
     from nova import web_access
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv(web_access.ENV, raising=False)
     web_access.forget_tools()
-    return snapshot_hub("pm:openteams", "openteams", lambda h: h.install("openteams", demo=True))
+    return snapshot_hub("pm:openteams", openteams_full(), lambda h: h.install(openteams_full(), demo=True))
 
 
 def _demo(h):

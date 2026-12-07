@@ -250,23 +250,26 @@ SKIP = {  # GET routes the walk does not ask for, and why
 DEFINED = {"types": "Job", "views": "yard-board", "skills": "job-estimate"}
 
 
-def _urls(pattern: str, ids: dict, subjects: list[dict]) -> list[str]:
-    """Addresses that match a route's pattern, for the records, run, items and definitions the organization has."""
+def _urls(pattern: str, ids: dict, subjects: list[dict], *, types=("Holder", "Job", "Haulout", "Vessel", "Survey"),
+          defined=None, pick=None) -> list[str]:
+    """Addresses that match a route's pattern, for the records, run, items and definitions the organization has.
+    ``types``, ``defined`` and ``pick`` say what another organization has (the boatyard's by default)."""
+    defined = DEFINED if defined is None else defined
     groups = re.findall(r"\(\?P<(\w+)>", pattern)
     runs = pattern.startswith(("/runs", "/api/runs"))
     pick = {"iid": ids["items"], "wid": ["yard-job"], "vid": ["yard-board"], "seq": [str(ids["seq"])],
             "mid": ["una", "bo", "yard-agent"],
             "field": ["what"], "key": [ids["key"]], "blob": ["0" * 64], "did": ["yard-board"],
-            "aid": ["docs-nobody"]}  # no agent answers from documents here: each page says so
+            "aid": ["docs-nobody"], **(pick or {})}  # no agent answers from documents here: each page says so
     variants = [{}]
     if "rtype" in groups:
-        variants = [{"rtype": t, "rid": ids[t]} for t in ("Holder", "Job", "Haulout", "Vessel", "Survey")]
+        variants = [{"rtype": t, "rid": ids[t]} for t in types]
     elif "rid" in groups:
         variants = [{"rid": ids["run"] if runs else ids["Job"]}]
     if "sp" in groups:   # each subject's own pages
         variants = [{**v, "sp": sd["path"], "pid": ids[sd["type"]]} for v in variants for sd in subjects]
     if "kinds" in groups:
-        variants = [{**v, "kinds": k, "did": d} for v in variants for k, d in DEFINED.items()]
+        variants = [{**v, "kinds": k, "did": d} for v in variants for k, d in defined.items()]
     for g in groups:
         if g in ("rtype", "rid", "kinds", "sp", "pid") or g == "did" and "kinds" in groups:
             continue

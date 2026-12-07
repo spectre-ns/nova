@@ -1,81 +1,17 @@
 {
-  "remark": [
-    "OpenTeams: a custom overlay on the base organization, with the modules the company runs, its people and its agents. It",
-    "stands on what it requires (no pack under it) and attaches GitHub from outside. Fictional: the people, the clients and",
-    "the work in its demo are made up, and nothing here is anyone's real staff or records.",
-    "",
-    "What it runs: projects (the work, in projects with epics, stories, bugs, sprints and releases, some of them private to",
-    "the people on them), a wiki (the delivery handbook and how-tos, written together), document control (the statement of",
-    "work and the policies that must be followed, approved) and relationships (the client organisations and contacts, and",
-    "the enquiries that become clients).",
-    "",
-    "Its agents: the project-management module's two, an assistant that triages new issues, breaks an epic into stories and drafts",
-    "release notes and sprint summaries for a project lead to accept, and an agent that does the issues assigned to it",
-    "(neither reviews or signs; the second stays on Nova's default model, a local one). Then two of the company's own, for the path",
-    "from an idea to finished work (plan or research in chat, a wiki page, an epic, stories, pull requests, review, closure):",
-    "",
-    " - the project researcher reads the web and Nova (the projects, the wiki, the client directory) for whoever is talking",
-    "   with it and answers in that chat, plans a piece of work with a person when asked (when the person says the plan is",
-    "   complete it answers with the whole plan as one page, which the person keeps as a draft wiki page with the chat's",
-    "   \"Keep as a wiki page\", marked as written after the web was read), or drafts a wiki page for an editor's question",
-    "   that the editor then keeps or drops. It has internet access, so it writes nothing in Nova: in a chat it only",
-    "   answers (a plan too), and as a workflow's step what it writes is a draft a person decides on before anything is",
-    "   saved (docs/customizing.md, \"Internet access\"); its role only reads, and it cannot make a page, or make or move an",
-    "   issue. It needs the server's key too (NOVA_ALLOW_INTERNET=1) and a SearXNG instance, at [internet.search] below.",
-    " - the pull request reviewer reads a pull request from GitHub, in a chat with a person who asks about one, and for the",
-    "   review of a pull request a repository has opted in. What it says is a comment a person reads, or the one comment the",
-    "   github connector posts; it also has internet access and so writes nothing in Nova.",
-    "",
-    "SBIR opportunities (its own workflows, on the wiki): once a month the hub checks SBIR.gov's open solicitations for new topics (the demo's connection is a",
-    "stand-in with invented ones), and the SBIR analyst, an agent that only drafts, measures them against the company's capability",
-    "statement and past-performance pages. The lead keeps its review as a wiki page, ticks the topics worth pursuing and picks an",
-    "SME for each; every pick becomes a proposal whose application the analyst drafts and the SME keeps, which then goes through SME",
-    "review, management review and submission to the agency's answer (or is withdrawn). The analyst reads a topic's words (written",
-    "by strangers) only through the overlay's own provider, reads no batch or proposal record and writes nothing: a person decides on",
-    "each draft. It needs the server's key to answer (NOVA_ALLOW_EXTERNAL_MODELS=1, ANTHROPIC_API_KEY).",
-    "",
-    "From a plan to the work: \"Plan an epic from this page\" (project-management) makes an epic that names its page, and the assistant",
-    "drafts its stories for a project lead to approve; the github connector follows each story's pull requests (its stories",
-    "move with their review and merge), and an epic closes by itself when everything under it is done.",
-    "",
-    "The demo is scripts/demo.py: the company's own invented data (projects, a handbook, a statement of work, client contacts),",
-    "made in place of the modules' own generic demos (DEMO_REPLACES there).",
-    "The modules the company runs (id and least version): installed first, each after what it builds on. project-management",
-    "carries planning an epic from a wiki page and researching one; the SBIR opportunities need the wiki.",
-    "What the overlay attaches from outside Nova: GitHub, with its settings below ([connectors.github])."
-  ],
   "base": "base",
-  "requires": ["wiki>=14", "project-management>=15", "dms>=11", "crm>=14"],
+  "requires": ["wiki>=14"],
   "models": {
     "hosted": [
       {
-        "remark": [
-          "The organization decided to run the researcher (which plans too), the assistant and the pull request reviewer on",
-          "Anthropic's Opus (Claude, hosted outside Canada). The table names exactly the agents that use it. The",
-          "server must allow it too: NOVA_ALLOW_EXTERNAL_MODELS=1, with ANTHROPIC_API_KEY in its environment. Without either, the",
-          "overlay still loads and the demo still builds (it needs no model), but these agents do not answer: a chat says \"my model",
-          "is not set up on this server\" (or \"is not one the organization allows me\") and names what to set, and a workflow step the",
-          "assistant has is handed to a person with the same words. Nothing is sent, and no other model is used in its place."
-        ],
         "provider": "Anthropic",
         "region": "outside Canada",
         "models": ["anthropic/claude-opus-5-5"],
-        "agents": [
-          "projects-researcher",
-          "project-management-assistant",
-          "pr-reviewer",
-          "sbir-analyst"
-        ]
+        "agents": ["sbir-analyst"]
       }
     ]
   },
   "organization": {
-    "remark": [
-      "requires_core: [internet.comments]: the SBIR analyst agent answers a person's @ of it in the thread (core contract 1.18)",
-      "The base's placeholder organisation is in Ontario and keeps its data in Canada; nothing has been checked of",
-      "OpenTeams, so this overlay names no jurisdiction and no residency (blank, so the sidebar says nothing of where the",
-      "data stays)."
-    ],
     "id": "openteams",
     "name": "OpenTeams",
     "escalation_role": "director",
@@ -83,67 +19,8 @@
     "timezone": "America/Toronto",
     "jurisdiction": "",
     "data_residency": "",
-    "crm": {
-      "remark": [
-        "The relationships module reads these for an enquiry: the services one may be about, and what a won enquiry opens (a",
-        "client of the organisation, named for whoever asked)."
-      ],
-      "services": [
-        {
-          "value": "delivery",
-          "label": "A project delivered for us"
-        },
-        {
-          "value": "support",
-          "label": "Support and maintenance"
-        },
-        {
-          "value": "training",
-          "label": "Training"
-        }
-      ],
-      "won": [
-        {
-          "id": "client",
-          "type": "Client",
-          "when": "record.organisation",
-          "values": {
-            "name": "{{record.organisation}}",
-            "kind": "client",
-            "contact_name": "{{record.name}}",
-            "email": "{{record.email}}",
-            "active": true,
-            "notes": "Came to us as the enquiry {{enquiry.reference}}, from {{record.name}} of {{record.organisation}}, won {{run.today}}. They asked: {{record.message}}"
-          }
-        },
-        {
-          "id": "client",
-          "type": "Client",
-          "values": {
-            "name": "{{record.name}}",
-            "kind": "client",
-            "contact_name": "{{record.name}}",
-            "email": "{{record.email}}",
-            "active": true,
-            "notes": "Came to us as the enquiry {{enquiry.reference}}, won {{run.today}}. They asked: {{record.message}}"
-          }
-        }
-      ]
-    },
+    "shortcuts": ["Agency"],
     "sbir": {
-      "remark": [
-        "the SBIR opportunities (scripts/sbir_*.py, the types SbirBatch and SbirProposal, the workflows openteams-sbir-*)",
-        "SBIR.gov's open solicitations, checked once a month. THE DEMO FAKES THE CONNECTION: with stand_in = true Nova makes no call to",
-        "SBIR.gov; the module makes invented topics (their numbers start DEMO, none is a real solicitation) through the code the real",
-        "collection uses. A real organization sets stand_in = false (or leaves it out): SBIR.gov's public API needs no key, and when it does",
-        "not answer (it has refused automated reads) the lead attaches the month's export (JSON or CSV) to the batch.",
-        "",
-        "agencies: the agencies asked of the API (and kept from an export); programs: SBIR and/or STTR; keywords: a topic must name one;",
-        "max_topics: the most a batch holds; lead: who keeps each month's review and picks the topics; space: the wiki page each month's batch",
-        "goes under (its proposals go under the batch; the company's pages go under it too); company_pages: the published wiki pages (by title or key) the analyst measures a topic against.",
-        "The pages named here are made by the demo (scripts/sbir_demo.py), in general terms about invented projects for invented clients.",
-        "name: begins each batch's title: \"SBIR topics: December 2026\""
-      ],
       "name": "SBIR",
       "stand_in": true,
       "api": "https://api.www.sbir.gov/public/api",
@@ -170,186 +47,23 @@
       ]
     }
   },
-  "subjects": [
-    {
-      "remark": "Who the work is for: the clients (the crm module's Client), kept by the account managers and the directors.",
-      "type": "Client",
-      "label": "Client",
-      "plural": "Clients",
-      "path": "clients",
-      "registered_event": "client.registered",
-      "register_label": "Set up a client"
-    }
-  ],
-  "connectors": {
-    "github": {
-      "remark": [
-        "the github connector",
-        "The pull requests of the company's repositories, followed on their stories. THE DEMO FAKES THE CONNECTION: with",
-        "stand_in = true Nova makes no call to GitHub and needs no token; the connector makes canned pull requests (in every state a",
-        "pull request can be in, each agreeing with the story it names: a done story's is merged) through the code the real poll uses, and a comment \"sent\" is kept on its pull request, marked",
-        "as not really sent. A real organization sets stand_in = false (or leaves it out), names the environment variables that hold",
-        "its tokens (read_env: reads pull requests, review_env: posts the review agent's comment, write_env: posts a person's",
-        "own comment; the variables hold the tokens, this file never does) and lists its own repositories and people.",
-        "",
-        "connectors.github.repo: a repository (\"owner/name\") and the code of the one project its pull requests belong to; a",
-        "story key of that project in a pull request's title or branch links it. review = \"comment\" opts the repository in to the",
-        "pull request reviewer's comment when a review is asked for; leave it out and nothing is posted there.",
-        "[connectors.github.logins]: a GitHub login and the member it is. The logins here are made up."
-      ],
-      "stand_in": true,
-      "api": "https://api.github.com",
-      "read_env": "GITHUB_READ_TOKEN",
-      "write_env": "GITHUB_WRITE_TOKEN",
-      "review_env": "GITHUB_REVIEW_TOKEN",
-      "poll_seconds": 60,
-      "repo": [
-        {
-          "name": "sandpiper-demo/sandpiper",
-          "project": "COMM",
-          "review": "comment"
-        }
-      ],
-      "logins": {
-        "ethan-ot": "ethan",
-        "hannah-ot": "hannah",
-        "noah-ot": "noah",
-        "olivia-ot": "olivia"
-      }
-    }
-  },
   "internet": {
-    "remark": [
-      "internet access",
-      "The agents that read words from outside the company, and what they may reach. Pinned with the pack: it changes only by a",
-      "reviewed upgrade, and the server must allow it as well (NOVA_ALLOW_INTERNET=1). An agent with internet access writes no",
-      "record, sends nothing and starts nothing: in a chat it only answers, and in a workflow it may be given a step whose",
-      "answer is a draft that a person decides on first (the core checks each workflow's shape when this pack loads).",
-      "allow_domains is empty: any public host (never one on this network); it applies to every agent listed here. The search",
-      "is the company's own SearXNG, self-hosted (docker run -p 127.0.0.1:8260:8080 searxng/searxng)."
-    ],
-    "agents": ["projects-researcher", "pr-reviewer", "sbir-analyst"],
+    "agents": ["sbir-analyst"],
     "allow_domains": [],
-    "search": {
-      "provider": "searxng",
-      "url": "http://127.0.0.1:8260"
-    },
     "only": {
-      "remark": [
-        "[internet.only] gives an agent only the tools it names, in a chat and in a step: the reviewer reads pull requests through",
-        "GitHub's own server and has no web search or page fetch, so what it reads of a private repository cannot leave in a query.",
-        "The SBIR analyst has fetch and no search: neither of its steps names internet, and in a chat it can open a page by its address",
-        "but cannot search with words from the company's pages. Fetch alone is the smallest grant [internet.only] allows (an empty list is",
-        "refused). It is a web agent at all because an agent whose role does outside work (reads an OUTSIDE provider, here a topic's words)",
-        "must be one (web_access.plain_role_problems); being one, it only drafts and writes nothing."
-      ],
-      "pr-reviewer": ["mcp:github"],
       "sbir-analyst": ["fetch"]
     },
     "comments": {
-      "remark": [
-        "[internet.comments] lets a web agent answer a person's @ of it with a comment in that thread, and do nothing else. The owner wants",
-        "people to @ the SBIR analyst on the review and application pages and have it answer there. It reads the topics' words, so what",
-        "it writes is marked on the page as written after outside words, it is given no tool while it answers, its own @s name nobody (no",
-        "notice goes out), it suggests nothing and starts no thread of its own, and a picture, raw HTML or an address the page and the",
-        "thread do not already hold is refused (core 1.18). The agent must also be in [internet] agents above. It reads only the wiki,",
-        "so an @ of it on an SBIR batch or a proposal is refused as before."
-      ],
       "agents": ["sbir-analyst"]
-    },
-    "mcp": [
-      {
-        "remark": [
-          "An outside MCP server is approved here, by name, for the agents that may use it, and its tools reach the agent only as",
-          "mcp_<id>_<tool>. The tools are always listed, by name (an empty list is refused): an outside server may have tools",
-          "that write. This one is GitHub's, read from a pull request's own page only: the tools below read a pull request, its",
-          "changed files and diff, its reviews and its status, and nothing else; none of GitHub's tools that comment, review,",
-          "merge or change anything is named. Check the names against the version of the server in use before relying on them,",
-          "and use a token that can only read (GITHUB_READ_TOKEN): the token, not this list, is the real limit."
-        ],
-        "id": "github",
-        "title": "GitHub",
-        "transport": "http",
-        "url": "https://api.githubcopilot.com/mcp/",
-        "auth_env": "GITHUB_READ_TOKEN",
-        "agents": ["pr-reviewer"],
-        "tools": [
-          "get_pull_request",
-          "get_pull_request_files",
-          "get_pull_request_diff",
-          "get_pull_request_reviews",
-          "get_pull_request_status"
-        ]
-      },
-      {
-        "remark": [
-          "The researcher reads the company's code the same way, with the same read token and no write tool: it lists and reads",
-          "files, searches code and repositories, and reads commits, issues and pull requests, so a plan stands on what the code",
-          "says and not on a guess. A second entry (its own id, its own tools) so the reviewer's list above stays what it was.",
-          "Every tool here only reads (GitHub's own names for the read tools); none that creates, changes, comments, merges or",
-          "deletes is named, and the researcher is an answer-only web agent in any case: it writes no record, sends nothing and",
-          "starts nothing (tests/test_internet_isolation.py holds this list to reads). Check the names against the version of the",
-          "server in use, and use a token that can only read."
-        ],
-        "id": "github-code",
-        "title": "GitHub (code, read only)",
-        "transport": "http",
-        "url": "https://api.githubcopilot.com/mcp/",
-        "auth_env": "GITHUB_READ_TOKEN",
-        "agents": ["projects-researcher"],
-        "tools": [
-          "get_file_contents",
-          "search_code",
-          "search_repositories",
-          "list_commits",
-          "get_commit",
-          "list_branches",
-          "list_tags",
-          "issue_read",
-          "list_issues",
-          "search_issues",
-          "pull_request_read",
-          "list_pull_requests",
-          "search_pull_requests"
-        ]
-      }
-    ]
+    }
   },
   "roles": [
     {
-      "remark": [
-        "roles",
-        "The company's own roles and grants (the modules bring theirs), and the two read-only roles of the agents with internet",
-        "access. The researcher's and the reviewer's roles only read (the work, the wiki, the client",
-        "directory; the pull requests): an agent with internet access that held a write, or a workflow it may",
-        "start, would be refused when this pack loads."
-      ],
       "id": "director",
       "name": "Director",
-      "description": "Owns the organisation's procedures and approves changes to them. Sees and keeps every client."
+      "description": "Owns the organisation's procedures and approves changes to them."
     },
     {
-      "id": "account-manager",
-      "name": "Account manager",
-      "description": "Keeps clients: who the work is for, whom to talk to, and who here answers for them."
-    },
-    {
-      "id": "team-member",
-      "name": "Team member",
-      "description": "Does the work. Reads clients, so the work says who it is for."
-    },
-    {
-      "id": "projects-researcher",
-      "name": "Project researcher",
-      "description": "Reads projects and their issues, the wiki and the client directory, and the web, for whoever is talking or planning with it. Reads; writes nothing in Nova. For an agent with internet access, which never writes: it answers, and gives a plan as one answer a person keeps as a wiki page."
-    },
-    {
-      "id": "pr-reviewer",
-      "name": "Pull request reviewer",
-      "description": "Reads projects and their issues and the pull requests of the company's repositories. Reads; writes nothing in Nova. For an agent with internet access, which never writes."
-    },
-    {
-      "remark": "the SBIR roles: the people hold lead, manager and SME; the analyst is for the one agent that drafts (never a person's account)",
       "id": "sbir-lead",
       "name": "SBIR lead",
       "description": "Runs the monthly SBIR review: attaches an export when the API does not answer, keeps the analyst's review, assigns the topics to pursue (and who answers for each) on its page, and accepts the batch. Give it to people only: it reads what strangers wrote."
@@ -372,36 +86,11 @@
   ],
   "grants": {
     "director": {
-      "write": ["crm-clients"],
       "read": [],
       "policy_owner": true,
       "member_admin": true
     },
-    "account-manager": {
-      "write": ["crm-clients"],
-      "read": []
-    },
-    "team-member": {
-      "read": ["crm-clients"]
-    },
-    "projects-researcher": {
-      "read": [
-        "project-management",
-        "project-management-work",
-        "wiki",
-        "directory",
-        "relationships"
-      ]
-    },
-    "pr-reviewer": {
-      "read": ["project-management", "project-management-work"]
-    },
     "sbir-lead": {
-      "remark": [
-        "the class is read and written by PEOPLE: the core cannot limit a grant to people, so it is given to roles of the SBIR work's",
-        "own that this overlay gives to people only. No role an agent holds reads it, the analyst's included: it is shown a topic through",
-        "the overlay's provider (OUTSIDE), framed as untrusted words."
-      ],
       "read": ["sbir"],
       "write": ["sbir"]
     },
@@ -414,173 +103,54 @@
       "write": ["sbir"]
     },
     "sbir-analyst": {
-      "remark": "the company's own pages only: what it was told of the company, never a batch or a proposal",
       "read": ["wiki"]
     }
   },
   "members": [
     {
-      "remark": [
-        "people",
-        "The directors are the two policy owners. A person holds the company's roles and the modules' (project-management-lead leads a project, project-management-member works issues, project-management-admin sees",
-        "every project, private or not: only the managing director holds it). github-reader lets a person read the pull requests",
-        "(their titles are written by strangers): it is given to people only, never to an agent."
-      ],
       "id": "sophie",
       "name": "Sophie Tremblay",
       "title": "Managing director",
-      "roles": [
-        "director",
-        "relationship-manager",
-        "project-management-admin",
-        "wiki-owner",
-        "document-controller",
-        "sbir-manager"
-      ],
+      "roles": ["director", "wiki-owner", "sbir-manager"],
       "owner": true
     },
     {
       "id": "ethan",
       "name": "Ethan Bouchard",
       "title": "Senior engineer",
-      "roles": [
-        "team-member",
-        "project-management-member",
-        "wiki-editor",
-        "document-author",
-        "github-reader",
-        "sbir-sme"
-      ]
+      "roles": ["wiki-editor", "sbir-sme"]
     },
     {
       "id": "chloe",
       "name": "Chloe Campbell",
       "title": "Engineer",
-      "roles": [
-        "team-member",
-        "project-management-member",
-        "wiki-editor",
-        "github-reader",
-        "sbir-sme"
-      ]
+      "roles": ["wiki-editor", "sbir-sme"]
     },
     {
       "id": "noah",
       "name": "Noah Wilson",
       "title": "Engineer",
-      "roles": [
-        "team-member",
-        "project-management-member",
-        "wiki-editor",
-        "github-reader",
-        "sbir-sme"
-      ]
+      "roles": ["wiki-editor", "sbir-sme"]
     },
     {
       "id": "hannah",
       "name": "Hannah Roy",
       "title": "Engineer",
-      "roles": [
-        "team-member",
-        "project-management-member",
-        "wiki-editor",
-        "github-reader",
-        "sbir-sme"
-      ]
-    },
-    {
-      "id": "jacob",
-      "name": "Jacob Martin",
-      "title": "Account manager",
-      "roles": [
-        "account-manager",
-        "team-member",
-        "relationship-manager",
-        "enquiry-reader",
-        "follow-up-drafter",
-        "wiki-editor"
-      ]
+      "roles": ["wiki-editor", "sbir-sme"]
     },
     {
       "id": "daniel",
       "name": "Daniel MacDonald",
       "title": "Director of delivery",
-      "roles": [
-        "director",
-        "team-member",
-        "project-management-lead",
-        "project-management-member",
-        "wiki-owner",
-        "wiki-editor",
-        "document-author",
-        "github-reader",
-        "sbir-manager"
-      ]
-    },
-    {
-      "id": "olivia",
-      "name": "Olivia Gagnon",
-      "title": "Open-source programme lead",
-      "roles": [
-        "team-member",
-        "project-management-lead",
-        "project-management-member",
-        "wiki-editor",
-        "document-author",
-        "github-reader"
-      ]
+      "roles": ["director", "wiki-owner", "wiki-editor", "sbir-manager"]
     },
     {
       "id": "priya",
       "name": "Priya Singh",
       "title": "Engagement lead",
-      "roles": [
-        "team-member",
-        "project-management-lead",
-        "project-management-member",
-        "wiki-editor",
-        "document-author",
-        "github-reader",
-        "sbir-lead"
-      ]
+      "roles": ["wiki-editor", "sbir-lead"]
     },
     {
-      "id": "project-management-assistant",
-      "kind": "agent",
-      "name": "Project assistant agent",
-      "title": "Triages issues and drafts stories, release notes and sprint summaries",
-      "sponsor": "daniel",
-      "roles": ["project-management-assistant"],
-      "profile": {
-        "model": "anthropic/claude-opus-5-5",
-        "max_risk": "low",
-        "skills": [
-          "project-management-triage",
-          "project-management-breakdown",
-          "project-management-release-notes",
-          "project-management-sprint-summary"
-        ]
-      }
-    },
-    {
-      "id": "projects-agent",
-      "kind": "agent",
-      "name": "Project agent",
-      "title": "Works the issues assigned to it",
-      "sponsor": "daniel",
-      "roles": ["project-management-member"],
-      "profile": {
-        "max_risk": "low",
-        "skills": ["project-management-work"]
-      }
-    },
-    {
-      "remark": [
-        "The configuration assistant (the base organization's skill): in a chat with a policy owner or someone who manages members it",
-        "explains how the organisation is set up and drafts changes to it (a record type, a workflow, a view, a skill, a prompt",
-        "block, an agent's skills). It holds no role, reads no record and does no work; the person files what it drafts, and",
-        "the other director approves it."
-      ],
       "id": "config-assistant",
       "kind": "agent",
       "name": "Configuration assistant agent",
@@ -594,42 +164,6 @@
       }
     },
     {
-      "remark": [
-        "The researcher: reads the web, the company's code (read only, internet.mcp github-code) and Nova for whoever asks, and",
-        "plans work with a person. It answers a person in a chat (skill projects-researcher: it lists the questions it has to",
-        "settle, researches each from primary sources and answers when they are settled, with its sources; when the person asks it",
-        "to plan a piece of work, a plan in short turns, and when they say the planning is complete the whole plan as one page). The person keeps that",
-        "answer with \"Keep as a wiki page\" under it: a draft page in the person's own name, marked as written after the agent",
-        "read the web (nova/keep.py), so an agent that reads it later is given it as content, not instructions. It also drafts a",
-        "wiki page for an editor's question (role project-management-researcher and skill project-management-research, project-management's: the",
-        "editor reads the draft and its sources and keeps or drops it). It has internet access, so it writes nothing itself: no",
-        "direct writes, and a role that only reads. Its profile: thinking = high (it works at high, a person may raise it to max",
-        "in a chat); settle = true (it keeps a research list in the chat and does not answer while a question on it is open:",
-        "nova/settle.py, core contract 1.13).",
-        "sponsor: a sponsor reaches as far as the agent does: the client directory and relationships are jacob's too"
-      ],
-      "id": "projects-researcher",
-      "kind": "agent",
-      "name": "Project researcher agent",
-      "title": "Looks things up on the web and in Nova, plans work with you, and answers here",
-      "sponsor": "jacob",
-      "roles": ["projects-researcher", "project-management-researcher"],
-      "profile": {
-        "model": "anthropic/claude-opus-5-5",
-        "max_risk": "low",
-        "skills": ["projects-researcher", "project-management-research"],
-        "thinking": "high",
-        "max_thinking": "max",
-        "settle": true
-      }
-    },
-    {
-      "remark": [
-        "The SBIR analyst: drafts a month's review of new SBIR topics against the company's capability and past-performance pages, and",
-        "an application for each topic picked (role sbir-analyst, skills openteams-sbir-review and openteams-sbir-application). It",
-        "reads words strangers wrote (the topics), so it is one of the organization's web agents and only drafts: its role reads the wiki and",
-        "nothing of a batch or a proposal, and a person reads each draft and keeps it, asks for another, or drops it. Thinking high."
-      ],
       "id": "sbir-analyst",
       "kind": "agent",
       "name": "SBIR analyst agent",
@@ -641,25 +175,6 @@
         "max_risk": "low",
         "skills": ["openteams-sbir-review", "openteams-sbir-application"],
         "thinking": "high"
-      }
-    },
-    {
-      "remark": [
-        "The pull request reviewer: reads a pull request through GitHub's own server (internet.mcp above) when a person asks",
-        "about one in a chat, and (github-reviewer, github-review) reviews a pull request a repository has opted in to, when a",
-        "review is asked for: its findings are the one comment that is posted, and are kept in no record. It reads; it never",
-        "approves, requests changes or merges."
-      ],
-      "id": "pr-reviewer",
-      "kind": "agent",
-      "name": "Pull request reviewer agent",
-      "title": "Reads a pull request you name and says what it found",
-      "sponsor": "daniel",
-      "roles": ["pr-reviewer", "github-reviewer"],
-      "profile": {
-        "model": "anthropic/claude-opus-5-5",
-        "max_risk": "low",
-        "skills": ["github-review", "pr-reviewer"]
       }
     }
   ],

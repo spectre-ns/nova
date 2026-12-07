@@ -20,7 +20,7 @@ from types import SimpleNamespace
 import pytest
 
 import defs
-from conftest import item_for, openteams_demo, quiet, snapshot_hub
+from conftest import item_for, quiet, snapshot_hub
 from nova import keep, pack as packmod, remarks, web_access, workflows
 from nova.agents.runner import run_all_local
 from nova.hub import Denied, Invalid, member_ref
@@ -57,6 +57,7 @@ def firm(monkeypatch):
             h.install("openteams")
         except Invalid as exc:
             raise AssertionError(f"{exc}: {exc.problems}") from None
+        h._create_member(h.member("priya"), {"id": "jacob", "kind": "person", "name": "Jacob Martin", "roles": []})   # holds nothing of it
         h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["openteams-sbir-review", "openteams-sbir-application"]}})
         me = {"id": "pack:openteams-sbir", "kind": "automation", "name": "Demo", "status": "active"}   # a page made published, as a demo does
         home = h.create_record(me, "WikiSpace", {"name": "SBIR opportunities"})
@@ -229,7 +230,7 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
     m = packmod.load("openteams")
     own = {"openteams-sbir-monthly", "openteams-sbir-batch", "openteams-sbir-proposal"}
     assert own <= set(m.workflow_sources) and {"openteams-sbir-review", "openteams-sbir-application"} <= set(m.skills)
-    assert "sbir" not in [x.id for x in m.modules] and [x.id for x in m.modules] == ["wiki", "project-management", "dms", "crm"]
+    assert "sbir" not in [x.id for x in m.modules] and [x.id for x in m.modules] == ["wiki"]
     assert {"SbirBatch", "SbirProposal"} <= set(m.type_sources) and {"openteams-sbir-batches", "openteams-sbir-proposals"} <= set(m.view_sources)
     sbir = {a for a in m.actions if a.startswith("openteams.sbir-")}
     assert sbir == {"openteams.sbir-open-batch", "openteams.sbir-load-export", "openteams.sbir-stop-collecting", "openteams.sbir-keep-review",
@@ -326,7 +327,7 @@ def test_the_workflows_are_the_overlay_s_own_and_listed_so(firm):
 def test_nothing_an_agent_holds_reads_the_class(firm):
     can = lambda name: firm.can(firm.member(name), "reader", "data_class:sbir")   # noqa: E731
     assert can("priya") and can("daniel") and can("ethan") and not can("jacob")
-    assert not can(AGENT) and not can("projects-agent")     # the analyst reads the wiki, never a batch or a proposal
+    assert not can(AGENT) and not can("config-assistant")     # the analyst reads the wiki, never a batch or a proposal
     assert firm.can(firm.member(AGENT), "reader", "data_class:wiki")
     assert not firm.can(firm.member(AGENT), "writer", "data_class:wiki")
     ref = opened(firm)
@@ -1436,7 +1437,8 @@ def test_a_workflow_that_lets_the_agent_s_draft_write_before_a_person_decides_is
 
 # --------------------------------------------------------------------------------------------------------- the demo
 def test_the_openteams_demo_shows_a_month_that_left_two_topics_out(monkeypatch):
-    team = openteams_demo(monkeypatch)
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    team = snapshot_hub("openteams:sbir-demo", "openteams", lambda h: h.install("openteams", demo=True))
     earlier, now = batches(team)
     assert earlier["status"] == "closed" and earlier["outcome"] == "Rejected: No topic picked" and earlier["topic_count"] == 2
     assert earlier["narrowed_to"] == now["narrowed_to"] == ("Agencies: DOE, NSF, NASA · Programs: SBIR, STTR · Keywords: open-source, "
@@ -1931,7 +1933,7 @@ def test_the_batch_and_each_proposal_sit_in_the_wiki_tree_owned_by_the_space_and
     ref = ref_of("SbirBatch", batches(firm)[0])
     from nova import schema
     assert firm.record_type("SbirBatch").extends == "Page" and firm.record_type("SbirProposal").extends == "Page"
-    assert set(firm.tree_types("WikiPage")) == set(firm.tree_types("SbirBatch")) == set(firm.tree_types("SbirProposal")) == {"WikiPage", "Document", "SbirBatch", "SbirProposal"}
+    assert set(firm.tree_types("WikiPage")) == set(firm.tree_types("SbirBatch")) == set(firm.tree_types("SbirProposal")) == {"WikiPage", "SbirBatch", "SbirProposal"}
     assert schema.ref_of(read(firm, ref)["owned_by"]) == ref_of("WikiSpace", space) and not read(firm, ref).get("parent")
     assert {schema.ref_of(read(firm, p)["owned_by"]) for p in map(lambda r: ref_of("SbirProposal", r), proposals(firm))} == {ref}
     got = [(d, r["title"]) for d, r in firm.tree(lee, "WikiPage")]
@@ -2175,3 +2177,47 @@ def test_a_changed_sbir_workflow_and_script_go_through_the_overlay_s_review_and_
     assert {(d["kind"], d["id"]) for d in out["proposed"]} == {("workflow", "openteams-sbir-monthly")}   # proposed, for the other owner to approve
     after = Hub(state)
     assert after.pack_problem is None and "openteams.sbir-tell" in after.pack.actions
+
+
+# ------------------------------------------------------------------------------------ what the shipped overlay is
+def test_the_shipped_overlay_is_the_wiki_its_sbir_work_and_its_agencies_only():
+    """Project management, document control, relationships and the github connector are left out of this organization for now: nothing
+    of it requires or names them (their modules and connector are untouched, and tests/packs/openteams-full is the organization with them)."""
+    pack = packmod.load("openteams")
+    assert pack.requires == ["wiki"] and [m.id for m in pack.modules] == ["wiki"] and pack.connectors == [] and pack.connector_settings == {}
+    assert pack.subjects == [] and pack.subject == {}   # its work is about no one kind of thing: Agency is a plain type with a sidebar entry
+    assert "Agency" in pack.organization["shortcuts"]
+    types = {t for part in pack.all_parts() for t in part.type_sources}
+    assert {"Agency", "SbirBatch", "SbirProposal", "WikiPage", "WikiSpace"} <= types
+    assert not {t for t in types if t.startswith(("Issue", "Epic", "Story", "Project", "GitHub", "Document", "Interaction", "Client", "Enquiry"))}
+    assert sorted(a["id"] for a in pack.members if a.get("kind") == "agent") == ["config-assistant", "sbir-analyst"]
+    assert pack.internet["agents"] == ["sbir-analyst"] and pack.internet["mcp"] == [] and pack.internet["search"] == {"provider": "none"}
+    used = {r for m in pack.members for r in m.get("roles") or []} | {r["id"] for r in pack.roles} | set(pack.grants)
+    assert not [r for r in used if r.startswith(("project-management", "github", "crm", "document", "relationship", "enquiry"))], used
+    assert sorted(f.name for f in (OVERLAY / "skills").iterdir()) == ["openteams-sbir-application.json", "openteams-sbir-review.json"]
+
+
+def test_the_demo_makes_an_agency_for_each_the_settings_list_and_a_proposal_links_to_its_agency():
+    monkeypatch_env = pytest.MonkeyPatch()
+    monkeypatch_env.setenv("NOVA_SECRET", "test-secret")
+    try:
+        h = snapshot_hub("openteams:sbir-demo", "openteams", lambda x: x.install("openteams", demo=True))
+    finally:
+        monkeypatch_env.undo()
+    agencies = {a["identifier"]: a for a in h.records.search("Agency", limit=None)}
+    assert sorted(agencies) == ["DOE", "NASA", "NSF"] and agencies["DOE"]["name"] == "Department of Energy"
+    assert h.key_of(f"Agency/{agencies['DOE']['id']}").startswith("AGY-") and agencies["DOE"]["responsible"] == "priya"
+    lib = _lib(h)
+    doe = f"Agency/{agencies['DOE']['id']}"
+    assert lib.assign.find_agency(h, "Department of Energy") == doe and lib.assign.find_agency(h, " doe ") == doe
+    assert lib.assign.find_agency(h, "Some other agency") is None and lib.assign.find_agency(h, "") is None   # blank, never made up
+
+
+def test_a_proposal_carries_its_agency_when_the_topic_names_one_the_organization_keeps(firm):
+    h = firm
+    me = {"id": "pack:openteams-sbir", "kind": "automation", "name": "Demo", "status": "active"}
+    doe = h.create_record(me, "Agency", {"name": "Department of Energy", "identifier": "DOE", "responsible": "priya"})
+    proposed(h)
+    one, two = proposal(h, "DEMO-C01-01"), proposal(h, "DEMO-N02-01")
+    assert one["agency"] == "Department of Energy" and one["agency_record"] == {"reference": f"Agency/{doe['id']}"}
+    assert two["agency"] != "Department of Energy" and not two.get("agency_record")    # the NSF is not kept here: left blank

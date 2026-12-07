@@ -13,7 +13,7 @@ import json
 
 import pytest
 
-from conftest import a_space, snapshot_hub
+from conftest import a_space, snapshot_hub, openteams_full
 from nova import web_access
 from nova.chat import ARCHIVED, chat_of
 from nova.hub import Invalid, NotFound
@@ -35,7 +35,7 @@ def team(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv(web_access.ENV, raising=False)
     web_access.forget_tools()
-    return snapshot_hub("keep:openteams", "openteams", lambda h: h.install("openteams", demo=True))
+    return snapshot_hub("keep:openteams", openteams_full(), lambda h: h.install(openteams_full(), demo=True))
 
 
 def talk(hub, who, agent, text, *script):

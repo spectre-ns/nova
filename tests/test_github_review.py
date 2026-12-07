@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 import defs
-from conftest import overlay_on, quiet, snapshot_hub
+from conftest import overlay_on, quiet, snapshot_hub, openteams_full
 from fake_github import FakeGitHub, HttpGitHub, pull, review, sha_of
 from nova import mcp_client, remarks, web_access
 from nova.agents.runner import run_all_local
@@ -933,7 +933,7 @@ def test_a_role_of_the_review_is_not_given_to_an_agent_without_internet_access(g
 def test_a_pack_whose_review_agent_has_no_internet_access_is_not_loaded(tmp_path):
     """Through ``pack.load`` (install and upgrade load the pack): the shipped overlay without ``pr-reviewer`` listed."""
     from nova import pack as packmod
-    src = ROOT / "overlays" / "openteams"
+    src = Path(openteams_full())
     d = tmp_path / "openteams"
     shutil.copytree(src, d, ignore=shutil.ignore_patterns("__pycache__"))
     loaded = packmod.load(str(d), run_code=False, run_modules=False)                      # as it ships: fine

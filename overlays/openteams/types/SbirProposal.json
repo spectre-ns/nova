@@ -76,6 +76,14 @@
       "max_length": 80
     },
     {
+      "name": "agency_record",
+      "label": "Agency record",
+      "type": "reference",
+      "target": ["Agency"],
+      "by": "workflow",
+      "help": "the Agency the topic's agency matches by name or code when the proposal is made; blank when none does"
+    },
+    {
       "name": "branch",
       "max_length": 120
     },

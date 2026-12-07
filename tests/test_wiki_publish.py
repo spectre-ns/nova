@@ -4,7 +4,7 @@ way to say it; the demo's kept research page is marked as an agent's words read 
 
 import pytest
 
-from conftest import a_space, snapshot_hub
+from conftest import a_space, snapshot_hub, openteams_full
 from nova import keep
 from nova.hub import Denied, Invalid
 
@@ -14,7 +14,7 @@ OLIVIA, ETHAN, DANIEL, SOPHIE = "olivia", "ethan", "daniel", "sophie"
 @pytest.fixture
 def team(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    return snapshot_hub("wikipub:openteams", "openteams", lambda h: h.install("openteams", demo=True))
+    return snapshot_hub("wikipub:openteams", openteams_full(), lambda h: h.install(openteams_full(), demo=True))
 
 
 def draft(h, owner=OLIVIA, title="Plugin loading notes"):

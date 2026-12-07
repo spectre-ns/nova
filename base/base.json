@@ -4,7 +4,7 @@
     "",
     "It is not a pack and not a module. It brings NO types (a `types/` directory here is refused), no code (no pack.py,",
     "lib/, scripts/ or blocks/) and no subjects: record types come from the modules an overlay `requires`, and who the",
-    "work is about is the overlay's own subjects. What it holds are the settings, roles, members, views, screens and",
+    "work is about (when it is about one kind of person or thing) is the overlay's own [[subjects]], one or none. What it holds are the settings, roles, members, views, screens and",
     "skills every organization starts from, and what it needs of modules (`requires`, added to the overlay's). The overlay",
     "changes any of it: a organization key at a time, any other table whole, a view or skill by its id.",
     "",
