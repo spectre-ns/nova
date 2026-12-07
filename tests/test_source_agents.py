@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from conftest import M, a_space, snapshot_hub
+from conftest import M, a_space, snapshot_hub, openteams_full
 from nova import filetext, mcp, sources
 from nova.chat import chat_of
 from nova.hub import Denied, Invalid, NotFound, member_ref
@@ -31,7 +31,7 @@ def team(monkeypatch):
     """OpenTeams as its demo leaves it: Sophie and Daniel are its policy owners; the Lakeshore project is private to
     Priya, Ethan and Hannah."""
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    return snapshot_hub("src:openteams", "openteams", lambda h: h.install("openteams", demo=True))
+    return snapshot_hub("src:openteams", openteams_full(), lambda h: h.install(openteams_full(), demo=True))
 
 
 def page(hub, title, body, by=SOPHIE):

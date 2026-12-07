@@ -1,5 +1,7 @@
 # Project management: projects, issues, workflows each project picks, releases
 
+**For now no shipped overlay requires this module.** The `openteams` overlay ran it, and was cut back to the wiki, its SBIR work and its agencies (docs/openteams-sbir.md); the module is untouched. To try it, add `"project-management>=15"` to an overlay's `requires` (and `"connectors": ["github"]` for the github connector) and run its demo, or look at the OpenTeams organization with everything on, which the tests build (`tests/packs/openteams-full`, the files that were laid over `overlays/openteams`: `conftest.openteams_full()`). Where this page says "the `openteams` overlay" or "the `openteams` demo", it means that organization.
+
 The project-management module (`modules/project-management`) keeps projects and the issues in them, the way an issue tracker does. An issue
 goes from To do to Done on its own page, each move is validated and kept in its History, and the work in each state is
 in its assignee's inbox. It requires the wiki (`requires = ["wiki"]`, core 1.12) and assumes no kind of organization: a clinic, a firm
@@ -273,7 +275,7 @@ reporter when they lead, else to any project lead). Nothing else is made until t
 access to the wiki, class-wide: an agent that holds the role reads every wiki page its other grants and scope allow, so give it
 to an agent only where the wiki holds nothing it should not read.
 
-**The researcher that plans, as the `openteams` overlay has one.** The page can come from a chat. The overlay's researcher
+**The researcher that plans, as the OpenTeams organization with everything on has one.** The page can come from a chat. The overlay's researcher
 (`projects-researcher`) has internet access (web search and page fetch), so it writes nothing: its role only reads projects,
 their work, the wiki and the client directory. A person plans a piece of work with it when they ask, and it reads the web
 where the plan needs facts and cites each page. When they say the planning is complete, it gives the whole plan as one answer that is the page: a `# Title`, then
@@ -431,7 +433,7 @@ draft, and an issue assigned to the agent. `nova agents run --once` lets them do
 owner) and the first four people of the organization, one person counted once (on harbourview Dr. Amara, Dr. Liam, Jo and
 Noor), though it is open and everyone sees it anyway; Operations lists three, as above.
 
-`nova init --overlay openteams --demo` (an overlay on the base organization that requires this module, the wiki, document control and relationships, runs SBIR opportunities of its own on the wiki ([openteams-sbir.md](openteams-sbir.md)), and attaches the github connector; its demo is `scripts/demo.py`) makes three projects
+The demo of the OpenTeams organization with everything on (an overlay on the base organization that requires this module, the wiki, document control and relationships, runs SBIR opportunities of its own on the wiki ([openteams-sbir.md](openteams-sbir.md)), and attaches the github connector; its demo is `scripts/demo.py` in `tests/packs/openteams-full`) makes three projects
 of its own instead: Lakeshore reporting migration (`LAKE`, a client engagement, **private** to its lead, two engineers and
 the assistant agent, with a review on each issue), Internal platform (`PLAT`, open, with three sprints and triage on) and
 Community release (`COMM`, open, with a release out and one on its way). The other example overlays keep the module out of their

@@ -21,7 +21,7 @@ from types import SimpleNamespace
 import pytest
 
 import defs
-from conftest import M, snapshot_hub
+from conftest import M, snapshot_hub, openteams_full
 from nova import mcp, web_access
 from nova import pack as packmod
 from nova.chat import Offer, chat_of
@@ -46,7 +46,7 @@ def team(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv(web_access.ENV, raising=False)
     web_access.forget_tools()
-    return snapshot_hub("web:openteams", "openteams", lambda h: h.install("openteams", demo=True))
+    return snapshot_hub("web:openteams", openteams_full(), lambda h: h.install(openteams_full(), demo=True))
 
 
 @pytest.fixture
@@ -146,7 +146,7 @@ def scripted(hub, *script):
 
 # ------------------------------------------------------------------------------------------------ the pack's table
 def test_the_pack_pins_its_internet_table_and_an_overlay_may_set_it():
-    p = packmod.load("openteams", run_code=False, run_modules=False)
+    p = packmod.load(openteams_full(), run_code=False, run_modules=False)
     assert p.internet["agents"] == ["pr-reviewer", RESEARCHER, "sbir-analyst"] and p.internet["allow_domains"] == []
     assert p.internet["search"] == {"provider": "searxng", "url": "http://127.0.0.1:8260"}
     # the one outside server is GitHub's, for the pull request reviewer alone, and it names only tools that read
@@ -296,14 +296,14 @@ def test_a_real_overlay_that_gives_the_web_agent_a_write_role_is_not_loaded(tmp_
     """Through ``pack.load``, so install and upgrade refuse it (they load the pack)."""
     d = tmp_path / "bad"
     d.mkdir()
-    pack = defs.load(ROOT / "overlays" / "openteams" / "pack")
+    pack = defs.load(Path(openteams_full()) / "pack")
     (researcher,) = [m for m in pack["members"] if m["id"] == "projects-researcher"]
     good_roles = researcher["roles"]
     assert good_roles == ["projects-researcher", "project-management-researcher"]
     researcher["roles"] = ["projects-researcher", "director"]
     defs.write(d / "pack", pack)
     (d / "skills").mkdir()
-    shutil.copy(defs.path_of(ROOT / "overlays" / "openteams" / "skills" / "projects-researcher"), d / "skills")
+    shutil.copy(defs.path_of(Path(openteams_full()) / "skills" / "projects-researcher"), d / "skills")
     with pytest.raises(ValueError, match="the agent projects-researcher has internet access.*writes crm-clients"):
         packmod.load(str(d), run_code=False, run_modules=False)
     # an MCP server for an agent that is not a web agent, in the same overlay, is refused too
@@ -528,7 +528,7 @@ def test_the_researcher_reads_the_company_s_code_through_read_tools_and_never_a_
     """The researcher's GitHub tools are an allow-list of tools that read (files, code and repository search, commits,
     issues and pull requests), on the read token's variable, for the researcher alone; it stays an answer-only web agent
     that writes no record, sends nothing and starts nothing, whatever the tools say."""
-    p = packmod.load("openteams", run_code=False, run_modules=False)
+    p = packmod.load(openteams_full(), run_code=False, run_modules=False)
     (code,) = [m for m in p.internet["mcp"] if m["id"] == "github-code"]
     assert code["agents"] == [RESEARCHER] and code["auth_env"] == "GITHUB_READ_TOKEN"
     assert {"get_file_contents", "search_code", "search_repositories", "list_commits", "issue_read",
@@ -817,7 +817,7 @@ def _installed(tmp_path, monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv(web_access.ENV, raising=False)
     copy = tmp_path / "overlays" / "openteams"
-    shutil.copytree(ROOT / "overlays" / "openteams", copy, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(openteams_full(), copy, ignore=shutil.ignore_patterns("__pycache__"))
     state = tmp_path / "state"
     Hub(state, pack=str(copy)).install(str(copy))
     return state, copy

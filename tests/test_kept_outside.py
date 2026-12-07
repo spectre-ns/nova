@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from conftest import a_space, item_for, snapshot_hub
+from conftest import a_space, item_for, snapshot_hub, openteams_full
 from nova import keep, mcp, web_access
 from nova.chat import chat_of
 from test_internet_isolation import RESEARCHER, fakes, internet_on, scripted  # noqa: F401  (fixtures)
@@ -22,7 +22,7 @@ def team(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv(web_access.ENV, raising=False)
     web_access.forget_tools()
-    return snapshot_hub("kept-outside:openteams", "openteams", lambda h: h.install("openteams", demo=True))
+    return snapshot_hub("kept-outside:openteams", openteams_full(), lambda h: h.install(openteams_full(), demo=True))
 
 
 def answer(h, agent, *script):

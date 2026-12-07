@@ -2,6 +2,7 @@
 from types import SimpleNamespace
 
 import pytest
+from conftest import openteams_full
 
 from nova import models
 from nova.pack import _check_hosted_agents, _models, hosted_for
@@ -112,7 +113,7 @@ def test_the_openteams_overlay_lists_four_agents_on_hosted_claude_all_on_opus():
     from pathlib import Path
 
     from nova import pack as packmod
-    p = packmod.load(str(Path(__file__).parent.parent / "overlays" / "openteams"))
+    p = packmod.load(openteams_full())
     got = {s: h["agents"] for h in p.models["hosted"] for s in h["models"]}
     assert got == {"anthropic/claude-opus-5-5": ["pr-reviewer", "project-management-assistant", "projects-researcher", "sbir-analyst"]}
     on = {m["id"]: (m.get("profile") or {}).get("model") for m in p.members}

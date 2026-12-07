@@ -1,0 +1,42 @@
+{
+  "remark": [
+    "The agency a solicitation comes from (the Department of Energy, the National Science Foundation, NASA): who the SBIR work is for.",
+    "It extends the core's Subject, which an organization's work must be about, so the core's pages and pickers see it.",
+    "name: the agency as the solicitations name it; identifier: the short code the SBIR.gov API is asked for (DOE, NSF, NASA), the one",
+    "organization.sbir.agencies lists; responsible: the member who answers for the relationship (the SBIR lead, in the demo).",
+    "A proposal links to its agency when the topic's agency matches one of these by name or code, and is left blank when none does."
+  ],
+  "id": "Agency",
+  "key": "AGY",
+  "label": "Agency",
+  "plural": "Agencies",
+  "data_class": "sbir",
+  "extends": "Subject",
+  "title": "{name}",
+  "summary": "The agency a solicitation comes from.",
+  "base": {
+    "identifier": "identifier"
+  },
+  "field": [
+    {
+      "name": "name",
+      "label": "Name",
+      "type": "string",
+      "required": true,
+      "match": true,
+      "max_length": 120
+    },
+    {
+      "name": "identifier",
+      "label": "Code",
+      "type": "string",
+      "max_length": 20,
+      "help": "the short code the SBIR.gov API is asked for: DOE, NSF, NASA"
+    },
+    {
+      "name": "notes",
+      "label": "Notes",
+      "type": "text"
+    }
+  ]
+}

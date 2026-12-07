@@ -17,7 +17,7 @@ from types import SimpleNamespace
 import pytest
 
 import defs
-from conftest import M, item_for, quiet, snapshot_hub
+from conftest import M, item_for, quiet, snapshot_hub, openteams_full
 from nova import bpmn, remarks, web_access
 from nova import pack as packmod
 from nova import workflows as wfmod
@@ -358,13 +358,13 @@ def _module(tmp_path, source: str, where: str = "a"):
 
 def test_the_overlay_that_names_a_module_s_unread_action_loads_wherever_its_code_is_not_run():
     for kw in ({"run_modules": False}, {"run_code": False}, {}):
-        loaded = packmod.load("openteams", **kw)
+        loaded = packmod.load(openteams_full(), **kw)
         assert any("github.post-review" in line for line in web_access.unread_list(loaded)), kw
         assert any(line.startswith("outside: github-pr: ") for line in web_access.unread_list(loaded)), kw
-    cold = packmod.load("openteams", run_code=False)
+    cold = packmod.load(openteams_full(), run_code=False)
     assert cold.unread == {} and cold.outside == {} and "github.post-review" not in cold.actions  # nothing runnable
     assert "github.post-review" in cold.unread_read and "github-pr" in cold.outside_read
-    assert "github.post-review" in packmod.load("openteams").unread  # when run, it is the code's own table
+    assert "github.post-review" in packmod.load(openteams_full()).unread  # when run, it is the code's own table
 
 
 def test_a_module_that_builds_its_tables_in_code_is_refused_where_it_runs_and_says_why_where_it_does_not(tmp_path):
@@ -480,7 +480,7 @@ def test_a_call_by_name_does_not_get_past_the_limit(monkeypatch):
 
 
 def test_the_openteams_reviewer_has_no_web_search_or_fetch():
-    pack = packmod.load("openteams", run_code=False, run_modules=False)
+    pack = packmod.load(openteams_full(), run_code=False, run_modules=False)
     # the reviewer reads only through GitHub's server; the SBIR analyst has fetch and no search (the smallest grant the table allows)
     assert pack.internet["only"] == {"pr-reviewer": ["mcp:github"], "sbir-analyst": ["fetch"]}
     assert not web_access.tool_allowed(pack, "pr-reviewer", {"kind": "search"})

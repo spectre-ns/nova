@@ -12,8 +12,7 @@ accounting module, the clinic module, project-management); an organization is th
 
 `overlays/harbourview` (a family clinic on `clinic`, `correspondence`, `dms`, `qms`, `wiki`, `wiki-sop`, `inventory`,
 `project-management`), `overlays/tidewater` (an accounting firm on `accounting`, `crm`, `correspondence`) and
-`overlays/openteams` (a software company on `wiki`, `contracts`, `project-management`, `dms`, `crm`, with the `github`
-connector) are the shipped examples. A client's overlay normally lives in its own repository; `overlays/` in this
+`overlays/openteams` (a software company on `wiki` alone, with its own SBIR work in its types, workflows and scripts; the organization it was, on `project-management`, `dms`, `crm` and the `github` connector, is `tests/packs/openteams-full`) are the shipped examples. A client's overlay normally lives in its own repository; `overlays/` in this
 repository holds examples and demos only. Read these before writing anything:
 
 - `docs/customizing.md` §2 (overlays), "A kind of another type", §8 (upgrades)
@@ -179,7 +178,7 @@ A **connector** comes from outside Nova and is not in `requires`. Attach it by n
 
 The connector's code reads these settings. `read_env` and the other `*_env` keys are NAMES of environment variables,
 never a token. `stand_in` is only for a demo: no call is made to GitHub. A connector with no settings of its own may be
-named in a list instead, `"connectors": ["github"]`. See `overlays/openteams/pack.json` for a whole one.
+named in a list instead, `"connectors": ["github"]`. See `tests/packs/openteams-full/pack.json` for a whole one.
 
 The overlay must require the modules the connector `needs` (`connectors/<id>/connector.json`; github needs
 `project-management`). Its token variables, and `NOVA_ALLOW_INTERNET`, must be set for every process that ticks or runs
@@ -212,7 +211,7 @@ An agent that names no `model` is given Nova's default; to run on a hosted model
 **An agent that reads the web or text strangers wrote** is named in the overlay's `internet` `agents` (member ids), and the
 server must allow it too (`NOVA_ALLOW_INTERNET=1`). `internet.only` gives one agent only the tools it names; an
 `internet.mcp` server always lists its `tools` by name. Such an agent holds only roles that read and writes nothing in
-Nova: read `overlays/openteams/pack.json` and docs/customizing.md, "Internet access". A skill that says how an agent talks
+Nova: read `tests/packs/openteams-full/pack.json` (the researcher and the reviewer), `overlays/openteams/pack.json` (the SBIR analyst) and docs/customizing.md, "Internet access". A skill that says how an agent talks
 in a chat says `"chat": true`.
 
 ## 6. Its own definitions

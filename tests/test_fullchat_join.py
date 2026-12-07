@@ -10,7 +10,7 @@ import json
 
 import pytest
 
-from conftest import snapshot_hub
+from conftest import snapshot_hub, openteams_full
 from nova import config_chat, sources
 from nova.chat import CHAT_EXTENSIONS, chat_of
 from nova.hub import EVERYONE, Invalid
@@ -24,7 +24,7 @@ from test_web import token
 @pytest.fixture
 def team(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    return snapshot_hub("join:openteams", "openteams", lambda h: h.install("openteams", demo=True))
+    return snapshot_hub("join:openteams", openteams_full(), lambda h: h.install(openteams_full(), demo=True))
 
 
 def _api(app, method, path, tok, body=None):

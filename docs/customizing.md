@@ -64,7 +64,7 @@ Nova's: `overlays/` here holds examples and demos, which you can read and copy:
 | Overlay (in `overlays/`) | What it is |
 |---|---|
 | `harbourview` | one family clinic. It requires the `clinic` module ([clinic.md](clinic.md): visits, lab results, renewals, referrals, claims) and `correspondence`, with document control, quality, the wiki, stock and projects, and brings its own people, agents, portal, calendar and demo (`scripts/demo.py`) |
-| `openteams` | a company that builds and supports open-source software, with the project-management (planning epics from wiki pages and research), wiki, document control and relationships modules, SBIR opportunities of its own ([docs/openteams-sbir.md](openteams-sbir.md)) and the GitHub connector, its people and its agents (the project-management module's two, a researcher that also plans, with internet access, and a pull request reviewer; the researcher, assistant and reviewer on hosted Opus) |
+| `openteams` | a company that builds and supports open-source software, for now with the wiki, SBIR opportunities of its own ([docs/openteams-sbir.md](openteams-sbir.md)) and the agencies they come from, its people and its SBIR analyst agent (on hosted Opus, a web agent that only drafts). Project management, document control, relationships and the GitHub connector were left out of it for now; the tests keep the organization with them (`tests/packs/openteams-full`) |
 | `tidewater` | one fictional accounting firm (its people, agents, portal, client numbers `TW-0001` and demo) over the accounting module (personal tax, bookkeeping, corporate year-end, GST/HST, payroll, and compilation, review and audit engagements; `docs/accounting.md`), the crm module (its clients) and the correspondence module; its agents work on the firm's own model in Canada |
 
 This is a complete overlay (`northside/pack.json`, in your own repository). `requires` lists the modules this organization
@@ -328,7 +328,7 @@ to 8,000, or the hosted model's 24,000); a longer result is cut, and says so. Th
 message, but never what either of you said. A conversation is yours: nobody else lists or reads it, and nothing in it
 changes the agent. To change how an agent behaves, change its profile or skills, which are reviewed and approved.
 
-**The `openteams` overlay's models.** The organization decided on hosted Claude for three agents, listed in the overlay's
+**The `openteams` overlay's models** (as the OpenTeams organization with everything on had them: `tests/packs/openteams-full`; the shipped overlay now lists the SBIR analyst alone). The organization decided on hosted Claude for three agents, listed in the overlay's
 `models.hosted` table: the researcher (`projects-researcher`, which plans as well), the assistant and the pull request
 reviewer, all on `anthropic/claude-opus-5-5`. The project agent and the configuration assistant stay on Nova's
 default model. The server must allow it too. The demo builds with no key (it needs no model), but to talk with these agents,
@@ -339,7 +339,7 @@ model is not one the organization allows it and names `NOVA_ALLOW_EXTERNAL_MODEL
 up on this server and names `ANTHROPIC_API_KEY`. A workflow step the assistant has goes to a person with the same words. Nothing
 is sent and no other model answers in its place.
 
-**A researcher that plans, as the `openteams` overlay has one.** The overlay's researcher (`projects-researcher`) answers
+**A researcher that plans, as the OpenTeams organization with everything on has one (`tests/packs/openteams-full`).** The overlay's researcher (`projects-researcher`) answers
 your questions from the web and Nova, and plans a piece of work with you in a chat when you ask (web search and page fetch: it
 is named in the overlay's `internet.agents`, with no `internet.only` limit). An agent that reads outside words writes
 nothing, so its role (`projects-researcher`) only reads projects, their work, the wiki and the client directory, its profile
@@ -535,7 +535,7 @@ It takes two keys, as for a model off the premises:
 `internet.only` names its tools, `"agent": ["search", "fetch", "mcp:<server id>"]`. It is then given those and no others, in
 a chat and in a workflow step (a step's own `internet` list is cut down to them), and a call by name for another tool is
 refused and put on the track (`agent.internet`, status `refused`). Use it for an agent that reads one outside source and must
-not carry what it read into a search or an address: the `openteams` pull request reviewer has GitHub's own server alone, so
+not carry what it read into a search or an address: the pull request reviewer of the OpenTeams organization with everything on (`tests/packs/openteams-full`) has GitHub's own server alone, so
 what it reads of a private repository cannot leave in a query. The agent must be in `internet.agents`, its list is never
 empty, and each `mcp:` name must be an approved server that lists it. An agent not named keeps all that the overlay gives it.
 
@@ -605,7 +605,7 @@ module's review of a pull request is the one use.
 An overlay or module that breaks the rule is refused when it is loaded, saying why: a web agent whose roles write, administer or start a
 workflow, or whose profile has `direct_writes`; work given to it that does not lead its draft to a person; an
 `internet.mcp` for an agent that is not in `internet.agents`, or with no `tools`. A later change of roles or profile
-that would give one a write is refused the same way. Give a web agent a role that only reads, such as the one in
+that would give one a write is refused the same way. Give a web agent a role that only reads, such as the SBIR analyst's in
 `overlays/openteams`.
 
 **Asking for research on a page.** The project-management module brings a worked example (research a wiki page). A wiki editor asks a question on a page
@@ -1221,7 +1221,7 @@ adds no member and installs no module** of itself: the only member an upgrade ad
 module the overlay now requires, reach a hub that is running only through the steps below, each approved by a second
 policy owner. A hub set up fresh has them already, because `init` does all of it.
 
-To bring a running hub up to an overlay that has gained modules and agents (the `openteams` overlay is the example: it gained
+To bring a running hub up to an overlay that has gained modules and agents (the OpenTeams organization with everything on is the example: it gained
 `project-management` (as it was `wiki-epic` and `wiki-research`) and the `github` connector, and the agent `pr-reviewer`):
 
 1. `nova overlay review --as <owner>`, then `nova overlay upgrade --as <another owner>`. Approve what it proposes in the web app, each by

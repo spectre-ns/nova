@@ -16,7 +16,7 @@ import json
 
 import pytest
 
-from conftest import a_space, item_for, openteams_demo, quiet
+from conftest import a_space, item_for, openteams_demo, quiet, openteams_full
 from nova import definitions, keep
 from nova import pack as packmod
 from nova import web_access
@@ -71,7 +71,7 @@ def tool_lines(h, who, cid):
 
 # ----------------------------------------------------------------------------------------------- the overlay loads
 def test_the_overlay_loads_with_every_module_it_requires_and_the_connector_it_attaches():
-    p = packmod.load("openteams")  # the code runs: the review's rule on unread words reads the github connector's table
+    p = packmod.load(openteams_full())  # the code runs: the review's rule on unread words reads the github connector's table
     assert [m.id for m in p.modules] == ["wiki", "project-management", "dms", "crm"]
     assert [c.id for c in p.connectors] == ["github"] and p.connectors[0].module is not None
     assert hasattr(p.connectors[0].module, "demo_pulls")
@@ -82,7 +82,7 @@ def test_the_overlay_loads_with_every_module_it_requires_and_the_connector_it_at
 
 
 def test_there_is_one_researcher_on_opus_and_no_planner_as_a_member_a_role_a_skill_a_model_or_a_web_agent():
-    p = packmod.load("openteams")
+    p = packmod.load(openteams_full())
     gone = "projects-planner"
     assert gone not in [m["id"] for m in p.members] and gone not in [r["id"] for r in p.roles]
     assert gone not in p.all_skills() and gone not in p.grants and gone not in p.internet["agents"]
@@ -97,7 +97,7 @@ def test_there_is_one_researcher_on_opus_and_no_planner_as_a_member_a_role_a_ski
 
 
 def test_each_agent_has_a_title_that_says_what_it_does_and_the_skills_name_the_buttons_by_their_labels():
-    p = packmod.load("openteams")
+    p = packmod.load(openteams_full())
     titles = {m["id"]: m.get("title") for m in p.members if m.get("kind") == "agent"}
     assert titles == {
         "project-management-assistant": "Triages issues and drafts stories, release notes and sprint summaries",

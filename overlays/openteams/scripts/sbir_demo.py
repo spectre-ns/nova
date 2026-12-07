@@ -69,6 +69,21 @@ def pages_as(who: str) -> dict:
     return {title: body.replace("{who}", who) for title, body in SAMPLE_PAGES.items()}
 
 
+# the agencies a demo knows by their codes (the names the stand-in's solicitations give them); any other code is its own name
+AGENCY_NAMES = {"DOE": "Department of Energy", "NSF": "National Science Foundation", "NASA": "National Aeronautics and Space Administration",
+                "DOD": "Department of Defense", "HHS": "Department of Health and Human Services"}
+
+
+def _agencies(hub, me: dict, cfg: dict, lead: dict) -> None:
+    """One Agency record for each code ``organization.sbir.agencies`` lists, when the organization has none of that code yet."""
+    if hub.record_type("Agency") is None:
+        return
+    have = {str(a.get("identifier") or "").upper() for a in hub.records.search("Agency", limit=None)}
+    for code in cfg["agencies"]:
+        if code.upper() not in have:
+            hub.create_record(me, "Agency", {"name": AGENCY_NAMES.get(code.upper(), code), "identifier": code, "responsible": lead["id"]})
+
+
 def _holders(hub, role: str) -> list[dict]:
     return [m for m in hub.members("person") if m.get("status") == "active" and role in (m.get("roles") or [])]
 
@@ -129,6 +144,7 @@ def make(hub) -> None:
         _grant(hub, role, owners if role != "sbir-sme" else people)
     lead = next((m for m in _holders(hub, "sbir-lead") if m["id"] == cfg["lead"]), None) or _holders(hub, "sbir-lead")[0]
     me = {"id": "pack:openteams-sbir", "kind": "automation", "name": "Demo", "status": "active"}
+    _agencies(hub, me, cfg, lead)
     pages = {p["title"]: p for p in hub.records.search("WikiPage", limit=None)}
 
     def page(title, body, parent):
