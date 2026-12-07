@@ -1,13 +1,13 @@
 {
-  "id": "contracts-proposals",
-  "title": "Contract proposals",
+  "id": "openteams-sbir-proposals",
+  "title": "SBIR proposals",
   "summary": "The proposals picked from the month's batches, by status: drafting, being redrafted, in SME review, in management review, submitted, the agency's answer (selected for award or not selected), or withdrawn.",
-  "roles": ["contracts-lead", "contracts-manager", "contracts-sme"],
+  "roles": ["sbir-lead", "sbir-manager", "sbir-sme"],
   "widget": [
     {
       "kind": "board",
       "title": "Proposals by status",
-      "type": "ContractProposal",
+      "type": "SbirProposal",
       "group_by": "status",
       "columns": ["title", "agency", "close_date", "sme", "fit"],
       "grid": {
@@ -26,7 +26,7 @@
     {
       "kind": "count",
       "title": "Open proposals",
-      "type": "ContractProposal",
+      "type": "SbirProposal",
       "where": "record.status in ['open', 'redrafting', 'sme-review', 'management-review', 'submitted']",
       "grid": {
         "x": 0,
@@ -38,7 +38,7 @@
     {
       "kind": "count",
       "title": "Selected for award",
-      "type": "ContractProposal",
+      "type": "SbirProposal",
       "where": "record.status == 'accepted'",
       "grid": {
         "x": 4,

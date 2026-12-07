@@ -1,12 +1,12 @@
-"""The module's demo: the contracts space page, the company's own sample pages under it (a capability statement and three
+"""The SBIR demo: the SBIR space page, the company's own sample pages under it (a capability statement and three
 past-performance pages, general terms and invented projects for invented clients, no real agency, contract or award number) and
-two batches under the space: last month's, closed (SBIRB-1), and this month's, collected from the stand-in (SBIRB-2). Made only where the organization says ``stand_in = true`` in ``[organization.contracts]`` (nothing is read from SBIR.gov then),
+two batches under the space: last month's, closed (SBIRB-1), and this month's, collected from the stand-in (SBIRB-2). Made only where the organization says ``stand_in = true`` in ``[organization.sbir]`` (nothing is read from SBIR.gov then),
 and only for what an organization has: it reaches its people by role and returns when it cannot."""
 
 from nova.hub import member_ref
 
-# the pages' sample text; {who} is the organization's own name (``pages_as``), so the module names no organization
-PAGES = {
+# the pages' sample text; {who} is the organization's own name (``pages_as``)
+SAMPLE_PAGES = {
     "Capability statement": """
 {who} builds and maintains open-source software and the cloud infrastructure it runs on. This page is sample text for a
 demo: the clients and projects named here are invented.
@@ -66,7 +66,7 @@ one it found. Models were tested on public data and released with their code, wi
 
 def pages_as(who: str) -> dict:
     """The sample pages as ``who`` (the organization's name; "We" when it has none) would write them."""
-    return {title: body.replace("{who}", who) for title, body in PAGES.items()}
+    return {title: body.replace("{who}", who) for title, body in SAMPLE_PAGES.items()}
 
 
 def _holders(hub, role: str) -> list[dict]:
@@ -82,30 +82,30 @@ def _grant(hub, role: str, people: list[dict]) -> None:
 def _earlier_batch(hub, cfg: dict, lead: dict) -> None:
     """Last month's batch (SBIRB-1), closed, holding two topics the stand-in's feed still offers, so this month's batch shows some left out.
     Made the way a real one is: the lead starts the monthly workflow (the engine's clock set a month back while it runs), the
-    collection writes the topics the same way, the module's model-free analyst drafts a review the lead drops (the batch's page then
-    holds the topics table alone), and the lead rejects the batch ("No topic picked"). It needs the analyst agent an organization with the module has; without one nothing is made."""
-    lb, engine = lib, hub.engine   # noqa: F821
-    analyst = next((m for m in hub.members("agent") if m.get("status") == "active" and "contracts-analyst" in (m.get("roles") or [])
+    collection writes the topics the same way, the model-free analyst drafts a review the lead drops (the batch's page then
+    holds the topics table alone), and the lead rejects the batch ("No topic picked"). It needs the SBIR analyst agent; without one nothing is made."""
+    lb, engine = scripts, hub.engine   # noqa: F821
+    analyst = next((m for m in hub.members("agent") if m.get("status") == "active" and "sbir-analyst" in (m.get("roles") or [])
                     and hub.is_web_agent(m)), None)
     if analyst is None:
         return
     then = engine.now()
-    year, month = (int(x) for x in lb.config.month_before(lb.config.month_of(hub)).split("-"))
+    year, month = (int(x) for x in lb.sbir_config.month_before(lb.sbir_config.month_of(hub)).split("-"))
     was = engine._now
     engine._now = then.replace(year=year, month=month, day=min(then.day, 28))
     try:
-        engine.start(lead, "contracts-monthly")
-        batch = next(b for b in hub.records.search("ContractBatch", limit=None) if b.get("period") == lb.config.month_of(hub))
-        ref = f"ContractBatch/{batch['id']}"
-        lb.collect.write(hub, lb.collect.ACTOR, ref, lb.collect.build(hub, cfg, batch, lb.standin.earlier(then.date()), by_agency=False))
+        engine.start(lead, "openteams-sbir-monthly")
+        batch = next(b for b in hub.records.search("SbirBatch", limit=None) if b.get("period") == lb.sbir_config.month_of(hub))
+        ref = f"SbirBatch/{batch['id']}"
+        lb.sbir_collect.write(hub, lb.sbir_collect.ACTOR, ref, lb.sbir_collect.build(hub, cfg, batch, lb.sbir_standin.earlier(then.date()), by_agency=False))
 
         def item(step):
-            run = next(r for r in engine.runs(record=ref, limit=10) if r["workflow_id"] == "contracts-batch")
+            run = next(r for r in engine.runs(record=ref, limit=10) if r["workflow_id"] == "openteams-sbir-batch")
             return hub.db.items.find_one({"run_id": run["id"], "step_id": step, "kind": {"$ne": "notice"},
                                           "status": {"$in": ["open", "claimed"]}}, sort="n")["id"]
         review = item("review")
         engine.claim(analyst, review)
-        draft = lb.drafts.review_standin({"context": engine.context(analyst, review)["context"]})["answer"]
+        draft = lb.sbir_drafts.review_standin({"context": engine.context(analyst, review)["context"]})["answer"]
         engine.complete(analyst, review, draft)
         engine.complete(lead, item("look"), {"outcome": "drop"})
         engine.complete(lead, item("assign"), {"outcome": "reject-all", "reason": "No topic picked"})
@@ -114,11 +114,9 @@ def _earlier_batch(hub, cfg: dict, lead: dict) -> None:
 
 
 def make(hub) -> None:
-    lb = lib   # noqa: F821
-    if "contracts" not in (hub.db.get_setting("modules") or []):
-        return
+    lb = scripts   # noqa: F821
     try:
-        cfg = lb.config.settings(hub)
+        cfg = lb.sbir_config.settings(hub)
     except ValueError:
         return
     if not cfg["stand_in"] or not hub.record_type("WikiPage"):
@@ -127,26 +125,26 @@ def make(hub) -> None:
     owners = [m for m in people if hub.is_policy_owner(m)] or people[:1]
     if not owners:
         return
-    for role in ("contracts-lead", "contracts-manager", "contracts-sme", "wiki-editor"):
-        _grant(hub, role, owners if role != "contracts-sme" else people)
-    lead = next((m for m in _holders(hub, "contracts-lead") if m["id"] == cfg["lead"]), None) or _holders(hub, "contracts-lead")[0]
-    me = {"id": "pack:contracts", "kind": "automation", "name": "Demo", "status": "active"}
+    for role in ("sbir-lead", "sbir-manager", "sbir-sme", "wiki-editor"):
+        _grant(hub, role, owners if role != "sbir-sme" else people)
+    lead = next((m for m in _holders(hub, "sbir-lead") if m["id"] == cfg["lead"]), None) or _holders(hub, "sbir-lead")[0]
+    me = {"id": "pack:openteams-sbir", "kind": "automation", "name": "Demo", "status": "active"}
     pages = {p["title"]: p for p in hub.records.search("WikiPage", limit=None)}
 
     def page(title, body, parent):
         if title in pages:
             return pages[title]
-        data = {"title": title, "body": body.strip(), "status": "published", "keeper": lead["id"], **lb.pages.under(parent)}
+        data = {"title": title, "body": body.strip(), "status": "published", "keeper": lead["id"], **lb.sbir_pages.under(parent)}
         pages[title] = hub.create_record(me, "WikiPage", data)
         return pages[title]
 
-    home = lb.pages.ensure_space(hub, me, cfg, lead["id"])   # the organization's contracts space: each month's batch goes in it
+    home = lb.sbir_pages.ensure_space(hub, me, cfg, lead["id"])   # the organization's SBIR space: each month's batch goes in it
     who = " ".join(str((hub.organization or {}).get("name") or "").split()) or "We"
     for title, body in pages_as(who).items():
         if title in cfg["company_pages"]:
             page(title, body, home)
-    if hub.records.search("ContractBatch", limit=1):   # a batch is made already
+    if hub.records.search("SbirBatch", limit=1):   # a batch is made already
         return
     _earlier_batch(hub, cfg, lead)
-    hub.engine.start(lead, "contracts-monthly")
-    lb.collect.collect(hub, hub.engine.now())
+    hub.engine.start(lead, "openteams-sbir-monthly")
+    lb.sbir_collect.collect(hub, hub.engine.now())

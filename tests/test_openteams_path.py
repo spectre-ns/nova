@@ -72,10 +72,10 @@ def tool_lines(h, who, cid):
 # ----------------------------------------------------------------------------------------------- the overlay loads
 def test_the_overlay_loads_with_every_module_it_requires_and_the_connector_it_attaches():
     p = packmod.load("openteams")  # the code runs: the review's rule on unread words reads the github connector's table
-    assert [m.id for m in p.modules] == ["wiki", "contracts", "project-management", "dms", "crm"]
+    assert [m.id for m in p.modules] == ["wiki", "project-management", "dms", "crm"]
     assert [c.id for c in p.connectors] == ["github"] and p.connectors[0].module is not None
     assert hasattr(p.connectors[0].module, "demo_pulls")
-    assert set(p.internet["agents"]) == {RESEARCHER, REVIEWER, "contracts-analyst"}
+    assert set(p.internet["agents"]) == {RESEARCHER, REVIEWER, "sbir-analyst"}
     assert RESEARCHER not in p.internet.get("only", {})   # the researcher has both web tools, search and fetch
     github = p.connector_settings["github"]
     assert github["stand_in"] is True and github["repo"][0]["project"] == "COMM"
@@ -89,7 +89,7 @@ def test_there_is_one_researcher_on_opus_and_no_planner_as_a_member_a_role_a_ski
     assert not [m for m in p.members if gone in (m.get("roles") or []) or gone in (m.get("profile") or {}).get("skills", [])]
     assert not [t for t in p.models["hosted"] if gone in t["agents"]]
     on = {a: t["models"][0] for t in p.models["hosted"] for a in t["agents"]}
-    assert on == {a: "anthropic/claude-opus-5-5" for a in ("projects-researcher", "project-management-assistant", "pr-reviewer", "contracts-analyst")}
+    assert on == {a: "anthropic/claude-opus-5-5" for a in ("projects-researcher", "project-management-assistant", "pr-reviewer", "sbir-analyst")}
     (researcher,) = [m for m in p.members if m["id"] == RESEARCHER]
     assert researcher["profile"]["model"] == "anthropic/claude-opus-5-5" and researcher["sponsor"] == "jacob"
     assert sorted(researcher["roles"]) == sorted([RESEARCHER, "project-management-researcher"])
@@ -105,7 +105,7 @@ def test_each_agent_has_a_title_that_says_what_it_does_and_the_skills_name_the_b
         "config-assistant": "Explains how the organisation is set up and drafts changes to it",
         "projects-researcher": "Looks things up on the web and in Nova, plans work with you, and answers here",
         "pr-reviewer": "Reads a pull request you name and says what it found",
-        "contracts-analyst": "Reviews each month's new SBIR topics against what the company has done, and drafts applications"}
+        "sbir-analyst": "Reviews each month's new SBIR topics against what the company has done, and drafts applications"}
     assert len(set(titles.values())) == len(titles)
     words = {k: v.instructions for k, v in p.all_skills().items()}
     assert 'choose "Comment on this pull request"' in words["pr-reviewer"] and '"Send to GitHub"' in words["pr-reviewer"]
@@ -114,14 +114,14 @@ def test_each_agent_has_a_title_that_says_what_it_does_and_the_skills_name_the_b
 
 
 def test_the_hub_has_the_modules_their_types_and_workflows(team):
-    assert [m.id for m in team.pack.modules] == ["wiki", "contracts", "project-management", "dms", "crm"]
+    assert [m.id for m in team.pack.modules] == ["wiki", "project-management", "dms", "crm"]
     assert [c.id for c in team.pack.connectors] == ["github"] and not team.connector_problems
     assert team.record_type("GitHubPullRequest") is not None
     for wid in ("project-management-epic-plan", "project-management-research-page", "github-follow", "github-review", "github-comment",
                 "project-management-epic-close"):
         assert team.workflow(wid)[0].id == wid, wid
     # the two web agents hold the roles of the steps that read outside words, and the check of their workflows passes
-    assert {"project-management-researcher", "github-reviewer", "contracts-analyst"} <= team.web_roles()
+    assert {"project-management-researcher", "github-reviewer", "sbir-analyst"} <= team.web_roles()
     for wid in ("project-management-research-page", "github-review"):
         assert web_access.checked(team, team.workflow(wid)[0]) == [], wid
 

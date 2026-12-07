@@ -303,8 +303,10 @@ An overlay's `scripts/<name>.py` files are code, held to the same review as a mo
 code hash and digest, a script that differs from the one reviewed is not run, and a policy owner reviews it
 (`nova overlay review`) before another upgrades to it (`nova overlay upgrade`). Each runs in name order as a module of its
 own. They may declare the same tables as a module's code file ([A module's code](#a-modules-code-packpy)), under ids that
-start with the overlay's name (`openteams.sync`, `openteams-guard`), except `OUTSIDE` and `UNREAD`, which change what an
-agent may read unread and stay with modules.
+start with the overlay's name (`openteams.sync`, `openteams-guard`). `OUTSIDE` and `UNREAD` (what an agent may read unread)
+may be declared too, but only as literal tables written out in the file, as a module's pack.py does: they are read from the
+bytes that are hashed, without running them, so a review says what they are before any script runs, and an `UNREAD` may name
+only an action the scripts give themselves (`openteams.sbir-*` in `scripts/sbir_hooks.py` is the example).
 
 - **`scripts/demo.py`** defines `demo(hub)`, run by `nova init --overlay <name> --demo` after the modules' own demos, and
   `DEMO_REPLACES = ["inventory", ...]`: modules whose generic demos are not run, because this organization makes their records
@@ -321,12 +323,12 @@ builds on the module chooses its own, in its overlay's `pack.json`, without repl
 ```json
 {
   "types": {
-    "ContractProposal": {
-      "remark": "key is the \"ID\": the prefix of its records' keys (SBIR-1, SBIR-2...)",
-      "key": "SBIR",
-      "label": "SBIR proposal",
-      "plural": "SBIR proposals",
-      "summary": "A proposal for one SBIR topic."
+    "Document": {
+      "remark": "key is the \"ID\": the prefix of its records' keys (POL-1, POL-2...)",
+      "key": "POL",
+      "label": "Policy",
+      "plural": "Policies",
+      "summary": "A policy or procedure the company must follow."
     }
   }
 }
@@ -345,10 +347,8 @@ has (or ever gave its records), the organization's own code, and a **change of k
 key its records were given; it says which one to write). So an organization sets its key before its first record, and an
 existing organization that adopts a module's renamed type writes the key its records already have.
 
-The contracts module is the usual example: `ContractBatch` and `ContractProposal` are kinds of the core's `Page` (owned in the
-wiki: a batch by a space or a page, a proposal by its batch), and an overlay of an SBIR company names its key
-`"types": {"ContractProposal": {"key": "SBIR"}}`. They extend `Page` and not the wiki's `WikiPage`, so each keeps its own data class, states
-and workflow while sharing the wiki's tree.
+Document control is the usual example: a company that calls its controlled documents policies names the key it wants
+`"types": {"Document": {"key": "POL"}}`, and its policies are POL-1, POL-2 and so on where the module's own would be DOC-1, DOC-2.
 
 #### The pattern of a number series (`number`)
 
@@ -389,9 +389,9 @@ replacing the role:
 ```json
 {
   "role_words": {
-    "contracts-lead": {
-      "name": "SBIR lead",
-      "description": "Runs the monthly SBIR review."
+    "document-controller": {
+      "name": "Policy lead",
+      "description": "Keeps the company's policies and sees that each is read."
     }
   }
 }
@@ -415,8 +415,8 @@ A module (or a connector, in `connector`) may rename a record type in an upgrade
   "module": {
     "version": "8",
     "replaces_types": {
-      "ContractProposal": "SbirProposal",
-      "ContractBatch": "SbirBatch"
+      "Document": "PolicyDocument",
+      "Release": "ProjectRelease"
     }
   }
 }
@@ -437,8 +437,8 @@ approve; until then the active versions, which name the old type, work for the r
 setting `type_renames`), so a second rename of the same type finds its way.
 
 The upgrade is refused while the old type belongs to another module, or there are records of the new type already. The
-keys stay with the records: an organization that has `SBIR-1` says `"types": {"ContractProposal": {"key": "SBIR"}}` in its overlay (above),
-and the new type takes the key its records were given (the type's own default, `CP`, is what a new hub's records get).
+keys stay with the records: an organization that has `POL-1` says `"types": {"Document": {"key": "POL"}}` in its overlay (above),
+and the new type takes the key its records were given (the type's own default, `DOC`, is what a new hub's records get).
 Reached through `nova overlay upgrade`: the retype happens when the module is upgraded, the overlay's words come with the
 overlay's own upgrade, which a second policy owner approves.
 
@@ -805,7 +805,7 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   outside the tree (a space) sits at the top. Both given and different is the type's own check's to refuse (the wiki's
   `wiki.page-tree`). The tree's navigator lists the records outside it that own its pages (the wiki's spaces), in place of its top
   pages. A type under another keeps the parent's data class, lifecycle and parent field, so a kind of page with a class and states
-  of its own (the contracts module's SBIR batch) extends `Page` and says the same owners itself.
+  of its own extends `Page` and says the same owners itself.
 - **Links are permitted by the type.** A type lists the link kinds it permits and the types each may point at:
   `"links": {"blocks": ["Story", "Bug"]}` (or `"blocks": {"to": [...], "many": false, "back": "Blocked by"}`),
   or a `link` list of objects with `rel`, `to`, `many`, `label`, `help`, `back`; both are one list. A type under another has its
@@ -2093,7 +2093,7 @@ a POST, never the other (an unset or unnamed one is said in words and nothing is
 `outside.called` (the service, the method, the path without its query, the status), never a header, a token or a body. An agent
 that only answers is refused it, and no chat tool or MCP call reaches it.
 
-A service with no key (a public JSON API, core contract 1.14) is `hub.outside("sbir-gov", base="https://api.www.sbir.gov/public/api", public=True)`: no variable is named
+A service with no key (a public JSON API, core contract 1.14) is `hub.outside("weather", base="https://api.example.org/public/api", public=True)`: no variable is named
 (naming one with `public=True` is refused), a GET sends no `Authorization` header, a POST is refused (a public service is read only), and every other rule above
 still holds.
 

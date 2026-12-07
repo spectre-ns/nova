@@ -123,11 +123,6 @@ def test_a_script_joins_the_organization_under_the_overlay_s_name_only(tmp_path)
     (d / "scripts" / "automate.py").write_text('TICKS = {"other.run": {"every": 60, "run": lambda h, n: None}}\n')
     with pytest.raises(ValueError, match=r"TICKS: 'other.run' must start with the module's id"):
         packmod.load(str(d))
-    # what only a pack or a module's code may declare is refused in a script
-    for table in ("OUTSIDE", "UNREAD"):
-        (d / "scripts" / "automate.py").write_text(f'{table} = {{"harbour.x": 1}}\n')
-        with pytest.raises(ValueError, match=f"declares {table}"):
-            packmod.load(str(d))
     # two scripts do not declare the same id
     (d / "scripts" / "automate.py").write_text('ACTIONS = {"harbour.a": lambda *a: None}\n')
     (d / "scripts" / "more.py").write_text('ACTIONS = {"harbour.a": lambda *a: None}\n')
@@ -229,3 +224,52 @@ def test_a_demo_script_is_reviewed_like_the_rest(tmp_path):
     (d / "scripts" / "demo.py").write_text(DEMO + "\n# changed\n")
     again = Hub(state)
     assert again.pack_problem and again.pack.scripts is None
+
+
+OUTSIDE_AND_UNREAD = '''
+def act_say(engine, run, step, params, actor):
+    return {}
+
+
+ACTIONS = {"harbour.say": act_say}
+PROVIDERS = {"harbour-topic": lambda engine, run, step, member: {}}
+OUTSIDE = {"harbour-topic": "the words of a solicitation, written by strangers"}
+UNREAD = {"harbour.say": {"params": ["text"], "words": "says the agent's words as they are"}}
+'''
+
+
+def test_a_script_declares_outside_and_unread_as_literal_tables_read_from_its_bytes(tmp_path):
+    d = _overlay(tmp_path, {"say.py": OUTSIDE_AND_UNREAD})
+    read = packmod.load(str(d), run_code=False)       # not run: read from the bytes that are hashed, as a module's are
+    assert read.outside_read == {"harbour-topic": "the words of a solicitation, written by strangers"}
+    assert read.unread_read == {"harbour.say": {"params": ["text"], "words": "says the agent's words as they are"}} and not read.outside
+    ran = packmod.load(str(d))                         # run: what runs is what was declared
+    assert ran.outside == ran.outside_read and ran.unread == ran.unread_read and "harbour.say" in ran.actions
+    from nova import web_access
+    assert web_access.outside_of(ran) == ran.outside and web_access.unread_of(ran) == ran.unread
+
+
+def test_what_a_script_declares_as_outside_or_unread_must_be_a_literal_that_is_what_runs_and_its_own(tmp_path):
+    d = _overlay(tmp_path, {"say.py": OUTSIDE_AND_UNREAD})
+    # built in code: refused where it runs
+    (d / "scripts" / "say.py").write_text(OUTSIDE_AND_UNREAD.replace('OUTSIDE = {"harbour-topic": "the words of a solicitation, written by strangers"}',
+                                                                      'OUTSIDE = dict([("harbour-topic", "built in code")])'))
+    with pytest.raises(ValueError, match="builds OUTSIDE in code"):
+        packmod.load(str(d))
+    # a table that changes as the code runs is not what a reviewer read
+    (d / "scripts" / "say.py").write_text(OUTSIDE_AND_UNREAD + 'OUTSIDE["harbour-more"] = "added later"\n')
+    with pytest.raises(ValueError, match="OUTSIDE as pack.py runs it is not the literal table it declares"):
+        packmod.load(str(d))
+    # an UNREAD names only an action the scripts give themselves, never a core action or another part's
+    (d / "scripts" / "say.py").write_text(OUTSIDE_AND_UNREAD.replace('UNREAD = {"harbour.say"', 'UNREAD = {"harbour.other"'))
+    with pytest.raises(ValueError, match="UNREAD lists harbour.other"):
+        packmod.load(str(d))
+    # ids are the overlay's own
+    (d / "scripts" / "say.py").write_text(OUTSIDE_AND_UNREAD.replace('OUTSIDE = {"harbour-topic"', 'OUTSIDE = {"other-topic"'))
+    with pytest.raises(ValueError, match="OUTSIDE 'other-topic' must start with the overlay's name"):
+        packmod.load(str(d))
+    # two scripts do not declare the same id
+    (d / "scripts" / "say.py").write_text(OUTSIDE_AND_UNREAD)
+    (d / "scripts" / "more.py").write_text('OUTSIDE = {"harbour-topic": "again"}\n')
+    with pytest.raises(ValueError, match="OUTSIDE harbour-topic is declared by more than one script"):
+        packmod.load(str(d))

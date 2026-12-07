@@ -1,7 +1,8 @@
 """The hard rules on what an agent hands in (a review, an application) and on a person's decision on a draft, and the start's
-own words. A guard reads and never writes. The two skills' guards (``GUARDS["contracts-review"]``, ``["contracts-application"]``) are
+own words. A guard reads and never writes. The two skills' guards (``GUARDS["openteams-sbir-review"]``, ``["openteams-sbir-application"]``) are
 given every answer of every step that names the skill, so they tell the steps apart by the step's id."""
 
+import types
 import re
 
 MAX_BODY = 30000         # characters of a drafted page
@@ -22,7 +23,8 @@ KEEPS = {"read": "keep", "read-again": "keep-again"}
 
 
 def _lb():
-    return lib   # noqa: F821
+    """The overlay's SBIR scripts by their short names (``config``, ``source``...)."""
+    return types.SimpleNamespace(**{k[5:]: v for k, v in vars(scripts).items() if k.startswith("sbir_")})   # noqa: F821
 
 
 def _trim(address: str) -> str:
@@ -83,7 +85,7 @@ def _text_problems(body: str, allowed: set, pages: list[dict], limit: int, what:
 
 
 def _pages(ctx) -> list[dict]:
-    got = ((ctx or {}).get("context") or {}).get("provider:contracts-pages") or {}
+    got = ((ctx or {}).get("context") or {}).get("provider:openteams-sbir-pages") or {}
     return [p for p in got.get("pages") or [] if isinstance(p, dict)]
 
 
@@ -107,13 +109,13 @@ def review_draft(values, ctx, hub) -> list[str]:
         problems.append("write the review: body is empty")
     if len(gaps) > MAX_GAPS:
         problems.append(f"gaps is longer than {MAX_GAPS} characters: say what you could not establish in a few sentences")
-    _, batch = _record(hub, ctx, "ContractBatch")
+    _, batch = _record(hub, ctx, "SbirBatch")
     if batch is None:
         return problems
     problems += _text_problems(title, _lb().collect.snapshot_links(hub, batch), _pages(ctx), MAX_BODY, "the headline")
     rows = batch.get("topics") or []
     ids = _lb().source.row_ids(rows)   # a topic's number, or SOLICITATION/TOPIC where two rows share a number
-    shown = (((ctx.get("context") or {}).get("provider:contracts-batch") or {}).get("shown"))
+    shown = (((ctx.get("context") or {}).get("provider:openteams-sbir-batch") or {}).get("shown"))
     wanted = [i for i in ids if shown is None or i in shown]   # what the agent was shown: it assesses these, and no others
     seen: dict = {}
     for line in assessment_lines(values.get("assessments")):
@@ -162,7 +164,7 @@ def application_draft(values, ctx, hub) -> list[str]:
         problems.append("write the application: body is empty")
     if len(gaps) > MAX_GAPS:
         problems.append(f"gaps is longer than {MAX_GAPS} characters: say what you could not establish in a few sentences")
-    ref, prop = _record(hub, ctx, "ContractProposal")
+    ref, prop = _record(hub, ctx, "SbirProposal")
     if prop is not None:
         from nova import schema
         batch = schema.ref_of(prop.get("batch"))
@@ -185,11 +187,11 @@ def _kept(hub, rec: dict) -> bool:
 def decision(values, ctx, hub) -> list[str]:
     """The person's answer on a draft or a batch: what must hold before it is taken, in words (the edge they chose is
     ``outcome``): the export is readable and holds new topics (``loaded``), a review is kept once (``keep``), and accepting
-    the batch has the topics assigned on its page (``lib/assign.py``: at least one, each to an SME, none twice)."""
+    the batch has the topics assigned on its page (``scripts/sbir_assign.py``: at least one, each to an SME, none twice)."""
     step, outcome = _step(ctx), str(values.get("outcome") or "")
     if hub is None or DECISIONS.get(step) != outcome:
         return []
-    _, batch = _record(hub, ctx, "ContractBatch")
+    _, batch = _record(hub, ctx, "SbirBatch")
     if batch is None:
         return []
     if outcome == "loaded":
@@ -207,19 +209,19 @@ def keep_application(values, ctx, hub) -> list[str]:
     """Keeping the application is refused once the proposal's body is kept."""
     if hub is None or KEEPS.get(_step(ctx)) != values.get("outcome"):
         return []
-    _, prop = _record(hub, ctx, "ContractProposal")
+    _, prop = _record(hub, ctx, "SbirProposal")
     return ["The application is already kept on this page: choose Drop it."] if prop and _kept(hub, prop) else []
 
 
 def guard_review(values, ctx, hub=None):
-    """``GUARDS["contracts-review"]``: the agent's review (steps ``review`` and ``redo``), or the person's decisions on the batch."""
+    """``GUARDS["openteams-sbir-review"]``: the agent's review (steps ``review`` and ``redo``), or the person's decisions on the batch."""
     if _step(ctx) in AGENT_REVIEW and "outcome" not in values and hub is not None:
         return review_draft(values, ctx, hub)
     return decision(values, ctx, hub)
 
 
 def guard_application(values, ctx, hub=None):
-    """``GUARDS["contracts-application"]``: the agent's application (steps ``draft`` and ``redo``), or the SME's decision on it."""
+    """``GUARDS["openteams-sbir-application"]``: the agent's application (steps ``draft`` and ``redo``), or the SME's decision on it."""
     if _step(ctx) in AGENT_APPLICATION and "outcome" not in values and hub is not None:
         return application_draft(values, ctx, hub)
     return keep_application(values, ctx, hub)
@@ -239,8 +241,8 @@ def start_allowed(values, ctx, hub=None) -> list[str]:
     if (ctx.get("by") or {}).get("kind") != "person":
         return []
     period = cf.month_of(hub)
-    have = next((b for b in hub.records.search("ContractBatch", limit=None) if b.get("period") == period), None)
+    have = next((b for b in hub.records.search("SbirBatch", limit=None) if b.get("period") == period), None)
     if have:
-        key = hub.key_of(f"ContractBatch/{have['id']}") or have["id"]
+        key = hub.key_of(f"SbirBatch/{have['id']}") or have["id"]
         return [f"{cf.month_words(period)} already has its batch ({key}): there is one a month. Open it to see where it is."]
     return []

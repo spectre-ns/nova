@@ -340,23 +340,25 @@ def test_the_words_a_module_lets_go_unread_are_shown_to_whoever_reviews_it_on_th
         hub, server, monkeypatch, capsys):
     """Rule: where owners approve a module, before they sign, they are told what its code lets send an agent's words
     unread and whose text it takes as strangers': its page, ``module review`` and ``pack review``."""
-    from nova import cli
-    code, page = call(server, "GET", "/modules/contracts", token(hub, "rana"))
+    from nova import cli, web_access
     import html
-    page = html.unescape(page)
-    assert code == 200 and "sends an agent's words unread, or reads words strangers wrote" in page
-    assert "written by the agency" in page and "contracts-topic" in page
-    code, page = call(server, "GET", "/modules/dms", token(hub, "rana"))
-    assert code == 200 and "words unread" not in html.unescape(page)  # a module with none says nothing
     monkeypatch.setattr(cli, "build_hub", lambda args, pack=None: hub)
-    cli.main(["module", "review", "contracts", "--as", "dr-amara"])
-    said = capsys.readouterr().out
-    assert said.index("written by the agency") < said.index("reviewed contracts")
-    assert "outside: contracts-topic" in said
-    cli.main(["module", "review", "dms", "--as", "dr-amara"])
+    said_unread = ["unread: shop.say (text): says what it is given", "outside: shop-topic: written by the shop's suppliers"]
+    with monkeypatch.context() as patch:  # a module whose code declares both (the files on disk are read by unread_declared)
+        patch.setattr(web_access, "unread_declared", lambda pack: said_unread if pack.id == "dms" else [])
+        code, page = call(server, "GET", "/modules/dms", token(hub, "rana"))
+        page = html.unescape(page)
+        assert code == 200 and "sends an agent's words unread, or reads words strangers wrote" in page
+        assert "says what it is given" in page and "shop-topic" in page
+        code, page = call(server, "GET", "/modules/qms", token(hub, "rana"))
+        assert code == 200 and "words unread" not in html.unescape(page)  # a module with none says nothing
+        cli.main(["module", "review", "dms", "--as", "dr-amara"])
+        said = capsys.readouterr().out
+        assert said.index("says what it is given") < said.index("reviewed dms")
+        assert "outside: shop-topic" in said
+    cli.main(["module", "review", "qms", "--as", "dr-amara"])
     assert "strangers wrote" not in capsys.readouterr().out
     # the organization pack on disk: its own code is read the same way before the signature
-    from nova import web_access
     seen = []
     monkeypatch.setattr(web_access, "unread_declared", lambda pack: seen.append(pack.id) or ["unread: shop.say (text): says it"])
     cli.main(["pack", "review", "--as", "rana"])

@@ -431,7 +431,7 @@ draft, and an issue assigned to the agent. `nova agents run --once` lets them do
 owner) and the first four people of the organization, one person counted once (on harbourview Dr. Amara, Dr. Liam, Jo and
 Noor), though it is open and everyone sees it anyway; Operations lists three, as above.
 
-`nova init --overlay openteams --demo` (an overlay on the base organization that requires this module, the wiki, contracts, document control and relationships, and attaches the github connector; its demo is `scripts/demo.py`) makes three projects
+`nova init --overlay openteams --demo` (an overlay on the base organization that requires this module, the wiki, document control and relationships, runs SBIR opportunities of its own on the wiki ([openteams-sbir.md](openteams-sbir.md)), and attaches the github connector; its demo is `scripts/demo.py`) makes three projects
 of its own instead: Lakeshore reporting migration (`LAKE`, a client engagement, **private** to its lead, two engineers and
 the assistant agent, with a review on each issue), Internal platform (`PLAT`, open, with three sprints and triage on) and
 Community release (`COMM`, open, with a release out and one on its way). The other example overlays keep the module out of their

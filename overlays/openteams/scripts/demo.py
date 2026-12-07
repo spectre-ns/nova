@@ -6,6 +6,9 @@ work with no model and no network: a researcher's kept answer and a plan made wi
 from the plan, an epic whose stories are followed by pull requests in every state (GitHub is the connector's stand-in),
 and an epic one story from closing.
 
+The SBIR opportunities have their demo in sbir_demo.py (the company's capability and past-performance pages and two
+batches), made last.
+
 It names no member: the demo reaches the people by their roles, and makes only what the modules and connectors the
 overlay requires and attaches can hold."""
 
@@ -81,6 +84,8 @@ def demo(hub) -> None:
         _documents(hub, owners)
     if _runs(hub, "crm"):
         _contacts(hub, make, owners, keeper)
+    if _runs(hub, "wiki"):  # the SBIR opportunities (scripts/sbir_demo.py), last: they sit in a wiki space of their own
+        scripts.sbir_demo.make(hub)  # noqa: F821
 
 
 # ------------------------------------------------------------------------------------------------------ projects

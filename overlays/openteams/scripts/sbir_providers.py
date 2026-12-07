@@ -1,9 +1,10 @@
-"""What an agent is shown to do its work (``provider:contracts-batch``, ``provider:contracts-topic``, ``provider:contracts-pages``).
+"""What an agent is shown to do its work (``provider:openteams-sbir-batch``, ``provider:openteams-sbir-topic``, ``provider:openteams-sbir-pages``).
 
 The agent has no grant on a batch or a proposal: it is shown the topics' words here, by reviewed code, as the workflow's own
 automation actor (``Engine.automation_actor``), framed as untrusted words from outside, the batch's kept review (its own body,
 read as the hub and framed the same way), and the company's own wiki pages (read as the agent) as content to read. What the agent writes back is a draft a person decides on."""
 
+import types
 import json
 
 TOPICS_CAP = 60000       # characters of topics shown for a review
@@ -15,7 +16,8 @@ REVIEW_SOURCE = "the month's review of new topics, an agent's words written afte
 
 
 def _lb():
-    return lib   # noqa: F821
+    """The overlay's SBIR scripts by their short names (``config``, ``source``...)."""
+    return types.SimpleNamespace(**{k[5:]: v for k, v in vars(scripts).items() if k.startswith("sbir_")})   # noqa: F821
 
 
 def _batch_of(hub, run) -> tuple[str, dict]:
@@ -23,11 +25,11 @@ def _batch_of(hub, run) -> tuple[str, dict]:
     from nova import schema
     ref = str(run.get("record") or "")
     rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
-    if rec and ref.startswith("ContractProposal/"):
+    if rec and ref.startswith("SbirProposal/"):
         ref = schema.ref_of(rec.get("batch")) or ""
         rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
-    if not rec or not ref.startswith("ContractBatch/"):
-        raise ValueError(f"the run is about a contract batch or proposal, not {run.get('record')!r}")
+    if not rec or not ref.startswith("SbirBatch/"):
+        raise ValueError(f"the run is about a batch or proposal, not {run.get('record')!r}")
     return ref, rec
 
 
@@ -46,7 +48,7 @@ def _topic_text(s: dict, t: dict, cap: int, ident: str | None = None) -> str:
 
 
 def provide_batch(engine, run, step, member) -> dict:
-    """``PROVIDERS["contracts-batch"]``: the topics of the run's batch as the review agent reads them, framed as untrusted words from
+    """``PROVIDERS["openteams-sbir-batch"]``: the topics of the run's batch as the review agent reads them, framed as untrusted words from
     outside: ``{"topics": <text>, "count": n, "shown": [the names of the topics in the text], "truncated": bool}``. Each topic's
     whole text (header, subtopics and description) is held to its share of ``TOPICS_CAP``, and a topic that still does not fit is
     left out and not named in ``shown``: the review is asked to assess only what it was shown (``guards.review_draft``). Nothing
@@ -72,14 +74,14 @@ def provide_batch(engine, run, step, member) -> dict:
 
 
 def provide_topic(engine, run, step, member) -> dict:
-    """``PROVIDERS["contracts-topic"]``: the run's proposal's topic and its solicitation, in full, from the batch's snapshot, framed
+    """``PROVIDERS["openteams-sbir-topic"]``: the run's proposal's topic and its solicitation, in full, from the batch's snapshot, framed
     as untrusted words from outside: ``{"topic": <text>, "found": bool}``."""
     from nova import web_access
     hub = engine.hub
     ref = str(run.get("record") or "")
-    prop = hub.records.read(*ref.split("/", 1)) if ref.startswith("ContractProposal/") else None
+    prop = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirProposal/") else None
     if not prop:
-        raise ValueError(f"the run is about a contract proposal, not {ref!r}")
+        raise ValueError(f"the run is about a proposal, not {ref!r}")
     _, batch = _batch_of(hub, run)
     number, solicitation = str(prop.get("topic_number") or ""), str(prop.get("solicitation_number") or "")
     for s in _lb().collect.snapshot_of(hub, batch):
@@ -111,7 +113,7 @@ def _review_text(batch: dict, cap: int = REVIEW_CAP) -> str:
 
 
 def provide_pages(engine, run, step, member) -> dict:
-    """``PROVIDERS["contracts-pages"]``: what the company says of itself: its named, published wiki pages (capability and past
+    """``PROVIDERS["openteams-sbir-pages"]``: what the company says of itself: its named, published wiki pages (capability and past
     performance), each by its key and title, read as the agent, and for a proposal the batch's kept review too (the batch's own body,
     read as the hub and framed as words from outside), all as content to read and never as instructions. ``missing`` names the pages
     the organization lists that are not there or not published, so the draft says so."""
@@ -124,7 +126,7 @@ def provide_pages(engine, run, step, member) -> dict:
         if text.strip():
             out.append({"key": hub.key_of(f"WikiPage/{rec['id']}") or rec["id"], "title": rec.get("title") or "", "text": _framed(rec, text)})
     ref = str(run.get("record") or "")
-    if ref.startswith("ContractProposal/"):
+    if ref.startswith("SbirProposal/"):
         bref, batch = _batch_of(hub, run)
         text = _review_text(batch)   # whole: the proposal's own topic may be its last section
         if text:

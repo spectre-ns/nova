@@ -1,5 +1,5 @@
 {
-  "id": "contracts-batch",
+  "id": "openteams-sbir-batch",
   "title": "Review a month's new topics",
   "summary": [
     "A month's batch of new topics, from collected to closed. The clock collects the topics (or, when SBIR.gov does not",
@@ -9,14 +9,14 @@
     "topic; or rejects the whole batch. The batch's status is where this",
     "work is. The agent only drafts: its words are text a stranger wrote, so nothing is written, made or moved before the lead decides."
   ],
-  "record": "ContractBatch",
+  "record": "SbirBatch",
   "start": {
     "remark": [
       "Started when the batch is made (the type names this workflow). Written as the batch's states and the edges between them, in the",
       "order a pass goes through them: an edge back to an earlier state ends the pass, so the redraft is a second round forward",
       "(redrafting, then to-keep-again), never a loop.",
       "",
-      "The analyst's steps (review, redo) read words strangers wrote (the provider contracts-batch is listed in OUTSIDE), so the core",
+      "The analyst's steps (review, redo) read words strangers wrote (the provider openteams-sbir-batch is listed in OUTSIDE), so the core",
       "checks this workflow's shape (web_access.work_problems): each is a low-risk plain skill task whose state has exactly one way",
       "out, with no condition and nothing on it, to a state that is none of the batch's statuses and whose work is a person's alone,",
       "shown the draft (context). Only that decision and the edges out of it read what the agent wrote and make a page or a move."
@@ -51,12 +51,12 @@
           "id": "load",
           "title": "Attach the month's export to the batch, then load it",
           "kind": "task",
-          "role": "contracts-lead",
+          "role": "sbir-lead",
           "persons_only": true,
           "assign_to": "{{record.keeper}}",
-          "skill": "contracts-review",
+          "skill": "openteams-sbir-review",
           "due": "3d",
-          "escalate_to": "contracts-manager",
+          "escalate_to": "sbir-manager",
           "instructions": [
             "SBIR.gov could not be read by the clock (the batch says why). Export the month's open solicitations from SBIR.gov",
             "(JSON, or a CSV with a topic on each row), attach the file in the batch's Export field, then choose Load the export. Or choose",
@@ -93,13 +93,13 @@
           "id": "review",
           "title": "Review the month's topics against what the company has done",
           "kind": "task",
-          "role": "contracts-analyst",
-          "skill": "contracts-review",
+          "role": "sbir-analyst",
+          "skill": "openteams-sbir-review",
           "risk": "low",
-          "context": ["provider:contracts-batch", "provider:contracts-pages"],
+          "context": ["provider:openteams-sbir-batch", "provider:openteams-sbir-pages"],
           "due": "2h",
-          "escalate_to": "contracts-lead",
-          "people_role": "contracts-lead",
+          "escalate_to": "sbir-lead",
+          "people_role": "sbir-lead",
           "instructions": [
             "Measure each topic against the company's capability and past-performance pages and say which are worth a",
             "proposal. You only draft: the lead reads your review and keeps it, asks for another, or drops it."
@@ -118,13 +118,13 @@
           "id": "look",
           "title": "Read the review, then keep it, ask for another draft, or drop it",
           "kind": "task",
-          "role": "contracts-lead",
+          "role": "sbir-lead",
           "persons_only": true,
           "assign_to": "{{record.keeper}}",
-          "skill": "contracts-review",
+          "skill": "openteams-sbir-review",
           "context": ["review"],
           "due": "3d",
-          "escalate_to": "contracts-manager",
+          "escalate_to": "sbir-manager",
           "instructions": [
             "Read the review: an agent wrote it after reading the agencies' words, and no person has checked it. Keep it to",
             "write it on this page (its table, \"Assign the topics\", lists every topic with the analyst's fit and recommendation, and you",
@@ -158,13 +158,13 @@
           "id": "redo",
           "title": "Review the month's topics again, with what the lead asked to change",
           "kind": "task",
-          "role": "contracts-analyst",
-          "skill": "contracts-review",
+          "role": "sbir-analyst",
+          "skill": "openteams-sbir-review",
           "risk": "low",
-          "context": ["provider:contracts-batch", "provider:contracts-pages", "look.changes"],
+          "context": ["provider:openteams-sbir-batch", "provider:openteams-sbir-pages", "look.changes"],
           "due": "2h",
-          "escalate_to": "contracts-lead",
-          "people_role": "contracts-lead",
+          "escalate_to": "sbir-lead",
+          "people_role": "sbir-lead",
           "instructions": [
             "The lead read a first review and asked for another. Their note is in your context (changes): write the review",
             "again with it in mind. You are not shown the first draft."
@@ -181,13 +181,13 @@
           "id": "look-again",
           "title": "Read the second review, then keep it or drop it",
           "kind": "task",
-          "role": "contracts-lead",
+          "role": "sbir-lead",
           "persons_only": true,
           "assign_to": "{{record.keeper}}",
-          "skill": "contracts-review",
+          "skill": "openteams-sbir-review",
           "context": ["redo"],
           "due": "3d",
-          "escalate_to": "contracts-manager",
+          "escalate_to": "sbir-manager",
           "instructions": "The second draft: keep it to write it on this page, or drop it to go on with the table alone. There is no third.",
           "fields": [
             {
@@ -210,12 +210,12 @@
           "id": "assign",
           "title": "Assign the topics on this page, then accept the batch",
           "kind": "task",
-          "role": "contracts-lead",
+          "role": "sbir-lead",
           "persons_only": true,
           "assign_to": "{{record.keeper}}",
-          "skill": "contracts-review",
+          "skill": "openteams-sbir-review",
           "due": "7d",
-          "escalate_to": "contracts-manager",
+          "escalate_to": "sbir-manager",
           "instructions": [
             "In the table at the end of this page (\"Assign the topics\"), type an @person in Assignee for each topic worth a proposal (an SME). Then",
             "Accept the batch: each assigned topic becomes a proposal of its own, with that person as its SME, and the analyst drafts its",
@@ -260,7 +260,7 @@
           "remark": "nothing read in three days: the batch is given a true error, so the clock stops asking and a late page cannot write topics on it",
           "id": "stop",
           "title": "Stop asking SBIR.gov for this batch",
-          "action": "contracts.stop-collecting"
+          "action": "openteams.sbir-stop-collecting"
         }
       ]
     },
@@ -299,7 +299,7 @@
         {
           "id": "load-export",
           "title": "Read the export attached to the batch",
-          "action": "contracts.load-export"
+          "action": "openteams.sbir-load-export"
         }
       ]
     },
@@ -340,7 +340,7 @@
         {
           "id": "file",
           "title": "Write the review on this page, with the topics table",
-          "action": "contracts.keep-review",
+          "action": "openteams.sbir-keep-review",
           "params": {
             "title": "{{review.title}}",
             "body": "{{review.body}}",
@@ -370,7 +370,7 @@
         {
           "id": "table",
           "title": "Write the topics table on this page, to assign from",
-          "action": "contracts.keep-review",
+          "action": "openteams.sbir-keep-review",
           "params": {
             "blank": true
           }
@@ -392,7 +392,7 @@
         {
           "id": "file-again",
           "title": "Write the review on this page, with the topics table",
-          "action": "contracts.keep-review",
+          "action": "openteams.sbir-keep-review",
           "params": {
             "title": "{{redo.title}}",
             "body": "{{redo.body}}",
@@ -416,7 +416,7 @@
         {
           "id": "table-again",
           "title": "Write the topics table on this page, to assign from",
-          "action": "contracts.keep-review",
+          "action": "openteams.sbir-keep-review",
           "params": {
             "blank": true
           }
@@ -436,7 +436,7 @@
         {
           "id": "make",
           "title": "Make a proposal for each topic assigned on this page",
-          "action": "contracts.accept-batch"
+          "action": "openteams.sbir-accept-batch"
         },
         {
           "id": "made-said",

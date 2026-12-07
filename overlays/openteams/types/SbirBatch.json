@@ -1,37 +1,35 @@
 {
   "remark": [
-    "One month's batch of new solicitation topics (SBIR and STTR ones, for instance), a page in the wiki tree, owned by the organization's contracts space ([organization.contracts] space, a",
+    "One month's batch of new solicitation topics (SBIR and STTR ones, for instance), a page in the wiki tree, owned by the organization's SBIR space ([organization.sbir] space, a",
     "wiki space) or by a wiki page it sits under.",
-    "The batch is made by the monthly workflow (contracts-monthly), filled by the clock's collection (or from an export a person",
+    "The batch is made by the monthly workflow (openteams-sbir-monthly), filled by the clock's collection (or from an export a person",
     "attaches), reviewed by the analyst agent and the lead, and closed once the lead has assigned the topics to pursue on the",
     "batch's own page (an @person in each topic's Assignee; each is a proposal of its own) and accepted the batch, or rejected it.",
-    "Its status is where the batch's own workflow, contracts-batch, has it. Every word a solicitation says in it is written by a",
-    "stranger: people read it, an agent is only ever shown it through the module's provider. Its class is contracts, so a reader who",
-    "may not read the contracts class sees it nowhere in the tree.",
+    "Its status is where the batch's own workflow, openteams-sbir-batch, has it. Every word a solicitation says in it is written by a",
+    "stranger: people read it, an agent is only ever shown it through the overlay's provider. Its class is sbir, so a reader who",
+    "may not read the sbir class sees it nowhere in the tree.",
     "extends: a page in the wiki tree, with its own class, key, statuses and workflow (a kind of Page, not of WikiPage: a",
     "batch keeps its class, its states and its workflow, which a type under WikiPage could not)",
-    "owner: a space, or the wiki page it sits under (its parent): the same owners as a wiki page",
-    "key: the organization chooses its own (the overlay says types.ContractBatch key = \"SBIRB\", say)",
-    "label: and its own words, in the overlay: types.ContractBatch label, plural, summary"
+    "owner: a space, or the wiki page it sits under (its parent): the same owners as a wiki page"
   ],
-  "id": "ContractBatch",
+  "id": "SbirBatch",
   "extends": "Page",
   "owner": ["WikiSpace", "WikiPage"],
-  "key": "CB",
-  "label": "Contract batch",
-  "plural": "Contract batches",
-  "data_class": "contracts",
+  "key": "SBIRB",
+  "label": "SBIR batch",
+  "plural": "SBIR batches",
+  "data_class": "sbir",
   "flag": "status",
   "order": 50,
   "title": "{title}",
   "workflow": {
-    "id": "contracts-batch"
+    "id": "openteams-sbir-batch"
   },
   "summary": "A month's new solicitation topics: the analyst's review and the topics table, where the lead assigns each topic.",
   "check": [
     {
       "remark": "code: owned by the page or the batch it sits under, or by a wiki space at the top",
-      "code": "contracts.owned-in-tree"
+      "code": "openteams.sbir-owned-in-tree"
     }
   ],
   "field": [
@@ -39,7 +37,7 @@
       "name": "title",
       "by": "workflow",
       "max_length": 200,
-      "help": "Contract topics: December 2026 (the organization's own name for its contracts, then the month), written when the batch is made"
+      "help": "SBIR topics: December 2026 (the organization's own name for its SBIR work, then the month), written when the batch is made"
     },
     {
       "name": "parent",
@@ -69,7 +67,7 @@
       "label": "Lead",
       "type": "member",
       "by": "workflow",
-      "roles": ["contracts-lead"],
+      "roles": ["sbir-lead"],
       "help": "who keeps the review and assigns the topics: taken from the organization's settings when the batch is made"
     },
     {

@@ -2,11 +2,12 @@
 
 The lead keeps the analyst's review as the batch's body, whose last part, "Assign the topics", is a table with a row for each
 topic of the batch and an empty Assignee. They put an ``@person`` in the Assignee of each topic to pursue, in the page's editor,
-then accept the batch (``contracts.accept-batch``): the body is read as it stands at that moment (what is being typed included), each
-topic with an ``@member`` who holds ``contracts-sme`` becomes one proposal (that member its SME), the proposals' keys are written back
+then accept the batch (``openteams.sbir-accept-batch``): the body is read as it stands at that moment (what is being typed included), each
+topic with an ``@member`` who holds ``sbir-sme`` becomes one proposal (that member its SME), the proposals' keys are written back
 into the table as a Proposal column, and the batch closes. The rules on what is accepted (``problems``) are the product's own: they refuse in words before anything is made,
 at the lead's decision (``guards.decision``) and again here."""
 
+import types
 import re
 
 
@@ -19,7 +20,8 @@ CELL_BREAK = re.compile(r"\|(?![^\[\]\n]*\]\])")   # a "|" that is not the alias
 
 
 def _lb():
-    return lib   # noqa: F821
+    """The overlay's SBIR scripts by their short names (``config``, ``source``...)."""
+    return types.SimpleNamespace(**{k[5:]: v for k, v in vars(scripts).items() if k.startswith("sbir_")})   # noqa: F821
 
 
 # ------------------------------------------------------------------------------------------------------ the table
@@ -91,7 +93,7 @@ def current_text(hub, batch: dict) -> str:
     """The batch's body as it stands now: what a person is typing in the editor (saved only every little while) when someone
     has it open, else what is saved."""
     from nova.live import live_of
-    s = live_of(hub).session(f"ContractBatch/{batch['id']}", "body")
+    s = live_of(hub).session(f"SbirBatch/{batch['id']}", "body")
     if s and not s.get("ended") and isinstance(s.get("text"), str):
         return s["text"]
     return str(batch.get("body") or "")
@@ -102,7 +104,7 @@ def flush(hub, batch: dict) -> None:
     the body read next is the page the lead sees."""
     from nova.live import live_of
     live = live_of(hub)
-    s = live.session(f"ContractBatch/{batch['id']}", "body")
+    s = live.session(f"SbirBatch/{batch['id']}", "body")
     if s and not s.get("ended"):
         live.checkpoint(s, None, "the batch was accepted")
 
@@ -111,7 +113,7 @@ def flush(hub, batch: dict) -> None:
 def problems(hub, batch: dict, text: str | None = None) -> tuple[list[tuple[dict, str, str]], list[str]]:
     """``(assignments, problems)`` for accepting ``batch``: the assignments are ``(batch row, member id, the row's id)`` in the batch's order,
     and the problems say, in words, what is wrong (nothing is assigned, an assignee is not an active member holding
-    ``contracts-sme``, a row names a topic that is not in the batch, a topic is assigned twice). ``text``: the page's words (as
+    ``sbir-sme``, a row names a topic that is not in the batch, a topic is assigned twice). ``text``: the page's words (as
     they stand now when not given)."""
     from nova.mentions import mentioned_ids
     lb = _lb()
@@ -121,7 +123,7 @@ def problems(hub, batch: dict, text: str | None = None) -> tuple[list[tuple[dict
     found = rows_of(current_text(hub, batch) if text is None else text)
     if found is None:
         return [], [f"This page has no topics table (a table with Topic and Assignee columns). Put one back, with {HOW[0].lower()}{HOW[1:]}"]
-    holders = {m["id"] for m in hub.active_holders("contracts-sme")}
+    holders = {m["id"] for m in hub.active_holders("sbir-sme")}
     out: dict[int, tuple[str, str]] = {}
     bad: list[str] = []
     for r in found:
@@ -195,7 +197,7 @@ def write_back(body: str, keys: dict[str, str]) -> str:
 
 
 def act_accept_batch(engine, run, step, params, actor):
-    """``contracts.accept-batch``: the accept edge of the batch. Reads the batch's own body as it stands now (what is being typed
+    """``openteams.sbir-accept-batch``: the accept edge of the batch. Reads the batch's own body as it stands now (what is being typed
     is saved first), refuses in words what the rules above refuse, makes one proposal for each assigned topic (its topic, fit and
     reason from the batch's row, ``sme`` the assignee, ``batch`` this batch: the proposal's own workflow starts as for any
     proposal, and each sits under the batch), and writes the proposals' keys back into the body's table as a Proposal column,
@@ -203,9 +205,9 @@ def act_accept_batch(engine, run, step, params, actor):
     from nova.hub import Denied, Invalid, NotFound
     hub = engine.hub
     ref = str(run.get("record") or "")
-    batch = hub.records.read(*ref.split("/", 1)) if ref.startswith("ContractBatch/") else None
+    batch = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirBatch/") else None
     if not batch:
-        raise ValueError("contracts.accept-batch: the run is about a contract batch")
+        raise ValueError("openteams.sbir-accept-batch: the run is about a batch")
     flush(hub, batch)
     batch = hub.records.read(*ref.split("/", 1))
     picks, bad = problems(hub, batch, str(batch.get("body") or ""))
@@ -216,8 +218,8 @@ def act_accept_batch(engine, run, step, params, actor):
     for row, sme, ident in picks:
         data = {k: row[k] for k in PROPOSAL_FIELDS if row.get(k) not in (None, "")}
         data.update({"batch": {"reference": ref}, "sme": sme})
-        rec = hub.create_record(actor, "ContractProposal", data, run_id=run["id"], origin=origin)
-        pref = f"ContractProposal/{rec['id']}"
+        rec = hub.create_record(actor, "SbirProposal", data, run_id=run["id"], origin=origin)
+        pref = f"SbirProposal/{rec['id']}"
         made.append(pref)
         keys[_name(ident)] = hub.key_of(pref) or rec["id"]
     shown = ", ".join(keys.values())

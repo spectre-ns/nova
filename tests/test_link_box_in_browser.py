@@ -32,16 +32,16 @@ const row = (target, w) => ({ target, words: w, about: "x" });
   try {
     picker.open(true);
     // the order: a title that starts with the words, then others, then what was found by key or in a body
-    CFG.suggest = [row("SBIR-1", "Proposal for the agency (SBIR topics: December 2026)"),
-                   row("SBIRB-2", "SBIR topics: December 2026"),
-                   row("SBIR-7", "Something else"),
-                   row("WIKI-3", "SBIR topics: a plan")];
-    typeIn("sbir topics: dec");
+    CFG.suggest = [row("EPIC-1", "Proposal for the agency (Release plan: December 2026)"),
+                   row("PLAN-2", "Release plan: December 2026"),
+                   row("EPIC-7", "Something else"),
+                   row("WIKI-3", "Release plan: a plan")];
+    typeIn("release plan: dec");
     await until(() => shown().length, "the list");
     out.ranked = shown();
     out.first = document.querySelector(".link-menu li[aria-selected=true] b").textContent;
     // the pages of the editor's own kind take part: those starting with the words go first
-    CFG.suggest = [row("WIKI-9", "Weekly check-in notes"), row("SBIR-1", "Proposal"), row("CHK-1", "A thing")];
+    CFG.suggest = [row("WIKI-9", "Weekly check-in notes"), row("EPIC-1", "Proposal"), row("CHK-1", "A thing")];
     typeIn("check");
     await until(() => shown()[0] === "Checklists we keep", "the own pages");
     out.mixed = shown();
@@ -51,14 +51,14 @@ const row = (target, w) => ({ target, words: w, about: "x" });
     await until(() => shown().length === 2 && shown()[0] === "Unrelated title", "the key first");
     out.byKey = shown();
     // Enter takes the highlighted row; it does not add the words as typed
-    CFG.suggest = [row("SBIRB-2", "SBIR topics: December 2026"), row("SBIR-1", "Proposal")];
-    typeIn("SBIR topics: Dec");
+    CFG.suggest = [row("PLAN-2", "Release plan: December 2026"), row("EPIC-1", "Proposal")];
+    typeIn("Release plan: Dec");
     await wait(400);
     const e1 = key("Enter");
-    out.enter = { prevented: e1.defaultPrevented, value: ask.value, done: done.slice(), shown: words["SBIRB-2"], hidden: document.querySelector(".link-menu").hidden };
+    out.enter = { prevented: e1.defaultPrevented, value: ask.value, done: done.slice(), shown: words["PLAN-2"], hidden: document.querySelector(".link-menu").hidden };
     // Enter pressed at once, before the list has been asked, waits for it and takes its first row
     done.length = 0;
-    typeIn("SBIR topics: Dec");
+    typeIn("Release plan: Dec");
     const e2 = key("Enter");
     await until(() => done.length, "the pick");
     out.early = { prevented: e2.defaultPrevented, value: ask.value, done: done.slice() };
@@ -76,7 +76,7 @@ const row = (target, w) => ({ target, words: w, about: "x" });
     ed.focus();
     const r = document.createRange(); r.setStart(p.firstChild, p.firstChild.length); r.collapse(true);
     const s = getSelection(); s.removeAllRanges(); s.addRange(r);
-    document.execCommand("insertHTML", false, PH.mentionHtml("SBIR topics: December 2026", "SBIR topics: December 2026"));
+    document.execCommand("insertHTML", false, PH.mentionHtml("Release plan: December 2026", "Release plan: December 2026"));
     document.execCommand("insertText", false, "and won.");
     PH.freezeMentions(ed);
     out.blocks = [...ed.children].map((c) => c.tagName);
@@ -115,18 +115,18 @@ const row = (target, w) => ({ target, words: w, about: "x" });
 def test_the_link_box_ranks_titles_first_enter_takes_the_highlighted_row_and_a_link_goes_in_at_the_caret():
     cfg = {"cid": CID, "messages": [], "chats": [], "agents": [], "suggest": []}
     got = _run(_doc(SCRIPT, BODY, cfg), 1024, 768)
-    assert got["ranked"] == ["SBIR topics: December 2026", "Proposal for the agency (SBIR topics: December 2026)",
-                             "Something else", "SBIR topics: a plan"]
-    assert got["first"] == "SBIR topics: December 2026"
+    assert got["ranked"] == ["Release plan: December 2026", "Proposal for the agency (Release plan: December 2026)",
+                             "Something else", "Release plan: a plan"]
+    assert got["first"] == "Release plan: December 2026"
     assert got["mixed"][:3] == ["Checklists we keep", "Release checklist", "Weekly check-in notes"]
     assert got["byKey"] == ["Unrelated title", "Checklists of the day"]
-    assert got["enter"] == {"prevented": True, "value": "SBIRB-2", "done": ["SBIRB-2"],
-                            "shown": "SBIR topics: December 2026", "hidden": True}
-    assert got["early"] == {"prevented": True, "value": "SBIRB-2", "done": ["SBIRB-2"]}
+    assert got["enter"] == {"prevented": True, "value": "PLAN-2", "done": ["PLAN-2"],
+                            "shown": "Release plan: December 2026", "hidden": True}
+    assert got["early"] == {"prevented": True, "value": "PLAN-2", "done": ["PLAN-2"]}
     assert got["nothing"] == {"value": "A page not made yet", "done": ["A page not made yet"]}
     assert got["blocks"] == ["P", "H2", "UL"]
-    assert got["sentence"] == "This month we bid on SBIR topics: December 2026 and won."
-    assert got["link"] == {"inSentence": True, "frozen": "false", "target": "SBIR topics: December 2026"}
+    assert got["sentence"] == "This month we bid on Release plan: December 2026 and won."
+    assert got["link"] == {"inSentence": True, "frozen": "false", "target": "Release plan: December 2026"}
     assert got["paraEnd"] == {"inPara": True, "covers": True}
     assert got["afterType"] == ["P:Replaced.", "H2:Approach and work plan"]
     assert got["item"] == {"text": "First item", "nestedKept": True}

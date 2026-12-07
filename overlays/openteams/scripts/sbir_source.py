@@ -2,9 +2,10 @@
 API's own shape, or a CSV with a topic on each row), made into the same thing, a list of solicitations with their topics,
 then filtered by the organization's settings and made into the rows of a batch.
 
-Everything here is words a stranger wrote: it is cleaned and cut as it comes in (``lib.config.plain`` / ``block``), every
+Everything here is words a stranger wrote: it is cleaned and cut as it comes in (``scripts.sbir_config.plain`` / ``block``), every
 address is kept only if it is an http or https one, and nothing is run or followed."""
 
+import types
 import csv
 import io
 import json
@@ -18,7 +19,8 @@ _SKIP = {"of", "and", "the", "for"}
 
 
 def _lb():
-    return lib   # noqa: F821  (the module's own ``lib``: every file of lib/ by name)
+    """The overlay's SBIR scripts by their short names (``config``, ``source``...)."""
+    return types.SimpleNamespace(**{k[5:]: v for k, v in vars(scripts).items() if k.startswith("sbir_")})   # noqa: F821
 
 
 # ------------------------------------------------------------------------------------------------------ the API

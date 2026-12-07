@@ -1,6 +1,6 @@
 {
-  "id": "contracts-proposal",
-  "title": "Take a contract proposal to the agency's answer",
+  "id": "openteams-sbir-proposal",
+  "title": "Take an SBIR proposal to the agency's answer",
   "summary": [
     "A proposal for one solicitation topic, from picked to the agency's answer. The analyst agent drafts the application from the topic,",
     "the month's review and the company's own pages; the SME reads it and keeps it (written on the proposal's own page; or has it redrafted once, or drops",
@@ -9,13 +9,13 @@
     "withdrawn, with a reason, at any of those stages. The proposal's status is where this work is. The agent only drafts: its words are",
     "text a stranger wrote, so nothing is written or moved before the SME decides."
   ],
-  "record": "ContractProposal",
+  "record": "SbirProposal",
   "start": {
     "remark": [
       "Started when the proposal is made (the type names this workflow), in `open`: the analyst's draft. A pass that ends where it",
       "came back to an earlier state (management's send-back) starts again in SME review, by the diversion below.",
       "",
-      "The analyst's steps (draft, redo) read words strangers wrote (the provider contracts-topic is listed in OUTSIDE): each is a low-risk",
+      "The analyst's steps (draft, redo) read words strangers wrote (the provider openteams-sbir-topic is listed in OUTSIDE): each is a low-risk",
       "plain skill task whose state has exactly one way out, with no condition and nothing on it, to a state that is none of the",
       "proposal's statuses and whose work is a person's alone, shown the draft. Only that decision and the edges out of it read what",
       "the agent wrote and make the page or the move (web_access.work_problems)."
@@ -43,13 +43,13 @@
           "id": "draft",
           "title": "Draft the application for the topic",
           "kind": "task",
-          "role": "contracts-analyst",
-          "skill": "contracts-application",
+          "role": "sbir-analyst",
+          "skill": "openteams-sbir-application",
           "risk": "low",
-          "context": ["provider:contracts-topic", "provider:contracts-pages"],
+          "context": ["provider:openteams-sbir-topic", "provider:openteams-sbir-pages"],
           "due": "2h",
-          "escalate_to": "contracts-manager",
-          "people_role": "contracts-sme",
+          "escalate_to": "sbir-manager",
+          "people_role": "sbir-sme",
           "instructions": [
             "Draft the application for the topic, from the topic, the month's review and the company's pages. You only",
             "draft: the proposal's SME reads your draft and keeps it, asks for another, or drops it."
@@ -68,13 +68,13 @@
           "id": "read",
           "title": "Read the draft application, then keep it, ask for another draft, or drop it",
           "kind": "task",
-          "role": "contracts-sme",
+          "role": "sbir-sme",
           "persons_only": true,
           "assign_to": "{{record.sme}}",
-          "skill": "contracts-application",
+          "skill": "openteams-sbir-application",
           "context": ["draft"],
           "due": "3d",
-          "escalate_to": "contracts-manager",
+          "escalate_to": "sbir-manager",
           "instructions": [
             "Read the draft: an agent wrote it after reading the agency's words, and no person has checked it. Keep it to",
             "write it on this page (you edit it there, with others, as any page), or ask for another draft (once) and say what to change,",
@@ -115,13 +115,13 @@
           "id": "redo",
           "title": "Draft the application again, with what the SME asked to change",
           "kind": "task",
-          "role": "contracts-analyst",
-          "skill": "contracts-application",
+          "role": "sbir-analyst",
+          "skill": "openteams-sbir-application",
           "risk": "low",
-          "context": ["provider:contracts-topic", "provider:contracts-pages", "read.changes"],
+          "context": ["provider:openteams-sbir-topic", "provider:openteams-sbir-pages", "read.changes"],
           "due": "2h",
-          "escalate_to": "contracts-manager",
-          "people_role": "contracts-sme",
+          "escalate_to": "sbir-manager",
+          "people_role": "sbir-sme",
           "instructions": [
             "The SME read a first draft and asked for another. Their note is in your context (changes): draft the application",
             "again with it in mind. You are not shown the first draft."
@@ -138,13 +138,13 @@
           "id": "read-again",
           "title": "Read the second draft, then keep it or drop it",
           "kind": "task",
-          "role": "contracts-sme",
+          "role": "sbir-sme",
           "persons_only": true,
           "assign_to": "{{record.sme}}",
-          "skill": "contracts-application",
+          "skill": "openteams-sbir-application",
           "context": ["redo"],
           "due": "3d",
-          "escalate_to": "contracts-manager",
+          "escalate_to": "sbir-manager",
           "instructions": [
             "The second draft: keep it to write it on this page, or drop it to get an outline to write in. There is no",
             "third. Or withdraw the proposal."
@@ -176,11 +176,11 @@
           "id": "sme",
           "title": "Improve the application, then send it to management",
           "kind": "task",
-          "role": "contracts-sme",
+          "role": "sbir-sme",
           "persons_only": true,
           "assign_to": "{{record.sme}}",
           "due": "{{record.close_date}} - 10d",
-          "escalate_to": "contracts-manager",
+          "escalate_to": "sbir-manager",
           "instructions": [
             "Improve the application on this page until you would put your name to it, then send it to management: you pick the",
             "manager. If management sent it back, their notes are in the comments on the proposal (the latest is the last). Or withdraw the proposal, with a reason."
@@ -212,10 +212,10 @@
           "id": "manage",
           "title": "Review the proposal for management, then submit it or send it back",
           "kind": "task",
-          "role": "contracts-manager",
+          "role": "sbir-manager",
           "persons_only": true,
           "due": "{{record.close_date}} - 3d",
-          "escalate_to": "contracts-lead",
+          "escalate_to": "sbir-lead",
           "instructions": [
             "Read the application on this page. Submit it to the agency (then say when and the confirmation the agency's portal gave),",
             "or send it back to the SME with a note saying what to change, or withdraw the proposal, with a reason."
@@ -264,7 +264,7 @@
           "id": "answer",
           "title": "Record the result when the agency tells you",
           "kind": "task",
-          "role": "contracts-sme",
+          "role": "sbir-sme",
           "persons_only": true,
           "assign_to": "{{record.sme}}",
           "instructions": [
@@ -328,7 +328,7 @@
         {
           "id": "file",
           "title": "Write the application on this page",
-          "action": "contracts.keep-application",
+          "action": "openteams.sbir-keep-application",
           "params": {
             "title": "{{draft.title}}",
             "body": "{{draft.body}}",
@@ -357,7 +357,7 @@
         {
           "id": "outline",
           "title": "Write an outline on this page to write in",
-          "action": "contracts.keep-application",
+          "action": "openteams.sbir-keep-application",
           "params": {
             "blank": true,
             "person": "{{read.by_name}}",
@@ -376,7 +376,7 @@
         {
           "id": "unkept-draft",
           "title": "Put the unkept draft on this page",
-          "action": "contracts.keep-application",
+          "action": "openteams.sbir-keep-application",
           "params": {
             "withdrawn": true,
             "title": "{{draft.title}}",
@@ -403,7 +403,7 @@
         {
           "id": "lead-told-withdrawn-draft",
           "title": "Tell the lead it was withdrawn",
-          "action": "contracts.tell",
+          "action": "openteams.sbir-tell",
           "params": {
             "ref": "{{run.record}}",
             "reason": "{{read.reason}}"
@@ -426,7 +426,7 @@
         {
           "id": "file-again",
           "title": "Write the application on this page",
-          "action": "contracts.keep-application",
+          "action": "openteams.sbir-keep-application",
           "params": {
             "title": "{{redo.title}}",
             "body": "{{redo.body}}",
@@ -449,7 +449,7 @@
         {
           "id": "outline-again",
           "title": "Write an outline on this page to write in",
-          "action": "contracts.keep-application",
+          "action": "openteams.sbir-keep-application",
           "params": {
             "blank": true,
             "person": "{{read-again.by_name}}",
@@ -468,7 +468,7 @@
         {
           "id": "unkept-draft-again",
           "title": "Put the unkept draft on this page",
-          "action": "contracts.keep-application",
+          "action": "openteams.sbir-keep-application",
           "params": {
             "withdrawn": true,
             "title": "{{redo.title}}",
@@ -495,7 +495,7 @@
         {
           "id": "lead-told-withdrawn-again",
           "title": "Tell the lead it was withdrawn",
-          "action": "contracts.tell",
+          "action": "openteams.sbir-tell",
           "params": {
             "ref": "{{run.record}}",
             "reason": "{{read-again.reason}}"
@@ -529,7 +529,7 @@
         {
           "id": "lead-told-withdrawn-sme",
           "title": "Tell the lead it was withdrawn",
-          "action": "contracts.tell",
+          "action": "openteams.sbir-tell",
           "params": {
             "ref": "{{run.record}}",
             "reason": "{{sme.reason}}"
@@ -608,7 +608,7 @@
         {
           "id": "lead-told-withdrawn-mgmt",
           "title": "Tell the lead it was withdrawn",
-          "action": "contracts.tell",
+          "action": "openteams.sbir-tell",
           "params": {
             "ref": "{{run.record}}",
             "reason": "{{manage.reason}}"
@@ -637,7 +637,7 @@
         {
           "id": "accepted-told",
           "title": "Tell the lead and managers the answer",
-          "action": "contracts.tell",
+          "action": "openteams.sbir-tell",
           "params": {
             "ref": "{{run.record}}",
             "managers": true,
@@ -667,7 +667,7 @@
         {
           "id": "rejected-told",
           "title": "Tell the lead and managers the answer",
-          "action": "contracts.tell",
+          "action": "openteams.sbir-tell",
           "params": {
             "ref": "{{run.record}}",
             "managers": true,
@@ -696,7 +696,7 @@
         {
           "id": "lead-told-withdrawn-submitted",
           "title": "Tell the lead it was withdrawn",
-          "action": "contracts.tell",
+          "action": "openteams.sbir-tell",
           "params": {
             "ref": "{{run.record}}",
             "reason": "{{answer.reason}}"

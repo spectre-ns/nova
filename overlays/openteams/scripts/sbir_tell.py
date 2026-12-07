@@ -1,4 +1,4 @@
-"""Telling people about a proposal: the contracts lead when it is withdrawn, the lead and the managers when the agency answers.
+"""Telling people about a proposal: the SBIR lead when it is withdrawn, the lead and the managers when the agency answers.
 
 Notices go to people only (``alert`` and the board never reach an agent). Each says the proposal's key and title and, for a
 withdrawal, the reason the person typed, or the agency's answer; nothing else of the record, because a notice's title may be
@@ -17,20 +17,20 @@ def _active_person(hub, mid) -> bool:
 
 
 def lead_ids(hub) -> list[str]:
-    """The contracts lead: the person ``[organization.contracts] lead`` names when they are an active person, else each active person
-    holding ``contracts-lead``."""
+    """The contracts lead: the person ``[organization.sbir] lead`` names when they are an active person, else each active person
+    holding ``sbir-lead``."""
     try:
-        named = lib.config.settings(hub)["lead"]   # noqa: F821
+        named = scripts.sbir_config.settings(hub)["lead"]   # noqa: F821
     except ValueError:
         named = ""
     if _active_person(hub, named):
         return [named]
-    return [m["id"] for m in hub.active_holders("contracts-lead", persons_only=True)]
+    return [m["id"] for m in hub.active_holders("sbir-lead", persons_only=True)]
 
 
 def manager_ids(hub) -> list[str]:
-    """Each active person holding ``contracts-manager``."""
-    return [m["id"] for m in hub.active_holders("contracts-manager", persons_only=True)]
+    """Each active person holding ``sbir-manager``."""
+    return [m["id"] for m in hub.active_holders("sbir-manager", persons_only=True)]
 
 
 def _name(hub, ref: str) -> str:
@@ -41,7 +41,7 @@ def _name(hub, ref: str) -> str:
 
 
 def act_tell(engine, run, step, params, actor):
-    """``contracts.tell``: tells the contracts lead, by a notice, that a proposal was withdrawn and why, or, with ``managers``, tells the
+    """``openteams.sbir-tell``: tells the SBIR lead, by a notice, that a proposal was withdrawn and why, or, with ``managers``, tells the
     lead and each manager the agency's answer. ``reason`` is the person's own words; ``answer`` is what the agency said, in
     words. People only: a notice is never sent to an agent."""
     hub = engine.hub
@@ -61,6 +61,6 @@ def act_tell(engine, run, step, params, actor):
         if engine.alert(run, step, _cap(text), assignee=mid):   # never ``about``: the record is final, which would close it
             told.append(hub.member(mid)["name"])
     if not who:   # nobody holds the lead's role on duty: the organization's escalation role, as for any late work
-        engine.alert(run, step, _cap(text), role="contracts-lead")
+        engine.alert(run, step, _cap(text), role="sbir-lead")
     names = told[0] if len(told) == 1 else ", ".join(told[:-1]) + " and " + told[-1] if told else ""
-    return {"told": told, "summary": f"Sent a notice to {names}." if told else "No notice sent to a person: nobody on duty holds the contracts lead's role."}
+    return {"told": told, "summary": f"Sent a notice to {names}." if told else "No notice sent to a person: nobody on duty holds the SBIR lead's role."}
