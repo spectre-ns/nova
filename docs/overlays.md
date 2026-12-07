@@ -147,7 +147,7 @@ What an overlay says:
 - **`"requires": [...]`**: the modules it runs, each by id and least version (`"project-management>=15"`). They install
   first, in dependency order, and are not removed while the organization runs. An overlay does not carry a module's content
   itself; it requires the module.
-- **Settings and people**: `organization`, `subjects`, roles, data classes, grants, members and agents, the calendar.
+- **Settings and people**: `organization`, `subjects` (one or more, or none), roles, data classes, grants, members and agents, the calendar.
 - **Words for a module**: `types.<TypeId>`, `role_words.<role id>` (below).
 - **Connectors**: `"connectors": ["github"]`, or `"connectors": {"github": {...}}` with the connector's settings (below).
 - **Replacements by id**: a type, workflow, skill, block or view the overlay defines with the id of one a module or the
@@ -236,6 +236,13 @@ What the lines say:
 - An organization whose work is about more than one kind of thing adds an object to `subjects` for each (`{"type":
   "Matter", "path": "matters"}`). Each has its own list, register form and file page, and its own entry in the sidebar.
   The top bar searches the first. A path may not be an address the hub serves itself (records, team, settings and so on).
+- `subjects` is one or more, or none: an organization whose work is not about one kind of person or thing (a wiki, a company
+  that tracks its proposals) leaves it out. It then has no subject pages, no `/<path>` and no "Register" form; its record types
+  are reached through `shortcuts` (a sidebar entry and an "Add" for each: `"shortcuts": ["Agency"]`), `/records` and the
+  top bar's search, which goes to `/records` and opens a key or lists the records that match. A portal signs in the people the
+  work is about, so an organization with no subjects cannot have one yet. A hub that pinned a subject and is upgraded to files
+  that name none is shown the change like any other: until it is reviewed and upgraded to, the subject it was put into force
+  with stays.
 - A data class's `"restricted": false` is only for data anyone may see (opening hours). Giving an agent or service a role
   that reaches a restricted class waits for a second policy owner.
 - A grant may carry `"write": [...]`, `"policy_owner": true` (approves workflow changes) and `"member_admin": true` (manages

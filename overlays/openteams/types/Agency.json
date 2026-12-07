@@ -1,7 +1,8 @@
 {
   "remark": [
     "The agency a solicitation comes from (the Department of Energy, the National Science Foundation, NASA): who the SBIR work is for.",
-    "It extends the core's Subject, which an organization's work must be about, so the core's pages and pickers see it.",
+    "A plain record type: OpenTeams' work is not about one kind of person or thing, so the organization names no [[subjects]]; an agency",
+    "has its own entry in the sidebar (organization.shortcuts) and its pages are the ones every record has.",
     "name: the agency as the solicitations name it; identifier: the short code the SBIR.gov API is asked for (DOE, NSF, NASA), the one",
     "organization.sbir.agencies lists; responsible: the member who answers for the relationship (the SBIR lead, in the demo).",
     "A proposal links to its agency when the topic's agency matches one of these by name or code, and is left blank when none does."
@@ -11,12 +12,8 @@
   "label": "Agency",
   "plural": "Agencies",
   "data_class": "sbir",
-  "extends": "Subject",
   "title": "{name}",
   "summary": "The agency a solicitation comes from.",
-  "base": {
-    "identifier": "identifier"
-  },
   "field": [
     {
       "name": "name",
@@ -32,6 +29,12 @@
       "type": "string",
       "max_length": 20,
       "help": "the short code the SBIR.gov API is asked for: DOE, NSF, NASA"
+    },
+    {
+      "name": "responsible",
+      "label": "Responsible member",
+      "type": "member",
+      "help": "the member who answers for the relationship with the agency"
     },
     {
       "name": "notes",

@@ -11,15 +11,6 @@
   ],
   "record": "SbirProposal",
   "start": {
-    "remark": [
-      "Started when the proposal is made (the type names this workflow), in `open`: the analyst's draft. A pass that ends where it",
-      "came back to an earlier state (management's send-back) starts again in SME review, by the diversion below.",
-      "",
-      "The analyst's steps (draft, redo) read words strangers wrote (the provider openteams-sbir-topic is listed in OUTSIDE): each is a low-risk",
-      "plain skill task whose state has exactly one way out, with no condition and nothing on it, to a state that is none of the",
-      "proposal's statuses and whose work is a person's alone, shown the draft. Only that decision and the edges out of it read what",
-      "the agent wrote and make the page or the move (web_access.work_problems)."
-    ],
     "to": "open",
     "label": "Picked from a batch",
     "do": [
@@ -33,13 +24,11 @@
   },
   "state": [
     {
-      "remark": "the analyst's draft",
       "id": "open",
       "label": "Drafting",
       "tone": "active",
       "work": [
         {
-          "remark": "no `internet`: the company's pages are in the context and must not leave in a search",
           "id": "draft",
           "title": "Draft the application for the topic",
           "kind": "task",
@@ -58,13 +47,11 @@
       ]
     },
     {
-      "remark": "the SME keeps it",
       "id": "to-keep",
       "label": "To keep or drop",
       "tone": "attention",
       "work": [
         {
-          "remark": "skill: for its guard: keeping is refused once the proposal's body is kept",
           "id": "read",
           "title": "Read the draft application, then keep it, ask for another draft, or drop it",
           "kind": "task",
@@ -106,7 +93,6 @@
       ]
     },
     {
-      "remark": "one more draft",
       "id": "redrafting",
       "label": "Being redrafted",
       "tone": "active",
@@ -118,7 +104,11 @@
           "role": "sbir-analyst",
           "skill": "openteams-sbir-application",
           "risk": "low",
-          "context": ["provider:openteams-sbir-topic", "provider:openteams-sbir-pages", "read.changes"],
+          "context": [
+            "provider:openteams-sbir-topic",
+            "provider:openteams-sbir-pages",
+            "read.changes"
+          ],
           "due": "2h",
           "escalate_to": "sbir-manager",
           "people_role": "sbir-sme",
@@ -167,7 +157,6 @@
       ]
     },
     {
-      "remark": "SME review",
       "id": "sme-review",
       "label": "SME review",
       "tone": "active",
@@ -203,7 +192,6 @@
       ]
     },
     {
-      "remark": "management review",
       "id": "management-review",
       "label": "Management review",
       "tone": "attention",
@@ -255,7 +243,6 @@
       ]
     },
     {
-      "remark": "the agency's answer",
       "id": "submitted",
       "label": "Submitted",
       "tone": "waiting",
@@ -559,7 +546,6 @@
       ]
     },
     {
-      "remark": "an edge back to SME review ends this pass; the next one starts there (the diversion in start)",
       "id": "send-back",
       "label": "Send back to the SME",
       "from": "management-review",

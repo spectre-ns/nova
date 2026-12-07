@@ -110,10 +110,10 @@ def test_a_hub_installed_before_shows_its_real_subject_and_an_upgrade_pins_the_n
 
 
 @pytest.mark.parametrize("carry", [True, False], ids=["with the carry", "without it (what an old hub showed)"])
-def test_without_carrying_the_pinned_subject_an_old_hub_shows_a_placeholder_subject(tmp_path, monkeypatch, carry):
-    """What an old hub showed before the pinned subject was carried over: no subject (``hub.pack.subjects`` empty),
-    the sidebar's "Subjects" and ``/subjects`` where its patients' pages were, and their address, ``/patients``, not
-    found."""
+def test_without_carrying_the_pinned_subject_an_old_hub_shows_no_subject(tmp_path, monkeypatch, carry):
+    """What an old hub shows when the pinned subject is not carried over: no subject (``hub.pack.subjects`` empty, which an
+    organization may now have), no subject entry in the sidebar (it once showed a placeholder "Subjects" at ``/subjects``), and
+    the address of its patients' pages, ``/patients``, not found."""
     if not carry:
         monkeypatch.setattr(Hub, "PACK_CONFIG_CARRIED", {})
     state, copy, old = _earlier(tmp_path, monkeypatch, "harbourview")
@@ -124,8 +124,8 @@ def test_without_carrying_the_pinned_subject_an_old_hub_shows_a_placeholder_subj
         if carry:
             assert nav.get("/patients") == "Patients" and "/subjects" not in nav and get("/patients")[0] == 200
         else:
-            assert hub.pack.subjects == [] and nav.get("/subjects") == "Subjects" and "/patients" not in nav
-            assert get("/patients")[0] == 404
+            assert hub.pack.subjects == [] and "/subjects" not in nav and "/patients" not in nav
+            assert get("/patients")[0] == 404 and get("/subjects")[0] == 404
     finally:
         httpd.shutdown()
 

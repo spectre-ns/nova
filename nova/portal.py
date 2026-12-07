@@ -281,7 +281,11 @@ def check_config(pack) -> list[str]:
 
     declared = [sd["type"] for sd in pack.subjects]
     subject = cfg.get("subject") or (declared[0] if len(declared) == 1 else None)
-    if subject not in declared:
+    if not declared:
+        problems.append("subject: the portal signs in the people the organization's work is about, and this organization "
+                        "names no [[subjects]]: it cannot have a portal yet")
+        subject = None
+    elif subject not in declared:
         problems.append("subject: which of the organization's subjects signs in here (" + ", ".join(declared) + ")"
                         + (f", not {cfg['subject']!r}" if cfg.get("subject") else ""))
         subject = None
@@ -1099,7 +1103,7 @@ class Portal:
         """The type whose records sign in (``[portal.identity] type``, else ``[portal] subject``, else the organization's
         subject type); those of every type under it sign in too."""
         return ((self.cfg.get("identity") or {}).get("type") or self.cfg.get("subject")
-                or self.hub.pack.subject_type)
+                or self.hub.pack.subject_type)  # "" when the organization names none (check_config refuses a portal then)
 
     def _rt(self):
         return self.hub.record_type(self.subject_type)

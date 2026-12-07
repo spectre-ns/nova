@@ -486,7 +486,9 @@ SUBJECT_ICONS = ("people", "records", "list", "board", "team", "module")
 
 def _subjects(doc: dict, kind: str = "organization") -> list[dict]:
     """Who and what the organization's work is about. The pack says so (``[[subjects]]``, each with ``type = "Patient"``,
-    ``"Client"``, ``"Product"``): the core assumes no profession, and not that there is only one."""
+    ``"Client"``, ``"Product"``): the core assumes no profession, and not that there is only one, or any: an organization
+    whose work is not about a person or a thing names none (the wiki's, for one), and its records are found at
+    ``/records``."""
     import difflib
     if "subject" in doc:
         raise ValueError("pack.json: [subject] is written [[subjects]] (an organization may have several; the first is "
@@ -497,9 +499,10 @@ def _subjects(doc: dict, kind: str = "organization") -> list[dict]:
             raise ValueError(f"{UNIT_FILES[kind]}: a {kind} adds to an organization; the organization's [[subjects]] say who its work "
                              "is about")
         return []
-    if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
-        raise ValueError("pack.json: [[subjects]] is required: at least one, each with the type (extending the "
-                         "core's Subject) that the organization's work is about")
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        raise ValueError("pack.json: [[subjects]] is a list of tables, each with the type (extending the core's "
+                         "Subject) that the organization's work is about; an organization whose work is about no "
+                         "one thing names none")
     out = []
     for s in rows:
         t = s.get("type")
@@ -670,7 +673,7 @@ def check_base_dir(d: Path) -> None:
     for k in ("subjects", "subject", "modules"):
         if k in doc:
             raise ValueError(f"the base organization ({d}) names no {k}: who the work is about is the overlay's "
-                             f"[[subjects]], and its modules are what it requires")
+                             f"[[subjects]] (one or none), and its modules are what it requires")
     extra = sorted(set(doc) - BASE_KEYS)
     if extra:
         raise ValueError(f"base.json: unknown key {extra[0]!r}")
@@ -994,7 +997,7 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
         from .connectors import attach
         attach(pack, doc.get("connectors"), run_code=run_code if run_modules is None else run_modules and run_code)
         _apply_role_words(pack, doc.get("role_words"), f"the organization {pack_dir.name}")
-    if kind == "organization":  # [[subjects]] name types: each is defined by the organization or a module it requires or names
+    if kind == "organization" and pack.subjects:  # [[subjects]] (one or none) name types: each is defined by the organization or a module it requires or names
         defined = {t for part in pack.all_parts() for t in part.type_sources}
         for sub in pack.subjects:
             if sub["type"] not in defined:

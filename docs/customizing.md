@@ -1088,7 +1088,8 @@ A module can also read settings an organization gives it, under its own id in th
 There is no separate thing to write for a kind of business. A law firm, a dental office or a repair shop is a **module**
 that carries its trade (the record types, workflows, skills, roles and data classes, in the layout of section 5), and an
 **overlay** that requires it (section 2) and names the **subject**: the record type for whoever or whatever the work is
-about, a patient, a client, a matter, a job (`subjects`). The organization then has its own name, people and agents, and
+about, a patient, a client, a matter, a job (`subjects`; an organization whose work is about no one kind of thing names none, and its
+record types are reached through `shortcuts` and `/records`). The organization then has its own name, people and agents, and
 another firm in the same trade is another overlay on the same module.
 
 Examples to read first:

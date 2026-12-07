@@ -136,10 +136,11 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         self.hub, self.dev, self.oidc = hub, dev, oidc
         self._local = threading.local()  # per request (one thread each): who is reading
         # who and what the work is about, from the pack: patients in a clinic; clients and matters in a firm;
-        # customers and products in a factory. Each has its pages under its own path; the first is the main one.
-        self.subjects = list(hub.pack.subjects) if hub.pack and hub.pack.subjects else [NO_SUBJECT]
-        self.main = self.subjects[0]
-        sp = "(?P<sp>" + "|".join(re.escape(sd["path"]) for sd in self.subjects) + ")"
+        # customers and products in a factory. Each has its pages under its own path; the first is the main one. An
+        # organization may name none (a wiki's): no such pages, and ``main`` is None. A hub with no pack at all (a test of
+        # one page) has one in the core's own words.
+        self.subjects = list(hub.pack.subjects) if hub.pack else [NO_SUBJECT]
+        self.main = self.subjects[0] if self.subjects else None
         self.routes = []
         R = self.route
         # ---- API
@@ -206,10 +207,12 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         R("GET", r"/items/(?P<iid>[\w-]+)/answer", self.page_answer)
         R("POST", r"/items/(?P<iid>[\w-]+)/(?P<verb>claim|complete|decide|release|ack|take-over)", self.post_item)
         R("POST", r"/notices/ack", self.post_notices_ack)
-        R("GET", rf"/{sp}", self.page_subjects)
-        R("POST", rf"/{sp}", self.post_subject)
-        R("GET", rf"/{sp}/(?P<pid>[\w.-]+)", self.page_subject)
-        R("GET", rf"/{sp}/(?P<pid>[\w.-]+)/export", self.page_export_subject)
+        if self.subjects:  # an empty alternation would match "/": a subject's pages are routed only where there are some
+            sp = "(?P<sp>" + "|".join(re.escape(sd["path"]) for sd in self.subjects) + ")"
+            R("GET", rf"/{sp}", self.page_subjects)
+            R("POST", rf"/{sp}", self.post_subject)
+            R("GET", rf"/{sp}/(?P<pid>[\w.-]+)", self.page_subject)
+            R("GET", rf"/{sp}/(?P<pid>[\w.-]+)/export", self.page_export_subject)
         R("GET", r"/runs", self.page_runs)
         R("GET", r"/start", self.page_start)
         R("POST", r"/start", self.post_start_any)
@@ -823,7 +826,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                f'<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" '
                f'stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>'
                + self._organization_menu(me, mark) +
-               f'<form class="search" action="/{e(self.main["path"])}" method="get"><input name="q" type="search" '
+               f'<form class="search" action="/{e(self.main["path"] if self.main else "records")}" method="get"><input name="q" type="search" '
                f'placeholder="Search records or open a key" aria-label="Search records or open a key"></form>'
                f'<span class="spacer"></span>'
                + "".join(f'<a class="btn quick" href="/start/{e(wf.id)}" data-modal>{e(wf.title)}</a>'
@@ -3133,7 +3136,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             "actions": sorted(self._actions()),
             "providers": sorted(set(CORE_PROVIDERS) | set(pack.providers if pack else {})),
             "data_classes": [{"id": d["id"], "name": d.get("name", d["id"])} for d in (pack.all_data_classes() if pack else [])],
-            "subject": self.main["type"], "subject_label": self.main["label"],
+            "subject": self.main["type"] if self.main else "", "subject_label": self.main["label"] if self.main else "",
             "blocks": {b["block"].id: {"id": b["block"].id, "title": b["block"].title, "runtime": b["block"].runtime,
                                        "kind": b["block"].step_kind, "capability": b["block"].capability,
                                        "active": b["row"]["version"] is not None,
@@ -3154,11 +3157,13 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         mine = hub.roles_of(me["id"])
         starter = mine[0] if mine else next((r["id"] for r in hub.roles()), "everyone")
         approver = hub.organization.get("escalation_role") or starter
-        rt = hub.record_types().get(self.main["type"])
+        rt = hub.record_types().get(self.main["type"]) if self.main else None
         source = NEW_WORKFLOW
-        for word, value in (("SUBJECT", self.main["type"]), ("STARTER", starter), ("APPROVER", approver),
-                            ("CLASS", rt.data_class if rt else "")):
+        for word, value in (("SUBJECT", self.main["type"] if self.main else ""), ("STARTER", starter),
+                            ("APPROVER", approver), ("CLASS", rt.data_class if rt else "")):
             source = source.replace(word, value)
+        if not self.main:  # about nothing in particular: the workflow names no record type
+            source = source.replace('record = ""\n', "")
         return source if rt else source.replace('"record:", ', "")
 
     def page_workflow_edit(self, req, wid, *, source=None, note="", problems=None):
@@ -3968,6 +3973,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
     # ------------------------------------------------------------------------------------------ subjects
     def subject_link(self, ref: str, text: str | None = None) -> str:
         sc = self.subject_cfg(ref) or self.main
+        if sc is None:  # the organization names no subject: the record's own page
+            return f'<a href="{e(self.record_href(ref))}">{e(text or ref)}</a>'
         return f'<a href="/{e(sc["path"])}/{e(ref.split("/", 1)[-1])}">{e(text or ref)}</a>'
 
     def page_subjects(self, req, sp):
@@ -5205,14 +5212,16 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         q, me = req["query"], req["me"]
         subject = q.get("subject", "")
         sts = [sd["type"] for sd in self.subjects]
-        whose = self.main["label"] if len(sts) == 1 else "Whose file"
+        whose = self.main["label"] if len(sts) == 1 else "Whose file" if sts else "Which record"
         owner = self.hub.is_policy_owner(me)
         # suggestions; any file is found by typing
         recent = [r for st in sts for r in self.hub.records.search(self.hub.family(st), limit=SHOWN)] if owner else []
         named = {f'{self.hub.title(r)} · {r["id"]}': f'{r["resourceType"]}/{r["id"]}' for r in recent}
         typed = subject.strip()
         picked = ""
-        if typed and "/" not in typed and owner:
+        if typed and "/" not in typed and owner and not sts:  # no subject to look a name up in: the record's own reference
+            subject, picked, msg = "", typed, "Name the record as Type/id."
+        elif typed and "/" not in typed and owner:
             fld = {"label": whose, "target": sts}
             try:
                 subject, picked = self._resolve_ref(fld, typed), typed
@@ -5224,7 +5233,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         opts = "".join(f'<option value="{e(n)}"></option>' for n in named)
         form = (f'<form method="get" action="/access" class="card"><label>{e(whose)}'
                 f'<input name="subject" value="{e(picked)}" list="subjects" required autocomplete="off" '
-                f'placeholder="start typing a name"><small>Pick from the list, or type a name</small></label>'
+                f'placeholder="{"start typing a name" if sts else "Type/id"}"><small>'
+                f'{"Pick from the list, or type a name" if sts else "Name the record as Type/id"}</small></label>'
                 f'<datalist id="subjects">{opts}</datalist><button>Report</button></form>')
         if typed and not subject:
             form += f'<p class="flash error">{e(msg)}</p>'
@@ -5448,10 +5458,14 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 f'{self._message_status(r)}</p>{words}{why}{self._deliver_form(me, r)}'
                 f'<p class="muted"><a href="/outbox#msg-{r["id"]}">In the outbox</a></p></div>')
 
+    def _outbox_to(self) -> str:
+        """Whom the outbox's messages are to, in the organization's words (people, when it names no subject)."""
+        return self.main["plural"].lower() if self.main else "people"
+
     def page_outbox(self, req):
         me = req["me"]
         if not self._may_open_outbox(me):
-            raise Denied(f"the outbox holds messages to {self.main['plural'].lower()}: it is read by members who read "
+            raise Denied(f"the outbox holds messages to {self._outbox_to()}: it is read by members who read "
                          f"{self._class_name(self.hub.message_class)}")
         rows = self.hub.db.outbox.find({}, sort=[("id", -1)], limit=200)
         flash = ""
@@ -5531,7 +5545,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         """A file a message carries, for a person who may deliver it by hand."""
         me = req["me"]
         if not self._may_open_outbox(me):
-            raise Denied(f"the outbox holds messages to {self.main['plural'].lower()}: it is read by members who read "
+            raise Denied(f"the outbox holds messages to {self._outbox_to()}: it is read by members who read "
                          f"{self._class_name(self.hub.message_class)}")
         return file_response(*self.hub.outbox_file(me, oid, blob))
 

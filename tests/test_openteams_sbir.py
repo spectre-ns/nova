@@ -2185,7 +2185,8 @@ def test_the_shipped_overlay_is_the_wiki_its_sbir_work_and_its_agencies_only():
     of it requires or names them (their modules and connector are untouched, and tests/packs/openteams-full is the organization with them)."""
     pack = packmod.load("openteams")
     assert pack.requires == ["wiki"] and [m.id for m in pack.modules] == ["wiki"] and pack.connectors == [] and pack.connector_settings == {}
-    assert [s["type"] for s in pack.subjects] == ["Agency"] and pack.subject["type"] == "Agency"
+    assert pack.subjects == [] and pack.subject == {}   # its work is about no one kind of thing: Agency is a plain type with a sidebar entry
+    assert "Agency" in pack.organization["shortcuts"]
     types = {t for part in pack.all_parts() for t in part.type_sources}
     assert {"Agency", "SbirBatch", "SbirProposal", "WikiPage", "WikiSpace"} <= types
     assert not {t for t in types if t.startswith(("Issue", "Epic", "Story", "Project", "GitHub", "Document", "Interaction", "Client", "Enquiry"))}
