@@ -213,3 +213,48 @@ def test_webhook_good_answer(answer):
     answer({"output": {"x": 1}, "log": "ok", "ref": "r"})
     assert backends.Webhook("http://engine.local/hook").run(_block(engine="webhook"), {}, {}) == {
         "output": {"x": 1}, "log": "ok", "ref": "r"}
+
+
+# ------------------------------------------------------------------ as a Tapas app, with no OS boundary
+NO_BOUNDARY = {"prefix": [], "network": True, "user": "the server's user"}
+ADD = "def run(input):\n    return {'n': input['a'] + 1}\n"
+
+
+@pytest.fixture
+def no_boundary(monkeypatch):
+    """A host where ``unshare --user --net`` does not work (Tapas's restricted pods), whatever this one gives."""
+    monkeypatch.setattr(sandbox, "_boundary", dict(NO_BOUNDARY))
+
+
+def test_as_a_tapas_app_python_blocks_are_refused_without_the_os_boundary(no_boundary, monkeypatch):
+    monkeypatch.setenv("NOVA_AUTH", "tapas")
+    why = sandbox.refusal()
+    assert why and "Python blocks do not run" in why and "namespaces" in why
+    with pytest.raises(sandbox.SandboxError, match="Python blocks do not run"):
+        sandbox.run_code(ADD, {"a": 1})
+    block = types.SimpleNamespace(code=ADD)
+    with pytest.raises(backends.EngineError, match="Python blocks do not run"):  # what the engine tells the run
+        backends.LocalPython().run(block, {"a": 1}, {})
+    local = backends.LocalPython()
+    assert not local.configured() and "Python blocks do not run" in local.describe()
+
+
+def test_as_a_tapas_app_python_blocks_run_where_the_host_gives_the_boundary(monkeypatch):
+    monkeypatch.setenv("NOVA_AUTH", "tapas")
+    if not sandbox.os_boundary()["prefix"]:
+        pytest.skip("no unprivileged user namespaces here")
+    assert sandbox.refusal() is None and backends.LocalPython().configured()
+    assert sandbox.run_code(ADD, {"a": 1})["output"] == {"n": 2}
+
+
+def test_outside_tapas_python_blocks_still_run_without_the_boundary(no_boundary, monkeypatch):
+    monkeypatch.delenv("NOVA_AUTH", raising=False)
+    assert sandbox.refusal() is None and backends.LocalPython().configured()
+    assert sandbox.run_code(ADD, {"a": 1})["output"] == {"n": 2}  # as before: the in-process guards and limits only
+    assert "no files, network or processes" in backends.LocalPython().describe()
+
+
+def test_the_refusal_comes_after_the_static_check(no_boundary, monkeypatch):
+    monkeypatch.setenv("NOVA_AUTH", "tapas")
+    with pytest.raises(sandbox.SandboxError, match="import"):
+        sandbox.run_code("import os\ndef run(input):\n    return {}", {})

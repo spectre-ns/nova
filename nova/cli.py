@@ -29,7 +29,9 @@ Configuration is by environment, so secrets never sit in files the hub writes:
     NOVA_STATE       state directory (default ./state): the secret and the anchors; the data is in MongoDB
     NOVA_DATABASE    MongoDB URI, a replica set (default mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true)
     NOVA_DATABASE_NAME   the database (default: the one the URI names, else nova)
-    NOVA_SECRET      HMAC key for signatures (default: generated into state/.secret)
+    NOVA_SECRET      HMAC key for signatures (default: generated into state/.secret; required as a Tapas app)
+    NOVA_ANCHORS     the track's anchors: a file (default: state/track.anchors), or a mongodb:// address of an anchors
+                     database written by a user that may only insert and find (required as a Tapas app)
     OPENFGA_URL, OPENFGA_TOKEN                      use OpenFGA (after ``openfga init``)
     MEDPLUM_URL, MEDPLUM_CLIENT_ID, MEDPLUM_CLIENT_SECRET   keep records in Medplum
     KEYCLOAK_URL, KEYCLOAK_REALM, KEYCLOAK_CLIENT_SECRET    accept Keycloak tokens (client ``nova``)
@@ -51,6 +53,7 @@ import re
 import sys
 from pathlib import Path
 
+from .anchors import SetupError
 from .hub import Hub, HubError
 from . import definitions
 from . import pack as packmod
@@ -156,13 +159,13 @@ def cmd_init(args):
           f"overlay: "
           f"{len(hub.members())} members, "
           f"{len(hub.workflows())} workflows" + (", demo records and work" if args.demo else "") + ".")
-    anchors = _anchors_path(sd)
+    anchors = hub.track.anchors
     if kept:
         print(f"The anchors of the track it replaced are kept in {kept}; the new track's start afresh in {anchors}.")
-    elif anchors.exists():
+    elif anchors and hub.track.has_anchors():
         print(f"warning: {anchors} holds the anchors of a track this database does not have (another database's, or "
               f"one lost or replaced before), so the track here will not verify against them. If that track is gone "
-              f"for good, move the file aside.")
+              f"for good, move them aside.")
     if web_access.unread_list(hub.pack):
         print("This organization's code names text strangers wrote, and what may send an agent's words unread:")
         _say_unread(web_access.unread_list(hub.pack))
@@ -514,14 +517,17 @@ def cmd_verify(args):
     raise SystemExit(1)
 
 
-def _anchors_path(sd: Path) -> Path:
-    return Path(os.environ.get("NOVA_ANCHORS") or sd / "track.anchors")
+def _anchor_store(sd: Path):
+    """Where this hub's anchors are (``NOVA_ANCHORS``, else a file in the state folder): the hub's own choice."""
+    from .anchors import choose
+    return choose(sd)
 
 
-def _set_aside_anchors(store, sd: Path) -> Path | None:
-    """Before ``init --force`` drops ``store``: the anchors of its track, moved aside (``Track.set_aside``)."""
+def _set_aside_anchors(store, sd: Path):
+    """Before ``init --force`` drops ``store``: the anchors of its track, set aside (``Track.set_aside``): a file is
+    moved, in a database a marker is added. The anchors database itself is never dropped."""
     from .track import Track, hub_secret
-    anchors = _anchors_path(sd)
+    anchors = _anchor_store(sd)
     return Track(store, hub_secret(sd), anchors).set_aside() if anchors.exists() else None
 
 
@@ -619,10 +625,9 @@ def _load(store, src: Path, manifest: dict) -> dict:
 
 
 def cmd_backup(args):
-    """A consistent copy of the hub's database (every collection and file) and of the anchors file. The secret is not
-    copied: keep it in your secret store. A backup without the anchors of the hub that wrote it cannot show that
-    nothing was taken out."""
-    import shutil
+    """A consistent copy of the hub's database (every collection and file) and of the anchors, from wherever they are
+    kept (a file, or the anchors database). The secret is not copied: keep it in your secret store. A backup without
+    the anchors of the hub that wrote it cannot show that nothing was taken out."""
     sd, dest = state_dir(args), Path(args.dest)
     if dest.exists() and any(dest.iterdir()):
         raise SystemExit(f"{dest}/ is not empty; back up into a new directory")
@@ -630,20 +635,53 @@ def cmd_backup(args):
         if not _has_hub(store):
             raise SystemExit(f"there is no organization in the database {store.name}")
         manifest = _dump(store, dest)
-    anchors = _anchors_path(sd)
-    if anchors.exists():
-        shutil.copyfile(anchors, dest / "track.anchors")
-    manifest["anchors"] = anchors.exists()
+    anchors = _anchor_store(sd)
+    saved = _save_anchors(anchors, dest / "track.anchors")
+    manifest["anchors"] = saved
     (dest / "backup.json").write_text(json.dumps(manifest, indent=2, default=decimals.jsonable))
     head = manifest["head"]
     print(f"backed up to {dest}/: the track up to event {head['seq']}, {sum(manifest['collections'].values())} "
-          f"documents and {manifest['files']} file(s)" + (" and its anchors" if anchors.exists() else "")
+          f"documents and {manifest['files']} file(s)" + (" and its anchors" if saved else "")
           + ". The secret is not in it: keep NOVA_SECRET (or state/.secret) in your secret store.")
 
 
+def _save_anchors(anchors, dest: Path) -> bool:
+    """Copy the anchors in force to ``dest``, one line of JSON each. A file is copied as it is; from a database, the
+    lines after its last marker (the ones before it belong to a track that was dropped on purpose)."""
+    import shutil
+    from .anchors import FileAnchors
+    if not anchors or not anchors.exists():
+        return False
+    if isinstance(anchors, FileAnchors):
+        shutil.copyfile(anchors.path, dest)
+        return True
+    lines = anchors.lines()
+    lines = lines[max([i for i, line in enumerate(lines) if "aside" in line], default=-1) + 1:]
+    dest.write_text("".join(json.dumps(line, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n"
+                            for line in lines if "bad" not in line))
+    return bool(lines)
+
+
+def _restore_anchors(anchors, src: Path) -> bool:
+    """Put a backup's anchors back where there are none (a new machine, or an anchors database made again). Where
+    there are some they stay as they are, whatever the backup holds."""
+    from .anchors import FileAnchors
+    saved = src / "track.anchors"
+    if not anchors or anchors.exists() or not saved.exists():
+        return False
+    if isinstance(anchors, FileAnchors):
+        anchors.path.parent.mkdir(parents=True, exist_ok=True)
+        anchors.path.write_text(saved.read_text())
+        return True
+    for raw in saved.read_text().splitlines():
+        anchors.append(json.loads(raw))
+    return True
+
+
 def cmd_restore(args):
-    """Put a backup's database back. The anchors and the secret stay as they are: the anchors still name the events
-    the backup does not have, so verify reports them until a policy owner records the loss with ``track restored``."""
+    """Put a backup's database back. The anchors and the secret stay as they are (the anchors come back from the backup
+    only where there are none): the anchors still name the events the backup does not have, so verify reports them
+    until a policy owner records the loss with ``track restored``."""
     import time
     sd, src = state_dir(args), Path(args.src)
     if not (src / "backup.json").exists():
@@ -666,6 +704,8 @@ def cmd_restore(args):
     with database() as store:  # opened again: its indexes are made before the documents go in
         head = _load(store, src, manifest)
         name = store.name
+    if _restore_anchors(_anchor_store(sd), src):
+        print("the backup's anchors are put back: there were none here")
     print(f"restored the database {name} from {src}/: the track up to event {head['seq']}. Next, a policy owner "
           f"records what was lost: nova track restored --as <policy owner>, then nova verify.")
 
@@ -1394,6 +1434,8 @@ def main(argv=None):
     args = ap.parse_args(argv)
     try:
         args.fn(args)
+    except SetupError as exc:
+        raise SystemExit(f"error: {exc}") from None
     except HubError as exc:
         # a refusal with several problems says each one (a type that does not parse, a form with three bad fields)
         said = [str(x) for x in (getattr(exc, "problems", None) or []) if str(x) != str(exc)]
