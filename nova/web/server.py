@@ -95,7 +95,7 @@ from .chat_pages import ChatPages
 from .config_chat_pages import ConfigChatPages
 from .agent_builder_pages import AgentBuilderPages
 from .record_work import RecordWork
-from .records_pages import Download, RecordPages, a_an, file_response, keep_dates, lines_html
+from .records_pages import Download, RecordPages, a_an, file_response, keep_dates, lines_html, multipart
 from .journey_pages import JourneyPages
 from .. import decimals
 
@@ -263,6 +263,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         R("GET", r"/settings/organization", self.page_organization)
         R("GET", r"/settings/practice", self.page_practice_moved)  # the older address of the organization's settings
         R("POST", r"/settings/organization", self.post_organization)
+        R("POST", r"/settings/organization/logo", self.post_organization_logo)
+        R("GET", r"/organization/logo", self.get_organization_logo)
         R("GET", r"/team", self.page_team)
         R("GET", r"/team/(?P<mid>[\w-]+)", self.page_member)
         R("POST", r"/team", self.post_team_add)
@@ -893,7 +895,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 f'<a href="{e(h)}">{e(t)}</a>' if h else e(t) for h, t in crumbs) + "</div>")
         page = body if bleed else (f'{crumb}{above}<div class="pagehead"><h1{"" if heading else " class=visually-hidden"}>{keep_dates(title)}</h1>'
                 f'{status}{f"<div class=actions>{actions}</div>" if actions else ""}</div>{body}')
-        mark = f'<span class="mark">{e(self._code())}</span>'
+        mark = self._mark()
         if not me:
             return (head.replace("<body>", '<body class="auth">') +
                     f'<main class="auth-main"><div class="auth-card{" wide" if wide else ""}">'
@@ -961,6 +963,14 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         if path == own or path.startswith(own + "/"):  # a member's own profile is theirs, under the profile menu
             return False
         return any(path == p or path.startswith(p + "/") for p in self.ADMIN_PREFIXES)
+
+    def _mark(self) -> str:
+        """The organization's mark, top left: its logo when a policy owner has set one, else its short code."""
+        logo = self.hub.organization.get("logo")
+        if logo:
+            return (f'<span class="mark logo-img"><img src="/organization/logo?v={e(logo["sha256"][:12])}" alt="" '
+                    f'width="24" height="24"></span>')
+        return f'<span class="mark">{e(self._code())}</span>'
 
     def _admin_shell(self, req, me, mark: str, name: str, page: str) -> str:
         """The settings, as a screen of their own: a slim bar with the way back to the work, and a ribbon, left, of
@@ -1030,7 +1040,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
     def page_practice_moved(self, req):
         raise Redirect("/settings/organization")
 
-    def page_organization(self, req, error: str = "", done: bool = False, kept: dict | None = None):
+    def page_organization(self, req, error: str = "", done: bool | str = False, kept: dict | None = None):
         """The organization's own settings, for its policy owners: its name and contact details, who hears when work is
         stuck, and the shortcuts on the work sidebar. Who the organization is (its law, where data stays) is shown, fixed."""
         me = req["me"]
@@ -1038,7 +1048,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             raise Denied("only a policy owner changes the organization's settings")
         p = {**self.hub.organization, **(kept or {})}
         err = f'<div class="error" role="alert" tabindex="-1">{e(error)}</div>' if error else ""
-        ok = '<div class="ok" role="status">The organization\'s settings are saved.</div>' if done else ""
+        ok = (f'<div class="ok" role="status">{e(done) if isinstance(done, str) else "The organization&#x27;s settings are saved."}'
+              f'</div>' if done else "")
         inputs = []
         for k, label, kind, help_ in self.ORGANIZATION_FIELDS:
             hid = f' aria-describedby="h-{k}"' if help_ else ""
@@ -1063,6 +1074,23 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                                  f'value="{e(v)}"{" checked" if v in chosen else ""}> <span>{e(words)}</span></label>')
         chips = "".join(chip(t.id, t.plural) for t in types)
         starts = "".join(chip("start:" + w.id, w.title or w.id) for w in (x["workflow"] for x in self.hub.workflows()))
+        logo = p.get("logo")
+        logo_card = (
+            '<section class="card settings stack organization-logo" style="max-width:760px"><h2>Logo</h2>'
+            '<p class="muted">Shown in the mark top left of every page, in place of the short code. A PNG, JPEG, WebP or '
+            'SVG picture of at most 512 KB.</p>'
+            + (f'<div class="logo-current"><span class="mark logo-img"><img src="/organization/logo?v='
+               f'{e(logo["sha256"][:12])}" alt="The organization\'s logo" width="24" height="24"></span>'
+               f'<span class="muted">Set by {e(self.member_name(logo.get("set_by")))}, {e(str(logo.get("set_at", ""))[:10])}'
+               f'</span></div>' if logo else "")
+            + '<form method="post" action="/settings/organization/logo" enctype="multipart/form-data" class="stack">'
+              '<div class="field"><label>Logo file<input type="file" name="logo" required '
+              'accept="image/png,image/jpeg,image/webp,image/svg+xml"></label></div>'
+              f'<div class="filters"><button class="primary">{"Replace the logo" if logo else "Upload the logo"}</button>'
+              '</div></form>'
+            + ('<form method="post" action="/settings/organization/logo" class="filters">'
+               '<input type="hidden" name="remove" value="1"><button>Remove the logo</button></form>' if logo else "")
+            + '</section>')
         fixed = [("Kind", (p.get("kind") or "").replace("-", " ")), *self._pack_facts(),
                  ("Jurisdiction", p.get("jurisdiction")), ("Privacy law", p.get("privacy_law")),
                  *self._residency_facts(p)]
@@ -1081,6 +1109,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                                   if starts else "")
                 + '<input type="hidden" name="_shortcuts" value="1"><div class="filters"><button class="primary">'
                 f'Save the organization\'s settings</button><a class="btn" href="/settings">Cancel</a></div></form>'
+                + logo_card +
                 f'<section class="admin-group"><h2>Who the organization is</h2><p class="muted">From its pack: these change '
                 f'only when a policy owner reviews a pack upgrade and another puts it into force.</p>'
                 f'<table class="kv">{rows}</table>'
@@ -1100,6 +1129,39 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         except Invalid as exc:
             raise Rendered(422, self.page_organization(req, error=str(exc), kept=changes)) from None
         return self.page_organization(req, done=True)
+
+    def post_organization_logo(self, req):
+        """Set or remove the organization's logo. Upload: multipart/form-data with the file in the field ``logo``.
+        Remove: a plain form with ``remove=1``."""
+        sent = (req.get("headers") or {}).get("content-type", "").lower().startswith("multipart/form-data")
+        try:
+            if sent:
+                got = multipart(req).get("logo")
+                if not isinstance(got, tuple) or not got[2]:
+                    raise Invalid("choose a picture to use as the logo")
+                self.hub.set_organization_logo(req["me"], got[2], got[0] or "")
+                words = "The logo is set."
+            else:
+                if not self.form(req).get("remove"):
+                    raise Invalid("choose a picture to use as the logo")
+                self.hub.set_organization_logo(req["me"], None)
+                words = "The logo is removed."
+        except Invalid as exc:
+            raise Rendered(422, self.page_organization(req, error=str(exc))) from None
+        return self.page_organization(req, done=words)
+
+    def get_organization_logo(self, req):
+        """The logo, for any signed-in member. A picture opened directly can run nothing (its policy sandboxes it)."""
+        got = self.hub.organization_logo()
+        if got is None:
+            raise NotFound("this organization has no logo")
+        data, meta = got
+        h = {"Content-Type": meta["content_type"], "X-Content-Type-Options": "nosniff", "ETag": f'"{meta["sha256"]}"',
+             "Cache-Control": "no-cache",
+             "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox"}
+        if (req.get("headers") or {}).get("if-none-match", "") == h["ETag"]:
+            raise Rendered(304, "", headers={k: v for k, v in h.items() if k != "Content-Type"})
+        return Download((h, data))
 
     def _me_menu(self, me) -> str:
         """The signed-in member's menu, top right: their profile, their settings, signing out."""
@@ -5889,8 +5951,11 @@ def make_handler(app, only: str | None = None, *, max_body=MAX_BODY, timeout: fl
                 for one in (v if isinstance(v, list) else [v]):  # Set-Cookie may be several: one header each
                     self.send_header(k, one)
             self.send_header("Content-Length", str(len(payload)))
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Cache-Control", "no-store")
+            sent = {k.lower() for k in h}
+            if "x-content-type-options" not in sent:
+                self.send_header("X-Content-Type-Options", "nosniff")
+            if "cache-control" not in sent:  # unless the route says how it may be kept (the logo: no-cache, with an ETag)
+                self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(payload)
 

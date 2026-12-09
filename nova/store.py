@@ -618,6 +618,12 @@ class Store:
         doc = self.db["files.files"].find_one({"_id": file_id})
         return dict(doc.get("metadata") or {}) if doc else None
 
+    def delete_file(self, file_id: str) -> None:
+        """Take a file out (its bytes and its metadata). Only for a file that is named by its own id, never a
+        content-addressed attachment (those may be named by a record): the organization's logo."""
+        if self.file_meta(file_id) is not None:
+            self.fs.delete(file_id)
+
     def file_ids(self) -> list[str]:
         return sorted(d["_id"] for d in self.db["files.files"].find({}, {"_id": 1}))
 

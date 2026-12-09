@@ -2816,6 +2816,79 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                   data={"changed": {k: {"from": now.get(k), "to": v} for k, v in clean.items()}})
         return self.organization
 
+    # the organization's logo: a picture in the mark top left. Kept in GridFS under an id of its own (never an
+    # attachment's content address, which a record may name), described on the organization (``organization["logo"]``).
+    LOGO_MAX = 512 * 1024
+    LOGO_TYPES = (("image/png", b"\x89PNG\r\n\x1a\n"), ("image/jpeg", b"\xff\xd8\xff"))
+
+    @classmethod
+    def logo_type(cls, data: bytes) -> str:
+        """The content type of a logo, by its bytes (never by what the sender called it): PNG, JPEG, WebP, or SVG (text
+        whose root is ``svg``, with no DOCTYPE or entity declaration). Anything else is refused."""
+        if not data:
+            raise Invalid("the logo file is empty")
+        if len(data) > cls.LOGO_MAX:
+            raise Invalid(f"the logo is at most {cls.LOGO_MAX // 1024} KB")
+        for ctype, magic in cls.LOGO_TYPES:
+            if data.startswith(magic):
+                return ctype
+        if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+            return "image/webp"
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = ""
+        if text.lstrip().startswith(("<", "<?xml")) and "<svg" in text.lower():
+            if re.search(r"<!\s*(doctype|entity)", text, re.I):
+                raise Invalid("an SVG logo with a DOCTYPE or an entity declaration is refused")
+            import xml.etree.ElementTree as ET
+            try:
+                root = ET.fromstring(text)
+            except ET.ParseError:
+                root = None
+            if root is not None and root.tag in ("svg", "{http://www.w3.org/2000/svg}svg"):
+                return "image/svg+xml"
+        raise Invalid("the logo must be a PNG, JPEG, WebP or SVG picture")
+
+    def set_organization_logo(self, actor: dict, data: bytes | None, filename: str = "") -> dict:
+        """A policy owner sets the organization's logo (``data``) or removes it (None). It is checked by its bytes
+        (``logo_type``). The change is tracked, naming the old and the new digest. Returns the organization."""
+        self.require(actor, "policy_owner", "organization:main", "change the organization's logo")
+        now = self.organization
+        old = now.get("logo") or None
+        logo = None
+        if data is not None:
+            ctype = self.logo_type(bytes(data))
+            sha = hashlib.sha256(data).hexdigest()
+            name = re.sub(r"[\x00-\x1f\x7f]", "", (filename or "").replace("\\", "/").rsplit("/", 1)[-1]).strip()[:200]
+            if old and old.get("sha256") == sha:
+                return now  # the same picture: nothing changes
+            logo = {"file": f"logo-{sha}", "content_type": ctype, "sha256": sha, "name": name, "size": len(data),
+                    "set_by": actor["id"], "set_at": utcnow()}
+            self.db.put_file(logo["file"], bytes(data), {"size": len(data), "contentType": ctype, "kind": "logo",
+                                                          "added_by": actor["id"], "at": logo["set_at"]})
+        elif not old:
+            return now
+        local = {**(self.db.get_setting("organization_local", {}) or {})}
+        if logo:
+            local["logo"] = logo
+        else:
+            local.pop("logo", None)
+        with self.db:
+            self.db.set_setting("organization_local", local)
+            self.track.append(actor, "organization.changed", f"organization:{now.get('id', 'main')}",
+                              data={"changed": {"logo": {"from": (old or {}).get("sha256"),
+                                                         "to": (logo or {}).get("sha256")}}})
+        if old:  # the one it replaced (or the one removed) is not kept
+            self.db.delete_file(old["file"])
+        return self.organization
+
+    def organization_logo(self) -> tuple[bytes, dict] | None:
+        """The logo's bytes and ``{content_type, sha256}``, or None when none is set."""
+        logo = self.organization.get("logo")
+        got = self.db.get_file(logo["file"]) if logo else None
+        return (got[0], {"content_type": logo["content_type"], "sha256": logo["sha256"]}) if got else None
+
     # ------------------------------------------------------------------ members
     ACTOR_NAMES = {"clock": "Nova", "hub": "Nova", "engine": "Nova"}   # the core's own automation actors
 
