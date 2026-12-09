@@ -1,7 +1,8 @@
 # Plan: Nova on Nebari, beside Tapas
 
-Status: planned 2026-12-08; replaces "Nova inside Tapas", planned and dropped the same day. Not started. Check in after
-each phase. Written for whoever implements it: read `AGENTS.md` first.
+Status: planned 2026-12-08; replaces "Nova inside Tapas", planned and dropped the same day. Updated 2026-12-09: Nova
+keeps its own web UI, the Drive reading is corrected for sheets and decks, and Phase 6B (drafts in Drive, approved in
+Nova) is proposed. Not started. Check in after each phase. Written for whoever implements it: read `AGENTS.md` first.
 
 Line numbers are from:
 - Nova main `f0e70fad` (no code has changed since `4304da01`);
@@ -51,6 +52,15 @@ Owner decisions (2026-12-08):
 - **Real OpenTeams values live in the running Nova only** (its database), never in this public repo. The
   `overlays/openteams` example keeps its demo values.
 - **Local first:** kind with the Nebari stack, and Tapas beside it. Then the real cluster.
+- **Nova keeps its own web UI** (2026-12-09). Records, approvals, signatures and module review stay on Nova's pages.
+  Tapas is the chat and people's own analysis, not Nova's front end:
+  - A Tapas app gets the viewer's name and email in headers, not their token, and the email may be unverified
+    (Tapas `site/src/content/docs/using/apps.mdx:85-99`). Its calls to Nova would go out under its owner's
+    credential, so Nova couldn't prove who signs or approves.
+  - Nova's pages are generated from module definitions. A second front end would rebuild that renderer and follow
+    every core change.
+  - A personal Tapas app may read Nova with its owner's own access. A shared one shows the owner's view of Nova to
+    everyone it's shared with.
 
 ## Target shape
 
@@ -94,6 +104,7 @@ Phase 3 (Nova on Nebari) and Phase 6 (Drive). The rest wait as follows:
 - Phase 2 needs Phase 1.
 - Phase 4 needs Phase 3.
 - Phase 5 needs Phases 3 and 4.
+- Phase 6B needs Phase 6, and the owner's choices listed in it.
 - Phase 7 needs Phase 6.
 
 Check in as each phase finishes.
@@ -437,7 +448,15 @@ Today there are four formats of Nova's own:
 - **`outside.Service`** (`nova/outside.py:115`) gains a bearer token per call, form-encoded POST, and a bytes mode
   with a size cap. Calls are still recorded through `hub.outside` (`hub.py:1160`).
 - **Reading a file** (`google.drive_text`):
-  - Docs and Slides exported as `text/plain`, Sheets as `text/csv`, PDFs through pypdf;
+  - **Google files are exported:**
+    - Docs as Markdown (`text/markdown`), which keeps the headings `passages` splits on;
+    - Sheets as `.ods` and Slides as `.odp`, read with `filetext`'s OpenDocument reader, which reads every tab and
+      slide. Not CSV: Google's CSV export gives only a sheet's first tab.
+  - **PDFs** are read through pypdf.
+  - **Excel and PowerPoint files** uploaded to Drive aren't Google files, so they can't be exported. They are
+    downloaded and read by two new readers in `nova/filetext.py`, for `.xlsx` and `.pptx`. They are built like the
+    `.docx` one: zip and XML, standard library.
+  - Agents see cell values and slide text, not formulas or charts;
   - other binaries refused in words;
   - a size cap per file;
   - exported text cached in process memory by file id and modified time (a few minutes, with a size cap), never
@@ -472,6 +491,77 @@ Today there are four formats of Nova's own:
 - **Whose access.** The person the item is for, as `readable` does for records (:307). A member with no Workspace
   email gets no Drive results.
 - **Errors.** A Drive error reaches the agent as a plain note, not a failure.
+
+## Phase 6B: drafts in Drive, approved in Nova (proposed; after Phase 6, once the owner has chosen below)
+
+People write in Google Docs, Sheets and Slides. The review, the signature and the released copy are in Nova. Nova
+still only reads Drive: `drive.readonly` is enough, because an export counts as a read.
+
+**A. Controlled documents (dms)**
+- **The link.** A Document gains a `drive_file` link: its working draft. For drafts, Google's editor takes Collabora's
+  place (Collabora is not in the first cut).
+- **Send for review** (`dms-document`'s `send` edge) exports the file as the person sending it:
+  - a PDF, which is what the reviewer reads and signs;
+  - the file itself, kept with the revision so a spreadsheet's formulas are under control too: `.odt`, `.ods` or
+    `.odp` for a Google file, an uploaded Office file as it is.
+
+  Drive's `version` number and the modified time are recorded.
+- **What was reviewed is what gets released** (the Document type's `locked`). An edit in Drive after sending doesn't
+  reach that revision.
+- **Returned with a reason:** the keeper edits in Drive and sends it again. The next revision uses the same link.
+- **No other change.** Read-and-sign, periodic review and superseding use the files in Nova, as now.
+- **No lock in Drive.** Nova can't lock or stamp the Google file: that needs write access to Drive, which is left
+  out. The document's page says the Drive file is only the working draft.
+- **Wide sheets** split across PDF pages. `docs/` tells people to set print areas in Sheets.
+
+**B. Review for wiki pages**
+- **Today** a draft is published by its keeper or a wiki owner, with no review (the `WikiPage.json` lifecycle).
+- **A space may require review.** It's a space setting, off by default. A draft in such a space goes draft → in
+  review → published:
+  - Send for review;
+  - then Approve, signed by a wiki owner who didn't write it, or Return with the reason.
+
+  It's written as states and edges, like every workflow.
+- **From a Google Doc.** A wiki draft may link one. Send for review imports it as Markdown into the page's body and
+  locks it. The published page is its own text, so links, search and agents work on it; it isn't a PDF.
+- **Sheets and decks** don't become wiki pages. A page links them, and controlled ones go from Drive straight to dms
+  (A).
+- **To check on a real Doc:** how images, comments and complex tables come through the Markdown export.
+
+**C. Templates (in dms; wiki-sop uses them)**
+- **A document template** is a dms record, one per kind (SOP, policy, form). It is itself reviewed and approved like
+  a controlled document. It names:
+  - the header block: number, title, revision, effective date, keeper, approver;
+  - the required sections (Purpose, Scope, Responsibilities, Procedure, References, …);
+  - the footer's words, and a logo (PNG or JPEG).
+- **A controlled document from a wiki page** (`wiki-sop-file`; today a plain `pdf.render` with a title and footer,
+  `modules/wiki-sop/pack.py:34`):
+  1. The person picks a template.
+  2. Nova names any required section the page lacks.
+  3. The PDF is laid out by the template and marked "Draft, not in force".
+- **At approval** (`dms-document`'s `publish`), the PDF is made again with the revision, effective date, approver and
+  a revision history filled in. Nova first checks that the text's digest matches what was reviewed.
+- **A new wiki page from a template** starts with the template's required sections. A Google Doc sent for review goes
+  through the same template.
+- **Sheets and decks.** Nova's PDF writer can't lay them out. The template gives them a cover page (header block,
+  approvals, revision history) and a line on every page ("SOP-014 rev 3, controlled copy, page n of m"), over
+  Google's own PDF.
+  - Merging and stamping need pypdf to write. `AGENTS.md` keeps pypdf to reading, in `filetext.py`, and that rule
+    changes only on the owner's word.
+  - Without the change, the cover page is filed as a second PDF beside Google's.
+- **Limits of `nova/pdf.py`:**
+  - only the base PDF fonts, in WinAnsi: no brand fonts, and characters outside Western European languages become
+    `?`;
+  - matching a Word or Google template exactly needs an office engine (LibreOffice or Collabora) in the image.
+
+**Open choices** (recommendation first)
+1. Wiki review set per space and off by default, or required on every page.
+2. Wiki pages approved by a wiki owner other than the writer, or by a separate reviewer role.
+3. A template sets both the layout and the required sections, or only one of them.
+4. The built-in layout with a logo, or exact Word or Google templates (LibreOffice in the image).
+5. Templates reviewed and approved like controlled documents, or kept as plain settings.
+6. pypdf allowed to write (merge and stamp) in `nova/pdf.py`, or cover pages filed beside.
+7. Which spreadsheets and decks need control: forms, checklists, training decks.
 
 ## Phase 7: the SBIR workflow on real data (`overlays/openteams`, generic core where needed; after Phase 6)
 
@@ -598,6 +688,8 @@ same checks against the real Keycloak and Workspace, plus:
 - **Tapas.** Can it call a Keycloak-protected MCP server in the same realm by token exchange, instead of a separate
   OAuth client per connector?
 - **Tapas.** Apps and agents have no web search.
+- **Tapas.** Could an app opt in to receiving the viewer's access token, so it can call other Nebari services as the
+  viewer? Today it gets the viewer's name in `X-Tapas-` headers, and its own calls go out as its owner.
 - **MongoDB's SSPL licence** in a pack.
 
 ## Not in the first cut
@@ -645,7 +737,17 @@ same checks against the real Keycloak and Workspace, plus:
   - a linker who lost access gives a named gap, not an error;
   - a step that names `drive:all` gives its agent the sources tools, searching as the item's person; a step that
     names none gives none;
-  - the signer checked against openssl.
+  - the signer checked against openssl;
+  - a Google Sheet read through its `.ods` export, with every tab; an uploaded `.xlsx` and `.pptx` read by the new
+    readers (new tests beside the `.docx` ones in `tests/test_office_mentions.py`).
+- **Phase 6B:** `tests/test_dms_page.py`, `tests/test_dms_training.py`, `tests/test_module_workflows.py` and
+  `tests/test_rules.py` (wiki-sop), with the fake Google server:
+  - Send for review files the PDF and the file with Drive's version. An edit in Drive after that doesn't change the
+    revision. Return, then send again, makes a new copy.
+  - In a space with review on, a draft can't be published without review, and its writer can't approve it. Return
+    writes the reason. A space with review off is unchanged.
+  - A missing required section is named. A draft copy is marked as a draft. The released copy is filled in, and a
+    changed digest is refused. A template needs its own approval.
 - **Phase 7:** the overlay's SBIR tests on the stand-in topics:
   - the scout's provider shows no company words;
   - the analyst has no `web_search` and only GitHub's read tools;
