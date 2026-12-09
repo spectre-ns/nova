@@ -153,9 +153,13 @@ class Twin:
         print(f"signed in as {self.user}; API token kept in {self.token_file} (0600, one day)")
 
     # secrets
-    def set_secret(self, name, value, note=""):
+    def set_secret(self, name, value, note="", replace=False):
+        """Make the secret. One that exists is left as it is (a person may have set it by hand) unless ``replace``."""
         existing = {s["name"] for s in self.api("GET", "/api/secrets")[1] or []}
         if name in existing:
+            if not replace:
+                print(f"  secret {name} exists: left as it is")
+                return
             self.api("PUT", f"/api/secrets/{name}", {"value": value, "note": note}, ok=(200, 204))
         else:
             self.api("POST", "/api/secrets", {"name": name, "value": value, "note": note}, ok=(200, 201, 204))
@@ -251,9 +255,12 @@ def check_url(tw, name, ws, expected):
     return expected
 
 
+REPLACE_SECRETS = False  # --replace-secrets: put the script's values over secrets that exist (else they are left alone)
+
+
 def deploy(tw, name, display, image_ref, port, env, secret_env, secrets, size="medium"):
     for sname, value in secrets.items():
-        tw.set_secret(sname, value, "set by tapas-local.sh from a 0600 file")
+        tw.set_secret(sname, value, "set by tapas-local.sh from a 0600 file", replace=REPLACE_SECRETS and sname != "ANTHROPIC_API_KEY")
     expected = public_url(tw, name)
     env = dict(env, NOVA_PUBLIC_URL=expected)
     ws = ensure_app(tw, name, display, image_ref, port, env, secret_env, size)
@@ -368,6 +375,8 @@ def main():
     s = sub.add_parser("up")
     s.add_argument("app", nargs="?", default="all", choices=["all", "staging", "nova"])
     s.add_argument("--image", help="image by digest (default: localhost:5001/nova:dev as built by tapas-local.sh)")
+    s.add_argument("--replace-secrets", action="store_true", help="replace secrets that already exist with the script's "
+                   "values (the Mongo and S3 ones, after the laptop's data was made again); never the Anthropic key")
     s.add_argument("--owner", help="NOVA_TAPAS_OWNER for the nova app: the first owner's Tapas name (optional)")
     s.set_defaults(fn=cmd_up)
     s = sub.add_parser("probe")
@@ -386,6 +395,8 @@ def main():
     s.add_argument("name")
     s.set_defaults(fn=cmd_delete)
     a = p.parse_args()
+    global REPLACE_SECRETS
+    REPLACE_SECRETS = bool(getattr(a, "replace_secrets", False))
     a.fn(Twin(), a)
 
 

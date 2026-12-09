@@ -184,7 +184,7 @@ logs what it reaches every 20 seconds and prints no value):
 
 | | Log line |
 |---|---|
-| allowed | `mongo-unauthenticated: refused (13)`, `mongo-app-user: transaction ok`, `mongo-anchors: insert and find ok, delete refused`, `s3: put, get and delete ok` |
+| allowed | `mongo-unauthenticated: refused (13)`, `mongo-app-user: transaction ok`, `mongo-anchors: find ok, delete and update refused`, `s3: put, get and delete ok` |
 | allow removed (`NOVA_TWIN_NO_DATA_ALLOW=1 scripts/tapas-twin.sh`) | all four `unreachable (...)`: the policy is enforced |
 | allow back (`scripts/tapas-twin.sh`) | the four lines above again |
 
