@@ -559,7 +559,7 @@ class Live:
         rtype = ref.split("/", 1)[0]
         self.hub.require(member, "reader", f"data_class:{self.hub.class_of(rtype)}", f"read {self.hub.records_words(rtype)}")
         self._reached(member, ref, "read its comments")
-        cs = self.db.live_comments.find({"ref": ref}, sort=[("at", 1)])
+        cs = self.db.live_comments.find({"ref": ref}, sort=[("at", 1), ("seq", 1)])
         if file is None:
             pass
         elif not file:
@@ -612,10 +612,11 @@ class Live:
                "mentions": [m["id"] for m in who], **({"kept": True} if kept else {}),
                **({"outside": True} if self.hub.is_web_agent(member) else {})}
         with self.db:
-            self.db.live_comments.insert(doc)
             seq = self.hub.track.append(member, "comment.added", ref, data={
                 "comment": cid, "on": "file" if file else "text" if quote else "page",
                 **({"field": field, "file": file} if file else {})})
+            doc["seq"] = seq        # "at" is to the second: two comments in one second keep the order they were made in
+            self.db.live_comments.insert(doc)
             if not kept:
                 self.mentions.mention(member, ref, body, anchor=cid, quote=quote, field=field or "", file=file,
                                       cause=seq)
