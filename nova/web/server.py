@@ -32,6 +32,7 @@ from .. import web_access
 from .. import workflows as wfmod
 from ..backends import engines
 from ..sandbox import ALLOWED_IMPORTS, TIMEOUT as SANDBOX_TIMEOUT
+from ..integrations import tapas
 from ..hub import Denied, Duplicate, HubError, Invalid, NotFound, ProviderMissing, _and, member_ref
 from ..models import default_model
 from ..store import Transient
@@ -67,6 +68,7 @@ def client_address(peer: str, headers: dict) -> str:
             pass
     return str(near)
 from ..visibility import Viewer, without_kept, workflow_classes as visibility_classes
+from . import prefix as prefixmod
 from .holder import HolderWords, holder
 from .analytics_pages import AnalyticsPages
 from .assets import CSS, ICONS, JS
@@ -282,6 +284,13 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
 
     # ------------------------------------------------------------------------------------------ dispatch
     def handle(self, method: str, raw_path: str, headers: dict, body: bytes) -> tuple[int, dict, bytes]:
+        """A request, answered. In Tapas mode (``NOVA_AUTH=tapas``) an HTML page goes out with the app's prefix on its
+        addresses and with the page script (``prefix.py``)."""
+        if not tapas.enabled():
+            return self.respond(method, raw_path, headers, body)
+        return prefixmod.on_the_way_out(prefixmod.taken(headers), *self.respond(method, raw_path, headers, body))
+
+    def respond(self, method: str, raw_path: str, headers: dict, body: bytes) -> tuple[int, dict, bytes]:
         url = urllib.parse.urlsplit(raw_path)
         path, query = url.path, dict(urllib.parse.parse_qsl(url.query))
         is_api = path.startswith("/api/")
@@ -5764,6 +5773,7 @@ def make_handler(app, only: str | None = None, *, max_body=MAX_BODY, timeout: fl
             headers = {k.lower(): v for k, v in self.headers.items()}
             headers[CLIENT_HEADER] = client(self.client_address[0], headers)  # set here, never by the client
             headers[PROXIED_HEADER] = "1" if _near(self.client_address[0]) else ""  # likewise: who may be believed
+            headers[prefixmod.PEER_HEADER] = self.client_address[0]  # likewise: whose connection this is
             status, h, payload = app.handle(self.command, self.path, headers, body)
             self.send_response(status)
             for k, v in h.items():
