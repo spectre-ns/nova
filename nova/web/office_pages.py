@@ -287,7 +287,8 @@ class OfficePages:
         n = len([c for c in self.live.comments(me, ref, field=field, file=sess["name"]) if not c["resolved"]])
         page = (f'<!doctype html><html lang="en"{theme}><head><meta charset="utf-8">'
                 f'<meta name="viewport" content="width=device-width, initial-scale=1">'
-                f'<title>{e(sess["name"])} · {e(title)}</title><link rel="stylesheet" href="/static/app.css">'
+                f'<title>{e(sess["name"])} · {e(title)}</title><link rel="icon" type="image/svg+xml" href="/static/nova.svg">'
+                f'<link rel="stylesheet" href="/static/app.css">'
                 f'<style>{EDITOR_CSS}</style><script src="/static/app.js" defer></script>'
                 f'<script src="/static/office.js" defer></script></head>'
                 f'<body class="office" data-origin="{e(self.collabora.origin)}" data-back="{e(back)}">'

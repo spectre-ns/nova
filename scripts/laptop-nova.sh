@@ -13,7 +13,7 @@ set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd "$here/.." && pwd)
 PY=${NOVA_PY:-$root/.venv/bin/python}
-[ -x "$PY" ] || PY=/home/dahubley/source/practice-hub/.venv/bin/python
+[ -x "$PY" ] || PY=$HOME/source/practice-hub/.venv/bin/python
 CONF=${NOVA_LAPTOP_CONF:-$HOME/.config/nova/laptop}
 TWIN=${NOVA_TWIN_PASSWORDS:-$HOME/.config/nova/twin}
 [ -f "$CONF/cli.env" ] || { echo "no $CONF/cli.env: run scripts/laptop-data.sh up" >&2; exit 1; }

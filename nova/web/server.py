@@ -74,7 +74,7 @@ from ..visibility import Viewer, without_kept, workflow_classes as visibility_cl
 from . import prefix as prefixmod
 from .holder import HolderWords, holder
 from .analytics_pages import AnalyticsPages
-from .assets import CSS, ICONS, JS
+from .assets import CSS, ICON_SVG, ICONS, JS
 from .bpmn_pages import BpmnPages
 from .dashboard_pages import DashboardPages
 from .definitions_pages import HELP_REMARK, DefinitionPages
@@ -352,7 +352,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         finally:
             SIGNED_IN_THROUGH.set(None)
 
-    STATIC = {"/static/app.css": ("text/css; charset=utf-8", CSS), "/static/app.js": ("text/javascript; charset=utf-8", JS)}
+    STATIC = {"/static/app.css": ("text/css; charset=utf-8", CSS), "/static/app.js": ("text/javascript; charset=utf-8", JS),
+              "/static/nova.svg": ("image/svg+xml", ICON_SVG)}
 
     def _dispatch(self, method, path, query, is_api, req, headers):
         if method == "GET" and path in self.STATIC:
@@ -877,6 +878,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         mode = f' data-editor="{e(prefs["editor"])}"' if prefs.get("editor") else ""
         head = (f'<!doctype html><html lang="en"{theme}{mode}><head><meta charset="utf-8">'
                 f'<meta name="viewport" content="width=device-width, initial-scale=1"><title>{e(title)} · {e(name)}</title>'
+                f'<link rel="icon" type="image/svg+xml" href="/static/nova.svg">'
                 f'<link rel="stylesheet" href="/static/app.css"><script src="/static/app.js" defer></script></head><body>')
         crumb = ""
         if crumbs:

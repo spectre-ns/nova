@@ -143,6 +143,7 @@ def test_every_address_a_page_writes_carries_the_prefix(hub, app, tapas_mode, pa
             assert not value.startswith(PREFIX + PREFIX), value  # never twice
     assert ("link", "href", PREFIX + "/static/app.css") in found  # the stylesheet
     assert ("script", "src", PREFIX + "/static/app.js") in found  # and the page's script
+    assert ("link", "href", PREFIX + "/static/nova.svg") in found  # and the tab's icon
 
 
 def test_form_actions_and_buttons_carry_the_prefix(hub, app, tapas_mode):
@@ -353,7 +354,7 @@ def test_put_and_take_off():
 
 
 def test_the_stylesheet_and_the_script_files_are_served_as_they_are(hub, app, tapas_mode):
-    for path in ("/static/app.css", "/static/app.js"):
+    for path in ("/static/app.css", "/static/app.js", "/static/nova.svg"):
         code, h, body = get(app, hub, path)
         assert code == 200 and b"NovaPrefix = Nova" not in body
     assert b"url(/" not in get(app, hub, "/static/app.css")[2]

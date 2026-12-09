@@ -8,7 +8,8 @@
 #
 # What it does, over the twin's Helm release:
 #   - path mode on an apps host, Keycloak the only sign-in (local sign-in off), idle stop may be Off, the container
-#     template offered, sizes small 1/2Gi, medium 2/4Gi, large 4/16Gi (what powershift shows a signed-in person);
+#     template offered, sizes small 1/2Gi, medium 2/4Gi, large 4/16Gi, app card pictures on (what powershift shows a
+#     signed-in person; its public /api/openapi.json lists the picture route);
 #   - networkPolicy.egress.allowClusterCIDRs = exactly the laptop data services' addresses, each a /32;
 #   - the twin's k3s container joined to the data network (the addresses pods reach);
 #   - the test accounts in Keycloak, passwords in ~/.config/nova/twin/ (0600), never printed.
@@ -17,8 +18,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 PY=${NOVA_PY:-$here/../.venv/bin/python}
-[ -x "$PY" ] || PY=/home/dahubley/source/practice-hub/.venv/bin/python
-TWIN=${NOVA_TWIN_DIR:-/home/dahubley/source/tapas-twin}
+[ -x "$PY" ] || PY=$HOME/source/practice-hub/.venv/bin/python
+TWIN=${NOVA_TWIN_DIR:-$HOME/source/tapas-twin}
 PASSWORDS=${NOVA_TWIN_PASSWORDS:-$HOME/.config/nova/twin}
 [ -f "$TWIN/.dev/kind.env" ] || { echo "no twin at $TWIN: run JAVO_KEYCLOAK=1 JAVO_HTTP_PORT=8090 JAVO_KEYCLOAK_PORT=8091 make up there" >&2; exit 1; }
 # shellcheck disable=SC1091
@@ -63,6 +64,8 @@ config:
   api:
     docs:
       enabled: false
+  thumbnails:
+    enabled: true
 YAML
 
 helm upgrade javo "$TWIN/deploy/helm/javo" --namespace javo-system --reuse-values -f "$values" \

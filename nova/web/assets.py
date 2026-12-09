@@ -1094,6 +1094,10 @@ fieldset.overbook{border:1px solid var(--border);border-radius:4px;padding:8px 1
 }
 """)
 
+# Nova's mark, the browser tab's icon: two blocks, an arrow from one to the next (a workflow's step and the one after),
+# white on the brand blue. deploy/tapas/nova-card.svg draws the same for the app's card in Tapas.
+ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#0C66E4"/><rect x="3" y="10.5" width="8.5" height="11" rx="2.2" fill="#fff"/><rect x="20.5" y="10.5" width="8.5" height="11" rx="2.2" fill="#fff"/><path d="M11.5 16h4" stroke="#fff" stroke-width="2.6"/><path d="M15 11.4 20.5 16 15 20.6z" fill="#fff"/></svg>'
+
 ICONS = {
     "inbox": '<path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5 5h14l2 8v6H3v-6z"/>',
     "board": '<rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/>'

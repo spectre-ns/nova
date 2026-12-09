@@ -28,7 +28,7 @@ Never port 8080, 9980 or 11434: other services use them.
 
 Tools the twin needs on the laptop (installed once, for the user only): `helm` 4.3.1 and `kubectl` in `~/.local/bin`,
 and Docker's `buildx` plugin in `~/.docker/cli-plugins`. Tapas's source is a second worktree of its checkout,
-`/home/dahubley/source/tapas-twin`, at commit `00de5b8b` (the commit powershift runs). Its tracked files are never
+`~/source/tapas-twin`, at commit `00de5b8b` (the commit powershift runs). Its tracked files are never
 changed; only the `.dev/` folder its own scripts make appears there.
 
 ## Bring it up
@@ -38,7 +38,7 @@ changed; only the `.dev/` folder its own scripts make appears there.
 scripts/laptop-data.sh up
 
 # 2. the twin (first time: builds Tapas's image, about 5 minutes)
-cd /home/dahubley/source/tapas-twin
+cd ~/source/tapas-twin
 JAVO_KEYCLOAK=1 JAVO_HTTP_PORT=8090 JAVO_KEYCLOAK_PORT=8091 make up
 cd -
 
@@ -57,7 +57,7 @@ Every script is safe to run again.
 
 ```sh
 scripts/tapas-local.sh delete nova-staging      # an app
-cd /home/dahubley/source/tapas-twin && make down   # the whole twin: its apps, Keycloak and database go
+cd ~/source/tapas-twin && make down   # the whole twin: its apps, Keycloak and database go
 scripts/laptop-data.sh down                      # stops Mongo and S3; the data stays
 ```
 
@@ -107,7 +107,7 @@ script signs in as `alice` and `bob` to read them.
 | **The pod's env file** (what the apps get) | `~/.config/nova/laptop/pod.env` (0600) |
 | **The laptop CLI's env file** | `~/.config/nova/laptop/cli.env` (0600) |
 | The twin's test accounts and token, the apps' `NOVA_SECRET`s | `~/.config/nova/twin/` (0600) |
-| Tapas's own dev passwords (Keycloak admin, alice, bob) | `/home/dahubley/source/tapas-twin/.dev/` |
+| Tapas's own dev passwords (Keycloak admin, alice, bob) | `~/source/tapas-twin/.dev/` |
 
 Nothing secret is committed or printed. The env files are `KEY=VALUE` lines, not shell syntax (the URLs hold `&`):
 read them, as `scripts/laptop-nova.sh` does, never `source` them.

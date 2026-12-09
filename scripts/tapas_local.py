@@ -23,7 +23,7 @@ import urllib.request
 from pathlib import Path
 
 HOME = Path.home()
-TWIN_DIR = Path(os.environ.get("NOVA_TWIN_DIR", "/home/dahubley/source/tapas-twin"))
+TWIN_DIR = Path(os.environ.get("NOVA_TWIN_DIR", HOME / "source/tapas-twin"))
 PASSWORDS = Path(os.environ.get("NOVA_TWIN_PASSWORDS", HOME / ".config/nova/twin"))
 LAPTOP_CONF = Path(os.environ.get("NOVA_LAPTOP_CONF", HOME / ".config/nova/laptop"))
 SERVICE_USER = "nova-service"
@@ -78,12 +78,14 @@ class Twin:
             self.sign_in()
 
     # one request; the token (never printed) is the bearer
-    def api(self, method, path, body=None, ok=(200,), raw=False):
+    def api(self, method, path, body=None, ok=(200,), raw=False, data=None, ctype=None):
+        """``body`` is sent as JSON; ``data`` as raw bytes of type ``ctype`` (a picture)."""
         headers = {"Authorization": "Bearer " + self.token}
-        data = None
         if body is not None:
             data = json.dumps(body).encode()
             headers["Content-Type"] = "application/json"
+        elif data is not None:
+            headers["Content-Type"] = ctype
         req = urllib.request.Request(self.base + path, data=data, method=method, headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
@@ -259,6 +261,16 @@ def check_url(tw, name, ws, expected):
 REPLACE_SECRETS = False  # --replace-secrets: put the script's values over secrets that exist (else they are left alone)
 
 
+CARD = Path(__file__).resolve().parent.parent / "deploy" / "tapas" / "nova-card.png"
+
+
+def set_card(tw, name):
+    """The app's card picture in Tapas (deploy/tapas/nova-card.png, Nova's mark); none where thumbnails are off."""
+    status, text = tw.api("PUT", f"/api/workspaces/{name}/thumbnail", data=CARD.read_bytes(), ctype="image/png",
+                          ok=(200, 404), raw=True)
+    print(f"  {name}: card picture {'set' if status == 200 else 'skipped (thumbnails are off)'}")
+
+
 def deploy(tw, name, display, image_ref, port, env, secret_env, secrets, size="medium"):
     for sname, value in secrets.items():
         tw.set_secret(sname, value, "set by tapas-local.sh from a 0600 file", replace=REPLACE_SECRETS and sname != "ANTHROPIC_API_KEY")
@@ -269,6 +281,7 @@ def deploy(tw, name, display, image_ref, port, env, secret_env, secrets, size="m
     if got != expected:
         env["NOVA_PUBLIC_URL"] = got
         ws = ensure_app(tw, name, display, image_ref, port, env, secret_env, size)
+    set_card(tw, name)
     print(f"  {name}: open {got} (shared with {', '.join(TESTERS)})")
     print(f"--- {name}: last log lines")
     print(tw.logs(name))
@@ -364,6 +377,10 @@ def cmd_delete(tw, a):
     print(f"deleted {a.name}")
 
 
+def cmd_card(tw, a):
+    set_card(tw, a.name)
+
+
 def cmd_stop(tw, a):
     tw.api("POST", f"/api/workspaces/{a.name}/stop", ok=(200, 202, 204))
     print(f"stopped {a.name}: its definition, secrets and sharing stay; start it again with start {a.name}")
@@ -403,6 +420,9 @@ def main():
     s.add_argument("name")
     s.add_argument("--tail", type=int, default=40)
     s.set_defaults(fn=cmd_restart)
+    s = sub.add_parser("card")
+    s.add_argument("name")
+    s.set_defaults(fn=cmd_card)
     s = sub.add_parser("stop")
     s.add_argument("name")
     s.set_defaults(fn=cmd_stop)

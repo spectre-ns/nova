@@ -17,7 +17,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 PY=${NOVA_PY:-$here/../.venv/bin/python}
-[ -x "$PY" ] || PY=/home/dahubley/source/practice-hub/.venv/bin/python
+[ -x "$PY" ] || PY=$HOME/source/practice-hub/.venv/bin/python
 
 DATA=${NOVA_LAPTOP_DATA:-$HOME/.local/share/nova/laptop}
 CONF=${NOVA_LAPTOP_CONF:-$HOME/.config/nova/laptop}
