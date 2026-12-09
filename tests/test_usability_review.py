@@ -305,7 +305,7 @@ def test_the_block_of_what_a_move_set_going_reads_plainly(hub, server):  # noqa:
     hub.engine.decide(amara, iid, "call-patient", "", seen=hub.engine.shown_digest(amara, iid))
     ref = hub.engine.run(run["id"])["record"]
     for who in ("dr-amara", "noor"):
-        _, page = call(server, "GET", f"/records/{ref}", token(hub, who))
+        _, page = call(server, "GET", f"/records/{ref}?tab=history", token(hub, who))
         block = page.split('<section id="activity"', 1)[1].split("</section>", 1)[0]
         seen = _text("<div " + block + "</div>")
         assert "After “Call the patient”" in seen and "Ask a nurse to call the patient" in seen and "done" in seen

@@ -37,7 +37,7 @@ def test_a_move_that_asks_opens_its_screen_with_the_fields_the_required_marked_a
     page = call(server, "GET", url, amara)[1]
     status = page.split('class="rec-status"', 1)[1].split("</div>", 1)[0]
     assert "Doing" in status  # its state, beside the title
-    moves = page.split('class="rw-moves"', 1)[1].split("</div>", 1)[0]
+    moves = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
     assert f'href="{url}/move?to=done" data-modal>Finish…</a>' in moves  # it asks: its screen first
     code, screen = call(server, "GET", f"{url}/move?to=done", amara)
     assert code == 200 and 'name="outcome"' in screen and 'name="hours"' in screen
@@ -141,7 +141,7 @@ def test_work_is_cancelled_from_the_record_and_a_refusal_says_why_there(hub, ser
                            inputs={"reason": "a form for my employer", "kind": "forms", "urgency": "routine"})
     run = hub.engine.run(run["id"])
     back = addr(hub, run['record']) + "#work"
-    page = call(server, "GET", back.split("#")[0], token(hub, "jo"))[1]
+    page = call(server, "GET", back.split("#")[0] + "?tab=work", token(hub, "jo"))[1]  # on its Work tab
     cancel = page.split('class="cancel-work"', 1)[1].split("</details>", 1)[0]
     assert f'action="/runs/{run["id"]}/cancel"' in cancel and f'name="_back" value="{back}"' in cancel
     refuser = next((m for m in ("sam", "noor", "dr-liam")
@@ -521,8 +521,10 @@ def test_a_closed_result_shows_what_its_last_move_set_going_and_the_follow_up_as
     ref, run = _called_back(hub)
     fu = follow_up_run(hub, run)
     tok = token(hub, "dr-amara")
-    page = call(server, "GET", f"/records/{ref}", tok)[1]
-    assert page.index('id="work"') < page.index('<section id="activity" class="rw-activity"')
+    above = call(server, "GET", f"/records/{ref}", tok)[1]
+    assert 'class="rw-activity"' not in above  # the recap is the History tab's, not above the content
+    page = call(server, "GET", f"/records/{ref}?tab=history", tok)[1]
+    assert page.index('<nav class="tabs"') < page.index('<section id="activity" class="rw-activity"')
     block = _block(page)
     said = html.unescape(block)
     assert "After “Call the patient”" in said
@@ -540,7 +542,7 @@ def test_a_closed_result_shows_what_its_last_move_set_going_and_the_follow_up_as
     assert "<details class=\"ra-fold\" open>" in block  # the record's own move, just made: open
     assert not re.search(r'href="/runs/', block)
     hub.db.runs.update({"_id": fu["id"]}, {"$set": {"status": "completed"}})  # the call made and the Task done
-    block = _block(call(server, "GET", f"/records/{ref}", tok)[1])
+    block = _block(call(server, "GET", f"/records/{ref}?tab=history", tok)[1])
     assert "data-live" not in block and "Refresh" not in block
     # the Task's own state is shown beside it, so its finished run says nothing more ("Done" after "To call" would
     # contradict the state)
@@ -840,11 +842,13 @@ def test_a_record_page_says_each_place_its_workflow_moves_it_once_and_names_reco
     hub, web = company_web
     eco = _first(hub, "ChangeOrder", status="review")
     page = html.unescape(call(web, "GET", f"/records/{eco}", token(hub, "ruth"))[1])
-    assert "Its workflow moves it to Approved, Rejected." in page
+    nxt = page.split('class="wfs-next"', 1)[1].split("</section>", 1)[0]  # the strip's Next: each state once
+    assert nxt.count(">Approved</span>") == 1 and nxt.count(">Rejected</span>") == 1
     assert "<h2>Decide</h2>" in page and "in use before" not in page and "all of it is new" not in page
     dp = _first(hub, "DesignProject", status="inputs")
     page = html.unescape(call(web, "GET", f"/records/{dp}", token(hub, "june"))[1])
-    assert "Its workflow moves it to Design inputs review." in page
+    nxt = page.split('class="wfs-next"', 1)[1].split("</section>", 1)[0]
+    assert nxt.count(">Design inputs review</span>") == 1 and "by its workflow" in nxt
     assert page.count("Can't define the design inputs: every requirement") == 1  # the step's dialog says it so
     held = _first(hub, "StockMove", kind="hold")
     rec = hub.records.read(*held.split("/"))
@@ -938,8 +942,8 @@ def test_a_record_reads_in_words_who_wrote_each_line_its_text_as_written_and_its
     said = html.unescape(page)
     assert "The reporter's contact" in said and "Not yet known: the reporter" not in said
     dp = call(web, "GET", f"/records/{_first(hub, 'DesignProject')}", omar)[1]
-    auto = dp.split("Its workflow moves it to", 1)[1].split("</span>", 1)[0]
-    assert auto == " Design inputs review."
+    nxt = dp.split('class="wfs-next"', 1)[1].split("</section>", 1)[0]
+    assert re.findall(r'<li><span class="loz [a-z]+">([^<]+)</span><span class="wfs-by', nxt) == ["Design inputs review"]
 
 
 def test_who_viewed_a_record_says_how_in_words_never_an_id(company_web):
@@ -1003,7 +1007,8 @@ def test_a_review_approved_tells_its_preparation_done_and_its_signature_with_its
     assert [s["current"] for s in hub.signatures(hub.member("omar"), req)] == [True]
     row = sigs.split("I approve this requirement", 1)[1].split("</tr>", 1)[0]
     assert "This version" in row and "Signed version" not in row and "Verification result" not in row
-    assert "1 on this version</p>" in sigs and "on earlier ones" not in sigs
+    details = html.unescape(call(web, "GET", f"/records/{req}", token(hub, "omar"))[1]).split('<nav class="tabs"', 1)[1]
+    assert "<h2>Signatures</h2><p>1 on this version" in details and "on earlier ones" not in details  # at a glance
     assert "Clear, verifiable, and traced to the need." in row and "earlier version</span>" not in sigs
 
 

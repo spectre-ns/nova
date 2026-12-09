@@ -1203,7 +1203,7 @@ def _ticks(table, module: str | None, where: str) -> dict:
 
 def _panels(table, module: str | None, where: str) -> dict:
     """``PANELS`` of a pack.py: ``{"<module id>.<name>": {"of": "<record type>", "show": fn(hub, member, ref, record)}}``,
-    checked in words: a panel in the side column of the page of each record whose type is ``of`` or under it. ``show``
+    checked in words: a card on the page of each record whose type is ``of`` or under it. ``show``
     returns what the panel says, or None for no panel (``RecordPages._side_panels`` draws it). Ids as ``TICKS``."""
     if not isinstance(table, dict):
         raise ValueError(f"{where}: PANELS is a table of \"<module>.<name>\" = {{\"of\": type, \"show\": fn}}")

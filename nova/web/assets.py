@@ -6470,6 +6470,49 @@ margin:4px 0 0;padding:8px 10px;background:var(--sunken);border:1px solid var(--
 
 CSS = CSS + RECWORK_CSS
 
+# a record's page: the header, the workflow strip, the open work, its content, then the tabs; one column, no side
+RECPAGE_CSS = r"""
+.wf-strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 12px;padding:10px 14px;border:1px solid var(--border);border-radius:6px;background:var(--sunken)}
+ol.wfs{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 32px;flex:1 1 auto;min-width:0}
+.wfs>li{display:flex;flex-direction:column;align-items:flex-start;gap:4px;position:relative;min-width:0}
+.wfs-k{font-size:11px;line-height:16px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle)}
+@media (min-width:700px){.wfs>li+li::before{content:"\203A";content:"\203A" / "";position:absolute;left:-20px;top:17px;font-size:20px;line-height:20px;color:var(--subtle)}}
+.wfs-ring{display:inline-flex;padding:2px;border:2px solid var(--brand);border-radius:6px}
+.wfs-came .loz{opacity:.75}
+ul.wfs-moves{display:flex;flex-wrap:wrap;gap:10px 20px;list-style:none;margin:0;padding:0}
+.wfs-moves>li{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin:0}
+.wfs-do{display:flex;flex-wrap:wrap;gap:4px}.wfs-do form.inline{margin:0}
+.wfs-end{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-left:auto}
+.wfs-starts{display:flex;flex-wrap:wrap;gap:8px}
+.wfs-later{flex-basis:100%}.wfs-later p{margin:0}
+.rw-not{margin:0 0 12px}
+.rw-starts{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.rec-page{display:flex;flex-direction:column;gap:20px;margin:16px 0 28px}
+.rec-page>*{margin-top:0;margin-bottom:0}
+.rec-page>.prose{max-width:820px}
+.rec-toc{border:1px solid var(--border);border-radius:3px;padding:6px 12px;max-width:820px}.rec-toc>summary{cursor:pointer;color:var(--subtle);font-size:13px}
+.rec-files{display:flex;flex-direction:column;gap:16px}
+.rec-file{margin:0}.rec-file-head{margin:0 0 6px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
+.doc-frame{display:block;width:100%;height:78vh;min-height:420px;border:1px solid var(--border);border-radius:4px;background:var(--surface)}
+.doc-image{display:block;max-width:100%;height:auto;border:1px solid var(--border);border-radius:4px}
+.rec-file-box{border:1px solid var(--border);border-radius:6px;background:var(--sunken);padding:12px 16px}.rec-file-box p{margin:0}.rec-file-box p+p{margin-top:4px}
+.rec-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;align-items:start}
+.rec-cards>section{background:var(--surface);border:1px solid var(--border);border-radius:3px;padding:12px 16px;min-width:0}
+.rec-cards>section>*:first-child{margin-top:0}.rec-cards>section>:last-child{margin-bottom:0}
+.rec-cards h2,.rec-fact h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle);margin:0 0 4px}
+.rec-cards .count{font-size:12px;line-height:16px;background:var(--neutral);color:var(--fg);border-radius:8px;padding:0 6px;margin-left:4px;letter-spacing:0}
+#tabs{scroll-margin-top:72px}
+.rec-tab{margin:0 0 24px}
+.rec-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-top:24px;align-items:start}
+.rec-fact{border:1px solid var(--border);border-radius:3px;padding:12px 16px;background:var(--surface);min-width:0}
+.rec-fact p{margin:0 0 4px}.rec-fact ul.followers{margin:0;padding:0}.rec-fact ul.followers li{margin:0 0 2px}
+.rec-fact form.inline{margin-top:8px}
+dl.facts{display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin:0}dl.facts dt{color:var(--subtle);font-size:12px;margin-top:6px}dl.facts dt:first-child{margin-top:0}dl.facts dd{margin:0;overflow-wrap:anywhere}
+.rw-ends{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px}
+@media (max-width:640px){.wf-strip{padding:8px 10px}.doc-frame{height:70vh;min-height:360px}.wfs-end{margin-left:0}}
+"""
+CSS = CSS + RECPAGE_CSS
+
 STRUCTURE_CSS = """
 .st-layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start}
 @media (max-width:1000px){.st-layout{grid-template-columns:1fr}}

@@ -1300,7 +1300,7 @@ def test_the_wiki_names_each_check_offers_records_to_link_and_files_a_page_from_
     # a document author files a page from the page: beside its moves, and not again on its Work tab
     june = next(m for m in hub.members("person") if "document-author" in m["roles"])
     page = call(server, "GET", f"/records/WikiPage/{oncall['id']}", token(hub, june["id"]))[1]
-    acts = re.search(r'<div class="rw-acts">(.*?)</div></div>', page, re.S)
+    acts = re.search(r'<span class="wfs-starts"[^>]*>(.*?)</span><a class="btn subtle wfs-view"', page, re.S)  # on the workflow strip
     assert acts and 'href="/start/wiki-sop-file?record=' in acts.group(1) and "Make a controlled document" in acts.group(1)
     work = call(server, "GET", f"/records/WikiPage/{oncall['id']}?tab=work", token(hub, june["id"]))[1]
     assert work.count('href="/start/wiki-sop-file?record=') == 1
@@ -2454,7 +2454,7 @@ def test_a_subjects_page_links_its_own_record_where_its_fields_moves_and_history
     tools = page.split('class="file-tools"', 1)[1].split("</div>", 1)[0]
     assert f'<a class="btn secondary" href="/records/{ref}">Open this {sub["label"].lower()}\'s record</a>' in tools
     code, rec = call(server, "GET", f"/records/{ref}", jo)
-    assert code == 200 and 'href="?tab=details" aria-current=page>Details</a>' in rec and 'href="?tab=history"' in rec
+    assert code == 200 and 'href="?tab=details#tabs" aria-current=page>Details</a>' in rec and 'href="?tab=history#tabs"' in rec
 
 
 def test_a_type_that_is_not_a_fhir_resource_has_no_fhir_export_on_the_web(server, hub):
@@ -2570,13 +2570,13 @@ def test_a_record_shows_its_status_moves_and_open_work_beside_it(hub, server):
     run = visit_run(hub)
     visit = next(r for r in run["refs"] if r.startswith("Encounter/"))
     page = call(server, "GET", f"/records/{visit}", token(hub, "dr-amara"))[1]
-    panel = _panel(page)
+    strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
     status = page.split('class="rec-status"', 1)[1].split("</div>", 1)[0]
     assert "Note being drafted" in status and "Draft the note" in status and "Move to" not in page  # words, not codes
-    assert 'id="work"' in page and 'href="/runs/' not in page and "Open work" not in panel  # its work is above
+    assert 'id="work"' in page and 'href="/runs/' not in page and "Open work" not in strip  # its work is above
     # being documented: its workflow waits on no pause now, so the page offers none (only its workflow moves it)
-    assert ">Patient stepped out<" not in panel
-    assert "View workflow" in panel and f'{addr(hub, visit)}/workflow" data-modal' in panel
+    assert ">Patient stepped out<" not in strip
+    assert "View workflow" in strip and f'{addr(hub, visit)}/workflow" data-modal' in strip
     status, modal = call(server, "GET", f"/records/{visit}/workflow", token(hub, "dr-amara"))
     assert status == 200 and "data-modal-body" in modal and "<svg" in modal
     assert re.search(r'class="lc-node [a-z ]+ current"><title>Note being drafted', modal)
@@ -2596,8 +2596,9 @@ def test_where_cancelled_work_leaves_a_record_is_not_told_as_a_step_of_its_workf
                if schema.first(r, rt.lifecycle["path"]) == "received")
     amara = token(hub, "dr-amara")
     page = call(server, "GET", addr(hub, f"QuestionnaireResponse/{reg['id']}"), amara)[1]
-    told = re.search(r"Its workflow moves it to ([^<]*)\.", page).group(1)
-    assert rt.state_label("checked") in told and rt.state_label("withdrawn") not in told
+    told = page.split('class="wfs-next"', 1)[1].split("</section>", 1)[0]  # the strip's Next: each state once
+    assert told.count(f">{rt.state_label('checked')}</span>") == 1 and "by its workflow" in told
+    assert rt.state_label("withdrawn") not in told
     modal = call(server, "GET", f"/records/QuestionnaireResponse/{reg['id']}/workflow", amara)[1]
     assert (f'<td>{rt.state_label("received")}</td><td>{rt.state_label("withdrawn")}</td>'
             f'<td>{rt.state_label("withdrawn")}</td><td>only when its work is cancelled</td>') in modal
@@ -2622,8 +2623,9 @@ def test_only_a_member_who_may_move_a_record_sees_its_moves(hub, server):
         if status != 200:
             continue
         may = hub.may_write(M(hub, mid), "Encounter")
-        assert ('class="rw-moves"' in page) is may, mid
-        assert "View workflow" in _panel(page), mid  # the drawing is for everyone who reads the record
+        strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
+        assert ('class="wfs-do"' in strip) is may, mid  # the buttons are for who may move it
+        assert "View workflow" in strip, mid  # the drawing is for everyone who reads the record
         seen.add(may)
     assert True in seen
 
@@ -3166,7 +3168,7 @@ def test_reason_boxes_are_labelled_and_cancelling_work_is_asked_for(hub, server)
     page = call(server, "GET", f"/items/{iid}", token(hub, "jo"))[1]
     give = page.split(f'action="/items/{iid}/release"', 1)[1].split("</form>", 1)[0]
     assert "<label>Why you give it back" in give and "placeholder" not in give
-    page = follow(server, f"/runs/{run['id']}", token(hub, "jo"))[1]  # on the record's page
+    page = call(server, "GET", addr(hub, run["record"]) + "?tab=work", token(hub, "jo"))[1]  # the record's Work tab
     cancel = page.split('class="cancel-work"', 1)[1].split("</details>", 1)[0]
     assert "Cancel “Appointment request”…</summary>" in cancel and "<label>Why it is cancelled" in cancel
     assert 'placeholder="reason to cancel"' not in page
@@ -3270,8 +3272,8 @@ def test_a_records_activity_block_is_fetched_alone_with_an_etag_and_refused_as_i
     hub.db.runs.update({"_id": fu["id"]}, {"$set": {f"steps.{step}.state": "queued"}})
     code, head, frag = _get_with(server, f"/records/{ref}/activity", tok)
     assert code == 200 and frag.startswith('<section id="activity" class="rw-activity"') and "data-live" in frag
-    page = call(server, "GET", f"/records/{ref}", tok)[1]
-    assert frag in page  # the very block the page carries
+    page = call(server, "GET", f"/records/{ref}?tab=history", tok)[1]
+    assert frag in page  # the very block the page carries (in its History)
     tag = head.get("ETag")
     assert tag and tag.startswith('"')
     code, h304, body = _get_with(server, f"/records/{ref}/activity", tok, {"If-None-Match": tag})

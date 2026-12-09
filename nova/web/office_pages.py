@@ -28,11 +28,12 @@ _REC = r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/office"
 EDITOR_JS = r"""(() => {
   const form = document.getElementById('office-form'), frame = document.getElementById('office-frame');
   const origin = document.body.dataset.origin, back = document.body.dataset.back;
-  const users = document.getElementById('office-users');
+  const users = document.getElementById('office-users');  // none in a page that frames only the document
   const views = new Map();
   const post = (id, values) => frame.contentWindow.postMessage(JSON.stringify(
     {MessageId: id, SendTime: Date.now(), Values: values || {}}), origin);
   const draw = () => {
+    if (!users) return;
     const list = [...views.values()];
     users.textContent = list.length ? 'Open now: ' + list.map(v => v.UserName + ([true, 'true', '1', 1].includes(v.ReadOnly) ? ' (reading)' : '')).join(', ') : '';
   };
@@ -67,8 +68,11 @@ background:var(--surface);min-height:44px;flex-wrap:wrap}
 .office-main .office-side{flex:0 0 340px;border-left:1px solid var(--border);background:var(--surface);overflow:auto;
 padding:12px}
 .office-side[hidden]{display:none}
+
 @media (max-width:760px){.office-main{flex-direction:column;overflow:auto}#office-frame{flex:0 0 70vh}
 .office-main .office-side{flex:none;border-left:0;border-top:1px solid var(--border)}}
+body.embed #office-frame{background:var(--surface)}
+@media (max-width:760px){body.embed .office-main{flex-direction:row;overflow:hidden}body.embed #office-frame{flex:1}}
 """
 
 
@@ -120,6 +124,23 @@ class OfficePages:
         note = self._unsigned_note(me, ref, f, a["blob"])
         return (' <span class="office-actions" style="display:inline-flex;gap:4px;margin-left:8px;vertical-align:middle">'
                 + "".join(out) + "</span>" + (f' <span class="lozenge">{e(note)}</span>' if note else ""))
+
+    def office_embed_src(self, rec: dict, a: dict) -> str:
+        """Where a record's page frames a read-only view of an office file (its editor page with only the document
+        in it: ``?view=1&embed=1``); empty when Collabora is not configured, cannot be reached, or does not open
+        this kind of file."""
+        if not self.wopi or not rec.get("id") or not rec.get("resourceType"):
+            return ""
+        me = self.reader()
+        ext = cool.extension(str(a.get("name") or ""), str(a.get("contentType") or ""))
+        if not me or not ext or not self.office_ready() or not self.collabora.action(ext, "view"):
+            return ""
+        rt = self.hub.record_type(rec["resourceType"])
+        f = self._office_field_of(rt, rec, a["blob"]) if rt else None
+        if not f:
+            return ""
+        return (f"/records/{urllib.parse.quote(rec['resourceType'])}/{urllib.parse.quote(rec['id'])}"
+                f"/office/{f['name']}/{a['blob']}?view=1&embed=1")
 
     def _unsigned_note(self, me, ref: str, f: dict, blob: str) -> str:
         """When an earlier version of this file was signed and this one is not: a new blob is a new version."""
@@ -260,7 +281,8 @@ class OfficePages:
         sess = self.wopi.open(me, ref, field, blob)
         rec = hub.read_record(me, ref)
         ext = cool.extension(sess["name"], sess.get("contentType") or "")
-        want_view = bool(req["query"].get("view"))
+        embed = bool(req["query"].get("embed"))  # only the document, read only, for a record's page to frame
+        want_view = bool(req["query"].get("view")) or embed
         write = not want_view and self.wopi.may_edit(me, rec, field)
         action = self.collabora.action(ext, "edit" if write else "view") if ext else None
         if not action:
@@ -269,7 +291,8 @@ class OfficePages:
         src = urllib.parse.quote(f"{self.collabora.wopi_base}/wopi/files/{sess['_id']}", safe="")
         prefs = hub.preferences(me["id"])
         lang = re.sub(r"[^A-Za-z-]", "", str(prefs.get("lang") or "en"))[:10] or "en"
-        action_url = f"{action}WOPISrc={src}&lang={lang}&closebutton=1" + ("" if write else "&permission=readonly")
+        action_url = (f"{action}WOPISrc={src}&lang={lang}" + ("" if embed else "&closebutton=1")
+                      + ("" if write else "&permission=readonly"))
         back = f"/records/{urllib.parse.quote(rtype)}/{urllib.parse.quote(rid)}"
         notes = []
         if not want_view and not write:
@@ -282,6 +305,19 @@ class OfficePages:
         a = self.wopi.attachment(rec, field, blob) or {"blob": blob, "name": sess["name"]}
         here = req.get("path") or f"{back}/office/{field}/{blob}"
         here += "?view=1" if want_view else ""
+        if embed:
+            page = (f'<!doctype html><html lang="en"{theme}><head><meta charset="utf-8">'
+                    f'<meta name="viewport" content="width=device-width, initial-scale=1">'
+                    f'<title>{e(sess["name"])} · {e(title)}</title><link rel="stylesheet" href="/static/app.css">'
+                    f'<style>{EDITOR_CSS}</style><script src="/static/office.js" defer></script></head>'
+                    f'<body class="office embed" data-origin="{e(self.collabora.origin)}" data-back="{e(back)}">'
+                    f'<div class="office-main">'
+                    f'<form id="office-form" method="post" target="office-frame" action="{e(action_url)}">'
+                    f'<input type="hidden" name="access_token" value="{e(token)}">'
+                    f'<input type="hidden" name="access_token_ttl" value="{ttl}"></form>'
+                    f'<iframe id="office-frame" name="office-frame" title="{e(sess["name"])}" '
+                    f'allow="clipboard-read *; clipboard-write *; fullscreen"></iframe></div></body></html>')
+            return self._office_response(page)
         panel = self.office_comments_html(me, rt, rec, only=(rt.field(field), {**a, "name": sess["name"]}),
                                           back=here)
         n = len([c for c in self.live.comments(me, ref, field=field, file=sess["name"]) if not c["resolved"]])
@@ -306,6 +342,11 @@ class OfficePages:
                 f'allow="clipboard-read *; clipboard-write *; fullscreen"></iframe>'
                 f'<aside class="office-side" id="office-side" aria-label="Comments">{panel}</aside></div>'
                 f'</body></html>')
+        return self._office_response(page)
+
+    def _office_response(self, page: str):
+        """The editor page, with the policy that lets it frame Collabora and nothing else, and no referrer sent."""
+        from .records_pages import Download
         o = self.collabora.origin
         csp = (f"default-src 'self'; frame-src {o}; form-action 'self' {o}; script-src 'self'; "
                f"style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; "

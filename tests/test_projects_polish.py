@@ -149,14 +149,14 @@ def test_an_issue_page_lists_its_followers_by_name(firm, web):
     lee = firm.member("lee")
     story = issue(firm, lee, project(firm, lee, "WEB"), reporter="lee", assignee="kim")
     code, page = call(web, "GET", f"/records/{story}", token(firm, "lee"))
-    side = page.split('<aside class="issue-side">', 1)[1]
-    assert "<h2>Followers</h2>" in side and 'href="/team/lee"' in side and 'href="/team/kim"' in side
+    tab = page.split('<nav class="tabs"', 1)[1]  # the Details tab, at the bottom, holds who follows it
+    assert "<h2>Followers</h2>" in tab and 'href="/team/lee"' in tab and 'href="/team/kim"' in tab
     lone = issue(firm, lee, project(firm, lee, "OPS"), "No reporter")
     code, page = call(web, "GET", f"/records/{lone}", token(firm, "lee"))
     assert "No one follows it yet." in page
 
 
-def test_a_view_s_tab_keeps_the_page_wide_with_the_side_column_as_a_row_of_cards_and_details_keeps_it_at_the_right(firm, web):
+def test_every_tab_keeps_the_page_in_one_column_and_details_holds_followers_signatures_and_the_record(firm, web):
     lee = firm.member("lee")
     epic = issue(firm, lee, project(firm, lee, "WEB"), "Customer accounts", kind="Epic")
     pages = {}
@@ -164,18 +164,22 @@ def test_a_view_s_tab_keeps_the_page_wide_with_the_side_column_as_a_row_of_cards
         code, pages[tab] = call(web, "GET", f"/records/{epic}?tab={tab}", token(firm, "lee"))
         assert code == 200, tab
     assert 'aria-current=page>Epic<' in pages["view-project-management-epic"]  # the view's own tab
-    assert '<div class="issue wide"><div>' in pages["view-project-management-epic"]  # a view has the page's width
-    for tab in ("details", "signatures", "links", "history", "work"):
-        assert '<div class="issue"><div>' in pages[tab] and "issue wide" not in pages[tab], tab  # the column at the right
     for tab, page in pages.items():
-        assert page.count('<aside class="issue-side">') == 1, tab
-        side = page.split('<aside class="issue-side">', 1)[1].split("</aside>", 1)[0]
-        for head, value in (("Followers", "<"), ("Signatures", "<p>0 on this version"), ("Record", '<p class="muted">Epic')):
-            block = re.search(r'<section class="side-block">(?:(?!</section>).)*?<h2>%s</h2>(?:(?!</section>).)*</section>' % head, side)
-            assert block and value in block.group(0), (tab, head)  # a block's heading and its value are together
-            assert block.group(0).count("<h2>") == 1, (tab, head)  # and no other block's
-    css = assets.CSS
-    assert ".issue.wide>.issue-side{" in css and "repeat(auto-fit,minmax(220px,1fr))" in css  # even cards, top aligned
+        assert 'class="issue' not in page and "issue-side" not in page, tab  # no side column on any tab
+        assert page.index('id="content"') < page.index('<nav class="tabs"'), tab  # the tabs are at the bottom
+    tab = pages["details"].split('<nav class="tabs"', 1)[1]
+    for head, value in (("Followers", "<"), ("Signatures", "<p>0 on this version"), ("Record", '<dd>Epic</dd>')):
+        block = re.search(r'<section class="rec-fact">(?:(?!</section>).)*?<h2>%s</h2>(?:(?!</section>).)*</section>' % head, tab)
+        assert block and value in block.group(0), head  # a block's heading and its value are together
+        assert block.group(0).count("<h2>") == 1, head  # and no other block's
+    for other in ("signatures", "links", "history", "work", "view-project-management-epic"):
+        assert "<h2>Followers</h2>" not in pages[other], other  # only the Details tab holds them
+    assert ".rec-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))" in assets.CSS  # even cards
+
+
+def _cards(page: str) -> str:
+    """The cards row of a record's page (what its modules and its open work add after its content): its sections."""
+    return page.split('<div class="rec-cards">', 1)[1].split("</section></div>", 1)[0] + "</section>"
 
 
 def _side_children(aside: str) -> list[str]:
@@ -198,9 +202,9 @@ def _side_children(aside: str) -> list[str]:
     return out + ([aside[start:]] if depth else []) + ([aside] if not out and aside.strip() else [])
 
 
-def test_every_direct_child_of_the_side_column_is_a_side_block_section_on_a_record_made_by_a_breakdown(firm, web):
+def test_every_direct_child_of_the_cards_is_a_side_block_section_on_a_record_made_by_a_breakdown(firm, web):
     """"Made for" and "Started by" were bare paragraphs, so each was its own uncarded cell under a wide view tab, apart
-    from the block it belongs with. Every child of the aside is one ``side-block`` section."""
+    from the block it belongs with. Every child of the cards row is one ``side-block`` section."""
     lee = firm.member("lee")
     assistant(firm)
     proj = project(firm, lee, "WEB")  # no triage: the story has the one run, the one the breakdown started
@@ -216,8 +220,10 @@ def test_every_direct_child_of_the_side_column_is_a_side_block_section_on_a_reco
             code, page = call(web, "GET", f"/records/{ref}?tab={tab}", tok)
             if code != 200:
                 continue
-            assert page.count('<aside class="issue-side">') == 1, (ref, tab)
-            side = page.split('<aside class="issue-side">', 1)[1].split("</aside>", 1)[0]
+            assert 'issue-side' not in page and page.count('<div class="rec-cards">') <= 1, (ref, tab)
+            if '<div class="rec-cards">' not in page:
+                continue
+            side = _cards(page)
             kids = _side_children(side)
             assert kids and all(re.match(r'<section class="side-block">.*</section>$', k, re.S) for k in kids), (ref, tab, kids)
             assert all(k.count("<section") == k.count("</section>") for k in kids), (ref, tab)
@@ -226,7 +232,7 @@ def test_every_direct_child_of_the_side_column_is_a_side_block_section_on_a_reco
                 seen.update(w for w in ("Made for", "Started by") if w in k)
     assert seen == {"Started by"}, seen  # the story the breakdown made says which move started it
     code, page = call(web, "GET", f"/records/{story}?tab=details", tok)
-    side = page.split('<aside class="issue-side">', 1)[1].split("</aside>", 1)[0]
+    side = _cards(page)
     assert re.search(r'<section class="side-block"><p class="wp-parent', side)  # the family lines, in one card
 
 

@@ -2138,7 +2138,8 @@ def test_making_the_stories_leaves_no_still_going_on_notice_while_the_stories_wa
                    form={"outcome": "approved", "assignee": "kim", "_back": f"/records/{epic}"})
     assert code == 303
     assert state(firm, epic) == "in-progress"
-    page = call(web, "GET", f"/records/{epic}", tok)[1]
+    page = call(web, "GET", f"/records/{epic}?tab=history", tok)[1]  # the recap of what a move ran is in History
+    assert '<section id="activity"' not in page.split('<nav class="tabs"', 1)[0]
     block = _activity_block(page)
     assert "After “Make the stories and start”" in html.unescape(block) and "2 records started" in block
     assert "still going on" not in block and "data-live" not in block and "Refresh" not in block
@@ -2164,14 +2165,14 @@ def test_work_about_a_record_folds_to_one_line_once_it_is_done_but_stays_open_wh
     it is not recent, a settled one is folded to its one line."""
     from nova.web import record_work
     epic, run, tok = _drafted_epic(firm, web)
-    page = call(web, "GET", f"/records/{epic}", tok)[1]
+    page = call(web, "GET", f"/records/{epic}?tab=history", tok)[1]
     block = _activity_block(page)
     assert "After “Drafted”" in html.unescape(block) and '<details class="ra-fold" open>' in block  # just done
     monkeypatch.setattr(record_work.RecordWork, "RECENT", 0)
-    block = _activity_block(call(web, "GET", f"/records/{epic}", tok)[1])
+    block = _activity_block(call(web, "GET", f"/records/{epic}?tab=history", tok)[1])
     assert '<details class="ra-fold">' in block  # done and not recent: the one line
     assert "1 automation ran" in block
-    assert "Keep, change or drop the drafted stories" in html.unescape(page)  # what waits on the viewer is open
+    assert "Keep, change or drop the drafted stories" in html.unescape(call(web, "GET", f"/records/{epic}", tok)[1])  # what waits on the viewer is open, above the tabs
 
 
 def test_a_refused_release_says_cant_release_with_the_reason_below_and_not_the_signing_prompt(firm, web):
