@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import sys
 import urllib.parse
 from dataclasses import dataclass
 
@@ -91,6 +92,13 @@ def picker_enabled(env=None) -> bool:
     return str(env.get("NOVA_DEMO_PICKER", "")).strip().lower() in ("1", "true", "yes", "on")
 
 
+def shared_origin_ok(env=None) -> bool:
+    """``NOVA_SHARED_ORIGIN_OK=1``: a hub that is not a demo may be served in path mode, where every app on the host
+    shares one origin. For test apps (the twin's ``nova-signin``) only."""
+    env = os.environ if env is None else env
+    return str(env.get("NOVA_SHARED_ORIGIN_OK", "")).strip() == "1"
+
+
 class StartupError(Exception):
     """A setting Nova will not start with, said in words."""
 
@@ -98,7 +106,10 @@ class StartupError(Exception):
 def check_start(hub, env=None, *, serving: bool = True) -> None:
     """Refuse a Tapas setting Nova cannot run with. The demo picker is for a hub made with ``--demo`` only, and works
     only in Tapas mode. ``serving``: also that ``NOVA_PUBLIC_URL`` is set, as ``nova serve`` needs (the app's prefix and
-    the links that leave a page come from it)."""
+    the links that leave a page come from it), and that a hub that is not a demo is not served in path mode: there every
+    app on the host shares one origin, so another app's page can act in Nova as whoever opens it. That is accepted for
+    demo data only (``docs/plans/nova-in-tapas.md``); ``NOVA_SHARED_ORIGIN_OK=1`` waives it for a test app. The hub is
+    asked whether it is a demo here, at serve start, and an unknown hub (None) is not served in path mode either."""
     if picker_enabled(env):
         if not enabled(env):
             raise StartupError("NOVA_DEMO_PICKER needs NOVA_AUTH=tapas: the picker lists a demo's people to the viewer "
@@ -111,3 +122,12 @@ def check_start(hub, env=None, *, serving: bool = True) -> None:
     if serving and not public_url(env):
         raise StartupError("NOVA_AUTH=tapas needs NOVA_PUBLIC_URL, the app's address as Tapas gives it (the app's "
                            "status.url): its path is the prefix Nova puts on its links, and notices link to it")
+    if serving and expected_prefix(env) and not (hub is not None and hub.is_demo()):
+        if not shared_origin_ok(env):
+            raise StartupError(
+                f"NOVA_PUBLIC_URL has a path ({expected_prefix(env)}), so every app on that host shares Nova's origin "
+                "and another app's page could act in Nova as whoever opens it. Only a demo (`nova init --demo`) accepts "
+                "that. Serve this organization from its own subdomain (no path in NOVA_PUBLIC_URL), or, for a test "
+                "app that holds no real data, set NOVA_SHARED_ORIGIN_OK=1")
+        print("nova: NOVA_SHARED_ORIGIN_OK=1: serving an organization that is not a demo in path mode, where other "
+              "apps on the host share its origin. Only for test apps with no real data.", file=sys.stderr, flush=True)

@@ -213,7 +213,7 @@ def test_a_request_can_be_declined_and_it_is_on_the_track(hub, tapas_env):
     assert code == 403 and hub.db.access_requests.get(ALICE)
 
 
-def test_an_invite_fills_in_the_roles_and_admits_no_one(hub, tapas_env):
+def test_an_invite_suggests_roles_in_words_and_admits_no_one(hub, tapas_env):
     app = App(hub)
     admin = Viewer(app, who=tapas_id("rana", "sub-rana"))
     admit_as(hub, "rana", admin.who)
@@ -221,13 +221,18 @@ def test_an_invite_fills_in_the_roles_and_admits_no_one(hub, tapas_env):
     code, _, _ = admin.post("/team/invite", {"email": "Alice@Example.org", "roles": [role]})
     assert code == 303 and hub.db.access_invites.get("alice@example.org")["roles"] == [role]
     assert hub.db.events.exists({"action": "access.invited", "actor": "rana"})
-    # the visit shows it as invited, with the roles, and still does not let her in
+    # the visit does not let her in, and tells her nothing of invites (an email she typed is no proof, and this
+    # would tell anyone which emails are invited)
     code, page, _ = Viewer(app).get("/")
-    assert code == 403 and "invited" in page
+    assert code == 403 and "invite" not in page
     code, _, _ = Viewer(app).get("/api/me")
     assert code == 403 and not hub.member_by_tapas(ALICE)
+    # the admin is told the email only matches, that it is not verified, and sees the roles as words, none ticked
     team = admin.get("/team")[1]
-    assert "invited by" in team and re.search(rf'name="roles" value="{re.escape(role)}" checked', team)
+    assert "email matches an invite from" in team and "email not verified" in team and "invited by" not in team
+    assert (hub.db.roles.get(role)["name"]) in team.split("suggested:")[1].split(".")[0]
+    assert "checked" not in team.split('id="ask-')[1].split("</form>")[0]
+    assert hub.access_requests(M(hub, "rana"))[-1]["invited"] is True
     # another email is not invited
     other = Viewer(app, who=BOB, **{"x-tapas-email": "bob@example.org"})
     other.get("/")
@@ -239,6 +244,45 @@ def test_an_invite_fills_in_the_roles_and_admits_no_one(hub, tapas_env):
         hub.invite_email(M(hub, "rana"), "not an email", [])
     with pytest.raises(Invalid):
         hub.invite_email(M(hub, "rana"), "x@example.org", ["no-such-role"])
+
+
+def test_admitting_a_request_keeps_the_invite_unless_the_admin_uses_it(hub, tapas_env):
+    """Someone can put an invitee's email on their own account. Admitting that account must not use up the invite
+    meant for the real person: it stays until withdrawn, or until the admin ticks that it was for this one."""
+    app = App(hub)
+    admin = Viewer(app, who=tapas_id("rana", "sub-rana"))
+    admit_as(hub, "rana", admin.who)
+    admin.post("/team/invite", {"email": "alice@example.org", "roles": ["clinic-front-desk"]})
+    Viewer(app).get("/")
+    assert admin.post(f"/team/access/{ALICE}/admit", {"name": "Not Alice", "roles": []})[0] == 303
+    assert hub.member_by_tapas(ALICE) and hub.db.access_invites.get("alice@example.org")
+    assert hub.db.events.find_one({"action": "access.admitted"})["data"]["invite_used"] is False
+    # an admin who knows it was for this person uses it up
+    Viewer(app, who=BOB, **{"x-tapas-email": "alice@example.org"}).get("/")
+    assert hub.access_requests(M(hub, "rana"))[-1]["invited"] is True
+    assert admin.post(f"/team/access/{BOB}/admit", {"name": "Alice", "roles": [], "use_invite": "1"})[0] == 303
+    assert not hub.db.access_invites.get("alice@example.org")
+    assert hub.db.events.find({"action": "access.admitted"})[-1]["data"]["invite_used"] is True
+
+
+def test_the_team_page_warns_of_an_email_that_is_not_only_one_requests(hub, tapas_env):
+    app = App(hub)
+    admin = Viewer(app, who=tapas_id("rana", "sub-rana"))
+    admit_as(hub, "rana", admin.who)
+    mail = {"x-tapas-email": "Shared@Example.org"}
+    Viewer(app, who=ALICE, **mail).get("/")
+    Viewer(app, who=BOB, **mail).get("/")
+    team = admin.get("/team")[1]
+    assert team.count("is also on 1 other open request") == 2 and BOB in team.split("is also on")[1]
+    # an email a member has already
+    hub.db.members.set("jo", {"email": "jo@example.org"})
+    Viewer(app, who=tapas_id("eve", "sub-eve"), **{"x-tapas-email": "JO@example.org"}).get("/")
+    team = admin.get("/team")[1]
+    assert f"is already the email of {hub.member('jo')['name']}" in team
+    # a request with a lone email has no warning
+    Viewer(app, who=tapas_id("zed", "sub-zed"), **{"x-tapas-email": "zed@example.org"}).get("/")
+    zed = [r for r in hub.access_requests(M(hub, "rana")) if r["email"] == "zed@example.org"][0]
+    assert zed["same_email_requests"] == [] and zed["member_with_email"] == []
 
 
 # ------------------------------------------------------------------------------------------------ the first owner
@@ -277,6 +321,40 @@ def test_the_owner_name_does_nothing_once_there_is_an_owner(hub, tapas_env, monk
     monkeypatch.setenv("NOVA_TAPAS_OWNER", ALICE)
     code, page, _ = Viewer(App(hub)).get("/")
     assert code == 403 and not hub.member_by_tapas(ALICE) and hub.db.access_requests.get(ALICE)
+
+
+def test_two_first_visits_by_the_owner_make_one_owner_and_no_request(fresh, monkeypatch):
+    """Both find no member and no owner, and the loser of the check inside the transaction must be told who the winner
+    made, never recorded as a request that could not be admitted."""
+    import threading
+    hub = fresh
+    for m in hub.members("person"):
+        hub.db.members.set(m["id"], {"status": "disabled"})
+    monkeypatch.setenv("NOVA_TAPAS_OWNER", ALICE)
+    app = App(hub)
+    both = threading.Barrier(2, timeout=20)
+    free = hub._free_member_id
+
+    def meet(base):  # both are past the first checks before either takes the transaction
+        both.wait()
+        return free(base)
+    monkeypatch.setattr(hub, "_free_member_id", meet)
+    got = []
+
+    def visit():
+        try:
+            got.append(app.tapas_authenticate({"x-tapas-id": ALICE, "x-tapas-name": "Alice Example",
+                                               "x-tapas-user": "alice", "x-tapas-email": "alice@example.org"}))
+        except Exception as exc:  # noqa: BLE001: the test says what it was
+            got.append(exc)
+    threads = [threading.Thread(target=visit) for _ in range(2)]
+    [t.start() for t in threads]
+    [t.join(30) for t in threads]
+    assert len(got) == 2 and all(isinstance(g, dict) for g in got), got
+    assert got[0]["id"] == got[1]["id"] == hub.member_by_tapas(ALICE)["id"]
+    assert hub.db.members.count({"external_id": ALICE}) == 1
+    assert not hub.db.access_requests.get(ALICE) and not hub.db.events.exists({"action": "access.requested"})
+    assert hub.db.events.count({"action": "member.owner_first"}) == 1 and hub.track.verify()["ok"]
 
 
 # ---------------------------------------------------------------------------------------- the same person over MCP
@@ -379,6 +457,37 @@ def test_nova_serve_says_why_it_will_not_start(monkeypatch, tmp_path, capsys, ta
     with pytest.raises(SystemExit) as exc:
         cli.main(["--state", str(tmp_path / "state"), "serve", "--port", "0"])
     assert "NOVA_PUBLIC_URL" in str(exc.value)
+
+
+def test_a_hub_that_is_not_a_demo_is_not_served_in_path_mode(fresh, hub, monkeypatch, capsys):
+    """In path mode every app on the host shares one origin: only a demo's data is accepted there."""
+    assert fresh.is_demo() is False and hub.is_demo() is True
+    monkeypatch.delenv("NOVA_SHARED_ORIGIN_OK", raising=False)
+    monkeypatch.setenv("NOVA_PUBLIC_URL", "https://apps.example.org/u/o/nova")
+    with pytest.raises(tapas.StartupError) as exc:
+        tapas.check_start(fresh)
+    assert "NOVA_SHARED_ORIGIN_OK" in str(exc.value) and "/u/o/nova" in str(exc.value)
+    tapas.check_start(fresh, serving=False)  # building the app alone does not ask for it
+    tapas.check_start(hub)  # a demo may
+    monkeypatch.setenv("NOVA_PUBLIC_URL", "https://o-nova.apps.example.org/")  # subdomain mode: no path
+    tapas.check_start(fresh)
+    monkeypatch.setenv("NOVA_PUBLIC_URL", "https://apps.example.org/u/o/nova")
+    monkeypatch.setenv("NOVA_SHARED_ORIGIN_OK", "1")  # a test app's way round it, said in the log
+    capsys.readouterr()
+    tapas.check_start(fresh)
+    assert "NOVA_SHARED_ORIGIN_OK" in capsys.readouterr().err
+
+
+def test_nova_serve_refuses_a_hub_that_is_not_a_demo_in_path_mode(monkeypatch, tmp_path, tapas_runtime):
+    from nova import cli
+    monkeypatch.setenv("NOVA_AUTH", "tapas")
+    monkeypatch.setenv("NOVA_PUBLIC_URL", "https://apps.example.org/u/o/nova")
+    monkeypatch.delenv("NOVA_SHARED_ORIGIN_OK", raising=False)
+    h = Hub(tmp_path / "state", pack=clinic_overlay())
+    h.install(clinic_overlay())
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["--state", str(tmp_path / "state"), "serve", "--port", "0"])
+    assert "NOVA_SHARED_ORIGIN_OK" in str(exc.value)
 
 
 # ------------------------------------------------------------------------------------------------ signing
@@ -509,7 +618,11 @@ def test_the_pick_is_kept_per_tapas_name_and_signing_out_clears_it(hub, picker):
     assert v.post("/pick", {"member": "nobody"})[0] == 422
     assert json.loads(v.get("/api/me")[1])["id"] == "dr-amara"
     # signing out clears it, for her alone
-    code, _, out = v.get("/logout")
+    code, page, _ = v.get("/logout")  # opening the address changes nothing: it shows the button
+    assert code == 200 and 'method="post" action="/logout"' in page and hub.db.demo_picks.get(ALICE)
+    assert v.post("/logout", headers={"origin": "https://evil.example.net"})[0] == 403 and hub.db.demo_picks.get(ALICE)
+    assert Viewer(app, who=None).get("/logout")[0] == 401
+    code, _, out = v.post("/logout")
     assert code == 303 and out["Location"] == "/pick" and not hub.db.demo_picks.get(ALICE)
     assert v.get("/")[0] == 303 and json.loads(other.get("/api/me")[1])["id"] == "rana"
     # a pick must come from the app's own page
@@ -560,3 +673,54 @@ def test_a_picked_person_with_no_passphrase_signs_with_none(hub, picker):
 def test_the_picker_is_off_without_the_setting(hub, tapas_env):
     v = Viewer(App(hub))
     assert v.get("/pick")[0] == 404 and v.post("/pick", {"member": "rana"})[0] == 404
+
+
+def test_the_picker_offers_only_the_demos_own_people(hub, picker, monkeypatch):
+    """A member admitted through Tapas, or the first owner, is a real person: not on the list, not pickable."""
+    app = App(hub)
+    admit_as(hub, "dr-liam", BOB)  # as an admin's admitting does
+    v = Viewer(app)
+    page = v.get("/pick")[1]
+    assert 'value="dr-amara"' in page and 'value="dr-liam"' not in page
+    assert "dr-liam" not in [m["id"] for m in hub.demo_people()]
+    code, said, _ = v.post("/pick", {"member": "dr-liam"})
+    assert code == 422 and not hub.db.demo_picks.get(ALICE)
+    with pytest.raises(Invalid):
+        hub.set_demo_pick(ALICE, "dr-liam")
+    # a pick made before they were admitted is no pick
+    hub.db.members.set("dr-amara", {"status": "active"})
+    v.post("/pick", {"member": "dr-amara"})
+    admit_as(hub, "dr-amara", tapas_id("amara", "sub-amara"))
+    assert hub.demo_pick(ALICE) is None
+
+
+def test_a_member_signs_as_themselves_on_a_demo_and_the_signature_says_nobody_was_picked(hub, picker):
+    from nova.agents.runner import run_all_local
+    run_all_local(hub, log=quiet)
+    run = visit_run(hub)
+    admit_as(hub, "dr-amara", ALICE)  # Alice is a member here, with no pick
+    app = App(hub)
+    v = Viewer(app)
+    assert json.loads(v.get("/api/me")[1])["id"] == "dr-amara"
+    edit = item_for(hub, run, "edit")
+    note = {"subjective": "Sore throat", "objective": "", "assessment": "Viral pharyngitis", "plan": "Fluids",
+            "diagnosis_codes": "462", "assign:clinic-appointment-request/sign": "dr-amara"}
+    assert v.post(f"/items/{edit}/complete", note)[0] == 303
+    sign = item_for(hub, run, "sign")
+    hub.set_passphrase(M(hub, "dr-amara"), "dr-amara", "harbour light picker burning")
+    page = v.get(f"/items/{sign}/decide?outcome=sign")[1]
+    assert 'name="passphrase"' not in page  # a picked person's passphrase is asked; their own member's is not
+    seen = re.search(r'name="seen" value="([0-9a-f]{64})"', page).group(1)
+    assert v.post(f"/items/{sign}/decide", {"outcome": "sign", "comment": "ok", "seen": seen})[0] == 303
+    assert last_signature(hub, "dr-amara")["data"]["through"] == {"how": "tapas", "tapas_id": ALICE, "picked": False}
+
+
+def test_the_sign_out_control_is_a_post_form(hub, picker):
+    app = App(hub)
+    v = Viewer(app)
+    v.post("/pick", {"member": "dr-amara"})
+    page = v.get("/board")[1]
+    assert re.search(r'<form method="post" action="[^"]*/logout"[^>]*><button[^>]*role="menuitem"[^>]*>Act as someone else',
+                     page)
+    assert 'href="/logout"' not in page and "href=\"/u/nova-owner/nova/logout\"" not in page
+

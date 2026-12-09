@@ -25,6 +25,7 @@ given to the app by name; Nova never prints one, and the self-check says only th
 | `NOVA_OVERLAY` | the overlay `nova init --if-new` sets up at the first start (a name under `overlays/`, or a path). The overlay decides which modules are installed | |
 | `NOVA_DEMO` | `1`: set the overlay up with its demo records and work (`nova init --demo`) | |
 | `NOVA_DEMO_PICKER` | `1`: a viewer picks which of the demo's people they act as. Only for a hub made with `--demo`; Nova will not start with it set on any other, or outside Tapas mode. Never set in production | |
+| `NOVA_SHARED_ORIGIN_OK` | `1`: accept serving an organization that is not a demo while `NOVA_PUBLIC_URL` has a path. In path mode every app on the host shares one origin, so another app's page can act in Nova as whoever opens it; `nova serve` refuses that for any hub not made with `--demo` unless this is set. For test apps with no real data only (the twin's `nova-signin`). Never set in production | |
 | `NOVA_TAPAS_OWNER` | the Tapas name of the first owner (`<owner>`, as it shows in the app's addresses) | |
 | `NOVA_SEARCH_URL` | the web search agents use (SearXNG: the image runs one on `127.0.0.1:8888` and sets this) | |
 | `NOVA_ALLOW_INTERNET` | `1`: agents the organization names may read the web. Without it a step that reads the web is people's work | |
@@ -43,8 +44,11 @@ The others are for display. A request without it is a 401, and so is a name that
   username, email, display name and groups Tapas sent). It shows on the Team page, where someone who manages members
   admits it, choosing roles, or declines it. Either is on the track. Tapas's groups give no role: who reaches Nova at all
   is the app's sharing.
-- **An invite** is an email an admin adds ahead, with roles. A visit with that email shows its request as invited, with the
-  roles filled in. It is never admitted by itself, because Tapas says an email may be unverified.
+- **An invite** is an email an admin adds ahead, with roles. A request with that email is shown to the admin as "email
+  matches an invite from <admin> (email not verified)", with the invite's roles suggested in words and none ticked; the
+  person asking is told nothing of it. It is never admitted by itself, because Tapas says an email may be unverified and
+  someone may put another's on their own account. The card warns when another open request or a member has the same
+  email. Admitting leaves the invite in place until it is withdrawn, or the admin ticks "use this invite".
 - **The first owner** is the name in `NOVA_TAPAS_OWNER`: on a fresh install, their first visit makes them the owner. Later
   owners are admitted the usual way.
 - **Signing** asks for no passphrase. The signature event itself records the person's Tapas name and that they signed in
@@ -58,9 +62,11 @@ Nova's own `/login`, `/setup`, dev sign-in and passphrases are off in Tapas mode
 ### The demo picker
 
 Staging's testers are not the demo's people. On a hub made with `--demo` and `NOVA_DEMO_PICKER=1`, a viewer goes to
-`/pick`, which lists the demo's people (never agents or services), and acts as the one they pick. The pick is kept per
-Tapas name in the database, so it lasts as long as the demo does, and signing out (`/logout`) clears it. Signing asks for
-a passphrase only if the picked person has set one.
+`/pick`, which lists the demo's own people (never agents, services, or a member who has a Tapas name: one admitted through Tapas, or the
+first owner), and acts as the one they pick. The pick is kept per
+Tapas name in the database, so it lasts as long as the demo does, and signing out clears it (a POST to `/logout`, from the "Act as someone else"
+menu item: opening `/logout` only shows the button). Signing asks for a passphrase only if the picked person has set one,
+and the signature's `through` says `picked` only for a picked person (a member who signs as themselves did not pick).
 
 ## The prefix
 

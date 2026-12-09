@@ -369,7 +369,8 @@ def demo_pages(ctx: Context):
             counted += 1
             problems += [f"{path} has {x}" for x in off[:3]]
     finally:
-        fetch(ctx, "/logout", headers=head)  # signing out clears the pick
+        fetch(ctx, "/logout", headers={**head, "Content-Type": "application/x-www-form-urlencoded"},
+              data=b"")  # signing out (a POST) clears the pick
     if problems:
         raise CheckFailed("; ".join(problems)[:600])
     return f"{counted} pages carry the prefix {prefix}"

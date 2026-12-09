@@ -324,9 +324,12 @@ Today there are four formats of Nova's own:
   2. If there is none, the person sees "Ask an admin to add you", and Nova records an **access request** with the Tapas
      name, username, email, display name, groups and time. Only one is open per name. It shows on the Members page.
   3. An admin admits it, choosing the roles, or declines it. Either way it is on the track.
-  - **Invites.** An admin may invite an email ahead, with roles. A visit with that email shows its request as
-    "invited", with those roles filled in. It is never admitted on its own, because Tapas says the email may be
-    unverified.
+  - **Invites.** An admin may invite an email ahead, with roles. A request whose email matches shows to the admin as
+    "email matches an invite from <admin> (email not verified)", with the invite's roles suggested in words and none
+    ticked. The person asking is told nothing of it. It is never admitted on its own, because Tapas says the email may
+    be unverified, so someone can put an invitee's email on their own account. The card also warns when another open
+    request, or a member, has the same email. Admitting leaves the invite in place until the admin withdraws it or
+    ticks "use this invite", so one request can't use up an invite meant for someone else.
 - **Storing the link:**
   - `external_id` in the members shape (`db.py:78`), with a unique partial index (`db.py:165`);
   - written by `_create_member` (`hub.py:3218`);
@@ -351,7 +354,10 @@ Today there are four formats of Nova's own:
   `--demo`, `NOVA_DEMO_PICKER=1` lets a viewer pick which of the demo's people they act as, from a list on the sign-in
   page.
   - It lists people only, never agents. A hub made without `--demo` refuses the setting.
-  - The pick is kept per Tapas name in the database, so it lasts as long as the demo does. Signing out clears it.
+  - The pick is kept per Tapas name in the database, so it lasts as long as the demo does. Signing out (a POST: opening
+    `/logout` only shows the button) clears it.
+  - Members with a Tapas name (admitted through Tapas, the first owner) are never listed or pickable. A signature
+    records `picked` only when the signer was picked.
   - Signing a decision asks for a passphrase only if the picked person has set one, as in dev mode. The trial did the
     same.
   - Production never sets it (Phase 4C).
@@ -1057,7 +1063,7 @@ Three stages, in order. The agent runs the first two, and a person runs the thir
 - Sign-in, on `nova-signin`:
   - the first owner's visit makes them owner;
   - another person's visit becomes an access request, and an admin admits them;
-  - an invited email fills in the request and doesn't admit it;
+  - an invited email is shown to the admin as a match, with roles suggested and none ticked, and doesn't admit it;
   - `carol`, whom the app isn't shared with, never reaches Nova (Tapas refuses);
   - an `X-Tapas-Id` sent by the browser is dropped, and the real one is used.
 - Network:
