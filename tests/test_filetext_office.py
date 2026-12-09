@@ -21,6 +21,26 @@ def zipped(files: dict) -> bytes:
     return b.getvalue()
 
 
+CT = "application/vnd.openxmlformats-officedocument."
+
+
+def package(files: dict, main: str, parts: dict) -> bytes:
+    """The files with what a real Office program needs to open them: a content-types list and the package's root
+    relationship (``main``: the main part; ``parts``: folder -> content type of the parts in it)."""
+    overrides = {"/" + main: CT + ("spreadsheetml.sheet.main+xml" if main.startswith("xl/") else
+                                   "presentationml.presentation.main+xml")}
+    for name in files:
+        for folder, ctype in parts.items():
+            if name.startswith(folder) and name.endswith(".xml"):
+                overrides["/" + name] = CT + ctype
+    ct = ('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+          '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+          '<Default Extension="xml" ContentType="application/xml"/>'
+          + "".join(f'<Override PartName="{k}" ContentType="{v}"/>' for k, v in overrides.items()) + "</Types>")
+    root = rels({"rId1": main}, "officeDocument")
+    return zipped({"[Content_Types].xml": ct, "_rels/.rels": root, **files})
+
+
 def rels(items: dict, kind: str = "worksheet") -> str:
     return (f'<Relationships xmlns="{REL}">' + "".join(
         f'<Relationship Id="{i}" Type="{R}/{kind}" Target="{t}"/>' for i, t in items.items()) + "</Relationships>")
@@ -38,7 +58,11 @@ def workbook(sheets: list, sheet_rels: dict, extra: dict | None = None) -> bytes
     }
     files.update({"xl/" + v[0]: v[1] for v in sheet_rels.values()})
     files.update(extra or {})
-    return zipped(files)
+    if "xl/sharedStrings.xml" in files:  # related, as a real workbook relates it
+        files["xl/_rels/workbook.xml.rels"] = files["xl/_rels/workbook.xml.rels"].replace(
+            "</Relationships>", f'<Relationship Id="rIdS" Type="{R}/sharedStrings" Target="sharedStrings.xml"/></Relationships>')
+    return package(files, "xl/workbook.xml", {"xl/worksheets/": "spreadsheetml.worksheet+xml",
+                                              "xl/sharedStrings": "spreadsheetml.sharedStrings+xml"})
 
 
 def small_xlsx() -> bytes:
@@ -102,14 +126,17 @@ def test_xlsx_wide_cell_is_left_out(monkeypatch):
     assert filetext.text_of(data, "w.xlsx") == "W\na"
 
 
+XFRM = '<p:spPr><a:xfrm><a:off x="500000" y="500000"/><a:ext cx="6000000" cy="1000000"/></a:xfrm></p:spPr>'
+
+
 def slide(title: str | None, body: list, table: list | None = None) -> str:
     sp = ""
     if title is not None:
-        sp += (f'<p:sp><p:nvSpPr><p:cNvPr id="2" name="T"/><p:cNvSpPr/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr>'
+        sp += (f'<p:sp><p:nvSpPr><p:cNvPr id="2" name="T"/><p:cNvSpPr/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr>{XFRM}'
                f'<p:txBody><a:p><a:r><a:t>{title}</a:t></a:r></a:p></p:txBody></p:sp>')
     paras = "".join(f"<a:p><a:r><a:t>{t}</a:t></a:r></a:p>" for t in body)
     sp += (f'<p:sp><p:nvSpPr><p:cNvPr id="3" name="B"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
-           f'<p:txBody>{paras}</p:txBody></p:sp>')
+           f'{XFRM}<p:txBody>{paras}</p:txBody></p:sp>')
     if table:
         trs = "".join("<a:tr>" + "".join(f"<a:tc><a:txBody><a:p><a:r><a:t>{c}</a:t></a:r></a:p></a:txBody></a:tc>"
                                          for c in row) + "</a:tr>" for row in table)
@@ -140,7 +167,8 @@ def deck(order: list, slides: dict, notes: dict | None = None) -> bytes:
     for name, text in (notes or {}).items():
         files[f"ppt/notesSlides/notes_{name}"] = notes_page(text)
         files[f"ppt/slides/_rels/{name}.rels"] = rels({"rId1": f"../notesSlides/notes_{name}"}, "notesSlide")
-    return zipped(files)
+    return package(files, "ppt/presentation.xml", {"ppt/slides/": "presentationml.slide+xml",
+                                                   "ppt/notesSlides/": "presentationml.notesSlide+xml"})
 
 
 def test_pptx_in_presentation_order_with_title_table_and_notes():

@@ -317,6 +317,16 @@ optional and off until you point Nova at a Collabora server; nothing about it is
   `aliasgroup1` names the WOPI base, so it opens files from this Nova install only. `docker compose --profile office`
   runs one; for local work, `nova serve --wopi-host 172.17.0.1` also listens on the docker bridge, for
   `/wopi/` calls only.
+- **Reading office files for agents.** Collabora also converts files (`POST /cool/convert-to/<format>`): when it is
+  configured, agents can search and read spreadsheets, slide decks and the formats Nova has no reader of (`.xls`,
+  `.ppt`, `.doc`, `.rtf`, `.potx`, Visio). `NOVA_COLLABORA_CONVERT_URL` is Collabora as Nova reaches it, for this
+  alone: it turns on no Open or Edit buttons and needs no WOPI, so it is the setting for Nova as a Tapas app (Collabora
+  cannot reach Nova's WOPI through Tapas's gateway). If only `NOVA_COLLABORA_URL` is set, conversion uses the discovery
+  URL. With neither, Nova reads `.xlsx` and `.pptx` itself (standard library only; the cached values of the cells, the
+  text and notes of the slides) and has no text for the older formats. `.docx`, OpenDocument, PDF and plain text are
+  always read by Nova. A file over 25 MB is not sent, a conversion that takes over 60 seconds or fails is logged (the
+  extension only) and the file is read by Nova when it can be, and a file that had no words is tried again after five
+  minutes.
 - An office attachment gets **Open** and **Edit together**; a record with a free attachment field gets **New
   document** (a blank text document, spreadsheet or presentation). The editor is a full page with the record's
   title, a way back, and who has it open.

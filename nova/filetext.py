@@ -48,6 +48,9 @@ MAX_OFFICE_CHARS = 1_000_000  # characters of one workbook or deck read; the res
 
 _ODF_TEXT = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
 _ODF_TABLE = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+_ODF_OFFICE = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+_ODF_DRAW = "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
+_ODF_PRES = "urn:oasis:names:tc:opendocument:xmlns:presentation:1.0"
 _W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 _A = "http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -81,27 +84,36 @@ def _xml(zf: zipfile.ZipFile, member: str):
         return None
 
 
+def _odf_inline(el) -> str:
+    T = "{%s}" % _ODF_TEXT
+    s = [el.text or ""]
+    for c in el:
+        if c.tag == T + "s":
+            s.append(" " * int(c.get(T + "c", "1") or 1))
+        elif c.tag == T + "tab":
+            s.append("\t")
+        elif c.tag == T + "line-break":
+            s.append("\n")
+        elif c.tag in (T + "note", "{%s}annotation" % _ODF_OFFICE):
+            pass  # footnotes and comments in the file are not its text
+        else:
+            s.append(_odf_inline(c))
+        s.append(c.tail or "")
+    return "".join(s)
+
+
 def _odf_text(root, marks: list | None = None) -> str:
     """Paragraphs and headings, in order; a table's cells on one line, separated by tabs. ``marks``: when given, each
-    line is also appended to it as ``(heading level, text)``, level 0 for a paragraph or a table row."""
+    line is also appended to it as ``(heading level, text)``, level 0 for a paragraph or a table row. A spreadsheet or
+    a presentation is read as :func:`_odf_office` reads it."""
     T = "{%s}" % _ODF_TEXT
+    got = _odf_office(root)
+    if got is not None:
+        if marks is not None:
+            marks.extend(got.marks)
+        return "\n".join(t for _, t in got.marks)
+    inline = _odf_inline
     out: list[str] = []
-
-    def inline(el) -> str:
-        s = [el.text or ""]
-        for c in el:
-            if c.tag == T + "s":
-                s.append(" " * int(c.get(T + "c", "1") or 1))
-            elif c.tag == T + "tab":
-                s.append("\t")
-            elif c.tag == T + "line-break":
-                s.append("\n")
-            elif c.tag in (T + "note", "{%s}annotation" % "urn:oasis:names:tc:opendocument:xmlns:office:1.0"):
-                pass  # footnotes and comments in the file are not its text
-            else:
-                s.append(inline(c))
-            s.append(c.tail or "")
-        return "".join(s)
 
     def walk(el) -> None:
         for c in el:
@@ -375,8 +387,139 @@ def _pptx_marks(zf: zipfile.ZipFile) -> _Budget | None:
     return out if out.content else None
 
 
+def _converted(data: bytes, ext: str, ctype: str) -> tuple[bytes, str] | None:
+    """The file made OpenDocument (or a PDF) by Collabora, as ``(bytes, extension)``, when Collabora is configured for
+    conversion and the file is a kind it reads and Nova does not read itself (or reads less well: a spreadsheet or a
+    deck); None otherwise, and when the conversion fails (it is logged there): the caller then reads the file itself."""
+    if ext in ODF or ext == "docx" or data[:5] == b"%PDF-":
+        return None
+    from .integrations import collabora
+    target = collabora.convert_target(ext, ctype)
+    if target is None or collabora.convert_url() is None:
+        return None
+    out = collabora.convert(data, target[1], target[0])
+    return (out, target[0]) if out is not None else None
+
+
 def _office_marks(zf: zipfile.ZipFile, ext: str, ctype: str) -> _Budget | None:
     return _xlsx_marks(zf) if _is_xlsx(ext, ctype) else _pptx_marks(zf)
+
+def _odf_rows(table):
+    """The rows of an OpenDocument table, those in its header and row groups too."""
+    T = "{%s}" % _ODF_TABLE
+    for c in table:
+        if c.tag == T + "table-row":
+            yield c
+        elif c.tag in (T + "table-row-group", T + "table-header-rows", T + "table-rows"):
+            yield from _odf_rows(c)
+
+
+def _odf_row_cells(row) -> list[str]:
+    """A row's cells as text, in column order, the empty ones kept (a repeated empty cell is as many); the last empty
+    ones left off. At most :data:`MAX_SHEET_COLS` columns."""
+    T = "{%s}" % _ODF_TABLE
+    P = "{%s}" % _ODF_TEXT
+    cells: list[str] = []
+    for c in row:
+        if c.tag not in (T + "table-cell", T + "covered-table-cell"):
+            continue
+        n = c.get(T + "number-columns-repeated") or "1"
+        n = min(int(n), MAX_SHEET_COLS) if n.isdigit() else 1
+        text = " ".join(_odf_inline(p) for p in c if p.tag in (P + "p", P + "h"))
+        if not text and c.get("{%s}value" % _ODF_OFFICE) is not None:
+            text = c.get("{%s}value" % _ODF_OFFICE)
+        text = re.sub(r"\s*[\r\n]+\s*", " ", text).strip()
+        cells.extend([text] * n)
+        del cells[MAX_SHEET_COLS:]
+    while cells and not cells[-1]:
+        cells.pop()
+    return cells
+
+
+def _odp_page(page) -> tuple[str, list[str], list[str]]:
+    """``(title, paragraphs, notes)`` of one slide of an OpenDocument presentation: its frames' text in order (a
+    group's in place, a table's rows as lines of cells separated by `` | ``), the title frame apart, and the page,
+    date and footer frames left out."""
+    T, D, PR, TB = "{%s}" % _ODF_TEXT, "{%s}" % _ODF_DRAW, "{%s}" % _ODF_PRES, "{%s}" % _ODF_TABLE
+
+    def words(frame) -> list[str]:
+        out = []
+        for tbl in frame.iter(TB + "table"):
+            for row in _odf_rows(tbl):
+                cells = _odf_row_cells(row)
+                if cells:
+                    out.append(" | ".join(cells))
+        if not out:
+            out = [re.sub(r"\s+", " ", _odf_inline(p)).strip() for p in frame.iter() if p.tag in (T + "p", T + "h")]
+        return [t for t in out if t]
+
+    title: list[str] = []
+    body: list[str] = []
+
+    def walk(el, into: list[str]) -> None:
+        for c in el:
+            kind = c.get(PR + "class") or ""
+            if c.tag == D + "g":
+                walk(c, into)
+            elif c.tag.startswith(D) and c.tag != D + "page-thumbnail":  # a frame, or a shape with words in it
+                if kind in ("page-number", "footer", "date-time", "header", "page"):
+                    continue
+                (title if kind == "title" else into).extend(words(c))
+
+    walk(page, body)
+    notes: list[str] = []
+    for n in page.findall(PR + "notes"):
+        for frame in n.iter(D + "frame"):
+            if (frame.get(PR + "class") or "") == "notes":
+                notes.extend(words(frame))
+    return " ".join(title), body, notes
+
+
+def _odf_office(body) -> "_Budget | None":
+    """A spreadsheet or a presentation, as :func:`_xlsx_marks` and :func:`_pptx_marks` write theirs: a heading for each
+    sheet (its name) or slide (``Slide N``, and its title), the sheet's non-empty rows with `` | `` between cells,
+    the slide's paragraphs, its notes under ``Notes``. A hidden sheet is read like another. None for any other
+    OpenDocument body, or one with no words in it."""
+    T = "{%s}" % _ODF_TABLE
+    sheets = body.find("{%s}spreadsheet" % _ODF_OFFICE)
+    deck = body.find("{%s}presentation" % _ODF_OFFICE)
+    if sheets is None and deck is None:
+        return None
+    out = _Budget()
+    if sheets is not None:
+        for n, table in enumerate(t for t in sheets if t.tag == T + "table"):
+            if n >= MAX_SHEETS:
+                out.note(f"(workbook cut at {MAX_SHEETS} sheets)")
+                break
+            if not out.add(1, table.get(T + "name") or f"Sheet {n + 1}"):
+                break
+            rows = 0
+            for row in _odf_rows(table):
+                cells = _odf_row_cells(row)
+                if not any(cells):
+                    continue
+                if rows >= MAX_SHEET_ROWS:
+                    out.note(f"(sheet cut at {MAX_SHEET_ROWS} rows)")
+                    break
+                rows += 1
+                if not out.add(0, " | ".join(cells)):
+                    return out
+    else:
+        pages = [p for p in deck if p.tag == "{%s}page" % _ODF_DRAW]
+        for n, page in enumerate(pages, 1):
+            if n > MAX_SLIDES:
+                out.note(f"(deck cut at {MAX_SLIDES} slides)")
+                break
+            title, paras, notes = _odp_page(page)
+            if not out.add(1, f"Slide {n}: {title}" if title else f"Slide {n}"):
+                break
+            if title:
+                out.content = True
+            if not all(out.add(0, t) for t in paras):
+                break
+            if notes and (not out.add(2, "Notes") or not all(out.add(0, t) for t in notes)):
+                break
+    return out if out.content else None
 
 
 def _pdf_text(data: bytes) -> str | None:
@@ -660,6 +803,11 @@ def text_of(data: bytes, name: str = "", content_type: str = "") -> str | None:
     ext = extension(name)
     ctype = (content_type or "").split(";", 1)[0].strip().lower()
     text = None
+    conv = _converted(data, ext, ctype)
+    if conv is not None:
+        text = text_of(conv[0], "converted." + conv[1])
+        if text is not None:
+            return text
     office = _is_xlsx(ext, ctype) or _is_pptx(ext, ctype)
     if office or ext in ODF or ext == "docx" or ctype.startswith("application/vnd.oasis.opendocument") or \
             ctype == "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
@@ -734,6 +882,11 @@ def blocks_of(data: bytes, name: str = "", content_type: str = "") -> dict | Non
     blocks: list[dict] = []
     pages = None
     cut = False
+    conv = _converted(data, ext, ctype)
+    if conv is not None:
+        got = blocks_of(conv[0], "converted." + conv[1])
+        if got is not None:
+            return got
     office = _is_xlsx(ext, ctype) or _is_pptx(ext, ctype)
     if office or ext in ODF or ext == "docx" or ctype.startswith("application/vnd.oasis.opendocument") or \
             ctype == "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
@@ -758,7 +911,11 @@ def blocks_of(data: bytes, name: str = "", content_type: str = "") -> dict | Non
                 body = root.find("{urn:oasis:names:tc:opendocument:xmlns:office:1.0}body") if root is not None else None
                 if body is None:
                     return None
-                _odf_text(body, marks)
+                got = _odf_office(body)
+                if got is not None:
+                    marks, cut = got.marks, got.cut
+                else:
+                    _odf_text(body, marks)
         blocks = [{"text": t.strip(), "level": lv, "page": None} for lv, t in marks if t.strip()]
     elif data[:5] == b"%PDF-":
         reader = _pdf(data)
