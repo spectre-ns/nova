@@ -65,11 +65,10 @@ reach: SBIR.gov, the web, Google Drive, GitHub and the wiki. This replaces the d
 - **Real OpenTeams values live in the running Nova only** (its database), never in this public repo. The
   `overlays/openteams` example keeps its demo values.
 - **Local first:** Tapas on kind, in subdomain mode. Then the real Tapas.
-- **Agents run in Hermes and learn on record** (2026-12-09). Nova's workflow agents run in Hermes Agent, for its
-  reasoning loop and memory. What they learn takes effect with no approval first, but it is kept in Nova as versioned
-  records that a policy owner can undo, and an organization may require approval first for chosen agents (Phase 10).
-  An agent that reads outside words never learns, and no setting changes that. What an agent writes for itself is
-  called its instructions. Hermes ships in Nova's image in an environment of its own.
+- **Agents run in Hermes, and learn nothing** (2026-12-09). Nova's workflow agents run in Hermes Agent, for its
+  reasoning loop. Learning is off everywhere: no memory, no self-written skills. An agent's instructions are records
+  in Nova, reviewed and versioned, and Hermes reads them as its skills. Hermes ships in Nova's image in an environment
+  of its own (Phase 10).
 
 ## Target shape
 
@@ -708,9 +707,9 @@ In Tapas it runs on real data:
   once delegation is granted, with two people seeing different results.
 - The Phase 7 SBIR month, run end to end.
 - Agents on Hermes:
-  - an agent learns in one run and uses it in the next;
-  - a reverted memory entry is gone at the next run;
-  - the SBIR scout, and an analyst run that read the scout's notes, file nothing;
+  - an agent finds and follows an instruction, and the completed item names it;
+  - a retired instruction is gone at the next run;
+  - no run writes memory or skills;
   - a run by an agent without web access makes no outside call, watched through a proxy.
 
 **Then** merge each branch to main and push. Install on the real Tapas, and run the same checks against its Keycloak
@@ -732,158 +731,153 @@ and the real Workspace, plus:
   agent tokens do this for coding agents, `admin/agent-tokens.md`).
 - **Web search**: apps and agents have none.
 
-## Phase 10: Nova's agents run in Hermes, and learn on record (branch `hermes`; a spike first)
+## Phase 10: Nova's agents run in Hermes, with their instructions from Nova (branch `hermes`; a spike first)
 
-**The decision** (owner, 2026-12-09):
-- Nova's workflow agents run in Hermes Agent (Nous Research, MIT licence), for its reasoning loop and its memory.
-- Agents learn with no approval first, but everything they learn is kept in Nova as versioned records. It shows on the
-  agent's page and on the track, and a policy owner can undo any of it.
-- An organization may require approval first for chosen agents.
-- History: Hermes was rejected on 2026-11-21 because agents must not change outside controlled records. This loosens
-  that to "learn freely, but on record".
+**The decisions** (owner, 2026-12-09):
+- **Hermes runs the agents.** Nova's workflow agents run in Hermes Agent (Nous Research, MIT licence), for its reasoning
+  loop.
+- **No learning anywhere.** Agents learn nothing: no memory, no self-written skills, no user profiles. An agent's
+  behaviour still changes only through reviewed, versioned records in Nova.
+- **Instructions live in Nova.** An agent's instructions are records in Nova, and Hermes reads them as its skills.
+- **Hermes ships in Nova's image,** in an environment of its own.
 
-**Hermes as of v1.0.0** (released 2026-12-08; read at main 2944df72):
-- **Running one task from another program:** `AIAgent.run_conversation()` (`run_agent.py`) returns the final answer
-  and every tool call. One instance per task.
-- **Where its state lives:** config, memory (`memories/MEMORY.md`, 2,200 characters) and skills (`skills/*/SKILL.md`)
-  are read from `$HERMES_HOME`, and session history is kept in SQLite there. None of it can live elsewhere without
-  patching Hermes (`persistence_assembly.py:46` hard-codes SQLite).
-- **Limiting it:** every built-in toolset can be left out per run (`enabled_toolsets`). Settings can be pinned where the
-  agent can't change them (`HERMES_MANAGED_DIR`).
+History: Hermes was rejected on 2026-11-21 because agents must not change outside controlled records. Learning was
+briefly allowed earlier on 2026-12-09, then turned off everywhere.
+
+**Hermes as of v1.0.0** (released 2026-12-08; read at main 2944df72)
+- **Running one task:** `AIAgent.run_conversation()` (`run_agent.py`) runs one task from another program and returns
+  the final answer and every tool call. Use one instance per task.
+- **Where it reads from:** its config and skills come from `$HERMES_HOME`. A skill is a folder with a `SKILL.md`. Hermes
+  lists every skill's name and description to the model, and the model opens the ones it needs (`skills_list`,
+  `skill_view`).
+- **Limiting tools:** every built-in toolset can be left out per run (`enabled_toolsets`). Settings can be pinned where
+  the agent can't change them (`HERMES_MANAGED_DIR`).
 - **MCP:** it uses MCP servers over streamable HTTP, with a bearer header and tool filters.
 - **Packaging:** Python 3.14 only, installed from its git tag with uv (about 330 locked packages); there is no wheel.
 - **Security:** its own notes call it a single-tenant personal agent whose only real boundary is the OS.
 
-**How Nova runs agents today:**
+**Today in Nova**
 - An ordinary step is one structured model call (`{answer, escalate, reason}`, `nova/models.py:353-430`), with at most
   two attempts (`nova/agents/runner.py:463`).
 - Only web agents get a tool loop, for web search and fetch (`runner.py:384-433`).
-- Agents remember nothing between runs, and neither the prompt nor the raw output is recorded.
-- "Skill" in Nova already means a reviewed instruction set that a module defines (`nova/pack.py:316-348`).
+- A step's instructions come from its skill (`nova/pack.py:316-348`) and from the step or prompt block
+  (`build_prompt`, `models.py:462-510`).
+- Agents remember nothing between runs. Neither the prompt nor the raw output is recorded.
 
 **A. Where Hermes runs**
-- **In Nova's image, in an environment of its own** (`/opt/hermes`; owner, 2026-12-09): Python 3.14, Hermes pinned to
-  its release commit and its `uv.lock`, without Node or Chromium.
-  - Nova never imports Hermes, so Nova's runtime stays the standard library, pymongo and pypdf.
-  - A small adapter, `harness/hermes/` in this repo (outside `nova/`), runs inside that environment and is the only code
+- **In Nova's image, in an environment of its own** (`/opt/hermes`): Python 3.14, with Hermes pinned to its release
+  commit and its `uv.lock`, and without Node or Chromium.
+  - Nova never imports Hermes, so Nova's runtime stays the standard library, pymongo and pypdf. `AGENTS.md` gains a line
+    saying Hermes is a separate program in its own environment, not part of Nova's runtime.
+  - A small adapter, `harness/hermes/` in this repo (outside `nova/`), runs inside that environment. It is the only code
     that imports Hermes.
-  - `AGENTS.md` gains a line saying so: Hermes is a separate program in its own environment, not part of Nova's
-    runtime.
 - **One process per run,** started by Nova's agent runner (`nova/agents/runner.py`, `handle` :435). It runs in Nova's
   pod because in Tapas only the gateway reaches that pod, and Hermes has to call Nova's tools.
 - **A fresh home per run,** `/tmp/nova-hermes/<run>`, deleted when the run ends.
 - **A clean environment per run:** the home, the managed-settings folder, the run token (B) and the one model key the
-  run needs. Never `NOVA_SECRET` or the Mongo addresses.
+  run needs. Never `NOVA_SECRET`, and never the Mongo addresses.
 - **Managed settings, shipped in the image:**
-  - The provider and model are set per run, with no fallback: `fallback_providers`, credential pools, `provider: auto`
-    and the auxiliary providers are all pinned.
-  - Updates and outside services off: `updates.check: false`, `model_catalog.enabled: false`,
-    `plugins.auto_update_check_hours: 0`, telemetry off, `security.allow_lazy_installs: false`.
-  - Tools: `tools.tool_search.enabled: off`, so Nova's tools are listed directly; MCP sampling and elicitation off.
-  - Learning: the curator off, and `skills.guard_agent_created: true`.
-  - Trajectories and logs stay inside the run's home.
+  - **Model:** the provider and model are set per run, with no fallback. `fallback_providers`, credential pools,
+    `provider: auto` and the auxiliary providers are all pinned.
+  - **Learning off:**
+    - memory: `memory.memory_enabled: false`, `memory.user_profile_enabled: false`, `memory.nudge_interval: 0`;
+    - skills: `skills.creation_nudge_interval: 0`;
+    - background review and curator: `auxiliary.background_review.enabled: false`, `curator.enabled: false`;
+    - each run also starts with `skip_memory` and `skip_background_review`.
+  - **No outside calls:** `updates.check: false`, `model_catalog.enabled: false`, `plugins.auto_update_check_hours: 0`,
+    telemetry off, `security.allow_lazy_installs: false`.
+  - **Tools:** `tools.tool_search.enabled: off`, so Nova's tools are listed directly. MCP sampling and elicitation off.
+  - **Files:** trajectories and logs stay inside the run's home.
 - **models.dev.** Hermes fetches it at start and every four hours. Its mirror setting points at a copy in the image if
-  Hermes accepts one; otherwise this is its one outside call. The spike settles it (F).
+  Hermes accepts one. Otherwise this is its one outside call. The spike settles it (F).
 - **Capacity:** a limit on runs at once (`NOVA_AGENT_SLOTS`), and the template's memory raised to fit.
 
 **B. Nova's tools for one run** (`nova/mcp.py`, `nova/web/mcp_pages.py`)
-- **A run token.**
-  - The runner issues it when it claims an item. It names the agent, the item and the step.
-  - It is hashed like other tokens (`hub.py:4539-4578`), refused anywhere but `/mcp/run`, and expires when the run
-    ends.
-- **`/mcp/run`:** one MCP server whose tools are exactly what the step allows.
-  - **Read tools over records,** generated as for Nova's MCP servers today (`mcp.py:514-627`), and limited by the
-    agent's grants and by the reach of the person the item is for.
+- **A run token.** The runner issues it when it claims an item, naming the agent, the item and the step.
+  - It is hashed like other tokens (`hub.py:4539-4578`).
+  - It is refused anywhere but `/mcp/run`.
+  - It expires when the run ends.
+- **`/mcp/run`** is one MCP server whose tools are exactly what the step allows:
+  - **Read tools over records.** They are generated as for Nova's MCP servers today (`mcp.py:514-627`), and limited by
+    the agent's grants and by the reach of the person the item is for.
     - Outside words are framed (`keep.framed_for`).
     - `persons_only` items and `people_only` classes (Phase 5B) are never returned.
   - **The step's internet tools,** for web agents only (`search`, `fetch`, `mcp:<id>`). They go through
     `Engine.internet` (`engine.py:4544-4589`), so `[internet.only]` and the `agent.internet` events apply as now.
-  - **The step's sources tools,** when the step names sources (Phase 6).
+  - **The step's sources tools,** when it names sources (Phase 6).
   - **`submit_answer`** (the envelope's answer) and **`escalate`** (with a reason).
-    - `submit_answer` runs Nova's own checks (coerce, the pack guard) and returns any problems, so the agent fixes
-      them in its loop. After a set number of refused answers the run escalates.
+    - `submit_answer` runs Nova's own checks (coerce, the pack guard) and returns any problems, so the agent fixes them
+      in its loop. After a set number of refused answers, the run escalates.
     - The runner then finishes the item exactly as today (`_complete` and `_finish`, `engine.py:4760-5039`).
-- **Hermes gets only this server:** `enabled_toolsets: ["mcp-nova"]`, plus `memory` and `skills` where learning is on
-  (C).
-  - Terminal, file, code, browser, web, delegation, cron and session search are never on.
-  - So an agent without web access has no way out but Nova's tools.
+- **Hermes gets only two sets of tools:** this server (`mcp-nova`), and the tools for reading skills (C).
+  - Terminal, file, code, browser, web, memory, delegation, cron and session search are never on.
+  - So an agent without web access has no way out except Nova's tools.
 - **The task** is the step's material, assembled by Nova as today (`Engine._step_view`, `engine.py:4392-4492`;
   `build_prompt`, `models.py:462-510`).
-- **Model and thinking** come from the profile as today:
-  - `thinking` becomes Hermes's reasoning effort;
-  - Ollama is reached through Hermes's OpenAI-compatible path, with Nova's context size;
-  - unapproved off-premises models are refused before Hermes starts (`models.py:1392-1412`).
+- **Model and thinking** come from the profile, as today.
+  - `thinking` becomes Hermes's reasoning effort.
+  - Ollama is reached through Hermes's OpenAI-compatible path, with Nova's context size.
+  - Unapproved off-premises models are refused before Hermes starts (`models.py:1392-1412`).
 
-**C. Learning, kept in Nova** (new `nova/learning.py`; the agent's page)
-- **Two kinds per agent:**
-  - **memory:** Hermes's `MEMORY.md` entries;
-  - **instructions:** Hermes's self-written skills (`SKILL.md` text). Nova calls them the agent's instructions, because
-    "skill" is taken; they are kept apart from the instructions in a module's skills and steps.
-- **Stored as versioned records** (`agent_learning`).
-  - Each version keeps its text, its digest, the run and item that wrote it, the model, the time, and the data
-    classes that run read.
-  - Each change is an `agent.learned` event on the track, carrying digests, not text.
+**C. Instructions in Nova, read by Hermes as skills** (new `nova/instructions.py`; the agent's page)
+- **What an instruction is.** A record in Nova with:
+  - a name;
+  - a one-line description, which Hermes shows the agent so it can choose;
+  - Markdown text: a procedure, a checklist, a style guide or domain knowledge;
+  - who it is for: every agent in the organization, the agents doing one skill, or named agents.
+
+  A step's own skill still sets the task, its answer's shape and its instructions, in the task as today. Instructions
+  are the further know-how an agent may consult.
+- **Where they come from, and who approves:**
+  - **Shipped in a module or overlay** (`instructions/<name>.md` beside its definitions): reviewed with the module's
+    code digest, and installed and upgraded with it. For example, the openteams overlay's SBIR review checklist.
+  - **Written in Nova** by a policy owner: proposed and approved by another policy owner, like an agent profile
+    (`propose_agent_profile`, `hub.py:4200-4304`).
+  - Each version is kept, with its digest on the track. Retiring an instruction takes effect at once.
+  - Agents never write them.
 - **Each run:**
-  1. Before it, Nova writes into the run's home the memory entries and instructions that this run may see.
-  2. After it, once Hermes's own end-of-run review has finished, the adapter reports what changed: memory entries
-     added, changed or removed, and instructions created, edited or deleted. It reads the skill ledger and checks it
-     against a diff of the folder.
-  3. Nova files each change as a new version.
-- **Whose eyes.** What an agent learns on one item may hold that item's data.
-  - Each version carries the data classes read by the run that wrote it.
-  - A run loads only versions whose classes the item's person may read, and never a `people_only` class.
-  - An instruction edited in a run keeps the classes of both versions.
-- **Never from outside words** (owner, 2026-12-09). Words from outside could plant a memory that steers every later
-  run, so learning is off for good wherever they reach. This is in the core and no setting changes it.
-  - An agent that may use the web (named in `[internet.only]`, or given internet tools by any step) never learns.
-    It gets no memory or instruction tools, and `_check_profile` (`hub.py:4064-4152`) refuses `learning` on it.
-  - Any other agent's run that reads outside words gets no memory or instruction tools, and nothing it changes is
-    filed. Outside words are whatever Nova frames as outside: web results, records marked as an agent's or a
-    stranger's words, and outside text such as SBIR topics or the scout's notes. The run may still be shown what the
-    agent learned before.
-  - So the SBIR scout never learns, and neither does the analyst while it reads the scout's notes.
-- **In force at once,** by the owner's decision, for every other agent. A profile may say otherwise with `learning`:
-  - `"on"` (the default);
-  - `"approve"`: each change waits for a policy owner, like a profile change (`hub.py:4276-4304`);
-  - `"off"`: no memory or instruction tools.
-- **Undo.** The agent's page lists its memory and instructions, each with its history and the runs that wrote and
-  used it. A policy owner may revert a version or retire an instruction; both go on the track.
-- **Limits:**
-  - Instructions are text only. Files other than `SKILL.md` and Markdown references are refused.
-  - There is a cap on the number of instructions per agent and on their size.
-  - Hermes's user profile (`USER.md`) is off, because one agent serves many people.
-- **What a run knew.** The item's `item.completed` event names the digests of the memory and instructions loaded, so a
-  draft someone signs can be traced to exactly what the agent knew.
+  1. Nova writes the instructions that apply to the agent and step into the run's skills folder, one `SKILL.md` each,
+     and makes the folder read-only.
+  2. Hermes's bundled skills are left out (`.no-bundled-skills` in the home, `HERMES_BUNDLED_SKILLS` pointing at an
+     empty folder). The agent sees only Nova's instructions.
+  3. The agent lists them and opens the ones it needs (`skills_list`, `skill_view`).
+  4. `skill_manage` is never usable. Hermes's `skills` toolset includes it, so the adapter's plugin refuses it in a
+     `pre_tool_call` hook. The spike checks whether it can be left out of the list altogether.
+  5. After the run, Nova checks that the folder is unchanged. A change is written on the track, and the run's answer is
+     still checked as usual.
+- **What a run knew.** The item's `item.completed` event names the digests of the instructions given and the ones the
+  agent opened. A draft someone signs can then be traced to exactly what the agent was told.
+- **The agent's page** lists the instructions that apply to it, with their history and the runs that opened them.
 
 **D. What a run leaves on record**
-- The run's transcript is kept with the item in `agent_runs`: the task, the tool calls and results, and the final
-  answer, from `run_conversation`'s `messages`. Whoever may read the item may read it. Today neither the prompt nor
-  the raw output is kept.
-- Hermes's session history (SQLite) is deleted with the run's home. Nova's records and track are the history, so
-  session search is off.
+- **The transcript.** The run's transcript is kept with the item in `agent_runs`: the task, the tool calls and results,
+  and the final answer (from `run_conversation`'s `messages`). Whoever may read the item may read it. Today neither the
+  prompt nor the raw output is kept.
+- **Session history.** Hermes's session history (SQLite) is deleted with the run's home. Nova's records and track are
+  the history.
 
 **E. Nova's own loop**
-- The image sets `NOVA_AGENT_HARNESS=hermes`.
-- Nova's single-call loop stays for tests (the standin model) and for development without the Hermes environment. It
-  can be retired later.
-- `scripts/hermes-env.sh` builds the environment on a development machine from the same pin.
+- **In the image,** `NOVA_AGENT_HARNESS=hermes` makes Hermes run the agents.
+- **Nova's single-call loop stays** for tests (the standin model) and for development without the Hermes environment.
+  It can be retired later.
+- **On a development machine,** `scripts/hermes-env.sh` builds the Hermes environment from the same pin.
 
 **F. A spike first** (about a day, before A to E)
-- Install the pinned Hermes into its own environment, and run one `AIAgent` task headless against a local MCP server
-  with a bearer token, all built-in toolsets off. Run it on local Ollama (`qwen3.5:4b`) and on Anthropic.
-- Confirm:
+- **The trial run.** Install the pinned Hermes into its own environment. Run one `AIAgent` task headless against a local
+  MCP server with a bearer token, all built-in toolsets off and two skills in a read-only folder. Run it on local
+  Ollama (`qwen3.5:4b`) and on Anthropic.
+- **Confirm:**
   - no network call beyond the model and the MCP server, watched through a proxy;
-  - the end-of-run review's writes are in the home before the process exits;
-  - the skill ledger catches every change to the agent's instructions;
-  - Hermes still shows earlier memory and instructions when its memory and skill tools are off;
+  - no memory or skill file is written during the run;
+  - only the given skills are listed, and the agent opens them;
+  - whether `skill_manage` can be left out of the tool list;
   - whether models.dev can be mirrored from the image;
   - the memory and start-up time per process.
-- Check in with the results before building.
+- **Check in** with the results before building.
 
 **Upstream asks for Hermes** (drafted, not filed):
-- a session store other than SQLite;
 - a switch that turns off the models.dev fetch;
-- memory-provider calls for writes made by the background review.
+- per-tool filtering, so `skills_list` and `skill_view` can be given without `skill_manage`.
 
 ## Not in the first cut
 
@@ -893,8 +887,8 @@ and the real Workspace, plus:
 - Publisher signatures on catalogs.
 - Nebi environments (Nebi is alpha).
 - A public OpenTeams catalog: hosting it, and publishing to it, needs the owner's approval.
-- Hermes's session history kept in Mongo (it needs a change to Hermes), and Hermes's user profile.
-- Assistants that keep their own memory outside Nova.
+- Agent learning of any kind: memory, self-written skills or instructions, user profiles. It is off everywhere
+  (owner, 2026-12-09).
 
 ## Verification (targeted tests per phase)
 
@@ -963,18 +957,17 @@ and the real Workspace, plus:
     - the tools match the step: no internet tools for an agent without web access, and sources tools only when named;
     - a `persons_only` item and a `people_only` class are withheld;
     - `submit_answer` returns problems, then accepts a fixed answer.
-  - new `tests/test_learning.py`:
-    - changes are filed as versions, and `learning: "approve"` holds them;
-    - a reverted version is gone at the next run;
-    - a version with a class the item's person can't read isn't loaded;
-    - instruction files other than text are refused;
-    - a web agent gets no memory or instruction tools, and a profile turning its learning on is refused;
-    - a run that read outside words files nothing, and still sees what was learned before;
-    - `item.completed` names what was loaded.
+  - new `tests/test_instructions.py`:
+    - one written in Nova needs another policy owner's approval;
+    - one shipped in a module is reviewed with the module's digest;
+    - who it is for decides which runs get it;
+    - a retired one is gone at the next run;
+    - `item.completed` names the digests given and opened.
   - new `tests/test_hermes_harness.py` (runs where the Hermes environment is installed, skipped elsewhere):
     - a scripted OpenAI-compatible model on port 0 drives Hermes through a step;
-    - the run's home is seeded, and its changes come back;
-    - Hermes has no tool but Nova's.
+    - its skills are Nova's instructions only, read-only and unchanged after the run;
+    - no memory file is written, and `skill_manage` is refused;
+    - Hermes has no tool but Nova's and the skill readers.
   - Real engines: a workflow walked on Hermes with local Ollama, then with Anthropic Opus.
 - **How tests run.** On `scripts/test-mongo.sh` Mongo with the standin model, and only the tests each change needs.
 - **End to end:** the Phase 8 walk.
