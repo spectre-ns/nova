@@ -1,17 +1,29 @@
-"""Collabora's pages, assets and websocket passed through Nova under the app's own address (TRIAL, branch tapas-cool).
+"""Collabora's pages, assets and websocket passed through Nova under the app's own address.
 
 When Collabora (coolwsd) runs beside Nova in its pod, on 127.0.0.1 only (``NOVA_COLLABORA_LOCAL``, ``host:port``), the
 browser reaches it through Nova at ``<prefix>/cool/...``: the gateway takes ``<prefix>`` off, Nova sees ``/cool/...``
 and hands the connection to coolwsd at ``<prefix>/cool/...``, because coolwsd's ``net.service_root`` is
 ``<prefix>/cool`` (it writes that path into every page, asset and websocket address it gives the browser).
 
-The connection is piped both ways as bytes, so a websocket (``Upgrade``) works as any other request. Nothing of Nova's
-own is sent on: no cookie, no ``Authorization``, no ``X-Tapas-*`` header. Collabora's REST endpoints (conversion, the
-admin console, metrics, the WOPI access check) are not passed: those are for Nova on 127.0.0.1 only, and coolwsd would
-take any request from Nova's address as local.
+One request is read, checked, and sent on; the answer comes back as bytes, and the connection is closed after it. A
+websocket (``Upgrade``) is piped both ways after coolwsd's ``101``. What is checked, before anything reaches coolwsd:
 
-The one change made to Collabora's answers: ``Referrer-Policy: no-referrer`` becomes ``same-origin``. In path mode the
-gateway lets a frame or a subresource of an app through only when its ``Referer`` is a page of that app.
+* the method (``GET`` and ``POST``), the path (printable ASCII, no ``;`` or ``\\``) and every header (a name that is a
+  token, a value with no line break or NUL: a folded header would otherwise put a line of the sender's into the
+  request we write);
+* the framing: a body is a ``Content-Length`` of digits and at most ``MAX_BODY`` (never ``Transfer-Encoding``, and never
+  both: that is how a request is smuggled); a websocket upgrade has no body;
+* the path decoded the way coolwsd will read it (percent-encoding undone until it stops changing, slashes collapsed,
+  case ignored): a ``.`` or ``..`` segment is refused, and so is every REST and admin endpoint, which are for Nova
+  alone on 127.0.0.1 (conversion, the admin console, metrics, the WOPI access check, discovery): coolwsd would take
+  any request from Nova's own address as local.
+
+Nothing of Nova's own is sent on: no cookie, no ``Authorization``, no ``X-Tapas-*``, ``X-Javo-*`` or ``X-Nova-*``
+header, and no forwarding header that says who the client is (coolwsd trusts the peer, which is Nova).
+
+Every wait has a time limit, and both sockets are closed whatever happens. The one change made to Collabora's answers:
+``Referrer-Policy: no-referrer`` becomes ``same-origin``. In path mode the gateway lets a frame or a subresource of an
+app through only when its ``Referer`` is a page of that app.
 """
 
 from __future__ import annotations
@@ -20,17 +32,35 @@ import os
 import re
 import socket
 import threading
+import urllib.parse
 
 from . import prefix as prefixmod
 from ..integrations import tapas
 
 ROOT = "/cool"
-_HOP = {"connection", "keep-alive", "proxy-connection", "te", "trailer", "upgrade", "transfer-encoding",
-        "cookie", "authorization", "host", "content-length"}
+CONNECT_TIMEOUT = 5.0      # seconds to reach coolwsd
+SEND_TIMEOUT = 60.0        # seconds a write to either side may wait
+HEAD_TIMEOUT = 120.0       # seconds for coolwsd's answer to begin, and for the browser's body to arrive
+IDLE_TIMEOUT = 120.0       # seconds without a byte, in a plain answer
+SOCKET_IDLE = 3600.0       # seconds without a byte, in a websocket
+MAX_HEAD = 65536           # bytes of coolwsd's answer head
+MAX_BODY = 64 * 1024 * 1024
+MAX_PATH = 8192
+_METHODS = ("GET", "POST")
+_HOP = {"connection", "keep-alive", "proxy-connection", "proxy-authorization", "te", "trailer", "upgrade",
+        "transfer-encoding", "expect", "cookie", "authorization", "host", "content-length",
+        # who the client is: coolwsd must see Nova's own address, never a claim (``net.post_allow`` trusts the peer)
+        "forwarded", "x-forwarded-for", "x-real-ip", "x-client-ip", "true-client-ip"}
 _DROP_PREFIXES = ("x-tapas-", "x-javo-", "x-nova-")
-# coolwsd's REST and admin endpoints, under <service_root>/cool/...: never from the browser
-_REFUSED = re.compile(r"^/cool/cool/(convert-to|extract-|transform-|render-search-result|adminws|getMetrics|"
-                      r"get-thumbnail|compare)|^/cool/hosting/(wopiAccessCheck|discovery)|^/cool/browser/dist/admin")
+_TOKEN = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+_HOST = re.compile(r"[A-Za-z0-9.\-\[\]:]{1,255}")
+_PRINTABLE = re.compile(r"/[\x21-\x7e]*")
+# coolwsd's REST and admin endpoints, as Nova sees them: under ``<service_root>/cool/`` and ``/hosting/``, from the
+# decoded, lower-cased path. ``extract`` and ``transform`` are the document-structure calls, ``get-thumbnail`` and
+# ``compare`` more REST. The admin console's pages are any ``admin...`` file of ``/browser/``.
+_REFUSED = re.compile(r"^/cool/cool/(convert-to|extract|transform|render-search-result|adminws|getmetrics|"
+                      r"get-thumbnail|compare)|^/cool/hosting/(wopiaccesscheck|discovery)|"
+                      r"^/cool/browser/([^/]+/)*admin")
 
 
 def upstream() -> tuple[str, int] | None:
@@ -38,7 +68,10 @@ def upstream() -> tuple[str, int] | None:
     if not v:
         return None
     host, _, port = v.rpartition(":")
-    return (host or "127.0.0.1", int(port))
+    try:
+        return (host or "127.0.0.1", int(port))
+    except ValueError:
+        return None
 
 
 def service_root() -> str:
@@ -50,20 +83,74 @@ def wants(path: str) -> bool:
     return upstream() is not None and (path == ROOT or path.startswith(ROOT + "/"))
 
 
+def decoded(path: str) -> str | None:
+    """The path as coolwsd will read it: percent-encoding undone until it stops changing (at most four rounds: more is
+    an attempt), slashes collapsed, lower case. None when it is not a path to pass: not printable ASCII, a ``;``, a
+    backslash, a NUL, or a ``.`` or ``..`` segment at any depth of decoding."""
+    if len(path) > MAX_PATH or not _PRINTABLE.fullmatch(path):
+        return None
+    cur = path
+    for _ in range(5):
+        try:
+            nxt = urllib.parse.unquote(cur, errors="strict")
+        except UnicodeDecodeError:
+            return None
+        if nxt == cur:
+            break
+        cur = nxt
+    else:
+        return None  # still changing after four rounds
+    if any(c in cur for c in ";\\\x00") or any(ord(c) < 0x20 or ord(c) == 0x7f for c in cur):
+        return None
+    cur = re.sub(r"/{2,}", "/", cur.lower())
+    if any(seg in (".", "..") for seg in cur.split("/")):
+        return None
+    return cur
+
+
+def refused(path: str) -> bool:
+    """Whether this path (without its query) is one that is never passed: undecodable or odd, or a REST or admin
+    endpoint of coolwsd. The query is not read: coolwsd's routes are by path."""
+    norm = decoded(path)
+    return norm is None or bool(_REFUSED.search(norm))
+
+
 def _refuse(handler, code: int) -> None:
-    handler.send_response(code)
-    handler.send_header("Content-Length", "0")
-    handler.send_header("Connection", "close")
-    handler.end_headers()
+    try:
+        handler.send_response(code)
+        handler.send_header("Content-Length", "0")
+        handler.send_header("Connection", "close")
+        handler.end_headers()
+    except OSError:
+        pass
     handler.close_connection = True
 
 
-def _pump(src, dst, first: bytes = b"") -> None:
+def _clean(value: str) -> bool:
+    return not any(c in value for c in "\r\n\x00") and all(ord(c) < 256 for c in value)
+
+
+def _fix_head(head: bytes) -> bytes:
+    lines = head.split(b"\r\n")
+    for i, ln in enumerate(lines[1:], 1):
+        if ln.lower().startswith(b"referrer-policy:"):
+            lines[i] = b"Referrer-Policy: same-origin"
+    return b"\r\n".join(lines)
+
+
+def _close(sock) -> None:
+    for step in (lambda: sock.shutdown(socket.SHUT_RDWR), sock.close):
+        try:
+            step()
+        except OSError:
+            pass
+
+
+def _pump(read, dst) -> None:
+    """Bytes from ``read()`` to ``dst`` until either side ends; then ``dst`` is told no more is coming."""
     try:
-        if first:
-            dst.sendall(first)
         while True:
-            chunk = src.recv(65536) if hasattr(src, "recv") else src.read1(65536)
+            chunk = read()
             if not chunk:
                 break
             dst.sendall(chunk)
@@ -76,86 +163,116 @@ def _pump(src, dst, first: bytes = b"") -> None:
             pass
 
 
-def _fix_head(head: bytes) -> bytes:
-    lines = head.split(b"\r\n")
-    out = [lines[0]]
-    for ln in lines[1:]:
-        if ln.lower().startswith(b"referrer-policy:"):
-            out.append(b"Referrer-Policy: same-origin")
-        else:
-            out.append(ln)
-    return b"\r\n".join(out)
-
-
-def pass_through(handler) -> None:
-    """Answer this request (headers read, body not) by passing it to coolwsd. ``handler`` is Nova's
-    BaseHTTPRequestHandler; it is closed afterwards."""
-    path = handler.path
-    raw_path = path.split("?", 1)[0]
-    if _REFUSED.search(raw_path) or ".." in raw_path:
-        return _refuse(handler, 404)
+def _request_head(handler) -> tuple[bytes, int, bool] | int:
+    """The request to send to coolwsd, as head bytes with the body length and whether it is a websocket upgrade; or the
+    status to refuse with."""
+    command, path = handler.command, handler.path
+    if command not in _METHODS:
+        return 405
+    raw_path, _, query = path.partition("?")
+    if not wants(raw_path) or refused(raw_path):
+        return 404
+    if not _clean(query) or any(ord(c) < 0x21 or ord(c) > 0x7e for c in query):
+        return 400
     headers = handler.headers
-    want_ws = "websocket" in (headers.get("Upgrade") or "").lower()
-    prefix = prefixmod.plain_path(headers.get(prefixmod.HEADER)) if tapas.enabled() else ""
     expected = tapas.expected_prefix()
-    if prefix and expected and prefix != expected:
-        return _refuse(handler, 421)  # coolwsd's service root is the prefix it was started with
-    try:
-        up = socket.create_connection(upstream(), timeout=10)
-    except OSError:
-        return _refuse(handler, 502)
-    up.settimeout(None)
+    if tapas.enabled():
+        given = headers.get(prefixmod.HEADER)
+        # coolwsd's service root is the prefix it was started with: another prefix is another app's address
+        if given is not None and (not prefixmod.plain_path(given) or prefixmod.plain_path(given) != expected):
+            return 421
+    names = [k.lower() for k in headers.keys()]
+    for k, v in headers.items():
+        if not _TOKEN.fullmatch(k) or not _clean(v):
+            return 400
+    if "transfer-encoding" in names:
+        return 501 if "content-length" not in names else 400  # never both, and never chunked: the body's end must be known
+    if names.count("content-length") > 1 or names.count("host") > 1:
+        return 400
+    n = 0
+    if "content-length" in names:
+        raw = (headers.get("Content-Length") or "").strip()
+        if not raw.isascii() or not raw.isdigit():
+            return 400
+        n = int(raw)
+        if n > MAX_BODY:
+            return 413
+    upgrade = [v.strip().lower() for k, v in headers.items() if k.lower() == "upgrade"]
+    want_ws = bool(upgrade)
+    if want_ws and (upgrade != ["websocket"] or n or command != "GET"):
+        return 400
     host = headers.get("X-Forwarded-Host") or headers.get("Host") or ""
-    lines = [f"{handler.command} {expected}{path} HTTP/1.1", f"Host: {host}"]
+    host = host.split(",")[0].strip()
+    if not _HOST.fullmatch(host):
+        return 400
+    lines = [f"{command} {expected}{path} HTTP/1.1", f"Host: {host}"]
     for k, v in headers.items():
         lk = k.lower()
         if lk in _HOP or lk.startswith(_DROP_PREFIXES):
             continue
-        lines.append(f"{k}: {v}")
+        lines.append(f"{k}: {v.strip()}")
+    lines.append("Connection: Upgrade" if want_ws else "Connection: close")
     if want_ws:
-        lines += ["Connection: Upgrade", f"Upgrade: {headers.get('Upgrade')}"]
-    else:
-        lines.append("Connection: close")
-    n = 0
-    try:
-        n = int(headers.get("Content-Length") or 0)
-    except ValueError:
-        return _refuse(handler, 400)
-    chunked = "chunked" in (headers.get("Transfer-Encoding") or "").lower()
-    if chunked:
-        lines.append("Transfer-Encoding: chunked")
-    elif n:
+        lines.append("Upgrade: websocket")
+    if n:
         lines.append(f"Content-Length: {n}")
+    return ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1"), n, want_ws
+
+
+def pass_through(handler) -> None:
+    """Answer this request (headers read, body not) by passing it to coolwsd. ``handler`` is Nova's
+    BaseHTTPRequestHandler; its connection is closed afterwards."""
+    asked = _request_head(handler)
+    if isinstance(asked, int):
+        return _refuse(handler, asked)
+    head, n, want_ws = asked
     client = handler.connection
-    client.settimeout(None)
+    handler.close_connection = True
+    up = None
+    answered = False  # the browser has been sent the head of an answer: no status can be given any more
     try:
-        up.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1"))
-        if n and not chunked:
-            left = n
-            while left:
-                chunk = handler.rfile.read(min(left, 65536))
-                if not chunk:
-                    break
-                up.sendall(chunk)
-                left -= len(chunk)
+        try:
+            up = socket.create_connection(upstream(), timeout=CONNECT_TIMEOUT)
+        except OSError:
+            return _refuse(handler, 502)
+        up.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        up.settimeout(SEND_TIMEOUT)
+        client.settimeout(HEAD_TIMEOUT)
+        up.sendall(head)
+        left = n
+        while left:  # the body is read to its length from what the handler has buffered, and no further
+            chunk = handler.rfile.read(min(left, 65536))
+            if not chunk:
+                return  # the browser went away mid-body: nothing to answer
+            up.sendall(chunk)
+            left -= len(chunk)
         # the answer's head, with the one header changed, then the rest as it comes
+        up.settimeout(HEAD_TIMEOUT)
         buf = b""
-        while b"\r\n\r\n" not in buf and len(buf) < 65536:
+        while b"\r\n\r\n" not in buf:
+            if len(buf) > MAX_HEAD:
+                return _refuse(handler, 502)
             got = up.recv(65536)
             if not got:
                 break
             buf += got
-        head, sep, rest = buf.partition(b"\r\n\r\n")
-        client.sendall(_fix_head(head) + sep + rest if sep else buf)
-        if want_ws or chunked:  # both ways: the browser's frames (or a chunked body) to coolwsd
-            t = threading.Thread(target=_pump, args=(handler.rfile, up), daemon=True)
-            t.start()
-        _pump(up, client)
-    except OSError:
-        pass
+        top, sep, rest = buf.partition(b"\r\n\r\n")
+        if not sep or not top.startswith(b"HTTP/1."):
+            return _refuse(handler, 502)
+        client.settimeout(SEND_TIMEOUT)
+        client.sendall(_fix_head(top) + sep + rest)
+        answered = True
+        upgraded = want_ws and top.split(b"\r\n", 1)[0].split(b" ")[1:2] == [b"101"]
+        idle = SOCKET_IDLE if upgraded else IDLE_TIMEOUT
+        up.settimeout(idle)
+        if upgraded:
+            client.settimeout(idle)
+            threading.Thread(target=_pump, args=(lambda: handler.rfile.read1(65536), up), daemon=True).start()
+        _pump(lambda: up.recv(65536), client)
+    except OSError as exc:
+        if not answered:  # coolwsd did not answer in time, or the connection broke before it did
+            _refuse(handler, 504 if isinstance(exc, TimeoutError) else 502)
     finally:
-        try:
-            up.close()
-        except OSError:
-            pass
-        handler.close_connection = True
+        if up is not None:
+            _close(up)
+        _close(client)  # also ends the thread that reads the browser's frames

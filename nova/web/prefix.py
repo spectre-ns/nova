@@ -410,11 +410,32 @@ JS_SHIM = """var NovaPfx = window.NovaPrefix || {prefix: "", url: function (u) {
 """
 
 
-def script_tag(prefix: str) -> str:
-    """The page script for ``prefix`` ("" in subdomain mode: it still sees an ended session). The prefix is a plain path
-    (``plain_path``) and is written as a JSON string with ``<`` escaped, so it cannot end the script."""
+def script_body(prefix: str) -> str:
+    """The page script's text for ``prefix``. The prefix is a plain path (``plain_path``) and is written as a JSON string
+    with ``<`` escaped, so it cannot end the script."""
     quoted = json.dumps(prefix).replace("<", "\\u003c").replace("&", "\\u0026")
-    return "<script>" + PAGE_SCRIPT.replace("@PREFIX@", quoted) + "</script>"
+    return PAGE_SCRIPT.replace("@PREFIX@", quoted)
+
+
+def script_tag(prefix: str) -> str:
+    """The page script for ``prefix`` ("" in subdomain mode: it still sees an ended session)."""
+    return "<script>" + script_body(prefix) + "</script>"
+
+
+def script_source(prefix: str) -> str:
+    """The CSP source (``'sha256-...'``) that lets a page with a ``script-src 'self'`` policy run ``script_tag``."""
+    import base64
+    import hashlib
+    return "'sha256-" + base64.b64encode(hashlib.sha256(script_body(prefix).encode()).digest()).decode() + "'"
+
+
+def into_page(page: str, prefix: str) -> str:
+    """A page of Nova's that sends its own Content-Security-Policy (``on_the_way_out`` leaves those alone) made as the
+    others are: its addresses prefixed, and the page script in its head (the policy must allow ``script_source``)."""
+    if prefix:
+        page = rewrite(page, prefix)
+    head = _HEAD.search(page)
+    return page[:head.end()] + script_tag(prefix) + page[head.end():] if head else page
 
 
 _HEAD = re.compile(r"<head\b[^>]*>", re.I)

@@ -416,3 +416,72 @@ def test_the_read_only_checks_run_again_every_hour_with_the_same_lines(live):
     assert first.startswith("nova selfcheck: passed (commit "), out.getvalue()
     assert "demo" not in out.getvalue()  # the checks that write are not part of it
     assert selfcheck.start_hourly(port, interval=0) is None
+
+
+# ------------------------------------------------------------------------------------------------ Collabora in the pod
+_DISCOVERY = """<?xml version="1.0"?><wopi-discovery><net-zone name="external-http">
+<app name="writer"><action ext="docx" name="edit" urlsrc="http://127.0.0.1:9982/u/o/nova/cool/browser/x/cool.html?"/></app>
+<app name="calc">{xlsx}</app></net-zone><proof-key modulus="AQAB" exponent="AQAB"/></wopi-discovery>"""
+
+
+@pytest.fixture
+def cool_server():
+    """A stand-in for coolwsd's discovery on a loopback port; ``served["xlsx"]`` is the calc app's actions."""
+    served = {"xlsx": '<action ext="xlsx" name="view" urlsrc="http://127.0.0.1:9982/u/o/nova/cool/browser/x/cool.html?"/>',
+              "code": 200}
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = _DISCOVERY.replace("{xlsx}", served["xlsx"]).encode()
+            ok = self.path == "/u/o/nova/cool/hosting/discovery" and served["code"] == 200
+            self.send_response(200 if ok else 404)
+            self.send_header("Content-Length", str(len(body) if ok else 0))
+            self.end_headers()
+            if ok:
+                self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    yield served, httpd.server_address[1]
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def _with_cool(env, port):
+    local = f"127.0.0.1:{port}"
+    return {**env, "NOVA_COLLABORA_LOCAL": local, "NOVA_COLLABORA_URL": "https://apps.example.org/u/o/nova/cool",
+            "NOVA_COLLABORA_DISCOVERY_URL": f"http://{local}/u/o/nova/cool"}
+
+
+def test_collabora_in_the_pod_is_checked_for_docx_and_xlsx_viewing(sound, cool_server):
+    env, port = sound
+    served, cport = cool_server
+    code, text = run(_with_cool(env, cport), port)
+    assert code == 0, text
+    assert "nova selfcheck: note: collabora: coolwsd answers on 127.0.0.1:" in text
+    assert "docx and xlsx" in text
+    assert "AQAB" not in text and "https://apps.example.org" not in text  # it prints no key and no address of the app
+
+
+def test_collabora_that_does_not_answer_or_cannot_view_is_named(sound, cool_server):
+    env, port = sound
+    served, cport = cool_server
+    served["xlsx"] = ""
+    code, text = run(_with_cool(env, cport), port)
+    assert code == 1 and "  collabora: coolwsd's discovery does not offer to view .xlsx" in text
+    served["code"] = 404
+    code, text = run(_with_cool(env, cport), port)
+    assert code == 1 and "  collabora: coolwsd does not answer on 127.0.0.1:" in text
+    bad = {**_with_cool(env, cport), "NOVA_COLLABORA_LOCAL": "10.0.0.5:9982"}
+    code, text = run(bad, port)
+    assert code == 1 and "is not a loopback address" in text
+
+
+def test_without_collabora_nothing_is_said_unless_the_start_turned_it_off(sound):
+    env, port = sound
+    assert run(env, port)[1] == "nova selfcheck: passed (commit abc123def456)\n"
+    code, text = run({**env, "NOVA_COLLABORA_OFF": "coolwsd did not answer in 90 s"}, port)
+    assert code == 0 and "note: collabora: Collabora is off in this pod: coolwsd did not answer in 90 s" in text

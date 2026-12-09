@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import hashlib
 import html.parser
+import ipaddress
 import json
 import os
 import re
@@ -214,6 +215,43 @@ def search_answers(ctx: Context):
         raise CheckFailed(f"no JSON answer ({type(exc).__name__})") from None
     if not isinstance(body, dict) or not isinstance(body.get("results"), list):
         raise CheckFailed("the answer is JSON but has no results list")
+
+
+@check("collabora")
+def collabora_answers(ctx: Context):
+    """When Collabora runs in the pod (``NOVA_COLLABORA_LOCAL``, set by the start script once coolwsd answered): it answers
+    on this machine's loopback address, and its discovery offers to view .docx and .xlsx. It only reads discovery (a public
+    list of what it opens, which holds its public proof key) and prints none of it. Without Collabora in the pod there is
+    nothing to check, unless the start script turned it off, which is said as a note."""
+    local = str(ctx.env.get("NOVA_COLLABORA_LOCAL", "")).strip()
+    if not local:
+        off = str(ctx.env.get("NOVA_COLLABORA_OFF", "")).strip()
+        return f"Collabora is off in this pod: {off}" if off else None
+    host, _, port = local.rpartition(":")
+    try:
+        loopback = ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        loopback = False
+    if not loopback or not port.isdigit():
+        raise CheckFailed(f"NOVA_COLLABORA_LOCAL ({local}) is not a loopback address and a port")
+    base = str(ctx.env.get("NOVA_COLLABORA_DISCOVERY_URL", "")).strip().rstrip("/")
+    if not base.startswith(f"http://{local}"):
+        raise CheckFailed(f"NOVA_COLLABORA_DISCOVERY_URL does not point at {local}")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(base + "/hosting/discovery", timeout=TIMEOUT) as r:
+            body = r.read(4_000_000)
+    except (OSError, ValueError) as exc:
+        raise CheckFailed(f"coolwsd does not answer on {local} ({type(exc).__name__})") from None
+    from .integrations import collabora as cool
+    try:
+        found = cool.parse_discovery(body, str(ctx.env.get("NOVA_COLLABORA_URL", "")).strip() or base)
+    except Exception:  # noqa: BLE001 - not XML, or not discovery
+        raise CheckFailed(f"coolwsd's discovery on {local} is not readable") from None
+    lacking = [e for e in ("docx", "xlsx") if not found.action(e, "view")]
+    if lacking:
+        raise CheckFailed("coolwsd's discovery does not offer to view " + " and ".join("." + e for e in lacking))
+    return f"coolwsd answers on {local}, and its discovery offers to view .docx and .xlsx"
 
 
 @check("outside hosts")

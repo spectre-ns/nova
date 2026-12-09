@@ -4,9 +4,13 @@
 # a volume. Its command is scripts/tapas-start.sh. Docker Compose and Helm run Nova with `nova` as their own entrypoint.
 #
 #   docker build --build-arg NOVA_COMMIT=$(git rev-parse HEAD) -t nova:local .
+#
+# Collabora Online (CODE) is in the image by default, for the document page's viewer. `--build-arg NOVA_COLLABORA=0`
+# builds the image without it: then nothing of Collabora is fetched or installed (docs/tapas.md, "Collabora in the app").
 
 ARG PIXI_IMAGE=ghcr.io/prefix-dev/pixi:0.86.0
 ARG BASE_IMAGE=ubuntu:24.04
+ARG NOVA_COLLABORA=1
 
 # ---- Nova's environment, and Nova from this source (no dependency fetched beyond the lock)
 FROM ${PIXI_IMAGE} AS nova
@@ -53,30 +57,48 @@ RUN /opt/nova/.pixi/envs/default/bin/python -m compileall -q -j 0 --invalidation
     && echo "${NOVA_COMMIT}" > /app/COMMIT \
     && chmod -R a+rX,go-w /app /opt/nova && chmod a+rx /app/scripts/tapas-start.sh
 
+# ---- Collabora's signed keyring, pinned by checksum (fingerprint 7EB1530818B7683284483B7BD8915E456E7C440E). Two stages
+# and a choice by the build argument, because ADD --checksum cannot be conditional: with NOVA_COLLABORA=0 the stage is an
+# empty one and nothing is fetched.
+FROM scratch AS cool-key-1
+ADD --checksum=sha256:b77f959916c0ec2072b72860d80f9c066910d9bddd2f69534b488f4b4d5ca4dd \
+    https://www.collaboraoffice.com/downloads/gpg/collaboraonline-release-keyring.gpg \
+    /collaboraonline-release-keyring.gpg
+FROM scratch AS cool-key-0
+FROM cool-key-${NOVA_COLLABORA} AS cool-key
+
 # ---- the image
 FROM ${BASE_IMAGE}
 ARG NOVA_COMMIT=unknown
+ARG NOVA_COLLABORA=1
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
-# Collabora Online (CODE) for the document page's viewer (TRIAL, branch tapas-cool): the vendor's signed apt repository,
-# its keyring pinned by checksum (fingerprint 7EB1530818B7683284483B7BD8915E456E7C440E), the versions pinned. The
-# install's own proof key is removed (each start makes one), the tools Nova does not use are removed, and /etc/passwd
-# becomes a link to a file the start writes: coolwsd's forkit runs only as a user named "cool", whatever the uid.
+# Collabora Online (CODE) for the document page's viewer, when NOVA_COLLABORA is 1: the vendor's signed apt repository
+# (its keyring above), the versions pinned and checked after the install. The install's own proof key is removed (each
+# start makes one), the tools Nova does not use are removed, and /etc/passwd becomes a link to a file the start writes:
+# coolwsd's forkit runs only as a user named "cool", whatever the uid. With NOVA_COLLABORA=0 none of this is done.
 ARG COOL_VERSION=26.04.5.2-1 COOL_OFFICE_VERSION=26.04.5-2 COOL_BRAND_VERSION=26.04.5-3
-ADD --checksum=sha256:b77f959916c0ec2072b72860d80f9c066910d9bddd2f69534b488f4b4d5ca4dd \
-    https://www.collaboraoffice.com/downloads/gpg/collaboraonline-release-keyring.gpg \
-    /usr/share/keyrings/collaboraonline-release-keyring.gpg
-RUN chmod 644 /usr/share/keyrings/collaboraonline-release-keyring.gpg \
-    && echo "deb [signed-by=/usr/share/keyrings/collaboraonline-release-keyring.gpg] https://collaboraoffice.com/repos/CollaboraOnline/CODE-deb ./" \
-        > /etc/apt/sources.list.d/collabora.list \
-    && printf 'Package: collaboraoffice*\nPin: version %s\nPin-Priority: 1001\n\nPackage: coolwsd\nPin: version %s\nPin-Priority: 1001\n\nPackage: code-brand\nPin: version %s\nPin-Priority: 1001\n' \
-        "${COOL_OFFICE_VERSION}" "${COOL_VERSION}" "${COOL_BRAND_VERSION}" > /etc/apt/preferences.d/collabora \
-    && apt-get update && apt-get install -y --no-install-recommends coolwsd code-brand \
-    && test "$(dpkg-query -W -f '${Version}' coolwsd)" = "${COOL_VERSION}" \
-    && rm -rf /var/lib/apt/lists/* /var/cache/apt/* \
-    && rm -f /etc/coolwsd/proof_key /etc/coolwsd/proof_key.pub /usr/bin/coolstress /usr/bin/coolconvert /usr/bin/coolconfig \
-    && chmod 644 /etc/coolwsd/coolwsd.xml \
-    && cp /etc/passwd /etc/passwd.image && ln -sf /tmp/nova-passwd /etc/passwd \
-    && ln -s /tmp/nova-cool/proof_key /etc/coolwsd/proof_key
+COPY --from=cool-key / /opt/cool-key/
+RUN if [ "${NOVA_COLLABORA}" = "1" ]; then \
+        set -e; \
+        install -m 644 /opt/cool-key/collaboraonline-release-keyring.gpg /usr/share/keyrings/collaboraonline-release-keyring.gpg; \
+        echo "deb [signed-by=/usr/share/keyrings/collaboraonline-release-keyring.gpg] https://collaboraoffice.com/repos/CollaboraOnline/CODE-deb ./" \
+            > /etc/apt/sources.list.d/collabora.list; \
+        printf 'Package: collaboraoffice*\nPin: version %s\nPin-Priority: 1001\n\nPackage: coolwsd\nPin: version %s\nPin-Priority: 1001\n\nPackage: code-brand\nPin: version %s\nPin-Priority: 1001\n' \
+            "${COOL_OFFICE_VERSION}" "${COOL_VERSION}" "${COOL_BRAND_VERSION}" > /etc/apt/preferences.d/collabora; \
+        apt-get update; \
+        apt-get install -y --no-install-recommends coolwsd code-brand; \
+        test "$(dpkg-query -W -f '${Version}' coolwsd)" = "${COOL_VERSION}"; \
+        test -n "$(dpkg-query -W -f '${Version}\n' 'collaboraoffice*')"; \
+        for v in $(dpkg-query -W -f '${Version}\n' 'collaboraoffice*'); do test "$v" = "${COOL_OFFICE_VERSION}"; done; \
+        test "$(dpkg-query -W -f '${Version}' code-brand)" = "${COOL_BRAND_VERSION}"; \
+        rm -rf /var/lib/apt/lists/* /var/cache/apt/*; \
+        rm -f /etc/coolwsd/proof_key /etc/coolwsd/proof_key.pub /usr/bin/coolstress /usr/bin/coolconvert /usr/bin/coolconfig; \
+        chmod 644 /etc/coolwsd/coolwsd.xml; \
+        cp /etc/passwd /etc/passwd.image; \
+        ln -sf /tmp/nova-passwd /etc/passwd; \
+        ln -s /tmp/nova-cool/proof_key /etc/coolwsd/proof_key; \
+    fi; \
+    rm -rf /opt/cool-key
 COPY --from=app /opt/nova/.pixi/envs/default /opt/nova/.pixi/envs/default
 COPY --from=searxng /opt/searxng/.pixi/envs/searxng /opt/searxng/.pixi/envs/searxng
 COPY --from=searxng /opt/searxng/src /opt/searxng/src

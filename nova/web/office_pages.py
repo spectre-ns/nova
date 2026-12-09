@@ -18,8 +18,10 @@ import urllib.parse
 from .. import schema
 from ..hub import Invalid, NotFound
 from ..integrations import collabora as cool
+from ..integrations import tapas
 from ..integrations.wopi import Wopi
 from .. import decimals
+from . import prefix as prefixmod
 
 e = html.escape
 _FIELD = r"(?P<field>[A-Za-z_][A-Za-z0-9_]*)"
@@ -271,6 +273,7 @@ class OfficePages:
         lang = re.sub(r"[^A-Za-z-]", "", str(prefs.get("lang") or "en"))[:10] or "en"
         action_url = f"{action}WOPISrc={src}&lang={lang}&closebutton=1" + ("" if write else "&permission=readonly")
         back = f"/records/{urllib.parse.quote(rtype)}/{urllib.parse.quote(rid)}"
+        pfx = prefixmod.taken(req.get("headers") or {})  # "" outside Tapas mode and in subdomain mode
         notes = []
         if not want_view and not write:
             notes.append(f"Read only: {self._why_read_only(me, rec)}")
@@ -291,7 +294,7 @@ class OfficePages:
                 f'<link rel="stylesheet" href="/static/app.css">'
                 f'<style>{EDITOR_CSS}</style><script src="/static/app.js" defer></script>'
                 f'<script src="/static/office.js" defer></script></head>'
-                f'<body class="office" data-origin="{e(self.collabora.origin)}" data-back="{e(back)}">'
+                f'<body class="office" data-origin="{e(self.collabora.origin)}" data-back="{e(prefixmod.put(back, pfx))}">'
                 f'<header class="office-bar"><a class="btn secondary" href="{e(back)}">&larr; Back to the record</a>'
                 f'<span class="title">{e(title)} <span class="muted">· {e(sess["name"])}</span></span>'
                 f'<span class="lozenge">{"Editing together" if write else "Reading"}</span>'
@@ -308,7 +311,13 @@ class OfficePages:
                 f'<aside class="office-side" id="office-side" aria-label="Comments">{panel}</aside></div>'
                 f'</body></html>')
         o = self.collabora.origin
-        csp = (f"default-src 'self'; frame-src {o}; form-action 'self' {o}; script-src 'self'; "
+        scripts = "'self'"
+        if tapas.enabled():
+            # This page sends its own Content-Security-Policy, so ``prefix.on_the_way_out`` leaves it alone: it is
+            # given the prefixed links and the page script (which app.js uses) here, the script allowed by its hash.
+            page = prefixmod.into_page(page, pfx)
+            scripts += " " + prefixmod.script_source(pfx)
+        csp = (f"default-src 'self'; frame-src {o}; form-action 'self' {o}; script-src {scripts}; "
                f"style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; "
                f"base-uri 'none'; frame-ancestors 'self'")
         # same-origin, not no-referrer: behind Tapas in path mode the gateway lets a frame of the app through only when

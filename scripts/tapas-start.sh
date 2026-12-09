@@ -2,7 +2,9 @@
 # The image's command (docs/plans/nova-in-tapas.md, Phase 3D). It starts, on 127.0.0.1 only:
 #   1. mongod, as a one-member replica set with auth on, while NOVA_DATABASE is unset (Phase 4A);
 #   2. SearXNG on 127.0.0.1:8888, for Nova's web search;
-#   2b. Collabora (coolwsd) on 127.0.0.1:9982, when the image has it (TRIAL): Nova passes the browser through at /cool/;
+#   2b. Collabora (coolwsd) on 127.0.0.1:9982, when the image has it (it is built with NOVA_COLLABORA=1) and
+#       NOVA_COLLABORA_IN_POD is not 0: Nova passes the browser through at /cool/ (nova/web/coolpass.py). If it cannot
+#       start or does not answer, the log says why and Nova starts without it: its office buttons stay off;
 # then sets the organization up (`nova init --if-new`), and starts Nova last, on 0.0.0.0:8200: Tapas counts the app ready
 # once that port takes connections. Once Nova answers, `nova selfcheck` writes its one line to the log. A stop (SIGTERM)
 # stops Nova, then Collabora, then SearXNG, then mongod.
@@ -17,6 +19,7 @@
 #   NOVA_OVERLAY         the overlay `nova init --if-new` sets up (a name under overlays/, or a path)
 #   NOVA_DEMO=1          init with --demo
 #   NOVA_PORT            Nova's port (8200)
+#   NOVA_COLLABORA_IN_POD  0 turns Collabora off in an image that has it (default 1); it also needs NOVA_PUBLIC_URL
 set -u
 
 PORT="${NOVA_PORT:-8200}"
@@ -143,33 +146,71 @@ SEARX_PID=$!
 unset SEARXNG_SECRET
 export NOVA_SEARCH_URL="${NOVA_SEARCH_URL:-http://127.0.0.1:$SEARX_PORT}"
 
-# ------------------------------------------------------------------------------- 2b. Collabora (TRIAL)
+# ------------------------------------------------------------------------------------------- 2b. Collabora
 # coolwsd on 127.0.0.1 only, with no capabilities: its documents are kept apart by Landlock and seccomp (security.
 # capabilities=false). Its service root is the app's prefix and /cool, so every address it gives the browser is one Nova
-# passes through (nova/web/coolpass.py). It takes WOPI from Nova at 127.0.0.1:$PORT only.
-COOL_PORT=9982
-if command -v coolwsd >/dev/null 2>&1 && [ -n "${NOVA_PUBLIC_URL:-}" ] && [ "${NOVA_COLLABORA_IN_POD:-1}" = "1" ]; then
-    PREFIX="$(python -c "import sys, urllib.parse; print(urllib.parse.urlsplit(sys.argv[1]).path.rstrip('/'))" "$NOVA_PUBLIC_URL")"
-    CW=/tmp/nova-cool
-    rm -rf "$CW"; mkdir -p "$CW/child-roots" "$CW/cache"
-    ( umask 077; openssl genrsa -traditional -out "$CW/proof_key" 2048 2>/dev/null ) || fail "no Collabora proof key"
+# passes through (nova/web/coolpass.py). It takes WOPI from Nova at 127.0.0.1:$PORT only. It is started here and waited for
+# just before Nova starts (cool_wait), so Nova's first look at its discovery finds it. Nothing here may stop the pod: a
+# Collabora that cannot start is logged (cool_off) and Nova goes on without it. The self-check says so too (NOVA_COLLABORA_OFF).
+COOL_PORT=9982 COOL_ROOT=""
+
+cool_off() {  # cool_off <why>: Nova starts without Collabora's viewer
+    say "Collabora is off: $*"
+    export NOVA_COLLABORA_OFF="$*"
+    if [ -n "$COOL_PID" ]; then stop_one "$COOL_PID" coolwsd; COOL_PID=""; fi
+    unset NOVA_COLLABORA_LOCAL NOVA_COLLABORA_URL NOVA_COLLABORA_DISCOVERY_URL NOVA_COLLABORA_CONVERT_URL NOVA_WOPI_BASE
+}
+
+start_collabora() {
+    command -v coolwsd >/dev/null 2>&1 || return 0   # an image built with NOVA_COLLABORA=0
+    if [ "${NOVA_COLLABORA_IN_POD:-1}" != "1" ]; then
+        say "Collabora is switched off (NOVA_COLLABORA_IN_POD=${NOVA_COLLABORA_IN_POD:-})"
+        return 0
+    fi
+    [ -n "${NOVA_PUBLIC_URL:-}" ] || { cool_off "NOVA_PUBLIC_URL is not set (its path is coolwsd's service root)"; return 0; }
+    local CW=/tmp/nova-cool TERMINATION=false PREFIX
+    PREFIX="$(python -c "import sys, urllib.parse; print(urllib.parse.urlsplit(sys.argv[1]).path.rstrip('/'))" "$NOVA_PUBLIC_URL")" \
+        || { cool_off "NOVA_PUBLIC_URL could not be read"; return 0; }
+    COOL_ROOT="$PREFIX/cool"
+    rm -rf "$CW"; mkdir -p "$CW/child-roots" "$CW/cache" || { cool_off "no folder under /tmp for it"; return 0; }
+    ( umask 077; openssl genrsa -traditional -out "$CW/proof_key" 2048 2>/dev/null ) \
+        || { cool_off "no proof key could be made"; return 0; }
     python /app/scripts/tapas_cool_setup.py /etc/coolwsd/coolwsd.xml "$CW/coolwsd.xml" "http://127.0.0.1:$PORT" \
-        || fail "no Collabora configuration"
-    TERMINATION=false
+        || { cool_off "its configuration could not be written"; return 0; }
     case "$NOVA_PUBLIC_URL" in https:*) TERMINATION=true ;; esac
-    say "starting coolwsd on 127.0.0.1:$COOL_PORT (service root $PREFIX/cool)"
+    say "starting coolwsd on 127.0.0.1:$COOL_PORT (service root $COOL_ROOT)"
     env -i "${CLEAN_ENV[@]}" coolwsd --config-file="$CW/coolwsd.xml" --port="$COOL_PORT" \
         --o:sys_template_path=/opt/cool/systemplate --o:child_root_path="$CW/child-roots" \
         --o:file_server_root_path=/usr/share/coolwsd --o:cache_files.path="$CW/cache" \
         --o:ssl.enable=false --o:ssl.termination="$TERMINATION" --o:net.proto=IPv4 --o:net.listen=loopback \
-        --o:net.service_root="$PREFIX/cool" --o:security.capabilities=false --o:mount_namespaces=false \
+        --o:net.service_root="$COOL_ROOT" --o:security.capabilities=false --o:mount_namespaces=false \
         --o:mount_jail_tree=false --o:home_mode.enable=true --o:admin_console.enable=false --o:fetch_update_check=0 \
         --o:num_prespawn_children=1 --o:logging.level=warning --o:logging.color=false &
     COOL_PID=$!
+}
+
+cool_wait() {  # until coolwsd's discovery answers (at most about 90 s), then Nova is told where Collabora is
+    [ -n "$COOL_PID" ] || return 0
+    local n=0
+    until python - "$COOL_PORT" "$COOL_ROOT/hosting/discovery" <<'PY' 2>/dev/null
+import http.client, sys
+c = http.client.HTTPConnection("127.0.0.1", int(sys.argv[1]), timeout=2)
+c.request("GET", sys.argv[2])
+sys.exit(0 if c.getresponse().status == 200 else 1)
+PY
+    do
+        kill -0 "$COOL_PID" 2>/dev/null || { cool_off "coolwsd ended before it answered (see its lines above)"; return 0; }
+        n=$((n + 1))
+        [ "$n" -lt 90 ] || { cool_off "coolwsd did not answer in 90 s"; return 0; }
+        sleep 1
+    done
+    say "coolwsd answers"
     export NOVA_COLLABORA_LOCAL="127.0.0.1:$COOL_PORT" NOVA_COLLABORA_URL="${NOVA_PUBLIC_URL%/}/cool" \
-        NOVA_COLLABORA_DISCOVERY_URL="http://127.0.0.1:$COOL_PORT$PREFIX/cool" \
-        NOVA_COLLABORA_CONVERT_URL="http://127.0.0.1:$COOL_PORT$PREFIX/cool" NOVA_WOPI_BASE="http://127.0.0.1:$PORT"
-fi
+        NOVA_COLLABORA_DISCOVERY_URL="http://127.0.0.1:$COOL_PORT$COOL_ROOT" \
+        NOVA_COLLABORA_CONVERT_URL="http://127.0.0.1:$COOL_PORT$COOL_ROOT" NOVA_WOPI_BASE="http://127.0.0.1:$PORT"
+}
+
+start_collabora
 
 # ------------------------------------------------------------------------------------------ 3. nova init
 # FRESH: this start made the demo (mongod here, and `nova init` set up a new organization), so the self-check may write to
@@ -191,6 +232,7 @@ else
 fi
 
 # ----------------------------------------------------------------------------- 4. Nova, last, and 5. selfcheck
+cool_wait
 say "starting nova on 0.0.0.0:$PORT"
 nova serve --host 0.0.0.0 --port "$PORT" --agents &
 NOVA_PID=$!
@@ -209,12 +251,25 @@ PY
 CHECK_PID=$!
 
 # ------------------------------------------------------------------------------------------- 6. until a stop
-# if any of the three ends by itself, the rest are stopped in order and the start fails
+# if Nova, SearXNG or mongod ends by itself, the rest are stopped in order and the start fails. coolwsd ending is not
+# that: Nova goes on without it (its viewer then fails, and the self-check says so at its next run).
 PIDS=("$NOVA_PID" "$SEARX_PID")
 [ -n "$MONGO_PID" ] && PIDS+=("$MONGO_PID")
 [ -n "$COOL_PID" ] && PIDS+=("$COOL_PID")
-wait -n "${PIDS[@]}"
-CODE=$?
+while :; do
+    ENDED=""
+    wait -n -p ENDED "${PIDS[@]}"
+    CODE=$?
+    if [ -n "$COOL_PID" ] && [ "$ENDED" = "$COOL_PID" ]; then
+        say "coolwsd ended (exit $CODE): Nova goes on without Collabora's viewer"
+        COOL_PID=""
+        KEEP=()
+        for p in "${PIDS[@]}"; do [ "$p" = "$ENDED" ] || KEEP+=("$p"); done
+        PIDS=("${KEEP[@]}")
+        continue
+    fi
+    break
+done
 say "a process ended (exit $CODE): stopping the rest"
 shutdown
 exit "$((CODE == 0 ? 1 : CODE))"
