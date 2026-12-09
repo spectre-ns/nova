@@ -29,6 +29,7 @@ from .. import fields as fieldmod
 from .. import pack as packmod
 from .. import schema
 from .. import web_access
+from ..integrations import tapas
 from .. import workflows as wfmod
 from ..backends import engines
 from ..sandbox import ALLOWED_IMPORTS, TIMEOUT as SANDBOX_TIMEOUT
@@ -75,6 +76,7 @@ from .dashboard_pages import DashboardPages
 from .definitions_pages import HELP_REMARK, DefinitionPages
 from .flow_details import FlowDetails
 from .structure_pages import StructurePages
+from .tapas_pages import NotAdmitted, TapasPages
 from .calendar_pages import CalendarPages
 from .work_panel import WorkPanel
 from .workflow_editor import condition_words, editor_text, is_old_form, source_of
@@ -112,7 +114,7 @@ class Redirect(Exception):
 
 
 class Unauthenticated(HubError):
-    pass
+    pick = False  # Tapas mode on a demo: signed in through Tapas, and has not yet picked who they act as (``/pick``)
 
 
 class Rendered(Exception):
@@ -131,9 +133,17 @@ def _json(obj) -> bytes:
 
 # ================================================================================================== the app
 class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, DashboardPages, DefinitionPages, StructurePages, OfficePages, LivePages, ChatPages, ConfigChatPages,
-          AgentBuilderPages, McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, FlowDetails):
+          AgentBuilderPages, McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, FlowDetails,
+          TapasPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
+        # Nova as a Tapas app: Tapas's gateway signs people in (``nova/integrations/tapas.py``); Nova's own sign-in,
+        # setup codes and dev sign-in are off. ``picker``: on a demo, a viewer picks which of its people they act as.
+        self.tapas, self.picker = tapas.enabled(), tapas.picker_enabled()
+        try:
+            tapas.check_start(hub, serving=False)
+        except tapas.StartupError as exc:
+            raise SystemExit(str(exc)) from None
         self._local = threading.local()  # per request (one thread each): who is reading
         # who and what the work is about, from the pack: patients in a clinic; clients and matters in a firm;
         # customers and products in a factory. Each has its pages under its own path; the first is the main one. An
@@ -190,15 +200,19 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         R("POST", r"/api/outbox/(?P<oid>\d+)/(?P<verb>claim|sent|failed)", self.api_outbox_verb)
         R("GET", r"/api/outbox/(?P<oid>\d+)/files/(?P<blob>[0-9a-f]{64})", self.api_outbox_file)
         # ---- pages
-        R("GET", r"/login", self.page_login, auth=False)
-        R("POST", r"/login", self.post_login, auth=False)
-        R("GET", r"/logout", self.page_logout, auth=False)
-        R("GET", r"/setup", self.page_setup, auth=False)
-        R("POST", r"/setup", self.post_setup, auth=False)
-        R("GET", r"/me/passphrase", self.page_passphrase)
+        if self.tapas:  # Tapas signs people in: no /login, /setup or dev sign-in; passphrases only on a demo's picker
+            self.tapas_routes(R)
+        else:
+            R("GET", r"/login", self.page_login, auth=False)
+            R("POST", r"/login", self.post_login, auth=False)
+            R("GET", r"/logout", self.page_logout, auth=False)
+            R("GET", r"/setup", self.page_setup, auth=False)
+            R("POST", r"/setup", self.post_setup, auth=False)
+        if not self.tapas or self.picker:
+            R("GET", r"/me/passphrase", self.page_passphrase)
+            R("POST", r"/me/passphrase", self.post_passphrase)
         R("GET", r"/me/settings", self.page_settings)
         R("POST", r"/me/settings", self.post_settings)
-        R("POST", r"/me/passphrase", self.post_passphrase)
         R("GET", r"/", self.page_inbox)
         R("GET", r"/board", self.page_board)
         R("POST", r"/board/move", self.post_board_move)
@@ -286,6 +300,9 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         path, query = url.path, dict(urllib.parse.parse_qsl(url.query))
         is_api = path.startswith("/api/")
         req = {"method": method, "path": path, "query": query, "headers": headers, "body": body, "me": None}
+        if self.tapas:  # every peer is Tapas's gateway: its Host and X-Forwarded-* are believed (``same_origin``)
+            headers = {**headers, PROXIED_HEADER: "1"}
+            req["headers"] = headers
         self._local.me = None
         self._local.activity = {}  # Hub.record_activity per (member, record), once a request (RecordWork.activity_of)
         self._local.reach = None  # what the reader may reach under scopes, built once a request (RecordsPages.reach_of)
@@ -378,9 +395,17 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 if r.cookie:
                     h["Set-Cookie"] = r.cookie
                 return r.code, {**h, **r.headers}, r.page.encode()
+            except NotAdmitted as exc:  # Tapas mode: signed in through Tapas, and no member here (yet)
+                if is_api:
+                    return 403, {"Content-Type": "application/json"}, _json({"error": str(exc)})
+                return 403, {"Content-Type": "text/html; charset=utf-8"}, self.page_not_admitted(req, exc).encode()
             except Unauthenticated as exc:
                 if is_api:
                     return 401, {"Content-Type": "application/json"}, _json({"error": str(exc)})
+                if self.tapas:  # no /login to send anyone to: a demo's picker, else a 401 page
+                    if exc.pick and method == "GET":
+                        return 303, {"Location": "/pick"}, b""
+                    return 401, {"Content-Type": "text/html; charset=utf-8"}, self.page_unauthenticated(req).encode()
                 return 303, {"Location": "/login"}, b""
             except (Denied, Invalid, NotFound) as exc:
                 code = 403 if isinstance(exc, Denied) else 422 if isinstance(exc, Invalid) else 404
@@ -435,6 +460,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             if not m:
                 raise Unauthenticated("the token is not valid, or its member is not active")
             return m
+        if self.tapas:  # Tapas's headers name the person; Nova's own cookies mean nothing here
+            return self.tapas_authenticate(headers)
         jar = cookies.SimpleCookie(headers.get("cookie", ""))
         if "nova_session" in jar:  # a person signed in with their passphrase
             m = self.hub.session_member(jar["nova_session"].value)
@@ -1031,7 +1058,9 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 f'</button><div role="menu" id="me-menu" aria-label="Your profile and settings" hidden>'
                 f'<div class="menu-head"><b>{e(me["name"])}</b><span>{e(roles)}</span></div>'
                 + item(f"/team/{me['id']}", "Your profile") + item("/me/settings", "My settings")
-                + '<div role="separator"></div>' + item("/logout", "Sign out") + '</div></div>')
+                + ('<div role="separator"></div>' + item("/logout", "Sign out") if not self.tapas else
+                   '<div role="separator"></div>' + item("/logout", "Act as someone else") if self.picker else "")
+                + '</div></div>')
 
     def _nav_path(self, req, me) -> str:
         """The page the sidebar lights a link for: a part's page (an allergy, a visit's note) is lit as its owner's,
@@ -3463,7 +3492,10 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             groups += f'<fieldset class="choices options"><legend>{e(legend)}</legend>{opts}</fieldset>'
         sign_in = (f'<h2>Signing in and signing</h2><p>Your passphrase is on <a href="/team/{e(me["id"])}#passphrase">'
                    f'your profile</a>: you sign in with it, and every electronic signature asks for it.</p>'
-                   if me["kind"] == "person" else "")
+                   if me["kind"] == "person" and not (self.tapas and not self.picker) else
+                   '<h2>Signing in and signing</h2><p>Tapas signs you in. Signing a decision asks for no passphrase: '
+                   'it records your Tapas name and that you signed in through Tapas.</p>'
+                   if me["kind"] == "person" and not self.picker else "")
         body = (f'{ok}{err}<p>These change how Nova looks and works for you only. '
                 f'<a href="/team/{e(me["id"])}">Your profile</a> shows your roles and what you may do.</p>'
                 f'<form method="post" action="/me/settings" class="card settings">{groups}'
@@ -3872,6 +3904,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         """Every electronic signature asks again for the signer's passphrase. Dev mode asks the same way, in the same
         words (its sign-in page says what differs): only a signer who has set no passphrase may leave it empty, and
         then the box says so (no star, a note) rather than marking it required and taking nothing."""
+        if self.tapas:  # Tapas signed the person in: no passphrase (a demo's picked person who set one gives it)
+            return self.tapas_sign_prompt(me)
         none_set = bool(me) and not self.hub.has_passphrase(me["id"])
         if self.dev and none_set:
             field = ('<label>Your passphrase, to sign <span class="muted">(optional in dev mode: you have set none)</span>'
@@ -3894,6 +3928,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         if (not given and req["path"].startswith("/api/")
                 and req.get("headers", {}).get("authorization", "").lower().startswith("bearer ")):
             return  # an API call: this very request was authenticated by the signer's token (nova_ or the identity provider's)
+        if self.tapas:  # Tapas signed this person in: their Tapas name is recorded, and no passphrase asked
+            return self.tapas_confirm_signer(req, given)
         if self.dev and not given and not self.hub.has_passphrase(req["me"]["id"]):
             return
         self.hub.reauthenticate(req["me"], given)
@@ -4452,6 +4488,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                         f'<td>{", ".join(self.who(h["id"]) for h in r["holders"])}{on_duty(r)}</td></tr>'
                         for r in hub.roles())
         parts.append(f"<h2>Roles</h2><table>{roles}</table>")
+        if self.tapas:  # who asked to be added through Tapas, and the invites
+            parts.insert(1, self.tapas_team_section(me))
         add = ""
         if hub.can(me, "member_admin", "organization:main"):
             add = '<a class="btn primary" href="/team/new" data-modal>Add people</a>'
@@ -4646,7 +4684,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                                                               for x in sponsored) + "</ul>") if sponsored else ""
         events = hub.track.list(actor=mid, limit=50)
         own = ""
-        if mid == me["id"] and m["kind"] == "person":  # your own profile holds your passphrase
+        if mid == me["id"] and m["kind"] == "person" and (not self.tapas or self.picker):  # your own profile holds it
             own = self._own_passphrase(me, *passphrase)
         docs = ""
         if hub.is_document_agent(m):  # what it is for and what it reads are its own page's, not this one's
@@ -5044,7 +5082,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                        f'{self._role_boxes(m["roles"], pending["roles"] if pending else (), reasons=self._role_reasons(me, m["kind"], hub.db.members.get(m["sponsor"] or "") if m["kind"] != "person" else None))}</fieldset>'
                        f'<button>{"Ask for these roles" if owner_path else "Save roles"}</button></form>')
         owner = me.get("kind") == "person" and hub.is_policy_owner(me)
-        if (admin or owner) and m["kind"] == "person" and mid != me["id"] and m["status"] == "active":
+        if ((admin or owner) and m["kind"] == "person" and mid != me["id"] and m["status"] == "active"
+                and not self.tapas):  # in Tapas mode people sign in through Tapas: no passphrase to issue a code for
             has = hub.has_passphrase(mid)
             said = (f'<p>{e(m["name"])} {"has set a passphrase" if has else "has no passphrase yet"}. A one-time '
                     f'setup code lets them set {"a new" if has else "one"}{" (if they forgot it)" if has else ""}; '
