@@ -4,7 +4,8 @@ Status: planned 2026-12-09, as requested. It replaces "Nova on Nebari, beside Ta
 `docs/plans/nova-on-nebari.md` until 033e15e1). Phases 1, 2, 6, 6B and 7 come from that plan almost unchanged; Phases 3,
 4, 5, 8 and 9 are written for Tapas. Phase 10 (Nova's agents in Hermes) was added later the same day, and Phase 4 was
 rewritten for powershift, deployed through its own guide (`/llms.txt`), then for the owner's answers on the database,
-delivery and staging. Not started. Check in after each phase. Written for whoever implements it: read `AGENTS.md` first.
+the image and staging, and for what a trial on powershift showed. Not started. Check in after each phase. Written for
+whoever implements it: read `AGENTS.md` first.
 
 Line numbers are from:
 - Nova main `033e15e1` (no code has changed since `4304da01`);
@@ -25,10 +26,12 @@ reach: SBIR.gov, the web, Google Drive, GitHub and the wiki. This replaces the d
   agents are split.
 - 2026-12-09, later: the Tapas is powershift (`https://powershift.openteams.app`). Nova is deployed the way its guide
   says (`/llms.txt`): a coding agent acting as the owner account, with secrets and sharing set in the browser.
-- 2026-12-09, later still: the owner's answers. Mongo runs in Nova's pod for now; Nova runs on powershift's apps host
-  straight from its repository, so no image is published; a staging app comes first. powershift turned out to serve
-  apps by path, and a shared app there can keep no files, so production also waits for a database outside the pod
-  and for subdomain mode.
+- 2026-12-09, later still: the owner's answers. Mongo runs in Nova's pod for now; a staging app comes first; Nova's
+  image is published on GitHub's registry, built by CI from main. powershift turned out to serve apps by path, and a
+  shared app there can keep no files, so production also waits for a database outside the pod and for subdomain mode.
+- 2026-12-09, a trial: a copy of Nova ran on powershift from a folder in the owner's home. It showed that Nova must put
+  the app's prefix on its own links, and that staging's testers need a way to act as the demo's people (Phase 3A, 3D,
+  4).
 
 **What a Tapas app is, and what Nova does about each part**
 
@@ -43,13 +46,14 @@ reach: SBIR.gov, the web, Google Drive, GitHub and the wiki. This replaces the d
 | Apps reach the internet, but inside the cluster only DNS, the gateway and the namespaces in `networkPolicy.egress.allowNamespaces` (`admin/configuration.md:48`) | Mongo needs a way in | for now Mongo and SearXNG run inside Nova's pod; later Atlas over the internet, or `nova-data` listed and its policies admitting only Nova (Phase 4A) |
 | An app is one pod | no second replica | one pod runs the pages, the agents (`nova serve --agents`), SearXNG and, for now, mongod; each agent run is a Hermes process in that pod (Phase 10) |
 | A person deploys with a coding agent that follows the Tapas's guide (`/llms.txt`) once they approve its sign-in; secrets and sharing are set in the browser (`using/deploy-from-your-computer.md`) | no admin template, no deploy command of Nova's | the owner account's holders approve its sign-ins and enter the secrets (Phase 4) |
-| An app can run a Git repository with a command (the `custom` template), in the environment of the repository's `pixi.lock`; its branch is fixed when it is made, and a redeploy takes the branch's newest commit (`using/environments.md`; the API's `SourceBody`) | no image to build or publish | each app follows a branch: staging `main`, production a protected `production` branch (Phase 4B, 4F) |
+| An app can run any image (the `container` template). The cluster's nodes pull it at every start with their own credentials, never the platform's, and an admin may limit the registries (`admin/configuration.md:37`) | a private image needs powershift's admins | Nova's image is public on `ghcr.io/spectre-ns/nova`, named by digest (Phase 4B) |
+| The gateway takes the app's prefix off each request and names it in `X-Forwarded-Prefix` (`admin/app-addresses.md:118`) | in the trial, Nova's links that start at `/` reached Tapas's "No app with that name" page | Nova puts the prefix on its own links (Phase 3D) |
 | An app is shared whole: "Anyone with the link" makes all of it public (`using/sharing.md`) | no portal, no webhooks | not in the first cut, as before (Phase 9) |
 
 **Owner decisions**
 
-- **Nova is a Tapas app** (2026-12-09). Its own server and pages run from Nova's own repository on the Tapas's Custom
-  command template, owned by a dedicated Tapas account and shared with the organization's group.
+- **Nova is a Tapas app** (2026-12-09). Its own server and pages run from Nova's image, named by digest, on the Tapas's
+  Container image template, owned by a dedicated Tapas account and shared with the organization's group.
   **Tapas's source is not changed.**
 - **Nova keeps its own web UI** (2026-12-09). Opening the Nova app in Tapas opens Nova's pages: records, approvals,
   signatures and module review. Nova's pages are generated from module definitions, and a second front end would
@@ -58,7 +62,7 @@ reach: SBIR.gov, the web, Google Drive, GitHub and the wiki. This replaces the d
   and agents, through Nova's MCP servers added to Tapas as a connector. Nova's own chat is removed once that works.
   Agents doing workflow work stay in Nova: they are members working on records, not a chat.
 - **Standard packages.** Modules, connectors and overlays become standard Python packages (wheels) with one manifest
-  header, and Nova's environment comes from a lock file.
+  header, and Nova's image is built from a lock file.
 - **Install from the web UI.**
   - The Modules page lists what the catalogs (package indexes) offer.
   - Any person may ask there for a module, or for a new catalog, and an approval puts it into force.
@@ -80,22 +84,21 @@ reach: SBIR.gov, the web, Google Drive, GitHub and the wiki. This replaces the d
 - **Powershift, through its guide** (2026-12-09). The Tapas is powershift, and Nova is deployed the way its
   `/llms.txt` says: a coding agent signs in as the owner account once a holder approves, and secrets and sharing are
   set in the browser. This replaces "local first": a local Tapas is kept only for what needs admin rights (Phase 4I).
-- **Served from its repository** (2026-12-09). Nova runs on powershift's apps host
-  (`https://apps.powershift.openteams.app/`) straight from its GitHub repository, in the environment of its `pixi.lock`.
-  No image is published (Phase 4B).
+- **The image on GitHub's registry** (2026-12-09). CI publishes Nova's image publicly at `ghcr.io/spectre-ns/nova`, from
+  `main` only, with a build attestation, and the apps name it by digest (Phase 4B). Publishing the first image waits for
+  the owner's go-ahead.
 - **Staging first** (2026-12-09). A `nova-staging` app on powershift takes each change before production (Development
   and releases).
 - **Agents run in Hermes, and learn nothing** (2026-12-09). Nova's workflow agents run in Hermes Agent, for its
-  reasoning loop. Learning is off everywhere: no memory, no self-written skills. An agent's instructions are records
-  in Nova, reviewed and versioned, and Hermes reads them as its skills. Hermes ships with Nova, in an environment of
+  reasoning loop. Learning is off everywhere: no memory, no self-written skills. An agent's instructions are records in
+  Nova, reviewed and versioned, and Hermes reads them as its skills. Hermes ships in Nova's image, in an environment of
   its own (Phase 10).
 
 **Still open**
+- **The first image:** the go-ahead to publish it to `ghcr.io/spectre-ns/nova` (Phase 4B).
 - **Production's database:** MongoDB Atlas (recommended), or `nova-data` run by powershift's admins (Phase 4A).
   - Until then, Mongo runs in the pod and keeps nothing across a restart, so only staging runs.
 - **Subdomain mode** on powershift, before production is shared (Phase 4G).
-- **A `production` branch** on GitHub, protected, for the production app to run from (Phase 4F). Today only main is
-  pushed.
 - **Phase 6B:** choices 1 to 7.
 - **Go-ahead:** Phases 1, 3 and 6, and the Phase 10 spike.
 
@@ -106,7 +109,7 @@ browser ── powershift's gateway (OpenTeams sign-in, TLS) ── https://apps
               │  X-Tapas-Id, -User, -Email, -Name, -Groups   (forged ones stripped)
               ▼
   Tapas app namespace (made by Tapas; ingress from Tapas's gateway only)
-    Nova app: one pod on the Custom command template, cloned from github.com/spectre-ns/nova at its branch,
+    Nova app: one pod, Nova's image (ghcr.io/spectre-ns/nova@sha256:…) on the Container image template,
     owned by the account nova-service; keeps nothing on disk
        │  ├─ on 127.0.0.1 inside it: mongod (for now; emptied when the app stops) and SearXNG ──► search engines
        │  ├─► later: MongoDB Atlas (or namespace nova-data on cluster disks)
@@ -116,7 +119,7 @@ browser ── powershift's gateway (OpenTeams sign-in, TLS) ── https://apps
   Tapas chat (pi) and agents ── Tapas /mcp ── connector "nova": the person's Keycloak token, internal host ──┘
 
   developer's computer: coding agent ── powershift's guide (/llms.txt), signed in as nova-service ──► Tapas API
-  GitHub: main ──► nova-staging;   production (protected, moved by the owner) ──► nova
+  GitHub: main ──► Actions ──► ghcr.io/spectre-ns/nova (public, by digest) ──► nova-staging, then nova
 
   Production is shared once powershift is in subdomain mode: https://<owner>-nova.apps.powershift.openteams.app/
 ```
@@ -124,8 +127,8 @@ browser ── powershift's gateway (OpenTeams sign-in, TLS) ── https://apps
 | Shared service | Used for | How |
 |---|---|---|
 | Tapas gateway | sign-in, TLS, the address, who is viewing | by path on the apps host now, subdomain mode before production is shared; `X-Tapas-*` headers |
-| Tapas app | what runs, its secrets, who may open it | the Custom command template, from Nova's repository; two apps owned by `nova-service`: `nova-staging` (testers) and `nova` (the organization's group) |
-| GitHub (`spectre-ns/nova`) | the code each app runs | staging follows `main`; production follows the protected `production` branch |
+| Tapas app | what runs, its secrets, who may open it | the Container image template, with Nova's image by digest; two apps owned by `nova-service`: `nova-staging` (testers) and `nova` (the organization's group) |
+| GitHub (`spectre-ns/nova`) | the code, and the image the apps run | Actions builds the image from `main` and publishes it on `ghcr.io/spectre-ns/nova` with an attestation |
 | powershift's guide (`/llms.txt`) | deploys and upgrades | a coding agent signed in as `nova-service`; secrets and sharing in the browser |
 | Tapas connectors | Tapas's chat and agents reach Nova | a custom MCP server on an internal host |
 | Keycloak (Tapas's realm) | tokens for MCP calls | a client for Tapas's connector, with Nova's audience |
@@ -140,7 +143,7 @@ Phase 3 (Nova as a Tapas app) and Phase 6 (Drive). The rest wait as follows:
 - Phase 5 needs Phases 3 and 4.
 - Phase 6B needs Phase 6, and the owner's choices listed in it.
 - Phase 7 needs Phase 6.
-- Phase 10 (agents in Hermes) starts with its spike at once. Its environment step needs Phase 3D, and Phase 8's walk
+- Phase 10 (agents in Hermes) starts with its spike at once. Its image step needs Phase 3D, and Phase 8's walk
   runs the agents on Hermes.
 
 Check in as each phase finishes.
@@ -185,13 +188,11 @@ Today there are four formats of Nova's own:
 - `MODULES_DIR` becomes a list, as `CONNECTORS_DIRS` already is. Every caller of `MODULES_DIR` reads the list,
   including the Modules page (`records_pages.py:4318` reads one folder today).
 
-**D. The environment from a lock file**
+**D. The image from a lock file**
 - `pixi.toml` and `pixi.lock`, at the repository's root (added in Phase 3D if that comes first), pin Python, the
   core's libraries (pymongo, pypdf), and the programs Nova starts beside it (Phase 3D).
-- On powershift, Tapas installs this environment for the app, and Nova runs from the repository it cloned, finding
-  the shipped modules in the repo's own folders (C; Phase 4B).
-- The Dockerfile, kept for plain Kubernetes, makes the wheels and installs them with `--no-deps --no-index` from that
-  build, so nothing outside the lock is fetched.
+- The image (Phase 3D) installs that environment, makes the wheels, and installs them with `--no-deps --no-index` from
+  that build, so nothing outside the lock is fetched.
 - A Nebi workspace can hold this environment later, once Nebi is past alpha (Tapas `admin/nebi.md`).
 
 **E. Skills and docs**
@@ -205,7 +206,7 @@ Today there are four formats of Nova's own:
   - the simple API in its JSON form (PEP 691), with a sha256 for every file;
   - each wheel's metadata served beside it (PEP 658), so listing never downloads a wheel.
 - The deployment names the first catalogs in `NOVA_CATALOGS` (the app's environment).
-- The modules that ship with Nova count as one more catalog, "shipped with Nova".
+- The modules in Nova's image count as one more catalog, "in the image".
 - A catalog that needs a token (a client's private index) is set only in the deployment, with its Tapas secret.
   Requests in the UI add only public catalogs.
 - `NOVA_CATALOGS_LOCKED=1` turns off requests for catalogs.
@@ -246,12 +247,12 @@ Today there are four formats of Nova's own:
   from a stored request.
 
 **C. The app runs the reviewed files**
-- Installed packages are read from GridFS, not from the repository's folders. The app writes them to a cache folder
+- Installed packages are read from GridFS, not from the image. The app writes them to a cache folder
   under `/tmp` (which a shared Tapas app may write) and loads them with the existing digest check
   (`load_module(expect_digest=…)`, `pack.py:627`).
 - `sync_modules` (`hub.py:1096`) already brings other processes along (the backup job, an operator's CLI) when the
   installed set changes.
-- So a restarted app runs exactly the reviewed files, and Nova's branch never has to move for a module.
+- So a restarted app runs exactly the reviewed files, and the image never has to change for a module.
 
 **D. Limits**
 - A package from a catalog may use only the standard library and Nova.
@@ -268,16 +269,13 @@ Today there are four formats of Nova's own:
 - **The headers.** `X-Tapas-Id` is the person's Tapas name (`alice-1a2b3c4d`): unique, never changes, and the key Nova
   stores. `X-Tapas-User`, `-Email`, `-Name` and `-Groups` are for display. Each value is percent-encoded UTF-8 and is
   decoded with `urllib.parse.unquote`. A request without `X-Tapas-Id` (nobody signed in) gets a 401.
-  The one exception is the app's own address, which Tapas checks for readiness without headers: it gets a plain page
-  that shows nothing (D).
 - **Why the headers can be trusted, and how far.**
   - Tapas drops every `X-Tapas-*` header the browser or a template sends (`internal/gateway/proxy/viewer.go:22`).
   - Only Tapas's gateway reaches the app's pod. Tapas keeps a NetworkPolicy in every app namespace that admits only
     gateway pods (`internal/controller/namespace/reconciler.go:355`), so neither the owner's other apps nor other pods
     can call Nova with headers of their own. Phase 8 checks it.
-  - Inside Nova's pod only Nova's code runs. The app runs its branch with its command: only the owner account can
-    change the command or environment (Tapas `using/secrets.md`; Phase 4D), and only the owner moves `production`
-    (Phase 4F). Python blocks are refused without an OS boundary (C).
+  - Inside Nova's pod only Nova's image runs. Only the owner account can change which image, its command or its
+    environment (Tapas `using/secrets.md`; Phase 4D). Python blocks are refused without an OS boundary (C).
   - Whoever signs in as the app's owner can change its environment and secrets, so the owner is a dedicated account
     (Phase 4D).
   - A signature in Nova records the Tapas name and that the person signed in through Tapas. Nova can't check a token
@@ -310,6 +308,12 @@ Today there are four formats of Nova's own:
 - **Nova's own sign-in goes off.** Tapas mode turns off `/login`, `/setup`, dev sign-in and passphrases (routes at
   `server.py:193-197`), and `Unauthenticated` becomes a 401. Tapas groups are not used for roles: the app's sharing
   limits who reaches Nova.
+- **Demo hubs: picking a person** (from the trial). Staging's testers aren't the demo's people. On a hub made with
+  `--demo`, `NOVA_DEMO_PICKER=1` lets a viewer pick which of the demo's people they act as, from a list on the sign-in
+  page.
+  - It lists people only, never agents. A hub made without `--demo` refuses the setting.
+  - The pick is kept per Tapas name in the database, so it lasts as long as the demo does. Signing out clears it.
+  - Production never sets it (Phase 4C).
 - **Expired sessions.** What Tapas's gateway answers a page's fetch after the session ends is checked on powershift.
   Nova's fetches reload the page when they get a 401 or a redirect to sign-in.
 - **Public address.** `NOVA_PUBLIC_URL` is the app's address, used in links that leave the page: notices and OAuth
@@ -336,40 +340,52 @@ Today there are four formats of Nova's own:
   boundary.
 - List which shipped modules use python blocks, and check in if any do.
 
-**D. Running on powershift** (`nova/web/`, `nova/cli.py`, `scripts/tapas-start.sh`, `pixi.toml`)
-- **Under a base path.** powershift serves apps by path (`https://apps.powershift.openteams.app/u/<owner>/<app>/`,
-  Phase 4). The Custom command template passes each request on with that prefix and names it in `$BASE_URL`
-  (`basePath: Prefix`). Nova has no base path today: its links, form actions, fetches, websockets, redirects and cookie
-  paths all start at `/`.
-  - `NOVA_BASE_PATH` (the start script sets it from `$BASE_URL`) goes in front of every one of them, and the server
-    takes it off each request.
-  - It is empty in subdomain mode and on plain Kubernetes, so nothing changes there.
-- **Readiness.** The template checks `$BASE_URL` without sign-in headers. Nova answers that one address with a plain
-  page that shows nothing (A).
+**D. The image** (`Dockerfile`, `scripts/tapas-start.sh`, `pixi.toml`, `nova/web/`)
+- **Under the app's prefix.** The Container image template takes the app's prefix off each request (`basePath: Strip`)
+  and names it in `X-Forwarded-Prefix` (Tapas `admin/app-addresses.md:118`). In the trial (Phase 4), Nova's links that
+  start at `/` (`/board`) reached Tapas's "No app with that name" page instead of Nova, and Nova's cookie didn't come
+  back on them. So, in Tapas mode:
+  - Nova puts the prefix in front of every link, form action, script and stylesheet it writes, and of its redirects;
+  - a small script in each page puts it in front of addresses the page builds later: fetches, live updates, and the
+    page's own address changes;
+  - the prefix comes only from that header, only as a plain path, and is escaped where it is written;
+  - nothing depends on a cookie of Nova's: sign-in is the header (A);
+  - links that leave the page are built from `NOVA_PUBLIC_URL`.
+
+  In subdomain mode, and outside Tapas, there is no prefix and nothing changes.
+- **Readiness.** Tapas counts an image app ready once its port takes connections (Tapas
+  `internal/controller/workspace/build.go:315-321`), so the start script starts Nova's server last, once Mongo is up
+  and `nova init` is done.
 - **Any user id, files read-only.** Tapas runs apps as uids from 100000 to 199999, with gid 100, and a shared app's home
-  is read-only (Tapas `using/sharing.md:39`). Nova writes only to `/tmp` and `/scratch`, with
-  `PYTHONDONTWRITEBYTECODE=1`.
-- **The environment** is a `pixi.toml` and `pixi.lock` at the repository's root, added here if Phase 1D hasn't yet.
-  Tapas installs it once into the owner's home (Tapas `using/environments.md`).
-  - Beside Python, pymongo and pypdf, it holds the programs Nova starts next to it, each pinned: `mongodb` 7.0 from
-    conda-forge (mongod; Phase 4A), rclone (Phase 4E) and SearXNG's packages (Phase 4A).
-  - They aren't part of Nova's runtime, and `AGENTS.md` says so.
-  - Hermes needs Python 3.14, so it has an environment of its own (Phase 10A).
-- **The start script,** `scripts/tapas-start.sh`, is the app's command. It:
-  1. starts mongod and SearXNG on `127.0.0.1`;
+  is read-only (Tapas `using/sharing.md:39`):
+  - app files world-readable;
+  - bytecode compiled at build time, with `PYTHONDONTWRITEBYTECODE=1`, and `PYTHONUNBUFFERED=1` so Nova's log reaches
+    the app's log at once;
+  - no `VOLUME`s and no `/state` or `/anchors` folders;
+  - Nova writes only to `/tmp` and `/scratch`.
+- **What it holds,** from `pixi.toml` and `pixi.lock` (Phase 1D; added here if Phase 1 hasn't yet):
+  - Python, pymongo and pypdf: Nova's runtime;
+  - beside it, each pinned: `mongodb` 7.0 from conda-forge (mongod; Phase 4A), rclone (Phase 4E), and SearXNG in an
+    environment of its own (`/opt/searxng`; Phase 4A);
+  - Hermes, in an environment of its own (`/opt/hermes`; Phase 10A).
+
+  None of these is part of Nova's runtime, and `AGENTS.md` says so.
+- **The start script,** `scripts/tapas-start.sh`, is the image's command. It:
+  1. starts mongod on `127.0.0.1` while no `NOVA_MONGO_URL` is set (Phase 4A), and SearXNG on `127.0.0.1:8888`;
   2. runs `nova init --if-new`, with the overlay from `NOVA_OVERLAY`, the modules from `NOVA_INSTALL_MODULES`, and
      `--demo` where `NOVA_DEMO=1`;
-  3. runs `nova serve --agents` on `$PORT`;
+  3. runs `nova serve --agents` on 8200, the port the app names (Phase 4C). Nova's guard against 8080
+     (`FORBIDDEN_PORTS`, `server.py:94`) stays: the trial ran on a template fixed on 8080 and had to lift it;
   4. stops them in order when the app stops.
 - Nova's log names each secret it expects and lacks (Phase 4C).
-- **The Dockerfile** stays, for plain Kubernetes, with the same parts and the same start script.
+- **Built by CI only** (Phase 4B). The same image runs on plain Kubernetes.
 
 ## Phase 4: Nova on powershift (branch `tapas-deploy`, after Phase 3)
 
 **The Tapas is powershift** (`https://powershift.openteams.app`; sign-in through OpenTeams; on AWS, `us-east-2`).
 Nova goes there the way powershift's own guide says (`https://powershift.openteams.app/llms.txt`; Tapas
-`using/deploy-from-your-computer.md`). It runs as an app made from Nova's own repository. There is no image to
-publish, no admin template and no deploy command of Nova's own. The guide's steps:
+`using/deploy-from-your-computer.md`). It runs Nova's published image (B). There is no admin template and no deploy
+command of Nova's own. The guide's steps:
 1. **Sign-in.** A coding agent on a developer's computer starts a sign-in. Someone signed in to powershift as the owner
    account (D) checks the code and approves it.
    - The agent then gets a token that acts as the owner account for up to 8 hours.
@@ -393,9 +409,18 @@ publish, no admin template and no deploy command of Nova's own. The guide's step
   - `~/.cache`, `/tmp` and `/scratch` are emptied when it stops (Tapas
     `internal/storage/podstorage/podstorage.go:115,183`).
 
+**A trial** (2026-12-09) ran a copy of Nova there, as a private app from a folder in the owner's home, on a template
+fixed on port 8080, with Mongo in the home folder and agents on Anthropic. Size medium (4 GB) held Nova and mongod. It
+showed:
+- Nova's links have to carry the app's prefix (Phase 3D);
+- testers on a demo need to pick a demo person (Phase 3A);
+- the home folder is a network drive, no place for Mongo (A);
+- a coding agent running inside Tapas can't change an app once it holds a secret (F).
+
 **The first step of this phase** follows the guide's step 2 and writes these down in `docs/tapas.md`:
 - the Tapas version;
-- the Custom command template's settings (`userCommand`, `fromRepo`, `basePath`) and the sizes;
+- the Container image template's settings (`userImage`, `port`, `basePath`) and the sizes;
+- whether powershift limits the registries images may come from (G);
 - whether idle stop may be Off;
 - what the owner's files are on (`/api/storage`).
 
@@ -403,14 +428,15 @@ Anything that differs from this plan is a check-in.
 
 **A. Where the data lives**
 - **For now, MongoDB runs in Nova's pod** (owner, 2026-12-09; a database outside the pod is deferred).
-  - **How it runs.** mongod comes from the environment (Phase 3D). It runs as a one-member replica set, since Nova needs
+  - **How it runs.** mongod comes from the image (Phase 3D). It runs as a one-member replica set, since Nova needs
     transactions, and listens on `127.0.0.1` only.
   - **Its keyfile and users** are made at each start, with passwords the start script makes and hands to Nova:
     - `readWrite` on Nova's database;
     - insert and find only on the anchors database;
     - `backup`.
   - **It loses its data whenever the app stops.** The data is in `/scratch`, because a shared app has nowhere else to
-    write (above). Stops include a restart, a change to sharing or a secret, a new commit, and a move to another node.
+    write (above). Not the home folder even while an app is private: it is a network drive (the trial). Stops include a
+    restart, a change to sharing or a secret, a new image, and a move to another node.
     - So it holds only what can be made again: staging's demo data, made at each start by `nova init --if-new`
       with `--demo`.
   - **The anchors prove less here.** In the same pod, they (Phase 3B) prove nothing against someone who controls the
@@ -444,47 +470,63 @@ Anything that differs from this plan is a check-in.
     3. a person sets `NOVA_MONGO_URL` and the others as secrets (D);
     4. the start script stops starting mongod.
 - **SearXNG also runs inside Nova's pod.**
-  - Its packages are pinned in the environment (Phase 3D).
+  - It is in the image, pinned (Phase 3D).
   - It listens on `127.0.0.1:8888` only, with the `json` format on (`nova/internet.py` needs it), its limiter off,
     and a secret key made at start.
   - Only processes in the pod reach it, so it needs no network rules. `NOVA_SEARCH_URL=http://127.0.0.1:8888`.
 
-**B. What runs: Nova's repository on the Custom command template** (owner, 2026-12-09: no image registry)
-- **The template** is `custom` (Custom command): `fromRepo: Optional`, a command required, `basePath: Prefix`, and
-  readiness checked at `$BASE_URL`.
-- **The source** is `https://github.com/spectre-ns/nova`, at a branch (F).
-  - Tapas clones it at every start.
-  - Tapas installs the environment from the repository's root `pixi.toml` and `pixi.lock` once, into the owner's home
-    (Phase 3D).
-  - Nothing is built or published.
-- **The command** is `scripts/tapas-start.sh` (Phase 3D). It runs as the owner account's user, never root.
+**B. What runs: Nova's image on the Container image template** (owner, 2026-12-09)
+- **The template** is `container` (Container image), as the guide says for a published image. The app names its image
+  and port; the template takes the prefix off (`basePath: Strip`, Phase 3D) and checks readiness by a TCP connect.
+- **The image** is `ghcr.io/spectre-ns/nova`, public, always named by digest (`ghcr.io/spectre-ns/nova@sha256:…`),
+  never by a tag. Port 8200, with the image's own command (Phase 3D). It runs as the owner account's user, never root.
+- **Why public, on GitHub's registry:**
+  - Tapas never offers registry credentials for an app's image: the cluster's nodes pull it with their own (Tapas
+    `admin/configuration.md:37`). A public image needs nothing from powershift's admins.
+  - The repository is already public, and the image holds no secret and no OpenTeams value. Those come from Tapas
+    secrets and from Nova's database.
+  - GitHub Actions publishes there with its built-in token, so no new secret is made.
+  - The alternative, a private repository in Amazon's registry in powershift's AWS account, needs its admins to make
+    it and to let CI push to it.
+  - Not Docker Hub: Tapas pulls at every start (below), and Docker Hub limits anonymous pulls.
+- **Built and published by CI.**
+  - A GitHub Actions workflow builds the image from `main` only and publishes it with the built-in `GITHUB_TOKEN`
+    (`packages: write`).
+  - It adds a build provenance attestation that ties the digest to its commit and workflow; `gh attestation verify`
+    checks it.
+  - Images are never built for powershift on a laptop.
+  - **The first publish waits for the owner's go-ahead.**
+- **Pulled at every start.** Tapas pulls an app's image each time (`imagePullPolicy: Always`), so a start needs GitHub's
+  registry to answer.
 - **The addresses** are `https://apps.powershift.openteams.app/u/<owner account's Tapas name>/nova/`, and
-  `…/nova-staging/` beside it. Nova serves under that prefix (Phase 3D).
-- **The Dockerfile** stays, for plain Kubernetes. powershift doesn't use it.
+  `…/nova-staging/` beside it.
 
 **C. Creating the apps** (`POST /api/workspaces`, the guide's step 5)
-- `displayName` ("Nova", "Nova staging"), `template: custom`, `source` (the url and `ref`; the path empty),
-  `command: scripts/tapas-start.sh`, `apiAccess: None`.
-- `size`: the smallest from `/api/sizes` that fits Nova, mongod, SearXNG and the agents (Phase 10).
+- `displayName` ("Nova", "Nova staging"), `template: container`, `image` (`ghcr.io/spectre-ns/nova@sha256:…`),
+  `port: 8200` and `apiAccess: None`. No command: the image's own runs (Phase 3D).
+- `size`: the smallest from `/api/sizes` that fits Nova, mongod, SearXNG and the agents (Phase 10). In the trial,
+  medium (4 GB) held Nova and mongod.
 - `idleStopMinutes: 0` (Off) for production, because the agents work while nobody watches. If `/api/idle-stop`
   doesn't allow Off, that is an ask for the admins (G). Staging may stop when idle, since its demo is made again at
   start.
 - `env`, plain values only:
-  - `NOVA_AUTH=tapas`, `NOVA_TAPAS_OWNER`, and `NOVA_PUBLIC_URL` (the app's address, known from its name before the
+  - `NOVA_AUTH=tapas` and `NOVA_PUBLIC_URL` (the app's address, known from its name before the
     app is made);
   - `NOVA_OVERLAY`, `NOVA_INSTALL_MODULES` and `NOVA_CATALOGS`;
   - `NOVA_SEARCH_URL` and `NOVA_ALLOW_INTERNET=1`;
-  - `NOVA_DEMO=1`, for staging only.
+  - `NOVA_ALLOW_EXTERNAL_MODELS=1`, so agents may use Anthropic where the organization approved it for them;
+  - for staging only, `NOVA_DEMO=1` and `NOVA_DEMO_PICKER=1` (Phase 3A);
+  - for production only, `NOVA_TAPAS_OWNER`.
 - The app starts without its secrets and waits for them (D). Nova's log says which are missing.
 
 **D. The owner account, its secrets and sharing**
 - **A dedicated OpenTeams account,** `nova-service`, that is no person.
   - It owns only Nova's two apps and their secrets.
   - Two people hold its credentials, with MFA. It isn't used day to day.
-- **What the account can do:** change the apps' command, environment and secrets, which decide what runs; redeploy,
-  stop or delete them; and start other apps that read its secrets. That is why two people hold it.
-- **What it can't do:** move the `production` branch (F), or cut the track unseen once production's database is
-  outside the pod (Phase 3B).
+- **What the account can do:** change the apps' image, command, environment and secrets, which decide what runs;
+  restart, stop or delete them; and start other apps that read its secrets. That is why two people hold it.
+- **What it can't do:** publish an image (only CI does, from `main`; B), or cut the track unseen once production's
+  database is outside the pod (Phase 3B).
 - **Tapas's platform admins** can stop, start and delete the apps and read their logs, as for any app. They can't change
   what an app runs, or which secrets it gets.
 - **Secrets, in the browser.** A person holding the account enters them under Settings, Secrets, then picks each one by
@@ -516,23 +558,21 @@ Anything that differs from this plan is a check-in.
 **E. Backups of our own** (production only, once its database is outside the pod; staging's demo needs none)
 - `nova backup` runs inside the app on a schedule (`NOVA_BACKUP_SCHEDULE`, a tick of `nova serve --agents`), as the
   backup user. It copies the database, its files and the anchors (Phase 3B).
-- It writes to `/scratch`, and rclone from the environment sends the result to a bucket the owner names (S3 or
+- It writes to `/scratch`, and rclone from the image sends the result to a bucket the owner names (S3 or
   S3-compatible). A set number of backups is kept, and each one is on the track.
 - Restoring is `nova restore`, run from a developer's computer against a scratch database first (`docs/tapas.md`).
 - On Atlas, Atlas's own backups run beside ours. Ours stay the backup we can restore anywhere.
 
-**F. Upgrades: the branches the apps run from**
-- An app's branch can't be changed once the app is made, and Tapas clones it at every start. So each app follows a
-  branch of its own:
-  - `nova-staging` follows `main`. After a merge worth trying, the agent asks Tapas to take it: `POST …/redeploy`
-    pulls the newest commit and restarts the app.
-  - `nova` follows a branch named `production`, protected on GitHub so that only the owner moves it, and only
-    fast-forward, to a commit of main that staging passed. Then `POST …/redeploy`.
-- **Moving `production` is the release gate.** Any start of the app, a restart included, runs whatever the branch
-  points at. The owner account's sign-in only asks for the redeploy.
-- A changed `pixi.lock` is installed on the first start that has it.
-- An upgrade doesn't change what's in force. Newer module versions in the repository show on the Modules page as
-  "Upgrade to version N", and go through Phase 2's review.
+**F. Upgrades: a new digest**
+- **Staging first.** CI publishes a new image from `main`. Staging takes it by `PUT /api/workspaces/nova-staging/launch`
+  with the new digest. The app restarts on it and makes its demo again.
+- **Then production,** the same way, with a digest staging passed. **Choosing that digest is the release gate:** only
+  the owner account's holders can approve the sign-in that moves an app.
+- **From a developer's computer.** These calls go through the guide's sign-in, which acts as the owner account. A coding
+  agent running inside Tapas can't change an app that holds a secret: the person approves each change (Tapas
+  `admin/ai.md:78`), as the trial found.
+- An upgrade doesn't change what's in force. Newer module versions in the image show on the Modules page as "Upgrade to
+  version N", and go through Phase 2's review.
 
 **G. What powershift's admins are asked for** (listed in `docs/tapas.md`; none of it blocks staging)
 - **Subdomain mode, before production is shared.**
@@ -541,6 +581,7 @@ Anything that differs from this plan is a check-in.
     `admin/app-addresses.md`).
   - Nova then moves to `https://<owner>-nova.apps.powershift.openteams.app/`, and `NOVA_PUBLIC_URL` with it.
 - **Idle stop Off,** if it isn't allowed, and **a size** that fits.
+- **Images from `ghcr.io`,** if powershift limits the registries (`containerImages.allowedRegistries`).
 - **Its outbound addresses,** for Atlas's access list, if Atlas is picked (A).
 - **Nova as a connector** (Phase 5A): a custom MCP server on Nova's internal host, with that host in
   `connectors.internalHosts`, its tools marked read or write, and the OAuth client in Keycloak.
@@ -553,7 +594,7 @@ Anything that differs from this plan is a check-in.
 **H. Docs.**
 - `docs/tapas.md` covers:
   - following the guide for Nova, and the values for each call;
-  - the secrets, sharing and the branches;
+  - the secrets, sharing and the images;
   - the database, now and later;
   - backups and restore;
   - the asks in G.
@@ -593,8 +634,8 @@ Anything that differs from this plan is a check-in.
 - **`/mcp/all`.** One server with every server's tools, each named with its server, because a Tapas connector is one
   address.
 - **Registering in Tapas.**
-  - A Tapas admin adds Nova as a custom MCP server at `http://<service>.<namespace>.svc:<port>`, then Nova's base path
-    and `mcp/all`, with that host in `connectors.internalHosts` (Tapas `admin/connectors.md:41-51`). On powershift this
+  - A Tapas admin adds Nova as a custom MCP server at `http://<service>.<namespace>.svc:8200/mcp/all`, with that host
+    in `connectors.internalHosts` (Tapas `admin/connectors.md:41-51`). On powershift this
     is an ask (Phase 4G).
   - Tapas's gateway makes the call, and the app namespace's policy admits it.
   - Each tool is set to read, write or off. Tapas asks the person before each write, and sends the person's token with
@@ -759,13 +800,13 @@ still only reads Drive: `drive.readonly` is enough, because an export counts as 
   - Without the change, the cover page is filed as a second PDF beside Google's.
 - **Limits of `nova/pdf.py`:**
   - only the base PDF fonts, in WinAnsi: no brand fonts, and characters outside Western European languages become `?`;
-  - matching a Word or Google template exactly needs an office engine (LibreOffice or Collabora) beside Nova.
+  - matching a Word or Google template exactly needs an office engine (LibreOffice or Collabora) in Nova's image.
 
 **Open choices** (recommendation first)
 1. Wiki review set per space and off by default, or required on every page.
 2. Wiki pages approved by a wiki owner other than the writer, or by a separate reviewer role.
 3. A template sets both the layout and the required sections, or only one of them.
-4. The built-in layout with a logo, or exact Word or Google templates (LibreOffice beside Nova).
+4. The built-in layout with a logo, or exact Word or Google templates (LibreOffice in Nova's image).
 5. Templates reviewed and approved like controlled documents, or kept as plain settings.
 6. pypdf allowed to write (merge and stamp) in `nova/pdf.py`, or cover pages filed beside.
 7. Which spreadsheets and decks need control: forms, checklists, training decks.
@@ -857,9 +898,10 @@ In Tapas it runs on real data:
 ## Phase 8: verify in staging on powershift, merge, then production
 
 **On powershift, in the `nova-staging` app** (the connector first on a local Tapas, until powershift's admins add it)
-- Install: the guide followed as the owner account, making the app from the repository on `main`; the secrets entered
-  and the sharing set in the browser; the app opens under its prefix, with the demo made.
-- Sign-in:
+- Install: the guide followed as the owner account, making the app with the newest image from `main`, by digest; the
+  secrets entered and the sharing set in the browser; the app opens under its prefix, with the demo made.
+- The picker: a tester picks a demo person, no agent is offered, and signing out clears the pick.
+- Sign-in, with the picker off for this part:
   - the first owner's visit makes them owner;
   - another person's visit becomes an access request, and an admin admits them;
   - an invited email fills in the request and doesn't admit it;
@@ -868,8 +910,9 @@ In Tapas it runs on real data:
 - Network:
   - another app (a developer's own terminal on powershift) can't reach Nova's pod, its mongod or its SearXNG;
   - mongod refuses a connection without its users' passwords.
-- The app restarted (a sharing change, a redeploy): it comes back with the demo made again.
-- Under the prefix: links, forms, live updates, and an expired Tapas session in an open page.
+- The app restarted (a sharing change, a new image): it comes back with the demo made again.
+- Under the prefix: links, forms, scripts, fetches, live updates and redirects, none reaching Tapas's "No app with that
+  name" page; and an expired Tapas session in an open page.
 - Catalogs and requests:
   - a module requested from a local catalog, reviewed and approved, then running from its stored files;
   - a request for a catalog approved;
@@ -891,11 +934,10 @@ In Tapas it runs on real data:
   - no run writes memory or skills;
   - a run by an agent without web access makes no outside call, watched through a proxy.
 
-**Then** merge each branch to main and push, and staging takes main by a redeploy.
+**Then** merge each branch to main and push, and staging takes the image CI makes from it.
 
 **Production** starts once its database is outside the pod and powershift is in subdomain mode (Phase 4A, 4G). The
-owner moves `production` to the commit staging passed, the `nova` app is made from it through the guide, and the same
-checks run there with real data, plus:
+`nova` app is made through the guide with the image staging passed, and the same checks run there with real data, plus:
 - the app restarted, and nothing lost;
 - a scheduled backup lands in the bucket, and is restored into a scratch database;
 - Atlas's failover test (or, in `nova-data`, Mongo's node drained and replaced), with the data kept;
@@ -927,7 +969,7 @@ checks run there with real data, plus:
 - **No learning anywhere.** Agents learn nothing: no memory, no self-written skills, no user profiles. An agent's
   behaviour still changes only through reviewed, versioned records in Nova.
 - **Instructions live in Nova.** An agent's instructions are records in Nova, and Hermes reads them as its skills.
-- **Hermes ships with Nova,** in an environment of its own.
+- **Hermes ships in Nova's image,** in an environment of its own.
 
 History: Hermes was rejected on 2026-11-21 because agents must not change outside controlled records. Learning was
 briefly allowed earlier on 2026-12-09, then turned off everywhere.
@@ -953,12 +995,8 @@ briefly allowed earlier on 2026-12-09, then turned off everywhere.
 - Agents remember nothing between runs. Neither the prompt nor the raw output is recorded.
 
 **A. Where Hermes runs**
-- **Beside Nova, in an environment of its own:** Python 3.14, with Hermes pinned to its release commit and its
-  `uv.lock`, and without Node or Chromium.
-  - It is a `hermes` environment in Nova's `pixi.toml`, with Hermes installed into it by uv from that lock. Tapas
-    installs only the default environment, so on powershift the start script installs this one into `/scratch` at
-    each start. The spike checks that this works and how long it takes (F).
-  - The Dockerfile builds it into `/opt/hermes`.
+- **In Nova's image, in an environment of its own** (`/opt/hermes`): Python 3.14, with Hermes pinned to its release
+  commit and its `uv.lock`, and without Node or Chromium. The image builds it with uv from that lock.
   - Nova never imports Hermes, so Nova's runtime stays the standard library, pymongo and pypdf. `AGENTS.md` gains a line
     saying Hermes is a separate program in its own environment, not part of Nova's runtime.
   - A small adapter, `harness/hermes/` in this repo (outside `nova/`), runs inside that environment. It is the only code
@@ -968,7 +1006,7 @@ briefly allowed earlier on 2026-12-09, then turned off everywhere.
 - **A fresh home per run,** `/tmp/nova-hermes/<run>`, deleted when the run ends.
 - **A clean environment per run:** the home, the managed-settings folder, the run token (B) and the one model key the
   run needs. Never `NOVA_SECRET`, and never the Mongo addresses.
-- **Managed settings, shipped with Nova:**
+- **Managed settings, shipped in the image:**
   - **Model:** the provider and model are set per run, with no fallback. `fallback_providers`, credential pools,
     `provider: auto` and the auxiliary providers are all pinned.
   - **Learning off:**
@@ -980,8 +1018,8 @@ briefly allowed earlier on 2026-12-09, then turned off everywhere.
     telemetry off, `security.allow_lazy_installs: false`.
   - **Tools:** `tools.tool_search.enabled: off`, so Nova's tools are listed directly. MCP sampling and elicitation off.
   - **Files:** trajectories and logs stay inside the run's home.
-- **models.dev.** Hermes fetches it at start and every four hours. Its mirror setting points at a copy shipped with Nova
-  if Hermes accepts one. Otherwise this is its one outside call. The spike settles it (F).
+- **models.dev.** Hermes fetches it at start and every four hours. Its mirror setting points at a copy in the image, if
+  Hermes accepts one. Otherwise this is its one outside call. The spike settles it (F).
 - **Capacity:** a limit on runs at once (`NOVA_AGENT_SLOTS`), and the app's size chosen to fit (Phase 4C).
 
 **B. Nova's tools for one run** (`nova/mcp.py`, `nova/web/mcp_pages.py`)
@@ -1049,7 +1087,7 @@ briefly allowed earlier on 2026-12-09, then turned off everywhere.
   the history.
 
 **E. Nova's own loop**
-- **On powershift and in the Dockerfile,** `NOVA_AGENT_HARNESS=hermes` makes Hermes run the agents.
+- **In the image,** `NOVA_AGENT_HARNESS=hermes` makes Hermes run the agents.
 - **Nova's single-call loop stays** for tests (the standin model) and for development without the Hermes environment.
   It can be retired later.
 - **On a development machine,** `scripts/hermes-env.sh` builds the Hermes environment from the same pin.
@@ -1063,8 +1101,7 @@ briefly allowed earlier on 2026-12-09, then turned off everywhere.
   - no memory or skill file is written during the run;
   - only the given skills are listed, and the agent opens them;
   - whether `skill_manage` can be left out of the tool list;
-  - whether models.dev can be mirrored from a copy shipped with Nova;
-  - installing the Hermes environment into `/scratch` at start on powershift, and how long it takes;
+  - whether models.dev can be mirrored from a copy in the image;
   - the memory and start-up time per process.
 - **Check in** with the results before building.
 
@@ -1082,17 +1119,18 @@ briefly allowed earlier on 2026-12-09, then turned off everywhere.
   stage never needs Tapas.
 - **Merge.** Once the targeted tests pass, the branch goes to main and is pushed, as now.
 
-**Builds.** Nothing is built for powershift: the apps run the repository itself, in its `pixi.lock` environment
-(Phase 4B). Staging runs `main`, and production runs `production` (Phase 4F).
+**Images.** GitHub Actions builds Nova's image from `main` and publishes it on `ghcr.io/spectre-ns/nova`, named by
+digest, with an attestation (Phase 4B). Images are never built for powershift on a laptop. The first publish waits for
+the owner's go-ahead.
 
 **Staging on powershift** (owner, 2026-12-09)
 - A second app, `nova-staging`, owned by the owner account and made the same way as production (Phase 4C), with:
   - MongoDB in its pod, holding the demo, which is made again at each start (Phase 4A);
   - its own `NOVA_SECRET`;
-  - the openteams overlay, with `--demo`;
+  - the openteams overlay, with `--demo`, and the demo picker for testers (Phase 3A);
   - sharing limited to the people testing (Phase 4D).
-- **Each change worth trying goes there first:** merged to main, then taken by a redeploy. Staging is where the real
-  sign-in, Workspace, Drive and connectors meet before production.
+- **Each change worth trying goes there first:** merged to main, built by CI, then taken by its digest (Phase 4F).
+  Staging is where the real sign-in, Workspace, Drive and connectors meet before production.
 - **What only Tapas shows** is checked there before a release:
   - sign-in and sharing;
   - Tapas's chat calling Nova;
@@ -1104,7 +1142,7 @@ briefly allowed earlier on 2026-12-09, then turned off everywhere.
 
 **Production**
 - It waits for a database outside the pod, and for subdomain mode (Phase 4A, 4G).
-- **Upgrades.** The commit staging passed goes to `production`, and the `nova` app takes it by a redeploy (Phase 4F).
+- **Upgrades.** The `nova` app takes the digest staging passed (Phase 4F).
   Nothing in force changes until module upgrades are approved in Nova's UI (Phase 2).
 - **Modules and the overlay** are published to the catalog, then requested and approved in staging, then in
   production.
@@ -1142,15 +1180,20 @@ briefly allowed earlier on 2026-12-09, then turned off everywhere.
   - `tests/test_csrf.py`, `tests/test_web.py`, `tests/test_rules.py` (owner recovery, anchors, backup);
   - new Mongo-anchor tests;
   - sandbox tests with the boundary forced off;
-  - new `tests/test_base_path.py`: with `NOVA_BASE_PATH` set, every link, form action, fetch, websocket, redirect and
-    cookie path carries it, and the base address without headers gets the plain page;
-  - `scripts/tapas-start.sh` run locally as an arbitrary uid with a read-only home: mongod, SearXNG and Nova come up on
-    `127.0.0.1` only, SearXNG answers JSON, the demo is made, and a stop shuts them down in order.
+  - new `tests/test_tapas_prefix.py`: in Tapas mode, with `X-Forwarded-Prefix`, every link, form action, script,
+    stylesheet and redirect carries the prefix, and the page script prefixes fetches and address changes; a prefix
+    that isn't a plain path is refused; outside Tapas mode the header is ignored;
+  - the demo picker: refused on a hub made without `--demo`; lists people and no agents; keeps the pick per Tapas name;
+    sign-out clears it;
+  - the image run locally as an arbitrary uid (`--user 150000:100`), with its root read-only and only `/tmp` and
+    `/scratch` writable, on a free host port: mongod, SearXNG and Nova come up on `127.0.0.1` inside it, SearXNG
+    answers JSON, the demo is made, and a stop shuts them down in order.
 - **Phase 4:**
   - new tests for the backup tick: it runs as the backup user, keeps the set number, and calls rclone (a fake one on
     `PATH`) without a key on its command line; its archive restored;
-  - the guide followed on powershift for `nova-staging`: made from the repository on `main`, `Running` with its demo,
-    and moved to a newer commit by `POST …/redeploy`;
+  - the guide followed on powershift for `nova-staging`: made with an image from CI by digest, `Running` with its
+    demo, and moved to a newer digest by `PUT …/launch`;
+  - the image's attestation checked (`gh attestation verify`);
   - only if `nova-data` is picked: `helm lint` and `helm template`, with `mongo.storageClass` set and empty.
 - **Phase 5:**
   - `tests/test_mcp.py`: Keycloak tokens (a test key made by `openssl genrsa`, a JWKS served on port 0): bad signature,
