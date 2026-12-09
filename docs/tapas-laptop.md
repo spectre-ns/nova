@@ -151,9 +151,8 @@ scripts/laptop-nova.sh verify
 `init`, `backup` and `restore` are `nova init [--overlay O] [--demo] [--force] [--if-new]`, `nova backup <dest>` and
 `nova restore <src> [--force]` (`nova/cli.py`). Restore needs a user that may create collections and indexes, so it runs
 as `--root`. After Phase 3B (anchors in Mongo), `NOVA_ANCHORS` is the `mongodb://` URL above, and `backup` copies the
-anchors from it. Note: `nova backup` today opens the hub the way every command does, which creates indexes, and the
-`backup` role may not; run it as the app user or root until the backup path opens read-only
-(`--backup-user` shows the failure). The web UI of the `nova` app is the other way in: sign in through Tapas, pick a
+anchors from it. `scripts/laptop-nova.sh --backup-user backup <dest>` runs it as the backup user (read-only: it makes no index and no event), and
+it succeeded against the demo (checked 2026-12-09). The web UI of the `nova` app is the other way in: sign in through Tapas, pick a
 demo person.
 
 **Load a folder of demo documents.** `scripts/laptop-dms-load.py` files every file under a folder as an approved,
@@ -197,7 +196,7 @@ logs what it reaches every 20 seconds and prints no value):
 
 | | Log line |
 |---|---|
-| allowed | `mongo-unauthenticated: refused (13)`, `mongo-app-user: transaction ok`, `mongo-anchors: insert and find ok, delete refused`, `s3: put, get and delete ok` |
+| allowed | `mongo-unauthenticated: refused (13)`, `mongo-app-user: transaction ok`, `mongo-anchors: find ok, delete and update refused`, `s3: put, get and delete ok` |
 | allow removed (`NOVA_TWIN_NO_DATA_ALLOW=1 scripts/tapas-twin.sh`) | all four `unreachable (...)`: the policy is enforced |
 | allow back (`scripts/tapas-twin.sh`) | the four lines above again |
 

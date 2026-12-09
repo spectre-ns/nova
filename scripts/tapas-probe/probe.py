@@ -50,15 +50,19 @@ def mongo_transaction():
 
 
 def anchors():
+    """Reads, and tries to delete and change: never inserts, since this is the real anchors collection and the user may not
+    delete what it wrote (an earlier version of this probe left rows there that stopped Nova's start)."""
     c = pymongo.MongoClient(os.environ["NOVA_ANCHORS"], serverSelectionTimeoutMS=TIMEOUT_MS, connectTimeoutMS=3000, socketTimeoutMS=6000)
     coll = c.get_default_database()["anchors"]
-    coll.insert_one({"probe": True, "t": time.time()})
     coll.find_one()
-    try:
-        coll.delete_many({"probe": True})
-        return "ALLOWED delete (should be refused)"
-    except OperationFailure:
-        return "insert and find ok, delete refused"
+    refused = []
+    for what, fn in (("delete", lambda: coll.delete_many({"_id": -1})), ("update", lambda: coll.update_many({"_id": -1}, {"$set": {"x": 1}}))):
+        try:
+            fn()
+            return f"ALLOWED {what} (should be refused)"
+        except OperationFailure:
+            refused.append(what)
+    return "find ok, " + " and ".join(refused) + " refused"
 
 
 def _sign(key, msg):

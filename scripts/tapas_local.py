@@ -67,11 +67,12 @@ class LocalhostPolicy(http.cookiejar.DefaultCookiePolicy):
 
 
 class Twin:
-    def __init__(self):
+    def __init__(self, user=SERVICE_USER):
+        self.user = user
         self.http_port, self.kc_port = twin_ports()
         self.base = f"http://javo.localhost:{self.http_port}"
         self.apps_base = f"http://apps.localhost:{self.http_port}"
-        self.token_file = PASSWORDS / f"{SERVICE_USER}.token"
+        self.token_file = PASSWORDS / f"{user}.token"
         self.token = self.token_file.read_text().strip() if self.token_file.exists() else ""
         if not self.token or self.api("GET", "/api/me", ok=(200, 401))[0] != 200:
             self.sign_in()
@@ -135,7 +136,7 @@ class Twin:
             return json.loads(r.read())["id"]
 
     def sign_in(self):
-        opener = self.browser_login(SERVICE_USER)
+        opener = self.browser_login(self.user)
         body = json.dumps({"name": "nova-local", "scope": "read-write", "expiresInDays": 1}).encode()
         req = urllib.request.Request(self.base + "/api/tokens", data=body, method="POST", headers={
             "Content-Type": "application/json", "X-Javo-Request": "1"})
@@ -149,12 +150,16 @@ class Twin:
         with os.fdopen(fd, "w") as f:
             f.write(token)
         self.token = token
-        print(f"signed in as {SERVICE_USER}; API token kept in {self.token_file} (0600, one day)")
+        print(f"signed in as {self.user}; API token kept in {self.token_file} (0600, one day)")
 
     # secrets
-    def set_secret(self, name, value, note=""):
+    def set_secret(self, name, value, note="", replace=False):
+        """Make the secret. One that exists is left as it is (a person may have set it by hand) unless ``replace``."""
         existing = {s["name"] for s in self.api("GET", "/api/secrets")[1] or []}
         if name in existing:
+            if not replace:
+                print(f"  secret {name} exists: left as it is")
+                return
             self.api("PUT", f"/api/secrets/{name}", {"value": value, "note": note}, ok=(200, 204))
         else:
             self.api("POST", "/api/secrets", {"name": name, "value": value, "note": note}, ok=(200, 201, 204))
@@ -221,6 +226,7 @@ def ensure_app(tw, name, display, image_ref, port, env, secret_env, size="medium
         tw.api("PUT", f"/api/workspaces/{name}/env", {"env": envlist}, ok=(200, 204))
         tw.api("PUT", f"/api/workspaces/{name}/launch", {"image": image_ref, "port": port}, ok=(200, 204))
         print(f"moved {name} to {image_ref.split('@')[-1][:19]}")
+        time.sleep(8)  # the phase of the old pod (a Failed one, say) is still shown for a moment
     # Start private first: a shared app's home is read-only, and Tapas then cannot make ~/.cache in a home that has no
     # such folder yet (the first start of a new person's first app fails with "read-only file system").
     tw.wait_running(name)
@@ -250,9 +256,12 @@ def check_url(tw, name, ws, expected):
     return expected
 
 
+REPLACE_SECRETS = False  # --replace-secrets: put the script's values over secrets that exist (else they are left alone)
+
+
 def deploy(tw, name, display, image_ref, port, env, secret_env, secrets, size="medium"):
     for sname, value in secrets.items():
-        tw.set_secret(sname, value, "set by tapas-local.sh from a 0600 file")
+        tw.set_secret(sname, value, "set by tapas-local.sh from a 0600 file", replace=REPLACE_SECRETS and sname != "ANTHROPIC_API_KEY")
     expected = public_url(tw, name)
     env = dict(env, NOVA_PUBLIC_URL=expected)
     ws = ensure_app(tw, name, display, image_ref, port, env, secret_env, size)
@@ -283,8 +292,29 @@ def digest_ref(repo, tag):
         return f"{REGISTRY}/{repo}@{r.headers['Docker-Content-Digest']}"
 
 
+def anthropic_key():
+    """The Anthropic key, from the ANTHROPIC_API_KEY= line of a 0600 file. Read here, sent only in the API request body
+    that makes the Tapas secret; never printed, put on a command line or written anywhere else. None if there is none."""
+    path = Path(os.environ.get("NOVA_ANTHROPIC_ENV", HOME / ".config/nova/anthropic.env"))
+    if not path.exists():
+        return None
+    return read_env_file(path).get("ANTHROPIC_API_KEY", "").strip().strip("\"'") or None
+
+
 def common_env(a):
-    return {"NOVA_AUTH": "tapas", "NOVA_OVERLAY": "openteams"}
+    """Plan Phase 4C: agents may read the web (the image's SearXNG) and use hosted models the organization approved."""
+    return {"NOVA_AUTH": "tapas", "NOVA_OVERLAY": "openteams", "NOVA_ALLOW_EXTERNAL_MODELS": "1",
+            "NOVA_ALLOW_INTERNET": "1", "NOVA_SEARCH_URL": "http://127.0.0.1:8888"}
+
+
+def with_anthropic(secret_env, secrets):
+    """Add the Anthropic secret to an app's env-from-secrets and the secrets to set, when the key file has one."""
+    key = anthropic_key()
+    if key:
+        secret_env["ANTHROPIC_API_KEY"] = "ANTHROPIC_API_KEY"
+        secrets["ANTHROPIC_API_KEY"] = key
+    else:
+        print("  no ANTHROPIC_API_KEY in the anthropic.env file: hosted agents will not run")
 
 
 def cmd_up(tw, a):
@@ -298,8 +328,9 @@ def cmd_up(tw, a):
             with os.fdopen(fd, "w") as f:
                 f.write(_secrets.token_hex(32))
         env = dict(common_env(a), NOVA_DEMO="1", NOVA_DEMO_PICKER="1")
-        deploy(tw, "nova-staging", "Nova staging", ref, 8200, env, {"NOVA_SECRET": "NOVA_STAGING_SECRET"},
-               {"NOVA_STAGING_SECRET": sec.read_text().strip()})
+        secret_env, secrets_ = {"NOVA_SECRET": "NOVA_STAGING_SECRET"}, {"NOVA_STAGING_SECRET": sec.read_text().strip()}
+        with_anthropic(secret_env, secrets_)
+        deploy(tw, "nova-staging", "Nova staging", ref, 8200, env, secret_env, secrets_)
     if "nova" in names:
         sec = PASSWORDS / "nova.secret"
         if not sec.exists():
@@ -315,6 +346,7 @@ def cmd_up(tw, a):
         secret_env.update({k: k for k in SECRET_DATA})
         secrets_ = {"NOVA_SECRET": sec.read_text().strip()}
         secrets_.update({k: pod[k] for k in SECRET_DATA})
+        with_anthropic(secret_env, secrets_)
         deploy(tw, "nova", "Nova", ref, 8200, env, secret_env, secrets_)
 
 
@@ -344,6 +376,8 @@ def main():
     s = sub.add_parser("up")
     s.add_argument("app", nargs="?", default="all", choices=["all", "staging", "nova"])
     s.add_argument("--image", help="image by digest (default: localhost:5001/nova:dev as built by tapas-local.sh)")
+    s.add_argument("--replace-secrets", action="store_true", help="replace secrets that already exist with the script's "
+                   "values (the Mongo and S3 ones, after the laptop's data was made again); never the Anthropic key")
     s.add_argument("--owner", help="NOVA_TAPAS_OWNER for the nova app: the first owner's Tapas name (optional)")
     s.set_defaults(fn=cmd_up)
     s = sub.add_parser("probe")
@@ -362,6 +396,8 @@ def main():
     s.add_argument("name")
     s.set_defaults(fn=cmd_delete)
     a = p.parse_args()
+    global REPLACE_SECRETS
+    REPLACE_SECRETS = bool(getattr(a, "replace_secrets", False))
     a.fn(Twin(), a)
 
 

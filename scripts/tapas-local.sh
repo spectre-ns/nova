@@ -3,7 +3,7 @@
 # `nova-service`. The image is built from the working tree and pushed only to the local registry (localhost:5001);
 # the apps are named by its digest. Secrets and sharing are set through the API here only, because every value is local.
 #
-#   scripts/tapas-local.sh up [staging|nova|all] [--owner <alice|Tapas name>] [--image <ref@digest>] [--no-build]
+#   scripts/tapas-local.sh up [staging|nova|all] [--replace-secrets] [--owner <alice|Tapas name>] [--image <ref@digest>] [--no-build]
 #   scripts/tapas-local.sh probe        a stand-in app (scripts/tapas-probe) that logs what it reaches on the laptop's data
 #   scripts/tapas-local.sh status | logs <app> [--tail N] | restart <app> | delete <app>
 #
