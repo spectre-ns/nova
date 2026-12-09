@@ -12,6 +12,9 @@ The owner was asked to port Nova into Tapas (github.com/nebari-dev/tapas, former
 chart still say `javo`). Tapas runs people's apps behind Keycloak sign-in on Nebari. Nova should become one of those
 apps and lean on what Tapas and Nebari already run, instead of carrying its own sign-in, routing and hosting.
 
+**The goal: Nova running as a Tapas app, and the SBIR workflow rebuilt there on real data from every source it can
+reach** (SBIR.gov, the web, Google Drive, GitHub, the wiki), in place of the demo's invented topics and pages.
+
 Owner decisions (2026-12-08):
 
 - Nova is a **packaged Tapas app**; **Tapas's source is not changed** (its API, admin-made templates and Helm values
@@ -23,6 +26,13 @@ Owner decisions (2026-12-08):
   the best passages to the model. Google decides what each person can see; nothing from Drive is kept in Nova.
   The Google client is **internal to the Workspace**. (This replaced an earlier batch-indexed design the same day.)
 - **People**: an **admin adds people** in Nova (matched by email on first visit); nobody else gets in.
+- **Web search**: Tapas has none (its connectors are Slack, GitHub, Notion, HubSpot, Gmail, Calendar, Drive), so Nova
+  **hosts its own SearXNG** beside MongoDB; Nova's `web_search` already speaks to SearXNG.
+- **SBIR agents split**: a **scout** searches the web with only the public topic text; the **analyst** reads Drive,
+  the wiki and GitHub and may only open addresses. Words from private documents never go into a search.
+- **Real OpenTeams values live in the running Nova only** (its database), never in this public repo; the
+  `overlays/openteams` example keeps its demo values.
+- **Local Tapas first**, with real SBIR.gov, web, GitHub and Google data; then the real cluster.
 
 ## Target shape
 
@@ -33,7 +43,7 @@ browser ── Tapas gateway (Keycloak sign-in, sharing, X-Tapas-* headers)
         Nova app (admin template `nova`: Nova image, port $PORT=8200, no files kept)
               │                          └──► Google Drive API, as the person asking (live RAG search)
               ▼
-   namespace nova-data: MongoDB (our chart)
+   namespace nova-data: MongoDB (our chart), SearXNG ──► public search engines
      db nova_<app>, db nova_<app>_anchors
               ▲
               └── Tapas Helm value allowNamespaces: [nova-data, <llm-serving ns>]
@@ -49,8 +59,9 @@ browser ── Tapas gateway (Keycloak sign-in, sharing, X-Tapas-* headers)
 | Nebari Longhorn backups | Mongo volume backups | Mongo PVC on Longhorn |
 | Nebari llm-serving-pack | in-cluster models (optional) | Nova's `litellm/<model>` provider; its namespace in `allowNamespaces` |
 | Anthropic | hosted agents (Opus) | key as a Tapas secret (public internet egress is allowed) |
+| SearXNG (ours, in `nova-data`) | web search for the scout agent | Nova's existing `searxng` search provider |
 
-Not usable without Tapas changes, so they become maintainer notes (Phase 6): the model proxy (private agent apps only,
+Not usable without Tapas changes, so they become maintainer notes (Phase 7): the model proxy (private agent apps only,
 `internal/gateway/apps/apiaccess.go:138`); connectors called from an app (`internal/connectors/caller.go:65`) or
 with an organization token; Tapas's backup bucket; a writable home for shared apps (`workspace/plan.go:216`).
 Nebari has no shared MongoDB or S3 service.
@@ -108,7 +119,7 @@ fallback is lane 1E below.
 
 Not in the first cut, because a Restricted app is reached only with a Tapas session: the client portal, inbound
 webhooks, Collabora (WOPI) and outside MCP clients. The route for them (a second, Public portal app on the same
-database, and Phase 5 for MCP) is decided after Phase 4.
+database, and Phase 6 for MCP) is decided after Phase 5.
 
 Check-in after Phase 1.
 
@@ -120,6 +131,9 @@ Check-in after Phase 1.
   would fail once auth is on); per-app users (readWrite `nova_<app>`; insert+find on `nova_<app>_anchors`);
   NetworkPolicy admitting only Nova's pods (namespace label `javo.nebari.dev/managed=true` and pod label
   `javo.nebari.dev/owner=<owner>`) on 27017; Longhorn storage; pack metadata.
+- `deploy/tapas/searxng/` (same namespace): SearXNG with the `json` format on (`nova/internet.py` needs it), its
+  limiter off, a generated secret key, NetworkPolicy admitting only Nova's pods. `NOVA_SEARCH_URL` (new, read in
+  `nova/web_access.py` beside `internet.search.url`) points Nova at it, so the address is not written into a pack.
 - `deploy/tapas/tapas-values.yaml`: Tapas values to add: `networkPolicy.egress.allowNamespaces` (`nova-data`, plus
   the llm-serving namespace if used) and subdomain app addresses.
 - `deploy/tapas/nova.template.json`: admin template `nova`: kind `custom`, pinned Nova image (gets platform pull
@@ -165,24 +179,62 @@ Check-in after Phase 2.
 
 Check-in after Phase 3.
 
-## Phase 4: verify on local Tapas, then merge
+## Phase 4: the SBIR workflow on real data (`overlays/openteams`, generic core where needed)
+
+Today the SBIR work (`overlays/openteams`: batch, proposal and monthly workflows; `scripts/sbir_*.py`) runs on the
+demo's `stand_in` topics and invented company pages, with one `sbir-analyst` limited to `fetch`. On Tapas it runs on
+real data:
+
+| Source | What it gives | Read by | How |
+|---|---|---|---|
+| SBIR.gov public API | the month's real topics | the collect tick | existing `sbir_source.connect` / `sbir_collect`, `stand_in: false` |
+| SBIR.gov awards API | past awards on like topics (who won, how much) | scout | the same public client, new read |
+| Agency exports | topics the API lacks | lead attaches | existing `from_export` path |
+| The web (SearXNG) | agency pages, dates, public context | **scout** | `web_search` + `web_fetch` |
+| Google Drive | capability, past proposals, CVs, past performance | **analyst** | Phase 3 live search, as the person the item is for |
+| GitHub | public repos as evidence of past work | **analyst** | Nova's github connector, read-only token |
+| Nova wiki | the kept company pages | **analyst** | existing `company_pages` provider |
+
+- **Scout agent** (new `sbir-scout`, web agent, `[internet.only]` search+fetch): a step on the batch before the
+  review, shown only the topics' public text by a provider (`sbir_providers.py`) that never includes company pages,
+  Drive or GitHub. Writes a draft note per kept topic (agency links, dates, past awards, related public work); a
+  person keeps it. Built as states and edges like the rest of the batch workflow.
+- **Analyst** (`sbir-analyst`): keeps `fetch` only, gains `drive:all` and the organization's GitHub repos as
+  sources, and reads the scout's kept notes. Its review and application drafts cite Drive files and repos.
+- **Overlay**: `requires` the github connector; `[internet] agents` gets `sbir-scout`; roles and grants for the scout
+  mirror the analyst's (no grant on batch or proposal records). Demo values stay as they are.
+- **Real values in the running Nova only**: a generic core change lets a pack mark parts of its organization
+  settings as editable by policy owners, each checked by the pack's own script and tracked like `set_organization`
+  (`nova/hub.py:2760`, `ORGANIZATION_EDITABLE`). `openteams` marks `sbir` (checked by `sbir_config`), so the
+  owner sets `stand_in: false`, the real agencies, programs, keywords, lead and company pages on the settings page.
+  The install is `init --overlay openteams` without `--demo`; check the overlay's invented members are made only
+  with `--demo`, and change that if not.
+- **Real company pages**: written in the running Nova (drafts from Drive material, kept and published by a person),
+  then named in `sbir.company_pages`. SBIR applications stay private in Nova.
+- **Models**: agents on Anthropic Opus, key as a Tapas secret.
+
+Check-in after Phase 4.
+
+## Phase 5: verify on local Tapas, merge, then the cluster
 
 On the k3s Tapas: Mongo chart installed; template and `nova tapas deploy`; the owner's first visit makes them
 owner; an invited second user binds by email; an uninvited user gets the 403 page; sharing to a group; forms, chat
 and live updates work on the subdomain; an app restart keeps everything; Mongo refuses other users' pods; a workflow
 walked with agents on Anthropic; a chat question answered from Drive against the fake Google server, and against
-the real Workspace once delegation is granted, with two people seeing different results. Then merge `tapas-app` to main and push.
+the real Workspace once delegation is granted, with two people seeing different results; the Phase 4 SBIR month run
+end to end. Then merge `tapas-app` to main and push, and install on the real Nebari cluster: an admin adds the
+template and the Tapas Helm values, then `nova tapas deploy` and the same checks against the real Keycloak and Workspace.
 
-## Phase 5 (separate approval): Nova as a Tapas connector
+## Phase 6 (separate approval): Nova as a Tapas connector
 
 Nova's `/mcp/` registered with `connectors.internalHosts`, accepting Keycloak tokens through
 `nova/integrations/keycloak.py` (introspection; map to the member by the Tapas id hash of `iss`+`sub`, not
 `preferred_username`), protected-resource metadata at `/.well-known/` (reserved, pack.py:482).
 
-## Phase 6: notes for the Tapas maintainers (drafted, not filed)
+## Phase 7: notes for the Tapas maintainers (drafted, not filed)
 
 Shared apps have no writable volume; no model access for shared apps; apps can't call connectors as the visitor; no
-organization-level connector token; no way into a Restricted app without a Tapas session (portal, webhooks);
+organization-level connector token; no web search for agents; no way into a Restricted app without a Tapas session (portal, webhooks);
 seccomp blocks user namespaces for app sandboxes; no MCP tool to create an app; MongoDB's SSPL licence.
 
 ## Verification (targeted tests per lane)
@@ -195,5 +247,7 @@ seccomp blocks user namespaces for app sandboxes; no MCP tool to create an app; 
 - Phase 3: `tests/test_outside.py`, `tests/test_source_agents.py`, new `tests/test_drive_search.py` with a fake
   Google server (like `tests/fake_github.py`) that answers per impersonated person; the signer checked against
   openssl.
+- Phase 4: the overlay's SBIR tests with the stand-in topics (scout sees no company words; analyst has no search;
+  editable `sbir` settings checked and tracked), plus one real month on local Tapas.
 - Tests use `scripts/test-mongo.sh` Mongo and the standin model; only the tests each change needs.
-- End to end: the Phase 4 walk.
+- End to end: the Phase 5 walk.
