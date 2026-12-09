@@ -75,7 +75,12 @@ def _application_standin(ctx):
     return scripts.sbir_drafts.application_standin(ctx)   # noqa: F821
 
 
-STANDINS = {"openteams-sbir-review": _review_standin, "openteams-sbir-application": _application_standin}
+def _research_standin(ctx):
+    return scripts.sbir_drafts.research_standin(ctx)   # noqa: F821
+
+
+STANDINS = {"openteams-sbir-review": _review_standin, "openteams-sbir-application": _application_standin,
+            "research:openteams-sbir-review": _research_standin, "research:openteams-sbir-application": _research_standin}
 
 
 # ------------------------------------------------------------------------------------------------------------ checks

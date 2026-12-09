@@ -215,6 +215,34 @@ def no_comments(source: str, where: str = "") -> None:
         raise DefinitionError(problems)
 
 
+def _step_sources(raw: dict, kind: str, step, where: str) -> tuple[list[dict], list[str]]:
+    """A step's ``sources``: the documents its agent may search and read (``nova/sources.py`` ``parse_source``: ``type:Type``,
+    ``tree:Type/id``, ``record:Type/id``, each of which may end ``@in_use``), checked in form only; that the types are
+    there is checked where the workflow is loaded (``Hub.check_workflow``)."""
+    if "sources" not in raw:
+        return [], []
+    from . import sources as srcs
+    got = raw["sources"]
+    if not isinstance(got, list) or not got:
+        return [], [f"{where}: sources is the list of documents an agent doing the step may search and read, as "
+                    f"\"type:Document@in_use\" (a type's records in force), \"tree:Type/id\" or \"record:Type/id\""]
+    out, problems = [], []
+    for r in got:
+        try:
+            spec = srcs.parse_source(r)
+        except srcs.SourceError as exc:
+            problems.append(f"{where}: sources: {exc}")
+            continue
+        if spec not in out:
+            out.append(spec)
+    if len(out) > srcs.MAX_SOURCES:
+        problems.append(f"{where}: a step has at most {srcs.MAX_SOURCES} sources")
+    if out and (kind != "task" or raw.get("block")):
+        problems.append(f"{where}: sources is for a plain skill task an agent does, never a decision, a block or an "
+                        f"automation")
+    return out, problems
+
+
 def _requires_links(raw, where: str) -> tuple[list[dict], list[str]]:
     """``requires_links = ["results", { rel = "encounter", from = "Observation", min = 2 }]``: the run's record must
     have, before the step is done, at least ``min`` (1) links of each rel: from it (a link it allows, or a reference
@@ -302,6 +330,10 @@ class Step:
     # check, ``web_access.work_problems``, says where that may be)
     internet: list = field(default_factory=list)
     unread: bool = False
+    # the organization's own documents an agent doing this step may search and read (``nova/sources.py``: a list of
+    # ``{kind, ref | type, in_use?}``), and whom it searches for (``sources_for``: a member, a template as ``assign_to``)
+    sources: list = field(default_factory=list)
+    sources_for: str | None = None
 
     @property
     def agents_may(self) -> bool:
@@ -517,6 +549,12 @@ def parse(source: str, catalog=None) -> Workflow:
             route=[list(r) for r in raw.get("route") or []] if isinstance(raw.get("route") or [], list) else [],
             internet=list(raw.get("internet") or []) if isinstance(raw.get("internet") or [], list) else [None],
             unread=raw.get("unread") is True)
+        step.sources, more = _step_sources(raw, kind, step, where)
+        problems += more
+        step.sources_for = str(raw["sources_for"]).strip() or None if isinstance(raw.get("sources_for"), str) else None
+        if "sources_for" in raw and (not step.sources_for or not step.sources):
+            problems.append(f"{where}: sources_for is the member the sources are searched for, as a template "
+                            f"({{{{record.keeper}}}}), on a step that names sources")
         if "internet" in raw and not (isinstance(raw["internet"], list) and raw["internet"]
                                       and all(isinstance(n, str) and (n in ("search", "fetch") or re.fullmatch(
                                           r"mcp:[a-z][a-z0-9_-]{0,31}", n)) for n in raw["internet"])):

@@ -34,6 +34,7 @@ from . import clock
 from . import expr
 from . import schema
 from . import visibility
+from . import sources as srcs
 from . import web_access
 from .visibility import kept_by_reach
 from . import workflows as wfmod
@@ -4368,6 +4369,12 @@ class Engine:
     def context(self, member: dict, item_id: str) -> dict:
         """What the member sees to do this item: the step, its instructions, the data it reads (only what the
         member's data classes allow), and the shape of the answer."""
+        item, run, wf, step = self._opened(member, item_id)
+        return self._step_view(member, item, run, wf, step)
+
+    def _opened(self, member: dict, item_id: str):
+        """``(item, run, workflow, step)`` of an item the member may open: out of their reach, or one their roles do not
+        let them do, or about a record withheld from them, is refused (and the refusal is on the track)."""
         from .hub import Denied
         item = self.item(item_id)
         run, wf, step = self.step_of(item)
@@ -4387,7 +4394,7 @@ class Engine:
                                                                 "request"})
             raise Denied(f"what '{self.what(item)}' is about is withheld from {member.get('name') or member['id']} "
                          f"at the {hub.subject_word()}'s request")
-        return self._step_view(member, item, run, wf, step)
+        return item, run, wf, step
 
     def _step_view(self, member: dict, item: dict, run: dict, wf, step) -> dict:
         """What ``member`` is shown of ``item``'s step (``context`` after its checks of who may open it): the data the
@@ -4489,6 +4496,15 @@ class Engine:
             seen = self._internet_state(item, data)
             out["internet"] = {"tools": web_access.step_tools(hub, member, step) if hub.is_web_agent(member) else [],
                                "seen": seen["urls"], "calls": seen["calls"], "most": web_access.MAX_CALLS}
+        if step.sources:  # the organization's own documents the step names: tools for an agent, what it read for a guard
+            seen = self._sources_state(item)
+            out["sources"] = {
+                "of": [srcs.source_id(x) for x in step.sources],
+                "tools": [{k: t[k] for k in ("name", "description", "schema")} for t in srcs.STEP_TOOLS]
+                if member.get("kind") == "agent" else [],
+                "calls": seen["calls"], "most": srcs.MAX_STEP_CALLS,
+                # the documents the agent was shown a passage of in this visit: what a draft may cite (a guard reads it)
+                **({"read": seen["docs"]} if member.get("kind") in ("agent", "automation") else {})}
         return out
 
     # ------------------------------------------------------------------ what a step reads of the web
@@ -4587,6 +4603,118 @@ class Engine:
         got = web_access.run(hub, member, None, subject, spec, args, cause, pages=self._pages_of(item))
         body = self._internet_keep(item, state, str(got.get("body") or ""))
         return {"body": body, "error": bool(got.get("error"))}
+
+    # ------------------------------------------------------------------ what a step reads of the organization's documents
+    def _sources_state(self, item: dict) -> dict:
+        """What the item has read of its step's sources in the visit it is at now (``items.sources_seen``): the calls made,
+        the warm-up done, and the documents a passage of which it was shown (``{doc, ref, key, number, title}``)."""
+        got = item.get("sources_seen") if isinstance(item.get("sources_seen"), dict) else {}
+        if got.get("since") != item.get("step_started_at") or got.get("step") != item.get("step_id"):
+            got = {}
+        return {"calls": int(got.get("calls") or 0), "warmed": bool(got.get("warmed")),
+                "docs": [d for d in got.get("docs") or [] if isinstance(d, dict)]}
+
+    def _sources_reserve(self, item: dict) -> bool:
+        """Take one of the step's calls to its sources, atomically (as :meth:`_internet_reserve`): False when none is left."""
+        items, since, step = self.hub.db.items, item.get("step_started_at"), item.get("step_id")
+        items.update({"_id": item["id"], "$or": [{"sources_seen": {"$exists": False}}, {"sources_seen.since": {"$ne": since}},
+                                                 {"sources_seen.step": {"$ne": step}}]},
+                     {"$set": {"sources_seen": {"since": since, "step": step, "calls": 0, "warmed": False, "docs": []}}})
+        return items.find_one_and_update(
+            {"_id": item["id"], "sources_seen.since": since, "sources_seen.step": step,
+             "sources_seen.calls": {"$lt": srcs.MAX_STEP_CALLS}}, {"$inc": {"sources_seen.calls": 1}}) is not None
+
+    def sources_person(self, run: dict, step) -> dict | None:
+        """The person a step's sources are read for: the member its ``sources_for`` names (a template, as ``assign_to``), else
+        whoever started the run, when that is an active person. None when there is none: nothing is read then."""
+        who = run.get("started_by")
+        if step.sources_for:
+            who = self._render(step.sources_for, self._live_ctx(run))
+            who = (who.get("reference") if isinstance(who, dict) else who) or ""
+        who = str(who or "").split("/")[-1].removeprefix("member:")
+        row = self.hub.db.members.get(who) if who else None
+        if row and row.get("kind", "person") == "person" and row.get("status") == "active":
+            return self.hub.member(who)
+        return None
+
+    def sources(self, member: dict, item_id: str, name: str, args) -> dict:
+        """One call of a step's two sources tools (``sources_search``, ``sources_read``) by the agent holding the item:
+        ``{"body", "error"}`` (``refused`` and ``spent`` as :meth:`internet` says them). The step must name sources; what is
+        found is what the person the step is for (:meth:`sources_person`) may read now AND the agent may (``sources.readable``,
+        the ranking as a chat agent's), and comes back framed as content. Each call is ``agent.sources`` on the track, the
+        item as its subject: the query, how many passages came back and which documents they were from, never a passage. The
+        documents a passage of which was shown are kept on the item for the visit, for the checks on a draft."""
+        from . import mcp
+        from .hub import Denied
+        hub = self.hub
+        item, run, wf, step = self._opened(member, item_id)
+        if member.get("kind") != "agent" or item["status"] != "claimed" or item.get("claimed_by") != member["id"]:
+            raise Denied("only the agent working on the step reads its sources")
+        if not step.sources:
+            raise Denied("this step names no sources")
+        if hub.is_web_agent(member):  # an agent that reads outside words keeps to the steps it may draft
+            why = web_access.work_barred(hub, member, item, wf, step, taking=False)
+            if why:
+                raise Denied(why)
+        subject, name, args = f"item:{item_id}", str(name), args if isinstance(args, dict) else {}
+        base = {"agent": member["id"], "item": item_id, "step": step.id, "tool": name[:60]}
+
+        def refuse(text: str, spent: bool = False) -> dict:
+            hub.track.append(member, srcs.TALK, subject, run_id=run["id"], cause=item.get("cause"),
+                             data={**base, "status": "refused", "reason": text[:300]})
+            return {"body": text, "error": True, "refused": True, **({"spent": True} if spent else {})}
+        tool = next((t for t in srcs.STEP_TOOLS if t["name"] == name), None)
+        if tool is None:
+            return refuse(f"{name[:60]} is not a tool this step gives you: use sources_search or sources_read")
+        problems = mcp.check_args(tool["schema"], args)
+        if problems:
+            return {"body": "the arguments have problems: " + "; ".join(problems), "error": True}
+        if not self._sources_reserve(item):
+            return refuse(f"you have made {srcs.MAX_STEP_CALLS} calls to the documents in this step, which is all it has",
+                          spent=True)
+        person = self.sources_person(run, step)
+        if person is None:
+            return refuse("there is no person this step's documents can be read for, so none is read: say what you could "
+                          "not look up")
+        state = self._sources_state(self.item(item_id))
+        base["person"] = person["id"]
+        if name == "sources_read":
+            got = srcs.step_read(hub, person, member, step.sources, str(args["ref"]), int(args["part"]))
+            hub.track.append(member, srcs.TALK, subject, run_id=run["id"], cause=item.get("cause"), data={
+                **base, "status": "ok" if got else "empty", "ref": str(args["ref"])[:200], "found": bool(got),
+                "refs": [got["got"]["ref"]] if got else []})
+            if got is None:
+                return {"body": "there is no such document among this step's that you may read for this person",
+                        "error": True}
+            self._sources_keep(item, [got["got"]], state)
+            return {"body": got["body"], "error": False}
+        got = srcs.step_search(hub, person, member, step.sources, str(args["query"]), args.get("limit"),
+                               warmed=state["warmed"])
+        hub.track.append(member, srcs.TALK, subject, run_id=run["id"], cause=item.get("cause"), data={
+            **base, "status": "ok" if got["hits"] else "empty", "query": str(args["query"])[:300],
+            "found": len(got["hits"]), "documents": got["documents"], "refs": sorted({h["ref"] for h in got["hits"]}),
+            "passages": sorted({h["doc"] for h in got["hits"]})})
+        self._sources_keep(item, got["hits"], state, warmed=True)
+        return {"body": got["body"], "error": False}
+
+    def _sources_keep(self, item: dict, hits: list[dict], state: dict, warmed: bool = False) -> None:
+        """Keep, for the visit, the documents a passage of which the agent was shown (at most ``srcs.MAX_SEEN``), by key
+        and title only: what the draft's citations are checked against. Never a passage."""
+        new = []
+        for h in hits:
+            c = h.get("cite") or {}
+            row = {"doc": h["doc"], "ref": h["ref"], "key": c.get("key") or "", "number": c.get("number") or "",
+                   "title": str(h.get("title") or "")[:200]}
+            if row not in state["docs"] and row not in new:
+                new.append(row)
+        ops: dict = {}
+        if new and len(state["docs"]) < srcs.MAX_SEEN:
+            ops["$addToSet"] = {"sources_seen.docs": {"$each": new[:srcs.MAX_SEEN - len(state["docs"])]}}
+        if warmed and not state["warmed"]:
+            ops["$set"] = {"sources_seen.warmed": True}
+        if ops:
+            self.hub.db.items.update({"_id": item["id"], "sources_seen.since": item.get("step_started_at"),
+                                      "sources_seen.step": item.get("step_id")}, ops)
 
     def _pages_of(self, item: dict) -> dict:
         """The pages fetched in this visit to the item's step, by address, so one read in parts (``start``) is fetched

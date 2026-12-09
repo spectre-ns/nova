@@ -1,0 +1,492 @@
+"""A workflow step may name the organization's own documents for the agent doing it (``"sources"``, ``nova/sources.py``).
+The agent is given two tools, ``sources_search`` and ``sources_read``, whether or not it reads the web; what they find is only
+what the person the step is for (and the agent) may read now, and, for ``@in_use``, only records in force (a released
+controlled document, never a draft, one in review or a superseded one). Each call is ``agent.sources`` on the item, naming what
+was asked and which documents it came from and never a passage.
+
+Two organizations here: the shipped openteams overlay (its SBIR analyst, a web agent that may only ``fetch``, drafts from the
+controlled documents beside the wiki's company pages), and a small desk of invented documents whose agent has no internet access.
+Every document is a small invented one made in the test; the model is a stand-in."""
+
+import json
+import re
+import shutil
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from conftest import item_for, quiet, snapshot_hub
+from nova import sources, web_access, workflows as wfmod
+from nova.agents.runner import SOURCE_TOOLS, run_all_local
+from nova.hub import Denied, Hub, Invalid
+from test_openteams_sbir import AGENT, firm, opened, run_of  # noqa: F401 - the fixture
+from test_web_work import Client, _ctx, _runner, call
+
+DOC = "type:Document@in_use"
+
+PAST = ("# Past proposal: sensor fusion\n\nWe built a sensor fusion toolkit for a federal laboratory under a Phase I award. "
+        "The toolkit merges lidar and radar tracks and is open source.\n\n## Results\n\nThe Phase I toolkit ran at the "
+        "laboratory for two years. Lessons learned: budget a test range early.")
+GUIDE = ("# Proposal guidance\n\nEvery application states its technical objectives first. Cite past performance by document "
+         "number. A budget narrative follows the work plan.")
+DRAFT_TEXT = "# Unreleased idea\n\nThe zeppelin telemetry proposal is only a draft and is not approved yet."
+OLD_TEXT = "# Old template\n\nThe obsolete grant template mentions the marmalade review committee."
+
+
+# ------------------------------------------------------------------------------------------------------------ helpers
+def write_doc(h, by, title, body, number=None):
+    d = h.create_record(h.member(by), "Document", {"title": title, "body": body, "keeper": by,
+                                                   **({"number": number} if number else {})})
+    return f"Document/{d['id']}"
+
+
+def release(h, ref, author, controller):
+    """The document sent for review by its author and approved (signed) by someone else: in force."""
+    run = run_of(h, ref, "dms-document", status="running")
+    h.update_record(h.member(author), ref, {"status": "review"})
+    i = item_for(h, run, "approve")
+    h.engine.claim(h.member(controller), i)
+    h.engine.decide(h.member(controller), i, "approve")
+    assert h.records.read(*ref.split("/", 1))["status"] == "released"
+
+
+def supersede(h, ref, by, controller):
+    h.update_record(h.member(by), ref, {"status": "retiring", "obsolete_reason": "replaced by the new template"})
+    run = run_of(h, ref, "dms-document", status="running")
+    i = item_for(h, run, "retire")
+    h.engine.claim(h.member(controller), i)
+    h.engine.decide(h.member(controller), i, "supersede")
+    assert h.records.read(*ref.split("/", 1))["status"] == "superseded"
+
+
+def library(h, author="priya", controller="ethan"):
+    """Three documents of the company, as people made them: a past proposal and the guidance (released), a draft that is
+    still being written, one in review, and an old template that was released and then superseded."""
+    refs = {"past": write_doc(h, author, "Past proposal: sensor fusion", PAST),
+            "guide": write_doc(h, author, "Proposal guidance", GUIDE),
+            "draft": write_doc(h, author, "Unreleased idea", DRAFT_TEXT),
+            "review": write_doc(h, author, "Template in review", "# Template\n\nThe tumbleweed template is in review."),
+            "old": write_doc(h, author, "Old template", OLD_TEXT)}
+    for k in ("past", "guide", "old"):
+        release(h, refs[k], author, controller)
+    supersede(h, refs["old"], author, controller)
+    h.update_record(h.member(author), refs["review"], {"status": "review"})
+    return refs
+
+
+def analyst_item(h, step="review"):
+    run = run_of(h, opened(h), "openteams-sbir-batch", status="running")
+    return run, item_for(h, run, step)
+
+
+def claimed(h, item_id):
+    h.engine.claim(h.member(AGENT), item_id)
+    return item_id
+
+
+def keys_of(h, refs):
+    return {h.key_of(r) for r in refs.values()}
+
+
+def ask(h, item_id, query, name="sources_search", **more):
+    return h.engine.sources(h.member(AGENT), item_id, name, {"query": query, **more} if name == "sources_search" else more)
+
+
+def events(h, mid=AGENT):
+    return [e for e in h.db.events.find({"actor": mid}, sort="seq") if e["action"] == "agent.sources"]
+
+
+# ------------------------------------------------------------------------------------------------------ the syntax
+def test_a_source_may_be_limited_to_the_records_in_force_in_text_or_object_form_and_a_type_without_one_is_refused():
+    assert sources.parse_source(DOC) == {"kind": "type", "type": "Document", "in_use": True}
+    assert sources.parse_source({"kind": "type", "type": "Document", "in_use": True}) == sources.parse_source(DOC)
+    assert sources.parse_source("tree:Page/ab12@in_use") == {"kind": "tree", "ref": "Page/ab12", "in_use": True}
+    assert sources.parse_source("type:Document") == {"kind": "type", "type": "Document"}  # unchanged: every record
+    assert sources.source_id(sources.parse_source(DOC)) == DOC
+    with pytest.raises(sources.SourceError, match="in_use is true or false"):
+        sources.parse_source({"kind": "type", "type": "Document", "in_use": "yes"})
+    wf = wfmod.parse(_flow(f'"sources": ["{DOC}", "{DOC}"], "sources_for": "{{{{record.keeper}}}}"'))
+    assert wf.step("look").sources == [{"kind": "type", "type": "Document", "in_use": True}]  # said twice, kept once
+    assert wf.step("look").sources_for == "{{record.keeper}}"
+    for bad, says in ((f'"sources": []', "sources is the list"), ('"sources": ["type:lower"]', "names a record type"),
+                      ('"sources": ["nothing:X"]', "a source is one of"), ('"sources_for": "{{x}}"', "sources_for is the member")):
+        with pytest.raises(wfmod.DefinitionError, match=says):
+            wfmod.parse(_flow(bad))
+    with pytest.raises(wfmod.DefinitionError, match="plain skill task an agent does"):
+        wfmod.parse(_flow(f'"sources": ["{DOC}"]', kind="gate"))
+
+
+def _flow(extra, kind="task"):
+    return json.dumps({"id": "look", "title": "Look", "summary": "x", "record": "Thing", "start": {"to": "open"},
+                       "state": [{"id": "open", "label": "Open", "work": [{"id": "look", "title": "Look", "kind": kind,
+                                                                           "role": "reader", "skill": "s",
+                                                                           **json.loads("{" + extra + "}")}]},
+                                 {"id": "closed", "label": "Closed"}],
+                       "edge": [{"id": "done", "from": "open", "to": "closed"}]})
+
+
+def test_a_workflow_that_asks_for_records_in_force_of_a_type_with_no_such_state_is_refused_when_loaded(firm):
+    h = firm
+    src = json.dumps({"id": "x-look", "title": "Look", "summary": "x", "start": {"to": "open"}, "record": "WikiPage",
+                      "state": [{"id": "open", "label": "Open", "work": [{
+                          "id": "look", "title": "Look", "kind": "task", "role": "sbir-analyst", "skill": "openteams-sbir-review",
+                          "sources": ["type:WikiPage@in_use", "type:Nothing"],
+                          "fields": [{"name": "s", "type": "text"}]}]}, {"id": "closed", "label": "Closed"}],
+                      "edge": [{"id": "done", "from": "open", "to": "closed"}]})
+    with pytest.raises(wfmod.DefinitionError) as err:
+        h.check_workflow(src)
+    said = " ".join(err.value.problems)
+    assert "type:WikiPage@in_use asks for the records in force" in said and "type:Nothing names no record type" in said
+
+
+# ------------------------------------------------------------------------------------------- the overlay's analyst
+def test_the_analyst_s_drafting_steps_name_the_controlled_documents_in_force_and_it_still_has_no_web_search(firm):
+    h = firm
+    spec = [{"kind": "type", "type": "Document", "in_use": True}]
+    batch, proposal = h.workflow("openteams-sbir-batch")[0], h.workflow("openteams-sbir-proposal")[0]
+    for wf, ids, who in ((batch, ("review", "redo"), "{{record.keeper}}"), (proposal, ("draft", "redo"), "{{record.sme}}")):
+        for sid in ids:
+            assert wf.step(sid).role == "sbir-analyst" and wf.step(sid).sources == spec and wf.step(sid).sources_for == who
+    others = [s for wf in (batch, proposal) for s in wf.steps if s.role != "sbir-analyst"]
+    assert others and not any(s.sources for s in others)    # the people's steps name none
+    assert "dms" in [m.id for m in h.pack.modules]
+    # the analyst keeps fetch only: no web search, in a chat or in any step, whatever the steps name
+    analyst = h.member(AGENT)
+    assert web_access.only_of(h.pack, AGENT) == ["fetch"]
+    assert {t["kind"] for t in web_access.chat_tools(h, analyst)} <= {"fetch"}
+    for wf in (batch, proposal):
+        assert all(web_access.step_tools(h, analyst, s) == [] for s in wf.steps if s.role == "sbir-analyst")
+    assert h.may_read(analyst, "Document") and not h.may_read(analyst, "SbirBatch")   # documents, as a grant, and no batch
+
+
+def test_the_demo_gives_the_dms_roles_to_the_lead_and_a_senior_engineer_and_not_to_the_policy_owners(firm):
+    h = firm
+    for who in ("priya", "ethan"):
+        assert {"document-author", "document-controller"} <= set(h.member(who)["roles"])
+    for who in ("sophie", "daniel"):
+        assert not {"document-author", "document-controller"} & set(h.member(who)["roles"])
+
+
+# --------------------------------------------------------------------------------------------------- the tools
+def test_a_step_with_sources_gives_its_agent_the_two_tools_and_a_person_none_and_a_step_without_gives_nothing(firm):
+    h = firm
+    run, item = analyst_item(h)
+    view = h.engine.context(h.member(AGENT), item)
+    assert [t["name"] for t in view["sources"]["tools"]] == ["sources_search", "sources_read"]
+    assert view["sources"]["of"] == [DOC] and view["sources"]["read"] == [] and view["sources"]["most"] == sources.MAX_STEP_CALLS
+    assert "internet" not in view          # the step names no internet tool: it reads no web, and offers none
+    assert set(SOURCE_TOOLS) == {"sources_search", "sources_read"}
+    # a person's view of the same step names the sources and holds no tool
+    step = h.workflow("openteams-sbir-batch")[0].step("review")
+    person = h.engine._step_view(h.member("priya"), h.db.items.get(item), h.db.runs.get(run["id"]),
+                                 h.workflow("openteams-sbir-batch")[0], step)
+    assert person["sources"]["tools"] == [] and "read" not in person["sources"]
+    # a step that names none has no "sources" at all, and a runner given none makes no call
+    wf = h.workflow("openteams-sbir-batch")[0]
+    assert not wf.step("look").sources
+    ctx = _ctx()
+    ctx["internet"]["tools"] = []
+    runner, client, gateway, sent = _runner([])
+    assert runner._research({"id": "bot"}, "i1", ctx, sent) == [] and gateway.seen == []
+
+
+def test_an_agent_without_web_access_is_given_the_two_tools_in_the_same_loop_and_no_internet_tool():
+    docs = [{"name": n, "description": "d", "schema": {}} for n in ("sources_search", "sources_read")]
+    ctx = _ctx()
+    del ctx["internet"]            # a plain agent's step names no internet tool and the hub offers it none
+    ctx["sources"] = {"tools": docs, "of": [DOC], "calls": 0, "most": 60}
+    client = Client()
+    client.sources = lambda iid, name, args: client.made.append((name, args)) or {"body": f"[framed] {name}", "error": False}
+    runner, client, gateway, sent = _runner([{"text": "", "calls": [call("sources_search", query="past proposals")]},
+                                             {"text": "", "calls": [call("sources_read", ref="Document/x#body", part=0)]},
+                                             {"text": "", "calls": []}], client)
+    got = runner._research({"id": "bot", "name": "Bot"}, "i1", ctx, sent)
+    assert [r["tool"] for r in got] == ["sources_search", "sources_read"] and not any(r["error"] for r in got)
+    assert client.made == [("sources_search", {"query": "past proposals"}), ("sources_read", {"ref": "Document/x#body", "part": 0})]
+    assert {t for _, _, tools in gateway.seen for t in tools} == {"sources_search", "sources_read"}   # no search, no fetch
+    assert "controlled documents" in gateway.seen[0][0] and "web" not in gateway.seen[0][0].replace("sources", "")
+    # beside a web agent's tools they share the loop, each call going where it belongs
+    ctx = _ctx()
+    ctx["sources"] = {"tools": docs, "of": [DOC], "calls": 0, "most": 60}
+    internet = []
+    client = Client()
+    client.sources = lambda iid, name, args: {"body": "[framed doc]", "error": False}
+    client.internet = lambda iid, name, args: internet.append(name) or {"body": "[framed page]", "error": False}
+    runner, client, gateway, sent = _runner([{"text": "", "calls": [call("sources_search", query="a"), call("search", query="b")]},
+                                             {"text": "", "calls": []}], client)
+    got = runner._research({"id": "bot", "name": "Bot"}, "i1", ctx, sent)
+    assert [r["tool"] for r in got] == ["sources_search", "search"] and internet == ["search"]
+    assert gateway.seen[0][2] == ["search", "fetch", "sources_search", "sources_read"]
+
+
+# -------------------------------------------------------------------------------------------- what is found
+def test_only_the_documents_in_force_are_found_never_a_draft_one_in_review_or_a_superseded_one(firm):
+    h = firm
+    refs = library(h)
+    keys = {k: h.key_of(r) for k, r in refs.items()}
+    assert keys["past"].startswith("DOC-") and len(set(keys.values())) == 5
+    _, item = analyst_item(h)
+    claimed(h, item)
+    got = ask(h, item, "sensor fusion toolkit past proposal lidar")
+    assert not got["error"] and keys["past"] in got["body"] and "[[%s]]" % keys["past"] in got["body"]
+    assert got["body"].startswith("[DOCUMENT TEXT from the sources you were given") and "Phase I toolkit" in got["body"]
+    for q, hidden in (("zeppelin telemetry proposal draft", "draft"), ("tumbleweed template review", "review"),
+                      ("marmalade review committee obsolete grant template", "old")):
+        said = ask(h, item, q)["body"]
+        assert "No passage in these documents matches" in said and keys[hidden] not in said, (q, said)
+    # the guidance is found too; nothing of a released document is hidden
+    assert keys["guide"] in ask(h, item, "technical objectives budget narrative guidance")["body"]
+    # the documents kept for the visit are the two shown, by key and title, never a passage
+    kept = h.engine.context(h.member(AGENT), item)["sources"]["read"]
+    assert {d["key"] for d in kept} == {keys["past"], keys["guide"]} and all(set(d) == {"doc", "ref", "key", "number", "title"} for d in kept)
+    # what a revision in progress does: a released document being revised leaves the sources until it is released again
+    h.update_record(h.member("priya"), refs["past"], {"status": "draft"})
+    assert "No passage" in ask(h, item, "sensor fusion toolkit past proposal lidar")["body"]
+
+
+def test_a_person_who_may_not_read_a_document_is_shown_none_of_it_and_nor_is_an_agent_who_may_not(firm):
+    h = firm
+    run, item = analyst_item(h)
+    claimed(h, item)
+    # a class the lead reads and a member who holds nothing of it, and the analyst, do not: the month's batch page
+    ref = f"SbirBatch/{h.records.search('SbirBatch', limit=1)[0]['id']}"
+    h.update_record(h.member("priya"), ref, {"body": "The quokka migration review is kept here, with the cosmos notes."})
+    spec = sources.parse_source("type:SbirBatch")
+    priya, jacob, analyst = h.member("priya"), h.member("jacob"), h.member(AGENT)
+    assert h.may_read(priya, "SbirBatch") and not h.may_read(jacob, "SbirBatch") and not h.may_read(analyst, "SbirBatch")
+    got = sources.search_specs(h, priya, [spec], "quokka migration cosmos")
+    assert got["hits"] and got["hits"][0]["ref"] == ref and "quokka" in got["hits"][0]["text"]
+    for who in (jacob, analyst):
+        assert sources.search_specs(h, who, [spec], "quokka migration cosmos") == {"hits": [], "documents": 0, "late": 0}
+    # the agent works for the lead and may not read the class itself: nothing is shown to it either
+    assert sources.search_specs(h, priya, [spec], "quokka migration cosmos", also=analyst)["hits"] == []
+    assert sources.read_specs(h, priya, [spec], f"{ref}#body", 0) is not None
+    assert sources.read_specs(h, jacob, [spec], f"{ref}#body", 0) is None
+    assert sources.read_specs(h, priya, [spec], f"{ref}#body", 0, also=analyst) is None
+    # in a step: the person it is for is the one the step names (else who started the run), and with none nothing is read
+    wf = h.workflow("openteams-sbir-batch")[0]
+    step = wf.step("review")
+    old = step.sources_for
+    try:
+        step.sources_for = "{{record.title}}"    # names nobody who is a person
+        none = ask(h, item, "capability statement past performance")
+        assert none["error"] and none["refused"] and "no person this step's documents can be read for" in none["body"]
+        assert events(h)[-1]["data"]["status"] == "refused"
+    finally:
+        step.sources_for = old
+
+
+def test_the_track_names_what_was_searched_and_read_and_holds_no_passage(firm):
+    h = firm
+    refs = library(h)
+    run, item = analyst_item(h)
+    claimed(h, item)
+    before = len(events(h))
+    found = ask(h, item, "sensor fusion toolkit lidar")
+    assert "Phase I toolkit" in found["body"]
+    doc = next(d for d in h.engine.context(h.member(AGENT), item)["sources"]["read"])
+    read = h.engine.sources(h.member(AGENT), item, "sources_read", {"ref": doc["doc"], "part": 0})
+    assert not read["error"] and "Document: [[%s]]" % doc["key"] in read["body"]
+    ask(h, item, "the quokka migration of the cosmos")      # found nothing
+    ev = events(h)[before:]
+    assert [e["data"]["tool"] for e in ev] == ["sources_search", "sources_read", "sources_search"]
+    s, r, n = (e["data"] for e in ev)
+    assert s["query"] == "sensor fusion toolkit lidar" and s["found"] >= 1 and s["refs"] == [refs["past"]] and s["status"] == "ok"
+    assert s["person"] == "priya" and s["item"] == item and s["step"] == "review" and s["agent"] == AGENT
+    assert r["ref"] == doc["doc"] and r["refs"] == [refs["past"]] and r["found"] is True
+    assert n["status"] == "empty" and n["found"] == 0 and n["refs"] == []
+    # the event is on the run, under the item, and not a word of any passage is in any of them
+    assert all(e["subject"] == f"item:{item}" and e["run_id"] == run["id"] for e in ev)
+    blob = json.dumps([e["data"] for e in ev])
+    for words in ("Phase I toolkit", "lidar and radar", "Lessons learned", "budget a test range"):
+        assert words not in blob
+    # the hub counts the calls of the visit, atomically, and says when they are spent
+    got = h.engine.context(h.member(AGENT), item)["sources"]
+    assert got["calls"] == 3
+    h.db.items.update({"_id": item}, {"$set": {"sources_seen.calls": sources.MAX_STEP_CALLS}})
+    spent = ask(h, item, "sensor fusion")
+    assert spent["error"] and spent["spent"] and "which is all it has" in spent["body"]
+    assert events(h)[-1]["data"]["status"] == "refused"
+
+
+def test_only_the_agent_holding_a_step_that_names_sources_reads_them(firm):
+    h = firm
+    library(h)
+    _, item = analyst_item(h)
+    with pytest.raises(Denied, match="only the agent working on the step"):
+        h.engine.sources(h.member(AGENT), item, "sources_search", {"query": "x"})     # not claimed yet
+    claimed(h, item)
+    with pytest.raises(Denied):
+        h.engine.sources(h.member("priya"), item, "sources_search", {"query": "x"})   # a person is none of it
+    odd = h.engine.sources(h.member(AGENT), item, "web_search", {"query": "x"})
+    assert odd["error"] and odd["refused"] and "is not a tool this step gives you" in odd["body"]
+    bad = h.engine.sources(h.member(AGENT), item, "sources_search", {})
+    assert bad["error"] and "arguments have problems" in bad["body"]
+
+
+# ------------------------------------------------------------------------- the draft cites what it was shown
+def test_the_analyst_s_draft_may_cite_a_document_it_was_shown_and_no_other(firm):
+    h = firm
+    refs = library(h)
+    run, item = analyst_item(h)
+    claimed(h, item)
+    shown = h.key_of(refs["past"])
+    other = h.key_of(refs["draft"])
+    ask(h, item, "sensor fusion toolkit lidar")
+    body = f"Past proposal [[{shown}]] shows the toolkit."
+    ctx = h.engine.context(h.member(AGENT), item)
+    from nova.pack import taken
+    guard = h.pack.guards["openteams-sbir-review"]
+    values = {"title": "Ten topics", "body": body, "assessments": [], "gaps": ""}
+    said = guard(values, {**ctx, "by": {"id": AGENT, "kind": "agent"}}, **taken(guard, hub=h))
+    assert not [p for p in said if "cites [[" in p]
+    said = guard({**values, "body": f"{body} And [[{other}]]."}, {**ctx, "by": {"id": AGENT, "kind": "agent"}}, **taken(guard, hub=h))
+    assert any(f"cites [[{other}]]" in p and "controlled documents" in p for p in said)
+
+
+# ----------------------------------------------------------------- a whole walk: the stand-in analyst, a demo's way
+def test_the_stand_in_analyst_searches_the_documents_in_a_walk_and_its_draft_cites_them_and_nothing_else(firm):
+    h = firm
+    refs = library(h)
+    run, item = analyst_item(h)
+    run_all_local(h, log=quiet)                     # the analyst takes the item, searches, drafts and hands it in
+    row = h.db.items.get(item)
+    assert row["step_id"] == "look" and row["status"] == "open"      # the lead's turn: the draft waits for a person
+    answer = row["output"]
+    ev = [e["data"] for e in events(h)]
+    assert ev and ev[0]["tool"] == "sources_search" and ev[0]["person"] == "priya" and ev[0]["step"] == "review"
+    cited = set(re.findall(r"\[\[(DOC-\d+)\]\]", answer["body"]))
+    assert cited and cited <= {h.key_of(refs["past"]), h.key_of(refs["guide"])}      # what it found, in force, and no other
+    assert not {h.key_of(refs["draft"]), h.key_of(refs["old"]), h.key_of(refs["review"])} & set(re.findall(r"DOC-\d+", json.dumps(answer)))
+    assert not [e for e in h.db.events.find({"actor": AGENT}) if e["action"] == "agent.internet"]   # no web call at all
+
+
+def opened_batch_ref(h):
+    b = sorted(h.records.search("SbirBatch", limit=None), key=lambda x: x["period"])[-1]
+    return f"SbirBatch/{b['id']}"
+
+
+# ------------------------------------------------------------------------------ an agent with no internet access
+DESK = None
+
+
+def _desk_dir() -> str:
+    """A small organization, written to a temporary directory once per process: two people who write and approve
+    controlled documents, a lead, and an agent that has no internet access and a step that names the documents in force."""
+    global DESK
+    if DESK:
+        return DESK
+    import atexit
+    root = Path(tempfile.mkdtemp(prefix="nova-desk-"))
+    atexit.register(shutil.rmtree, root, True)
+    d = root / "overlays" / "docdesk"
+    (d / "skills").mkdir(parents=True)
+    (d / "workflows").mkdir()
+    (d / "types").mkdir()
+    (d / "types" / "Question.json").write_text(json.dumps({
+        "id": "Question", "key": "QUE", "label": "Question", "plural": "Questions", "data_class": "desk", "title": "{title}",
+        "workflow": {"id": "docdesk-digest", "when": "record.stage == 'reading'"},
+        "field": [{"name": "title", "type": "string", "required": True}, {"name": "stage", "type": "choice",
+                  "choices": ["reading", "check", "done"], "required": True}],
+        "lifecycle": {"field": "stage", "initial": "reading", "abandoned": {"reading": "reading", "check": "check"}}}))
+    pack = {"base": "base", "requires": ["dms>=11"],
+            "organization": {"requires_core": "1.19", "id": "docdesk", "name": "Doc Desk", "escalation_role": "desk-lead",
+                             "timezone": "America/Toronto"},
+            "data_classes": [{"id": "desk", "name": "Desk questions", "record_types": ["Question"]}],
+            "roles": [{"id": "desk-lead", "name": "Desk lead", "description": "Starts the digest."},
+                      {"id": "digester", "name": "Digester", "description": "An agent that reads the controlled documents."}],
+            "grants": {"desk-lead": {"write": ["desk"], "policy_owner": True, "member_admin": True},
+                       "digester": {"read": ["documents", "desk"]}},
+            "members": [{"id": "lena", "name": "Lena Ross", "roles": ["desk-lead", "document-author", "document-controller"]},
+                        {"id": "omar", "name": "Omar Haddad", "roles": ["desk-lead", "document-author", "document-controller"]},
+                        {"id": "nina", "name": "Nina Park", "roles": []},
+                        {"id": "bot", "kind": "agent", "name": "Digest agent", "sponsor": "lena", "roles": ["digester"],
+                         "profile": {"model": "standin", "max_risk": "low", "skills": ["digest"]}}]}
+    (d / "pack.json").write_text(json.dumps(pack, indent=1))
+    (d / "skills" / "digest.json").write_text(json.dumps({
+        "id": "digest", "title": "Digest", "instructions": "Say what the documents say about the question.",
+        "output": [{"name": "summary", "type": "text", "required": True}]}))
+    (d / "workflows" / "docdesk-digest.json").write_text(json.dumps({
+        "id": "docdesk-digest", "title": "Digest the documents", "summary": "An agent reads the documents in force for a person.",
+        "record": "Question", "trigger": {"starters": ["desk-lead"]}, "start": {"to": "reading"},
+        "state": [{"id": "reading", "label": "Reading", "tone": "active", "work": [{
+                       "id": "read", "title": "Read the documents", "kind": "task", "role": "digester", "skill": "digest",
+                       "risk": "low", "sources": [DOC]}]},
+                  {"id": "check", "label": "To check", "tone": "attention", "work": [{
+                       "id": "look", "title": "Look at the digest", "kind": "task", "role": "desk-lead", "persons_only": True,
+                       "context": ["read"], "fields": [{"name": "ok", "type": "text", "required": False}]}]},
+                  {"id": "done", "label": "Done", "tone": "done"}],
+        "edge": [{"id": "read-done", "from": "reading", "to": "check"}, {"id": "checked", "from": "check", "to": "done"}]}))
+    DESK = str(d)
+    return DESK
+
+
+@pytest.fixture
+def desk(monkeypatch):
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    monkeypatch.delenv(web_access.ENV, raising=False)
+    web_access.forget_tools()
+    def build(h):
+        try:
+            h.install(_desk_dir())
+        except Invalid as exc:
+            raise AssertionError(f"{exc}: {exc.problems}") from None
+    return snapshot_hub("step-sources:desk", _desk_dir(), build)
+
+
+def test_an_agent_with_no_internet_access_reads_the_documents_in_force_for_the_person_who_started_the_run(desk, monkeypatch):
+    h = desk
+    bot = h.member("bot")
+    assert not h.is_web_agent(bot) and web_access.chat_tools(h, bot) == []
+    refs = library(h, "lena", "omar")
+    q = h.create_record(h.member("lena"), "Question", {"title": "What have we done in sensors?", "stage": "reading"})
+    run = run_of(h, f"Question/{q['id']}", "docdesk-digest", status="running")
+    item = item_for(h, run, "read")
+    h.engine.claim(bot, item)
+    view = h.engine.context(bot, item)
+    assert [t["name"] for t in view["sources"]["tools"]] == ["sources_search", "sources_read"] and "internet" not in view
+    got = h.engine.sources(bot, item, "sources_search", {"query": "sensor fusion toolkit lidar"})
+    assert not got["error"] and "Phase I toolkit" in got["body"] and h.key_of(refs["past"]) in got["body"]
+    assert "zeppelin" not in h.engine.sources(bot, item, "sources_search", {"query": "zeppelin telemetry"})["body"]
+    (first, *_) = events(h, "bot")
+    assert first["data"]["person"] == "lena" and first["data"]["refs"] == [refs["past"]]
+    # it has no internet tool: a call by the name of one is refused, and the hub's own internet door is shut to it
+    with pytest.raises(Denied, match="only an agent with internet access"):
+        h.engine.internet(bot, item, "web_search", {"query": "x"})
+    assert h.engine.sources(bot, item, "web_search", {"query": "x"})["refused"]
+
+
+def test_an_agent_with_no_internet_access_walks_the_step_with_the_two_tools_and_its_answer_goes_to_a_person(desk):
+    from nova.models import ModelGateway
+    h = desk
+    refs = library(h, "lena", "omar")
+    seen = []
+
+    def research(ctx):
+        seen.append(ctx["tools"])
+        if not [r for r in ctx.get("rounds") or [] if r.get("role") == "results"]:
+            return {"calls": [{"name": "sources_search", "args": {"query": "sensor fusion lidar past proposal"}}]}
+        return {"text": "enough"}
+
+    def digest(ctx):
+        got = (ctx["context"].get("sources:results") or [{}])[0]
+        return {"answer": {"summary": f"From {sorted(set(re.findall(r'DOC-[0-9]+', got.get('text', ''))))}: the toolkit."},
+                "reason": "from the documents"}
+    gateway = ModelGateway(h, standins={"digest": digest, "research:digest": research}, scripted=True)
+    q = h.create_record(h.member("lena"), "Question", {"title": "What have we done in sensors?", "stage": "reading"})
+    run = run_of(h, f"Question/{q['id']}", "docdesk-digest", status="running")
+    item = item_for(h, run, "read")
+    assert run_all_local(h, gateway=gateway, log=quiet) >= 1
+    assert seen and set(seen[0]) == {"sources_search", "sources_read"}            # these two, and no internet tool
+    row = h.db.items.get(item)
+    assert row["step_id"] == "look" and row["status"] == "open" and h.key_of(refs["past"]) in row["output"]["summary"]
+    assert [e["data"]["tool"] for e in events(h, "bot")] == ["sources_search"]
+    assert not [e for e in h.db.events.find({"actor": "bot"}) if e["action"] == "agent.internet"]
+
+
+def test_sources_survive_a_round_trip_through_bpmn():
+    from nova import bpmn
+    wf = wfmod.parse(_flow(f'"sources": ["{DOC}", "tree:Page/ab12"], "sources_for": "{{{{record.keeper}}}}"'))
+    back = wfmod.parse(bpmn.import_bpmn(bpmn.export_bpmn(wf)).source)
+    assert back.step("look").sources == wf.step("look").sources and back.step("look").sources_for == "{{record.keeper}}"

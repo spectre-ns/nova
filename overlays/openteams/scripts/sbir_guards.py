@@ -75,8 +75,8 @@ def _text_problems(body: str, allowed: set, pages: list[dict], limit: int, what:
     held = {x.casefold() for p in pages for x in (p.get("key"), p.get("title")) if x}
     for target in dict.fromkeys(m.strip() for m in WIKI_LINK.findall(body)):
         if target.casefold() not in held:
-            problems.append(f"{what} cites [[{target}]], which is not one of the company's pages you were given: cite a page "
-                            f"only by the key or title it was given with")
+            problems.append(f"{what} cites [[{target}]], which is not one of the company's pages or controlled documents you "
+                            f"were given: cite one only by the key or title it was given with")
     if IMAGE.search(body):
         problems.append(f"{what} has a picture (![...]): leave pictures out")
     if HTML.search(body):
@@ -85,8 +85,14 @@ def _text_problems(body: str, allowed: set, pages: list[dict], limit: int, what:
 
 
 def _pages(ctx) -> list[dict]:
+    """What a draft may cite as ``[[...]]``: the company's wiki pages it was given, and the controlled documents it was shown a
+    passage of in this step (``ctx["sources"]["read"]``, kept by the hub, never by the model), each by its key or its number."""
     got = ((ctx or {}).get("context") or {}).get("provider:openteams-sbir-pages") or {}
-    return [p for p in got.get("pages") or [] if isinstance(p, dict)]
+    docs = [{"key": d.get("key") or d.get("number") or "", "title": d.get("title") or ""}
+            for d in (((ctx or {}).get("sources") or {}).get("read") or []) if isinstance(d, dict)]
+    docs += [{"key": d["number"]} for d in (((ctx or {}).get("sources") or {}).get("read") or [])
+             if isinstance(d, dict) and d.get("number")]
+    return [p for p in got.get("pages") or [] if isinstance(p, dict)] + [d for d in docs if d["key"]]
 
 
 # ------------------------------------------------------------------------------------------------------------ review

@@ -78,6 +78,8 @@
           "role": "sbir-analyst",
           "skill": "openteams-sbir-review",
           "risk": "low",
+          "sources": ["type:Document@in_use"],
+          "sources_for": "{{record.keeper}}",
           "context": ["provider:openteams-sbir-batch", "provider:openteams-sbir-pages"],
           "due": "2h",
           "escalate_to": "sbir-lead",
@@ -140,6 +142,8 @@
           "role": "sbir-analyst",
           "skill": "openteams-sbir-review",
           "risk": "low",
+          "sources": ["type:Document@in_use"],
+          "sources_for": "{{record.keeper}}",
           "context": [
             "provider:openteams-sbir-batch",
             "provider:openteams-sbir-pages",

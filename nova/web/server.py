@@ -165,6 +165,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         R("POST", r"/api/items/(?P<iid>[\w-]+)/thinking", self.api_item_thinking)
         R("POST", r"/api/items/(?P<iid>[\w-]+)/model", self.api_item_model)
         R("POST", r"/api/items/(?P<iid>[\w-]+)/internet", self.api_item_internet)
+        R("POST", r"/api/items/(?P<iid>[\w-]+)/sources", self.api_item_sources)
         R("GET", r"/api/runs", self.api_runs)
         R("POST", r"/api/runs", self.api_start)
         R("GET", r"/api/runs/(?P<rid>[\w-]+)", self.api_run)
@@ -630,6 +631,11 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         """One call of the step's internet tools, made by the hub for the agent holding it (Engine.internet)."""
         b = self.body_json(req)
         return self.hub.engine.internet(req["me"], iid, str(b.get("name") or ""), b.get("args"))
+
+    def api_item_sources(self, req, iid):
+        """One call of the step's sources tools, made by the hub for the agent holding it (Engine.sources)."""
+        b = self.body_json(req)
+        return self.hub.engine.sources(req["me"], iid, str(b.get("name") or ""), b.get("args"))
 
     def api_item_model(self, req, iid):
         """What the agent's model off the premises was sent for the item it holds (Engine.model_used)."""

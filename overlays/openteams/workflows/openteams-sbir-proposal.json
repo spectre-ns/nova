@@ -35,6 +35,8 @@
           "role": "sbir-analyst",
           "skill": "openteams-sbir-application",
           "risk": "low",
+          "sources": ["type:Document@in_use"],
+          "sources_for": "{{record.sme}}",
           "context": ["provider:openteams-sbir-topic", "provider:openteams-sbir-pages"],
           "due": "2h",
           "escalate_to": "sbir-manager",
@@ -104,6 +106,8 @@
           "role": "sbir-analyst",
           "skill": "openteams-sbir-application",
           "risk": "low",
+          "sources": ["type:Document@in_use"],
+          "sources_for": "{{record.sme}}",
           "context": [
             "provider:openteams-sbir-topic",
             "provider:openteams-sbir-pages",
