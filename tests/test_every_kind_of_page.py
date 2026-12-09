@@ -30,9 +30,23 @@ def web(team):
     httpd.shutdown()
 
 
+HOME = {"id": "test-pages-home", "title": "Pages", "widget": [
+    {"kind": "tree", "title": "Spaces and pages", "type": "WikiPage", "every_kind": True,
+     "where": "record.status != 'archived'", "columns": ["status"]},
+    {"kind": "table", "title": "Recently changed", "type": "WikiPage", "every_kind": True,
+     "where": "record.status != 'archived'", "limit": 10,
+     "columns": [{"label": "Page", "path": "title"}, {"label": "Status", "path": "status"},
+                 {"label": "Changed", "path": "meta.lastUpdated"}]}]}
+
+
+def home(h):
+    """A written view of the two every_kind widgets the wiki's own view had (it was removed in wiki 15)."""
+    return viewmod.parse(viewmod.to_text(HOME), h)
+
+
 def home_widgets(h, who):
     """The wiki home's widgets as the reader sees them, by title."""
-    return {w["title"]: w for w in viewmod.compute(h, M(h, who), h.view("wiki-home"))}
+    return {w["title"]: w for w in viewmod.compute(h, M(h, who), home(h))}
 
 
 def test_a_controlled_document_is_a_kind_of_page_in_the_wiki_s_tree(team):
@@ -41,7 +55,7 @@ def test_a_controlled_document_is_a_kind_of_page_in_the_wiki_s_tree(team):
 
 
 def test_the_wiki_s_home_lists_every_kind_of_page_the_reader_may_read_each_marked_with_its_kind(team, web):
-    assert team.check_view(team.view("wiki-home")) == []
+    assert team.check_view(home(team)) == []
     documents = {d["title"] for d in team.records.search("Document", limit=None)}
     assert documents
     for who in (READER, WIKI_ONLY):
@@ -55,10 +69,10 @@ def test_the_wiki_s_home_lists_every_kind_of_page_the_reader_may_read_each_marke
         else:                                  # a wiki-only reader: no controlled document in the tree, the count or the list
             assert not (documents & set(shown)) and {r["resourceType"] for _, r in tree["tree"]} == {"WikiPage"}
             assert {r["resourceType"] for r in recent["rows"]} == {"WikiPage"}
-    page = call(web, "GET", "/views/wiki-home", token(team, READER))[1]
-    assert page.count('<span class="kind-badge">Controlled document</span>') >= 1 and "Statement of work" in page
-    assert '<span class="kind-badge">Wiki page</span>' not in page    # the type's own pages carry no badge
-    assert "Statement of work" not in call(web, "GET", "/views/wiki-home", token(team, WIKI_ONLY))[1]
+    page = call(web, "GET", "/views/base-page-tree", token(team, READER))[1]
+    # the generated outline is of the first kind of the family (Document): the other kinds carry their kind's name
+    assert '<span class="kind-badge">Wiki page</span>' in page and "Statement of work" in page
+    assert "Statement of work" not in call(web, "GET", "/views/base-page-tree", token(team, WIKI_ONLY))[1]
 
 
 def test_the_wiki_s_own_search_finds_every_kind_of_page_the_reader_may_read(team, web):

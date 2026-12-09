@@ -1130,19 +1130,29 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         return path
 
     def _sidebar_views(self, me) -> list:
-        """The views the sidebar lists. A generated list of a type (the base organization's ``base-<type>-list``) is
-        left out where the type already has its entry: a subject's own, or a shortcut of the organization, a module or a
-        connector (a type under one is covered by it, as the subject's page lists its whole family)."""
+        """The views the sidebar lists. A generated view (the base organization's ``base-<...>``) is left out where
+        something else already gives it: the outline of a family of pages (an ``every_kind`` tree: a record page's
+        navigator column is that tree); a list of a type that has its entry, a subject's own or a shortcut of the
+        organization, a module or a connector (a type under one is covered by it, as the subject's page lists its
+        whole family); a list whose types a written view the person sees already shows (the type or a kind of it, in
+        any widget). Left out of the sidebar, a generated view still opens by its address and by its id, and is a tab
+        on a record's page where it applies."""
         if not me:
             return []
         have = [sd["type"] for sd in self.subjects if sd is not NO_SUBJECT] + self.shortcuts(me)
+        views = self.hub.views_for(me)
+        shown = {t for v in views if not v.generated for w in v.widgets for t in
+                 ([w["type"]] if isinstance(w.get("type"), str) else [])}
 
         def covered(v) -> bool:
             if not (v.generated and not v.of):
                 return False
+            if any(w.get("kind") == "tree" and w.get("every_kind") for w in v.widgets):
+                return True
             types = {w.get("type") for w in v.widgets if w.get("kind") == "table"}
-            return bool(types) and all(t and any(self.hub.is_a(t, h) for h in have) for t in types)
-        return [v for v in self.hub.views_for(me) if not covered(v)]
+            return bool(types) and all(t and (any(self.hub.is_a(t, h) for h in have)
+                                              or any(self.hub.is_a(s, t) for s in shown)) for t in types)
+        return [v for v in views if not covered(v)]
 
     def _sidebar(self, req, me) -> str:
         path = self._nav_path(req, me)

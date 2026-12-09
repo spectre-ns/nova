@@ -1072,3 +1072,26 @@ def test_a_module_s_upgrades_run_when_it_is_installed_and_again_when_it_is_insta
     hub.uninstall_module(M(hub, "rana"), "dms")
     install(hub, "dms")
     assert hub.db.get_setting("test_carried") == ["dms-carry", "dms-carry"]
+
+
+WIKI_HOME = '{"id": "wiki-home", "title": "Wiki", "widget": [{"kind": "tree", "title": "Pages", "type": "WikiPage"}]}'
+
+
+def test_upgrading_the_wiki_module_retires_the_wiki_view_it_no_longer_ships(hub, tmp_path, monkeypatch):
+    """Rule: a view a module stops shipping is retired by its upgrade (the Wiki view went in wiki 15)."""
+    from nova import pack as packmod
+    mods = tmp_path / "modules"
+    for name in ("dms", "wiki"):
+        shutil.copytree(packmod.MODULES_DIR / name, mods / name, ignore=shutil.ignore_patterns("__pycache__"))
+    monkeypatch.setattr(packmod, "MODULES_DIR", mods)
+    (mods / "wiki" / "views").mkdir(exist_ok=True)
+    (mods / "wiki" / "views" / "wiki-home.json").write_text(WIKI_HOME)   # the version before: it shipped the view
+    install(hub, "dms")
+    install(hub, "wiki")
+    assert hub.view("wiki-home") is not None and "wiki-home" in {v.id for v in hub.views_for(M(hub, "rana"))}
+    (mods / "wiki" / "views" / "wiki-home.json").unlink()                # today's wiki does not
+    assert "view wiki-home" in hub.module_plan("wiki")["removed"]
+    hub.approve_module_code(M(hub, "dr-amara"), "wiki")
+    out = hub.upgrade_module(M(hub, "rana"), "wiki")
+    assert not out["proposed"] and hub.view("wiki-home") is None
+    assert "wiki-home" not in {v.id for v in hub.views_for(M(hub, "rana"))}

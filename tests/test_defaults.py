@@ -71,9 +71,10 @@ def test_a_generated_list_is_in_the_sidebar_only_where_the_type_has_no_entry(yar
     assert not any(i.startswith("base-survey-in") for i in ids)          # an owner's tab is no sidebar link
     side = [v.id for v in _app(hub)._sidebar_views(mel)]
     assert "base-holder-list" not in side and "base-vessel-list" not in side   # the subjects' own entries cover them
-    assert {"yard-board", "base-job-list", "base-survey-list"} <= set(side)
+    assert {"yard-board", "base-survey-list"} <= set(side)
+    assert "base-job-list" not in side                       # the yard board is written and shows Job: not listed twice
     page = _get(_app(hub), "/")[1]
-    assert 'href="/views/base-job-list"' in page and 'href="/views/base-holder-list"' not in page
+    assert 'href="/views/base-survey-list"' in page and 'href="/views/base-job-list"' not in page and 'href="/views/base-holder-list"' not in page
 
 
 def test_the_defaults_are_off_where_the_organization_is_not_on_the_base(yard, monkeypatch):  # noqa: F811
