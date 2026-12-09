@@ -22,6 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 from .. import remarks
+from . import coolpass
 from .. import blocks as blockmod
 from .. import expr
 from .. import listing
@@ -5837,6 +5838,8 @@ def make_handler(app, only: str | None = None, *, max_body=MAX_BODY, timeout: fl
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
+            if not only and coolpass.wants(self.path.split("?", 1)[0]):  # Collabora in the pod (TRIAL, coolpass.py)
+                return coolpass.pass_through(self)
             try:
                 n = int(self.headers.get("Content-Length") or 0)
             except ValueError:

@@ -2,9 +2,10 @@
 # The image's command (docs/plans/nova-in-tapas.md, Phase 3D). It starts, on 127.0.0.1 only:
 #   1. mongod, as a one-member replica set with auth on, while NOVA_DATABASE is unset (Phase 4A);
 #   2. SearXNG on 127.0.0.1:8888, for Nova's web search;
+#   2b. Collabora (coolwsd) on 127.0.0.1:9982, when the image has it (TRIAL): Nova passes the browser through at /cool/;
 # then sets the organization up (`nova init --if-new`), and starts Nova last, on 0.0.0.0:8200: Tapas counts the app ready
 # once that port takes connections. Once Nova answers, `nova selfcheck` writes its one line to the log. A stop (SIGTERM)
-# stops Nova, then SearXNG, then mongod.
+# stops Nova, then Collabora, then SearXNG, then mongod.
 #
 # It runs as any uid, with a read-only root: it writes only to /tmp and /scratch, never under $HOME (Tapas mounts a shared
 # app's home, and ~/.cache, read-only): HOME and every cache and config folder of the programs here are set under /tmp
@@ -32,6 +33,12 @@ RUN="/tmp/nova-run"
 rm -f "$RUN/mongo.key"
 if [ -z "${NOVA_DATABASE:-}" ]; then rm -rf "$SCRATCH/mongo" "$RUN"; fi
 mkdir -p "$RUN" "${NOVA_STATE:-/tmp/nova-state}"
+# /etc/passwd is a link to /tmp/nova-passwd when the image has Collabora: the image's users and this uid, named "cool"
+# (coolwsd's forkit checks the name). Written at each start, as the uid is the pod's.
+if [ -L /etc/passwd ] && [ -r /etc/passwd.image ]; then
+    { grep -v '^cool:' /etc/passwd.image; printf 'cool:x:%s:%s::/tmp:/usr/sbin/nologin\n' "$(id -u)" "$(id -g)"; } \
+        > /tmp/nova-passwd.new && chmod 644 /tmp/nova-passwd.new && mv -f /tmp/nova-passwd.new /tmp/nova-passwd
+fi
 export NOVA_STATE="${NOVA_STATE:-/tmp/nova-state}"
 
 # Nothing under $HOME: whatever it is set to here (a read-only mount), the programs started below find their home, cache,
@@ -56,7 +63,7 @@ for _v in HTTP_PROXY HTTPS_PROXY NO_PROXY ALL_PROXY http_proxy https_proxy no_pr
 done
 unset _v
 
-MONGO_PID="" SEARX_PID="" NOVA_PID="" CHECK_PID=""
+MONGO_PID="" SEARX_PID="" COOL_PID="" NOVA_PID="" CHECK_PID=""
 
 stop_one() {  # stop_one <pid> <name>: ask, wait up to 30 s, then insist
     local pid="$1" name="$2" n=0
@@ -68,11 +75,12 @@ stop_one() {  # stop_one <pid> <name>: ask, wait up to 30 s, then insist
     say "$name stopped"
 }
 
-shutdown() {  # Nova first, then SearXNG, then mongod
+shutdown() {  # Nova first, then Collabora, then SearXNG, then mongod
     trap '' TERM INT
     say "stopping"
     stop_one "$CHECK_PID" selfcheck   # before Nova, and before mongod: it may be walking an item
     stop_one "$NOVA_PID" nova
+    stop_one "$COOL_PID" coolwsd
     stop_one "$SEARX_PID" searxng
     stop_one "$MONGO_PID" mongod
 }
@@ -135,6 +143,34 @@ SEARX_PID=$!
 unset SEARXNG_SECRET
 export NOVA_SEARCH_URL="${NOVA_SEARCH_URL:-http://127.0.0.1:$SEARX_PORT}"
 
+# ------------------------------------------------------------------------------- 2b. Collabora (TRIAL)
+# coolwsd on 127.0.0.1 only, with no capabilities: its documents are kept apart by Landlock and seccomp (security.
+# capabilities=false). Its service root is the app's prefix and /cool, so every address it gives the browser is one Nova
+# passes through (nova/web/coolpass.py). It takes WOPI from Nova at 127.0.0.1:$PORT only.
+COOL_PORT=9982
+if command -v coolwsd >/dev/null 2>&1 && [ -n "${NOVA_PUBLIC_URL:-}" ] && [ "${NOVA_COLLABORA_IN_POD:-1}" = "1" ]; then
+    PREFIX="$(python -c "import sys, urllib.parse; print(urllib.parse.urlsplit(sys.argv[1]).path.rstrip('/'))" "$NOVA_PUBLIC_URL")"
+    CW=/tmp/nova-cool
+    rm -rf "$CW"; mkdir -p "$CW/child-roots" "$CW/cache"
+    ( umask 077; openssl genrsa -traditional -out "$CW/proof_key" 2048 2>/dev/null ) || fail "no Collabora proof key"
+    python /app/scripts/tapas_cool_setup.py /etc/coolwsd/coolwsd.xml "$CW/coolwsd.xml" "http://127.0.0.1:$PORT" \
+        || fail "no Collabora configuration"
+    TERMINATION=false
+    case "$NOVA_PUBLIC_URL" in https:*) TERMINATION=true ;; esac
+    say "starting coolwsd on 127.0.0.1:$COOL_PORT (service root $PREFIX/cool)"
+    env -i "${CLEAN_ENV[@]}" coolwsd --config-file="$CW/coolwsd.xml" --port="$COOL_PORT" \
+        --o:sys_template_path=/opt/cool/systemplate --o:child_root_path="$CW/child-roots" \
+        --o:file_server_root_path=/usr/share/coolwsd --o:cache_files.path="$CW/cache" \
+        --o:ssl.enable=false --o:ssl.termination="$TERMINATION" --o:net.proto=IPv4 --o:net.listen=loopback \
+        --o:net.service_root="$PREFIX/cool" --o:security.capabilities=false --o:mount_namespaces=false \
+        --o:mount_jail_tree=false --o:home_mode.enable=true --o:admin_console.enable=false --o:fetch_update_check=0 \
+        --o:num_prespawn_children=1 --o:logging.level=warning --o:logging.color=false &
+    COOL_PID=$!
+    export NOVA_COLLABORA_LOCAL="127.0.0.1:$COOL_PORT" NOVA_COLLABORA_URL="${NOVA_PUBLIC_URL%/}/cool" \
+        NOVA_COLLABORA_DISCOVERY_URL="http://127.0.0.1:$COOL_PORT$PREFIX/cool" \
+        NOVA_COLLABORA_CONVERT_URL="http://127.0.0.1:$COOL_PORT$PREFIX/cool" NOVA_WOPI_BASE="http://127.0.0.1:$PORT"
+fi
+
 # ------------------------------------------------------------------------------------------ 3. nova init
 # FRESH: this start made the demo (mongod here, and `nova init` set up a new organization), so the self-check may write to
 # it. A demo kept from an earlier start, in a database outside the pod, is written nothing.
@@ -176,6 +212,7 @@ CHECK_PID=$!
 # if any of the three ends by itself, the rest are stopped in order and the start fails
 PIDS=("$NOVA_PID" "$SEARX_PID")
 [ -n "$MONGO_PID" ] && PIDS+=("$MONGO_PID")
+[ -n "$COOL_PID" ] && PIDS+=("$COOL_PID")
 wait -n "${PIDS[@]}"
 CODE=$?
 say "a process ended (exit $CODE): stopping the rest"

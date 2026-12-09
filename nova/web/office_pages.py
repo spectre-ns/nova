@@ -311,8 +311,10 @@ class OfficePages:
         csp = (f"default-src 'self'; frame-src {o}; form-action 'self' {o}; script-src 'self'; "
                f"style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; "
                f"base-uri 'none'; frame-ancestors 'self'")
+        # same-origin, not no-referrer: behind Tapas in path mode the gateway lets a frame of the app through only when
+        # its Referer is a page of the app (Collabora in the pod, at <prefix>/cool/). Nothing is sent to another origin.
         return Download(({"Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": csp,
-                          "Referrer-Policy": "no-referrer"}, page.encode()))
+                          "Referrer-Policy": "same-origin"}, page.encode()))
 
     def _why_read_only(self, me, rec) -> str:
         rt = self.hub.record_type(rec["resourceType"])

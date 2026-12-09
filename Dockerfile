@@ -47,7 +47,7 @@ COPY overlays ./overlays
 COPY modules ./modules
 COPY connectors ./connectors
 COPY base ./base
-COPY scripts/tapas-start.sh scripts/tapas_mongo_setup.py /app/scripts/
+COPY scripts/tapas-start.sh scripts/tapas_mongo_setup.py scripts/tapas_cool_setup.py /app/scripts/
 RUN /opt/nova/.pixi/envs/default/bin/python -m compileall -q -j 0 --invalidation-mode unchecked-hash \
         /app/overlays /app/modules /app/connectors /app/scripts \
     && echo "${NOVA_COMMIT}" > /app/COMMIT \
@@ -57,6 +57,26 @@ RUN /opt/nova/.pixi/envs/default/bin/python -m compileall -q -j 0 --invalidation
 FROM ${BASE_IMAGE}
 ARG NOVA_COMMIT=unknown
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+# Collabora Online (CODE) for the document page's viewer (TRIAL, branch tapas-cool): the vendor's signed apt repository,
+# its keyring pinned by checksum (fingerprint 7EB1530818B7683284483B7BD8915E456E7C440E), the versions pinned. The
+# install's own proof key is removed (each start makes one), the tools Nova does not use are removed, and /etc/passwd
+# becomes a link to a file the start writes: coolwsd's forkit runs only as a user named "cool", whatever the uid.
+ARG COOL_VERSION=26.04.5.2-1 COOL_OFFICE_VERSION=26.04.5-2 COOL_BRAND_VERSION=26.04.5-3
+ADD --checksum=sha256:b77f959916c0ec2072b72860d80f9c066910d9bddd2f69534b488f4b4d5ca4dd \
+    https://www.collaboraoffice.com/downloads/gpg/collaboraonline-release-keyring.gpg \
+    /usr/share/keyrings/collaboraonline-release-keyring.gpg
+RUN chmod 644 /usr/share/keyrings/collaboraonline-release-keyring.gpg \
+    && echo "deb [signed-by=/usr/share/keyrings/collaboraonline-release-keyring.gpg] https://collaboraoffice.com/repos/CollaboraOnline/CODE-deb ./" \
+        > /etc/apt/sources.list.d/collabora.list \
+    && printf 'Package: collaboraoffice*\nPin: version %s\nPin-Priority: 1001\n\nPackage: coolwsd\nPin: version %s\nPin-Priority: 1001\n\nPackage: code-brand\nPin: version %s\nPin-Priority: 1001\n' \
+        "${COOL_OFFICE_VERSION}" "${COOL_VERSION}" "${COOL_BRAND_VERSION}" > /etc/apt/preferences.d/collabora \
+    && apt-get update && apt-get install -y --no-install-recommends coolwsd code-brand \
+    && test "$(dpkg-query -W -f '${Version}' coolwsd)" = "${COOL_VERSION}" \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/* \
+    && rm -f /etc/coolwsd/proof_key /etc/coolwsd/proof_key.pub /usr/bin/coolstress /usr/bin/coolconvert /usr/bin/coolconfig \
+    && chmod 644 /etc/coolwsd/coolwsd.xml \
+    && cp /etc/passwd /etc/passwd.image && ln -sf /tmp/nova-passwd /etc/passwd \
+    && ln -s /tmp/nova-cool/proof_key /etc/coolwsd/proof_key
 COPY --from=app /opt/nova/.pixi/envs/default /opt/nova/.pixi/envs/default
 COPY --from=searxng /opt/searxng/.pixi/envs/searxng /opt/searxng/.pixi/envs/searxng
 COPY --from=searxng /opt/searxng/src /opt/searxng/src
