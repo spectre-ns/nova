@@ -4,7 +4,8 @@ The hub is the part people and agents see and are governed by: the board, the wo
 and signatures, and the track. What actually executes a block can be swapped. A backend takes a block and its
 checked inputs and returns outputs, which the hub then checks against the block's ``output`` fields, like any answer.
 
-* ``local``: built in. Runs python blocks in the sandbox. Always available.
+* ``local``: built in. Runs python blocks in the sandbox. Always available, except as a Tapas app on a host
+  with no OS boundary (``sandbox.refusal()``).
 * ``webhook``: any engine or service that accepts a JSON POST and answers with JSON (a Kestra webhook trigger, an
   Activepieces flow, an in-house service). ``NOVA_ENGINE_WEBHOOK_URL`` (+ ``_TOKEN``).
 * ``kestra``: starts a Kestra flow execution and waits for its outputs. ``KESTRA_URL`` (+ ``KESTRA_TENANT``,
@@ -43,11 +44,12 @@ class LocalPython:
     label = "Built-in Python sandbox"
 
     def configured(self) -> bool:
-        return True
+        return sandbox.refusal() is None  # as a Tapas app, only where the host gives the OS boundary
 
     def describe(self) -> str:
-        return (f"Runs python blocks in a separate interpreter: {sandbox.TIMEOUT:g}s wall clock, {sandbox.CPU_SECONDS}s "
-                f"CPU, {sandbox.MEMORY // 2**20} MB, no files, network or processes.")
+        return sandbox.refusal() or (
+            f"Runs python blocks in a separate interpreter: {sandbox.TIMEOUT:g}s wall clock, {sandbox.CPU_SECONDS}s "
+            f"CPU, {sandbox.MEMORY // 2**20} MB, no files, network or processes.")
 
     def run(self, block, inputs: dict, meta: dict) -> dict:
         try:

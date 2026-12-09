@@ -188,7 +188,8 @@ NOVA_DATABASE_NAME=accounting nova --state state-accounting serve --dev --agents
 
 `init --force` replaces the Nova install in the database it is pointed at. It **drops that database**. `--state` does not
 choose the database; `NOVA_DATABASE` and `NOVA_DATABASE_NAME` do. The anchors of the track it drops are
-set aside in the state folder (`track.anchors.replaced-<time>`, kept, never deleted), and the new install's start afresh.
+set aside in the state folder (`track.anchors.replaced-<time>`, kept, never deleted; anchors kept in a database get a marker
+instead, and that database is never dropped), and the new install's start afresh.
 Anchors that name nothing that database held (another database's, or one lost or replaced before) stay in force,
 `init` warns, and the new install's Track page says the track does not verify until the file is moved aside.
 

@@ -22,6 +22,10 @@ and only the last one is a security boundary in the strict sense:
   allows unprivileged user namespaces, inside ``unshare --user --net``: no network at all and no privileges. Run as
   root, the child drops to ``nobody``.
 
+As a Tapas app (``NOVA_AUTH=tapas``) Nova refuses to run a python block on a host that gives no such boundary
+(``refusal()``): Tapas runs apps under a restricted pod security level, where ``unshare`` may not be allowed, and a
+block would then run in the server's own process group, as the server's user, able to read the server's secrets.
+
 For production, run python blocks on an isolated engine (gVisor, nsjail or a Firecracker VM around this sandbox, or
 an external engine block) rather than relying on this process alone. ``os_boundary()`` says what this host provides.
 """
@@ -40,6 +44,7 @@ import threading
 import types
 
 from . import decimals
+from .integrations import tapas
 
 # Modules a block may import. None of them may be reached *through* another module in block code (``re.enum``,
 # ``statistics.sys``): check_code refuses attributes of a module that are themselves modules.
@@ -253,6 +258,16 @@ def os_boundary() -> dict:
         return _boundary
 
 
+def refusal() -> str | None:
+    """Why python blocks do not run here, in words for a person, or None when they do. As a Tapas app they need the OS
+    boundary (no network, no privileges): without it the child is only a lower-privileged process of the same pod."""
+    if tapas.enabled() and not os_boundary()["prefix"]:
+        return ("Python blocks do not run in this app: it runs under Tapas, whose restricted pod does not let Nova "
+                "start a locked-down process (no unprivileged user namespaces), and without that a block would run "
+                "beside the server's secrets. Use an external engine block, or a host that allows it.")
+    return None
+
+
 _ZONE = re.compile(r"^(UTC|[A-Z][A-Za-z0-9_+\-]*(/[A-Za-z0-9_+\-]+){1,2})$")
 
 
@@ -281,6 +296,8 @@ def run_code(code: str, inputs: dict, *, timeout: float = TIMEOUT) -> dict:
     problems = check_code(code)
     if problems:
         raise SandboxError("; ".join(problems))
+    if (why := refusal()):
+        raise SandboxError(why)
     request = json.dumps({"code": code, "input": decimals.tag(inputs), "zones": _zones(code, inputs)}, default=str)
     if len(request) > MAX_IO:
         raise SandboxError("the block's input is too large")

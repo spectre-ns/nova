@@ -9,10 +9,11 @@ hub's secret (``mac``): someone who can write the database but does not hold the
 re-chain events without ``verify`` noticing. A decision at a gate is an electronic signature: the event additionally
 carries an HMAC over (who, what, meaning, when).
 
-Removing the newest events leaves a shorter chain that still verifies, so the head is also written to an anchor file
-(``NOVA_ANCHORS``, else ``<state>/track.anchors``; keep it, or a copy, off the database's volume). ``verify``
-checks that every anchored event is still there, unchanged. ``init --force`` drops the database on purpose: it sets
-the dropped track's anchors aside (``set_aside``), and the new hub's start afresh.
+Removing the newest events leaves a shorter chain that still verifies, so the head is also written to the anchors
+(``NOVA_ANCHORS``: a file, else ``<state>/track.anchors``, or a MongoDB database of its own; see ``anchors.py``; keep
+it, or a copy, off the database's volume). ``verify`` checks that every anchored event is still there, unchanged.
+``init --force`` drops the database on purpose: it sets the dropped track's anchors aside (``set_aside``), and the new
+hub's start afresh.
 """
 
 from __future__ import annotations
@@ -22,10 +23,11 @@ import hmac
 import json
 import os
 import secrets
-import time
 from pathlib import Path
 
+from .anchors import FileAnchors, SetupError
 from .db import Database, utcnow
+from .integrations import tapas
 from .store import DESC, DuplicateKey, Transient
 from . import decimals
 
@@ -45,10 +47,16 @@ def canonical(obj) -> str:
 
 
 def hub_secret(state_dir: Path | None) -> str:
-    """NOVA_SECRET, else <state>/.secret, created once (mode 0600)."""
+    """NOVA_SECRET, else <state>/.secret, created once (mode 0600). As a Tapas app (``NOVA_AUTH=tapas``) there is no
+    disk that keeps a file, so the secret must come from ``NOVA_SECRET`` (a Tapas secret): without it Nova stops."""
     env = os.environ.get("NOVA_SECRET")
     if env:
         return env
+    if tapas.enabled():
+        raise SetupError("NOVA_SECRET is not set. As a Tapas app Nova keeps no file of its own (the app's disk is "
+                         "emptied at every stop), so the key that seals the track and signatures must come from the "
+                         "app's secrets: add a long random value as the Tapas secret NOVA_SECRET and give it to the "
+                         "app as the variable NOVA_SECRET.")
     if state_dir is None:
         return "test-secret-not-for-use"
     path = Path(state_dir) / ".secret"
@@ -63,10 +71,10 @@ def hub_secret(state_dir: Path | None) -> str:
 
 
 class Track:
-    def __init__(self, db: Database, secret: str, anchors: Path | str | None = None):
+    def __init__(self, db: Database, secret: str, anchors=None):
         self.db = db
         self.secret = secret
-        self.anchors = Path(anchors) if anchors else None
+        self.anchors = anchors  # a store (``anchors.py``), or a path to a file of anchors, or none
         # called with (actor, action, subject, run_id) before every append; raises to refuse the event
         # (``Hub.web_barred``: an agent that reads outside words writes only its chat reply, and on an item it holds
         # the draft of its step). Every change in the hub is on the track by its actor, in
@@ -106,8 +114,17 @@ class Track:
                     break
         return out
 
+    @property
+    def anchors(self):
+        """Where the anchors are kept (a ``FileAnchors`` or a ``MongoAnchors``), or None."""
+        return self._anchors_store
+
+    @anchors.setter
+    def anchors(self, where) -> None:
+        self._anchors_store = FileAnchors(where) if isinstance(where, (str, Path)) and where else (where or None)
+
     def anchor(self) -> dict | None:
-        """Write the newest event to the anchor file, if it moved on since the last anchor."""
+        """Write the newest event to the anchors, if it moved on since the last anchor."""
         if not self.anchors:
             return None
         head = self.head()
@@ -118,20 +135,23 @@ class Track:
             return last[0]
         line = {"seq": head["seq"], "hash": head["hash"], "at": utcnow()}
         line["mac"] = self.seal(f"anchor:{line['seq']}:{line['hash']}")
-        self.anchors.parent.mkdir(parents=True, exist_ok=True)
-        with open(self.anchors, "a") as fh:
-            fh.write(canonical(line) + "\n")
+        self.anchors.append(line)
         return line
 
     def _anchors(self) -> list[dict]:
-        if not self.anchors or not self.anchors.exists():
+        """The anchor lines in force, oldest first. A sealed marker (``set_aside`` in a database, where nothing is
+        moved) ends the lines before it; one that is not sealed for its place is a damaged line, and ends nothing."""
+        if not self.anchors:
             return []
         out = []
-        for raw in self.anchors.read_text().splitlines():
-            try:
-                out.append(json.loads(raw))
-            except ValueError:
-                out.append({"bad": raw})
+        for line in self.anchors.lines():
+            if "aside" in line:
+                if hmac.compare_digest(str(line.get("mac", "")), self.seal(f"aside:{line.get('n')}:{line['aside']}")):
+                    out = []
+                else:
+                    out.append({"bad": canonical(line)})
+            else:
+                out.append(line)
         return out
 
     def _hash(self, fields: dict) -> str:
@@ -308,29 +328,30 @@ class Track:
         line = {"restored": seq, "lost_after": lost_after, "event_hash": ev["hash"], "at": utcnow()}
         line["mac"] = self.seal(f"restored:{line['lost_after']}:{seq}:{ev['hash']}")
         if self.anchors:
-            self.anchors.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.anchors, "a") as fh:
-                fh.write(canonical(line) + "\n")
+            self.anchors.append(line)
         self.anchor()
         return seq
 
-    def set_aside(self) -> Path | None:
+    def set_aside(self):
         """Before this database is dropped for a new hub (``init --force``): when the anchors are this track's (an
-        event they name is here, unchanged), move their file aside, kept beside it and never deleted, so the new hub's
-        anchors start afresh. Anchors naming nothing here are another track's (another database's, or one lost or
-        replaced before) and stay in force. Returns where the old anchors are kept, or None."""
-        if not self.anchors or not self.anchors.exists():
+        event they name is here, unchanged), set them aside, kept and never deleted, so the new hub's anchors start
+        afresh (a file is moved beside itself; in a database a sealed marker ends them). Anchors naming nothing here
+        are another track's (another database's, or one lost or replaced before) and stay in force. Returns where the
+        old anchors are kept, or None."""
+        if not self.anchors or not self._anchors():
             return None
         keep, _ = self._anchors_in_force([])
         if not any((row := self.get(a["seq"])) and row["hash"] == a["hash"] for a in keep):
             return None
-        stamp, n = time.strftime("%Y%m%d-%H%M%S", time.gmtime()), 0
-        kept = self.anchors.with_name(f"{self.anchors.name}.replaced-{stamp}")
-        while kept.exists():
-            n += 1
-            kept = self.anchors.with_name(f"{self.anchors.name}.replaced-{stamp}-{n}")
-        self.anchors.rename(kept)
-        return kept
+
+        def marker(place: int) -> dict:
+            at = utcnow()
+            return {"aside": at, "mac": self.seal(f"aside:{place}:{at}")}
+        return self.anchors.set_aside(marker)
+
+    def has_anchors(self) -> bool:
+        """Whether there are anchor lines in force."""
+        return bool(self._anchors())
 
     def anchored_head(self) -> dict | None:
         """The newest anchor line that verifies (seq, hash), if any."""

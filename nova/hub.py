@@ -46,6 +46,7 @@ from .owners import OwnersMixin
 from .retype import RetypeMixin
 from .models import default_model
 from .records import LocalRecordStore, RecordStore, new_id
+from .anchors import choose as anchors_for
 from .track import Track, hub_secret, with_older
 from . import decimals
 from . import expr
@@ -275,8 +276,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.db = open_database() if self.state_dir else open_database(database=f"nova_{secrets.token_hex(6)}")
         self.db.memoized |= {t for t, _ in self.KINDS.values()}  # every write reads them: once in a transaction
         self.db.on_write.append(self._definition_written)  # a request that writes one reads them afresh from then on
-        anchors = os.environ.get("NOVA_ANCHORS") or (self.state_dir / "track.anchors" if self.state_dir else None)
-        self.track = Track(self.db, hub_secret(self.state_dir), anchors)
+        self.track = Track(self.db, hub_secret(self.state_dir), anchors_for(self.state_dir))
         self.track.barred = self.web_barred  # the bottom of the isolation of agents with internet access
         self.authz: Authorizer = authorizer or LocalAuthorizer(self.db)
         self.records: RecordStore = records or LocalRecordStore(self.db)
