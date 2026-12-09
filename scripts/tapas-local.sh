@@ -5,7 +5,7 @@
 #
 #   scripts/tapas-local.sh up [staging|nova|all] [--replace-secrets] [--owner <alice|Tapas name>] [--image <ref@digest>] [--no-build]
 #   scripts/tapas-local.sh probe        a stand-in app (scripts/tapas-probe) that logs what it reaches on the laptop's data
-#   scripts/tapas-local.sh status | logs <app> [--tail N] | restart <app> | delete <app>
+#   scripts/tapas-local.sh status | logs <app> [--tail N] | stop <app> | start <app> | restart <app> | delete <app>
 #
 #   nova-staging  the demo and the picker, mongod in its pod (emptied at each start)
 #   nova          the demo and the picker too, on the laptop's Mongo and S3 (scripts/laptop-data.sh up first); the demo
@@ -33,6 +33,6 @@ case "$cmd" in
     docker build -q -t localhost:5001/nova-probe:dev "$here/tapas-probe" >/dev/null
     docker push -q localhost:5001/nova-probe:dev >/dev/null
     exec "$PY" "$here/tapas_local.py" "$@" ;;
-  status | logs | restart | delete) exec "$PY" "$here/tapas_local.py" "$@" ;;
+  status | logs | stop | start | restart | delete) exec "$PY" "$here/tapas_local.py" "$@" ;;
   *) sed -n '2,13p' "$0" >&2; exit 2 ;;
 esac

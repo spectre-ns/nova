@@ -364,6 +364,17 @@ def cmd_delete(tw, a):
     print(f"deleted {a.name}")
 
 
+def cmd_stop(tw, a):
+    tw.api("POST", f"/api/workspaces/{a.name}/stop", ok=(200, 202, 204))
+    print(f"stopped {a.name}: its definition, secrets and sharing stay; start it again with start {a.name}")
+
+
+def cmd_start(tw, a):
+    tw.api("POST", f"/api/workspaces/{a.name}/start", ok=(200, 202, 204))
+    tw.wait_running(a.name)
+    print(tw.logs(a.name, a.tail))
+
+
 def cmd_restart(tw, a):
     tw.api("POST", f"/api/workspaces/{a.name}/restart", ok=(200, 202, 204))
     tw.wait_running(a.name)
@@ -392,6 +403,13 @@ def main():
     s.add_argument("name")
     s.add_argument("--tail", type=int, default=40)
     s.set_defaults(fn=cmd_restart)
+    s = sub.add_parser("stop")
+    s.add_argument("name")
+    s.set_defaults(fn=cmd_stop)
+    s = sub.add_parser("start")
+    s.add_argument("name")
+    s.add_argument("--tail", type=int, default=40)
+    s.set_defaults(fn=cmd_start)
     s = sub.add_parser("delete")
     s.add_argument("name")
     s.set_defaults(fn=cmd_delete)
