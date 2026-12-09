@@ -40,21 +40,28 @@
       " who writes its revisions). Its file is edited in the office suite because its field says ``office = true``; each",
       " save is a new version. Its workflow is dms-document (it replaces dms-review) and its states are draft, review,",
       " released and superseded (a proposal to supersede it is retiring): in-review is review, approved is released and",
-      " obsolete is superseded. The upgrade renames stored statuses and owners and takes each document up in its workflow."
+      " obsolete is superseded. The upgrade renames stored statuses and owners and takes each document up in its workflow.",
+      "12: templates: a document's author may mark it a Template (a .docx with fill-in fields). Once released, a document author",
+      " starts Fill a document template (dms-template-fill) on it: a person, or an agent holding the role, supplies the value of",
+      " each field (a JSON object keyed by the template's tags, held to them by the dms-template-values guard), Collabora fills",
+      " the file (NOVA_COLLABORA_URL or NOVA_COLLABORA_CONVERT_URL; without it a start is refused in words) and the result is",
+      " filed as a new draft document, kept by whoever started it and naming the template, which dms-document walks as any other.",
+      " New: the Document field template, the workflow, the skill dms-template-values, the actions dms.template-fields and",
+      " dms.fill-template, and lib/templates.py. No stored data changes: documents already filed have no template."
     ],
     "requires_core": "1.18",
     "id": "dms",
     "name": "Document control",
-    "version": "11",
+    "version": "12",
     "replaces": ["dms-review"],
     "changes": [
-      "A controlled document is now a page in the page tree: it has a keeper (who it was owned by) and may sit under",
-      "any page. Its states are Draft, In review, Released and Superseded (a proposal to retire it is Proposed for retirement);",
-      "what was in review, approved or obsolete is now in review, released or superseded, and its workflow is Control a",
-      "document (dms-document). Its file is edited in the browser because the field is an office file; each save is a new",
-      "version. The module's upgrade carries each document across. Versions approved before keep running as they were."
+      "A document can now be a template: a Word file (.docx) with fill-in fields. Its author marks it Template; once it is",
+      "released, a document author starts Fill a document template on it. A person, or an agent that holds the role, gives the",
+      "words for each field, Collabora fills the file, and the result is filed as a new draft document that names the template,",
+      "kept by whoever started it, and goes through the usual review and release. It needs Collabora (NOVA_COLLABORA_URL or",
+      "NOVA_COLLABORA_CONVERT_URL); without it the start is refused in words. New code (lib/templates.py) runs once reviewed."
     ],
-    "summary": "Controlled documents (policies, SOPs, forms) written in OpenDocument, approved, reviewed yearly, read and signed by those who must.",
+    "summary": "Controlled documents (policies, SOPs, forms) written in OpenDocument, approved, reviewed yearly, read and signed by those who must; a released Word template is filled into a new draft.",
     "shortcuts": ["Document"]
   },
   "roles": [

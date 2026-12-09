@@ -1,0 +1,117 @@
+{
+  "remark": [
+    "A companion started by hand on a released template (a Document marked Template, with a .docx file): it never moves the",
+    "template's status. The values are supplied by a person, or an agent that holds the role; the edge out fills the file",
+    "through Collabora and files a new draft document, which dms-document walks like any other (sent for review, approved by",
+    "a controller who did not write it). Written as states and edges (nova/states.py) whose states are none of the document's",
+    "statuses: they are this run's own stops. Not one_open_per: one template is filled for many documents."
+  ],
+  "id": "dms-template-fill",
+  "title": "Fill a document template",
+  "summary": [
+    "A document author fills a released template (a Word document with fill-in fields) into a new draft controlled document:",
+    "a person, or an agent that holds the role, supplies the value of each field, Nova has Collabora fill the file, and the result",
+    "is filed as a draft, kept by the author, that names the template and, if given, the record it is for. Document control's own",
+    "workflow takes it from there: review and release."
+  ],
+  "record": "Document",
+  "trigger": {
+    "remark": [
+      "Started by hand on a released template (its page offers it to a document author), and refused in words when it is not one,",
+      "is not in force, has no .docx file, or Collabora is not set up (the start guard: no run is made). Collabora is the",
+      "core's connection (NOVA_COLLABORA_URL or NOVA_COLLABORA_CONVERT_URL)."
+    ],
+    "starters": ["document-author"],
+    "where": "record.template == true and record.status == 'released'",
+    "where_says": "Only a released template is filled",
+    "start_guard": "dms.template-start"
+  },
+  "input": [
+    {
+      "name": "title",
+      "label": "Title of the new document",
+      "type": "string",
+      "required": true,
+      "help": "the draft is made with this title"
+    },
+    {
+      "remark": "of_record: the record it is for is anyone's, not about the same subject as the template",
+      "name": "for",
+      "label": "What it is for",
+      "type": "reference",
+      "target": ["Record"],
+      "of_record": false,
+      "help": "optional: the record the new document is for; it is named in the new document"
+    }
+  ],
+  "start": {
+    "to": "supplying",
+    "label": "Template chosen",
+    "do": [
+      {
+        "remark": "the template's fields and words, read once when it starts: what the doer is given and what the answer is held to",
+        "id": "fields",
+        "title": "Read the template's fields",
+        "action": "dms.template-fields",
+        "params": {
+          "template": "{{run.record}}"
+        }
+      }
+    ]
+  },
+  "state": [
+    {
+      "id": "supplying",
+      "label": "Waiting for the values",
+      "tone": "active",
+      "work": [
+        {
+          "remark": "role: a document author; an agent that holds it and the skill may take it. The answer is held to the template's fields (dms-template-values guard).",
+          "id": "supply",
+          "title": "Supply the values for the template's fields",
+          "kind": "task",
+          "role": "document-author",
+          "skill": "dms-template-values",
+          "risk": "low",
+          "due": "5d",
+          "escalate_to": "document-controller",
+          "people_role": "document-author",
+          "context": ["record:documents", "input", "fields"],
+          "instructions": [
+            "Give the words for each field of the template as one JSON object keyed by the field's tag (listed under the template's",
+            "fields, with the template's own words by each): {\"theme\": \"...\"}. A field that appears more than once gets the same words",
+            "each time; \"\" leaves a field blank. Pictures and check boxes are not filled."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "filed",
+      "label": "Filed as a new draft",
+      "tone": "done"
+    }
+  ],
+  "edge": [
+    {
+      "id": "fill",
+      "label": "Fill the template",
+      "from": "supplying",
+      "to": "filed",
+      "do": [
+        {
+          "remark": "keeper: whoever started it keeps the new draft, as a document the wiki-sop module files is kept by its starter",
+          "id": "file",
+          "title": "Fill the template and file a new draft document",
+          "action": "dms.fill-template",
+          "params": {
+            "template": "{{run.record}}",
+            "values": "{{supply.values}}",
+            "title": "{{input.title}}",
+            "record": "{{input.for}}",
+            "keeper": "{{run.started_by}}"
+          }
+        }
+      ]
+    }
+  ]
+}

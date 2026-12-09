@@ -1,0 +1,27 @@
+{
+  "remark": "A skill whose work is in no trade's words, so the organization's own rules for its agents are not put in front of it.",
+  "id": "dms-template-values",
+  "title": "Supply the values for a document template",
+  "organization_rules": false,
+  "instructions": [
+    "A controlled Word template has fill-in fields. Its fields are listed in what you read (fields): each has a tag, a name",
+    "(alias), what kind of words it takes, how many times it appears, and the template's own words by it (around). The",
+    "template's text is given as well (text), so you can see what each field is for.",
+    "Answer with one JSON object in values, keyed by each field's tag, with the words to put in that field as text: for example",
+    "{\"theme\": \"Hand hygiene\", \"owner\": \"Quality manager\"}. Give a value for every field listed and for no other tag; a",
+    "field with nothing to say is \"\" (it stays blank). A field that appears more than once gets the same words each time.",
+    "Write only what the input and the records you read say; never invent a name, a number, a date or a commitment. If you cannot",
+    "tell what a field wants, say so by leaving it \"\" rather than guessing. Pictures and check boxes are not listed: they stay as the",
+    "template has them."
+  ],
+  "output": [
+    {
+      "name": "values",
+      "label": "Values (JSON, keyed by each field's tag)",
+      "type": "text",
+      "required": true,
+      "max_length": 200000,
+      "help": "e.g. {\"theme\": \"Hand hygiene\"}: a text for every field of the template, \"\" to leave one blank"
+    }
+  ]
+}

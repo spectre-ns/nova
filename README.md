@@ -327,6 +327,9 @@ optional and off until you point Nova at a Collabora server; nothing about it is
   always read by Nova. A file over 25 MB is not sent, a conversion that takes over 60 seconds or fails is logged (the
   extension only) and the file is read by Nova when it can be, and a file that had no words is tried again after five
   minutes.
+- **Filling Word templates.** The same connection lists and fills the fill-in fields (content controls) of a `.docx`
+  (`/cool/extract-document-structure`, `/cool/transform-document-structure`): document control's templates use it
+  (`docs/dms.md`). Without Collabora set up, filling a template is refused in words.
 - An office attachment gets **Open** and **Edit together**; a record with a free attachment field gets **New
   document** (a blank text document, spreadsheet or presentation). The editor is a full page with the record's
   title, a way back, and who has it open.
@@ -450,6 +453,11 @@ policy owner reviews a module's code and another installs it (`nova module revie
   - **Its status is its workflow's:** each revision is walked from draft to review to released by `dms-document`. A
     document controller who did not write it signs the release, or returns it with the reason. Revising a released
     document numbers the next revision; superseding it is a controller's signed decision.
+  - **Templates:** a document's author may mark a Word file (.docx) with fill-in fields (content controls) as a
+    `template`. Once it is released, a document author starts **Fill a document template** (`dms-template-fill`) on it
+    (`docs/dms.md`): a person, or an agent that holds the role, gives the words for each field, Collabora fills the file,
+    and the result is filed as a new draft document that names the template, which `dms-document` then reviews and
+    releases. It needs Collabora (`NOVA_COLLABORA_URL` or `NOVA_COLLABORA_CONVERT_URL`).
   - **Periodic review:** a year after release, `dms-periodic-review` asks its keeper to sign that it is still right
     or to ask for a revision, which the document's own workflow opens. Staff sign that they have read it.
   - **Training:** a document may name who must read it (`trainees`: roles, or people). When a revision comes into

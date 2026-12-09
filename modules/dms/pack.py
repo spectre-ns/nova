@@ -1,5 +1,5 @@
 """Document control: what a document says about itself in a list, the actions that keep its training records, and demo
-data.
+data. Templates (a released Word file with fill-in fields, filled through Collabora into a new draft) are in lib/templates.py.
 
 Training (ISO 13485 6.2): a document says who must read it (``trainees``: roles, or people by member id). When a
 revision comes into force, each active person it names, or who holds a role it names, and has not signed that
@@ -282,6 +282,9 @@ UPGRADES = {"dms-documents-are-pages": upgrade_documents_to_pages}
 
 ACTIONS = {"dms.ask-trainees": act_ask_trainees, "dms.withdraw-training": act_withdraw_training,
            "dms.training-overdue": act_training_overdue, "dms.open-training": act_open_training}
+ACTIONS.update(lib.templates.ACTIONS)   # noqa: F821 - templates: filling a released Word template (lib/templates.py, run first)
+GUARDS = dict(lib.templates.GUARDS)   # noqa: F821
+STANDINS = dict(lib.templates.STANDINS)   # noqa: F821
 
 
 def demo(hub) -> None:
