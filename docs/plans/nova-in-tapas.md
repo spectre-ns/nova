@@ -18,9 +18,10 @@ Owner decisions (2026-12-08):
   are fine).
 - **MongoDB stays.**
 - Use **Tapas's and Nebari's shared services where possible**.
-- **Google Drive**: indexed by a **batch job** using an **organization-level token held in Tapas**; each indexed
-  document keeps its **access profile**, and a person only finds what that profile lets them read. Index
-  **everything members can see**. The Google client is **internal to the Workspace**.
+- **Google Drive**: a **live RAG search**, no index and no batch job: when an agent or a chat asks, Nova searches
+  Drive **as the person asking** with an **organization-level token held in Tapas**, reads the top files and hands
+  the best passages to the model. Google decides what each person can see; nothing from Drive is kept in Nova.
+  The Google client is **internal to the Workspace**. (This replaced an earlier batch-indexed design the same day.)
 - **People**: an **admin adds people** in Nova (matched by email on first visit); nobody else gets in.
 
 ## Target shape
@@ -30,10 +31,10 @@ browser ── Tapas gateway (Keycloak sign-in, sharing, X-Tapas-* headers)
               │  only gateway pods may reach app pods; Nova gets its own subdomain
               ▼
         Nova app (admin template `nova`: Nova image, port $PORT=8200, no files kept)
-              │                                       ▲ same owner, same secrets
-              ▼                                       │
-   namespace nova-data: MongoDB (our chart)     Tapas scheduled job on template `nova`:
-     db nova_<app>, db nova_<app>_anchors          `nova drive index` hourly ──► Google APIs
+              │                          └──► Google Drive API, as the person asking (live RAG search)
+              ▼
+   namespace nova-data: MongoDB (our chart)
+     db nova_<app>, db nova_<app>_anchors
               ▲
               └── Tapas Helm value allowNamespaces: [nova-data, <llm-serving ns>]
 ```
@@ -42,9 +43,8 @@ browser ── Tapas gateway (Keycloak sign-in, sharing, X-Tapas-* headers)
 |---|---|---|
 | Keycloak via Tapas sign-in | who the person is | `X-Tapas-Id/-Email/-Name` headers into Nova |
 | Tapas sharing | who reaches Nova at all | `PUT /api/workspaces/{name}/sharing` to a group |
-| Tapas templates | packaged Nova: pinned image, pull secrets, HTTP readiness, jobs | admin `PUT /api/templates/nova` |
-| Tapas secrets | Mongo URLs, `NOVA_SECRET`, model keys, Google key | bound by name to the app and the jobs |
-| Tapas jobs | Drive index batch: schedule, history, logs | `POST /api/jobs` on template `nova` |
+| Tapas templates | packaged Nova: pinned image, pull secrets, HTTP readiness | admin `PUT /api/templates/nova` |
+| Tapas secrets | Mongo URLs, `NOVA_SECRET`, model keys, Google key | bound by name to the app |
 | Tapas app log view | Nova's stdout logs | built in |
 | Nebari Longhorn backups | Mongo volume backups | Mongo PVC on Longhorn |
 | Nebari llm-serving-pack | in-cluster models (optional) | Nova's `litellm/<model>` provider; its namespace in `allowNamespaces` |
@@ -123,12 +123,11 @@ Check-in after Phase 1.
 - `deploy/tapas/tapas-values.yaml`: Tapas values to add: `networkPolicy.egress.allowNamespaces` (`nova-data`, plus
   the llm-serving namespace if used) and subdomain app addresses.
 - `deploy/tapas/nova.template.json`: admin template `nova`: kind `custom`, pinned Nova image (gets platform pull
-  secrets), port 8200, `basePath`, `appLogin: Disabled`, `maxSharing: Restricted`, `readinessPath: /healthz`,
-  `jobs.engines: [command]`. If Tapas refuses jobs on an app template, split into `nova` and job-only `nova-jobs`.
+  secrets), port 8200, `basePath`, `appLogin: Disabled`, `maxSharing: Restricted`, `readinessPath: /healthz`.
 - `nova tapas deploy` (new `nova/tapas.py` + subcommand in `cli.py` `main` ~1097): with the owner's Tapas token it
   creates secrets (`POST /api/secrets`), the app (`POST /api/workspaces`, template `nova`, env by secret,
-  `idleStopMinutes: 0`, `apiAccess: None`, `NOVA_TAPAS_OWNER`), sharing (`PUT …/sharing`) and the scheduled jobs
-  (`POST /api/jobs`; jobs and secrets share the owner). With an admin token it also writes the template.
+  `idleStopMinutes: 0`, `apiAccess: None`, `NOVA_TAPAS_OWNER`) and sharing (`PUT …/sharing`). With an admin
+  token it also writes the template.
   Idempotent; prints the app URL.
 - `docs/tapas.md`: install, upgrade (template image bump), backups, each secret.
 - Local test bed: Tapas `deploy/compose` (k3s) with `JAVO_PORT=8090` in its gitignored `.env`, subdomain mode, a
@@ -136,35 +135,33 @@ Check-in after Phase 1.
 
 Check-in after Phase 2.
 
-## Phase 3: Drive index from an organization token
+## Phase 3: Google Drive RAG search
 
-- **Credential**: a Google service account with domain-wide delegation (`drive.readonly`,
-  `admin.directory.group.readonly`); key in Tapas secret `nova-google`, bound to the job and the app. A Workspace
-  super admin grants the delegation once.
+- **Credential**: a Google service account with domain-wide delegation, scope `drive.readonly` only; key in Tapas
+  secret `nova-google`, bound to the app. A Workspace super admin grants the delegation once. Every call
+  impersonates the person asking, so Google applies that person's own access.
 - **Signing** the service-account assertion (RS256) without a new dependency: a PKCS#1 v1.5 signer on Python's
-  `pow()` with a DER key reader in `nova/integrations/google.py`, tested against `openssl dgst -sign`. Nothing is
-  encrypted at rest, so no cipher is needed.
+  `pow()` with a DER key reader in `nova/integrations/google.py`, tested against `openssl dgst -sign`. Access tokens
+  are cached in memory per person until they expire; nothing is stored.
 - **`outside.Service`** (`nova/outside.py:115`): per-call bearer token, form-encoded POST, bytes mode with a cap;
   calls still recorded through `hub.outside` (hub.py:1160).
-- **`nova drive index`** (CLI, a Tapas job hourly, `concurrency: Forbid`; also a pack `TICK` for local dev):
-  1. For each active member with a Workspace email, impersonate them; first run `files.list`
-     (`includeItemsFromAllDrives`), later `changes.list` from a page token kept per member.
-  2. Per file, the **access profile** from `permissions.list` (`supportsAllDrives`, inherited shared-drive members
-     included): `{users, groups, domains, anyone}`. Trashed files skipped.
-  3. Text: Docs/Slides export `text/plain`, Sheets `text/csv`, PDFs through pypdf, size cap, other binaries skipped;
-     stored in GridFS by SHA-256 so `index_doc`/`_blocks` (sources.py:403-444) work unchanged.
-  4. Groups found in profiles expanded once per run with the Directory API into `drive_groups`.
-  5. Deleted files, and files no member can read any more, leave the index.
-- **Index model**: source kind `drive:` in `nova/sources.py` (`KINDS` :41, `parse_source` :183, `resolve` :286,
-  `describe` :566); `source_docs` gains `drive_id`, `access`, `modified`; new `drive_state` and `drive_groups`; all
-  in `SHAPES`/`INDEXES` (`nova/db.py`).
-- **Access at answer time** (sources.py's rule kept): `readable()` (:307) passes a `drive:` doc when the person's
-  email is in `users` or an expanded group, their domain is in `domains`, or `anyone` is set ("anyone with the link"
-  counts as every member). Ranking statistics only over readable docs (`_rank` :484, `search` :522). An agent reads
-  with the access of the person its item is for. Before passages are shown, one live `files.get` impersonating the
-  asker confirms access (cached 5 minutes).
-- UI: a "Google Drive" source for agents and chat (`drive:all` or one shared drive); last run, file count and errors
-  on the admin page.
+- **A live `drive:` source** in `nova/sources.py` (`KINDS` :41, `parse_source` :183, `describe` :566), written
+  `drive:all` or `drive:<shared drive id>`. Agents and chat already search and read sources through the
+  `sources_search` and `sources_read` tools (:685, :693); for `drive:` specs:
+  1. **Retrieve**: `files.list` as the asker with `fullText contains` clauses built from the query's terms
+     (`tokens` :92; all terms first, any term if too few hits), `corpora=allDrives`, trashed files left out; the top
+     8 files.
+  2. **Read**: Docs/Slides export `text/plain`, Sheets `text/csv`, PDFs through pypdf; size cap per file, a time
+     budget per search, other binaries skipped. Exported text is cached in process memory by file id and modified
+     time (a few minutes, a size cap), never written to Mongo.
+  3. **Rank**: split with `passages` (:130) and score those passages with the same BM25 as `_rank` (:484), worked
+     over the fetched passages in memory; merge with indexed record hits in `search` (:522) and return the best,
+     each citing the file name and its Drive link.
+  4. `sources_read` on a Drive hit reads that file part live, again as the asker.
+- **Whose access**: in chat, the person chatting; for agent work, the person the item is for (as `readable` does
+  for records, :307). A member with no Workspace email gets no Drive results.
+- UI: "Google Drive" offered as a source on agents and in chat; a Drive error shows as a plain note in the answer,
+  not a failure.
 
 Check-in after Phase 3.
 
@@ -173,8 +170,8 @@ Check-in after Phase 3.
 On the k3s Tapas: Mongo chart installed; template and `nova tapas deploy`; the owner's first visit makes them
 owner; an invited second user binds by email; an uninvited user gets the 403 page; sharing to a group; forms, chat
 and live updates work on the subdomain; an app restart keeps everything; Mongo refuses other users' pods; a workflow
-walked with agents on Anthropic; the Drive job runs against the fake Google server (the real Workspace once
-delegation is granted). Then merge `tapas-app` to main and push.
+walked with agents on Anthropic; a chat question answered from Drive against the fake Google server, and against
+the real Workspace once delegation is granted, with two people seeing different results. Then merge `tapas-app` to main and push.
 
 ## Phase 5 (separate approval): Nova as a Tapas connector
 
@@ -195,7 +192,8 @@ seccomp blocks user namespaces for app sandboxes; no MCP tool to create an app; 
 - 1C: sandbox tests with the boundary forced off.
 - 1E (if built): prefix tests on `make_handler` (port 0) and `tests/test_answer_in_browser.py` behind a prefixing proxy.
 - Phase 2: `nova tapas deploy` against a fake Tapas API; `helm lint` and `helm template` on the chart.
-- Phase 3: `tests/test_outside.py`, `tests/test_source_agents.py`, new `tests/test_drive_index.py` with a fake
-  Google server (like `tests/fake_github.py`); the signer checked against openssl.
+- Phase 3: `tests/test_outside.py`, `tests/test_source_agents.py`, new `tests/test_drive_search.py` with a fake
+  Google server (like `tests/fake_github.py`) that answers per impersonated person; the signer checked against
+  openssl.
 - Tests use `scripts/test-mongo.sh` Mongo and the standin model; only the tests each change needs.
 - End to end: the Phase 4 walk.
