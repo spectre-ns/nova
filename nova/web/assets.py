@@ -6474,6 +6474,49 @@ margin:4px 0 0;padding:8px 10px;background:var(--sunken);border:1px solid var(--
 
 CSS = CSS + RECWORK_CSS
 
+# a record's page: the header, the workflow strip, the open work, its content, then the tabs; one column, no side
+RECPAGE_CSS = r"""
+.wf-strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 12px;padding:10px 14px;border:1px solid var(--border);border-radius:6px;background:var(--sunken)}
+ol.wfs{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 32px;flex:1 1 auto;min-width:0}
+.wfs>li{display:flex;flex-direction:column;align-items:flex-start;gap:4px;position:relative;min-width:0}
+.wfs-k{font-size:11px;line-height:16px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle)}
+@media (min-width:700px){.wfs>li+li::before{content:"\203A";content:"\203A" / "";position:absolute;left:-20px;top:17px;font-size:20px;line-height:20px;color:var(--subtle)}}
+.wfs-ring{display:inline-flex;padding:2px;border:2px solid var(--brand);border-radius:6px}
+.wfs-came .loz{opacity:.75}
+ul.wfs-moves{display:flex;flex-wrap:wrap;gap:10px 20px;list-style:none;margin:0;padding:0}
+.wfs-moves>li{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin:0}
+.wfs-do{display:flex;flex-wrap:wrap;gap:4px}.wfs-do form.inline{margin:0}
+.wfs-end{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-left:auto}
+.wfs-starts{display:flex;flex-wrap:wrap;gap:8px}
+.wfs-later{flex-basis:100%}.wfs-later p{margin:0}
+.rw-not{margin:0 0 12px}
+.rw-starts{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.rec-page{display:flex;flex-direction:column;gap:20px;margin:16px 0 28px}
+.rec-page>*{margin-top:0;margin-bottom:0}
+.rec-page>.prose{max-width:820px}
+.rec-toc{border:1px solid var(--border);border-radius:3px;padding:6px 12px;max-width:820px}.rec-toc>summary{cursor:pointer;color:var(--subtle);font-size:13px}
+.rec-files{display:flex;flex-direction:column;gap:16px}
+.rec-file{margin:0}.rec-file-head{margin:0 0 6px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
+.doc-frame{display:block;width:100%;height:78vh;min-height:420px;border:1px solid var(--border);border-radius:4px;background:var(--surface)}
+.doc-image{display:block;max-width:100%;height:auto;border:1px solid var(--border);border-radius:4px}
+.rec-file-box{border:1px solid var(--border);border-radius:6px;background:var(--sunken);padding:12px 16px}.rec-file-box p{margin:0}.rec-file-box p+p{margin-top:4px}
+.rec-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;align-items:start}
+.rec-cards>section{background:var(--surface);border:1px solid var(--border);border-radius:3px;padding:12px 16px;min-width:0}
+.rec-cards>section>*:first-child{margin-top:0}.rec-cards>section>:last-child{margin-bottom:0}
+.rec-cards h2,.rec-fact h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle);margin:0 0 4px}
+.rec-cards .count{font-size:12px;line-height:16px;background:var(--neutral);color:var(--fg);border-radius:8px;padding:0 6px;margin-left:4px;letter-spacing:0}
+#tabs{scroll-margin-top:72px}
+.rec-tab{margin:0 0 24px}
+.rec-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-top:24px;align-items:start}
+.rec-fact{border:1px solid var(--border);border-radius:3px;padding:12px 16px;background:var(--surface);min-width:0}
+.rec-fact p{margin:0 0 4px}.rec-fact ul.followers{margin:0;padding:0}.rec-fact ul.followers li{margin:0 0 2px}
+.rec-fact form.inline{margin-top:8px}
+dl.facts{display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin:0}dl.facts dt{color:var(--subtle);font-size:12px;margin-top:6px}dl.facts dt:first-child{margin-top:0}dl.facts dd{margin:0;overflow-wrap:anywhere}
+.rw-ends{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px}
+@media (max-width:640px){.wf-strip{padding:8px 10px}.doc-frame{height:70vh;min-height:360px}.wfs-end{margin-left:0}}
+"""
+CSS = CSS + RECPAGE_CSS
+
 STRUCTURE_CSS = """
 .st-layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start}
 @media (max-width:1000px){.st-layout{grid-template-columns:1fr}}
@@ -8031,6 +8074,55 @@ font-size:13px;line-height:20px;overflow-wrap:anywhere}
 @media print{.chat-dock{display:none}}
 """
 CSS = CSS + CHAT_CSS
+
+# ---- the sign-in pages (no one signed in): a card on a quiet page, the demo picker's people as cards (``App.layout``,
+# ``page_pick`` in tapas_pages.py, ``page_login`` in server.py). Everything is under ``body.auth`` or ``.pick-*``.
+AUTH_CSS = r"""
+body.auth{background:var(--sunken)}
+body.auth .auth-main{min-height:100vh;box-sizing:border-box;display:flex;align-items:flex-start;justify-content:center;
+padding:max(24px,8vh) 16px 48px}
+.auth-card{width:100%;max-width:440px;box-sizing:border-box;background:var(--raised);border-radius:8px;
+box-shadow:var(--shadow-raised);padding:32px}
+.auth-card.wide{max-width:760px}
+.auth-brand{display:flex;flex-direction:column;align-items:center;gap:8px;margin:0 0 20px;text-align:center}
+.auth-mark{display:block;width:40px;height:40px;border-radius:9px}
+.auth-org{font-size:14px;line-height:20px;font-weight:600;color:var(--subtle);overflow-wrap:anywhere}
+.auth-card h1{font-size:24px;line-height:28px;text-align:center;margin:0 0 16px}
+.auth-card h2{font-size:14px;line-height:20px;margin:0 0 4px}
+.auth-card form.card{box-shadow:none;background:transparent;padding:0;margin:0;display:grid;gap:12px}
+.auth-card form.card label{margin:0}
+.auth-card form.card p{margin:0}
+.auth-card button.auth-submit{width:100%;height:36px;margin-top:4px}
+.auth-card .error{margin:0 0 16px}
+.auth-card.wide>form.card,.auth-card.wide>.auth-note,.auth-card.wide>.error{max-width:380px;margin-left:auto;margin-right:auto}
+.auth-lead{text-align:center;margin:0 0 20px}
+.auth-note{font-size:12px;line-height:16px;margin:16px 0 0;text-align:center}
+.auth-dev{border-top:1px solid var(--border-soft,var(--neutral-hover));margin-top:24px;padding-top:20px}
+.auth-dev h2{text-align:center}.auth-dev>p{font-size:12px;line-height:16px;text-align:center;margin:0 0 16px}
+.pick-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(216px,1fr));gap:12px}
+.pick-grid.roomy{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+.pick-grid form{margin:0;display:flex}
+.pick-card{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:12px;width:100%;min-width:0;padding:12px;
+border-radius:6px;background:var(--raised);box-shadow:0 0 0 1px var(--card-edge);color:var(--fg);cursor:pointer;
+font:inherit;transition:background .12s,box-shadow .12s}
+.pick-card:hover{background:var(--neutral);box-shadow:0 0 0 1px var(--border-bold)}
+.pick-card:active{background:var(--neutral-hover)}
+.pick-card:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.pick-card .av{width:36px;height:36px;font-size:13px}
+.pick-text{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.pick-name{display:flex;align-items:center;gap:6px;min-width:0;font-weight:600;font-size:14px;line-height:20px}
+.pick-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick-name .badge{flex:none;font-weight:400}
+.pick-role{font-size:12px;line-height:16px;color:var(--subtlest);display:-webkit-box;-webkit-line-clamp:2;
+-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+a.pick-card:hover{text-decoration:none;color:var(--fg)}
+@media (max-width:560px){
+  body.auth .auth-main{padding:16px 12px 32px}
+  .auth-card,.auth-card.wide{padding:20px 16px;box-shadow:none;background:var(--raised)}
+  .pick-grid,.pick-grid.roomy{grid-template-columns:1fr}
+}
+"""
+CSS = CSS + AUTH_CSS
 
 # first in the script: what the page says about the app's prefix (``prefix.py``), or addresses as they are
 from .prefix import JS_SHIM  # noqa: E402

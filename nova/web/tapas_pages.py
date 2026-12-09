@@ -197,14 +197,15 @@ class TapasPages:
         err = f'<div class="error" role="alert">{e(error)}</div>' if error else ""
         tiles = "".join(
             f'<form method="post" action="/pick"><input type="hidden" name="member" value="{e(m["id"])}">'
-            f'<button class="tile" style="width:100%;text-align:left"><div class="foot" style="gap:10px">{self._av(m)}'
-            f'<div><b>{e(m["name"])}</b><div class="muted" style="font-size:12px">{e(self._role_words(m["roles"]))}'
-            f'</div></div></div></button></form>' for m in self.hub.demo_people())
-        body = (f'{err}<p>This is a demo. You are signed in through Tapas as '
-                f'<b>{e(who.name or who.user or who.id)}</b>; pick who you act as here. Signing asks for a passphrase '
-                f'only if the person you pick has set one.</p>'
-                f'<div>{tiles}</div>')
-        return self.layout(req, "Who are you acting as?", body)
+            f'<button class="pick-card">{self._av(m)}<span class="pick-text"><span class="pick-name"><span class="pick-nm">{e(m["name"])}</span></span>'
+            f'<span class="pick-role" title="{e(self._role_words(m["roles"]))}">{e(self._role_words(m["roles"]))}'
+            f'</span></span></button></form>' for m in self.hub.demo_people())
+        body = (f'{err}<p class="auth-lead">You are signed in through Tapas as <b>{e(who.name or who.user or who.id)}</b>. '
+                f'Pick who to act as in this demo.</p>'
+                f'<div class="pick-grid">{tiles}</div>'
+                f'<p class="auth-note muted">This is a demo. Signing asks for a passphrase only if the person you pick '
+                f'has set one.</p>')
+        return self.layout(req, "Who are you acting as?", body, wide=True)
 
     def post_pick(self, req):
         from .server import Redirect, Rendered
@@ -222,7 +223,7 @@ class TapasPages:
         the button that signs out, a POST."""
         self.tapas_viewer(req["headers"])
         body = ('<p>Signing out forgets who you picked, and you pick again.</p>'
-                '<form method="post" action="/logout"><button class="primary">Sign out and pick again</button></form>')
+                '<form method="post" action="/logout"><button class="primary auth-submit">Sign out and pick again</button></form>')
         return self.layout(req, "Act as someone else", body)
 
     def post_unpick(self, req):

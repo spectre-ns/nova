@@ -600,6 +600,17 @@ def test_the_picker_lists_people_and_no_agents(hub, picker):
     assert hub.members("agent")
 
 
+def test_the_picker_is_a_card_of_person_cards_each_its_own_post_form(hub, picker):
+    page = Viewer(App(hub)).get("/pick")[1]
+    assert 'class="auth"' in page and 'class="auth-card wide"' in page and 'src="/static/nova.svg"' in page
+    assert "<h1>Who are you acting as?</h1>" in page and "Pick who to act as in this demo" in page
+    people = [m for m in hub.members("person") if m["status"] == "active"]
+    forms = re.findall(r'<form method="post" action="/pick"><input type="hidden" name="member" value="([^"]+)">'
+                       r'<button class="pick-card">', page)
+    assert people and set(forms) == {m["id"] for m in people} and len(forms) == len(set(forms))  # one card, one form, each
+    assert 'class="tile"' not in page and "width:100%" not in page  # no default button stretched with inline styling
+
+
 def test_the_pick_is_kept_per_tapas_name_and_signing_out_clears_it(hub, picker):
     app = App(hub)
     v, other = Viewer(app), Viewer(app, who=BOB)

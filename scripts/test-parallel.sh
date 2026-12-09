@@ -44,7 +44,7 @@ mkdir "$out/snapshots"
 name=nova-test-mongo-shared
 cleanup() { rm -rf "$out/snapshots"; }
 trap cleanup EXIT INT TERM
-if ! flock "$lock.mongo" env NOVA_TEST_MONGO=$name NOVA_TEST_MONGO_PORT=auto NOVA_TEST_MONGO_CACHE_GB="${NOVA_TEST_MONGO_CACHE_GB:-2}" \
+if ! flock "$lock.mongo" env NOVA_TEST_MONGO=$name NOVA_TEST_MONGO_PORT=auto NOVA_TEST_MONGO_CACHE_GB="${NOVA_TEST_MONGO_CACHE_GB:-1}" \
     scripts/test-mongo.sh >"$out/mongo.log" 2>&1; then
   cat "$out/mongo.log" >&2; echo "The tests' MongoDB did not start" >&2; exit 1
 fi

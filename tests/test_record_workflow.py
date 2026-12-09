@@ -271,14 +271,14 @@ def test_a_visit_is_checked_in_from_two_hours_before_and_marked_a_no_show_only_o
     for to in ("noshow", "arrived"):
         with pytest.raises(Invalid, match="opens at"):
             hub.update_record(jo, ref, {"status": to})
-    side = page().split('class="rw-moves"', 1)[1].split("</div>", 1)[0]
+    side = page().split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
     assert 'value="noshow"' not in side and 'value="arrived"' not in side
     assert "Check in from Tue 09 Mar 09:00" in side and "Mark no-show from Tue 09 Mar 11:00" in side
     _at_the_visit(hub, ref, -60)  # an hour before: checked in early, still not missed
-    side = page().split('class="rw-moves"', 1)[1].split("</div>", 1)[0]
+    side = page().split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
     assert 'value="arrived"' in side and 'value="noshow"' not in side and "Mark no-show from 11:00" in side
     _at_the_visit(hub, ref, 10)  # ten minutes late: either
-    side = page().split('class="rw-moves"', 1)[1].split("</div>", 1)[0]
+    side = page().split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
     assert re.search(r'data-confirm="The patient will be messaged[^"]*the 11:00 slot freed[^"]*">Mark no-show…', side)
     hub.update_record(jo, ref, {"status": "noshow"})
     assert _status(hub, ref) == "noshow"
@@ -574,11 +574,11 @@ def test_the_patient_stepping_out_is_a_side_move_named_as_an_action(hub):
     run, ref = _to_the_visit(hub, amara)
     page = lambda: App(hub, dev=False).page_record({"me": amara, "query": {}, "path": "/records/" + ref},
                                                    *ref.split("/", 1))
-    side = page().split('class="rw-moves"', 1)[1].split("</div>", 1)[0]
+    side = page().split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
     assert re.search(r'<button class="secondary"[^>]*>Patient stepped out</button>', side)
     assert 'class="primary"' not in side
     hub.update_record(amara, ref, {"status": "onleave"})
-    side = page().split('class="rw-moves"', 1)[1].split("</div>", 1)[0]
+    side = page().split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
     # back from it, the visit's work waits again: the move asks who does it, so it opens its screen
     assert ">Patient is back…</a>" in side and 'class="primary"' not in side
     hub.update_record(amara, ref, {"status": "in-progress"})
@@ -781,9 +781,9 @@ def test_referrals_written_in_the_note_are_records_of_their_own_walked_by_the_re
     from nova.web.server import App
     app = App(hub, dev=False)
     page = app.page_record({"me": amara, "query": {}, "path": "/records/" + ref}, *ref.split("/", 1))
-    # in the page's main column, before the side panel: what was started from the visit, and where each one is
+    # in the page's content, before its tabs: what was started from the visit, and where each one is
     started = page.index("Started from this visit")
-    assert started < page.index('class="issue-side"') and f'/referrals/{kids[0]["ref"].split("/")[1]}"' in page[started:] and "Letter to finalize" in page
+    assert started < page.index('<nav class="tabs"') and f'/referrals/{kids[0]["ref"].split("/")[1]}"' in page[started:] and "Letter to finalize" in page
     from nova.visibility import Viewer
     viewer = Viewer(hub, amara)
     stuck, rank = app._child_work({**kids[0]["run"], "steps": {"draft": {"state": "failed"}}}, viewer)
@@ -795,8 +795,8 @@ def test_referrals_written_in_the_note_are_records_of_their_own_walked_by_the_re
     back = app.page_record({"me": amara, "query": {}, "path": "/records/" + kids[0]["ref"]},
                            *kids[0]["ref"].split("/", 1))
     assert "Made for" in back and ref.split("/", 1)[1] in back
-    from test_projects_polish import _side_children
-    side = back.split('<aside class="issue-side">', 1)[1].split("</aside>", 1)[0]
+    from test_projects_polish import _cards, _side_children
+    side = _cards(back)
     mine = [k for k in _side_children(side) if "Made for" in k]  # the line is in a card, not a bare paragraph
     assert len(mine) == 1 and mine[0].startswith('<section class="side-block"><p class="wp-parent">')
     assert all(k.startswith('<section class="side-block">') for k in _side_children(side))

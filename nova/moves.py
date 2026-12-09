@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 
 from . import expr, schema, visibility
-from .store import ASC
+from .store import ASC, DESC
 
 
 class MovesMixin:
@@ -383,6 +383,27 @@ class MovesMixin:
                         "sign": t.get("sign"), "comment": t.get("comment", False), "forward": t["to"] == forward,
                         **({"does": opened[2].title} if opened and self.step_makes_move(opened[2], t["to"]) else {})})
         return {"state": cur, "state_label": rt.state_label(cur), "may": may, "may_not": may_not}
+
+    def came_from(self, viewer: dict, ref: str) -> str | None:
+        """The state a record was in before the one it is in now, from its history: where its latest move into the
+        state it holds came from. None for a record that has never moved, or that sits in a state no move brought it
+        to. Read as the viewer may read the record (a record out of their reach is refused as everywhere)."""
+        rtype, _, rid = ref.partition("/")
+        rt = self._type(rtype)
+        if not rt.lifecycle:
+            return None
+        self.require_reach(viewer, ref)  # a record out of their reach is refused, as reading it is
+        raw = self.records.read(rtype, rid)
+        if raw is None:
+            return None
+        now = schema.first(raw, rt.lifecycle["path"])
+        for ev in self.db.events.find({"subject": {"$in": self.refs_of(ref)}, "action": "record.transitioned"},
+                                      sort=[("seq", DESC)], limit=20, fields=["seq", "data.from", "data.to"]):
+            data = ev.get("data") or {}
+            if data.get("to") == now:
+                before = data.get("from")
+                return before if before and before != now else None
+        return None
 
     # ------------------------------------------------------------------ the record's history in words
     def _who(self, names: dict, mid) -> str:

@@ -100,15 +100,18 @@ def test_a_project_s_page_opens_on_its_board_and_its_details_are_the_next_tab(fi
     tok = token(firm, "lee")
     code, page = call(web, "GET", f"/records/{proj}", tok)
     assert code == 200
-    tabs = re.findall(r'<a href="\?tab=([^"]+)"( aria-current=page)?>([^<]+)</a>', page.split('<nav class="tabs"', 1)[1]
+    tabs = re.findall(r'<a href="\?tab=([^"#]+)#tabs"( aria-current=page)?>([^<]+)</a>', page.split('<nav class="tabs"', 1)[1]
                       .split("</nav>", 1)[0])
-    assert [t[2] for t in tabs][:2] == ["Board", "Details"], tabs
-    assert tabs[0][1] and not tabs[1][1]  # the board is the one open
-    first = page.index("Issues by status")
-    assert first < page.index("Alpha") and "<table class='kv'>" not in page and "Rebuild the public website" not in page
-    assert '<div class="issue wide">' in page  # it has the page's width; the side column is below it
+    assert [t[2] for t in tabs][:2] == ["Details", "Signatures"], tabs  # the board leads the page; it is no tab
+    assert tabs[0][1] and not tabs[1][1]  # Details is the one open
+    above, tab = page.split('<nav class="tabs"', 1)
+    assert "Issues by status" in above and above.index("Issues by status") < above.index("Alpha")  # the board, as content
+    assert "<table class='kv'>" in tab and "Rebuild the public website" in above  # its text is content; fields are the Details
+    assert 'issue-side' not in page and 'class="issue' not in page  # one column, no side
     code, details = call(web, "GET", f"/records/{proj}?tab=details", tok)
-    assert "<table class='kv'>" in details and "Issues by status" not in details
+    assert "<table class='kv'>" in details.split('<nav class="tabs"', 1)[1]
+    code, same = call(web, "GET", f"/records/{proj}?tab=view-project-management-board", tok)  # the lead view's old tab
+    assert "<table class='kv'>" in same.split('<nav class="tabs"', 1)[1]
     code, edit = call(web, "GET", f"/records/{proj}?edit=1", tok)  # Edit still opens the form
     assert 'class="card stack editing"' in edit and "Issues by status" not in edit
 

@@ -1144,16 +1144,18 @@ def test_the_sync_s_work_is_named_in_words_on_the_banner_and_in_history_and_the_
     sync(gh)
     pr = f"GitHubPullRequest/{prs(gh)[7]['id']}"
     seen = 0
+    from test_web import call, token
     for ref in (pr, s):
-        page = page_of(gh, ghweb, ref, "lee")
-        assert "tick:" not in page, "no raw actor id on the page"
-        seen += page.count("GitHub sync")
+        for tab in ("", "?tab=history"):  # the page, and its History (where what a move ran is recapped)
+            code, page = call(ghweb, "GET", f"/records/{ref}{tab}", token(gh, "lee"))
+            assert code == 200 and "tick:" not in page, "no raw actor id on the page"
+            seen += page.count("GitHub sync")
     assert seen, "the sync is named where it acted (banner, History)"
     assert "GitHub sync" in gh.actor_words("tick:github.sync")
     assert gh.actor_words("tick:project-management.nothing") == "Scheduled work (project-management)"   # no name given: its module
     assert gh.actor_words("clock") == "Nova" and gh.actor_words("lee") is None
     page = page_of(gh, ghweb, pr, "lee")
-    assert "Pull request, kept with GitHub<br>" in page                             # the class's own name, not lowercased
+    assert "<dt>Kept with</dt><dd>GitHub</dd>" in page.split('<nav class="tabs"', 1)[1]  # the class's own name, not lowercased
     from nova.web.server import App
     app = App(gh, dev=False)
     assert app._class_in_a_sentence("github") == "GitHub"                         # a capital inside a word stays

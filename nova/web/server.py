@@ -867,10 +867,13 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
 
     # ================================================================================================ pages
     def layout(self, req, title: str, body: str, *, crumbs=(), actions: str = "", subnav: str = "",
-               heading: bool = True, above: str = "", status: str = "", bleed: bool = False, dock: bool = True) -> str:
+               heading: bool = True, above: str = "", status: str = "", bleed: bool = False, dock: bool = True,
+               wide: bool = False) -> str:
         """A page. ``status``: what sits beside its title (a record's state, who holds it, when it is due).
         ``bleed``: the page fills the window under the top bar, with no heading row and no padding (the full-window
-        chat, which brings its own); ``dock``: the floating chat button (off where the page is the chat)."""
+        chat, which brings its own); ``dock``: the floating chat button (off where the page is the chat). A page for
+        no one signed in is a card on a quiet page (``AUTH_CSS``): Nova's mark, the organization, the heading, the
+        body; ``wide``: a wider card (the demo's picker)."""
         me = req.get("me")
         p = self.hub.organization
         name = p.get("name", "Nova")
@@ -889,8 +892,11 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 f'{status}{f"<div class=actions>{actions}</div>" if actions else ""}</div>{body}')
         mark = f'<span class="mark">{e(self._code())}</span>'
         if not me:
-            return (head + f'<header class="top"><span class="logo">{mark}{e(name)}</span></header>'
-                    f'<main style="max-width:560px;margin:0 auto">{page}</main></body></html>')
+            return (head.replace("<body>", '<body class="auth">') +
+                    f'<main class="auth-main"><div class="auth-card{" wide" if wide else ""}">'
+                    f'<header class="auth-brand"><img class="auth-mark" src="/static/nova.svg" alt="" width="40" height="40">'
+                    f'<span class="auth-org">{e(name)}</span></header>'
+                    f'<h1>{keep_dates(title)}</h1>{body}</div></main></body></html>')
         if self._is_admin(req, me):
             return head + self._admin_shell(req, me, mark, name, page)
         side = self._sidebar(req, me)
@@ -1457,14 +1463,16 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             raise Redirect(nxt, f"nova_as={urllib.parse.quote(q['as'])}; Path=/; HttpOnly; SameSite=Strict")
         dev = ""
         if self.dev:
-            rows = "".join(f'<a class="tile" href="/login?as={e(m["id"])}"><div class="foot" style="gap:10px">'
-                           f'{self._av(m)}<div><b>{e(m["name"])}</b> <span class="badge {m["kind"]}">{m["kind"]}</span>'
-                           f'<div class="muted" style="font-size:12px">{e(self._role_words(m["roles"]))}</div></div></div></a>'
+            rows = "".join(f'<a class="pick-card" href="/login?as={e(m["id"])}">{self._av(m)}<span class="pick-text">'
+                           f'<span class="pick-name"><span class="pick-nm">{e(m["name"])}</span> <span class="badge {m["kind"]}">{m["kind"]}</span></span>'
+                           f'<span class="pick-role" title="{e(self._role_words(m["roles"]))}">'
+                           f'{e(self._role_words(m["roles"]))}</span></span></a>'
                            for m in self.hub.members() if m["status"] == "active" and m["kind"] != "service")
-            dev = (f'<h2>Dev mode: sign in as</h2><p class="muted">Signing asks for the signer\'s passphrase, as it '
-                   f'does in use. Here only, someone who has set none leaves it empty; set one under Your '
-                   f'passphrase (from your name at the top of the page) to sign with it.</p><div>{rows}</div>')
-        return self.layout(req, "Sign in", self._login_form() + dev)
+            dev = (f'<section class="auth-dev"><h2>Dev mode: sign in as</h2><p class="muted">Signing asks for the signer\'s '
+                   f'passphrase, as it does in use. Here only, someone who has set none leaves it empty; set one under '
+                   f'Your passphrase (from your name at the top of the page) to sign with it.</p>'
+                   f'<div class="pick-grid roomy">{rows}</div></section>')
+        return self.layout(req, "Sign in", self._login_form() + dev, wide=bool(dev))
 
     def _login_form(self, member: str = "", error: str = "") -> str:
         err = f'<div class="error" role="alert">{e(error)}</div>' if error else ""
@@ -1472,8 +1480,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 f'<label>Your member id<input name="member" value="{e(member)}" autocomplete="username" required '
                 f'autocapitalize="none" spellcheck="false"></label>'
                 f'<label>Your passphrase<input name="passphrase" type="password" autocomplete="current-password" '
-                f'required></label><button>Sign in</button></form>'
-                f'<p class="muted">No passphrase yet, or forgotten it? {self._admins_who_help()} gives you a '
+                f'required></label><button class="primary auth-submit">Sign in</button></form>'
+                f'<p class="muted auth-note">No passphrase yet, or forgotten it? {self._admins_who_help()} gives you a '
                 f'one-time setup code: <a href="/setup">set your passphrase</a>. Agents, services and API clients use '
                 f'access tokens.</p>')
 
@@ -3511,8 +3519,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 f'autocapitalize="none" spellcheck="false"></label>'
                 f'<label>Setup code<input name="code" autocomplete="one-time-code" required autocapitalize="characters" '
                 f'spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX"></label>'
-                f'{self._passphrase_fields(False)}<button>Set my passphrase</button></form>'
-                f'<p><a href="/login">Sign in</a></p>')
+                f'{self._passphrase_fields(False)}<button class="primary auth-submit">Set my passphrase</button></form>'
+                f'<p class="auth-note"><a href="/login">Sign in</a></p>')
 
     def page_setup(self, req):
         return self.layout(req, "Set your passphrase", self._setup_form(str(req["query"].get("member", ""))[:64]))
