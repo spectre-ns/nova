@@ -32,6 +32,7 @@ from .integrations import tapas
 
 COLLECTION = "anchors"
 DEFAULT_DATABASE = "nova_anchors"
+_MAX_PLACE = 2 ** 53  # a place is a whole number from 1 to here; any other _id in the collection is not one of ours
 _TRIES = 200  # how often an append that met another writer's place tries the next one
 
 
@@ -132,7 +133,11 @@ class MongoAnchors:
         return f"the anchors database {self.database} on {self.host}"
 
     def _newest(self) -> int:
-        row = self.collection.find_one({}, {"_id": 1}, sort=[("_id", pymongo.DESCENDING)])
+        """The newest place: the largest whole-number ``_id`` from 1 to ``_MAX_PLACE``. A document with any other kind
+        of ``_id`` (text, a date, a number too large to be a place) is not a line of ours and is left alone: it can
+        not stop an append."""
+        row = self.collection.find_one({"_id": {"$type": ["int", "long"], "$gte": 1, "$lte": _MAX_PLACE}},
+                                       {"_id": 1}, sort=[("_id", pymongo.DESCENDING)])
         return int(row["_id"]) if row else 0
 
     def _insert(self, make) -> int:
@@ -173,6 +178,47 @@ class MongoAnchors:
         return f"{self.describe()} (lines 1 to {place - 1}; the marker at line {place} ends them)"
 
 
+def _hosts(uri: str) -> set[str]:
+    """The ``host:port`` pairs a MongoDB address names (no credentials, options or database), in a form two spellings of
+    one server share. A ``mongodb+srv://`` name has no port and is not looked up."""
+    srv = str(uri).strip().lower().startswith("mongodb+srv://")
+    authority = urllib.parse.unquote(str(uri).strip().lower().split("://", 1)[-1].split("/", 1)[0].split("?", 1)[0]
+                                     .rpartition("@")[2])
+    out = set()
+    for one in authority.split(","):
+        one = one.strip()
+        if one.startswith("["):  # [::1]:27017
+            host, _, rest = one[1:].partition("]")
+            port = rest.lstrip(":")
+        else:
+            host, _, port = one.partition(":")
+        if not host:
+            continue
+        if host in ("localhost", "::1"):
+            host = "127.0.0.1"
+        out.add(host if srv else f"{host}:{port if port.isdigit() else 27017}")
+    return out
+
+
+def _database_name(uri: str, default: str) -> str:
+    path = urllib.parse.urlsplit(str(uri).strip()).path.lstrip("/").split("/", 1)[0]
+    return urllib.parse.unquote(path) or default
+
+
+def _refuse_the_hubs_own_database(value: str, env) -> None:
+    """The anchors must not be in the hub's own database (or one on the same server by the same name): the hub's user
+    could then delete them, and ``init --force`` would drop them. Judged by the address's servers and database name
+    alone, never its credentials or options."""
+    from .store import DEFAULT_URI
+    hub_uri = str(env.get("NOVA_DATABASE") or DEFAULT_URI)
+    hub_name = str(env.get("NOVA_DATABASE_NAME") or "").strip() or _database_name(hub_uri, "nova")
+    if _database_name(value, DEFAULT_DATABASE) == hub_name and _hosts(value) & _hosts(hub_uri):
+        raise SetupError(
+            f"NOVA_ANCHORS names the hub's own database ({hub_name}). The anchors must be in a database of their own "
+            f"(such as {DEFAULT_DATABASE}), kept by a user who can only insert and find: in the hub's database whoever "
+            "can write Nova's data could delete them, and init --force would drop them.")
+
+
 def choose(state_dir: Path | None, env=None):
     """The store ``NOVA_ANCHORS`` names, else ``<state>/track.anchors``, else none (a hub with no state folder).
 
@@ -181,6 +227,7 @@ def choose(state_dir: Path | None, env=None):
     env = os.environ if env is None else env
     value = str(env.get("NOVA_ANCHORS") or "").strip()
     if is_mongo_url(value):
+        _refuse_the_hubs_own_database(value, env)
         return MongoAnchors(value)
     if tapas.enabled(env) and state_dir is not None:
         raise SetupError(

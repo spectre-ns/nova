@@ -10,8 +10,10 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import secrets
 import urllib.parse
 from dataclasses import dataclass
+from pathlib import Path
 
 
 def enabled(env=None) -> bool:
@@ -30,6 +32,41 @@ def expected_prefix(env=None) -> str:
     """The path of ``NOVA_PUBLIC_URL`` with no slash at the end: what the gateway sends as ``X-Forwarded-Prefix`` in
     path mode (``/u/<owner>/<app>``). "" when the app is at the root of its host (subdomain mode) or no address is set."""
     return urllib.parse.urlsplit(public_url(env)).path.rstrip("/")
+
+
+# ------------------------------------------------------------------------------------------ the self-check's token
+SELFCHECK_HEADER = "x-nova-selfcheck"
+SELFCHECK_TOKEN_FILE = "selfcheck.token"
+
+
+def selfcheck_token_path(state_dir) -> Path:
+    return Path(state_dir) / SELFCHECK_TOKEN_FILE
+
+
+def make_selfcheck_token(state_dir) -> str:
+    """A new random token for this start of ``nova serve``, written to a file in the state folder that only this user
+    can read (0600, replaced whole). Nova's own processes (the self-check) read it and send it with their request to
+    ``/api/selfcheck``; nothing else knows it. Returns it, for the server to compare against."""
+    token = secrets.token_urlsafe(32)
+    path = selfcheck_token_path(state_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        os.write(fd, token.encode())
+    finally:
+        os.close(fd)
+    os.replace(tmp, path)
+    return token
+
+
+def read_selfcheck_token(state_dir) -> str:
+    """The token this start wrote, or "" when there is none (or it cannot be read)."""
+    try:
+        return selfcheck_token_path(state_dir).read_text().strip()
+    except OSError:
+        return ""
 
 
 # ------------------------------------------------------------------------------------------ the viewer

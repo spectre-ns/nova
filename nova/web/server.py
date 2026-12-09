@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import difflib
+import hmac
 import html
 import json
 import re
@@ -143,6 +144,9 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         # Nova as a Tapas app: Tapas's gateway signs people in (``nova/integrations/tapas.py``); Nova's own sign-in,
         # setup codes and dev sign-in are off. ``picker``: on a demo, a viewer picks which of its people they act as.
         self.tapas, self.picker = tapas.enabled(), tapas.picker_enabled()
+        # the self-check's key to ``/api/selfcheck``: made at each start, kept in the state folder (0600) for Nova's own
+        # processes to read, and in memory here to compare against (a hub with no state folder has no self-check)
+        self.selfcheck_token = tapas.make_selfcheck_token(hub.state_dir) if self.tapas and hub.state_dir else ""
         try:
             tapas.check_start(hub, serving=False)
         except tapas.StartupError as exc:
@@ -199,7 +203,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         R("POST", r"/api/members/(?P<mid>[\w-]+)/(?P<verb>roles|approve-roles|withdraw-roles|sponsor|profile|"
           r"approve-profile|withdraw-profile|switch-off-request|approve-switch-off|withdraw-switch-off|revoke)",
           self.api_member_change)
-        R("GET", r"/api/selfcheck", self.api_selfcheck, auth=False)  # this machine only (``nova selfcheck``)
+        if self.tapas:  # only as a Tapas app, and only with this start's token (``api_selfcheck``)
+            R("GET", r"/api/selfcheck", self.api_selfcheck, auth=False)
         R("GET", r"/api/outbox", self.api_outbox)
         R("POST", r"/api/outbox/(?P<oid>\d+)/(?P<verb>claim|sent|failed)", self.api_outbox_verb)
         R("GET", r"/api/outbox/(?P<oid>\d+)/files/(?P<blob>[0-9a-f]{64})", self.api_outbox_file)
@@ -575,9 +580,12 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
     def api_selfcheck(self, req):
         """What the self-check, a separate process on this machine, cannot see for itself: the prefix the gateway has sent,
         whether the hub is a demo, and what is not running (modules and connectors whose files differ from what was
-        reviewed). Answered only to a connection from this machine (the listener says whose it is, a client cannot): a
-        request that came through Tapas's gateway finds no such endpoint."""
-        if not prefixmod.is_loopback(req["headers"].get(prefixmod.PEER_HEADER, "")):
+        reviewed). It exists only as a Tapas app, and answers only a request that carries this start's token (made by
+        ``nova serve``, in a 0600 file in the state folder that only Nova's own processes read) from this machine. Any
+        other request, a connection through the gateway or from a sidecar included, finds no such endpoint."""
+        sent = str(req["headers"].get(tapas.SELFCHECK_HEADER, ""))
+        if (not self.selfcheck_token or not hmac.compare_digest(sent.encode(), self.selfcheck_token.encode())
+                or not prefixmod.is_loopback(req["headers"].get(prefixmod.PEER_HEADER, ""))):
             raise NotFound("no such endpoint")
         hub = self.hub
         hub.sync_modules()
