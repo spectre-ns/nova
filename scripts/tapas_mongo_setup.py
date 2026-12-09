@@ -8,9 +8,10 @@ go to stderr without a password.
 The users, all in the ``admin`` database:
 
 * ``nova_app``: ``readWrite`` on Nova's database (NOVA_DATABASE);
-* ``nova_anchors``: a role of its own that can only ``find`` and ``insert`` on ``nova_anchors.anchors`` (NOVA_ANCHORS),
-  so a track that was cut is still detected: it can neither change nor remove an anchor. The collection is made here, as
-  root, because that user cannot;
+* ``nova_anchors``: a role of its own that can only ``find`` and ``insert`` on the one collection ``nova_anchors.anchors``
+  (NOVA_ANCHORS), and on nothing else in that database or any other, so a track that was cut is still detected: it can
+  neither change nor remove an anchor. ``MongoAnchors`` (nova/anchors.py) uses that collection only, its ``set_aside``
+  markers included (an insert). The collection is made here, as root, because that user cannot;
 * ``nova_backup``: the built-in ``backup`` role (NOVA_BACKUP_DATABASE).
 
 Environment: ``NOVA_MONGO_PORT`` (27017), ``NOVA_MONGO_DB`` (the database Nova uses, ``nova``) and ``NOVA_ANCHORS``
@@ -70,7 +71,7 @@ def setup(port: int, database: str, env: dict) -> dict[str, str]:
                        authSource="admin", serverSelectionTimeoutMS=5000)
     admin = root.admin
     admin.command("createRole", ANCHORS_ROLE, roles=[], privileges=[
-        {"resource": {"db": ANCHORS_DB, "collection": ""}, "actions": ["find", "insert"]}])
+        {"resource": {"db": ANCHORS_DB, "collection": ANCHORS_COLLECTION}, "actions": ["find", "insert"]}])
     # the anchors collection is made here: the anchors user can only find and insert in it
     root[ANCHORS_DB].create_collection(ANCHORS_COLLECTION)
     users = {
