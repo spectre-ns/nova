@@ -151,9 +151,8 @@ scripts/laptop-nova.sh verify
 `init`, `backup` and `restore` are `nova init [--overlay O] [--demo] [--force] [--if-new]`, `nova backup <dest>` and
 `nova restore <src> [--force]` (`nova/cli.py`). Restore needs a user that may create collections and indexes, so it runs
 as `--root`. After Phase 3B (anchors in Mongo), `NOVA_ANCHORS` is the `mongodb://` URL above, and `backup` copies the
-anchors from it. Note: `nova backup` today opens the hub the way every command does, which creates indexes, and the
-`backup` role may not; run it as the app user or root until the backup path opens read-only
-(`--backup-user` shows the failure). The web UI of the `nova` app is the other way in: sign in through Tapas, pick a
+anchors from it. `scripts/laptop-nova.sh --backup-user backup <dest>` runs it as the backup user (read-only: it makes no index and no event), and
+it succeeded against the demo (checked 2026-12-09). The web UI of the `nova` app is the other way in: sign in through Tapas, pick a
 demo person.
 
 **Reset the demo.** The laptop holds demo data only, so a reset drops it:
