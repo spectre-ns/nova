@@ -136,14 +136,58 @@ def take_off(value: str, prefix: str) -> str:
     return (value[len(prefix):] or "/") if prefix and _has(value, prefix) else value
 
 
-_URL_ATTR = re.compile(r"""(?<=[\s"'/])(href|src|action|formaction|poster|srcset|imagesrcset)(\s*=\s*)"""
-                       r"""(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""", re.I)
+_URL_ATTRS = frozenset(("href", "src", "action", "formaction", "poster", "srcset", "imagesrcset"))
 _META_REFRESH = re.compile(r"""(\burl\s*=\s*['"]?)(/(?!/))""", re.I)
 _CSS_URL = re.compile(r"""(\burl\(\s*['"]?)(/(?![/\\]))""", re.I)
 _CSS_IMPORT = re.compile(r"""(@import\s+['"])(/(?![/\\]))""", re.I)
-# a script or style with its text (never read as tags), a comment, any other tag
-_PARTS = re.compile(r"(<script\b[^>]*>)(.*?)(</script\s*>)|(<style\b[^>]*>)(.*?)(</style\s*>)|(<!--.*?-->)|"
-                    r"(<[A-Za-z][^>]*>)", re.S | re.I)
+
+# The tokens of a start tag, as a browser reads them (the HTML tokenizer's states, not a guess over the tag's text): the
+# name, then attributes, each a name (any run but a space, "/", ">" or "=", which may start with "=") and, after an
+# "=", a value in double quotes, single quotes, or bare (up to a space or ">"). A quote ends only the value it began.
+_SPACE = " \t\n\r\f"
+_TAG_NAME = re.compile(r"<[A-Za-z][^ \t\n\r\f/>]*")
+_SKIP = re.compile(r"[ \t\n\r\f/]*")
+_ATTR_NAME = re.compile(r"[^ \t\n\r\f/>][^ \t\n\r\f/>=]*")
+_EQUALS = re.compile(r"[ \t\n\r\f]*=[ \t\n\r\f]*")
+_BARE = re.compile(r"[^ \t\n\r\f>]*")
+_NEXT = re.compile(r"<!--|<[A-Za-z]")
+_RAW_END = {"script": re.compile(r"</script(?=[ \t\n\r\f/>])", re.I), "style": re.compile(r"</style(?=[ \t\n\r\f/>])", re.I)}
+
+
+def _scan(page: str, start: int):
+    """The start tag at ``start`` (a ``<`` and a letter): ``(name, attributes, end)``, the attributes as
+    ``(name, value_start, value_end, quote)`` in order (the value's bytes are ``page[value_start:value_end]``, without
+    its quotes; a name with no value has an empty span and no quote), ``end`` the index after the ``>``. ``end`` is -1
+    when the page ends inside the tag (a browser drops such a tag)."""
+    n = len(page)
+    i = _TAG_NAME.match(page, start).end()
+    name = page[start + 1:i].lower()
+    attrs = []
+    while True:
+        i = _SKIP.match(page, i).end()
+        if i >= n:
+            return name, attrs, -1
+        if page[i] == ">":
+            return name, attrs, i + 1
+        m = _ATTR_NAME.match(page, i)
+        key, i = m.group(0).lower(), m.end()
+        m = _EQUALS.match(page, i)
+        if not m:
+            attrs.append((key, i, i, ""))
+            continue
+        i = m.end()
+        if i >= n:
+            return name, attrs, -1
+        if page[i] in "\"'":
+            close = page.find(page[i], i + 1)
+            if close < 0:
+                return name, attrs, -1
+            attrs.append((key, i + 1, close, page[i]))
+            i = close + 1
+        else:
+            j = _BARE.match(page, i).end()
+            attrs.append((key, i, j, ""))
+            i = j
 
 
 def _srcset(value: str, prefix: str) -> str:
@@ -151,25 +195,38 @@ def _srcset(value: str, prefix: str) -> str:
                      (c.split() for c in value.split(",") if c.strip()))
 
 
-def _tag(tag: str, prefix: str) -> str:
-    quoted = html.escape(prefix, quote=True)
+def _edited(raw: str, change) -> str | None:
+    """``raw`` (an attribute's value as written) read as text, changed by ``change``, and written back escaped; None when
+    nothing changed, so the bytes stay as they were."""
+    value = html.unescape(raw)
+    done = change(value)
+    return None if done == value else html.escape(done, quote=True)
 
-    def one(m):
-        name, eq = m.group(1).lower(), m.group(2)
-        value = m.group(3) if m.group(3) is not None else m.group(4) if m.group(4) is not None else m.group(5)
-        value = html.unescape(value)
-        done = _srcset(value, quoted) if name.endswith("srcset") else put(value, quoted)
-        if done == value:
-            return m.group(0)
-        q = "'" if m.group(4) is not None else '"'
-        return f"{m.group(1)}{eq}{q}{html.escape(done, quote=True)}{q}"
 
-    tag = _URL_ATTR.sub(one, tag)
-    if tag[:5].lower() == "<meta" and re.search(r"http-equiv\s*=\s*[\"']?refresh", tag, re.I):
-        tag = _META_REFRESH.sub(lambda m: m.group(1) + prefix + m.group(2), tag)
-    if "url(" in tag.lower() and re.search(r"\bstyle\s*=", tag, re.I):
-        tag = _CSS_URL.sub(lambda m: m.group(1) + prefix + m.group(2), tag)
-    return tag
+def _tag(page: str, start: int, end: int, name: str, attrs: list, prefix: str) -> str:
+    """The tag ``page[start:end]`` with the prefix put in the values of its address attributes (``href``, ``src``, ...),
+    of a refresh meta's ``content`` and of ``style``, and nowhere else: every other byte is as it was. What an
+    attribute's value says is never read as another attribute, so text in a ``title`` or ``value`` that looks like
+    ``href=/x`` is only text."""
+    refresh = name == "meta" and any(
+        k == "http-equiv" and html.unescape(page[s:e]).strip().lower() == "refresh" for k, s, e, _ in attrs)
+    out, at = [], start
+    for key, s, e, quote in attrs:
+        if key in _URL_ATTRS:
+            put_in = _srcset if key.endswith("srcset") else put
+            done = _edited(page[s:e], lambda v: put_in(v, prefix))
+        elif key == "content" and refresh:
+            done = _edited(page[s:e], lambda v: _META_REFRESH.sub(lambda m: m.group(1) + prefix + m.group(2), v))
+        elif key == "style":
+            done = _edited(page[s:e], lambda v: _CSS_URL.sub(lambda m: m.group(1) + prefix + m.group(2), v))
+        else:
+            continue
+        if done is not None:
+            out.append(page[at:s])
+            out.append(done if quote else f'"{done}"')  # a bare value gets double quotes (it may now hold a "?")
+            at = e
+    out.append(page[at:end])
+    return "".join(out)
 
 
 def css(text: str, prefix: str) -> str:
@@ -180,19 +237,39 @@ def css(text: str, prefix: str) -> str:
 
 def rewrite(page: str, prefix: str) -> str:
     """An HTML page (or a piece of one) with the prefix in front of every address of this app that its tags write.
-    Text inside a script is left as it is (the page script covers what scripts build), and a style's text gets its
-    ``url(/…)``. An address with a scheme or ``//host``, or one that has the prefix, is not touched."""
-    if "/" not in page:
+    The page is read the way a browser reads it: a tag's attributes one by one, so only the value of an address
+    attribute is changed (never text inside another attribute's value). Text inside a script is left as it is (the page
+    script covers what scripts build), and a style's text gets its ``url(/…)``. An address with a scheme or ``//host``,
+    or one that has the prefix, is not touched."""
+    if "/" not in page and "&" not in page:  # (a "/" can be written as an entity)
         return page
-
-    def part(m):
-        if m.group(1):
-            return _tag(m.group(1), prefix) + m.group(2) + m.group(3)
-        if m.group(4):
-            return _tag(m.group(4), prefix) + css(m.group(5), prefix) + m.group(6)
-        return m.group(0) if m.group(7) else _tag(m.group(8), prefix)
-
-    return _PARTS.sub(part, page)
+    out, pos, n = [], 0, len(page)
+    while True:
+        m = _NEXT.search(page, pos)
+        if not m:
+            out.append(page[pos:])
+            break
+        i = m.start()
+        if page.startswith("<!--", i):  # a comment runs to "-->" (or to the page's end)
+            close = page.find("-->", i + 2)
+            stop = n if close < 0 else close + 3
+            out.append(page[pos:stop])
+            pos = stop
+            continue
+        name, attrs, end = _scan(page, i)
+        if end < 0:
+            out.append(page[pos:])
+            break
+        out.append(page[pos:i])
+        out.append(_tag(page, i, end, name, attrs, prefix))
+        pos = end
+        if name in _RAW_END:  # its text is never read as tags
+            close = _RAW_END[name].search(page, pos)
+            stop = close.start() if close else n
+            text = page[pos:stop]
+            out.append(css(text, prefix) if name == "style" else text)
+            pos = stop
+    return "".join(out)
 
 
 # ------------------------------------------------------------------------------------------ the page script

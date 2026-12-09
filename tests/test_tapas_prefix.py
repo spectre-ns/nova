@@ -208,6 +208,138 @@ def test_rewriting_in_the_small():
         f"a{{background:url({p}/a.png);b:url(//cdn.example/x.png)}}")
 
 
+def attributes(tag: str) -> list[tuple[str, str | None]]:
+    """The attributes of the one tag a browser reads in ``tag`` (the standard library's HTML tokenizer)."""
+    found = []
+
+    class One(html.parser.HTMLParser):
+        def handle_starttag(self, name, attrs):
+            found.extend(attrs)
+
+    One(convert_charrefs=True).feed(tag)
+    return found
+
+
+EVE = "Eve href=/x autofocus onfocus=alert(document.domain)//"
+
+
+@pytest.mark.parametrize("attr", ["title", "value", "placeholder", "aria-label", "data-x", "alt", "content"])
+@pytest.mark.parametrize("text", [" href=/x", "/href=/x", " href=/x autofocus onfocus=alert(1)//", " src='/x' ",
+                                  " action=/x formaction=/y poster=/z srcset=/a"])
+def test_text_that_looks_like_an_address_inside_another_attribute_is_only_text(attr, text):
+    for quote in ('"', "'"):
+        value = html.escape("Eve" + text, quote=True)
+        tag = f"<input name=n {attr}={quote}{value}{quote} class=c>"
+        assert pfx.rewrite(tag, PREFIX) == tag
+        assert attributes(pfx.rewrite(tag, PREFIX)) == attributes(tag)
+        # and with a real address beside it: that one is prefixed, the text is not, and nothing else moves
+        tag = f'<a {attr}={quote}{value}{quote} href="/board" id=a>'
+        done = pfx.rewrite(tag, PREFIX)
+        assert done == tag.replace('href="/board"', f'href="{PREFIX}/board"')
+        assert dict(attributes(done)) == {**dict(attributes(tag)), "href": PREFIX + "/board"}
+
+
+def test_the_name_in_an_input_cannot_grow_an_attribute():
+    tag = f'<input name="name" value="{html.escape(EVE, quote=True)}">'
+    done = pfx.rewrite(tag, PREFIX)
+    assert done == tag
+    assert attributes(done) == [("name", "name"), ("value", EVE)]  # one value, no onfocus, no autofocus
+
+
+def test_only_a_real_address_attribute_is_changed_by_the_walk():
+    r = pfx.rewrite
+    p = PREFIX
+    # a value that ends where the next attribute starts, a bare value, odd spacing, upper case, an equals sign first
+    assert r('<a b="c"href="/d">', p) == f'<a b="c"href="{p}/d">'
+    assert r("<a  HREF = '/d'  title=x>", p) == f"<a  HREF = '{p}/d'  title=x>"
+    assert r("<a href=/d/>", p) == f'<a href="{p}/d/">'
+    assert r("<a =href=/d href=/e>", p) == f'<a =href=/d href="{p}/e">'
+    assert r('<a data-href="/d" xhref=/e href-x=/f>', p) == '<a data-href="/d" xhref=/e href-x=/f>'
+    # an address with a quote in it keeps its value whole
+    assert r('<a href="/a&quot;b" id=x>', p) == f'<a href="{p}/a&quot;b" id=x>'
+    assert r("<a href=/a&quot;b id=x>", p) == f'<a href="{p}/a&quot;b" id=x>'
+    # a ">" inside a quoted value does not end the tag, so what follows it is still the tag's own
+    assert r('<a title="a>b" href="/d">t</a>', p) == f'<a title="a>b" href="{p}/d">t</a>'
+    assert r('<a title="a>b" data-x=\'href=/q\' href="/d">', p) == f'<a title="a>b" data-x=\'href=/q\' href="{p}/d">'
+    # a tag the page ends inside is left whole
+    for cut in ('<a href="/d', "<a href=", '<a title="x href=/y'):
+        assert r(cut, p) == cut
+    # a comment is not read as tags, and an unfinished one runs to the end
+    assert r('<!-- <a href="/d"> --><a href="/e">', p) == f'<!-- <a href="/d"> --><a href="{p}/e">'
+    assert r('<!-- <a href="/d">', p) == '<!-- <a href="/d">'
+    # script text is not tags, whatever follows it
+    assert r('<script>a("<a href=/d>")</script ><a href=/e>', p) == f'<script>a("<a href=/d>")</script ><a href="{p}/e">'
+
+
+def test_a_refresh_meta_and_a_style_are_only_read_in_their_own_attributes():
+    r = pfx.rewrite
+    p = PREFIX
+    assert r('<meta content="0; url=/board" http-equiv="Refresh">', p) == (
+        f'<meta content="0; url={p}/board" http-equiv="Refresh">')
+    # not a refresh meta: a description, or the text of another attribute in a refresh one
+    for same in ('<meta name="description" content="0; url=/board">',
+                 '<meta http-equiv="refresh" content="5" data-x="url=/board" title="x url=/board">',
+                 '<meta http-equiv="content-type" content="url=/board">',
+                 '<input name="a" value="http-equiv=refresh url=/board" content="url=/board">'):
+        assert r(same, p) == same, same
+    # url(/x) in text of an attribute that is no style is only text, with or without a style beside it
+    for tag in ('<a title="url(/x)" href="/d">', '<input value="url(/x)" placeholder="x url(/y)">',
+                '<img alt=\'url("/x")\' src="/d">', '<div data-x="background:url(/x)" style="color:red">',
+                '<div title="style=&quot;url(/x)&quot;" style="color:red">'):
+        done = r(tag, p)
+        assert "url(/x" in done or 'url("/x' in done, done
+        assert "url(" + p not in done and 'url("' + p not in done, done
+    assert r('<div title="url(/x)" style="background:url(/y)">', p) == (
+        f'<div title="url(/x)" style="background:url({p}/y)">')
+    assert r('<div style="background:url(&#x27;/y&#x27;)">', p) == f'<div style="background:url(&#x27;{p}/y&#x27;)">'
+    # a style element's text still gets its addresses; an attribute of the style tag too
+    assert r('<style media="url(/x)">a{background:url(/y)}</style>', p) == (
+        f'<style media="url(/x)">a{{background:url({p}/y)}}</style>')
+
+
+def test_a_requesters_name_cannot_script_the_team_page(hub, app, tapas_mode):
+    """The name Tapas gives with a request is shown in an input for the admin. The prefix rewrite must not turn text in
+    it into a new attribute (a stored XSS)."""
+    ask = {"x-tapas-id": "eve-0a1b2c3d", "x-tapas-user": "eve", "x-tapas-email": "eve@example.org",
+           "x-tapas-name": EVE, "x-tapas-groups": "staff", pfx.HEADER: PREFIX, "host": "apps.example.org",
+           "x-forwarded-proto": "https"}
+    code, _, _ = app.handle("GET", "/", ask, b"")
+    assert code == 403 and hub.db.access_requests.get("eve-0a1b2c3d")
+    hub.db.members.set(M(hub, "rana")["id"], {"external_id": "rana-0a1b2c3d"})
+    code, _, page = app.handle("GET", "/team", {**ask, "x-tapas-id": "rana-0a1b2c3d", "x-tapas-name": "Rana",
+                                                "x-tapas-user": "rana"}, b"")
+    assert code == 200
+    text = page.decode()
+    assert "Asking to join" in text and 'name="name"' in text
+    seen = []
+
+    class Inputs(html.parser.HTMLParser):
+        def handle_starttag(self, name, attrs):
+            if name == "input" and dict(attrs).get("name") == "name":
+                seen.append(dict(attrs))
+
+    Inputs().feed(text)
+    assert len(seen) == 1 and seen[0]["value"] == EVE
+    assert set(seen[0]) == {"name", "value"}, seen[0]  # no autofocus, no onfocus
+    # the real addresses of the page still carry the prefix
+    assert (("form", "action", f"{PREFIX}/team/access/eve-0a1b2c3d/admit") in addresses(page))
+
+
+def test_the_real_address_attributes_still_get_the_prefix():
+    r = pfx.rewrite
+    p = PREFIX
+    for attr in ("href", "src", "action", "formaction", "poster"):
+        assert r(f'<x {attr}="/a/b?c=1&amp;d=2#e">', p) == f'<x {attr}="{p}/a/b?c=1&amp;d=2#e">'
+        assert r(f"<x {attr}='/a'>", p) == f"<x {attr}='{p}/a'>"
+        assert r(f"<x {attr}=/a>", p) == f'<x {attr}="{p}/a">'
+    assert r('<link rel="preload" imagesrcset="/a.png 1x, /b.png 2x" href="/c.css">', p) == (
+        f'<link rel="preload" imagesrcset="{p}/a.png 1x, {p}/b.png 2x" href="{p}/c.css">')
+    # an address written with entities is read as text, then written back escaped
+    assert r('<a href="&#47;board">', p) == f'<a href="{p}/board">'
+    # the prefix is escaped where it is written
+    assert r('<a href="/board">', "/u/o&n") == '<a href="/u/o&amp;n/board">'
+
+
 def test_put_and_take_off():
     assert pfx.put("/board", PREFIX) == PREFIX + "/board"
     assert pfx.put(PREFIX + "/board", PREFIX) == PREFIX + "/board"
