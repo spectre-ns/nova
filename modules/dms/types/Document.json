@@ -80,6 +80,17 @@
       ]
     },
     {
+      "remark": [
+        "template: a Word file (.docx) with fill-in fields (content controls) that dms-template-fill fills, through Collabora,",
+        "into a new draft document. Set by the document's author while it is a draft and reviewed with the revision (a",
+        "document in review or in force is locked); only a released template is filled."
+      ],
+      "name": "template",
+      "label": "Template",
+      "type": "boolean",
+      "help": "a Word file with fill-in fields: once released, a document author fills it into a new draft (Fill a document template)"
+    },
+    {
       "name": "change_summary",
       "label": "What changed",
       "type": "text",

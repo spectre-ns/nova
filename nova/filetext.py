@@ -161,6 +161,71 @@ def _docx_text(root, marks: list | None = None) -> str:
     return "\n".join(out)
 
 
+MAX_CONTROLS = 2000  # fill-in fields of one Word file read
+MAX_AROUND = 300  # characters of the words around one field kept
+
+
+def docx_controls(data: bytes) -> list[dict]:
+    """The fill-in fields (content controls, ``<w:sdt>``) in the body of a Word file, in document order, read here
+    with the guarded XML reading above and no help from Collabora: ``[{tag, alias, placeholder, around}]``. ``around``
+    is the table row (cells joined by `` | ``) or the paragraph the field sits in, with each field written as
+    ``[tag]``: the template's own words about it, e.g. ``Theme: [theme]``. Anything that is not a readable Word file
+    gives none."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            root = _xml(zf, "word/document.xml")
+    except (zipfile.BadZipFile, OSError, ValueError):
+        return []
+    if root is None:
+        return []
+    W = "{%s}" % _W
+    parent = {c: p for p in root.iter() for c in p}
+
+    def val(el, name):
+        pr = el.find(W + "sdtPr")
+        t = pr.find(W + name) if pr is not None else None
+        return (t.get(W + "val") if t is not None else "") or ""
+
+    def words(el) -> str:  # the text of an element, a field in it written as [tag]
+        out = []
+        for c in el:
+            if c.tag == W + "sdt":
+                out.append(f"[{val(c, 'tag') or val(c, 'alias') or 'field'}]")
+            elif c.tag == W + "t":
+                out.append(c.text or "")
+            elif c.tag == W + "tab":
+                out.append(" ")
+            elif c.tag == W + "tc":
+                out.append(" " + words(c).strip() + " |")
+            elif c.tag in (W + "sdtPr", W + "pPr", W + "rPr", W + "tcPr", W + "trPr"):
+                continue
+            else:
+                out.append(words(c))
+            if c.tag in (W + "p", W + "br"):
+                out.append(" ")
+        return "".join(out)
+
+    found = []
+    for sdt in root.iter(W + "sdt"):
+        if len(found) >= MAX_CONTROLS:
+            break
+        at, row, up = None, None, parent.get(sdt)
+        while up is not None:  # the row it is in, else the paragraph: a field's label is often in the cell beside it
+            if up.tag == W + "tr":
+                row = up
+                break
+            if up.tag == W + "p" and at is None:
+                at = up
+            up = parent.get(up)
+        at = row if row is not None else at
+        around = " ".join(words(at).split()).strip(" |") if at is not None else ""
+        content = sdt.find(W + "sdtContent")
+        holds = " ".join("".join(t.text or "" for t in content.iter(W + "t")).split()) if content is not None else ""
+        found.append({"tag": val(sdt, "tag"), "alias": val(sdt, "alias"), "placeholder": holds[:MAX_AROUND],
+                      "around": around[:MAX_AROUND] or f"[{val(sdt, 'tag')}]"})
+    return found
+
+
 # ------------------------------------------------------------------------------------- Excel and PowerPoint (OOXML)
 def _is_xlsx(ext: str, ctype: str) -> bool:
     return ext in XLSX or any(t in ctype for t in _XLSX_TYPES)

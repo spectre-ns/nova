@@ -31,6 +31,43 @@ document or a draft, decided by a document controller who signs; kept, it goes b
 `dms-periodic-review` is a separate workflow started by the clock: a released document past its *Review by* date goes to
 its keeper to confirm it is still right, or to ask for a revision, which `dms-document` opens.
 
+## Templates: fill a Word document through Collabora (version 12)
+
+A document can be a **template**: a Word file (`.docx`) with fill-in fields, which Word calls content controls (Developer tab,
+Insert a plain text, rich text, drop-down or date control; give each a **Tag**, the key the values are given under, and a
+**Title**, its name). The document's author ticks **Template** on it while it is a draft; the flag is reviewed with the
+revision, so a released template is the one that was approved. Only a **released** template is filled, and only one with a
+`.docx` file.
+
+A document author starts **Fill a document template** (`dms-template-fill`) on a released template, giving the new document's
+title and, if there is one, the record it is for. Nothing is made if the document is not a released `.docx` template, or
+if Collabora is not set up: the start is refused in a sentence.
+
+1. **Its fields are read.** Collabora lists the template's fields (`/cool/extract-document-structure`) and Nova takes the
+   template's own words around each (the table row or paragraph it sits in, and the template's text), and puts them in the
+   run for whoever supplies the values: each field's tag, name, kind, how many times it appears, and those words. Pictures
+   and check boxes are left as the template has them, and so is a field of any kind Nova has not tried against Collabora
+   (the run says so).
+2. **The values are supplied.** A document author, or an agent that holds `document-author` and the skill
+   `dms-template-values`, answers with one JSON object keyed by each field's tag, for example
+   `{"theme": "Hand hygiene audit", "owner": "Rana Haddad"}`. A value may be long; `""` leaves that field as the template
+   has it. The answer is held to the template: a tag it does not have, a tag left out, or a value that is not text is
+   named back and nothing is filled.
+3. **The template is filled and filed.** Collabora fills each field by its index
+   (`/cool/transform-document-structure`), so a tag that appears twice (a worksheet and a layout page) gets its value in
+   both places; Nova then takes the placeholder look (`showingPlcHdr`, the placeholder run style) off every field it
+   filled. The result is filed as a **new draft document**: titled as given, kept by whoever started it, naming the
+   template (and the record it is for) in its text, and walked by `dms-document` like any draft: sent for review,
+   released by a controller who did not write it. The template itself is not changed. One template may be filled any
+   number of times.
+
+Collabora is the core's connection (`nova/integrations/collabora.py`, with the same limits as conversion): `NOVA_COLLABORA_URL`,
+or `NOVA_COLLABORA_CONVERT_URL` (Collabora as Nova reaches it, for conversion and templates alone: it turns on no Open
+or Edit buttons and needs no WOPI, which is the setting for Nova as a Tapas app). Kinds filled (checked against Collabora
+Online 26.04): plain text, rich text (its words, without formatting), drop-down, combo box and date (written as the
+text given). A Word file whose properties lack the page and word counts is read by Collabora but its fields are not
+written; Nova converts it once, which adds them, and fills it again.
+
 ## Version 11 (from 10)
 
 | Before | Now |
