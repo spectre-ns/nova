@@ -9,6 +9,8 @@ holds what the hub knows about Collabora:
   - ``NOVA_COLLABORA_URL``: Collabora as the browser reaches it (``https://office.example.ca``).
   - ``NOVA_COLLABORA_DISCOVERY_URL``: Collabora as the hub reaches it, if that differs (``http://collabora:9980``
     inside compose). Default: the URL above.
+  - ``NOVA_COLLABORA_CONVERT_URL``: Collabora as the hub reaches it, for conversion only (below); it does not turn
+    the office buttons on. Default, when ``NOVA_COLLABORA_URL`` is set: the discovery URL.
   - ``NOVA_WOPI_BASE``: the hub as Collabora reaches it (``http://hub:8200``). Inside a container 127.0.0.1 is
     the container, not the hub. Collabora's ``aliasgroup1`` must name this.
 
@@ -20,6 +22,12 @@ holds what the hub knows about Collabora:
   over SHA-256). RSA verification is modular exponentiation, so it is done here with ``pow`` and ``hashlib``, no
   crypto library. When discovery has a proof key, a WOPI call without a valid proof is refused.
 
+* **Conversion** (``convert``, ``convert_target``): Collabora's ``/cool/convert-to/<format>`` turns a file Nova has no
+  reader of its own for (a spreadsheet, a deck, ``.doc``, ``.rtf``, Visio) into OpenDocument (or a PDF), which
+  ``filetext`` then reads. It is separate from the office buttons: ``NOVA_COLLABORA_CONVERT_URL`` (Collabora as the hub
+  reaches it) turns on conversion alone, which is all that works where Collabora cannot reach the hub (Nova as a Tapas
+  app). Without it, ``NOVA_COLLABORA_URL`` turns it on too, at the discovery URL. With neither, nothing is converted.
+
 * **Blank documents**: minimal valid OpenDocument files (text, spreadsheet, presentation), made with ``zipfile``.
 """
 
@@ -29,9 +37,13 @@ import base64
 import hashlib
 import hmac
 import io
+import logging
 import os
+import re
+import socket
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -181,6 +193,118 @@ class Collabora:
     def action(self, ext: str, want: str = "edit") -> str | None:
         d = self.discovery()
         return d.action(ext, want) if d else None
+
+
+# ---------------------------------------------------------------------------------------------------- conversion
+log = logging.getLogger("nova.collabora")
+MAX_UPLOAD = 25 * 1024 * 1024  # bytes of a file sent to Collabora to be converted; a larger one is not
+MAX_CONVERTED = 50 * 1024 * 1024  # bytes of the converted file taken back
+CONVERT_TIMEOUT = 60.0  # seconds for one conversion
+DOWN_FOR = 30.0  # seconds without trying again after Collabora could not be reached
+
+# What each kind of file is converted to: a spreadsheet to .ods, a deck to .odp, a text document to .odt, and a
+# drawing (or anything else the OpenDocument reader has no use for) to a PDF. Formats Nova reads itself (.docx,
+# OpenDocument, PDF, plain text) are not here.
+_TO = {}
+for _to, _exts in {
+    "ods": "xls xlsx xlsm xltx xltm xlsb xlt sxc fods",
+    "odp": "ppt pptx pptm potx potm ppsx ppsm pps pot sxi fodp",
+    "odt": "doc docm dot dotx dotm rtf wpd wps sxw fodt",
+    "pdf": "vsd vsdx vsdm vss vst vsx pub cdr wmf emf sxd fodg",
+}.items():
+    _TO.update({e: _to for e in _exts.split()})
+_TO_BY_TYPE = {
+    "application/vnd.ms-excel": ("ods", "xls"), "application/msword": ("odt", "doc"),
+    "application/vnd.ms-powerpoint": ("odp", "ppt"), "application/rtf": ("odt", "rtf"), "text/rtf": ("odt", "rtf"),
+    "application/vnd.visio": ("pdf", "vsd"), "application/vnd.ms-visio.drawing": ("pdf", "vsdx"),
+    "application/x-mspublisher": ("pdf", "pub"),
+}
+_TO_BY_FRAGMENT = (("spreadsheetml", "ods", "xlsx"), ("presentationml", "odp", "pptx"),
+                   ("wordprocessingml.template", "odt", "dotx"), ("ms-excel.", "ods", "xlsm"),
+                   ("ms-powerpoint.", "odp", "pptx"), ("ms-word.", "odt", "docm"))
+_down_until = 0.0
+
+
+def convert_url() -> str | None:
+    """Collabora as the hub reaches it for conversion, or None when there is none to ask."""
+    env = os.environ.get
+    url = (env("NOVA_COLLABORA_CONVERT_URL") or "").strip()
+    if not url and (env("NOVA_COLLABORA_URL") or "").strip():
+        url = (env("NOVA_COLLABORA_DISCOVERY_URL") or "").strip() or env("NOVA_COLLABORA_URL").strip()
+    if not url:
+        return None
+    if not url.startswith(("http://", "https://")):
+        raise SystemExit("NOVA_COLLABORA_CONVERT_URL is an http(s) URL")
+    return url.rstrip("/")
+
+
+def convert_target(ext: str, content_type: str = "") -> tuple[str, str] | None:
+    """``(format to convert to, extension to send it as)`` for a file Collabora can read and Nova cannot, by its
+    extension or else its content type; None for any other."""
+    ext = (ext or "").lower()
+    if ext in _TO:
+        return _TO[ext], ext
+    ctype = (content_type or "").split(";", 1)[0].strip().lower()
+    if ctype in _TO_BY_TYPE:
+        return _TO_BY_TYPE[ctype]
+    for fragment, to, send in _TO_BY_FRAGMENT:
+        if fragment in ctype:
+            return to, send
+    return None
+
+
+def _multipart(data: bytes, filename: str) -> tuple[bytes, str]:
+    boundary = "novaconvert" + hashlib.sha256(data[:4096] + str(len(data)).encode()).hexdigest()[:24]
+    head = (f'--{boundary}\r\nContent-Disposition: form-data; name="data"; filename="{filename}"\r\n'
+            f"Content-Type: application/octet-stream\r\n\r\n").encode()
+    return head + data + f"\r\n--{boundary}--\r\n".encode(), f"multipart/form-data; boundary={boundary}"
+
+
+def reset_conversion() -> None:
+    """Forget that Collabora could not be reached (for a test, or a person who has just started it)."""
+    global _down_until
+    _down_until = 0.0
+
+
+def convert(data: bytes, ext: str, to: str, url: str | None = None, timeout: float | None = None) -> bytes | None:
+    """The file as ``to`` (``ods``, ``odp``, ``odt``, ``pdf``), converted by Collabora; None when there is no Collabora
+    configured, the file is over :data:`MAX_UPLOAD`, or the conversion fails in any way (unreachable, a timeout, an
+    error, a result over :data:`MAX_CONVERTED`). A failure is one log line naming the extension and the kind of
+    failure, never the file's name or content. The file is sent under a made-up name."""
+    global _down_until
+    url = url or convert_url()
+    if not url or not data or len(data) > MAX_UPLOAD:
+        return None
+    if time.monotonic() < _down_until:
+        return None
+    ext = re.sub(r"[^a-z0-9]", "", (ext or "").lower())[:8] or "bin"
+    body, ctype = _multipart(data, f"file.{ext}")
+    req = urllib.request.Request(f"{url}/cool/convert-to/{to}", data=body, method="POST",
+                                 headers={"Content-Type": ctype, "Accept": "*/*"})
+    why = ""
+    try:
+        with urllib.request.urlopen(req, timeout=timeout or CONVERT_TIMEOUT) as resp:
+            out = resp.read(MAX_CONVERTED + 1)
+        if len(out) > MAX_CONVERTED:
+            why = "result too large"
+        elif not out:
+            why = "empty result"
+        else:
+            return out
+    except urllib.error.HTTPError as e:
+        why = f"HTTP {e.code}"
+    except (TimeoutError, socket.timeout):
+        why = "timeout"
+    except urllib.error.URLError as e:
+        if isinstance(e.reason, (TimeoutError, socket.timeout)):
+            why = "timeout"
+        else:
+            why = "unreachable"
+            _down_until = time.monotonic() + DOWN_FOR
+    except Exception as e:  # noqa: BLE001 - a dropped connection, a short read: no text from Collabora, nothing broken
+        why = type(e).__name__
+    log.warning("Collabora could not convert a .%s file (%s)", ext, why)
+    return None
 
 
 # ---------------------------------------------------------------------------------------------------- proof keys

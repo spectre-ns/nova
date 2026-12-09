@@ -30,6 +30,7 @@ retired it, is no source. What a passage says is framed to the model as content 
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import math
 import re
@@ -413,11 +414,32 @@ def _blocks(hub, d: dict):
     return (out, "") if out else (None, "it has no words Nova can read (a picture or a scan)")
 
 
+RETRY_EMPTY = 300.0  # seconds before a file that had no words is read again, when Collabora could now read it
+
+
+def _read_again(row: dict, d: dict) -> bool:
+    """Whether a file indexed with no words should be read again though its content is the same: it is a kind Collabora
+    converts, Collabora is configured, and the last try was a while ago (Collabora may have been down then, and an
+    empty index must not be kept for good)."""
+    if not row.get("note") or d["kind"] == "text":
+        return False
+    from .integrations import collabora
+    if collabora.convert_url() is None or collabora.convert_target(filetext.extension(d.get("name") or ""),
+                                                                   d.get("contentType") or "") is None:
+        return False
+    try:
+        age = (datetime.datetime.fromisoformat(_now().replace("Z", "+00:00"))
+               - datetime.datetime.fromisoformat(str(row.get("at")).replace("Z", "+00:00"))).total_seconds()
+    except ValueError:
+        return True
+    return age >= RETRY_EMPTY
+
+
 def index_doc(hub, d: dict) -> dict:
     """The document's row in the index, rebuilt first when its content has changed since it was read."""
     want = _sha(d["text"]) if d["kind"] == "text" else d["blob"]
     row = hub.db.source_docs.get(d["key"])
-    if row and row["hash"] == want and row["extractor"] == EXTRACTOR:
+    if row and row["hash"] == want and row["extractor"] == EXTRACTOR and not _read_again(row, d):
         return row
     got, note = _blocks(hub, d)
     pas = passages(got["blocks"], d["title"]) if got else []

@@ -36,6 +36,7 @@ Configuration is by environment, so secrets never sit in files the hub writes:
     MEDPLUM_URL, MEDPLUM_CLIENT_ID, MEDPLUM_CLIENT_SECRET   keep records in Medplum
     KEYCLOAK_URL, KEYCLOAK_REALM, KEYCLOAK_CLIENT_SECRET    accept Keycloak tokens (client ``nova``)
     NOVA_COLLABORA_URL, NOVA_WOPI_BASE, NOVA_COLLABORA_DISCOVERY_URL   office documents (Collabora)
+    NOVA_COLLABORA_CONVERT_URL   Collabora as the hub reaches it, to read office files for agents (no editing buttons)
     NOVA_OVERLAYS    where custom overlays live: a path list (default: overlays/ next to the source, the examples)
     OLLAMA_URL, LITELLM_URL, LITELLM_API_KEY, ANTHROPIC_API_KEY, NOVA_ALLOW_EXTERNAL_MODELS   model backends
     NOVA_DEFAULT_MODEL   the model a new agent is given when it names none (default ollama/qwen3.5:4b)
