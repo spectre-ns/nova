@@ -109,7 +109,8 @@ topics and pages.
   production takes a release (Development and releases).
 - **On the laptop first** (owner, 2026-12-09: "run mongo and storage from my laptop with powershift on my laptop").
   - Nova runs on the local twin of powershift (Phase 4I), on the owner's laptop, as the app `nova` beside
-    `nova-staging`.
+    `nova-staging`. The laptop is short of memory, so `nova-staging` stays stopped and changes go straight to `nova`
+    (owner, 2026-12-09).
   - Its data is the demo, kept for showing Nova (owner: "Data should live on the laptop to make Demos"). OpenTeams'
     real work waits for AWS.
   - Its Mongo and its backup storage run on the laptop, outside the cluster, on the laptop's own disk. So its data lasts

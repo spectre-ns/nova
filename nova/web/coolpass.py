@@ -16,7 +16,8 @@ websocket (``Upgrade``) is piped both ways after coolwsd's ``101``. What is chec
 * the path decoded the way coolwsd will read it (percent-encoding undone until it stops changing, slashes collapsed,
   case ignored): a ``.`` or ``..`` segment is refused, and only what the viewer needs is passed (``passed``): the
   editor's own files under ``browser/`` (not its admin pages), the clipboard, the capabilities, and a document's
-  addresses, whose first part is the document's WOPI source at Nova (``NOVA_WOPI_BASE``). Everything else is a 404:
+  addresses, whose first part is the document's WOPI source at Nova (``NOVA_WOPI_BASE``), or, for the websocket
+  coolwsd's viewer opens first (``/cool/ws``), whose one ``WOPISrc`` query value is. Everything else is a 404:
   coolwsd's REST and admin endpoints (conversion, the admin console, metrics, discovery, and their old ``/lool/``
   spellings) are for Nova alone, and coolwsd would take any request from Nova's own address as local;
 * in Tapas mode, a viewer: the gateway's ``X-Tapas-Id``, as for every page of Nova's.
@@ -62,6 +63,9 @@ _PRINTABLE = re.compile(r"/[\x21-\x7e]*")
 # but its admin console's; the clipboard; the capabilities. A document's addresses are checked in ``passed``.
 _PASSED = re.compile(r"^/cool/browser/[^/]+(/[^/]+)*$|^/cool/cool/clipboard$|^/cool/hosting/capabilities$")
 _ADMIN = re.compile(r"^/cool/browser/([^/]+/)*admin")
+# the websocket address the viewer tries first: the document is not in the path but in the query (``WOPISrc``); the
+# older ``/cool/<WOPISrc>/ws`` is what it falls back to, after five refusals
+_WS = "/cool/cool/ws"
 
 
 def upstream() -> tuple[str, int] | None:
@@ -123,10 +127,23 @@ def passed(norm: str) -> bool:
     return bool(_PASSED.search(norm)) or norm.startswith(_document_root())
 
 
-def refused(path: str) -> bool:
-    """Whether this path (without its query) is one that is never passed: undecodable or odd, or not one the viewer
-    needs. The query is not read: coolwsd's routes are by path."""
+def query_document(query: str) -> bool:
+    """Whether a query names one document, and it is at Nova: exactly one ``WOPISrc`` (in any case or spelling of the
+    name, so coolwsd can't read another one than the one checked here), whose value is read as a document's path is."""
+    srcs = [v for k, _, v in (part.partition("=") for part in query.split("&"))
+            if (decoded("/" + k) or "").lower() == "/wopisrc"]
+    if len(srcs) != 1:
+        return False
+    norm = decoded("/cool/cool/" + srcs[0])
+    return norm is not None and norm.startswith(_document_root())
+
+
+def refused(path: str, query: str = "") -> bool:
+    """Whether this path is one that is never passed: undecodable or odd, or not one the viewer needs. The query is read
+    only for ``/cool/ws``, whose document it names."""
     norm = decoded(path)
+    if norm == _WS:
+        return not query_document(query)
     return norm is None or not passed(norm)
 
 
@@ -185,7 +202,7 @@ def _request_head(handler) -> tuple[bytes, int, bool] | int:
     if command not in _METHODS:
         return 405
     raw_path, _, query = path.partition("?")
-    if not wants(raw_path) or refused(raw_path):
+    if not wants(raw_path) or refused(raw_path, query):
         return 404
     if not _clean(query) or any(ord(c) < 0x21 or ord(c) > 0x7e for c in query):
         return 400
@@ -218,6 +235,8 @@ def _request_head(handler) -> tuple[bytes, int, bool] | int:
     want_ws = bool(upgrade)
     if want_ws and (upgrade != ["websocket"] or n or command != "GET"):
         return 400
+    if not want_ws and decoded(raw_path) == _WS:
+        return 404  # that address is only ever a websocket
     host = headers.get("X-Forwarded-Host") or headers.get("Host") or ""
     host = host.split(",")[0].strip()
     if not _HOST.fullmatch(host):

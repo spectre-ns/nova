@@ -153,6 +153,12 @@ REFUSED = [
     # a document at another WOPI host, or one that climbs out of Nova's /wopi/
     "/cool/cool/http%3A%2F%2Fevil.org%2Fwopi%2Ffiles%2Fx/ws", "/cool/cool/http%3A%2F%2F127.0.0.1%3A9999%2Fwopi%2Fx/ws",
     "/cool/cool/http%3A%2F%2F127.0.0.1%3A8200%2Fwopi%2F..%2F..%2Fconvert-to",
+    # the viewer's first websocket address with no document, another host's, one that climbs out, or two of them
+    "/cool/cool/ws", "/cool/cool/ws?compat=", "/cool/cool/ws?WOPISrc=http%3A%2F%2Fevil.org%2Fwopi%2Ffiles%2Fx",
+    "/cool/cool/ws?WOPISrc=http%3A%2F%2F127.0.0.1%3A8200%2Fwopi%2F..%2Fx",
+    f"/cool/cool/ws?WOPISrc={DOC}&WOPISrc=http%3A%2F%2Fevil.org%2Fwopi%2Fx",
+    f"/cool/cool/ws?WOPISrc={DOC}&wopisrc=http%3A%2F%2Fevil.org%2Fwopi%2Fx",
+    f"/cool/cool/ws?WOPISrc={DOC}&WOPI%53rc=http%3A%2F%2Fevil.org%2Fwopi%2Fx",
     # undecodable or odd: not passed at all
     "/cool/../x", "/cool/cool/./x", "/cool/cool/../hosting/discovery", "/cool/cool/%2e%2e/x", "/cool/cool/%2E%2E%2Fx",
     "/cool/cool/%252e%252e/x", "/cool/cool/%25252e%25252e/x", "/cool/cool/x;y", "/cool/cool/x%3By", "/cool/cool/x\\y",
@@ -183,6 +189,10 @@ def test_the_decoding_reads_a_path_as_coolwsd_will():
     assert not coolpass.refused("/cool/browser/42745e44dd/cool.html")
     assert not coolpass.refused("/cool/cool/clipboard")
     assert coolpass.refused("/cool/cool/convert-to/docx")
+    # the websocket coolwsd's viewer tries first names the document in its query, which is read only there
+    assert not coolpass.refused("/cool/cool/ws", f"WOPISrc={DOC}&access_token_ttl=0&compat=")
+    assert coolpass.refused("/cool/cool/ws", "compat=")
+    assert coolpass.refused("/cool/cool/convert-to", f"WOPISrc={DOC}")
 
 
 def test_other_paths_and_methods(front, upstream):
@@ -331,6 +341,15 @@ def test_a_websocket_upgrade_is_piped_both_ways_and_closed_with_the_browser(fron
             break
         time.sleep(0.1)
     assert upstream.closed
+
+
+def test_the_viewers_first_websocket_address_is_passed_for_a_document_at_nova(front, upstream):
+    s = _upgrade(front, f"/cool/cool/ws?WOPISrc={DOC}&compat=")
+    assert _read_head(s).startswith(b"HTTP/1.1 101")
+    assert upstream.heads[0].startswith(f"GET /cool/cool/ws?WOPISrc={DOC}&compat= HTTP/1.1")
+    s.close()
+    assert status(get(front, f"/cool/cool/ws?WOPISrc={DOC}")) == 404  # only ever a websocket
+    assert upstream.seen() == 1
 
 
 def test_a_websocket_upgrade_that_is_not_one_is_refused(front, upstream):
