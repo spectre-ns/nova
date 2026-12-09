@@ -222,10 +222,13 @@ INDEXES = {
 }
 
 
-def open_database(uri: str | None = None, database: str | None = None) -> Store:
-    """The hub's database: ``uri`` (else ``NOVA_DATABASE``, else a local replica set), with its indexes."""
+def open_database(uri: str | None = None, database: str | None = None, *, read_only: bool = False) -> Store:
+    """The hub's database: ``uri`` (else ``NOVA_DATABASE``, else a local replica set), with its indexes. ``read_only``:
+    opened for reading alone, which makes no index and writes nothing (``nova backup`` runs as MongoDB's ``backup``
+    role, which may only read; the server makes the indexes when it opens the database)."""
     store = Store(uri, database or os.environ.get("NOVA_DATABASE_NAME") or None)
-    store.ensure_indexes(INDEXES)
+    if not read_only:
+        store.ensure_indexes(INDEXES)
     return store
 
 

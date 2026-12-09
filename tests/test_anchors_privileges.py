@@ -4,58 +4,21 @@ The test MongoDB runs without auth and so cannot show this. A throwaway ``mongo:
 keyfile and a replica set, on a free port of 127.0.0.1, with the collection made by root and a user whose role holds
 only ``find`` and ``insert`` on it. The test skips where docker or the image is not there."""
 
-import secrets
-import shutil
-import socket
-import subprocess
-import time
-
 import pymongo
 import pytest
 
+from auth_mongo import auth_mongo
 from nova.anchors import MongoAnchors
-
-IMAGE = "mongo:7.0"
-
-
-def _docker(*args, check=True, timeout=120):
-    return subprocess.run(["docker", *args], capture_output=True, text=True, check=check, timeout=timeout)
-
-
-def _shell(name: str, script: str, *, root: bool = False, tries: int = 30) -> str:
-    cmd = ["exec", name, "mongosh", "--quiet"] + (["-u", "root", "-p", "rootpw", "--authenticationDatabase", "admin"]
-                                                  if root else []) + ["--eval", script]
-    for _ in range(tries):
-        got = _docker(*cmd, check=False)
-        if got.returncode == 0:
-            return got.stdout
-        time.sleep(1)
-    raise AssertionError(f"mongosh did not run: {got.stderr[-300:]}")
 
 
 @pytest.fixture(scope="module")
 def anchors_url():
-    if not shutil.which("docker") or _docker("image", "inspect", IMAGE, check=False).returncode:
-        pytest.skip(f"needs docker and the {IMAGE} image")
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    name = f"nova-anchors-priv-{secrets.token_hex(3)}"
-    try:
-        _docker("run", "-d", "--name", name, "-p", f"127.0.0.1:{port}:27017", "--entrypoint", "bash", IMAGE, "-c",
-                "openssl rand -base64 756 > /tmp/kf; chown mongodb:mongodb /tmp/kf; chmod 400 /tmp/kf; "
-                "exec docker-entrypoint.sh mongod --replSet rs0 --keyFile /tmp/kf --bind_ip 0.0.0.0")
-        _shell(name, 'rs.initiate({_id:"rs0",members:[{_id:0,host:"127.0.0.1:27017"}]})')
-        _shell(name, 'db=db.getSiblingDB("admin"); '
-                     'for (let i = 0; i < 60 && !db.hello().isWritablePrimary; i++) sleep(500); '
-                     'db.createUser({user:"root",pwd:"rootpw",roles:["root"]})')
-        _shell(name, 'const a=db.getSiblingDB("nova_anchors"); a.createCollection("anchors"); '
+    with auth_mongo() as server:
+        server.shell('const a=db.getSiblingDB("nova_anchors"); a.createCollection("anchors"); '
                      'a.createRole({role:"anchorsAppend",privileges:[{resource:{db:"nova_anchors",'
                      'collection:"anchors"},actions:["find","insert"]}],roles:[]}); '
                      'a.createUser({user:"anchors",pwd:"anchorspw",roles:["anchorsAppend"]})', root=True)
-        yield f"mongodb://anchors:anchorspw@127.0.0.1:{port}/nova_anchors?directConnection=true"
-    finally:
-        _docker("rm", "-f", name, check=False)
+        yield server.url("anchors", "anchorspw", "nova_anchors")
 
 
 def test_the_insert_and_find_user_appends_reads_and_sets_aside_and_nothing_else(anchors_url):

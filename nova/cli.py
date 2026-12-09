@@ -67,10 +67,11 @@ def state_dir(args) -> Path:
 
 
 @contextlib.contextmanager
-def database():
-    """The hub's database (``NOVA_DATABASE``, ``NOVA_DATABASE_NAME``), closed afterwards."""
+def database(read_only: bool = False):
+    """The hub's database (``NOVA_DATABASE``, ``NOVA_DATABASE_NAME``), closed afterwards. ``read_only``: opened with no
+    index made and nothing written (``nova backup``)."""
     from .db import open_database
-    store = open_database()
+    store = open_database(read_only=read_only)
     try:
         yield store
     finally:
@@ -639,11 +640,15 @@ def _load(store, src: Path, manifest: dict) -> dict:
 def cmd_backup(args):
     """A consistent copy of the hub's database (every collection and file) and of the anchors, from wherever they are
     kept (a file, or the anchors database). The secret is not copied: keep it in your secret store. A backup without
-    the anchors of the hub that wrote it cannot show that nothing was taken out."""
+    the anchors of the hub that wrote it cannot show that nothing was taken out.
+
+    It only reads: it opens the database with no index made and writes no event, so the user it runs as may hold MongoDB's
+    ``backup`` role alone (the pod's backup user, ``NOVA_BACKUP_DATABASE``). A backup is put on the track by the server
+    that asked for it (the scheduled tick, Phase 4E of docs/plans/nova-in-tapas.md), which writes as the app's own user."""
     sd, dest = state_dir(args), Path(args.dest)
     if dest.exists() and any(dest.iterdir()):
         raise SystemExit(f"{dest}/ is not empty; back up into a new directory")
-    with database() as store:
+    with database(read_only=True) as store:  # as MongoDB's `backup` role may be: nothing is made or written
         if not _has_hub(store):
             raise SystemExit(f"there is no organization in the database {store.name}")
         manifest = _dump(store, dest)
