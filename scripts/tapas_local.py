@@ -1,0 +1,369 @@
+#!/usr/bin/env python3
+"""Make and move Nova's apps on the local Tapas twin, with the same API calls as on powershift
+(docs/plans/nova-in-tapas.md Phase 4C and 4F), as `nova-service`. Called by scripts/tapas-local.sh.
+
+The API token comes from a password sign-in on the twin: the gateway sends the script to Keycloak, the login form is
+filled in with nova-service's password (a 0600 file), the session cookie that follows makes a read-write API token
+(POST /api/tokens, one day), and the token is kept in a 0600 file. Passwords, tokens and secret values are never
+printed. Only here (every value is local) does the script set secrets and sharing through the API; on powershift a
+person does both in the browser.
+"""
+import argparse
+import html.parser
+import http.cookiejar
+import json
+import os
+import re
+import socket
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+HOME = Path.home()
+TWIN_DIR = Path(os.environ.get("NOVA_TWIN_DIR", "/home/dahubley/source/tapas-twin"))
+PASSWORDS = Path(os.environ.get("NOVA_TWIN_PASSWORDS", HOME / ".config/nova/twin"))
+LAPTOP_CONF = Path(os.environ.get("NOVA_LAPTOP_CONF", HOME / ".config/nova/laptop"))
+SERVICE_USER = "nova-service"
+TESTERS = ["alice", "bob"]
+REGISTRY = "localhost:5001"
+
+# *.localhost names are the browser's to resolve; here they are the loopback
+_getaddrinfo = socket.getaddrinfo
+
+
+def _resolve(host, *a, **kw):
+    if isinstance(host, str) and host.endswith(".localhost"):
+        host = "127.0.0.1"
+    return _getaddrinfo(host, *a, **kw)
+
+
+socket.getaddrinfo = _resolve
+
+
+def twin_ports():
+    env = dict(line.split("=", 1) for line in (TWIN_DIR / ".dev/kind.env").read_text().split())
+    return int(env["JAVO_HTTP_PORT"]), int(env["JAVO_KEYCLOAK_PORT"])
+
+
+class FormFinder(html.parser.HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.action = None
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "form" and a.get("id") == "kc-form-login":
+            self.action = a.get("action")
+
+
+class LocalhostPolicy(http.cookiejar.DefaultCookiePolicy):
+    """Keycloak marks its cookies Secure; browsers send those to *.localhost over http, and so does this."""
+
+    def return_ok_secure(self, cookie, request):
+        return True
+
+
+class Twin:
+    def __init__(self):
+        self.http_port, self.kc_port = twin_ports()
+        self.base = f"http://javo.localhost:{self.http_port}"
+        self.apps_base = f"http://apps.localhost:{self.http_port}"
+        self.token_file = PASSWORDS / f"{SERVICE_USER}.token"
+        self.token = self.token_file.read_text().strip() if self.token_file.exists() else ""
+        if not self.token or self.api("GET", "/api/me", ok=(200, 401))[0] != 200:
+            self.sign_in()
+
+    # one request; the token (never printed) is the bearer
+    def api(self, method, path, body=None, ok=(200,), raw=False):
+        headers = {"Authorization": "Bearer " + self.token}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(self.base + path, data=data, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                status, text = r.status, r.read().decode()
+        except urllib.error.HTTPError as e:
+            status, text = e.code, e.read().decode()
+        if status not in ok:
+            raise SystemExit(f"{method} {path}: HTTP {status}: {text[:300]}")
+        if raw:
+            return status, text
+        return status, (json.loads(text) if text.strip().startswith(("{", "[")) else text)
+
+    def browser_login(self, user):
+        """Sign in as a person the way a browser does; returns the opener holding the session cookie."""
+        pw = (PASSWORDS / f"{user}.password").read_text().strip()
+        jar = http.cookiejar.CookieJar(policy=LocalhostPolicy())
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+        for attempt in range(10):  # the gateway answers 503 for a moment after the twin restarts
+            try:
+                with opener.open(f"{self.base}/auth/oidc/start?next=/", timeout=30) as r:
+                    page = r.read().decode()
+                    url = r.geturl()
+                break
+            except urllib.error.HTTPError as e:
+                if e.code not in (502, 503) or attempt == 9:
+                    raise
+                time.sleep(3)
+        finder = FormFinder()
+        finder.feed(page)
+        if not finder.action:
+            raise SystemExit("the Keycloak login form was not found")
+        form = urllib.parse.urlencode({"username": user, "password": pw, "credentialId": ""}).encode()
+        with opener.open(urllib.request.Request(urllib.parse.urljoin(url, finder.action), data=form), timeout=30) as r:
+            if not r.geturl().startswith(self.base):
+                raise SystemExit("sign-in did not come back to Tapas")
+        return opener
+
+    _names = {}
+
+    def tapas_name(self, user):
+        if user not in self._names:
+            self._names[user] = self._tapas_name(user)
+        return self._names[user]
+
+    def _tapas_name(self, user):
+        """A person's Tapas name (alice-a04b3dfd): known to Tapas after their first sign-in, and what sharing takes."""
+        opener = self.browser_login(user)
+        req = urllib.request.Request(self.base + "/api/me", headers={"X-Javo-Request": "1"})
+        with opener.open(req, timeout=30) as r:
+            return json.loads(r.read())["id"]
+
+    def sign_in(self):
+        opener = self.browser_login(SERVICE_USER)
+        body = json.dumps({"name": "nova-local", "scope": "read-write", "expiresInDays": 1}).encode()
+        req = urllib.request.Request(self.base + "/api/tokens", data=body, method="POST", headers={
+            "Content-Type": "application/json", "X-Javo-Request": "1"})
+        try:
+            with opener.open(req, timeout=30) as r:
+                token = json.loads(r.read())["token"]
+        except urllib.error.HTTPError as e:
+            raise SystemExit(f"making the API token: HTTP {e.code}")
+        PASSWORDS.mkdir(parents=True, exist_ok=True)
+        fd = os.open(self.token_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(token)
+        self.token = token
+        print(f"signed in as {SERVICE_USER}; API token kept in {self.token_file} (0600, one day)")
+
+    # secrets
+    def set_secret(self, name, value, note=""):
+        existing = {s["name"] for s in self.api("GET", "/api/secrets")[1] or []}
+        if name in existing:
+            self.api("PUT", f"/api/secrets/{name}", {"value": value, "note": note}, ok=(200, 204))
+        else:
+            self.api("POST", "/api/secrets", {"name": name, "value": value, "note": note}, ok=(200, 201, 204))
+
+    def app(self, name):
+        status, data = self.api("GET", f"/api/workspaces/{name}", ok=(200, 404))
+        return data if status == 200 else None
+
+    def wait_running(self, name, minutes=10):
+        end = time.time() + minutes * 60
+        last = None
+        while time.time() < end:
+            ws = self.app(name) or {}
+            phase = ws.get("phase") or ""
+            if phase != last:
+                print(f"  {name}: {phase or 'waiting'}")
+                last = phase
+            if phase == "Running":
+                return ws
+            if phase in ("Failed", "Error"):
+                self.print_diagnosis(name)
+                raise SystemExit(f"{name} failed to start")
+            time.sleep(3)
+        self.print_diagnosis(name)
+        raise SystemExit(f"{name} not Running after {minutes} minutes")
+
+    def print_diagnosis(self, name):
+        for path in (f"/api/workspaces/{name}/diagnosis", f"/api/workspaces/{name}/events"):
+            status, data = self.api("GET", path, ok=(200, 404, 409))
+            print(f"--- {path}: {json.dumps(data)[:1200]}")
+
+    def logs(self, name, tail=60):
+        status, text = self.api("GET", f"/api/workspaces/{name}/logs", ok=(200, 404, 409), raw=True)
+        if status != 200:
+            return ""
+        try:
+            data = json.loads(text)
+            if isinstance(data, dict) and "lines" in data:
+                text = "\n".join(f"{x.get('time', '')[11:19]} {x.get('text', '')}" for x in data["lines"] or [])
+        except ValueError:
+            pass
+        return "\n".join(str(text).splitlines()[-tail:])
+
+
+def read_env_file(path):
+    out = {}
+    for line in path.read_text().splitlines():
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            out[k] = v
+    return out
+
+
+def ensure_app(tw, name, display, image_ref, port, env, secret_env, size="medium"):
+    """Make the app (or move it to the image by digest), with plain env and env from secrets."""
+    ws = tw.app(name)
+    envlist = [{"name": k, "value": v} for k, v in env.items()] + [{"name": k, "secret": s} for k, s in secret_env.items()]
+    if ws is None:
+        tw.api("POST", "/api/workspaces", {
+            "displayName": display, "template": "container", "image": image_ref, "port": port, "size": size,
+            "apiAccess": "None", "idleStopMinutes": 0, "env": envlist}, ok=(200, 201))
+        print(f"made {name}")
+    else:
+        tw.api("PUT", f"/api/workspaces/{name}/env", {"env": envlist}, ok=(200, 204))
+        tw.api("PUT", f"/api/workspaces/{name}/launch", {"image": image_ref, "port": port}, ok=(200, 204))
+        print(f"moved {name} to {image_ref.split('@')[-1][:19]}")
+    # Start private first: a shared app's home is read-only, and Tapas then cannot make ~/.cache in a home that has no
+    # such folder yet (the first start of a new person's first app fails with "read-only file system").
+    tw.wait_running(name)
+    body = {"access": "Restricted", "users": [tw.tapas_name(u) for u in TESTERS], "groups": []}
+    tw.api("PUT", f"/api/workspaces/{name}/sharing", body, ok=(200, 204))
+    time.sleep(4)  # moving off Private restarts the app
+    return tw.wait_running(name)
+
+
+# ---------------------------------------------------------------- commands
+
+PLAIN_S3 = ["NOVA_BACKUP_S3_ENDPOINT", "NOVA_BACKUP_S3_BUCKET", "NOVA_BACKUP_S3_REGION", "NOVA_BACKUP_S3_PATH_STYLE"]
+SECRET_DATA = ["NOVA_DATABASE", "NOVA_ANCHORS", "NOVA_BACKUP_DATABASE", "NOVA_BACKUP_S3_KEY_ID", "NOVA_BACKUP_S3_SECRET"]
+
+
+def public_url(tw, name):
+    me = tw.api("GET", "/api/me")[1]["id"]
+    return f"{tw.apps_base}/u/{me}/{name}/"
+
+
+def check_url(tw, name, ws, expected):
+    got = ws.get("url", "")
+    if got.rstrip("/") != expected.rstrip("/"):
+        print(f"  {name}: status.url is {got}, NOVA_PUBLIC_URL was {expected}: setting the value Tapas gives")
+        return got
+    print(f"  {name}: status.url matches NOVA_PUBLIC_URL")
+    return expected
+
+
+def deploy(tw, name, display, image_ref, port, env, secret_env, secrets, size="medium"):
+    for sname, value in secrets.items():
+        tw.set_secret(sname, value, "set by tapas-local.sh from a 0600 file")
+    expected = public_url(tw, name)
+    env = dict(env, NOVA_PUBLIC_URL=expected)
+    ws = ensure_app(tw, name, display, image_ref, port, env, secret_env, size)
+    got = check_url(tw, name, ws, expected)
+    if got != expected:
+        env["NOVA_PUBLIC_URL"] = got
+        ws = ensure_app(tw, name, display, image_ref, port, env, secret_env, size)
+    print(f"  {name}: open {got} (shared with {', '.join(TESTERS)})")
+    print(f"--- {name}: last log lines")
+    print(tw.logs(name))
+
+
+def cmd_probe(tw, a):
+    """A stand-in app that logs what it reaches on the laptop's data services (the proof of docs/tapas-laptop.md)."""
+    pod = read_env_file(LAPTOP_CONF / "pod.env")
+    ref = a.image or digest_ref("nova-probe", "dev")
+    env = {k: pod[k] for k in PLAIN_S3}
+    deploy(tw, "nova-probe", "Nova probe", ref, 8200, env, {k: k for k in SECRET_DATA},
+           {k: pod[k] for k in SECRET_DATA}, size="small")
+
+
+def digest_ref(repo, tag):
+    req = urllib.request.Request(f"http://{REGISTRY}/v2/{repo}/manifests/{tag}", method="HEAD", headers={
+        "Accept": "application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, "
+                  "application/vnd.docker.distribution.manifest.list.v2+json, "
+                  "application/vnd.docker.distribution.manifest.v2+json"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return f"{REGISTRY}/{repo}@{r.headers['Docker-Content-Digest']}"
+
+
+def common_env(a):
+    return {"NOVA_AUTH": "tapas", "NOVA_OVERLAY": "openteams"}
+
+
+def cmd_up(tw, a):
+    ref = a.image or digest_ref("nova", "dev")
+    import secrets as _secrets
+    names = ["staging", "nova"] if a.app == "all" else [a.app]
+    if "staging" in names:
+        sec = PASSWORDS / "nova-staging.secret"
+        if not sec.exists():
+            fd = os.open(sec, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w") as f:
+                f.write(_secrets.token_hex(32))
+        env = dict(common_env(a), NOVA_DEMO="1", NOVA_DEMO_PICKER="1")
+        deploy(tw, "nova-staging", "Nova staging", ref, 8200, env, {"NOVA_SECRET": "NOVA_STAGING_SECRET"},
+               {"NOVA_STAGING_SECRET": sec.read_text().strip()})
+    if "nova" in names:
+        sec = PASSWORDS / "nova.secret"
+        if not sec.exists():
+            fd = os.open(sec, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w") as f:
+                f.write(_secrets.token_hex(32))
+        pod = read_env_file(LAPTOP_CONF / "pod.env")
+        # the laptop's demo: made once by `nova init --if-new`, kept on the laptop's Mongo between restarts
+        env = dict(common_env(a), NOVA_DEMO="1", NOVA_DEMO_PICKER="1", **{k: pod[k] for k in PLAIN_S3})
+        if a.owner:  # a Tapas name, or a test person's username (alice) to look the name up
+            env["NOVA_TAPAS_OWNER"] = a.owner if re.search(r"-[0-9a-f]{8}$", a.owner) else tw.tapas_name(a.owner)
+        secret_env = {"NOVA_SECRET": "NOVA_SECRET"}
+        secret_env.update({k: k for k in SECRET_DATA})
+        secrets_ = {"NOVA_SECRET": sec.read_text().strip()}
+        secrets_.update({k: pod[k] for k in SECRET_DATA})
+        deploy(tw, "nova", "Nova", ref, 8200, env, secret_env, secrets_)
+
+
+def cmd_status(tw, a):
+    for item in tw.api("GET", "/api/workspaces")[1].get("items") or []:
+        print(f"{item.get('name')}: {item.get('phase')} {item.get('url', '')}")
+
+
+def cmd_logs(tw, a):
+    print(tw.logs(a.name, a.tail))
+
+
+def cmd_delete(tw, a):
+    tw.api("DELETE", f"/api/workspaces/{a.name}", ok=(200, 202, 204))
+    print(f"deleted {a.name}")
+
+
+def cmd_restart(tw, a):
+    tw.api("POST", f"/api/workspaces/{a.name}/restart", ok=(200, 202, 204))
+    tw.wait_running(a.name)
+    print(tw.logs(a.name, a.tail))
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("up")
+    s.add_argument("app", nargs="?", default="all", choices=["all", "staging", "nova"])
+    s.add_argument("--image", help="image by digest (default: localhost:5001/nova:dev as built by tapas-local.sh)")
+    s.add_argument("--owner", help="NOVA_TAPAS_OWNER for the nova app: the first owner's Tapas name (optional)")
+    s.set_defaults(fn=cmd_up)
+    s = sub.add_parser("probe")
+    s.add_argument("--image")
+    s.set_defaults(fn=cmd_probe)
+    sub.add_parser("status").set_defaults(fn=cmd_status)
+    s = sub.add_parser("logs")
+    s.add_argument("name")
+    s.add_argument("--tail", type=int, default=60)
+    s.set_defaults(fn=cmd_logs)
+    s = sub.add_parser("restart")
+    s.add_argument("name")
+    s.add_argument("--tail", type=int, default=40)
+    s.set_defaults(fn=cmd_restart)
+    s = sub.add_parser("delete")
+    s.add_argument("name")
+    s.set_defaults(fn=cmd_delete)
+    a = p.parse_args()
+    a.fn(Twin(), a)
+
+
+if __name__ == "__main__":
+    main()
