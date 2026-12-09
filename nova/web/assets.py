@@ -1249,7 +1249,7 @@ function drawFlow(svg, data, opts) {
       g.append(sv("text", { x: x + W - 25, y: y + 18, class: "ai-t" }, "AI"));
     }
     if (clickable) {
-      const go = () => (opts.onSelect ? opts.onSelect(s.id) : (location.href = links[s.id]));
+      const go = () => (opts.onSelect ? opts.onSelect(s.id) : NovaPfx.go(links[s.id]));
       g.addEventListener("click", (ev) => { ev.stopPropagation(); go(); });
       g.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); go(); } });
     }
@@ -1641,7 +1641,7 @@ const MD = (() => {
       if (t === "STRONG" || t === "B" || w === "bold" || +w >= 600) s += wrap("**");
       else if (t === "EM" || t === "I" || (c.style && c.style.fontStyle === "italic")) s += wrap("*");
       else if (t === "DEL" || t === "S" || t === "STRIKE") s += wrap("~~");
-      else if (t === "A" && SAFE_URL.test(c.getAttribute("href") || "")) s += lead + "[" + core.replace(/[\[\]\n]/g, "") + "](" + c.getAttribute("href") + ")" + trail;
+      else if (t === "A" && SAFE_URL.test(NovaPfx.strip(c.getAttribute("href") || ""))) s += lead + "[" + core.replace(/[\[\]\n]/g, "") + "](" + NovaPfx.strip(c.getAttribute("href")) + ")" + trail;
       else s += inner;
     }
     return s;
@@ -3313,10 +3313,10 @@ function formModal() {
     try {
       show('<p role="status">Loading…</p>', dlg ? dlg.querySelector("#fm-title").textContent : words);
       const res = await fetch(href, { credentials: "same-origin", headers: { "X-Modal": "1" } });
-      if (res.redirected && !res.url.includes(new URL(href, location.href).pathname)) { location.href = res.url; return; }
+      if (res.redirected && !res.url.includes(new URL(NovaPfx.url(href), location.href).pathname)) { NovaPfx.go(res.url); return; }
       const got = extract(await res.text());
       if (dlg) show(got.html, got.title);
-    } catch (e) { location.href = href; }
+    } catch (e) { NovaPfx.go(href); }
     finally { busy = false; }
   }
   async function send(ev, f) {
@@ -3337,8 +3337,8 @@ function formModal() {
       const data = new URLSearchParams(new FormData(f, ev.submitter || undefined));
       const res = await fetch(f.action, { method: "POST", body: data, credentials: "same-origin", headers: { "X-Modal": "1" } });
       const go = res.headers && res.headers.get("X-Redirect");  // done: where to go next, not sent there (the page is drawn once, by the browser)
-      if (res.ok && go) { dirty = false; const u = new URL(go, location.href); u.hash = ""; location.href = u.href; return; }
-      if (res.ok && res.redirected) { dirty = false; location.href = res.url; return; }
+      if (res.ok && go) { dirty = false; const u = new URL(NovaPfx.url(go), location.href); u.hash = ""; NovaPfx.go(u.href); return; }
+      if (res.ok && res.redirected) { dirty = false; NovaPfx.go(res.url); return; }
       const text = await res.text();
       if (res.ok && text.indexOf("data-modal-stay") >= 0) {  // what to tell the caller now: shown, not reloaded away
         const said = extract(text);
@@ -3422,7 +3422,7 @@ function boards(modal) {
   async function move(card, to, viaKeys) {
     const m = movesOf(card)[to], form = card.querySelector("form.move-to");
     if (!m || !form) return;
-    const here = location.pathname + location.search;
+    const here = NovaPfx.here();
     if (m.how === "screen") { modal.open(m.href, m.label, here); return; }
     const from = card.parentNode, next = card.nextSibling, target = colOf(card, to);
     const cols = colsOf(card), home = cols.find((c) => c.contains(card));
@@ -3438,7 +3438,7 @@ function boards(modal) {
     } catch (e) { res = null; }
     if (res && res.ok) {
       const at = new URL(res.url, location.href);
-      if (at.pathname !== location.pathname) { location.href = res.url; return; }
+      if (at.pathname !== location.pathname) { NovaPfx.go(res.url); return; }
       if (!redraw(text)) { location.reload(); return; }
       live.textContent = "Moved to " + (m.label || to).replace(/…$/, "") + ".";
       const again = document.querySelector('[data-card="' + CSS.escape(card.dataset.card) + '"]');
@@ -3619,7 +3619,7 @@ function ranked(modal) {
     if (cfg.sections) { data.set("sections", cfg.sections); data.set("section", w.slot.dataset.section || ""); }
     if (cfg.sections && cfg.offers) { data.set("view", cfg.offers.view); data.set("widget", cfg.offers.widget); data.set("of", cfg.offers.of); }
     data.set("_version", card.dataset.version || "");
-    data.set("_back", location.pathname + location.search);
+    data.set("_back", NovaPfx.here());
     let res = null, text = "";
     try {
       res = await fetch("/records/" + card.dataset.place + "/place", { method: "POST", body: data, credentials: "same-origin" });
@@ -3627,7 +3627,7 @@ function ranked(modal) {
     } catch (e) { res = null; }
     if (res && res.ok) {
       const url = new URL(res.url, location.href);
-      if (url.pathname !== location.pathname) { location.href = res.url; return; }
+      if (url.pathname !== location.pathname) { NovaPfx.go(res.url); return; }
       if (!redraw(text)) { location.reload(); return; }
       live.textContent = "Placed.";
       const again = document.querySelector('[data-place="' + CSS.escape(card.dataset.place) + '"]');
@@ -5135,13 +5135,13 @@ function liveEditor(article, cfg) {
       const f = el("form", { method: "post", action: cfg.url + "/move", hidden: true }, el("input", { type: "hidden", name: "to", value: move.to }));
       document.body.append(f); f.submit(); return;
     }
-    location.href = cfg.url;
+    NovaPfx.go(cfg.url);
   }
   async function close() {
     await settle();
     stopped = true;
     try { await call("POST", base + "/leave"); } catch (_) { /* it times out */ }
-    location.href = cfg.url;
+    NovaPfx.go(cfg.url);
   }
   window.addEventListener("pagehide", () => {
     if (editing && !stopped) navigator.sendBeacon(base + "/leave", new Blob(["{}"], { type: "text/plain" }));
@@ -7692,7 +7692,7 @@ CHAT_JS = r"""
     if (focus !== false) text.focus();
   }
   function route(first) {
-    const m = /^\/chat\/(ch-[0-9a-f]{12})\/?$/.exec(location.pathname);
+    const m = /^\/chat\/(ch-[0-9a-f]{12})\/?$/.exec(NovaPfx.path());
     if (m) { if (m[1] !== cid) showChat(m[1], true); else { page.dataset.view = "chat"; text.focus(); } return; }
     talk.close(); cid = null; agentOf = null;
     page.dataset.view = new URLSearchParams(location.search).has("new") ? "pick" : "list";
@@ -8026,3 +8026,7 @@ font-size:13px;line-height:20px;overflow-wrap:anywhere}
 @media print{.chat-dock{display:none}}
 """
 CSS = CSS + CHAT_CSS
+
+# first in the script: what the page says about the app's prefix (``prefix.py``), or addresses as they are
+from .prefix import JS_SHIM  # noqa: E402
+JS = JS_SHIM + JS

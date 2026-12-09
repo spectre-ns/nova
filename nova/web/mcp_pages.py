@@ -18,6 +18,7 @@ import urllib.parse
 from .. import mcp
 from ..hub import Denied, Invalid, NotFound
 from .. import decimals
+from . import prefix as prefixmod
 
 e = html.escape
 JSON = {"Content-Type": "application/json"}
@@ -102,6 +103,8 @@ class McpPages:
 
     # ------------------------------------------------------------------------------------------ settings
     def _base_url(self, req) -> str:
+        if prefixmod.absolute_base():  # a Tapas app: the app's own address, prefix and all
+            return prefixmod.absolute_base()
         host = req["headers"].get("host") or "localhost"
         scheme = req["headers"].get("x-forwarded-proto") or ("http" if host.startswith(("127.", "localhost")) else "https")
         return f"{scheme}://{host}"
