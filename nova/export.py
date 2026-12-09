@@ -467,7 +467,7 @@ th,td{border:1px solid var(--line);padding:4px 8px;text-align:left;vertical-alig
 overflow-wrap:anywhere}
 th{background:var(--head);font-weight:600}table.kv th{width:30%}
 tr{break-inside:avoid}.bar{display:flex;gap:8px;justify-content:flex-end;margin-bottom:16px}
-.bar button{font:inherit;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:#9547c0;
+.bar button{font:inherit;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:#375bfa;
 color:#fff;cursor:pointer}
 @media print{.bar{display:none}body{padding:0;max-width:none;font-size:11pt}@page{margin:18mm 15mm}
 thead{display:table-header-group}}

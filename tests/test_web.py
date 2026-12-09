@@ -2246,12 +2246,13 @@ def test_colour_tokens_keep_wcag_contrast_in_both_themes(theme):
     assert "#388BFF" not in CSS and "var(--card-edge)" in tokens["shadow-raised"]
 
 
-def test_the_look_is_nebaris_magenta_zinc_geist_and_round_corners():
-    """Nova has one look, the Nebari design system's: its brand magenta, teal for agents, zinc surfaces, Geist and
+def test_the_look_is_nebari_in_openteams_blue_zinc_geist_and_round_corners():
+    """Nova has one look, the Nebari design system's in OpenTeams' blue: teal for agents, zinc surfaces, Geist and
     IBM Plex Mono served from /static/fonts (nothing from another site), and its radius steps for every corner."""
     from nova.web import assets
     tokens = _theme_tokens()
-    assert tokens["light"]["brand"] == "#9547c0" and tokens["dark"]["brand"] == "#b053e2"   # magenta 600 and 500
+    assert tokens["light"]["brand"] == "#375bfa" and tokens["dark"]["brand"] == "#375bfa"   # OpenTeams blue, a step deep
+    assert tokens["light"]["focus"] == "#4d75fe"                                             # OpenTeams blue itself
     assert tokens["light"]["discovery"] == "#319890" and tokens["dark"]["bg"] == "#1a1a1c"  # teal 500; zinc 975
     assert tokens["light"]["radius"] == "10px" and tokens["light"]["radius-sm"] == "6px" and tokens["light"]["radius-md"] == "8px"
     css = assets.CSS
@@ -2632,9 +2633,11 @@ def test_where_cancelled_work_leaves_a_record_is_not_told_as_a_step_of_its_workf
                if schema.first(r, rt.lifecycle["path"]) == "received")
     amara = token(hub, "dr-amara")
     page = call(server, "GET", addr(hub, f"QuestionnaireResponse/{reg['id']}"), amara)[1]
-    told = page.split('class="wfs-next"', 1)[1].split("</section>", 1)[0]  # the strip's Next: each state once
+    box = page.split('class="wfs-next"', 1)[1].split("</section>", 1)[0]
+    told = box.split("<details", 1)[0]  # the strip's Next: each state once (the box's closed note says what may not be done)
     assert told.count(f">{rt.state_label('checked')}</span>") == 1 and "by its workflow" in told
     assert rt.state_label("withdrawn") not in told
+    assert "if its work is cancelled" in box  # the note, not the Next list, says when that move is made
     modal = call(server, "GET", f"/records/QuestionnaireResponse/{reg['id']}/workflow", amara)[1]
     assert (f'<td>{rt.state_label("received")}</td><td>{rt.state_label("withdrawn")}</td>'
             f'<td>{rt.state_label("withdrawn")}</td><td>only when its work is cancelled</td>') in modal

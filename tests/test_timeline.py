@@ -297,5 +297,5 @@ def test_a_timeline_is_drawn_in_the_charts_colours_for_both_themes():
     assert any(".tl-today" in r for r in rules) and any(".tl-mark" in r for r in rules)
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b", "".join(rules))  # every colour is a token, which each theme sets
     assert "color:var(--series-1)" in css and "stroke:var(--danger-fg)" in css
-    dark = css.split("--series-1:#c575f4", 1)  # the dark theme steps the series colours separately
+    dark = css.split("--series-1:#7498ff", 1)  # the dark theme steps the series colours separately
     assert len(dark) == 2

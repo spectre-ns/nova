@@ -25,38 +25,40 @@ def font_file(path: str) -> bytes | None:
         return None
 
 
-# The look is the Nebari design system of OpenTeams (https://github.com/nebari-dev/nebari-design): its magenta brand,
-# teal accent, zinc surfaces and neutral, green, yellow, red and blue ramps (hex values of its globals.css), its light
-# and dark semantic roles (canvas, header, card, muted; primary, ring), its 0.625rem radius (--radius and its two
-# smaller steps), and its fonts, Geist and IBM Plex Mono. Token names are Nova's own; only the values are Nebari's.
+# The look is the Nebari design system of OpenTeams (https://github.com/nebari-dev/nebari-design) in OpenTeams' own
+# colours. The accent is OpenTeams' blue (#4d75fe, the focus ring) stepped on Nebari's lightness ramp (buttons and links
+# a step deeper, #375bfa, so white text on them reads); OpenTeams' amber (#faa944) marks warnings. From Nebari: the teal
+# accent, zinc surfaces and neutral, green, yellow and red ramps (hex values of its globals.css), its light and dark
+# semantic roles (canvas, header, card, muted; primary, ring), its 0.625rem radius (--radius and its two smaller steps),
+# and its fonts, Geist and IBM Plex Mono. Token names are Nova's own.
 
 # Dark tokens, used twice: for the system preference and for an explicit data-theme="dark".
 _DARK = """color-scheme:dark;
 --bg:#1a1a1c;--surface:#353538;--raised:#353538;--raised-hover:#47474b;--overlay:#353538;--sunken:#262628;--header:#262628;
 --fg:#f8f8f8;--subtle:#d4d4d7;--subtlest:#b7b7bb;--border:#5a5a61;--border-bold:#85858e;
---input-border:#85858e;--control-border:#85858e;--card-edge:#5a5a61;--focus:#c575f4;
+--input-border:#85858e;--control-border:#85858e;--card-edge:#5a5a61;--focus:#7498ff;
 --neutral:#3d4956;--neutral-hover:#4e5c6d;--neutral-pressed:#617388;
 --disabled-bg:#353538;--disabled-fg:#7a7a84;
---brand:#b053e2;--brand-hover:#c575f4;--brand-pressed:#d69afd;--brand-fg:#000000;
---selected-bg:#341744;--selected-fg:#d69afd;--link:#d69afd;--link-hover:#e7c4ff;
+--brand:#375bfa;--brand-hover:#253edf;--brand-pressed:#1c31b1;--brand-fg:#ffffff;
+--selected-bg:#122154;--selected-fg:#9ab5fc;--link:#9ab5fc;--link-hover:#c3d4fe;
 --input-bg:#262628;--input-hover:#1a1a1c;
 --danger:#f46f63;--danger-hover:#f29e93;--danger-on:#1a1a1c;--danger-bg:#490e0c;--danger-fg:#f9c6bf;--danger-icon:#f77c71;
 --success:#28bc5c;--success-bg:#0a2f15;--success-fg:#afe4b8;--success-icon:#28bc5c;
---warning:#dbb14e;--warning-bg:#302501;--warning-fg:#f2d26e;--warning-icon:#dcb314;
---info-bg:#102350;--info-fg:#99b7f5;--info-icon:#719bf7;
+--warning:#faa944;--warning-bg:#302501;--warning-fg:#f2d26e;--warning-icon:#dcb314;
+--info-bg:#122154;--info-fg:#9ab5fc;--info-icon:#7498ff;
 --discovery:#45b2a9;--discovery-bg:#0a2d2a;--discovery-fg:#a1e3dc;
---loz-default-bg:#3d4956;--loz-default-fg:#cfd5db;--loz-inprogress-bg:#341744;--loz-inprogress-fg:#d69afd;
+--loz-default-bg:#3d4956;--loz-default-fg:#cfd5db;--loz-inprogress-bg:#122154;--loz-inprogress-fg:#9ab5fc;
 --loz-success-bg:#0a2f15;--loz-success-fg:#afe4b8;--loz-removed-bg:#490e0c;--loz-removed-fg:#f9c6bf;
 --loz-moved-bg:#302501;--loz-moved-fg:#f2d26e;--loz-new-bg:#0a2d2a;--loz-new-fg:#a1e3dc;
---lozb-default-bg:#93a0ae;--lozb-default-fg:#1a1a1c;--lozb-inprogress-bg:#b053e2;--lozb-inprogress-fg:#000000;
+--lozb-default-bg:#93a0ae;--lozb-default-fg:#1a1a1c;--lozb-inprogress-bg:#375bfa;--lozb-inprogress-fg:#ffffff;
 --lozb-success-bg:#28bc5c;--lozb-success-fg:#1a1a1c;--lozb-removed-bg:#f46f63;--lozb-removed-fg:#1a1a1c;
---lozb-moved-bg:#dbb14e;--lozb-moved-fg:#1a1a1c;--lozb-new-bg:#45b2a9;--lozb-new-fg:#1a1a1c;
---ki-task:#b053e2;--ki-gate:#45b2a9;--ki-notice:#dbb14e;--ki-hold:#f46f63;--ki-automation:#93a0ae;--ki-fg:#000000;
+--lozb-moved-bg:#faa944;--lozb-moved-fg:#1a1a1c;--lozb-new-bg:#45b2a9;--lozb-new-fg:#1a1a1c;
+--ki-task:#7498ff;--ki-gate:#45b2a9;--ki-notice:#dbb14e;--ki-hold:#f46f63;--ki-automation:#93a0ae;--ki-fg:#000000;
 --service:#f2d26e;--service-bg:#302501;
 --shadow-raised:0 0 0 1px var(--card-edge),0 1px 1px #00000080;
 --shadow-overlay:0 0 0 1px #ffffff1a,0 8px 12px #0000005c,0 0 1px 1px #00000080;
 --backdrop:#00000099;
---series-1:#c575f4;--series-2:#45b2a9;--series-3:#dbb14e;--series-4:#719bf7;--series-5:#28bc5c;--series-6:#f46f63;
+--series-1:#7498ff;--series-2:#45b2a9;--series-3:#dbb14e;--series-4:#c575f4;--series-5:#28bc5c;--series-6:#f46f63;
 --series-7:#85858e;--series-8:#cfd5db;--grid:#47474b;
 """
 
@@ -81,30 +83,30 @@ unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+
 :root{color-scheme:light;
 --bg:#ffffff;--surface:#ffffff;--raised:#ffffff;--raised-hover:#eeeeef;--overlay:#ffffff;--sunken:#f8f8f8;--header:#f8f8f8;
 --fg:#262628;--subtle:#5a5a61;--subtlest:#6a6a73;--border:#b7b7bb;--border-bold:#85858e;
---input-border:#85858e;--control-border:#85858e;--card-edge:#b7b7bb;--focus:#9547c0;
+--input-border:#85858e;--control-border:#85858e;--card-edge:#b7b7bb;--focus:#4d75fe;
 --neutral:#eceff1;--neutral-hover:#cfd5db;--neutral-pressed:#b0b8c2;
 --disabled-bg:#eeeeef;--disabled-fg:#92929b;
---brand:#9547c0;--brand-hover:#77399a;--brand-pressed:#5d2f77;--brand-fg:#ffffff;
---selected-bg:#f6e9ff;--selected-fg:#77399a;--link:#9547c0;--link-hover:#77399a;
+--brand:#375bfa;--brand-hover:#253edf;--brand-pressed:#1c31b1;--brand-fg:#ffffff;
+--selected-bg:#e8efff;--selected-fg:#253edf;--link:#375bfa;--link-hover:#253edf;
 --input-bg:#ffffff;--input-hover:#f8f8f8;
 --danger:#d2161c;--danger-hover:#ac030f;--danger-on:#ffffff;--danger-bg:#ffe9e5;--danger-fg:#ac030f;--danger-icon:#d2161c;
 --success:#03893c;--success-bg:#dbf7df;--success-fg:#006e2e;--success-icon:#03893c;
---warning:#dbb14e;--warning-bg:#fcedcc;--warning-fg:#725600;--warning-icon:#a78001;
---info-bg:#e7efff;--info-fg:#1848d2;--info-icon:#2e63ed;
+--warning:#faa944;--warning-bg:#fcedcc;--warning-fg:#725600;--warning-icon:#a78001;
+--info-bg:#e8efff;--info-fg:#1c31b1;--info-icon:#375bfa;
 --discovery:#319890;--discovery-bg:#d1f8f3;--discovery-fg:#236762;
---loz-default-bg:#eceff1;--loz-default-fg:#4e5c6d;--loz-inprogress-bg:#f6e9ff;--loz-inprogress-fg:#77399a;
+--loz-default-bg:#eceff1;--loz-default-fg:#4e5c6d;--loz-inprogress-bg:#e8efff;--loz-inprogress-fg:#253edf;
 --loz-success-bg:#dbf7df;--loz-success-fg:#006e2e;--loz-removed-bg:#ffe9e5;--loz-removed-fg:#ac030f;
 --loz-moved-bg:#fcedcc;--loz-moved-fg:#725600;--loz-new-bg:#d1f8f3;--loz-new-fg:#236762;
---lozb-default-bg:#4e5c6d;--lozb-default-fg:#ffffff;--lozb-inprogress-bg:#9547c0;--lozb-inprogress-fg:#ffffff;
+--lozb-default-bg:#4e5c6d;--lozb-default-fg:#ffffff;--lozb-inprogress-bg:#375bfa;--lozb-inprogress-fg:#ffffff;
 --lozb-success-bg:#03893c;--lozb-success-fg:#ffffff;--lozb-removed-bg:#d2161c;--lozb-removed-fg:#ffffff;
---lozb-moved-bg:#dbb14e;--lozb-moved-fg:#262628;--lozb-new-bg:#2c817a;--lozb-new-fg:#ffffff;
---ki-task:#9547c0;--ki-gate:#2c817a;--ki-notice:#8e6c03;--ki-hold:#d2161c;--ki-automation:#617388;--ki-fg:#ffffff;
+--lozb-moved-bg:#faa944;--lozb-moved-fg:#262628;--lozb-new-bg:#2c817a;--lozb-new-fg:#ffffff;
+--ki-task:#375bfa;--ki-gate:#2c817a;--ki-notice:#8e6c03;--ki-hold:#d2161c;--ki-automation:#617388;--ki-fg:#ffffff;
 --service:#725600;--service-bg:#fcedcc;
 --shadow-raised:0 0 0 1px var(--card-edge),0 1px 2px #0000000f;
 --shadow-overlay:0 0 0 1px #0000000f,0 8px 12px #26262826,0 0 1px #2626284f;
 --backdrop:#00000080;
 /* a chart's series, in a fixed order (each mode's steps checked against its surface), and its hairline grid */
---series-1:#9547c0;--series-2:#319890;--series-3:#a78001;--series-4:#2e63ed;--series-5:#00a148;--series-6:#e93f38;
+--series-1:#375bfa;--series-2:#319890;--series-3:#a78001;--series-4:#9547c0;--series-5:#00a148;--series-6:#e93f38;
 --series-7:#85858e;--series-8:#3d4956;--grid:#d4d4d7;
 --radius:10px;--radius-md:8px;--radius-sm:6px;
 --font-sans:'Geist Variable',ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
