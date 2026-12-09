@@ -146,6 +146,10 @@ border-radius:var(--radius-md)}
 a.logo:hover{background:var(--neutral);color:var(--fg);text-decoration:none}
 .logo .mark{min-width:24px;width:auto;height:24px;padding:0 4px;border-radius:var(--radius-sm);background:var(--brand);
 color:var(--brand-fg);display:grid;place-items:center;font-size:11px;font-weight:700}
+.logo .mark.logo-img{width:24px;min-width:24px;padding:0;background:transparent}
+.mark.logo-img img{display:block;width:24px;height:24px;object-fit:contain;border-radius:var(--radius-sm)}
+.logo-current{display:flex;align-items:center;gap:8px}
+.logo-current .mark.logo-img{display:grid;width:24px;height:24px}
 .top form.search{flex:0 1 400px;margin:0 0 0 8px;min-width:0}
 .top form.search input{margin:0}
 .top .spacer{flex:1}
