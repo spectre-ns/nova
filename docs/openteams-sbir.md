@@ -77,6 +77,17 @@ the review (written as the batch's own body, marked as made of an agent's words 
 drops it; the SME does the same with the application. A hard rule (`GUARDS`) holds each draft: every topic assessed once and no
 other, only addresses the solicitations gave, only pages it was shown cited as `[[KEY]]`, no picture or HTML.
 
+## The company's controlled documents
+
+The overlay requires `dms`. The analyst's drafting steps (the month's review and the redraft in the batch workflow, the
+application and its redraft in the proposal workflow) name `"sources": ["type:Document@in_use"]`: only the controlled
+documents that are released and in force, never a draft, one in review or a superseded one. The analyst searches them (the
+company's past proposals, capture material, templates and guidance) as the person the step is for (`sources_for`: the batch's
+keeper, the proposal's SME) and may cite each by its key, `[[DOC-12]]`, beside the wiki pages. The hard rule on a draft lets
+it cite a document only if the step showed it a passage of it. The analyst still has `fetch` only, never web search. In the
+demo, Priya and Ethan hold `document-author` and `document-controller` (the policy owners hold neither, as the roles are
+privileged), so one writes a document and the other approves it.
+
 ## Assigning the topics, and from a proposal to the answer
 
 The lead types an `@person` in the Assignee of each topic worth pursuing in the table on the batch's page and chooses **Accept

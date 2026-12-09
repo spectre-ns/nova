@@ -889,10 +889,14 @@ are wanted. Meanwhile Phase 7 runs without Drive.
      memory. Merge with the indexed record hits in `search` (:522), and return the best, each citing the file's name
      and Drive link.
   3. **Read.** `sources_read` on a Drive hit reads that part of the file live, again as the person.
-- **Sources on a workflow step** (generic core). A step may name sources (`"sources": ["drive:all"]`). An agent doing
-  that step gets `sources_search` and `sources_read` over them, beside the step's `internet` tools
-  (`web_access.step_tools` :990).
-- **Whose access.** The person the item is for, as `readable` does for records (:307). A member with no Workspace email
+- **Sources on a workflow step** (generic core; **built without Drive**). A step may name sources
+  (`"sources": ["type:Document@in_use"]`; `drive:all` joins the same list when Drive comes). An agent doing that step, a
+  web agent or not, gets `sources_search` and `sources_read` over them (`Engine.sources`, `AgentRunner._research`; the hub's
+  `_step_view` lists the tools under `sources`, not `web_access.step_tools`), and an agent with no internet access gets
+  only these two. `@in_use` limits a source to the records in the state their type's lifecycle calls `in_use` (a released
+  controlled document, never a draft, one in review or a superseded one). `sources_for` (a template, as `assign_to`) names
+  the person it is searched for, else whoever started the run.
+- **Whose access.** The person the item is for (`sources_for`), as `readable` does for records (:307), and the agent too. A member with no Workspace email
   gets no Drive results.
 - **Errors.** A Drive error reaches the agent as a plain note, not a failure.
 

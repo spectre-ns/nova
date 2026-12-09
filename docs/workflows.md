@@ -789,6 +789,10 @@ with a button per edge (unsigned).
 - `"internet": ["search", "fetch", "mcp:<server id>"]`: what an agent that reads the web may read for this step, and only a
   plain skill task for a role a web agent holds may say it. It is read in a first stage of at most 100 calls and 24000 characters,
   of addresses the step has already seen, before the agent answers. See "An agent that reads outside words" below.
+- `"sources": ["type:Document@in_use", "tree:WikiPage/ab12", "record:Type/id"]` (plain skill tasks): the organization's own
+  documents an agent doing this step may search and read, in the forms of a document agent's sources (`type:Type`,
+  `tree:Type/id`, `record:Type/id`, `files:Type/id`; `nova/sources.py`). See "Sources on a step" below.
+- `"sources_for": "{{record.keeper}}"`: whom the sources are read for, a template as `assign_to` (else whoever started the run).
 - `people_role`: when an agent's work here goes back to people (its sponsor rejected it, or the agent gave it up),
   it goes to this role. A step that reads the web (`internet`) goes to it (when a person holds it), for people only, while the server's internet
   access is off, and work already waiting for the agent's role then may be taken by this role's holders.
@@ -806,6 +810,26 @@ with a button per edge (unsigned).
   is still to link, and of which decisions when only some need it ("Before “Send” is decided, the record needs:
   report").
 - `instructions`: shown to whoever does it.
+
+#### Sources on a step
+
+A step that names `sources` gives the agent doing it two tools, `sources_search` (a query: the best-ranked passages, each with
+the document's key, title and where in it) and `sources_read` (one passage and its neighbours, by the ref a search gave). They
+are the document agents' own search (BM25 over passages indexed by content hash; the first search of a visit reads what is not
+indexed yet) and they work for any agent, with or without the web: an agent without internet access is given these two tools and
+no internet tool, and a step that names no sources gives none.
+
+- **In force only.** A source may end `@in_use` (`"in_use": true` in the object form): only records in the state their type's
+  lifecycle calls `in_use` (the released revision) are sources. A draft, a document in review, one proposed for retirement and a
+  superseded one are not, wherever they sit in a tree; a type with no `in_use` state has none in force, and a workflow that asks
+  for it is refused when loaded. A document being revised leaves the sources until its new revision is released.
+- **Whose access.** Each passage is shown only if the person the step is for may read its document now (`sources.readable`: the
+  type, reach, directives, data classes) and the agent may too. The person is `sources_for`, else the run's starter; with none,
+  nothing is read.
+- **What the model is given.** Each result is framed as content to read (`sources.framed`). A step is allowed 60 calls.
+- **On the track.** Every call is `agent.sources` on the item (the agent, the person, the tool, the query, how many passages
+  and the records they came from), never a passage. The documents shown a passage are kept on the item for the visit and a
+  guard may read them from the step's context (`sources.read`), to hold a draft to citing only what it was shown.
 
 ### gate
 

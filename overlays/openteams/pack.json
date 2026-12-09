@@ -1,6 +1,6 @@
 {
   "base": "base",
-  "requires": ["wiki>=14"],
+  "requires": ["wiki>=14", "dms>=11"],
   "models": {
     "hosted": [
       {
@@ -81,7 +81,7 @@
     {
       "id": "sbir-analyst",
       "name": "SBIR analyst",
-      "description": "For the agent that drafts a month's review and an application. It reads the company's wiki pages and, through the overlay's provider, a topic's words framed as untrusted; it reads no batch or proposal record and writes nothing: a person reads each draft and decides. Give it only to an agent that is listed in [internet] agents (a role whose steps read an OUTSIDE provider's words may be held only by a web agent: nova/web_access.py plain_role_problems), never to a person's account. [internet.only] limits its tools to fetch: it cannot search with words from the company's pages."
+      "description": "For the agent that drafts a month's review and an application. It reads the company's wiki pages, its released controlled documents (searched through the step's sources) and, through the overlay's provider, a topic's words framed as untrusted; it reads no batch or proposal record and writes nothing: a person reads each draft and decides. Give it only to an agent that is listed in [internet] agents (a role whose steps read an OUTSIDE provider's words may be held only by a web agent: nova/web_access.py plain_role_problems), never to a person's account. [internet.only] limits its tools to fetch: it cannot search with words from the company's pages."
     }
   ],
   "grants": {
@@ -103,7 +103,8 @@
       "write": ["sbir"]
     },
     "sbir-analyst": {
-      "read": ["wiki"]
+      "remark": "the company's own pages and its controlled documents (the dms grants give `everyone` the documents, and `everyone` is for people: an agent reads them only through a grant like this one). It is shown only the released ones, as the person its step is for may read them (the steps' sources)",
+      "read": ["wiki", "documents"]
     }
   },
   "members": [
@@ -118,7 +119,7 @@
       "id": "ethan",
       "name": "Ethan Bouchard",
       "title": "Senior engineer",
-      "roles": ["wiki-editor", "sbir-sme"]
+      "roles": ["wiki-editor", "sbir-sme", "document-author", "document-controller"]
     },
     {
       "id": "chloe",
@@ -148,7 +149,7 @@
       "id": "priya",
       "name": "Priya Singh",
       "title": "Engagement lead",
-      "roles": ["wiki-editor", "sbir-lead"]
+      "roles": ["wiki-editor", "sbir-lead", "document-author", "document-controller"]
     },
     {
       "id": "config-assistant",

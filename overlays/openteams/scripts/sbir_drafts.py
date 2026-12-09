@@ -47,10 +47,31 @@ def _score(topic: dict, pages: list[dict]) -> tuple[int, dict | None, list[str]]
     return best, hit, shared
 
 
+DOC_KEY = re.compile(r"\[\[([A-Z][A-Z0-9]*-\d+)\]\]")
+
+
+def _documents(ctx) -> list[str]:
+    """The controlled documents the step searched (``sources:results`` in its context, as the runner put them): their keys,
+    in the order they came, at most three."""
+    got = (ctx.get("context") or {}).get("sources:results") or []
+    keys = [k for r in got if isinstance(r, dict) and r.get("tool") == "sources_search" and not r.get("error")
+            for k in DOC_KEY.findall(str(r.get("text") or ""))]
+    return list(dict.fromkeys(keys))[:3]
+
+
+def research_standin(ctx):
+    """The stand-in's reading before it drafts: one search of the controlled documents for past proposals and guidance, then
+    done (the model-free analyst's own use of ``sources_search``)."""
+    rounds = [r for r in ctx.get("rounds") or [] if r.get("role") == "results"]
+    if "sources_search" in (ctx.get("tools") or []) and not rounds:
+        return {"calls": [{"name": "sources_search", "args": {"query": "past proposals capture material guidance"}}]}
+    return {"text": "I have read what the documents say."}
+
+
 def review_standin(ctx):
     """A review, scripted: each topic's fit from the words it shares with the best of the company's pages (strong from six,
     possible from three), recommended when strong."""
-    topics, pages = _topics(ctx), _pages(ctx)
+    topics, pages, docs = _topics(ctx), _pages(ctx), _documents(ctx)
     if not topics:
         return {"answer": {}, "escalate": True, "reason": "no topics were shown, so there is nothing to review"}
     lines, sections, strong = [], [], []
@@ -69,7 +90,9 @@ def review_standin(ctx):
             + (" No company page was given, so every topic reads as weak." if not pages else ""))
     body = (f"This month holds {len(topics)} new topic(s); {len(strong)} fit the company's own pages strongly"
             f"{': ' + ', '.join(strong) if strong else ''}.\n\n## Topics\n\n" + "\n\n".join(sections)
-            + "\n\n## Recommendation\n\n" + (f"Write proposals for {', '.join(strong)}." if strong else "None of the topics is a strong fit this month."))
+            + "\n\n## Recommendation\n\n" + (f"Write proposals for {', '.join(strong)}." if strong else "None of the topics is a strong fit this month.")
+            + (("\n\n## Controlled documents\n\nPast proposals and guidance found among the controlled documents: "
+                + ", ".join(f"[[{k}]]" for k in docs) + ".") if docs else ""))
     return {"answer": {"title": f"{len(topics)} new topics, {len(strong)} worth a proposal", "body": body, "assessments": lines, "gaps": gaps},
             "reason": "written from the words the topics and the pages share"}
 
@@ -77,7 +100,7 @@ def review_standin(ctx):
 def application_standin(ctx):
     """An application, scripted, following the proposal outline: the topic's own words for the objectives, the pages that share
     the most words for the capability, requirements taken from its sentences that say must, shall or require."""
-    topics, pages = _topics(ctx), _pages(ctx)
+    topics, pages, docs = _topics(ctx), _pages(ctx), _documents(ctx)
     if not topics:
         return {"answer": {}, "escalate": True, "reason": "no topic was shown, so there is nothing to draft from"}
     t = topics[0]
@@ -92,6 +115,7 @@ def application_standin(ctx):
             "## Relevant capability and past performance\n\n"
             + ("\n".join(f"- {p.get('title') or p['key']} [[{p['key']}]]" for p in cited) if cited
                else "- [to be confirmed: no company page matches this topic closely]")
+            + ("\n" + "\n".join(f"- Past proposal or guidance in the controlled documents [[{k}]]" for k in docs) if docs else "")
             + "\n\n## Team\n\n- A principal investigator who has led similar work\n- An engineer for the build\n- A reviewer for the tests\n\n"
             "## Compliance checklist\n\n" + ("\n".join(f"- [ ] {s}" for s in needs) if needs else "- [ ] [to be confirmed from the solicitation]")
             + "\n\n## Open questions\n\n- Names, costs and dates are to be confirmed by the subject-matter expert.\n"

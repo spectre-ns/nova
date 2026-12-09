@@ -310,7 +310,7 @@ An overlay's `scripts/<name>.py` files are code, held to the same review as a mo
 code hash and digest, a script that differs from the one reviewed is not run, and a policy owner reviews it
 (`nova overlay review`) before another upgrades to it (`nova overlay upgrade`). Each runs in name order as a module of its
 own. They may declare the same tables as a module's code file ([A module's code](#a-modules-code-packpy)), under ids that
-start with the overlay's name (`openteams.sync`, `openteams-guard`). `OUTSIDE` and `UNREAD` (what an agent may read unread)
+start with the overlay's name (`openteams.sync`, `openteams-guard`; a `STANDINS` key that scripts a skill's reading, `research:<skill id>`, as `research:openteams-sbir-review`). `OUTSIDE` and `UNREAD` (what an agent may read unread)
 may be declared too, but only as literal tables written out in the file, as a module's pack.py does: they are read from the
 bytes that are hashed, without running them, so a review says what they are before any script runs, and an `UNREAD` may name
 only an action the scripts give themselves (`openteams.sbir-*` in `scripts/sbir_hooks.py` is the example).

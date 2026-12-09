@@ -230,7 +230,7 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
     m = packmod.load("openteams")
     own = {"openteams-sbir-monthly", "openteams-sbir-batch", "openteams-sbir-proposal"}
     assert own <= set(m.workflow_sources) and {"openteams-sbir-review", "openteams-sbir-application"} <= set(m.skills)
-    assert "sbir" not in [x.id for x in m.modules] and [x.id for x in m.modules] == ["wiki"]
+    assert "sbir" not in [x.id for x in m.modules] and [x.id for x in m.modules] == ["wiki", "dms"]
     assert {"SbirBatch", "SbirProposal"} <= set(m.type_sources) and {"openteams-sbir-batches", "openteams-sbir-proposals"} <= set(m.view_sources)
     sbir = {a for a in m.actions if a.startswith("openteams.sbir-")}
     assert sbir == {"openteams.sbir-open-batch", "openteams.sbir-load-export", "openteams.sbir-stop-collecting", "openteams.sbir-keep-review",
@@ -254,7 +254,7 @@ def test_the_class_is_read_by_people_s_roles_and_never_by_the_role_an_agent_hold
     doc = defs.meaning(OVERLAY / "pack")
     readers = sorted(r for r, g in doc["grants"].items() if "sbir" in g.get("read", []) + g.get("write", []))
     assert readers == ["sbir-lead", "sbir-manager", "sbir-sme"]
-    assert doc["grants"]["sbir-analyst"] == {"read": ["wiki"]}   # the company's own pages, and nothing of a batch or a proposal
+    assert doc["grants"]["sbir-analyst"]["read"] == ["wiki", "documents"]   # the company's own pages and controlled documents, and nothing of a batch or a proposal
     assert {r["id"] for r in doc["roles"]} >= {"sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"}
     assert [d["id"] for d in doc["data_classes"]] == ["sbir"]
 
@@ -1933,7 +1933,7 @@ def test_the_batch_and_each_proposal_sit_in_the_wiki_tree_owned_by_the_space_and
     ref = ref_of("SbirBatch", batches(firm)[0])
     from nova import schema
     assert firm.record_type("SbirBatch").extends == "Page" and firm.record_type("SbirProposal").extends == "Page"
-    assert set(firm.tree_types("WikiPage")) == set(firm.tree_types("SbirBatch")) == set(firm.tree_types("SbirProposal")) == {"WikiPage", "SbirBatch", "SbirProposal"}
+    assert set(firm.tree_types("WikiPage")) == set(firm.tree_types("SbirBatch")) == set(firm.tree_types("SbirProposal")) == {"WikiPage", "SbirBatch", "SbirProposal", "Document"}   # a controlled document is a page too
     assert schema.ref_of(read(firm, ref)["owned_by"]) == ref_of("WikiSpace", space) and not read(firm, ref).get("parent")
     assert {schema.ref_of(read(firm, p)["owned_by"]) for p in map(lambda r: ref_of("SbirProposal", r), proposals(firm))} == {ref}
     got = [(d, r["title"]) for d, r in firm.tree(lee, "WikiPage")]
@@ -2180,20 +2180,21 @@ def test_a_changed_sbir_workflow_and_script_go_through_the_overlay_s_review_and_
 
 
 # ------------------------------------------------------------------------------------ what the shipped overlay is
-def test_the_shipped_overlay_is_the_wiki_its_sbir_work_and_its_agencies_only():
-    """Project management, document control, relationships and the github connector are left out of this organization for now: nothing
-    of it requires or names them (their modules and connector are untouched, and tests/packs/openteams-full is the organization with them)."""
+def test_the_shipped_overlay_is_the_wiki_document_control_its_sbir_work_and_its_agencies_only():
+    """Project management, relationships and the github connector are left out of this organization for now: nothing of it requires
+    or names them (their modules and connector are untouched, and tests/packs/openteams-full is the organization with them). Document
+    control is in, for the analyst's search of the controlled documents in force."""
     pack = packmod.load("openteams")
-    assert pack.requires == ["wiki"] and [m.id for m in pack.modules] == ["wiki"] and pack.connectors == [] and pack.connector_settings == {}
+    assert pack.requires == ["wiki", "dms"] and [m.id for m in pack.modules] == ["wiki", "dms"] and pack.connectors == [] and pack.connector_settings == {}
     assert pack.subjects == [] and pack.subject == {}   # its work is about no one kind of thing: Agency is a plain type with a sidebar entry
     assert "Agency" in pack.organization["shortcuts"]
     types = {t for part in pack.all_parts() for t in part.type_sources}
     assert {"Agency", "SbirBatch", "SbirProposal", "WikiPage", "WikiSpace"} <= types
-    assert not {t for t in types if t.startswith(("Issue", "Epic", "Story", "Project", "GitHub", "Document", "Interaction", "Client", "Enquiry"))}
+    assert not {t for t in types if t.startswith(("Issue", "Epic", "Story", "Project", "GitHub", "Interaction", "Client", "Enquiry"))}
     assert sorted(a["id"] for a in pack.members if a.get("kind") == "agent") == ["config-assistant", "sbir-analyst"]
     assert pack.internet["agents"] == ["sbir-analyst"] and pack.internet["mcp"] == [] and pack.internet["search"] == {"provider": "none"}
     used = {r for m in pack.members for r in m.get("roles") or []} | {r["id"] for r in pack.roles} | set(pack.grants)
-    assert not [r for r in used if r.startswith(("project-management", "github", "crm", "document", "relationship", "enquiry"))], used
+    assert not [r for r in used if r.startswith(("project-management", "github", "crm", "relationship", "enquiry"))], used
     assert sorted(f.name for f in (OVERLAY / "skills").iterdir()) == ["openteams-sbir-application.json", "openteams-sbir-review.json"]
 
 

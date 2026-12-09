@@ -3062,7 +3062,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 out |= set(self.roles_of(mid))
         return frozenset(out)
 
-    WEB_ROUTES = re.compile(r"/api/items/[\w-]+/(claim|complete|release|thinking|model|internet)")
+    WEB_ROUTES = re.compile(r"/api/items/[\w-]+/(claim|complete|release|thinking|model|internet|sources)")
     WEB_COMMENT_ROUTES = re.compile(r"/api/mentions/mn-[0-9a-f]+/reply")  # not /suggest: it only comments
     WEB_ACK_ROUTE = re.compile(r"/api/items/([\w-]+)/ack")  # only its own mention notice (``web_route_ok`` checks it)
 
@@ -8512,6 +8512,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         problems += [p for p in self._link_problems(wf) if p not in problems]
         problems += [p for p in self._same_input_problems(wf) if p not in problems]
         problems += [p for p in self._linked_each_problems(wf) if p not in problems]
+        problems += [p for p in self._source_problems(wf) if p not in problems]
         # an agent that reads outside words writes a draft, and the workflow leads it to a person first
         problems += [p for p in web_access.problems_in(self, wf, self.web_roles()) if p not in problems]
         if problems:
@@ -8538,6 +8539,22 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     if tt is not None and (theirs is None or theirs["type"] != mine["type"] or theirs.get("list")
                                            or "*" in theirs["path"]):
                         problems.append(f"{where}: {tt.label} has no {mine['type']} field {f['same']!r} to share it by")
+        return problems
+
+    def _source_problems(self, wf: wfmod.Workflow) -> list[str]:
+        """A step's ``sources`` name record types this organization has, and one that says ``@in_use`` names a type whose
+        lifecycle has an ``in_use`` state (else nothing of it would ever be in force, and the agent would find nothing)."""
+        from . import sources as srcs
+        problems = []
+        for s in wf.steps:
+            for spec in s.sources:
+                tid = spec["type"] if spec["kind"] == "type" else spec["ref"].split("/", 1)[0]
+                rt = self.record_type(tid)
+                if rt is None:
+                    problems.append(f"step {s.id}: sources: {srcs.source_id(spec)} names no record type this organization has")
+                elif spec.get("in_use") and not (getattr(rt, "lifecycle", None) or {}).get("in_use"):
+                    problems.append(f"step {s.id}: sources: {srcs.source_id(spec)} asks for the records in force, and "
+                                    f"{rt.label} has no lifecycle state that is its in_use state")
         return problems
 
     def _linked_each_problems(self, wf: wfmod.Workflow) -> list[str]:
@@ -8863,6 +8880,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if s.internet and (not o or o.internet != s.internet):
                 notes.append(f"'{s.title}' lets an agent read {', '.join(s.internet)}: what it brings back goes to a "
                              f"person to decide on before anything is saved or sent.")
+        for s in new.steps:
+            o = old_steps.get(s.id)
+            if s.sources and (not o or o.sources != s.sources):
+                from . import sources as srcs
+                notes.append(f"'{s.title}' lets an agent search and read {', '.join(srcs.source_id(x) for x in s.sources)}, "
+                             f"as the person it is for may read them.")
         if old and set(new.starters) != set(old.starters):
             notes.append(f"Who may start it: {', '.join(new.starters) or 'nobody by hand'} "
                          f"(was {', '.join(old.starters) or 'nobody by hand'}).")

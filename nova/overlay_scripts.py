@@ -93,7 +93,7 @@ def tables(ns: types.SimpleNamespace, overlay_id: str, where: str) -> dict[str, 
     out: dict[str, dict] = {t.lower(): {} for t in TABLES}
     # as modules name theirs: actions, checks and writes "<id>.<verb>"; providers, guards and stand-ins "<id>-<name>"
     # (a skill's or a block's id: "block:<id>-<name>" too)
-    prefixes = (overlay_id + ".", overlay_id + "-", "block:" + overlay_id + "-")
+    prefixes = (overlay_id + ".", overlay_id + "-", "block:" + overlay_id + "-", "research:" + overlay_id + "-")
     for stem, part in vars(ns).items():
         for t in TABLES:
             table = getattr(part, t, None)

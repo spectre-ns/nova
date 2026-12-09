@@ -414,8 +414,8 @@
       "write": ["sbir"]
     },
     "sbir-analyst": {
-      "remark": "the company's own pages only: what it was told of the company, never a batch or a proposal",
-      "read": ["wiki"]
+      "remark": "the company's own pages and its controlled documents: what it was told of the company, never a batch or a proposal",
+      "read": ["wiki", "documents"]
     }
   },
   "members": [
