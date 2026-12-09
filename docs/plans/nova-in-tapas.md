@@ -335,7 +335,7 @@ Today there are four formats of Nova's own:
 - **Expired sessions.** What Tapas's gateway answers a page's fetch after the session ends is checked on powershift.
   Nova's fetches reload the page when they get a 401 or a redirect to sign-in.
 - **Public address.** `NOVA_PUBLIC_URL` is the app's address, used in links that leave the page: notices and OAuth
-  metadata.
+  metadata. Its path is also the prefix Nova expects (D). In Tapas mode Nova doesn't start without it, and logs why.
 
 **B. Nothing kept on disk** (`nova/track.py`, `nova/hub.py`, `nova/cli.py`)
 - So the app can be restarted (a sharing change restarts it) or moved, and one job backs up everything.
@@ -368,8 +368,16 @@ Today there are four formats of Nova's own:
   - a small script in each page puts it in front of addresses the page builds later: fetches, live updates, and the
     page's own address changes;
   - redirects need nothing: the gateway puts the prefix on a stripped app's redirects to its own paths (`:88`);
-  - the prefix is believed only from a proxy on a private network, as Nova's other forwarded headers are (`_near`), only
-    as a plain path, and it is escaped where it is written;
+  - the prefix is taken from the gateway's `X-Forwarded-Prefix` whatever the peer's address, as a plain path only, and
+    is escaped where it is written. Only the gateway reaches the pod (A), and the gateway drops a prefix the browser
+    sends (Tapas `internal/gateway/proxy/proxy.go:325`). Not through `_near` (`nova/web/server.py:43`), which Nova's
+    other forwarded headers use: it knows only loopback and private ranges, and a cluster on AWS can give pods addresses
+    in `100.64.0.0/10`, which Python doesn't count as private. On powershift every link could then have lost its prefix;
+  - the prefix is checked against the path of `NOVA_PUBLIC_URL`. Tapas sends `/u/<owner>/<app>` with no slash at the end
+    in path mode, and no header in subdomain mode (`internal/features/exposurepath/path.go:28`, `proxy.go:224`). Nova
+    follows the gateway's prefix, since that is the address the browser is on, and writes the first one it gets to its
+    log: `nova prefix: /u/<owner>/<app> from the gateway, matches NOVA_PUBLIC_URL`, or `differs` with both values. Each
+    new value is logged once, and a difference fails the self-check;
   - Nova's pages keep the browser's default referrer policy: while apps share an origin, Tapas refuses an app's fetches
     whose `Referer` isn't one of the app's own pages (`:62`). Only the office page sets `no-referrer`
     (`office_pages.py:314`), and Collabora isn't in the first cut;
@@ -414,10 +422,12 @@ Today there are four formats of Nova's own:
     - SearXNG answers a query in JSON;
     - the outside hosts Nova uses (Anthropic, Google, GitHub) answer a TLS connection, with no key sent;
     - the installed modules match their reviewed digests, and Hermes starts (once Phase 10 is in).
-  - **On a demo hub (staging), also:** the demo is made; pages fetched as a demo person through the picker, under a
-    made-up prefix, have every link, form action, script and stylesheet start with it; and one demo item is walked by
-    its agent on the model its profile names (in Hermes, once Phase 10 is in). The demo is made again at the next
-    start, so these writes are lost.
+  - **The prefix, everywhere:** the line says whether a request through the gateway has come yet, and whether its prefix
+    matched `NOVA_PUBLIC_URL`. Outside a demo hub, the pages aren't fetched (below).
+  - **On a demo hub (staging), also:** the demo is made; pages fetched as a demo person through the picker, under the
+    prefix `NOVA_PUBLIC_URL` names, have every link, form action, script and stylesheet start with it; and one demo item
+    is walked by its agent on the model its profile names (in Hermes, once Phase 10 is in). The demo is made again at
+    the next start, so these writes are lost.
   - **Outside a demo hub** it writes nothing: no record, no access request. It sends no `X-Tapas-*` headers, and renders
     no page as anyone.
   - **Its result** is one line: `nova selfcheck: passed` with the commit the image was built from, or `nova selfcheck:
@@ -439,6 +449,7 @@ command of Nova's own. The guide's steps:
 2. **Look around.** The agent reads `/api/me`, `/api/info`, `/api/templates`, `/api/sizes`, `/api/idle-stop`,
    `/api/storage`, and the apps if they exist.
 3. **Create or change the apps** (B, C, F). The agent:
+   - checks the app's address: `status.url` from `GET /api/workspaces/<name>` must equal `NOVA_PUBLIC_URL` (C);
    - waits for `Running`;
    - reads the self-check's line in the app's log (Phase 3D);
    - when a start or the self-check fails, reads the steps, the logs and Tapas's diagnosis;
@@ -563,8 +574,11 @@ writes it down in `docs/tapas.md`. Anything that differs from this plan is a che
 - `idleStopMinutes: 0` (Off) for production, because the agents work while nobody watches; powershift allows it. Staging
   may stop when idle (after 10 minutes at the least), since its demo is made again at start.
 - `env`, plain values only:
-  - `NOVA_AUTH=tapas` and `NOVA_PUBLIC_URL` (the app's address, known from its name before the
-    app is made);
+  - `NOVA_AUTH=tapas`;
+  - `NOVA_PUBLIC_URL`, the app's address: `https://apps.powershift.openteams.app/u/<owner>/<app>/`, from the owner
+    account's Tapas name (`/api/me`) and the app's name. Once the app is made, the agent compares it with the address
+    Tapas gives the app (`status.url`). If they differ, it sets the value Tapas gives and the app restarts. It checks
+    again after every move (F), and when powershift moves to subdomain mode (G);
   - `NOVA_OVERLAY`, `NOVA_INSTALL_MODULES` and `NOVA_CATALOGS`;
   - `NOVA_SEARCH_URL` and `NOVA_ALLOW_INTERNET=1`;
   - `NOVA_ALLOW_EXTERNAL_MODELS=1`, so agents may use Anthropic where the organization approved it for them;
@@ -685,7 +699,8 @@ writes it down in `docs/tapas.md`. Anything that differs from this plan is a che
   - hosts and TLS: `http://javo.localhost:8090` and `http://apps.localhost:8090` instead of HTTPS, so cookies aren't
     marked Secure;
   - the cluster: k3s in a container instead of powershift's on AWS, with another network plugin, storage and nodes.
-    Tapas checks at start that NetworkPolicy is enforced, on both;
+    Tapas checks at start that NetworkPolicy is enforced, on both. Pods get other addresses too (k3s uses
+    `10.42.0.0/16`), so nothing of Nova's may depend on the gateway's address: the prefix doesn't (Phase 3D);
   - who stands behind sign-in: the test Keycloak has plain passwords, where powershift's may send people on to
     OpenTeams' own accounts and ask for MFA;
   - the outside network, and the real Google Workspace.
@@ -1017,6 +1032,9 @@ Three stages, in order. The agent runs the first two, and a person runs the thir
 - Under the prefix: links, forms, scripts, fetches, live updates, redirects and the browser's back button, none reaching
   Tapas's "No app with that name" page or refused as another app's; and an open page after the tester signs out of Tapas
   in another tab.
+  - Nova's log says the gateway's prefix matched `NOVA_PUBLIC_URL`, for both apps. The same app given a wrong
+    `NOVA_PUBLIC_URL` on purpose logs `differs`, and its self-check fails.
+  - Again in subdomain mode (`apps.localhost`), where there is no prefix and the links still work.
 - Catalogs and requests:
   - a module requested from a local catalog, reviewed and approved, then running from its stored files;
   - a request for a catalog approved;
@@ -1041,15 +1059,17 @@ before staging takes a release. A failure is fixed and the suite run again, with
 **B. On powershift's `nova-staging`, through its API** (by the agent, for each image CI publishes from `main`)
 - Install: the guide followed as the owner account, the app made by digest; the secrets entered and the sharing set in
   the browser by a holder.
-- Each new image: the image's attestation checked (`gh attestation verify`), the app moved to it, `Running`, and the
-  self-check passed (Phase 4F). That covers powershift's own network and outside hosts, the demo, pages under a prefix,
-  and one agent walk on Anthropic.
+- Each new image: the image's attestation checked (`gh attestation verify`), the app moved to it, its address
+  (`status.url`) equal to `NOVA_PUBLIC_URL`, `Running`, and the self-check passed (Phase 4F). That covers powershift's
+  own network and outside hosts, the demo, pages under a prefix, and one agent walk on Anthropic.
 - Restarted (`POST …/restart`): it comes back, and the self-check passes again with the demo made again.
 - A probe app, made once and again after a powershift upgrade: Nova's image, with a command that tries Nova's pod, its
   mongod and its SearXNG and logs each refusal. It is deleted after.
 
 **C. On powershift, by a person** (the checklist in `docs/tapas.md`; a few minutes, before production takes a digest)
-1. Open staging's link, signed in through OpenTeams: Nova's sign-in page offers the demo's people.
+1. Open staging's link, signed in through OpenTeams: Nova's sign-in page offers the demo's people. This is the first
+   request through powershift's gateway, so the agent then reads Nova's prefix line in the log (Phase 3D), and reports
+   `matches` or what differs.
 2. Pick one. Open the board, a record, a page reached by a link and one by a form, and go back: none opens Tapas's own
    pages.
 3. Move one item, signing if asked. A second tab shows the change without a reload.
@@ -1319,8 +1339,9 @@ runs step 4 without asking. The agent reports each digest with the steps it pass
   - sandbox tests with the boundary forced off;
   - new `tests/test_tapas_prefix.py`: in Tapas mode, with `X-Forwarded-Prefix`, every link, form action, script and
     stylesheet carries the prefix, and the page script prefixes fetches and address changes; no page drops the
-    `Referer`; a prefix that isn't a plain path, or that comes from a peer outside a private network, is ignored;
-    outside Tapas mode the header is ignored;
+    `Referer`; the prefix is used from a peer in `100.64.0.0/10` as well as from a private range; one that isn't a
+    plain path is ignored; one that differs from `NOVA_PUBLIC_URL`'s path is logged once and fails the self-check;
+    Tapas mode refuses to start without `NOVA_PUBLIC_URL`; outside Tapas mode the header is ignored;
   - the demo picker: refused on a hub made without `--demo`; lists people and no agents; keeps the pick per Tapas name;
     sign-out clears it; signing asks for no passphrase the picked person never set;
   - the image run locally as an arbitrary uid (`--user 150000:100`), with its root read-only and only `/tmp` and
