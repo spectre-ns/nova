@@ -135,8 +135,8 @@ edited together only where its type says `office = true`.
   tmpfs only on `/tmp` and `/scratch`: coolwsd keeps documents apart with Landlock and seccomp (`security.capabilities=false`).
   Its forkit insists on a user named `cool`, so `/etc/passwd` in the image is a link to `/tmp/nova-passwd`, which each
   start writes with a `cool` line for the pod's uid. The proof key that apt makes at build time is removed (every copy of
-  the image would share it); each start makes a fresh one. The first-run welcome dialog is off (`welcome.enable=false`, and
-  `home_mode` does the same).
+  the image would share it); each start makes a fresh one. The first-run "Explore the new ..." dialog is off: `home_mode.enable` is the setting that does it in CODE 26.04.5.2
+  (the page then says `data-auto-show-welcome="false"`); the `welcome.enable` key changes nothing there.
 - **Memory.** About 0.5 GB idle and 150 to 300 MB for each open document. A medium pod size is enough.
 - **Licence.** CODE is MPL-2.0 and a development edition: in `home_mode` it is capped at 20 connections and 10 open
   documents. Production needs a Collabora subscription build, and shipping the

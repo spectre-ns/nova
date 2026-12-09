@@ -74,7 +74,7 @@ def _cool_page(name: str) -> str:
         "    c = http.client.HTTPConnection('127.0.0.1', 9982, timeout=20)\n"
         "    c.request(method, path, **kw)\n"
         "    return c.getresponse().read().decode()\n"
-        "path = re.search(r'urlsrc=\"http://[^/\"]+([^\"?]*cool.html)', ask('GET', root + '/hosting/discovery')).group(1)\n"
+        "path = re.search(r'urlsrc=\"https?://[^/\"]+([^\"?]*cool.html)', ask('GET', root + '/hosting/discovery')).group(1)\n"
         "print(ask('POST', path + '?WOPISrc=http%3A%2F%2F127.0.0.1%3A8200%2Fwopi%2Ffiles%2F1', body='access_token=x',\n"
         "          headers={'Content-Type': 'application/x-www-form-urlencoded'}))\n")
     return _docker("exec", name, "python", "-c", script, "/u/owner/nova/cool", timeout=60).stdout
@@ -141,8 +141,9 @@ def test_collabora_is_in_the_pod_as_the_cool_user_with_its_welcome_off(container
     log = _docker("logs", name, check=False)
     assert "nova start: coolwsd answers" in log.stdout + log.stderr
     page = _cool_page(name)
-    assert re.search(r'data-enable-welcome-message\s*=\s*"false"', page), "the first-run welcome dialog is still on"
-    assert re.search(r'data-auto-show-welcome\s*=\s*"false"', page) or "data-auto-show-welcome" not in page
+    # (home_mode is what turns the first-run dialog off in CODE 26.04.5.2: welcome.enable changes nothing, and
+    # data-enable-welcome-message stays true, which only keeps the Help menu's entry)
+    assert re.search(r'data-auto-show-welcome\s*=\s*"false"', page), "the first-run welcome dialog would show"
 
 
 def test_an_image_without_collabora_holds_nothing_of_it(container):

@@ -184,9 +184,9 @@ start_collabora() {
         --o:file_server_root_path=/usr/share/coolwsd --o:cache_files.path="$CW/cache" \
         --o:ssl.enable=false --o:ssl.termination="$TERMINATION" --o:net.proto=IPv4 --o:net.listen=loopback \
         --o:net.service_root="$COOL_ROOT" --o:security.capabilities=false --o:mount_namespaces=false \
-        --o:mount_jail_tree=false --o:home_mode.enable=true --o:welcome.enable=false \
+        --o:mount_jail_tree=false --o:home_mode.enable=true \
         --o:admin_console.enable=false --o:fetch_update_check=0 \
-        --o:num_prespawn_children=1 --o:logging.level=warning --o:logging.color=false &
+        --o:num_prespawn_children=1 --o:logging.level=warning --o:logging.level_startup=warning --o:logging.color=false &
     COOL_PID=$!
 }
 
