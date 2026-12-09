@@ -5,8 +5,9 @@ Status: planned 2026-12-09, as requested. It replaces "Nova on Nebari, beside Ta
 4, 5, 8 and 9 are written for Tapas. Phase 10 (Nova's agents in Hermes) was added later the same day, and Phase 4 was
 rewritten for powershift, deployed through its own guide (`/llms.txt`), then for the owner's answers on the database,
 the image and staging, for what a trial on powershift showed, and for powershift's settings as its API gives them. The
-test loop (Phase 8, Development and releases) was added last. Not started. Check in after each phase. Written for
-whoever implements it: read `AGENTS.md` first.
+test loop (Phase 8, Development and releases) was added next, and Google connections were deferred last (Phases 6 and 6B
+wait; Phase 7 runs without Drive). Not started. Check in after each phase. Written for whoever implements it: read
+`AGENTS.md` first.
 
 Line numbers are from:
 - Nova main `033e15e1` (no code has changed since `4304da01`);
@@ -18,7 +19,8 @@ If the lines have moved, find the code by name. Tapas docs are under `site/src/c
 ## Context
 
 **The goal:** Nova running as a Tapas app, and the SBIR workflow rebuilt there on real data from every source it can
-reach: SBIR.gov, the web, Google Drive, GitHub and the wiki. This replaces the demo's invented topics and pages.
+reach: SBIR.gov, the web, GitHub and the wiki, and Google Drive later (Phase 6). This replaces the demo's invented
+topics and pages.
 
 **How we got here.**
 - 2026-12-08: the first plan made Nova a Tapas app (f0e70fad). It was dropped the same day for a Nebari pack of its own,
@@ -43,7 +45,7 @@ reach: SBIR.gov, the web, Google Drive, GitHub and the wiki. This replaces the d
 | A shared app reads its owner's folders read-only; `/tmp`, `/scratch` and `~/.cache` are writable but emptied when it stops (`using/sharing.md:39`, `internal/storage/podstorage/podstorage.go:115,183`) | no disk that keeps anything | Nova keeps nothing on disk. For now Mongo runs in the pod and holds only staging's demo, made again at each start; production's Mongo is outside the app (Phases 3B, 4A) |
 | The app learns the viewer from `X-Tapas-*` headers, not a token; the email may be unverified (`using/apps.mdx:85-99`) | sign-in by header | the Tapas name is the key; email never admits anyone alone (Phase 3A) |
 | Only Tapas's gateway reaches an app's pod (`internal/controller/namespace/reconciler.go:355`) | the headers can be trusted | checked by a probe app, locally and on powershift (Phase 8) |
-| Shared apps get no model proxy and can't call Tapas connectors (`internal/gateway/apps/apiaccess.go:138`, `internal/connectors/caller.go:65`) | Nova brings its own keys | Anthropic, Google and GitHub keys in the owner account's Tapas secrets |
+| Shared apps get no model proxy and can't call Tapas connectors (`internal/gateway/apps/apiaccess.go:138`, `internal/connectors/caller.go:65`) | Nova brings its own keys | Anthropic and GitHub keys (Google's later) in the owner account's Tapas secrets |
 | powershift serves apps by path on an apps host (`https://apps.powershift.openteams.app/u/<owner>/<app>/`), so every app shares one origin (`admin/app-addresses.md`) | a page on another app can act in Nova as whoever opens it | staging is shared only with testers, on demo data; production is shared once powershift is in subdomain mode, asked of its admins (Phase 4G) |
 | Apps reach the internet, but inside the cluster only DNS, the gateway and the namespaces in `networkPolicy.egress.allowNamespaces` (`admin/configuration.md:48`) | Mongo needs a way in | for now Mongo and SearXNG run inside Nova's pod; later Atlas over the internet, or `nova-data` listed and its policies admitting only Nova (Phase 4A) |
 | An app is one pod | no second replica | one pod runs the pages, the agents (`nova serve --agents`), SearXNG and, for now, mongod; each agent run is a Hermes process in that pod (Phase 10) |
@@ -73,14 +75,16 @@ reach: SBIR.gov, the web, Google Drive, GitHub and the wiki. This replaces the d
 - **MongoDB stays.** For now it runs inside Nova's pod (2026-12-09), holding only staging's demo data. Production's
   runs outside the app as a service: MongoDB Atlas, or a data namespace on disks that outlive the nodes, never
   Longhorn (the owner chooses, Phase 4A). Backups are our own.
-- **Google Drive.** Agents working on a workflow step get files people link, plus a live search, with no index. The
-  Google client is internal to the Workspace. Drive search in chat is dropped: Tapas has its own Drive connector.
+- **Google Drive, later.** No Google connections for now (owner, 2026-12-09): Phases 6 and 6B wait, and Phase 7 runs
+  without Drive. When it comes, agents working on a workflow step get files people link, plus a live search, with no
+  index, and the Google client is internal to the Workspace. Drive search in chat is dropped: Tapas has its own Drive
+  connector.
 - **People.** An admin adds people in Nova; nobody else gets in. In Tapas a person's first visit becomes a request the
   admin admits (Phase 3A).
 - **Web search.** Nova hosts its own SearXNG, inside its pod (Phase 4A). Nova's `web_search` already speaks to it.
-- **SBIR agents are split.** A **scout** searches the web with only the public topic text. The **analyst** reads Drive,
-  the wiki and GitHub, searches only inside the Workspace's Drive, and may only open web addresses. Words from private
-  documents never go into a web search.
+- **SBIR agents are split.** A **scout** searches the web with only the public topic text. The **analyst** reads the
+  wiki and GitHub, and may only open web addresses; with Drive (later) it also reads Drive and searches only inside the
+  Workspace's Drive. Words from private documents never go into a web search.
 - **Real OpenTeams values live in the running Nova only** (its database), never in this public repo. The
   `overlays/openteams` example keeps its demo values.
 - **Powershift, through its guide** (2026-12-09). The Tapas is powershift, and Nova is deployed the way its `/llms.txt`
@@ -107,14 +111,13 @@ reach: SBIR.gov, the web, Google Drive, GitHub and the wiki. This replaces the d
 - **Production's database:** MongoDB Atlas (recommended), or `nova-data` run by powershift's admins (Phase 4A).
   - Until then, Mongo runs in the pod and keeps nothing across a restart, so only staging runs.
 - **Subdomain mode** on powershift, before production is shared (Phase 4G).
-- **Phase 6B:** choices 1 to 7.
 - **A separate account for staging** (recommended). With one owner account, the sign-in the test loop holds could also
   move production, so the release gate (Phase 4F) would be an agreement, not a lock. An account of its own for
   `nova-staging` makes it a lock (Phase 4D).
 - **The person's checklist, or a test account.** A person runs staging's checklist for now (Phase 8C). A dedicated
   OpenTeams test account, signing in with a password alone, would let the browser suite run it instead, if OpenTeams IT
   allows one.
-- **Go-ahead:** Phases 1, 3 and 6, and the Phase 10 spike.
+- **Go-ahead:** Phases 1, 3 and 7, and the Phase 10 spike.
 
 ## Target shape
 
@@ -127,7 +130,7 @@ browser ── powershift's gateway (OpenTeams sign-in, TLS) ── https://apps
     owned by the account nova-service; keeps nothing on disk
        │  ├─ on 127.0.0.1 inside it: mongod (for now; emptied when the app stops) and SearXNG ──► search engines
        │  ├─► later: MongoDB Atlas (or namespace nova-data on cluster disks)
-       │  ├─► Google Drive API, GitHub's MCP server, Anthropic, catalog indexes, Keycloak's keys
+       │  ├─► GitHub's MCP server, Anthropic, catalog indexes, Keycloak's keys (Google Drive later)
        │  └─► backups (nova backup, on a schedule, once Mongo is outside) ──► bucket the owner names
        ▲
   Tapas chat (pi) and agents ── Tapas /mcp ── connector "nova": the person's Keycloak token, internal host ──┘
@@ -151,13 +154,13 @@ browser ── powershift's gateway (OpenTeams sign-in, TLS) ── https://apps
 | Anthropic | hosted agents (Opus) | key in a Tapas secret |
 | SearXNG (ours, inside Nova's pod) | web search for the scout agent | Nova's `searxng` search provider |
 
-**Order.** These need nothing else first and run at once, each in its own worktree and branch: Phase 1 (packages),
-Phase 3 (Nova as a Tapas app) and Phase 6 (Drive). The rest wait as follows:
+**Order.** These need nothing else first and run at once, each in its own worktree and branch: Phase 1 (packages), Phase
+3 (Nova as a Tapas app) and Phase 7 (SBIR on real data, without Drive). The rest wait as follows:
 - Phase 2 needs Phase 1.
 - Phase 4 needs Phase 3. Production also waits for what is in Still open.
 - Phase 5 needs Phases 3 and 4.
-- Phase 6B needs Phase 6, and the owner's choices listed in it.
-- Phase 7 needs Phase 6.
+- Phases 6 and 6B (Google) wait until Google connections are wanted (owner, 2026-12-09). Phase 6B also needs the owner's
+  choices listed in it, and Phase 7's Drive parts need Phase 6.
 - Phase 10 (agents in Hermes) starts with its spike at once. Its image step needs Phase 3D, and Phase 8's walk
   runs the agents on Hermes.
 
@@ -420,7 +423,8 @@ Today there are four formats of Nova's own:
     - Mongo is a replica set and completes a transaction, and the anchors store answers;
     - each secret Nova expects is set, named and never shown;
     - SearXNG answers a query in JSON;
-    - the outside hosts Nova uses (Anthropic, Google, GitHub) answer a TLS connection, with no key sent;
+    - the outside hosts Nova uses (Anthropic and GitHub; Google once Phase 6 is in) answer a TLS connection, with no
+      key sent;
     - the installed modules match their reviewed digests, and Hermes starts (once Phase 10 is in).
   - **The prefix, everywhere:** the line says whether a request through the gateway has come yet, and whether its prefix
     matched `NOVA_PUBLIC_URL`. Outside a demo hub, the pages aren't fetched (below).
@@ -606,15 +610,15 @@ writes it down in `docs/tapas.md`. Anything that differs from this plan is a che
   | `NOVA_SECRET`, `NOVA_STAGING_SECRET` | each a long random value from that person's password manager; each app gets its own as `NOVA_SECRET` |
   | `NOVA_MONGO_URL`, `NOVA_ANCHORS_URL`, `NOVA_BACKUP_MONGO_URL` | production's three Mongo users, once its database is outside the pod (A) |
   | `ANTHROPIC_API_KEY` | the hosted agents |
-  | `NOVA_GOOGLE_KEY` | the Drive service account (Phase 6) |
+  | `NOVA_GOOGLE_KEY` | the Drive service account, only once Phase 6 is in (deferred) |
   | `NOVA_GITHUB_TOKEN` | GitHub's MCP server, read-only (Phase 7) |
   | `NOVA_BACKUP_S3_KEY_ID`, `NOVA_BACKUP_S3_SECRET` | the backup bucket (E) |
 
   - `docs/tapas.md` lists the secrets with their notes.
   - The agent checks the names with `GET /api/secret-names`, and asks for any that are missing.
   - Changing a secret restarts the app.
-- **Staging's secrets, while apps share one origin,** are only its `NOVA_SECRET` and `ANTHROPIC_API_KEY`. The Google
-  and GitHub keys wait for subdomain mode, since a page on another app could use them as a tester.
+- **Staging's secrets, while apps share one origin,** are only its `NOVA_SECRET` and `ANTHROPIC_API_KEY`. The GitHub key
+  (and Google's, once Phase 6 is in) waits for subdomain mode, since a page on another app could use it as a tester.
 - **Sharing, in the browser:**
   - **Staging:** "Only people added": the people testing. It holds demo data only, and each tester knows that apps on
     powershift share one origin (G).
@@ -703,7 +707,7 @@ writes it down in `docs/tapas.md`. Anything that differs from this plan is a che
     `10.42.0.0/16`), so nothing of Nova's may depend on the gateway's address: the prefix doesn't (Phase 3D);
   - who stands behind sign-in: the test Keycloak has plain passwords, where powershift's may send people on to
     OpenTeams' own accounts and ask for MFA;
-  - the outside network, and the real Google Workspace.
+  - the outside network, and later the real Google Workspace (Phase 6).
 - **A twin in the cloud,** with powershift's chart and values on a cluster like its own, is the next step only if one of
   these differences hides a failure that staging finds. It needs the owner's go-ahead.
 - **The image** is built from the working tree by `scripts/tapas-local.sh` and pushed only to the local registry every
@@ -797,7 +801,10 @@ writes it down in `docs/tapas.md`. Anything that differs from this plan is a che
 - The demo's chat planner (a custom agent in the demo database) goes. Planning stays in that workflow.
 - `AGENTS.md`, the docs and the skills lose their chat sections.
 
-## Phase 6: Google Drive, linked files and live search for agents (branch `drive`)
+## Phase 6: Google Drive, linked files and live search for agents (branch `drive`; deferred)
+
+**Deferred** (owner, 2026-12-09): no Google connections for now. This phase and 6B wait, kept as written for when they
+are wanted. Meanwhile Phase 7 runs without Drive.
 
 **Shared parts**
 - **Credential.** A Google service account with domain-wide delegation, scope `drive.readonly` only. Its key is in a
@@ -856,7 +863,7 @@ writes it down in `docs/tapas.md`. Anything that differs from this plan is a che
   gets no Drive results.
 - **Errors.** A Drive error reaches the agent as a plain note, not a failure.
 
-## Phase 6B: drafts in Drive, approved in Nova (proposed; after Phase 6, once the owner has chosen below)
+## Phase 6B: drafts in Drive, approved in Nova (proposed; deferred with Phase 6, then once the owner has chosen below)
 
 People write in Google Docs, Sheets and Slides. The review, the signature and the released copy are in Nova. Nova
 still only reads Drive: `drive.readonly` is enough, because an export counts as a read.
@@ -926,7 +933,7 @@ still only reads Drive: `drive.readonly` is enough, because an export counts as 
 6. pypdf allowed to write (merge and stamp) in `nova/pdf.py`, or cover pages filed beside.
 7. Which spreadsheets and decks need control: forms, checklists, training decks.
 
-## Phase 7: the SBIR workflow on real data (`overlays/openteams`, generic core where needed; after Phase 6)
+## Phase 7: the SBIR workflow on real data (`overlays/openteams`, generic core where needed; without Drive for now)
 
 **Today.** The SBIR work runs on the demo's `stand_in` topics and invented company pages:
 - where it lives: `overlays/openteams`, with batch, proposal and monthly workflows, and `scripts/sbir_*.py`;
@@ -934,7 +941,8 @@ still only reads Drive: `drive.readonly` is enough, because an export counts as 
 - the batch walks `pending` → (`read`, or `loaded` from `to-load`) → `drafting` (the analyst drafts the month's
   review) → `to-keep` → `under-review` → `closed`.
 
-In Tapas it runs on real data:
+In Tapas it runs on real data. Google connections are deferred (Phase 6), so for now the analyst works from the wiki and
+GitHub. The parts marked *with Phase 6* come when Drive does.
 
 | Source | What it gives | Read by | How |
 |---|---|---|---|
@@ -942,7 +950,7 @@ In Tapas it runs on real data:
 | SBIR.gov awards API | past awards on like topics (who won, how much) | scout | the same public client, a new read |
 | Agency exports | topics the API lacks | the lead attaches | existing `from_export` path |
 | The web (SearXNG) | agency pages, dates, public context | **scout** | `web_search` + `web_fetch` |
-| Google Drive | capability statement, past proposals, CVs, past performance | **analyst** | files people link, read whole by the provider; and a Drive search during its step (Phase 6) |
+| Google Drive (*with Phase 6*) | capability statement, past proposals, CVs, past performance | **analyst** | files people link, read whole by the provider; and a Drive search during its step (Phase 6) |
 | GitHub | the company's repositories as evidence of past work | **analyst** | GitHub's MCP server, read tools only |
 | Nova wiki | the kept company pages | **analyst** | existing `company_pages` provider |
 
@@ -958,7 +966,7 @@ In Tapas it runs on real data:
 - **Roles and grants** mirror the analyst's: no grant on batch or proposal records.
 
 **B. The analyst** (`sbir-analyst`: keeps `fetch`, never searches the web)
-- **Drive files people link**, in two places:
+- **Drive files people link** (*with Phase 6*), in two places:
   - `sbir.drive_files` in the editable settings: the organization's standing material (capability statement, CVs, past
     performance), set by a policy owner and given to every review and application;
   - a new `drive_files` field on `SbirProposal`: files for that one application (a past proposal to build on, a letter
@@ -969,7 +977,7 @@ In Tapas it runs on real data:
     with its name and Drive link, beside the wiki's company pages (`sbir_providers.py`; `PAGE_CAP` :12 covers pages).
   - Drive files get their own caps: about 40,000 characters a file and 150,000 in all.
   - A file that was cut short or couldn't be read is named in words, so the agent knows what it didn't see.
-- **Drive search as well.**
+- **Drive search as well** (*with Phase 6*).
   - The analyst's drafting steps (the batch review and the application) name `"sources": ["drive:all"]`, so it can
     search Drive for what nobody linked.
   - It searches as the person the item is for: the lead for the month's review, the proposal's assignee for an
@@ -986,7 +994,7 @@ In Tapas it runs on real data:
   - `[internet.only]` gives the analyst `fetch` and `mcp:github`, and its drafting steps list both in `internet`
     (`step_tools` gives a step only what it names).
   - The repositories that count as evidence are named in the `sbir` settings (`repos`).
-- Its review and application drafts cite Drive files, repositories and wiki pages.
+- Its review and application drafts cite repositories and wiki pages, and Drive files once Phase 6 is in.
 
 **C. Real values in the running Nova only**
 - **Editable pack settings** (generic core).
@@ -994,7 +1002,7 @@ In Tapas it runs on real data:
     pack names, and tracked with its old value, as `set_organization` is (`hub.py:2760`, `ORGANIZATION_EDITABLE`).
   - `openteams` marks `sbir`, checked by `sbir_config`.
   - On the settings page, the owner sets `stand_in: false` and the real agencies, programs, keywords, lead, space,
-    company pages, Drive files and repos.
+    company pages and repos (and Drive files, with Phase 6).
 - **Demo-only people** (generic core).
   - Installing a pack makes all its members today (`hub.py:1596`), so the overlay's seven invented people would join a
     real install, Sophie as owner.
@@ -1004,9 +1012,10 @@ In Tapas it runs on real data:
     The admin admits the real people and gives them the `sbir-*` roles.
 - **Install.** In Tapas the overlay is installed without `--demo`. The demo install is unchanged.
 - **Real company material.**
-  - The key Drive files are linked in `sbir.drive_files`.
-  - Wiki company pages are written in the running Nova where a kept summary helps, and named in
-    `sbir.company_pages`.
+  - Until Drive comes, the company's standing material (capability statement, CVs, past performance) is written as wiki
+    company pages in the running Nova, and named in `sbir.company_pages`.
+  - With Phase 6, the files themselves are linked in `sbir.drive_files`, and the wiki keeps pages only where a kept
+    summary helps.
   - SBIR applications stay private in Nova.
 - **Models.** Agents run on Anthropic Opus, with the key in a Tapas secret.
 
@@ -1075,8 +1084,8 @@ before staging takes a release. A failure is fixed and the suite run again, with
 3. Move one item, signing if asked. A second tab shows the change without a reload.
 4. Sign out: the pick is cleared.
 5. After a powershift upgrade only: someone the app isn't shared with opens the link, and Tapas refuses them.
-6. Once Google's key is on staging (subdomain mode, Phase 4D): two people link Drive files and search, and each sees
-   only what they may open.
+6. Once Phase 6 is in and Google's key is on staging (subdomain mode, Phase 4D): two people link Drive files and search,
+   and each sees only what they may open.
 
 The person tells the agent which commit passed. If OpenTeams allows a test account (Still open), the browser suite runs
 this checklist instead.
@@ -1290,7 +1299,7 @@ runs step 4 without asking. The agent reports each digest with the steps it pass
   - the openteams overlay, with `--demo`, and the demo picker for testers (Phase 3A);
   - sharing limited to the people testing (Phase 4D).
 - **Each change worth trying goes there first:** merged to main, built by CI, then taken by its digest (Phase 4F).
-  Staging is where the real sign-in, Workspace, Drive and connectors meet before production.
+  Staging is where the real sign-in and connectors meet before production.
 - **What only powershift shows** is checked there before a release: its OpenTeams sign-in, certificates, network and
   outside hosts, by the self-check and the person's checklist. Tapas's own behaviour (sign-in headers, sharing, the
   prefix, restarts, the chat calling Nova) is the same code locally, so the browser suite has checked it already.
@@ -1316,6 +1325,8 @@ runs step 4 without asking. The agent reports each digest with the steps it pass
 - A public OpenTeams catalog: hosting it, and publishing to it, needs the owner's approval.
 - Agent learning of any kind: memory, self-written skills or instructions, user profiles. It is off everywhere
   (owner, 2026-12-09).
+- Google connections: Drive files and search for agents (Phase 6) and drafts in Drive (Phase 6B), deferred by the owner
+  (2026-12-09).
 
 ## Verification (targeted tests per phase)
 
@@ -1369,8 +1380,8 @@ runs step 4 without asking. The agent reports each digest with the steps it pass
   - the chat tests removed (`tests/test_chat_*.py`, `test_config_chat.py`, `test_fullchat_join.py`,
     `test_wiki_research.py` where it uses chat);
   - `tests/test_source_agents.py` moved to the core tools.
-- **Phase 6:** `tests/test_outside.py`, `tests/test_source_agents.py`, and new `tests/test_drive.py` with a fake Google
-  server (like `tests/fake_github.py`) that answers per impersonated person:
+- **Phase 6** (deferred): `tests/test_outside.py`, `tests/test_source_agents.py`, and new `tests/test_drive.py` with a
+  fake Google server (like `tests/fake_github.py`) that answers per impersonated person:
   - a link to a file the person can't open is refused;
   - a linked file is read as its linker;
   - a linker who lost access gives a named gap, not an error;
@@ -1379,7 +1390,7 @@ runs step 4 without asking. The agent reports each digest with the steps it pass
   - the signer checked against openssl;
   - a Google Sheet read through its `.ods` export, with every tab; an uploaded `.xlsx` and `.pptx` read by the new
     readers (new tests beside the `.docx` ones in `tests/test_office_mentions.py`).
-- **Phase 6B:** `tests/test_dms_page.py`, `tests/test_dms_training.py`, `tests/test_module_workflows.py` and
+- **Phase 6B** (deferred): `tests/test_dms_page.py`, `tests/test_dms_training.py`, `tests/test_module_workflows.py` and
   `tests/test_rules.py` (wiki-sop), with the fake Google server:
   - Send for review files the PDF and the file with Drive's version. An edit in Drive after that doesn't change the
     revision. Return, then send again, makes a new copy.
@@ -1390,9 +1401,9 @@ runs step 4 without asking. The agent reports each digest with the steps it pass
 - **Phase 7:** the overlay's SBIR tests on the stand-in topics:
   - the scout's provider shows no company words;
   - the analyst has no `web_search` and only GitHub's read tools;
-  - a review shows the settings' Drive files, and an application its proposal's own as well (fake Google server),
-    within the caps;
-  - the analyst's Drive search runs as the lead for a review, and as the assignee for an application;
+  - with Phase 6 only: a review shows the settings' Drive files, and an application its proposal's own as well (fake
+    Google server), within the caps; and the analyst's Drive search runs as the lead for a review, and as the assignee
+    for an application;
   - editable `sbir` settings are checked and tracked;
   - an install without `--demo` makes no invented people.
 
