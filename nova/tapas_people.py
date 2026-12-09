@@ -14,6 +14,7 @@ import re
 
 from .db import utcnow
 from .integrations import tapas
+from .track import SIGNED_IN_THROUGH
 
 DISPLAY = ("username", "email", "display", "groups")
 
@@ -202,14 +203,15 @@ class TapasMixin:
 
     # ------------------------------------------------------------------ signing through Tapas
     def confirm_tapas_signer(self, member: dict, tapas_id: str, *, picked: bool = False) -> None:
-        """A signature in Tapas mode asks for no passphrase: Tapas signed the person in. What it can say is on the
-        track, just before the signature: the Tapas name, and that the person signed in through Tapas (Nova holds no
-        token of theirs to check). ``picked``: on a demo, the viewer picked who they act as."""
+        """A signature in Tapas mode asks for no passphrase: Tapas signed the person in. What it can say goes on the
+        signature event itself (``through``: the Tapas name, and that the person signed in through Tapas: Nova holds no
+        token of theirs to check), so the signature covers it. This only says so for the rest of the request, until
+        ``App.respond`` ends it; the event is made by whatever signs. ``picked``: on a demo, the viewer picked who
+        they act as."""
         from .hub import Denied
         if member.get("kind") != "person":
             raise Denied("only a person signs")
-        self.track.append(member, "signer.confirmed", f"member:{member['id']}",
-                          data={"how": "tapas", "tapas_id": tapas_id, "picked": bool(picked)})
+        SIGNED_IN_THROUGH.set({"member": member["id"], "how": "tapas", "tapas_id": tapas_id, "picked": bool(picked)})
 
     # ------------------------------------------------------------------ the demo picker
     def demo_people(self) -> list[dict]:

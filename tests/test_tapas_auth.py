@@ -63,6 +63,11 @@ class Viewer:
         return self.go("POST", path, form=form if form is not None else {}, **k)
 
 
+def last_signature(hub, actor: str) -> dict:
+    """The newest signature event the member made."""
+    return max(hub.db.events.find({"actor": actor, "signature": {"$ne": None}}), key=lambda e: e["seq"])
+
+
 def admit_as(hub, mid: str, tid: str) -> None:
     """Make ``mid`` the member Tapas name ``tid`` is (what an admin's admitting writes)."""
     hub.db.members.set(mid, {"external_id": tid})
@@ -394,15 +399,35 @@ def test_signing_asks_for_no_passphrase_and_records_the_tapas_name(hub, tapas_en
     seen = re.search(r'name="seen" value="([0-9a-f]{64})"', page).group(1)
     code, _, _ = v.post(f"/items/{sign}/decide", {"outcome": "sign", "comment": "Reviewed", "seen": seen})
     assert code == 303 and hub.records.search("Composition")
-    ev = hub.db.events.find_one({"action": "signer.confirmed", "actor": "dr-amara"})
-    assert ev["data"] == {"how": "tapas", "tapas_id": ALICE, "picked": False}
-    assert ev["seq"] < max(e["seq"] for e in hub.db.events.find({"actor": "dr-amara", "signature": {"$ne": None}}))
-    assert hub.track.verify()["ok"]
+    # the signature event itself says how the signer signed in, and what it says is covered by the signature
+    ev = last_signature(hub, "dr-amara")
+    assert ev["data"]["through"] == {"how": "tapas", "tapas_id": ALICE, "picked": False}
+    assert not hub.db.events.exists({"action": "signer.confirmed"})  # no event of its own
+    assert hub.track.verify_signature(ev) and hub.track.verify()["ok"]
+    # and the chain notices a different name written in its place (the hash it signs covers the data)
+    hub.db.events.set(ev["seq"], {"data": {**ev["data"], "through": {**ev["data"]["through"], "tapas_id": BOB}}})
+    assert not hub.track.verify()["ok"]
 
 
 def test_an_agent_never_signs_through_tapas(hub):
     with pytest.raises(Denied):
         hub.confirm_tapas_signer(M(hub, "scribe-agent"), ALICE)
+
+
+def test_what_a_request_says_of_its_signer_never_reaches_another_request_or_person(hub, tapas_env):
+    from nova.track import SIGNED_IN_THROUGH
+    admit_as(hub, "dr-amara", ALICE)
+    me = M(hub, "dr-amara")
+    hub.confirm_tapas_signer(me, ALICE)
+    assert SIGNED_IN_THROUGH.get()["member"] == "dr-amara"
+    # a signature by someone else in the same request does not carry it
+    seq = hub.track.append(M(hub, "rana"), "test.signed", "x", signed={"meaning": "I agree"})
+    assert "through" not in hub.track.get(seq)["data"]
+    seq = hub.track.append(me, "test.signed", "x", signed={"meaning": "I agree"})
+    assert hub.track.get(seq)["data"]["through"]["tapas_id"] == ALICE
+    # the next request starts with none
+    App(hub).respond("GET", "/static/app.css", {}, b"")
+    assert SIGNED_IN_THROUGH.get() is None
 
 
 # ------------------------------------------------------------------------------------------------ the same-origin check
@@ -512,8 +537,7 @@ def test_a_picked_person_signs_with_a_passphrase_only_if_they_set_one(hub, picke
     assert v.post(f"/items/{sign}/decide", form)[0] == 403
     assert v.post(f"/items/{sign}/decide", {**form, "passphrase": "wrong words entirely"})[0] == 403
     assert v.post(f"/items/{sign}/decide", {**form, "passphrase": words})[0] == 303
-    ev = hub.db.events.find_one({"action": "signer.confirmed", "actor": "dr-amara"})
-    assert ev["data"] == {"how": "tapas", "tapas_id": ALICE, "picked": True}
+    assert last_signature(hub, "dr-amara")["data"]["through"] == {"how": "tapas", "tapas_id": ALICE, "picked": True}
 
 
 def test_a_picked_person_with_no_passphrase_signs_with_none(hub, picker):

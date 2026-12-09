@@ -29,6 +29,7 @@ from .. import fields as fieldmod
 from .. import pack as packmod
 from .. import schema
 from .. import web_access
+from ..track import SIGNED_IN_THROUGH
 from ..integrations import tapas
 from .. import workflows as wfmod
 from ..backends import engines
@@ -315,6 +316,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         self._local.me = None
         self._local.activity = {}  # Hub.record_activity per (member, record), once a request (RecordWork.activity_of)
         self._local.reach = None  # what the reader may reach under scopes, built once a request (RecordsPages.reach_of)
+        SIGNED_IN_THROUGH.set(None)  # how a signer signed in is said by this request alone (``confirm_tapas_signer``)
         try:
             if path not in self.STATIC:
                 self.hub.sync_modules()  # a module the command line installed, upgraded or removed: loaded, or taken out
@@ -340,6 +342,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             if is_api:
                 return 500, {"Content-Type": "application/json"}, _json({"error": "internal error"})
             return 500, {"Content-Type": "text/plain; charset=utf-8"}, msg
+        finally:
+            SIGNED_IN_THROUGH.set(None)
 
     STATIC = {"/static/app.css": ("text/css; charset=utf-8", CSS), "/static/app.js": ("text/javascript; charset=utf-8", JS)}
 

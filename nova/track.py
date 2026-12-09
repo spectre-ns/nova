@@ -22,6 +22,7 @@ import hashlib
 import hmac
 import json
 import os
+import contextvars
 import secrets
 from pathlib import Path
 
@@ -68,6 +69,13 @@ def hub_secret(state_dir: Path | None) -> str:
     with os.fdopen(fd, "w") as fh:
         fh.write(value)
     return value
+
+
+# How the person signing in this request signed in, when the host knows (Nova as a Tapas app: the viewer's Tapas name,
+# and that Tapas signed them in; ``{"member": <id>, "how": "tapas", "tapas_id": ..., "picked": bool}``). A signature
+# event the person themself makes then carries it in its data, so what the signature covers says it. The web layer sets
+# it as it confirms the signer and clears it when the request ends; it is never read by a request that did not set it.
+SIGNED_IN_THROUGH: contextvars.ContextVar = contextvars.ContextVar("nova_signed_in_through", default=None)
 
 
 class Track:
@@ -169,6 +177,9 @@ class Track:
             self.barred(actor, action, subject, run_id)
         if signed is not None:
             data = {**(data or {}), "signed": signed}
+            via = SIGNED_IN_THROUGH.get()
+            if via and via.get("member") == actor["id"]:
+                data["through"] = {k: v for k, v in via.items() if k != "member"}
         # outside a transaction, the append is one of its own, run again if another writer got there first; inside
         # one, a lost race loses that transaction, and the unit of work around it is what is run again
         return self.db.atomic(self._append, actor, action, subject, run_id, cause, data, signed)
