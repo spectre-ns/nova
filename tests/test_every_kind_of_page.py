@@ -65,7 +65,8 @@ def test_the_wiki_s_home_lists_every_kind_of_page_the_reader_may_read_each_marke
         assert tree["total"] == len(tree["tree"]) and set(r["title"] for r in recent["rows"]) <= set(shown)
         assert "Delivery handbook" in shown
         if who == READER:
-            assert documents <= set(shown) and {r["resourceType"] for _, r in tree["tree"]} == {"WikiPage", "Document", "SbirBatch"}
+            # no SbirBatch: the demo makes none (the lead starts the month's)
+            assert documents <= set(shown) and {r["resourceType"] for _, r in tree["tree"]} == {"WikiPage", "Document"}
         else:                                  # a wiki-only reader: no controlled document in the tree, the count or the list
             assert not (documents & set(shown)) and {r["resourceType"] for _, r in tree["tree"]} == {"WikiPage"}
             assert {r["resourceType"] for r in recent["rows"]} == {"WikiPage"}

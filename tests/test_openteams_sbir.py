@@ -1440,6 +1440,7 @@ def test_the_openteams_demo_makes_no_batch_and_the_lead_starts_the_month_from_sc
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     team = snapshot_hub("openteams:sbir-demo", "openteams", lambda h: h.install("openteams", demo=True))
     assert not batches(team) and not proposals(team)       # nothing seeded: the month is run for real
+    assert not team.records.search("Document", limit=None)  # nor a controlled document: the organization's are its own files
     lb, priya = _lib(team), team.member("priya")
     team.engine.start(priya, "openteams-sbir-monthly")     # as the lead does, from the SBIR space
     [b] = batches(team)

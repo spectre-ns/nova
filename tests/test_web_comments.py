@@ -106,9 +106,17 @@ def test_the_analyst_is_offered_and_mentioned_on_a_page_it_reads_and_no_other_we
     assert not h.db.mentions.find_one({"anchor": c["id"], "member": OTHER_WEB})  # the other is only a word
 
 
+
+def a_batch(h):
+    """The month's SBIR batch: the demo makes none, so the lead (Priya) starts the month, as a real one is started."""
+    if not h.records.search("SbirBatch", limit=1):
+        h.engine.start(M(h, "priya"), "openteams-sbir-monthly")
+    return next(iter(h.records.search("SbirBatch", limit=1)))
+
+
 def test_the_analyst_is_still_refused_where_it_may_not_read_the_record(team):
     h = team
-    batch = next(iter(h.records.search("SbirBatch", limit=1)))
+    batch = a_batch(h)
     ref = f"SbirBatch/{batch['id']}"
     sophie = M(h, "sophie")
     assert h.can(sophie, "reader", "data_class:sbir")
@@ -890,7 +898,7 @@ def _written(h):
 
 def test_a_persons_answer_that_mentions_someone_who_may_not_read_is_refused_and_the_refusal_is_on_the_track(team):
     h = team
-    batch = next(iter(h.records.search("SbirBatch", limit=1)))
+    batch = a_batch(h)
     ref = f"SbirBatch/{batch['id']}"
     daniel, jacob = M(h, "daniel"), M(h, "jacob")
     assert h.can(daniel, "reader", "data_class:sbir") and not h.can(jacob, "reader", "data_class:sbir")
@@ -940,7 +948,7 @@ def test_an_answer_refused_because_the_reader_grant_was_taken_away_is_on_the_tra
 def test_a_member_whose_reader_grant_was_taken_away_is_refused_the_answer_and_it_is_on_the_track(team):
     """A person mentioned, whose grant is revoked before they answer: the same refusal, and the same event."""
     h = team
-    batch = next(iter(h.records.search("SbirBatch", limit=1)))
+    batch = a_batch(h)
     ref = f"SbirBatch/{batch['id']}"
     c = live_of(h).comment(M(h, "sophie"), ref, "@daniel can you look at this?")
     row = h.db.mentions.find_one({"anchor": c["id"], "member": "daniel"})

@@ -1,14 +1,16 @@
-"""OpenTeams' demo: the company's own invented data, made after the wiki module's demo is left out (``DEMO_REPLACES``: it is
-written for any organization). A delivery handbook with a helper agent over it, then the SBIR opportunities (sbir_demo.py: the
-company's capability and past-performance pages, no batch: the lead starts the month's), made last. The project-management, document control and
-relationships modules and the github connector are not run by this organization for now, so nothing of theirs is made.
+"""OpenTeams' demo: the company's own invented data, made after the wiki and document control modules' demos are left out
+(``DEMO_REPLACES``: they are written for any organization, and the document control one is a clinic's procedure). A delivery
+handbook with a helper agent over it, then the SBIR opportunities (sbir_demo.py: the company's capability and past-performance
+pages, no batch: the lead starts the month's), made last. It makes no controlled document: an organization's are its own
+files, loaded into its Nova, never a demo's. The project-management and relationships modules and the github connector are not
+run by this organization for now, so nothing of theirs is made.
 
 It names no member: the demo reaches the people by their roles, and makes only what the wiki can hold."""
 
 from nova.hub import member_ref
 
 # the modules' own demos are generic; this organization's demo makes its own, for the modules it runs
-DEMO_REPLACES = ["wiki"]
+DEMO_REPLACES = ["wiki", "dms"]
 ACTOR = {"id": "overlay:openteams", "kind": "automation", "name": "Demo", "status": "active"}
 
 
