@@ -69,7 +69,8 @@ def container(tmp_path_factory):
     args = ["run", "-d", "--name", name, "--user", "150000:100", "--read-only", "--tmpfs", "/tmp",
             "--tmpfs", "/scratch", "-v", f"{home}:/home/tapas:ro", "-e", "HOME=/home/tapas",
             "-p", f"127.0.0.1:{port}:8200", "-e", f"NOVA_SECRET={secret}", "-e", "NOVA_DEMO=1", "-e", "NOVA_OVERLAY=openteams",
-            "-e", "NOVA_AUTH=tapas", "-e", f"NOVA_PUBLIC_URL={PUBLIC}", "-e", "NOVA_DEMO_PICKER=1"]
+            "-e", "NOVA_AUTH=tapas", "-e", f"NOVA_PUBLIC_URL={PUBLIC}", "-e", "NOVA_DEMO_PICKER=1",
+            "-e", "NOVA_DEFAULT_MODEL=standin"]  # no model server in the sandbox: the demo's agents answer from the stand-in
     _docker(*args, IMAGE)
     try:
         deadline = time.time() + 240
@@ -124,7 +125,9 @@ def test_the_demo_is_made_and_the_self_check_line_is_in_the_log(container):
     assert not re.search(r"mongodb://[^\s'\"]*:[^\s'\"@]+@", log)
     # this start made the demo (its own mongod, a new init), so the checks that write ran: pages as a demo person, and an item
     assert re.search(r"^nova selfcheck: note: demo pages: \d+ pages carry the prefix /u/owner/nova$", log, re.M), log[-2000:]
-    assert re.search(r"^nova selfcheck: note: demo item: the \S+ agent walked one demo item on \S+$", log, re.M), log[-2000:]
+    # (the server's own agent loop answers from the stand-in at once, so the item may have been worked before the walk)
+    assert re.search(r"^nova selfcheck: note: demo item: (the \S+ agent walked one demo item on \S+|the agents had already "
+                     r"worked the demo's items: none was left to walk)$", log, re.M), log[-2000:]
 
 
 def test_the_anchors_are_in_mongo_and_nothing_was_written_under_home(container):

@@ -26,8 +26,7 @@ Notes for anyone, human or agent, changing this code.
   random secret and a scratch anchors database on the test Mongo, dropped after) and sign in with `X-Tapas-Id` headers.
   Nova's pages are rewritten on their way out to carry the app's prefix (`nova/web/prefix.py`), so a page or script must not
   build an absolute path that skips `NovaPfx` (the address helper every fetch and address change goes through): the prefix
-  tests fail if one does. Nothing is written to disk or under `$HOME`. A change to the image's programs (mongod, SearXNG,
-  rclone) is not a change to Nova's runtime.
+  tests fail if one does. Nothing is written to disk or under `$HOME`.
 
 ## Where the rules live
 

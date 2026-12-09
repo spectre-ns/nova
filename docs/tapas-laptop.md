@@ -8,6 +8,8 @@ the AWS build-out will provide later (below), so moving there changes URLs and k
 passwords are made-up files on a laptop, there is one member per replica set, and nothing is replicated or backed up
 off the machine.
 
+What each setting means, how people sign in, the prefix and the self-check's lines: `docs/tapas.md`.
+
 Plan: `docs/plans/nova-in-tapas.md`, Phase 4I (the twin), 4A (the three Mongo users), 4C (the app's settings), 4E
 (backups), 4F (moving an app by digest).
 
