@@ -398,7 +398,7 @@ def test_a_reference_in_a_view_s_condition_is_the_record_it_names_however_it_is_
 
 
 # ------------------------------------------------------------------------------------------ a tree by its tree field
-FOLDER = '''id = "Folder"
+FOLDER = '''id = "Binder"
 key = "FLD"
 data_class = "clinic-visits"
 title = "{name}"
@@ -409,19 +409,19 @@ required = true
 [[field]]
 name = "up"
 type = "reference"
-target = ["Folder", "Sheet"]
+target = ["Binder", "Sheet"]
 rel = "up"
 '''
-SHEET = FOLDER.replace('"Folder"\nkey = "FLD"\ndata_class = "clinic-visits"', '"Sheet"\nkey = "SHT"\ndata_class = "clinic-clinical"', 1)
+SHEET = FOLDER.replace('"Binder"\nkey = "FLD"\ndata_class = "clinic-visits"', '"Sheet"\nkey = "SHT"\ndata_class = "clinic-clinical"', 1)
 
 BELOW = '''id = "below"
 title = "Below"
-of = "Folder"
+of = "Binder"
 
 [[widget]]
 kind = "tree"
 title = "All below it"
-type = "Folder"
+type = "Binder"
 via = "up"
 limit = {limit}
 columns = ["name"]
@@ -429,23 +429,23 @@ columns = ["name"]
 [[widget]]
 kind = "table"
 title = "Directly under it"
-type = "Folder"
+type = "Binder"
 via = "up"
 columns = ["name"]
 '''
 
 
 def _folders(hub):
-    """Folders and sheets that share one tree (a sheet is clinical, a folder is visits: the front desk reads only
+    """Binders and sheets that share one tree (a sheet is clinical, a folder is visits: the front desk reads only
     folders). Root > Alpha > Beta (a sheet) > Gamma > Delta, and Elsewhere > Outside, which are no part of Root's."""
-    _type(hub, FOLDER.replace('["Folder", "Sheet"]', '["Folder"]'), "Folder")  # a sheet is not yet a type to name
+    _type(hub, FOLDER.replace('["Binder", "Sheet"]', '["Binder"]'), "Binder")  # a sheet is not yet a type to name
     _type(hub, SHEET, "Sheet")
-    _type(hub, FOLDER, "Folder")  # and now a folder may sit under a sheet
+    _type(hub, FOLDER, "Binder")  # and now a folder may sit under a sheet
     amara = M(hub, "dr-amara")
     made = {}
-    for kind, name, under in (("Folder", "Root", None), ("Folder", "Alpha", "Root"), ("Sheet", "Beta", "Alpha"),
-                              ("Folder", "Gamma", "Beta"), ("Folder", "Delta", "Gamma"),
-                              ("Folder", "Elsewhere", None), ("Folder", "Outside", "Elsewhere")):
+    for kind, name, under in (("Binder", "Root", None), ("Binder", "Alpha", "Root"), ("Sheet", "Beta", "Alpha"),
+                              ("Binder", "Gamma", "Beta"), ("Binder", "Delta", "Gamma"),
+                              ("Binder", "Elsewhere", None), ("Binder", "Outside", "Elsewhere")):
         rec = hub.create_record(amara, kind, {"name": name, **({"up": {"reference": made[under]}} if under else {})})
         made[name] = f"{kind}/{rec['id']}"
     return made
@@ -480,7 +480,7 @@ def test_a_record_the_reader_may_not_read_is_left_out_of_the_subtree_and_what_is
     """As ``Hub.tree`` does for any record it leaves out: what sat under it is shown at the top, not dropped."""
     made = _folders(hub)
     jo = M(hub, "jo")
-    assert hub.may_read(jo, "Folder") and not hub.may_read(jo, "Sheet")
+    assert hub.may_read(jo, "Binder") and not hub.may_read(jo, "Sheet")
     tree, table = _below(hub, 500, "jo", made["Root"])
     assert [(d, r["name"]) for d, r in tree["tree"]] == [(0, "Alpha"), (0, "Gamma"), (1, "Delta")]
     assert tree["total"] == 3

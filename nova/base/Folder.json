@@ -1,0 +1,22 @@
+{
+  "remark": [
+    "Core base type: a page that holds pages and has no text of its own. A folder is a Page (title, parent, keeper; one tree,",
+    "one navigator, [[Title]] links) whose own page is a list of what it holds, so its text is never shown: not on its form,",
+    "not on its page, not in a list. A kind of folder keeps its own owner, data class, key and workflow, and a kind that wants",
+    "words of its own (a review, a brief) shows its text again and lays itself out as a page.",
+    "body: kept, as a Page has it (a type under a base keeps every field of it), but never shown; a kind says show = true to bring it back",
+    "layout: a record page, so what the folder holds is its owned tabs; a kind says \"page\" to be laid out as text"
+  ],
+  "id": "Folder",
+  "extends": "Page",
+  "label": "Folder",
+  "abstract": true,
+  "summary": "A page that holds pages and has no text of its own.",
+  "layout": "record",
+  "field": [
+    {
+      "name": "body",
+      "show": false
+    }
+  ]
+}

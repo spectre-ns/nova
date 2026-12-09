@@ -1257,7 +1257,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         problems.append(f"id: {tid} is one of the core's base types; give the record type another id")
     own, ext = doc, doc.get("extends")
     unresolved = False
-    if ext is not None and ext not in bases() and not base_ok:  # one of the hub's types: its definition, then ours
+    if not base_ok and ext is not None and ext not in bases():  # one of the hub's types: its definition, then ours
         if parent is None or parent.id != ext:
             parent, why = catalog.type_parent(ext, tid) if catalog is not None else (None, None)
             if parent is None:
@@ -1267,6 +1267,9 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         if parent is not None:
             doc, more = _merge(parent, own, catalog)
             problems += more
+    elif base_ok and parent is not None:  # a core base under another (``Folder`` under ``Page``): it adds to it or narrows it
+        doc, more = _merge(parent, own, catalog)
+        problems += more
     else:
         parent = None
     order = doc.get("order", 100)
@@ -1312,7 +1315,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         problems.append("base: a table of base field = the field that holds it")
         spec = None
     if ext is not None and base_ok:
-        problems.append(f"extends: a core base type extends only {ROOT}")
+        problems.append(f"extends: a core base type extends only {ROOT} or another core base type")
     elif ext is not None and ext in bases():
         base = bases()[ext]
         fields, base_map, ps = _inherit(base, fields, spec or {})
@@ -1579,7 +1582,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
                     lifecycle=lc, summary=str(doc.get("summary", "")), source=source, signatures=sigs,
                     abstract=abstract, extends=parent.id if parent else base.id if base else None, base_map=base_map,
                     title=doc.get("title"), short_title=doc.get("short_title"), screens=screens,
-                    ancestors=(parent.id, *parent.ancestors) if parent else (base.id,) if base else (),
+                    ancestors=(parent.id, *parent.ancestors) if parent else (base.id, *base.ancestors) if base else (),
                     base=base.id if base else None, doc=doc)
     kin = {tid, *rt.ancestors}  # its own kind: itself and the types above it
     problems += _check_owner(rt, doc, owners, base_map, kin)
@@ -3136,9 +3139,19 @@ def bases() -> dict[str, RecordType]:
     """The core's base types, by id."""
     global _BASES
     if _BASES is None:
-        out = {}
+        out, under = {}, []
         for p in definitions.files(BASE_DIR):
-            rt = parse(remarks.read(p), base_ok=True)
+            src = remarks.read(p)
+            ext = remarks.loads(src).get("extends")
+            if ext not in (None, ROOT):  # one base under another (Folder under Page): read once the one it extends is
+                under.append((ext, src))
+                continue
+            rt = parse(src, base_ok=True)
+            out[rt.id] = rt
+        for ext, src in under:
+            if ext not in out:
+                raise DefinitionError([f"a core base type extends {ext!r}, which is not one of the core's base types"])
+            rt = parse(src, base_ok=True, parent=out[ext])
             out[rt.id] = rt
         _BASES = out
     return _BASES
@@ -3148,7 +3161,13 @@ def tree_base(rt: RecordType) -> RecordType | None:
     """The core base type that makes ``rt``'s records one tree with every other type under it (a base that names a
     ``parent``), or None: a type under no such base keeps its own tree."""
     base = bases().get(rt.base or "")
-    return base if base is not None and base.parent else None
+    if base is None:
+        return None
+    for up in reversed(base.ancestors):  # a base under another (Folder under Page): the tree is the outermost one's
+        top = bases().get(up)
+        if top is not None and top.parent:
+            return top
+    return base if base.parent else None
 
 
 def provided_problems(rt: RecordType, rec: dict, before: dict | None) -> list[str]:

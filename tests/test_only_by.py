@@ -7,7 +7,7 @@ import pytest
 from conftest import M
 from nova.hub import Denied, Invalid
 
-FOLDER = '''id = "Folder"
+FOLDER = '''id = "Binder"
 title = "{name}"
 data_class = "clinic-visits"
 [[field]]
@@ -35,8 +35,8 @@ to = "dropped"
 
 
 def _folder(hub, src=FOLDER):
-    hub.approve(M(hub, "dr-amara"), "type", "Folder", hub.propose("type", M(hub, "rana"), src)["version"])
-    return f"Folder/{hub.create_record(M(hub, 'jo'), 'Folder', {'name': 'a', 'owner': 'noor'})['id']}"
+    hub.approve(M(hub, "dr-amara"), "type", "Binder", hub.propose("type", M(hub, "rana"), src)["version"])
+    return f"Binder/{hub.create_record(M(hub, 'jo'), 'Binder', {'name': 'a', 'owner': 'noor'})['id']}"
 
 
 def test_a_move_with_only_by_is_made_by_who_it_names_or_a_holder_of_its_roles_and_refused_to_others_in_words(hub):

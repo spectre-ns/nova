@@ -5716,7 +5716,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             # the type that gives the tree's tops: in a tree of several types by one base, the one that says them
             # (the others only hide their own states); else the first with a navigator
             tree = [self.record_type(t) for t in self.tree_types(rtype)]
-            gives = next((t for t in tree if t.navigator and t.navigator["says_tops"]), None)
+            gives = self._navigator_host(rt, [t for t in tree if t.navigator and t.navigator["says_tops"]])
             rtype = gives.id if gives else next((t.id for t in tree if t.navigator and not schema.tree_base(t)), rtype)
             rt = self.record_type(rtype)
         if not rt or not rt.navigator or (schema.tree_base(rt) and not rt.navigator["says_tops"]) \
@@ -5748,6 +5748,23 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if inside and d > 0:
                 tree.append((d - 1, r))
         return {"label": rt.navigator["tops"], "type": rtype, "tops": tops, "top": top, "tree": tree, "open": keep}
+
+    def _navigator_host(self, rt: schema.RecordType, hosts: list):
+        """Which of the types that give a tree's tops gives them for a page of ``rt``. A tree may hold several families of
+        pages, each owned by spaces of its own (a wiki's pages by wiki spaces, controlled documents by document spaces), and a
+        page's navigator lists its own family's spaces and pages only. The host is the one whose owners ``rt`` shares; a kind
+        with no owner is the host it may sit under (its ``parent`` names it), else the first."""
+        if not hosts:
+            return None
+        mine = set(self.concrete(rt.owner["target"])) if rt.owner and not rt.part_of else set()
+        for h in hosts:
+            if mine & set(self.concrete(h.owner["target"]) if h.owner else ()):
+                return h
+        pf = rt.field(rt.parent) if rt.parent else None
+        for h in hosts:
+            if pf and any(self.is_a(h.id, t) for t in pf["target"]):
+                return h
+        return hosts[0]
 
     def _navigator_spaces(self, rt: schema.RecordType, rtype: str) -> list[str]:
         """The types that own the pages of a tree and are not in it (a wiki's spaces, ``owner = ["WikiSpace",

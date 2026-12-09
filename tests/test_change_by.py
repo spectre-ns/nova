@@ -7,7 +7,7 @@ from conftest import M
 from nova.hub import Denied, Invalid
 from nova.workflows import DefinitionError
 
-FOLDER = '''id = "Folder"
+FOLDER = '''id = "Binder"
 title = "{name}"
 data_class = "clinic-visits"
 [[field]]
@@ -25,12 +25,12 @@ change_by = { fields = ["owner"], roles = ["clinic-physician"] }
 
 
 def _folders(hub, src=FOLDER):
-    hub.approve(M(hub, "dr-amara"), "type", "Folder", hub.propose("type", M(hub, "rana"), src)["version"])
+    hub.approve(M(hub, "dr-amara"), "type", "Binder", hub.propose("type", M(hub, "rana"), src)["version"])
 
 
 def _folder(hub):
     _folders(hub)
-    return f"Folder/{hub.create_record(M(hub, 'jo'), 'Folder', {'name': 'a', 'owner': 'noor', 'sharers': ['jo']})['id']}"
+    return f"Binder/{hub.create_record(M(hub, 'jo'), 'Binder', {'name': 'a', 'owner': 'noor', 'sharers': ['jo']})['id']}"
 
 
 def test_a_field_with_change_by_is_changed_only_by_who_it_names_or_a_holder_of_its_roles(hub):
@@ -93,7 +93,7 @@ def test_the_projects_module_gives_private_and_lead_the_same_change_by_as_member
     src = FOLDER.replace('name = "sharers"', 'name = "shared"\ntype = "boolean"\nchange_by = { fields = ["owner"], roles = ["clinic-physician"] }\n'
                          '[[field]]\nname = "sharers"')
     _folders(hub, src)
-    ref = f"Folder/{hub.create_record(M(hub, 'jo'), 'Folder', {'name': 'a', 'owner': 'noor', 'sharers': ['jo']})['id']}"
+    ref = f"Binder/{hub.create_record(M(hub, 'jo'), 'Binder', {'name': 'a', 'owner': 'noor', 'sharers': ['jo']})['id']}"
     jo, noor = M(hub, "jo"), M(hub, "noor")
     for change in ({"shared": True}, {"owner": "jo", "shared": True}, {"owner": "jo", "shared": True, "sharers": ["jo", "noor"]}):
         with pytest.raises(Denied):

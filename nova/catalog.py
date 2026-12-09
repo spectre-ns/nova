@@ -965,8 +965,11 @@ class CatalogMixin:
                 out.append(f"parent: {pf['name']} points at {t}, which is not {schema.a_an(base.label)} type: the types "
                            f"under {base.label} share one tree and sit under one another only")
         if rt.navigator and rt.navigator.get("says_tops"):
+            mine = set(self.concrete(rt.owner["target"])) if rt.owner else set()
             for tid, other in self.record_types().items():
-                if tid != rt.id and other.is_a(base.id) and (other.navigator or {}).get("says_tops"):
+                # one family of pages gives its tops once; a family owned by other spaces (documents beside a wiki's pages) has its own
+                if tid != rt.id and other.is_a(base.id) and (other.navigator or {}).get("says_tops") \
+                        and (not other.owner or not rt.owner or mine & set(self.concrete(other.owner["target"]))):
                     out.append(f"navigator: {other.label} gives the tops of the tree already, and the types under "
                                f"{base.label} share one: a type says only hide = [...] beside it")
         return out
