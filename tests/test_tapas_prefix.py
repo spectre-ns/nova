@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from conftest import M
+from nova.integrations import tapas
 from nova.web import prefix as pfx
 from nova.web.assets import JS
 from nova.web.server import App
@@ -23,13 +24,18 @@ PUBLIC = "https://apps.example.org" + PREFIX
 
 
 def sign_in(hub, who="jo") -> dict:
-    """The headers of a signed-in person. The one place a test signs in: today the dev cookie; when Tapas mode signs
-    people in by ``X-Tapas-Id``, this is the one function to change."""
-    return {"cookie": f"nova_as={M(hub, who)['id']}"}
+    """The headers of a signed-in person. The one place a test signs in: in Tapas mode, the gateway's ``X-Tapas-Id`` for
+    the member (made theirs here); outside it, the dev cookie."""
+    member = M(hub, who)["id"]
+    if tapas.enabled():
+        name = f"{member}-0a1b2c3d"
+        hub.db.members.set(member, {"external_id": name})
+        return {"x-tapas-id": name}
+    return {"cookie": f"nova_as={member}"}
 
 
 @pytest.fixture
-def tapas_mode(monkeypatch):
+def tapas_mode(monkeypatch, tapas_runtime):
     monkeypatch.setenv("NOVA_AUTH", "tapas")
     monkeypatch.setenv("NOVA_PUBLIC_URL", PUBLIC)
     pfx.forget()
@@ -38,7 +44,10 @@ def tapas_mode(monkeypatch):
 
 
 @pytest.fixture
-def app(hub):
+def app(hub, request):
+    """The app, made after Tapas mode is on where the test asks for it (``App`` reads the mode as it is made)."""
+    if "tapas_mode" in request.fixturenames:
+        request.getfixturevalue("tapas_mode")
     return App(hub, dev=True)
 
 

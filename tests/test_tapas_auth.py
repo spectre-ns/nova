@@ -27,7 +27,7 @@ BOB = tapas_id("bob", "sub-bob")
 
 
 @pytest.fixture
-def tapas_env(monkeypatch):
+def tapas_env(monkeypatch, tapas_runtime):
     monkeypatch.setenv("NOVA_AUTH", "tapas")
     monkeypatch.setenv("NOVA_PUBLIC_URL", "https://apps.example.org/u/nova-owner/nova")
     monkeypatch.delenv("NOVA_DEMO_PICKER", raising=False)
@@ -365,7 +365,7 @@ def test_tapas_mode_will_not_serve_without_its_public_address(hub, monkeypatch):
     tapas.check_start(hub)
 
 
-def test_nova_serve_says_why_it_will_not_start(monkeypatch, tmp_path, capsys):
+def test_nova_serve_says_why_it_will_not_start(monkeypatch, tmp_path, capsys, tapas_runtime):
     from nova import cli
     monkeypatch.setenv("NOVA_AUTH", "tapas")
     monkeypatch.delenv("NOVA_PUBLIC_URL", raising=False)

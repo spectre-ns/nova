@@ -443,6 +443,24 @@ def _worked(h):
 
 
 @pytest.fixture
+def tapas_runtime(monkeypatch):
+    """What a hub needs to open in Tapas mode (``NOVA_AUTH=tapas``): it keeps nothing on disk, so ``NOVA_SECRET`` is
+    required (a random one here, unless the test already has one) and, with a state folder, ``NOVA_ANCHORS`` must be a
+    Mongo address: a scratch database of its own on the test Mongo, dropped after. It does not turn Tapas mode on."""
+    import secrets
+    import urllib.parse
+    if not os.environ.get("NOVA_SECRET"):
+        monkeypatch.setenv("NOVA_SECRET", secrets.token_hex(16))
+    name = f"anchors_scratch_{secrets.token_hex(5)}"
+    parts = urllib.parse.urlsplit(TEST_URI)
+    url = urllib.parse.urlunsplit(parts._replace(path=f"/{name}"))
+    monkeypatch.setenv("NOVA_ANCHORS", url)
+    yield url
+    from nova.store import client_for
+    client_for(TEST_URI).drop_database(name)
+
+
+@pytest.fixture
 def hub(monkeypatch, request):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv("NOVA_ALLOW_EXTERNAL_MODELS", raising=False)
