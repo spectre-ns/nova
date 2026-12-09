@@ -105,12 +105,42 @@ A workflow that needs one fails in words; none of the shipped modules does.
    they never hold `NOVA_SECRET`, `ANTHROPIC_API_KEY` or a database address;
 3. runs `nova init --if-new` for `NOVA_OVERLAY` (with `--demo` where `NOVA_DEMO=1`);
 4. starts `nova serve --agents` on 8200 last, since Tapas counts the app ready once its port takes connections;
-5. runs `nova selfcheck` once Nova answers, and on a stop stops it, then Nova, then SearXNG, then mongod.
+5. runs `nova selfcheck` once Nova answers, and on a stop stops it, then Nova, then Collabora, then SearXNG, then mongod.
+
+Collabora (below) is started between steps 2 and 3, when the image has it, and waited for just before Nova starts.
 
 `/tmp` and `/scratch` are emptyDirs, so they outlive a restart of the container within the pod. A start with its own mongod
 is therefore always a clean one: it removes `/scratch/mongo` and `/tmp/nova-run` (the old keyfile and the users' data, whose
 passwords are gone) and makes the replica set, the users and the organization again. With `NOVA_DATABASE` set, nothing of
 the database is touched. A database kept in the pod is for staging and demos only.
+
+### Collabora in the app
+
+The document page shows a `.docx`, `.xlsx` (and the other office files) live, with no download, in Collabora Online
+(CODE) running inside Nova's own pod. `coolwsd` listens on `127.0.0.1:9982` only; the browser reaches it through Nova at
+`<prefix>/cool/...` (`nova/web/coolpass.py`: a checked pass-through, websockets included), so the app still has the one
+port and the one address Tapas gives it. It takes WOPI calls from Nova on loopback. Viewing is what is in: a field is
+edited together only where its type says `office = true`.
+
+- **The build argument.** `docker build --build-arg NOVA_COLLABORA=0 .` leaves Collabora out entirely: nothing is
+  fetched or installed, there is no `/etc/passwd` link, and the start script and the self-check say nothing of it. The
+  default is 1. The packages are pinned (`coolwsd` 26.04.5.2-1, `collaboraoffice` 26.04.5-2, `code-brand` 26.04.5-3, from
+  Collabora's signed apt repository; the keyring is pinned by checksum) and the versions are checked after the install.
+- **The switch.** `NOVA_COLLABORA_IN_POD=0` turns it off in an image that has it. It also needs `NOVA_PUBLIC_URL`, whose path
+  is coolwsd's service root. If coolwsd cannot start or does not answer within 90 s, the log says why
+  (`nova start: Collabora is off: ...`), Nova starts without it, and its office buttons stay off. The self-check says the
+  same as a note, and, when Collabora is in the pod, checks that coolwsd answers on loopback and that its discovery offers
+  to view `.docx` and `.xlsx`.
+- **How it runs under Tapas's limits.** As the pod's uid, with no capabilities, `no-new-privileges`, a read-only root and
+  tmpfs only on `/tmp` and `/scratch`: coolwsd keeps documents apart with Landlock and seccomp (`security.capabilities=false`).
+  Its forkit insists on a user named `cool`, so `/etc/passwd` in the image is a link to `/tmp/nova-passwd`, which each
+  start writes with a `cool` line for the pod's uid. The proof key that apt makes at build time is removed (every copy of
+  the image would share it); each start makes a fresh one. The first-run welcome dialog is off (`welcome.enable=false`, and
+  `home_mode` does the same).
+- **Memory.** About 0.5 GB idle and 150 to 300 MB for each open document. A medium pod size is enough.
+- **Licence.** CODE is MPL-2.0 and a development edition: in `home_mode` it is capped at 20 connections and 10 open
+  documents. Production needs a Collabora subscription build, and shipping the
+  name needs Collabora's trademark permission. Both are settled before production.
 
 ### Running the image outside Tapas
 
@@ -147,7 +177,8 @@ log. At the first start, and every hour after (a tick of `nova serve --agents`, 
 The checks: Nova answers on its port; a request with no viewer is a 401; MongoDB is a replica set and completes a
 transaction; the anchors store answers; each secret Nova expects is set (named, never shown); the prefix (whether a request
 has come through the gateway yet, and whether its prefix matched `NOVA_PUBLIC_URL`: a difference fails); the installed
-modules match their reviewed digests; SearXNG answers JSON; Anthropic's and GitHub's hosts answer a TLS handshake (no key
+modules match their reviewed digests; SearXNG answers JSON; when Collabora is in the pod, coolwsd answers on loopback and
+its discovery offers to view `.docx` and `.xlsx`; Anthropic's and GitHub's hosts answer a TLS handshake (no key
 sent). The server tells the check its prefix and its modules on `/api/selfcheck`. That endpoint exists only in Tapas mode,
 and answers only a request from the same machine that carries this start's token: `nova serve` makes a random token at
 each start and writes it to `selfcheck.token` in the state folder (mode 0600), and the self-check, the same user in the same

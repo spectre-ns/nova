@@ -1,6 +1,8 @@
 """The image run the way Tapas runs it (docs/plans/nova-in-tapas.md, Phase 3D): as an arbitrary uid with a read-only
 root and only /tmp and /scratch writable. mongod, SearXNG and Nova come up on 127.0.0.1 inside it, SearXNG answers JSON,
-the demo is made, the self-check's line reaches the log, and a stop shuts them down in order.
+the demo is made, the self-check's line reaches the log, and a stop shuts them down in order. With Collabora in the
+image (the default; ``--build-arg NOVA_COLLABORA=0`` leaves it out) coolwsd is checked too: it listens only on loopback,
+the ``cool`` user is in ``/etc/passwd``, its first-run welcome is off, and each start makes a proof key of its own.
 
 Skipped unless docker is here and the image is built (``docker build -t nova:local .``; ``NOVA_TEST_IMAGE`` names
 another). It never pulls or pushes an image."""
@@ -57,6 +59,27 @@ def _listening(name: str) -> dict:
     return found
 
 
+def _has_cool(name: str) -> bool:
+    """Whether the image holds Collabora (it is built with NOVA_COLLABORA=1)."""
+    return _docker("exec", name, "sh", "-c", "command -v coolwsd", check=False).returncode == 0
+
+
+def _cool_page(name: str) -> str:
+    """The page Collabora frames a document with, asked on loopback as the pod's own check does (a POST, like the form
+    the office page sends): its text. No document is opened and no token is real."""
+    script = (
+        "import http.client, re, sys\n"
+        "root = sys.argv[1]\n"
+        "def ask(method, path, **kw):\n"
+        "    c = http.client.HTTPConnection('127.0.0.1', 9982, timeout=20)\n"
+        "    c.request(method, path, **kw)\n"
+        "    return c.getresponse().read().decode()\n"
+        "path = re.search(r'urlsrc=\"http://[^/\"]+([^\"?]*cool.html)', ask('GET', root + '/hosting/discovery')).group(1)\n"
+        "print(ask('POST', path + '?WOPISrc=http%3A%2F%2F127.0.0.1%3A8200%2Fwopi%2Ffiles%2F1', body='access_token=x',\n"
+        "          headers={'Content-Type': 'application/x-www-form-urlencoded'}))\n")
+    return _docker("exec", name, "python", "-c", script, "/u/owner/nova/cool", timeout=60).stdout
+
+
 @pytest.fixture(scope="module")
 def container(tmp_path_factory):
     name = f"nova-image-test-{secrets.token_hex(4)}"
@@ -93,6 +116,10 @@ def test_everything_comes_up_on_loopback(container):
     assert listening[27017] == "127.0.0.1"
     assert listening[8888] == "127.0.0.1"
     assert listening[8200] == "0.0.0.0"
+    if _has_cool(container["name"]):
+        assert listening[9982] == "127.0.0.1"  # coolwsd: loopback only, never the pod's address
+        # and nothing else it starts (its forks, a second port) listens on the pod's address: only Nova's port does
+        assert {p: a for p, a in listening.items() if a != "127.0.0.1"} == {8200: "0.0.0.0"}, listening
     with socket.create_connection(("127.0.0.1", container["port"]), timeout=5):
         pass
 
@@ -102,6 +129,28 @@ def test_it_runs_as_the_given_uid_and_writes_only_to_tmp_and_scratch(container):
     assert _docker("exec", name, "id", "-u").stdout.strip() == "150000"
     assert _docker("exec", name, "sh", "-c", "touch /app/x 2>&1; echo $?").stdout.strip().endswith("1")
     assert _docker("exec", name, "sh", "-c", "touch /tmp/x /scratch/x && echo ok").stdout.strip() == "ok"
+
+
+def test_collabora_is_in_the_pod_as_the_cool_user_with_its_welcome_off(container):
+    name = container["name"]
+    if not _has_cool(name):
+        pytest.skip("this image was built without Collabora (NOVA_COLLABORA=0)")
+    passwd = _docker("exec", name, "cat", "/etc/passwd").stdout
+    assert re.search(r"^cool:x:150000:100:", passwd, re.M), passwd
+    assert _docker("exec", name, "sh", "-c", "readlink /etc/passwd").stdout.strip() == "/tmp/nova-passwd"
+    log = _docker("logs", name, check=False)
+    assert "nova start: coolwsd answers" in log.stdout + log.stderr
+    page = _cool_page(name)
+    assert re.search(r'data-enable-welcome-message\s*=\s*"false"', page), "the first-run welcome dialog is still on"
+    assert re.search(r'data-auto-show-welcome\s*=\s*"false"', page) or "data-auto-show-welcome" not in page
+
+
+def test_an_image_without_collabora_holds_nothing_of_it(container):
+    name = container["name"]
+    if _has_cool(name):
+        pytest.skip("this image holds Collabora")
+    assert _docker("exec", name, "sh", "-c", "test -L /etc/passwd; echo $?").stdout.strip() == "1"
+    assert _docker("exec", name, "sh", "-c", "ls /etc/coolwsd /opt/cool 2>&1 | head -1").stdout.strip().startswith("ls:")
 
 
 def test_searxng_answers_json(container):
@@ -122,6 +171,9 @@ def test_the_demo_is_made_and_the_self_check_line_is_in_the_log(container):
     after = log[line.end():].split("nova stop")[0]
     failed = re.findall(r"^  (\S[^:]*):", after, re.M) if line.group(1) == "failed" else []
     assert not [f for f in failed if f != "outside hosts"], log[-2000:]
+    if _has_cool(container["name"]):
+        assert re.search(r"^nova selfcheck: note: collabora: coolwsd answers on 127.0.0.1:9982, and its discovery offers to "
+                         r"view .docx and .xlsx$", log, re.M), log[-2000:]
     assert container["secret"] not in log
     assert not re.search(r"mongodb://[^\s'\"]*:[^\s'\"@]+@", log)
     # this start made the demo (its own mongod, a new init), so the checks that write ran: pages as a demo person, and an item
@@ -186,8 +238,9 @@ def test_mongod_and_searxng_do_not_inherit_secrets(container):
 def test_a_stop_shuts_nova_then_searxng_then_mongod_down(container):
     _docker("stop", "-t", "60", container["name"], timeout=90)
     log = _docker("logs", container["name"], check=False).stdout
-    order = [m for m in re.findall(r"^nova start: (nova|searxng|mongod) stopped$", log, re.M)]
-    assert order == ["nova", "searxng", "mongod"], log[-1500:]
+    expected = ["nova", "coolwsd", "searxng", "mongod"] if "nova start: coolwsd answers" in log else ["nova", "searxng", "mongod"]
+    order = [m for m in re.findall(r"^nova start: (nova|coolwsd|searxng|mongod) stopped$", log, re.M)]
+    assert order == expected, log[-1500:]
     assert json.loads(_docker("inspect", "-f", "{{json .State.ExitCode}}", container["name"]).stdout) == 0
 
 
@@ -223,10 +276,19 @@ def _wait_for_selfchecks(name: str, count: int, seconds: float = 240) -> str:
     return log
 
 
+def _proof_key_hash(name: str) -> str:
+    """A hash of the proof key (never the key): two starts that made two keys differ."""
+    return _docker("exec", name, "python", "-c",
+                   "import hashlib; print(hashlib.sha256(open('/tmp/nova-cool/proof_key','rb').read()).hexdigest())"
+                   ).stdout.strip()
+
+
 def test_a_restart_in_the_same_pod_starts_clean(restarted):
     """Tapas keeps /tmp and /scratch across a container restart: the 0400 keyfile and the old data folder are there."""
     first = _wait_for_selfchecks(restarted, 1)
     assert re.search(r"^nova selfcheck: passed", first, re.M), first[-2000:]
+    cool = _has_cool(restarted)
+    key = _proof_key_hash(restarted) if cool else ""
     _docker("stop", "-t", "60", restarted, timeout=90)
     _docker("start", restarted)
     log = _wait_for_selfchecks(restarted, 2)
@@ -235,3 +297,8 @@ def test_a_restart_in_the_same_pod_starts_clean(restarted):
     assert not re.search(r"^nova start: (no keyfile|the replica set could not be set up|nova init failed)", log, re.M), log[-3000:]
     assert "Permission denied" not in log
     assert len(re.findall(r" is set up in the database ", log)) == 2  # the second start made the demo again, in a clean mongod
+    if cool:  # a proof key at each start, never the image's one nor the last start's
+        assert len(re.findall(r"^nova start: coolwsd answers$", log, re.M)) == 2, log[-3000:]
+        again = _proof_key_hash(restarted)
+        assert re.fullmatch(r"[0-9a-f]{64}", key) and re.fullmatch(r"[0-9a-f]{64}", again) and again != key
+        assert _docker("exec", restarted, "sh", "-c", "ls /etc/coolwsd/proof_key.pub 2>&1 | head -1").stdout.startswith("ls:")

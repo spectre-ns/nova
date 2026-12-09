@@ -250,7 +250,7 @@ def test_an_office_file_is_framed_read_only_when_collabora_is_set_up(docs, mock_
     assert code == 200 and "permission=readonly" in framed and "closebutton" not in framed
     body = framed.split("<body", 1)[1]
     assert 'id="office-frame"' in body and "office-side" not in body and "office-bar" not in body
-    assert f"frame-src {mock_cool}" in headers["Content-Security-Policy"] and headers["Referrer-Policy"] == "no-referrer"
+    assert f"frame-src {mock_cool}" in headers["Content-Security-Policy"] and headers["Referrer-Policy"] == "same-origin"
     assert "frame-ancestors 'self'" in headers["Content-Security-Policy"]  # only Nova's own page may frame it
     full = _page(app, f"/records/{ref}/office/file/{blob}?view=1")[2].decode()
     assert "office-side" in full and "closebutton=1" in full  # the editor's own page is as it was
@@ -298,3 +298,38 @@ def test_every_address_of_the_new_page_carries_the_apps_prefix(docs, mock_cool, 
         if value.startswith("/") and not value.startswith("//"):
             assert value.startswith(PREFIX + "/") or value == PREFIX, (tag, attr, value)
             assert not value.startswith(PREFIX + PREFIX), value
+
+
+def test_the_office_pages_carry_the_prefix_and_say_same_origin_in_tapas_mode(docs, mock_cool, monkeypatch, tapas_runtime):
+    """The office page and its embed send their own Content-Security-Policy, so ``on_the_way_out`` leaves them alone:
+    they write prefixed links themselves, carry the page script under a hash the policy allows, and a Referrer-Policy
+    of same-origin (the gateway lets a frame through only when its Referer is a page of the app)."""
+    import base64
+    import hashlib
+    import re
+    from test_tapas_prefix import PREFIX, PUBLIC, addresses, pfx, sign_in
+    hub, ref, blob = docs
+    monkeypatch.setenv("NOVA_AUTH", "tapas")
+    monkeypatch.setenv("NOVA_PUBLIC_URL", PUBLIC)
+    monkeypatch.setenv("NOVA_COLLABORA_URL", PUBLIC + "/cool")
+    monkeypatch.setenv("NOVA_COLLABORA_DISCOVERY_URL", mock_cool)
+    pfx.forget()
+    app = App(hub, dev=True)
+    headers = {**sign_in(hub, "rana"), pfx.PEER_HEADER: "10.1.2.3", pfx.HEADER: PREFIX}
+    for query in ("", "?view=1", "?view=1&embed=1"):
+        code, h, page = app.handle("GET", f"/records/{ref}/office/file/{blob}{query}", headers, b"")
+        assert code == 200, query
+        assert h["Referrer-Policy"] == "same-origin", query
+        text = page.decode()
+        for tag, attr, value in addresses(page):
+            if value.startswith("/") and not value.startswith("//"):
+                assert value.startswith(PREFIX + "/"), (query, tag, attr, value)
+        assert f'href="{PREFIX}/static/app.css"' in text or "embed" in query
+        assert f'src="{PREFIX}/static/office.js"' in text
+        assert f'data-back="{PREFIX}/records/' in text
+        # the page script is there, and the policy lets exactly that script run
+        script = re.search(r"<script>(.*?)</script>", text, re.S).group(1)
+        digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+        assert f"script-src 'self' 'sha256-{digest}'" in h["Content-Security-Policy"], query
+        assert PREFIX + PREFIX not in text  # never twice
+    pfx.forget()

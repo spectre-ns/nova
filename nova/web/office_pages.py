@@ -313,14 +313,14 @@ class OfficePages:
                     f'<meta name="viewport" content="width=device-width, initial-scale=1">'
                     f'<title>{e(sess["name"])} · {e(title)}</title><link rel="stylesheet" href="/static/app.css">'
                     f'<style>{EDITOR_CSS}</style><script src="/static/office.js" defer></script></head>'
-                    f'<body class="office embed" data-origin="{e(self.collabora.origin)}" data-back="{e(back)}">'
+                    f'<body class="office embed" data-origin="{e(self.collabora.origin)}" data-back="{e(prefixmod.put(back, pfx))}">'
                     f'<div class="office-main">'
                     f'<form id="office-form" method="post" target="office-frame" action="{e(action_url)}">'
                     f'<input type="hidden" name="access_token" value="{e(token)}">'
                     f'<input type="hidden" name="access_token_ttl" value="{ttl}"></form>'
                     f'<iframe id="office-frame" name="office-frame" title="{e(sess["name"])}" '
                     f'allow="clipboard-read *; clipboard-write *; fullscreen"></iframe></div></body></html>')
-            return self._office_response(page)
+            return self._office_response(page, pfx)
         panel = self.office_comments_html(me, rt, rec, only=(rt.field(field), {**a, "name": sess["name"]}),
                                           back=here)
         n = len([c for c in self.live.comments(me, ref, field=field, file=sess["name"]) if not c["resolved"]])
@@ -346,10 +346,10 @@ class OfficePages:
                 f'allow="clipboard-read *; clipboard-write *; fullscreen"></iframe>'
                 f'<aside class="office-side" id="office-side" aria-label="Comments">{panel}</aside></div>'
                 f'</body></html>')
-        return self._office_response(page)
+        return self._office_response(page, pfx)
 
-    def _office_response(self, page: str):
-        """The editor page, with the policy that lets it frame Collabora and nothing else, and no referrer sent."""
+    def _office_response(self, page: str, pfx: str):
+        """The editor page, with the policy that lets it frame Collabora and nothing else, and only same-origin referrers."""
         from .records_pages import Download
         o = self.collabora.origin
         scripts = "'self'"

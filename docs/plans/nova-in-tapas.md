@@ -408,8 +408,9 @@ Today there are four formats of Nova's own:
     log: `nova prefix: /u/<owner>/<app> from the gateway, matches NOVA_PUBLIC_URL`, or `differs` with both values. Each
     new value is logged once, and a difference fails the self-check;
   - Nova's pages keep the browser's default referrer policy: while apps share an origin, Tapas refuses an app's fetches
-    whose `Referer` isn't one of the app's own pages (`:62`). Only the office page sets `no-referrer`
-    (`office_pages.py:314`), and Collabora isn't in the first cut;
+    whose `Referer` isn't one of the app's own pages (`:62`). Only the office page and its embed set a policy, and it is
+    `same-origin` (`office_pages.py`, `_office_response`), because the gateway lets a frame of the app through only on
+    such a Referer. Collabora is in the pod now (viewing; see "Not in the first cut" and `docs/tapas.md`);
   - nothing depends on a cookie of Nova's: sign-in is the header (A);
   - links that leave the page are built from `NOVA_PUBLIC_URL`.
 
@@ -907,7 +908,7 @@ still only reads Drive: `drive.readonly` is enough, because an export counts as 
 
 **A. Controlled documents (dms)**
 - **The link.** A Document gains a `drive_file` link: its working draft. For drafts, Google's editor takes Collabora's
-  place (Collabora is not in the first cut).
+  place (Collabora's live viewer is in, viewing only; editing a draft in it is not).
 - **Send for review** (`dms-document`'s `send` edge) exports the file as the person sending it:
   - a PDF, which is what the reviewer reads and signs;
   - the file itself, kept with the revision so a spreadsheet's formulas are under control too: `.odt`, `.ods` or
@@ -1358,8 +1359,11 @@ data is on the laptop.
 
 ## Not in the first cut
 
-- The client portal, inbound webhooks, and Collabora (WOPI). Each needs a few public paths, and Tapas makes only a
-  whole app public (Phase 9).
+- The client portal and inbound webhooks. Each needs a few public paths, and Tapas makes only a whole app public
+  (Phase 9). Collabora is no longer here: CODE runs inside the app's pod and the document page views office files live
+  (viewing only), with no public path of its own: Nova passes the browser through at `<prefix>/cool/`
+  (`nova/web/coolpass.py`; `docs/tapas.md`, "Collabora in the app"). Editing together, a Collabora subscription build and
+  Collabora's trademark permission come before production.
 - A second replica: a Tapas app is one pod.
 - Publisher signatures on catalogs.
 - Nebi environments (Nebi is alpha).

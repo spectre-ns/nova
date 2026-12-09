@@ -462,7 +462,7 @@ def test_collabora_in_the_pod_is_checked_for_docx_and_xlsx_viewing(sound, cool_s
     code, text = run(_with_cool(env, cport), port)
     assert code == 0, text
     assert "nova selfcheck: note: collabora: coolwsd answers on 127.0.0.1:" in text
-    assert "docx and xlsx" in text
+    assert ".docx and .xlsx" in text
     assert "AQAB" not in text and "https://apps.example.org" not in text  # it prints no key and no address of the app
 
 
