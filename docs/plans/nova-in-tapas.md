@@ -1,6 +1,6 @@
 # Plan: Nova inside Tapas, as an app on the shared services
 
-Status: planned 2026-12-08, not started; check in after each phase. Written for whoever implements it; read
+Status: planned 2026-12-08, updated the same day; not started; check in after each phase. Written for whoever implements it; read
 `AGENTS.md` first.
 
 Line numbers are from Nova main `4304da01` and Tapas main `00de5b8b` (nebari-dev/tapas) on 2026-12-08; find code by
@@ -54,7 +54,7 @@ browser ── Tapas gateway (Keycloak sign-in, sharing, X-Tapas-* headers)
 | Keycloak via Tapas sign-in | who the person is | `X-Tapas-Id/-Email/-Name` headers into Nova |
 | Tapas sharing | who reaches Nova at all | `PUT /api/workspaces/{name}/sharing` to a group |
 | Tapas templates | packaged Nova: pinned image, pull secrets, HTTP readiness | admin `PUT /api/templates/nova` |
-| Tapas secrets | Mongo URLs, `NOVA_SECRET`, model keys, Google key | bound by name to the app |
+| Tapas secrets | Mongo URLs, `NOVA_SECRET`, model keys, Google key, GitHub read token | bound by name to the app |
 | Tapas app log view | Nova's stdout logs | built in |
 | Nebari Longhorn backups | Mongo volume backups | Mongo PVC on Longhorn |
 | Nebari llm-serving-pack | in-cluster models (optional) | Nova's `litellm/<model>` provider; its namespace in `allowNamespaces` |
@@ -132,15 +132,18 @@ Check-in after Phase 1.
   NetworkPolicy admitting only Nova's pods (namespace label `javo.nebari.dev/managed=true` and pod label
   `javo.nebari.dev/owner=<owner>`) on 27017; Longhorn storage; pack metadata.
 - `deploy/tapas/searxng/` (same namespace): SearXNG with the `json` format on (`nova/internet.py` needs it), its
-  limiter off, a generated secret key, NetworkPolicy admitting only Nova's pods. `NOVA_SEARCH_URL` (new, read in
-  `nova/web_access.py` beside `internet.search.url`) points Nova at it, so the address is not written into a pack.
+  limiter off, a generated secret key, NetworkPolicy admitting only Nova's pods. `NOVA_SEARCH_URL` (new, read by
+  `web_access.config`) means provider `searxng` at that address, so the address is not written into a pack;
+  `web_search` is offered only when the provider is `searxng` (`web_access.py:1350`). The app also needs
+  `NOVA_ALLOW_INTERNET=1` (`web_access.py:118`), or no agent gets web tools.
 - `deploy/tapas/tapas-values.yaml`: Tapas values to add: `networkPolicy.egress.allowNamespaces` (`nova-data`, plus
   the llm-serving namespace if used) and subdomain app addresses.
 - `deploy/tapas/nova.template.json`: admin template `nova`: kind `custom`, pinned Nova image (gets platform pull
   secrets), port 8200, `basePath`, `appLogin: Disabled`, `maxSharing: Restricted`, `readinessPath: /healthz`.
 - `nova tapas deploy` (new `nova/tapas.py` + subcommand in `cli.py` `main` ~1097): with the owner's Tapas token it
-  creates secrets (`POST /api/secrets`), the app (`POST /api/workspaces`, template `nova`, env by secret,
-  `idleStopMinutes: 0`, `apiAccess: None`, `NOVA_TAPAS_OWNER`) and sharing (`PUT …/sharing`). With an admin
+  creates secrets (`POST /api/secrets`: Mongo URLs, `NOVA_SECRET`, the Anthropic key, later the Google key and the
+  GitHub read token), the app (`POST /api/workspaces`, template `nova`, env by secret, `idleStopMinutes: 0`,
+  `apiAccess: None`, `NOVA_TAPAS_OWNER`, `NOVA_SEARCH_URL`, `NOVA_ALLOW_INTERNET=1`) and sharing (`PUT …/sharing`). With an admin
   token it also writes the template.
   Idempotent; prints the app URL.
 - `docs/tapas.md`: install, upgrade (template image bump), backups, each secret.
@@ -182,33 +185,54 @@ Check-in after Phase 3.
 ## Phase 4: the SBIR workflow on real data (`overlays/openteams`, generic core where needed)
 
 Today the SBIR work (`overlays/openteams`: batch, proposal and monthly workflows; `scripts/sbir_*.py`) runs on the
-demo's `stand_in` topics and invented company pages, with one `sbir-analyst` limited to `fetch`. On Tapas it runs on
-real data:
+demo's `stand_in` topics and invented company pages, with one `sbir-analyst` limited to `fetch`. The batch walks
+`pending` → (`read` / `loaded` from `to-load`) → `drafting` (the analyst drafts the month's review) → `to-keep` →
+`under-review` → `closed`. On Tapas it runs on real data:
 
 | Source | What it gives | Read by | How |
 |---|---|---|---|
 | SBIR.gov public API | the month's real topics | the collect tick | existing `sbir_source.connect` / `sbir_collect`, `stand_in: false` |
-| SBIR.gov awards API | past awards on like topics (who won, how much) | scout | the same public client, new read |
-| Agency exports | topics the API lacks | lead attaches | existing `from_export` path |
+| SBIR.gov awards API | past awards on like topics (who won, how much) | scout | the same public client, a new read |
+| Agency exports | topics the API lacks | the lead attaches | existing `from_export` path |
 | The web (SearXNG) | agency pages, dates, public context | **scout** | `web_search` + `web_fetch` |
-| Google Drive | capability, past proposals, CVs, past performance | **analyst** | Phase 3 live search, as the person the item is for |
-| GitHub | public repos as evidence of past work | **analyst** | Nova's github connector, read-only token |
+| Google Drive | capability, past proposals, CVs, past performance | **analyst** | the Phase 3 search, run by the provider |
+| GitHub | the company's repositories as evidence of past work | **analyst** | GitHub's MCP server, read tools only |
 | Nova wiki | the kept company pages | **analyst** | existing `company_pages` provider |
 
-- **Scout agent** (new `sbir-scout`, web agent, `[internet.only]` search+fetch): a step on the batch before the
-  review, shown only the topics' public text by a provider (`sbir_providers.py`) that never includes company pages,
-  Drive or GitHub. Writes a draft note per kept topic (agency links, dates, past awards, related public work); a
-  person keeps it. Built as states and edges like the rest of the batch workflow.
-- **Analyst** (`sbir-analyst`): keeps `fetch` only, gains `drive:all` and the organization's GitHub repos as
-  sources, and reads the scout's kept notes. Its review and application drafts cite Drive files and repos.
-- **Overlay**: `requires` the github connector; `[internet] agents` gets `sbir-scout`; roles and grants for the scout
-  mirror the analyst's (no grant on batch or proposal records). Demo values stay as they are.
-- **Real values in the running Nova only**: a generic core change lets a pack mark parts of its organization
-  settings as editable by policy owners, each checked by the pack's own script and tracked like `set_organization`
-  (`nova/hub.py:2760`, `ORGANIZATION_EDITABLE`). `openteams` marks `sbir` (checked by `sbir_config`), so the
-  owner sets `stand_in: false`, the real agencies, programs, keywords, lead and company pages on the settings page.
-  The install is `init --overlay openteams` without `--demo`; check the overlay's invented members are made only
-  with `--demo`, and change that if not.
+**A. The scout** (new `sbir-scout` agent member, a web agent, `[internet.only]` search + fetch)
+- New state `scouting`: the `read` and `loaded` edges go to it instead of `drafting`; the scout works there; a
+  `scouted` edge goes on to `drafting`. Built as states and edges like the rest of the batch workflow.
+- A new provider (`provider:openteams-sbir-scout`, `sbir_providers.py`) shows it the kept topics' public text only,
+  framed as untrusted outside words: never company pages, Drive, GitHub or the month's review.
+- It writes one draft note per kept topic (agency links, dates, past awards, related public work). The analyst's
+  provider shows the notes framed as outside words; the lead sees them beside the review at `to-keep`.
+- Roles and grants mirror the analyst's: no grant on batch or proposal records.
+
+**B. The analyst** (`sbir-analyst`, keeps `fetch`, never searches the web)
+- **Drive through its provider.** Workflow agents get their material from providers; the `sources_search` tool is a
+  chat extension for document agents (`sources.py:711`). So the batch and topic providers run the Phase 3 Drive
+  search themselves, with the topic's own (public) words as the query, as the person the item is for (the lead for
+  the month's review, the proposal's assignee for an application). The best passages are shown as company material,
+  each with its file name and Drive link.
+- **GitHub through MCP.** The github connector follows pull requests and builds on project management, which this
+  organization does not run. Instead, an `[internet.mcp]` entry for GitHub's MCP server (http transport), listing
+  only `sbir-analyst` and only its read tools (repository details, file contents, commits; no search tools),
+  `auth_env` naming a read-only token held as a Tapas secret. `[internet.only]` gives the analyst `fetch` and
+  `mcp:github`. The repositories that count as evidence are named in the `sbir` settings (`repos`).
+- Its review and application drafts cite Drive files, repositories and wiki pages.
+
+**C. Real values in the running Nova only**
+- **Editable pack settings** (generic core): a pack may mark parts of its organization table as editable by policy
+  owners, each checked by a script the pack names and tracked with its old value, as `set_organization` is
+  (`nova/hub.py:2760`, `ORGANIZATION_EDITABLE`). `openteams` marks `sbir`, checked by `sbir_config`, so the owner
+  sets `stand_in: false` and the real agencies, programs, keywords, lead, space, company pages and repos on the
+  settings page.
+- **Demo-only people** (generic core): installing a pack makes all its members today (`nova/hub.py:1596`), so the
+  overlay's seven invented people would join a real install, Sophie as owner. Members gain `"demo": true`, made only
+  with `--demo`; `openteams` marks its people that way and keeps its two agents. On a real install an agent whose
+  sponsor is a demo person is sponsored by the first owner (`NOVA_TAPAS_OWNER`), and the admin adds the real people
+  and gives them the `sbir-*` roles.
+- The install is `init --overlay openteams` without `--demo`. The demo install is unchanged.
 - **Real company pages**: written in the running Nova (drafts from Drive material, kept and published by a person),
   then named in `sbir.company_pages`. SBIR applications stay private in Nova.
 - **Models**: agents on Anthropic Opus, key as a Tapas secret.
@@ -247,7 +271,9 @@ seccomp blocks user namespaces for app sandboxes; no MCP tool to create an app; 
 - Phase 3: `tests/test_outside.py`, `tests/test_source_agents.py`, new `tests/test_drive_search.py` with a fake
   Google server (like `tests/fake_github.py`) that answers per impersonated person; the signer checked against
   openssl.
-- Phase 4: the overlay's SBIR tests with the stand-in topics (scout sees no company words; analyst has no search;
-  editable `sbir` settings checked and tracked), plus one real month on local Tapas.
+- Phase 4: the overlay's SBIR tests with the stand-in topics: the scout's provider shows no company words; the
+  analyst has no `web_search` and only the GitHub read tools; Drive passages come as the item's person (fake Google
+  server); editable `sbir` settings are checked and tracked; a non-demo install makes no invented people. Then one
+  real month on local Tapas.
 - Tests use `scripts/test-mongo.sh` Mongo and the standin model; only the tests each change needs.
 - End to end: the Phase 5 walk.
