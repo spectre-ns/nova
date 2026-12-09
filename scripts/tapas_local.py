@@ -283,8 +283,29 @@ def digest_ref(repo, tag):
         return f"{REGISTRY}/{repo}@{r.headers['Docker-Content-Digest']}"
 
 
+def anthropic_key():
+    """The Anthropic key, from the ANTHROPIC_API_KEY= line of a 0600 file. Read here, sent only in the API request body
+    that makes the Tapas secret; never printed, put on a command line or written anywhere else. None if there is none."""
+    path = Path(os.environ.get("NOVA_ANTHROPIC_ENV", HOME / ".config/nova/anthropic.env"))
+    if not path.exists():
+        return None
+    return read_env_file(path).get("ANTHROPIC_API_KEY", "").strip().strip("\"'") or None
+
+
 def common_env(a):
-    return {"NOVA_AUTH": "tapas", "NOVA_OVERLAY": "openteams"}
+    """Plan Phase 4C: agents may read the web (the image's SearXNG) and use hosted models the organization approved."""
+    return {"NOVA_AUTH": "tapas", "NOVA_OVERLAY": "openteams", "NOVA_ALLOW_EXTERNAL_MODELS": "1",
+            "NOVA_ALLOW_INTERNET": "1", "NOVA_SEARCH_URL": "http://127.0.0.1:8888"}
+
+
+def with_anthropic(secret_env, secrets):
+    """Add the Anthropic secret to an app's env-from-secrets and the secrets to set, when the key file has one."""
+    key = anthropic_key()
+    if key:
+        secret_env["ANTHROPIC_API_KEY"] = "ANTHROPIC_API_KEY"
+        secrets["ANTHROPIC_API_KEY"] = key
+    else:
+        print("  no ANTHROPIC_API_KEY in the anthropic.env file: hosted agents will not run")
 
 
 def cmd_up(tw, a):
@@ -298,8 +319,9 @@ def cmd_up(tw, a):
             with os.fdopen(fd, "w") as f:
                 f.write(_secrets.token_hex(32))
         env = dict(common_env(a), NOVA_DEMO="1", NOVA_DEMO_PICKER="1")
-        deploy(tw, "nova-staging", "Nova staging", ref, 8200, env, {"NOVA_SECRET": "NOVA_STAGING_SECRET"},
-               {"NOVA_STAGING_SECRET": sec.read_text().strip()})
+        secret_env, secrets_ = {"NOVA_SECRET": "NOVA_STAGING_SECRET"}, {"NOVA_STAGING_SECRET": sec.read_text().strip()}
+        with_anthropic(secret_env, secrets_)
+        deploy(tw, "nova-staging", "Nova staging", ref, 8200, env, secret_env, secrets_)
     if "nova" in names:
         sec = PASSWORDS / "nova.secret"
         if not sec.exists():
@@ -315,6 +337,7 @@ def cmd_up(tw, a):
         secret_env.update({k: k for k in SECRET_DATA})
         secrets_ = {"NOVA_SECRET": sec.read_text().strip()}
         secrets_.update({k: pod[k] for k in SECRET_DATA})
+        with_anthropic(secret_env, secrets_)
         deploy(tw, "nova", "Nova", ref, 8200, env, secret_env, secrets_)
 
 
