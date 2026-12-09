@@ -8,7 +8,10 @@
 #   scripts/laptop-data.sh down     stop both; the data stays
 #   scripts/laptop-data.sh status   what runs, and whether each answers with its key
 #   scripts/laptop-data.sh attach   join the twin's k3s container to the data network (tapas-twin.sh does this too)
-#   scripts/laptop-data.sh reset-demo --yes   drop databases nova and nova_anchors (demo data), users stay
+#   scripts/laptop-data.sh reset-demo --yes   drop the demo's database and its anchors (demo data), users stay
+#   scripts/laptop-data.sh demo-db [<name>]   name the demo database the laptop's Nova uses (`nova` until named; anchors
+#                                   in <name>_anchors), then rewrite the env files; an empty one gets a fresh demo at the
+#                                   app's next start. Nothing is dropped: the users keep their rights on the earlier ones
 #   scripts/laptop-data.sh addrs    the two private addresses pods reach (one per line)
 #
 # Containers: nova-laptop-mongo (127.0.0.1:27200) and nova-laptop-s3 (127.0.0.1:27201), on the Docker network
@@ -112,12 +115,14 @@ s3_code() {
 }
 
 write_env() {
+  local db adb
+  read -r db adb < <("$PY" "$here/laptop-mongo-users.py" names "$CONF" -)
   mkenv() { # file mongo-host s3-endpoint
     (umask 077; {
       echo "# Written by scripts/laptop-data.sh: secrets, mode 0600. Never commit or print."
-      printf 'NOVA_DATABASE=mongodb://nova:%s@%s/nova?authSource=admin&replicaSet=rs0&directConnection=true\n' "$(cat "$CONF/mongo-nova.secret")" "$2"
-      printf 'NOVA_ANCHORS=mongodb://nova_anchors:%s@%s/nova_anchors?authSource=admin&replicaSet=rs0&directConnection=true\n' "$(cat "$CONF/mongo-anchors.secret")" "$2"
-      printf 'NOVA_BACKUP_DATABASE=mongodb://nova_backup:%s@%s/nova?authSource=admin&replicaSet=rs0&directConnection=true\n' "$(cat "$CONF/mongo-backup.secret")" "$2"
+      printf 'NOVA_DATABASE=mongodb://nova:%s@%s/%s?authSource=admin&replicaSet=rs0&directConnection=true\n' "$(cat "$CONF/mongo-nova.secret")" "$2" "$db"
+      printf 'NOVA_ANCHORS=mongodb://nova_anchors:%s@%s/%s?authSource=admin&replicaSet=rs0&directConnection=true\n' "$(cat "$CONF/mongo-anchors.secret")" "$2" "$adb"
+      printf 'NOVA_BACKUP_DATABASE=mongodb://nova_backup:%s@%s/%s?authSource=admin&replicaSet=rs0&directConnection=true\n' "$(cat "$CONF/mongo-backup.secret")" "$2" "$db"
       echo "NOVA_BACKUP_S3_ENDPOINT=$3"
       echo "NOVA_BACKUP_S3_BUCKET=$BUCKET"
       echo "NOVA_BACKUP_S3_REGION=$REGION"
@@ -178,11 +183,24 @@ case "${1:-}" in
     echo "stopped; data kept in $DATA" ;;
   status) status ;;
   attach) attach ;;
+  demo-db)
+    if [ -z "${2:-}" ]; then "$PY" "$here/laptop-mongo-users.py" names "$CONF" -; exit 0; fi
+    [[ "$2" =~ ^[a-z][a-z0-9_]{0,40}$ ]] && [[ "$2" != *_anchors ]] || { echo "a database name is lower-case letters, digits and _ (not ending in _anchors)" >&2; exit 2; }
+    running nova-laptop-mongo || { echo "mongo is not running (run: $0 up)" >&2; exit 1; }
+    (umask 077; echo "$2" >"$CONF/database.new"; mv "$CONF/database.new" "$CONF/database"; echo "$2" >>"$CONF/databases")
+    "$PY" "$here/laptop-mongo-users.py" users "$CONF" "127.0.0.1:$MONGO_PORT"
+    write_env
+    if "$PY" "$here/laptop-mongo-users.py" exists "$CONF" "127.0.0.1:$MONGO_PORT" "$2"; then
+      echo "demo database: $2 (it holds data already, and is used as it is)"
+    else
+      echo "demo database: $2 (empty: the app's next start makes the demo there)"
+    fi
+    echo "now move the app to it: scripts/tapas-local.sh up nova --replace-secrets" ;;
   reset-demo)
-    [ "${2:-}" = --yes ] || { echo "this drops the laptop's databases nova and nova_anchors (demo data only); run: $0 reset-demo --yes" >&2; exit 2; }
+    [ "${2:-}" = --yes ] || { echo "this drops the laptop's demo database ($("$PY" "$here/laptop-mongo-users.py" names "$CONF" -)) and its data; run: $0 reset-demo --yes" >&2; exit 2; }
     running nova-laptop-mongo || { echo "mongo is not running" >&2; exit 1; }
     "$PY" "$here/laptop-mongo-users.py" reset "$CONF" "127.0.0.1:$MONGO_PORT"
     echo "now restart the app: scripts/tapas-local.sh restart nova (its start makes the demo again)" ;;
   addrs) echo "$MONGO_IP"; echo "$S3_IP" ;;
-  *) echo "usage: $0 up|down|status|attach|reset-demo|addrs" >&2; exit 2 ;;
+  *) echo "usage: $0 up|down|status|attach|demo-db [<name>]|reset-demo|addrs" >&2; exit 2 ;;
 esac

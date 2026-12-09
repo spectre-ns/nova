@@ -1436,45 +1436,38 @@ def test_a_workflow_that_lets_the_agent_s_draft_write_before_a_person_decides_is
 
 
 # --------------------------------------------------------------------------------------------------------- the demo
-def test_the_openteams_demo_shows_a_month_that_left_two_topics_out(monkeypatch):
+def test_the_openteams_demo_makes_no_batch_and_the_lead_starts_the_month_from_scratch(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     team = snapshot_hub("openteams:sbir-demo", "openteams", lambda h: h.install("openteams", demo=True))
-    earlier, now = batches(team)
-    assert earlier["status"] == "closed" and earlier["outcome"] == "Rejected: No topic picked" and earlier["topic_count"] == 2
-    assert earlier["narrowed_to"] == now["narrowed_to"] == ("Agencies: DOE, NSF, NASA · Programs: SBIR, STTR · Keywords: open-source, "
-                                                           "python, machine learning, cloud, scientific, sensor, software, simulation")
-    assert now["topic_count"] == 8 and now["left_out"] == 2 and now["status"] == "drafting"      # the analyst has not run on it
-    assert not (earlier.get("meta") or {}).get("kept") and earlier["body"].startswith("## Assign the topics") and not proposals(team)
-    assert {"DEMO-C00-01", "DEMO-C00-02"} == {r["topic_number"] for r in earlier["topics"]}
+    assert not batches(team) and not proposals(team)       # nothing seeded: the month is run for real
+    lb, priya = _lib(team), team.member("priya")
+    team.engine.start(priya, "openteams-sbir-monthly")     # as the lead does, from the SBIR space
+    [b] = batches(team)
+    assert b["period"] == lb.config.month_of(team) and b["keeper"] == "priya" and b["status"] == "pending"
+    lb.collect.collect(team, team.engine.now())            # the clock's collection, as the server's tick runs it
+    [b] = batches(team)
+    assert b["status"] == "drafting" and b["topic_count"] == 10 and not b.get("left_out")   # no earlier month: nothing left out
+    assert {"DEMO-C00-01", "DEMO-C00-02"} <= {r["topic_number"] for r in b["topics"]}
+    assert b["narrowed_to"] == ("Agencies: DOE, NSF, NASA · Programs: SBIR, STTR · Keywords: open-source, python, machine learning, "
+                                "cloud, scientific, sensor, software, simulation")
 
 
-def test_the_demo_makes_the_company_s_pages_and_a_collected_batch_and_does_nothing_without_the_stand_in(firm):
+def test_the_demo_makes_the_company_s_pages_and_no_batch_and_does_nothing_without_the_stand_in(firm):
     lb = firm._lib
     settings_with(firm, stand_in=False)
+    had = len(firm.records.search("WikiPage", limit=None))
     lb.demo.make(firm)
-    assert not batches(firm)
+    assert not batches(firm) and len(firm.records.search("WikiPage", limit=None)) == had   # not a demo: nothing made
     settings_with(firm, stand_in=True)
     lb.demo.make(firm)
-    earlier, b = batches(firm)
-    cf = firm._lib.config
-    assert earlier["period"] == cf.month_before(cf.month_of(firm)) and b["period"] == cf.month_of(firm)
-    # last month's batch is closed and holds the two topics the feed still offers: this month shows 8 new and 2 left out
-    assert earlier["status"] == "closed" and earlier["outcome"] == "Rejected: No topic picked" and earlier["keeper"] == "priya"
-    assert [r["topic_number"] for r in earlier["topics"]] == ["DEMO-C00-01", "DEMO-C00-02"] and earlier["topic_count"] == 2
-    assert earlier["title"] == "SBIR topics: " + cf.month_words(earlier["period"]) and b["title"] == "SBIR topics: " + cf.month_words(b["period"])
-    assert earlier["body"].startswith("## Assign the topics") and not b.get("body")   # last month's was dropped to its table; this month's has no review yet
-    assert not [p for p in firm.records.search("WikiPage", limit=None) if p["title"].startswith("SBIR review")]
-    assert not proposals(firm) and run_of(firm, ref_of("SbirBatch", earlier), "openteams-sbir-batch")["status"] == "completed"
-    assert b["topic_count"] == 8 and b["left_out"] == 2 and all(r["topic_number"].startswith("DEMO-") for r in b["topics"])
-    assert not {r["topic_number"] for r in b["topics"]} & {"DEMO-C00-01", "DEMO-C00-02"}
-    assert {r["topic_number"] for r in b["topics"]} == {t["topic_number"] for s in standin_solicitations(firm)[:3] for t in s["solicitation_topics"]
-                                                          if any(k in (t["topic_title"] + t["topic_description"]).lower() for k in KEYWORDS)}
+    assert not batches(firm) and not proposals(firm)
+    assert not [r for r in firm.engine.runs(limit=50) if r["workflow_id"].startswith("openteams-sbir")]   # nothing started either
     assert all(t["topic_number"].startswith("DEMO-") for s in standin_solicitations(firm) for t in s["solicitation_topics"])
     assert all(s["solicitation_number"].startswith("DEMO-") for s in standin_solicitations(firm))
     titles = [p["title"] for p in firm.records.search("WikiPage", limit=None)]
     assert all(titles.count(t) == 1 for t in COMPANY) and [s["name"] for s in firm.records.search("WikiSpace", limit=None)].count("SBIR opportunities") == 1   # the pages and the space the firm has are not made twice
     lb.demo.make(firm)
-    assert len(batches(firm)) == 2
+    assert not batches(firm)
     assert all(p["status"] == "published" for p in firm.records.search("WikiPage", limit=None) if p["title"] in COMPANY)
     import re
     assert "invented" in " ".join(lb.demo.SAMPLE_PAGES.values()).lower()

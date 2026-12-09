@@ -101,10 +101,10 @@ of a withdrawal and why.
 
 ## The demo
 
-`nova init --overlay openteams --demo` makes the SBIR space, the company's capability and past-performance pages under it (an
-invented company and invented clients, by `scripts/sbir_demo.py`, last of the demo) and two batches: last month's, closed
-("Rejected: No topic picked", SBIRB-1), and this month's, collected from the stand-in with eight topics kept and two left out
-as already seen (SBIRB-2). It needs `NOVA_ALLOW_EXTERNAL_MODELS=1` and the key in the server's environment only for the
-analyst to answer; the demo builds without them.
+`nova init --overlay openteams --demo` makes the SBIR space and the company's capability and past-performance pages under it (an
+invented company and invented clients, by `scripts/sbir_demo.py`, last of the demo). It makes no batch: the lead (Priya)
+starts the month's from the SBIR space, and it runs as a real month does, collected from the stand-in. It needs
+`NOVA_ALLOW_EXTERNAL_MODELS=1` and the key in the server's environment only for the analyst to answer; the demo builds
+without them.
 
 Tests: `tests/test_openteams_sbir.py`.

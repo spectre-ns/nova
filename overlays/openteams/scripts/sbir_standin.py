@@ -15,8 +15,8 @@ def solicitations(today: date) -> list[dict]:
 
 
 def earlier(today: date) -> list[dict]:
-    """The solicitation last month's batch held (a demo's earlier, closed batch): its two topics are still open, so the feed
-    offers them again, and this month's batch leaves them out."""
+    """The solicitation of the month before: its two topics are still open, so the feed offers them again (a month whose
+    earlier batch held them leaves them out)."""
     return [{"solicitation_title": "Demo scientific data release 0", "solicitation_number": "DEMO-DOE-2026-00", "program": "SBIR",
              "phase": "Phase I", "agency": "Department of Energy", "branch": "Northfield Research (invented)", "solicitation_year": today.year + 1,
              "release_date": (today - timedelta(days=40)).isoformat(), "open_date": (today - timedelta(days=40)).isoformat(),

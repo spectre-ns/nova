@@ -1,7 +1,8 @@
-"""The SBIR demo: the SBIR space page, the company's own sample pages under it (a capability statement and three
-past-performance pages, general terms and invented projects for invented clients, no real agency, contract or award number) and
-two batches under the space: last month's, closed (SBIRB-1), and this month's, collected from the stand-in (SBIRB-2). Made only where the organization says ``stand_in = true`` in ``[organization.sbir]`` (nothing is read from SBIR.gov then),
-and only for what an organization has: it reaches its people by role and returns when it cannot."""
+"""The SBIR demo: the SBIR space page and the company's own sample pages under it (a capability statement and three
+past-performance pages, general terms and invented projects for invented clients, no real agency, contract or award number).
+No batch is made: the lead starts the month's from the SBIR space (the monthly workflow), and it runs as a real month does,
+collected from the stand-in. Made only where the organization says ``stand_in = true`` in ``[organization.sbir]`` (nothing
+is read from SBIR.gov then), and only for what an organization has: it reaches its people by role and returns when it cannot."""
 
 from nova.hub import member_ref
 
@@ -94,40 +95,6 @@ def _grant(hub, role: str, people: list[dict]) -> None:
         hub.authz.write([(f"role:{role}", "assignee", member_ref(m["id"])) for m in people])
 
 
-def _earlier_batch(hub, cfg: dict, lead: dict) -> None:
-    """Last month's batch (SBIRB-1), closed, holding two topics the stand-in's feed still offers, so this month's batch shows some left out.
-    Made the way a real one is: the lead starts the monthly workflow (the engine's clock set a month back while it runs), the
-    collection writes the topics the same way, the model-free analyst drafts a review the lead drops (the batch's page then
-    holds the topics table alone), and the lead rejects the batch ("No topic picked"). It needs the SBIR analyst agent; without one nothing is made."""
-    lb, engine = scripts, hub.engine   # noqa: F821
-    analyst = next((m for m in hub.members("agent") if m.get("status") == "active" and "sbir-analyst" in (m.get("roles") or [])
-                    and hub.is_web_agent(m)), None)
-    if analyst is None:
-        return
-    then = engine.now()
-    year, month = (int(x) for x in lb.sbir_config.month_before(lb.sbir_config.month_of(hub)).split("-"))
-    was = engine._now
-    engine._now = then.replace(year=year, month=month, day=min(then.day, 28))
-    try:
-        engine.start(lead, "openteams-sbir-monthly")
-        batch = next(b for b in hub.records.search("SbirBatch", limit=None) if b.get("period") == lb.sbir_config.month_of(hub))
-        ref = f"SbirBatch/{batch['id']}"
-        lb.sbir_collect.write(hub, lb.sbir_collect.ACTOR, ref, lb.sbir_collect.build(hub, cfg, batch, lb.sbir_standin.earlier(then.date()), by_agency=False))
-
-        def item(step):
-            run = next(r for r in engine.runs(record=ref, limit=10) if r["workflow_id"] == "openteams-sbir-batch")
-            return hub.db.items.find_one({"run_id": run["id"], "step_id": step, "kind": {"$ne": "notice"},
-                                          "status": {"$in": ["open", "claimed"]}}, sort="n")["id"]
-        review = item("review")
-        engine.claim(analyst, review)
-        draft = lb.sbir_drafts.review_standin({"context": engine.context(analyst, review)["context"]})["answer"]
-        engine.complete(analyst, review, draft)
-        engine.complete(lead, item("look"), {"outcome": "drop"})
-        engine.complete(lead, item("assign"), {"outcome": "reject-all", "reason": "No topic picked"})
-    finally:
-        engine._now = was
-
-
 def make(hub) -> None:
     lb = scripts   # noqa: F821
     try:
@@ -159,8 +126,3 @@ def make(hub) -> None:
     for title, body in pages_as(who).items():
         if title in cfg["company_pages"]:
             page(title, body, home)
-    if hub.records.search("SbirBatch", limit=1):   # a batch is made already
-        return
-    _earlier_batch(hub, cfg, lead)
-    hub.engine.start(lead, "openteams-sbir-monthly")
-    lb.sbir_collect.collect(hub, hub.engine.now())

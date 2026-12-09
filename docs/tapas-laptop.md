@@ -168,10 +168,22 @@ folders become wiki pages in one space (the documents sit under them). A file wh
 skipped, so it is safe to run again. At the end it warms the sources index. Keep the folder out of the repository: it
 is the owner's material.
 
+**A fresh demo, the old one kept.** Name a new database; the app's next start makes the demo there, and the earlier one
+stays as it was:
+
+```sh
+scripts/laptop-data.sh demo-db nova_demo_1209     # the demo database from now on; its anchors in nova_demo_1209_anchors
+scripts/tapas-local.sh up nova --replace-secrets  # the app moves to it; its start runs `nova init --if-new --demo`
+```
+
+`demo-db` with no name says which database is in use. The users keep their rights on every database named before, so
+`demo-db nova` (or any earlier name) then `up nova --replace-secrets` goes back. The laptop's CLI
+(`scripts/laptop-nova.sh`) follows the same name.
+
 **Reset the demo.** The laptop holds demo data only, so a reset drops it:
 
 ```sh
-scripts/laptop-data.sh reset-demo --yes       # drops databases nova and nova_anchors; users and the replica set stay
+scripts/laptop-data.sh reset-demo --yes       # drops the demo database in use and its anchors; users and the replica set stay
 scripts/tapas-local.sh restart nova           # its start runs `nova init --if-new --demo`: a new demo
 ```
 

@@ -1,6 +1,6 @@
 """OpenTeams' demo: the company's own invented data, made after the wiki module's demo is left out (``DEMO_REPLACES``: it is
 written for any organization). A delivery handbook with a helper agent over it, then the SBIR opportunities (sbir_demo.py: the
-company's capability and past-performance pages and two batches), made last. The project-management, document control and
+company's capability and past-performance pages, no batch: the lead starts the month's), made last. The project-management, document control and
 relationships modules and the github connector are not run by this organization for now, so nothing of theirs is made.
 
 It names no member: the demo reaches the people by their roles, and makes only what the wiki can hold."""
