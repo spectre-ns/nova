@@ -49,7 +49,7 @@ topics and pages.
 | Only Tapas's gateway reaches an app's pod (`internal/controller/namespace/reconciler.go:355`) | the headers can be trusted | checked by a probe app, locally and on powershift (Phase 8) |
 | Shared apps get no model proxy and can't call Tapas connectors (`internal/gateway/apps/apiaccess.go:138`, `internal/connectors/caller.go:65`) | Nova brings its own keys | Anthropic and GitHub keys (Google's later) in the owner account's Tapas secrets |
 | powershift serves apps by path on an apps host (`https://apps.powershift.openteams.app/u/<owner>/<app>/`), so every app shares one origin (`admin/app-addresses.md`) | a page on another app can act in Nova as whoever opens it | staging is shared only with testers, on demo data; production is shared once powershift is in subdomain mode, asked of its admins (Phase 4G) |
-| Apps reach the internet, but inside the cluster only DNS, the gateway and the namespaces in `networkPolicy.egress.allowNamespaces` (`admin/configuration.md:48`) | Mongo needs a way in | for now Mongo and SearXNG run inside Nova's pod; later Mongo in AWS, the owner's, reached privately or over the internet (Phase 4A) |
+| Apps reach the internet, but inside the cluster only DNS, the gateway and the namespaces in `networkPolicy.egress.allowNamespaces` (`admin/configuration.md:48`) | Mongo needs a way in | for now Mongo and SearXNG run inside Nova's pod; later Mongo on EC2 in powershift's subnet, its private address in `allowClusterCIDRs` (Phase 4A) |
 | An app is one pod | no second replica | one pod runs the pages, the agents (`nova serve --agents`), SearXNG and, for now, mongod; each agent run is a Hermes process in that pod (Phase 10) |
 | A person deploys with a coding agent that follows the Tapas's guide (`/llms.txt`) once they approve its sign-in; secrets and sharing are set in the browser (`using/deploy-from-your-computer.md`) | no admin template, no deploy command of Nova's | the owner account's holders approve its sign-ins and enter the secrets (Phase 4) |
 | An app can run any image (the `container` template). The cluster's nodes pull it at every start with their own credentials, never the platform's, and an admin may limit the registries (`admin/configuration.md:37`) | a private image needs powershift's admins | Nova's image is public on `ghcr.io/spectre-ns/nova`, named by digest (Phase 4B) |
@@ -75,7 +75,7 @@ topics and pages.
   - Today's two-person rule for code stays: one policy owner reviews, another puts it into force. A policy owner's
     own request counts as the review, so one approval is then enough.
 - **MongoDB stays.** For now it runs inside Nova's pod (2026-12-09), holding only staging's demo data. Production's
-  runs outside the app, in AWS, which the owner builds (Phase 4A). Backups are our own.
+  runs outside the app, on EC2 in powershift's subnet, which the owner builds (Phase 4A). Backups are our own.
 - **Google Drive, later.** No Google connections for now (owner, 2026-12-09): Phases 6 and 6B wait, and Phase 7 runs
   without Drive. When it comes, agents working on a workflow step get files people link, plus a live search, with no
   index, and the Google client is internal to the Workspace. Drive search in chat is dropped: Tapas has its own Drive
@@ -117,21 +117,17 @@ topics and pages.
   - State goes in through Nova's CLI on the laptop (`nova init`, `nova restore`) and its web UI.
   - powershift (Phase 4 A to H) and CI's first image wait.
 - **AWS for deployment** (owner, 2026-12-09: "I'll have to build out something in AWS for deployment", then "AWS will
-  run a mongo database and some type of persistent storage"). The owner builds Nova's database and storage in AWS;
-  Nova itself runs on powershift. The laptop's data services stand in for them one for one, so moving is a change of
-  addresses and keys. `docs/tapas-laptop.md` lists what the AWS side must provide:
+  run a mongo database and some type of persistent storage", then "Mongo on AWS and it should be a within subnet
+  connection"). The owner builds Nova's database and storage in AWS: MongoDB on EC2 in powershift's subnet, reached
+  by its private address, and an S3 bucket. Nova itself runs on powershift. The laptop's data services stand in for
+  them one for one, so moving is a change of addresses and keys. `docs/tapas-laptop.md` lists what the AWS side must
+  provide:
   - the Mongo replica set and its three users;
   - the bucket and its key;
   - the addresses the cluster may reach.
 
 **Still open**
 - **The first image:** the go-ahead to publish it to `ghcr.io/spectre-ns/nova` (Phase 4B).
-- **The database in AWS** (the owner builds it; Phase 4A), recommendation first:
-  - which Mongo: MongoDB Atlas on AWS, or MongoDB the owner runs on EC2;
-  - how powershift's pods reach it: privately, if the owner's AWS account can join powershift's network, or over the
-    internet with TLS and an access list. Either is an ask of powershift's admins (Phase 4G).
-  - Until then, Nova's data lives on the laptop (Phase 4I). On powershift, Mongo would run in the pod and keep nothing
-    across a restart.
 - **Subdomain mode** on powershift, before production is shared (Phase 4G).
 - **A separate account for staging** (recommended). With one owner account, the sign-in the test loop holds could also
   move production, so the release gate (Phase 4F) would be an agreement, not a lock. An account of its own for
@@ -151,7 +147,7 @@ browser ── powershift's gateway (OpenTeams sign-in, TLS) ── https://apps
     Nova app: one pod, Nova's image (ghcr.io/spectre-ns/nova@sha256:…) on the Container image template,
     owned by the account nova-service; keeps nothing on disk
        │  ├─ on 127.0.0.1 inside it: mongod (for now; emptied when the app stops) and SearXNG ──► search engines
-       │  ├─► later: MongoDB in AWS, the owner's (on the laptop for now, Phase 4I)
+       │  ├─► later: MongoDB on EC2 in powershift's subnet (on the laptop for now, Phase 4I)
        │  ├─► GitHub's MCP server, Anthropic, catalog indexes, Keycloak's keys (Google Drive later)
        │  └─► backups (nova backup, on a schedule, once Mongo is outside) ──► bucket the owner names
        ▲
@@ -172,7 +168,7 @@ browser ── powershift's gateway (OpenTeams sign-in, TLS) ── https://apps
 | powershift's guide (`/llms.txt`) | deploys and upgrades | a coding agent signed in as `nova-service`; secrets and sharing in the browser |
 | Tapas connectors | Tapas's chat and agents reach Nova | a custom MCP server on an internal host |
 | Keycloak (Tapas's realm) | tokens for MCP calls | a client for Tapas's connector, with Nova's audience |
-| MongoDB | Nova's data | for now mongod in Nova's pod (staging's demo only); production in AWS, the owner's; on the laptop for now (Phase 4I) |
+| MongoDB | Nova's data | for now mongod in Nova's pod (staging's demo only); production on EC2 in powershift's subnet, the owner's; on the laptop for now (Phase 4I) |
 | Anthropic | hosted agents (Opus) | key in a Tapas secret |
 | SearXNG (ours, inside Nova's pod) | web search for the scout agent | Nova's `searxng` search provider |
 
@@ -536,21 +532,18 @@ writes it down in `docs/tapas.md`. Anything that differs from this plan is a che
     and it is one more reason production waits.
   - **Memory.** The app's size counts mongod, with a small cache (`--wiredTigerCacheSizeGB 0.25`).
 - **Production's database is in AWS** (owner, 2026-12-09: "AWS will run a mongo database and some type of persistent
-  storage"). The owner builds it, and the laptop's stands in for it now (I). What Nova needs of it:
-  - real MongoDB as a replica set, with TLS: Nova needs transactions and GridFS, so not DocumentDB or Cosmos DB;
-  - the same three users as in the pod, with the anchors in a database of their own (Phase 3B);
-  - members across zones, on disks that outlive their machines.
-  - **Which Mongo** (Still open; recommendation first):
-    - **MongoDB Atlas on AWS** (recommended): three members across zones and continuous backups without work of ours.
-      `us-east-2` is beside powershift.
-    - **Or MongoDB the owner runs on EC2,** its data on EBS volumes.
-  - **How powershift's pods reach it** (Still open; each an ask of its admins, G):
-    - **privately,** if the owner's AWS account can join powershift's network (peering, or Atlas's private endpoint):
-      its address listed in powershift's `networkPolicy.egress.allowClusterCIDRs`, as on the laptop (recommended where
-      it can be done);
-    - **or over the internet,** with TLS, and an access list of powershift's outbound addresses.
-
-    Either way every app on powershift shares the route, so the users' passwords are what keep other apps out.
+  storage", then "Mongo on AWS and it should be a within subnet connection"). The owner builds it, and the laptop's
+  stands in for it now (I):
+  - **MongoDB on EC2,** run by the owner, as a replica set: Nova needs transactions and GridFS, so not DocumentDB or
+    Cosmos DB. Its data is on EBS volumes that outlive the instance. Atlas isn't used.
+  - **In powershift's subnet, reached by its private address.** That address, as a /32, goes in powershift's
+    `networkPolicy.egress.allowClusterCIDRs` (asked of its admins, G), and the instance's security group admits Mongo's
+    port from the cluster's subnet only. Nothing reaches it from the internet.
+  - Every app on powershift can reach that address, so the users' passwords keep other apps out, with TLS on.
+  - The same three users as in the pod, with the anchors in a database of their own (Phase 3B).
+  - **One zone.** An AWS subnet lies in one zone, so members in it share that zone. Backups to S3 (E) cover losing it.
+    Members in sibling subnets of the same VPC, one per zone, would keep Nova running through it: the owner's call
+    when building.
   - `nova-data` on powershift's own cluster is dropped: the owner builds the database in AWS.
   - **Starting on it.** A person sets `NOVA_DATABASE` and the others as secrets (D). With them set, the start script
     starts no mongod, and `nova init --if-new` makes the install once. The laptop's demo data never moves there.
@@ -650,7 +643,7 @@ writes it down in `docs/tapas.md`. Anything that differs from this plan is a che
 - It writes to `/scratch`, and rclone from the image sends the result to the owner's S3 bucket in AWS (for now the
   laptop's S3-compatible server, I). A set number of backups is kept, and each one is on the track.
 - Restoring is `nova restore`, run from a developer's computer against a scratch database first (`docs/tapas.md`).
-- If Atlas is picked, its own backups run beside ours. Ours stay the backup we can restore anywhere.
+- EBS snapshots of the database's volumes may run beside ours. Ours stay the backup we can restore anywhere.
 
 **F. Upgrades: a new digest**
 - **Staging first.** CI publishes a new image from `main`. Staging takes it by `PUT /api/workspaces/nova-staging/launch`
@@ -674,8 +667,8 @@ writes it down in `docs/tapas.md`. Anything that differs from this plan is a che
   - Nova then moves to `https://<owner>-nova.apps.powershift.openteams.app/`, and `NOVA_PUBLIC_URL` with it.
 - **A size above large,** only if Nova needs more than 4 CPUs and 16 GB (Phase 10's spike).
 - **Images from `ghcr.io`,** if powershift limits the registries (`containerImages.allowedRegistries`).
-- **A route to Nova's database in AWS** (A): its private address in `networkPolicy.egress.allowClusterCIDRs`, with the
-  networks joined; or, if it is reached over the internet, powershift's outbound addresses for its access list.
+- **Nova's database in powershift's subnet** (A): room for the owner's EC2 instance there, and its private address,
+  as a /32, in `networkPolicy.egress.allowClusterCIDRs`.
 - **Nova as a connector** (Phase 5A): a custom MCP server on Nova's internal host, with that host in
   `connectors.internalHosts`, its tools marked read or write, and the OAuth client in Keycloak.
 - **Memory (mem0) off.** If powershift's memory is on, what people type to pi about Nova, and the start of pi's
@@ -1123,7 +1116,7 @@ this checklist instead.
 and the person's checklist run there with real data, plus:
 - the app restarted, and nothing lost;
 - a scheduled backup lands in the bucket, and is restored into a scratch database;
-- a failover in the AWS database (a member stopped), with the data kept;
+- the database's instance restarted (and, with more than one member, one stopped), with the data kept;
 - the first real SBIR month (Phase 7).
 
 ## Phase 9: notes for the Tapas maintainers (drafted, not filed)
