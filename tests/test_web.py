@@ -206,6 +206,14 @@ def test_reading_a_run_is_in_the_patients_access_report(hub, server):
     assert any(r["who"] == "noor" and r["how"].startswith("run ")
                for r in hub.access_report(M(hub, "rana"), run["record"]))
 
+def test_the_sign_in_page_is_a_centred_card_with_the_mark_the_organization_and_a_heading(hub, server):
+    code, html = call(server, "GET", "/login")
+    assert code == 200 and 'class="auth"' in html and 'class="auth-card"' in html
+    assert 'src="/static/nova.svg"' in html and '<span class="auth-org">' in html and "<h1>Sign in</h1>" in html
+    assert 'action="/login" class="card"' in html and 'class="primary auth-submit"' in html
+    assert '<header class="top">' not in html  # no app bar before anyone is signed in
+
+
 def test_a_physician_edits_and_signs_with_forms(hub, server):
     from nova.agents.runner import run_all_local
     run_all_local(hub, log=quiet)
