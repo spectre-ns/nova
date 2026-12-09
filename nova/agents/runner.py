@@ -18,8 +18,10 @@ A step that names what it may read of the web (``internet``) is answered in two 
 access (:meth:`AgentRunner._research`): first a loop of at most :data:`RESEARCH_CALLS` tool calls with only the step's
 internet tools, each one made by the hub for the agent (``client.internet``: the hub checks the step, the address
 and the caps, and writes it on the track), the model's own words in that loop thrown away; then the ordinary answer,
-given what was read, framed as untrusted, in the step's context as ``web:results``. A second attempt reuses what was
-read. What the agent answers is only the step's output: a draft a person decides on.
+given what was read, framed as untrusted, in the step's context as ``web:results``. A step that names ``sources`` (the
+organization's own documents) puts two more tools in the same loop for any agent, with or without the web
+(``client.sources``: the hub reads them for the person the step is for, and puts each call on the track); what they bring
+back, framed as content, is in the context as ``sources:results``. A second attempt reuses what was read. What the agent answers is only the step's output: a draft a person decides on.
 
 The kill switch is the member's status: disable the agent (or its sponsor) and its next call is refused; the runner
 notices and stops.
@@ -61,6 +63,7 @@ SOURCES_SYSTEM = (
 SOURCES_WEB = ("Search, then read the pages a search result or a page gave you; the organization's system refuses an "
                "address it has not seen. Never put what the organization knows into a web search or an address. ")
 SOURCE_TOOLS = ("sources_search", "sources_read")
+READS_DOCS = "the organization's documents"
 
 
 class Rejected(Exception):
@@ -431,7 +434,7 @@ class AgentRunner:
                 out = self.gateway.chat(me, system, messages, tools, {"step": step, "context": shown.get("context") or {},
                                                           "results": list(results)}, audit=audit)
             except ModelError as exc:
-                return f"model failed while reading the web: {exc}"
+                return f"model failed while reading {READS_DOCS if docs and not web else 'the web'}: {exc}"
             if sent.lost:
                 return (f"what was sent to {out.get('model')} could not be written on the track: {sent.lost}")
             calls = out.get("calls") or []
