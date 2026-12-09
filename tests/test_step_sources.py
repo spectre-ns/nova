@@ -191,6 +191,11 @@ def test_a_step_with_sources_gives_its_agent_the_two_tools_and_a_person_none_and
     assert runner._research({"id": "bot"}, "i1", ctx, sent) == [] and gateway.seen == []
 
 
+def test_a_web_agent_may_call_the_sources_route_and_write_the_event_for_a_step_it_holds():
+    assert Hub.WEB_ROUTES.fullmatch("/api/items/i1/sources") and "agent.sources" in web_access.WORK_ACTIONS
+    assert sources.TALK == "agent.sources"
+
+
 def test_an_agent_without_web_access_is_given_the_two_tools_in_the_same_loop_and_no_internet_tool():
     docs = [{"name": n, "description": "d", "schema": {}} for n in ("sources_search", "sources_read")]
     ctx = _ctx()
