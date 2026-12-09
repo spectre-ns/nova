@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Make and move Nova's apps on the local Tapas twin, with the same API calls as on powershift (Phase 4C, 4F), as
+# `nova-service`. The image is built from the working tree and pushed only to the local registry (localhost:5001);
+# the apps are named by its digest. Secrets and sharing are set through the API here only, because every value is local.
+#
+#   scripts/tapas-local.sh up [staging|nova|all] [--owner <alice|Tapas name>] [--image <ref@digest>] [--no-build]
+#   scripts/tapas-local.sh probe        a stand-in app (scripts/tapas-probe) that logs what it reaches on the laptop's data
+#   scripts/tapas-local.sh status | logs <app> [--tail N] | restart <app> | delete <app>
+#
+#   nova-staging  the demo and the picker, mongod in its pod (emptied at each start)
+#   nova          the demo and the picker too, on the laptop's Mongo and S3 (scripts/laptop-data.sh up first); the demo
+#                 is made once and kept. NOVA_TAPAS_OWNER is set only with --owner.
+#   Both: NOVA_AUTH=tapas, NOVA_PUBLIC_URL, NOVA_OVERLAY=openteams, port 8200, size medium.
+set -euo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+root=$(cd "$here/.." && pwd)
+PY=${NOVA_PY:-$root/.venv/bin/python}
+[ -x "$PY" ] || PY=/home/dahubley/source/practice-hub/.venv/bin/python
+
+cmd=${1:-}
+case "$cmd" in
+  up)
+    build=1; args=()
+    for a in "$@"; do [ "$a" = --no-build ] && build=0 || args+=("$a"); done
+    if [ "$build" = 1 ] && ! printf '%s\n' "${args[@]}" | grep -qx -- --image; then
+      [ -f "$root/Dockerfile" ] || { echo "no Dockerfile in $root yet (Phase 3D); use --image with a stand-in" >&2; exit 1; }
+      docker build -q -t localhost:5001/nova:dev "$root" >/dev/null
+      docker push -q localhost:5001/nova:dev >/dev/null
+    fi
+    exec "$PY" "$here/tapas_local.py" "${args[@]}" ;;
+  probe)
+    docker build -q -t localhost:5001/nova-probe:dev "$here/tapas-probe" >/dev/null
+    docker push -q localhost:5001/nova-probe:dev >/dev/null
+    exec "$PY" "$here/tapas_local.py" "$@" ;;
+  status | logs | restart | delete) exec "$PY" "$here/tapas_local.py" "$@" ;;
+  *) sed -n '2,13p' "$0" >&2; exit 2 ;;
+esac
