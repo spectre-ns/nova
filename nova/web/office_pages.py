@@ -59,7 +59,7 @@ EDITOR_JS = r"""(() => {
 """
 
 EDITOR_CSS = """
-html,body{height:100%}body.office{display:flex;flex-direction:column;margin:0;overflow:hidden}
+html,body{height:100%;overscroll-behavior:none}body.office{display:flex;flex-direction:column;margin:0;overflow:hidden}
 .office-bar{display:flex;align-items:center;gap:12px;padding:6px 12px;border-bottom:1px solid var(--border);
 background:var(--surface);min-height:44px;flex-wrap:wrap}
 .office-bar .title{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1 1 200px}
