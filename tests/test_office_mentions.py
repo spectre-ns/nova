@@ -9,7 +9,7 @@ import zipfile
 
 import pytest
 
-from conftest import M, snapshot_onto
+from conftest import M, snapshot_onto, make_doc
 from nova import filetext
 from nova.hub import Denied, Invalid, member_ref
 from nova.integrations import collabora as cool
@@ -43,7 +43,7 @@ def doc(hub):
             m.module.demo(hub)
         rana = M(hub, "rana")
         att = hub.add_file(rana, "Document", _odt(TEXT, "Ask the duty nurse."), "Visitors.odt", cool.mime_of("odt"))
-        rec = hub.create_record(rana, "Document", {"title": "Visitors", "number": "SOP-021", "status": "draft",
+        rec = make_doc(hub, rana, {"title": "Visitors", "number": "SOP-021", "status": "draft",
                                                    "file": att})
         return f"Document/{rec['id']}", att
     ref, att = snapshot_onto(hub, "office_mentions:doc", build, modules=["dms"])

@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from conftest import M, a_space, snapshot_hub, openteams_full
+from conftest import M, a_space, snapshot_hub, openteams_full, make_doc
 from nova import filetext, mcp, sources
 from nova.chat import chat_of
 from nova.hub import Denied, Invalid, NotFound, member_ref
@@ -47,7 +47,7 @@ def handbook(hub, pages=None, by=SOPHIE):
                        "Vacation is requested in the Leave tool at least two weeks ahead."]]
     pdf = make_pdf(pages)
     att = hub.add_file(hub.member(by), "Document", pdf, "Handbook.pdf", "application/pdf")
-    rec = hub.create_record(hub.member(by), "Document", {"title": "Employee handbook", "number": "HB-001", "file": att})
+    rec = make_doc(hub, hub.member(by), {"title": "Employee handbook", "number": "HB-001", "file": att})
     return f"Document/{rec['id']}"
 
 

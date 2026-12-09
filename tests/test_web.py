@@ -11,7 +11,7 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-from conftest import M, follow_up_run, item_for, quiet, run_of, visit_run
+from conftest import M, follow_up_run, item_for, quiet, run_of, visit_run, make_doc, a_document_space
 from nova.agents.runner import AgentRunner, HttpClient, Refused
 from nova import decimals, remarks
 from nova.hub import Denied, Invalid
@@ -457,7 +457,7 @@ def test_any_record_has_a_page_with_its_fields_links_history_and_signatures(hub,
 
 def test_a_person_cannot_skip_a_move_reserved_to_workflows_from_the_page(hub, server):
     rana = _modules(hub, server)
-    code, _ = call(server, "POST", "/records/Document", rana, form={"title": "Draft"})
+    code, _ = call(server, "POST", "/records/Document", rana, form={"title": "Draft", "owned_by": a_document_space(hub)})
     d = next(r for r in hub.records.search("Document") if r["title"] == "Draft")
     page = call(server, "GET", f"/records/Document/{d['id']}", rana)[1]
     assert "Send for review" in page and ">Approve<" not in page
@@ -1138,7 +1138,7 @@ def raw(base, method, path, tok, data, headers):
 
 def test_a_file_is_attached_kept_in_the_database_and_read_only_through_its_record(hub, server):
     rana = _modules(hub, server)
-    call(server, "POST", "/records/Document", rana, form={"title": "Hand hygiene"})
+    call(server, "POST", "/records/Document", rana, form={"title": "Hand hygiene", "owned_by": a_document_space(hub)})
     d = next(r for r in hub.records.search("Document") if r["title"] == "Hand hygiene")
     page = call(server, "GET", f"/records/Document/{d['id']}", rana)[1]
     assert 'enctype="multipart/form-data"' in page and "/attach" in page
@@ -1170,7 +1170,7 @@ def test_a_file_is_attached_kept_in_the_database_and_read_only_through_its_recor
     other = hub.records.search("Document")[0]
     code, h, _ = raw(server, "GET", f"/api/records/Document/{other['id']}/files/{att['blob']}", rana, None, {})
     assert code == 404  # a file is read only through a record that names it
-    call(server, "POST", "/records/Document", rana, form={"title": "Second"})
+    call(server, "POST", "/records/Document", rana, form={"title": "Second", "owned_by": a_document_space(hub)})
     d2 = next(r for r in hub.records.search("Document") if r["title"] == "Second")
     code, _ = call(server, "PATCH", f"/api/records/Document/{d2['id']}", rana,
                    {"file": att, "_version": d2["meta"]["versionId"]})
@@ -1190,7 +1190,7 @@ def test_a_new_record_form_takes_its_files(hub, server):
     form = call(server, "GET", "/records/Document/new", rana)[1]
     assert 'enctype="multipart/form-data"' in form and '<input type="file" name="file"' in form
     pdf = b"%PDF-1.4 the procedure"
-    body, ctype = _multipart({"title": "Sharps disposal"}, ("sharps.pdf", "application/pdf", pdf))
+    body, ctype = _multipart({"title": "Sharps disposal", "owned_by": a_document_space(hub)}, ("sharps.pdf", "application/pdf", pdf))
     assert raw(server, "POST", "/records/Document", rana, body, {"Content-Type": ctype})[0] == 303
     d = next(r for r in hub.records.search("Document") if r["title"] == "Sharps disposal")
     assert d["file"]["blob"] == hashlib.sha256(pdf).hexdigest() and d["file"]["name"] == "sharps.pdf"
@@ -1499,7 +1499,7 @@ def test_start_work_picks_a_record_type_and_settings_live_in_the_organization_me
     assert 'class="avatar-menu organization-menu"' in home and 'href="/define/types">Record types</a>' not in home
     side = home.split('<aside class="side"')[1].split("</aside>")[0]
     assert "Set up" not in side and "/define/types" not in side and "/workflows" not in side
-    assert 'href="/records/Document"' in side                    # a module's shortcut is in the sidebar
+    assert 'href="/records/DocumentSpace"' in side                    # a module's shortcut is in the sidebar
     assert 'href="/start" data-modal accesskey="c"' in home
     code, page = call(server, "GET", "/settings", rana)
     assert code == 200 and "Record types" in page and "Track" in page and 'class="admin-cards"' in page
@@ -2252,7 +2252,7 @@ def test_a_board_marks_where_each_card_may_be_dropped_by_the_same_rules_as_its_m
     """A lifecycle board has a column per state; each card lists only the moves its page offers a person (none
     reserved to a workflow), and one that asks for fields or a comment opens its transition screen."""
     rana = _modules(hub, server)
-    doc = hub.create_record(M(hub, "rana"), "Document", {"title": "Hand hygiene"})
+    doc = make_doc(hub, M(hub, "rana"), {"title": "Hand hygiene"})
     capa = hub.create_record(M(hub, "rana"), "CAPA", {"title": "T", "kind": "corrective", "problem": "P"})
     page = call(server, "GET", "/views/dms-documents", rana)[1]
     assert all(f'data-col="{s}"' in page for s in ("draft", "review", "released", "superseded"))
@@ -2278,7 +2278,7 @@ def test_a_board_marks_where_each_card_may_be_dropped_by_the_same_rules_as_its_m
 
 def test_a_move_from_a_board_applies_the_same_rules_and_a_refused_one_says_why(hub, server):
     rana = _modules(hub, server)
-    doc = hub.create_record(M(hub, "rana"), "Document", {"title": "Hand hygiene"})
+    doc = make_doc(hub, M(hub, "rana"), {"title": "Hand hygiene"})
     url, back = f"/records/Document/{doc['id']}/move", "/views/dms-documents"
     ver = str(doc["meta"]["versionId"])
     # refused: not a move a person may make from here; the reason, in the dialog, and nothing moved
@@ -2294,7 +2294,7 @@ def test_a_move_from_a_board_applies_the_same_rules_and_a_refused_one_says_why(h
     code, _ = call(server, "POST", url, rana, form={"to": "review", "_version": ver, "_back": back, **picks})
     assert code == 303 and hub.records.read("Document", doc["id"])["status"] == "review"
     # changed since the board was drawn: refused as a conflict
-    other = hub.create_record(M(hub, "rana"), "Document", {"title": "Sharps"})
+    other = make_doc(hub, M(hub, "rana"), {"title": "Sharps"})
     hub.update_record(M(hub, "rana"), f"Document/{other['id']}", {"title": "Sharps disposal"})
     code, page = call(server, "POST", f"/records/Document/{other['id']}/move", rana,
                       form={"to": "review", "_version": str(other["meta"]["versionId"]), "_back": back, **{
@@ -3542,8 +3542,9 @@ def test_records_are_imported_from_their_list_and_over_the_api(hub, server):
     form = call(server, "GET", "/records/Document/import", rana)[1]
     assert 'name="mapping"' in form and "type = &quot;Document&quot;" in form and "title = &quot;Title&quot;" in form
     assert "file =" not in form and "status =" not in form  # a file does not come in a cell; the state is moved
-    mapping = '[columns]\ntitle = "Title"\nkeeper = "Owner"\n'
-    data = f"Title,Owner\nIntake,rana\nTriage,{hub.member('rana')['name'].upper()}\n".encode()  # an id or a name
+    mapping = '[columns]\ntitle = "Title"\nkeeper = "Owner"\nowned_by = "Kept in"\n'
+    where = a_document_space(hub)
+    data = f"Title,Owner,Kept in\nIntake,rana,{where}\nTriage,{hub.member('rana')['name'].upper()},{where}\n".encode()  # an id or a name
 
     def send(path, fields, file_bytes):
         body, ctype = _multipart(fields, ("docs.csv", "text/csv", file_bytes))
@@ -3558,12 +3559,12 @@ def test_records_are_imported_from_their_list_and_over_the_api(hub, server):
     assert code == 200 and b"Import 1: 2 rows of docs.csv gave 2 created" in out, out
     assert {"Intake", "Triage"} <= titles()
 
-    code, _, out = send("/api/records/Document/$import", {"mapping": mapping}, b"Title,Owner\nAudit,nobody\n")
+    code, _, out = send("/api/records/Document/$import", {"mapping": mapping}, f"Title,Owner,Kept in\nAudit,nobody,{where}\n".encode())
     got = json.loads(out)
     assert code == 422 and not got["written"] and got["problems"][0].startswith("row 2: "), got
     code, _, out = send("/api/records/Document/$import", {"mapping": 'type = "Visit"\n' + mapping}, data)
     assert code == 422 and "this import is of Document records" in json.loads(out)["error"]
-    code, _, out = send("/api/records/Document/$import", {"mapping": mapping}, b"Title,Owner\nAudit,rana\n")
+    code, _, out = send("/api/records/Document/$import", {"mapping": mapping}, f"Title,Owner,Kept in\nAudit,rana,{where}\n".encode())
     got = json.loads(out)
     assert code == 200 and got["written"] and got["import"] == 2 and len(got["created"]) == 1, got
 

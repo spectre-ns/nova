@@ -9,13 +9,18 @@
   "module": {
     "remark": [
       "2: \"Make a controlled document\" is on the page itself, beside its check's moves (Flag as out of date..., Archive),",
-      " not only on its Work tab."
+      " not only on its Work tab.",
+      "3: it asks which document space or folder the new controlled document is kept in (Keep it in, required), and keeps it",
+      " there, never under the wiki page. It needs document control 13, where a document is always in a space or a folder."
     ],
     "requires_core": "1.0",
     "id": "wiki-sop",
     "name": "Wiki to SOP",
-    "version": "2",
+    "version": "3",
+    "changes": [
+      "3: making a controlled document from a wiki page asks which document space or folder it is kept in, and the new document is kept there, not under the wiki page."
+    ],
     "summary": "Make a wiki page a controlled document: a PDF of the page, filed in document control as a draft for review.",
-    "requires": ["dms", "wiki"]
+    "requires": ["dms>=13", "wiki"]
   }
 }

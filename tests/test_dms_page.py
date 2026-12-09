@@ -3,7 +3,7 @@ module's upgrade carries documents an older version stored (status words, the ``
 
 import pytest
 
-from conftest import M, snapshot_onto
+from conftest import M, snapshot_onto, make_doc
 from test_module_workflows import install
 
 
@@ -23,9 +23,10 @@ def test_a_document_is_a_page_with_a_keeper_and_its_own_states(dms):
     assert rt.field("status")["choices"] == ["draft", "review", "released", "retiring", "superseded"]
     assert rt.workflow["id"] == "dms-document" and rt.field("file")["office"] is True
     rana = M(hub, "rana")
-    d = hub.create_record(rana, "Document", {"title": "Sharps", "keeper": "rana"})
-    p = hub.create_record(rana, "Document", {"title": "Sharps annex", "parent": f"Document/{d['id']}"})
-    assert hub.records.read("Document", p["id"])["parent"] == f"Document/{d['id']}"
+    d = make_doc(hub, rana, {"title": "Sharps", "keeper": "rana"})
+    f = hub.create_record(rana, "DocumentFolder", {"title": "Annexes", "owned_by": d["owned_by"]})
+    p = make_doc(hub, rana, {"title": "Sharps annex", "parent": f"DocumentFolder/{f['id']}"})
+    assert hub.records.read("Document", p["id"])["parent"] == f"DocumentFolder/{f['id']}"
 
 
 def test_the_upgrade_carries_old_statuses_and_owners_across(dms):

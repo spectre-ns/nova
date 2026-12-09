@@ -11,10 +11,14 @@
     "superseded. Its status is where that work is. Superseding it is a document controller's signed decision too. A",
     "superseded document is not walked. The periodic review (dms-periodic-review) is a companion started by the clock: it never moves",
     "the status, it only asks for a revision (revise_asked), and the document's own workflow opens it.",
-    "layout: a controlled document is its file, its review and its signatures: a record page, not a text page"
+    "layout: a controlled document is its file, its review and its signatures: a record page, not a text page",
+    "owner: every document is in a document space (at its top) or in a document folder, and never loose; its owner and its",
+    "parent are one record, as a wiki page's are, and it is never under a wiki page: its parent is a document folder.",
+    "owner: not hidden: a document is listed and searched as any record is"
   ],
   "id": "Document",
   "extends": "Page",
+  "owner": ["DocumentSpace", "DocumentFolder"],
   "key": "DOC",
   "label": "Controlled document",
   "plural": "Controlled documents",
@@ -30,6 +34,20 @@
   "layout": "record",
   "summary": "A policy, procedure or form under document control.",
   "field": [
+    {
+      "name": "parent",
+      "label": "In folder",
+      "type": "reference",
+      "target": "DocumentFolder",
+      "rel": "parent",
+      "help": "the document folder this document is in (its owner); leave it empty for a document at the top of its space"
+    },
+    {
+      "remark": "name: the core's reference to the owner: only its words are said here",
+      "name": "owned_by",
+      "label": "Kept in",
+      "help": "the document space this document is at the top of; a document in a folder is kept in it"
+    },
     {
       "remark": "identifier: what people call it: [[SOP-014]] in a page links it, and the search box opens it",
       "name": "number",
@@ -160,6 +178,12 @@
       "label": "Why supersede it",
       "type": "text",
       "by": "move"
+    }
+  ],
+  "check": [
+    {
+      "remark": "code: a document in a folder is owned by it; a document at the top of a space is owned by that space",
+      "code": "dms.folder-tree"
     }
   ],
   "lifecycle": {

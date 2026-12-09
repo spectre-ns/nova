@@ -502,6 +502,24 @@ def a_space(hub) -> str:
     return f"WikiSpace/{made['id']}"
 
 
+def a_document_space(hub) -> str:
+    """The reference (``DocumentSpace/<id>``) of a document space for a controlled document to be kept in: the first one
+    there is, or one made."""
+    found = hub.records.search("DocumentSpace", limit=1)
+    if found:
+        return f"DocumentSpace/{found[0]['id']}"
+    made = hub.create_record({"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}, "DocumentSpace",
+                             {"name": "Controlled documents"})
+    return f"DocumentSpace/{made['id']}"
+
+
+def make_doc(hub, actor, data):
+    """A controlled document made by ``actor``, kept in the first document space there is (``data`` may say where it is
+    kept: ``owned_by``, and ``parent`` for a folder). A document is never loose."""
+    where = {} if data.get("owned_by") or data.get("parent") else {"owned_by": {"reference": a_document_space(hub)}}
+    return hub.create_record(actor, "Document", {**where, **data})
+
+
 def run_of(hub, workflow_id):
     runs = [r for r in hub.engine.runs() if r["workflow_id"] == workflow_id]
     assert runs, f"no {workflow_id} run"

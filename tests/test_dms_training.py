@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from conftest import M, item_for, snapshot_onto
+from conftest import M, item_for, snapshot_onto, make_doc
 from nova.hub import Denied, Invalid
 from test_module_workflows import install, items_of, open_run, runs, step_state
 
@@ -29,7 +29,7 @@ def dms(hub):
 def _in_force(hub, title, trainees, **more):
     """A document owned by rana, written by her and approved by dr-amara: its first revision is in force."""
     rana = M(hub, "rana")
-    d = hub.create_record(rana, "Document", {"title": title, "body": "Read it all.", "keeper": "rana",
+    d = make_doc(hub, rana, {"title": title, "body": "Read it all.", "keeper": "rana",
                                              **({"trainees": trainees} if trainees is not None else {}), **more})
     ref = f"Document/{d['id']}"
     _approve(hub, ref)
@@ -179,7 +179,7 @@ def test_a_first_issue_is_revision_0_on_the_document_as_on_its_training_records(
     assert "Revision" not in "".join(re.findall(r"<th>Not filled in</th><td[^>]*>([^<]*)</td>", page))
     # brought under control at its own revision: only a workflow writes one (no person types it), here an import
     importer = {"id": "import:dms", "kind": "automation", "name": "Import", "status": "active"}
-    d = hub.create_record(importer, "Document", {"title": "Spill kit", "body": "Read it all.", "keeper": "rana",
+    d = make_doc(hub, importer, {"title": "Spill kit", "body": "Read it all.", "keeper": "rana",
                                                  "trainees": ["noor"], "revision": 3})
     given = f"Document/{d['id']}"
     _approve(hub, given)

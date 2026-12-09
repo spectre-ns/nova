@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import item_for, quiet, snapshot_hub
+from conftest import item_for, make_doc, quiet, snapshot_hub
 from nova import sources, web_access, workflows as wfmod
 from nova.agents.runner import SOURCE_TOOLS, run_all_local
 from nova.hub import Denied, Hub, Invalid
@@ -36,7 +36,7 @@ OLD_TEXT = "# Old template\n\nThe obsolete grant template mentions the marmalade
 
 # ------------------------------------------------------------------------------------------------------------ helpers
 def write_doc(h, by, title, body, number=None):
-    d = h.create_record(h.member(by), "Document", {"title": title, "body": body, "keeper": by,
+    d = make_doc(h, h.member(by), {"title": title, "body": body, "keeper": by,
                                                    **({"number": number} if number else {})})
     return f"Document/{d['id']}"
 

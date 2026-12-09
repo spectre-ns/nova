@@ -1667,7 +1667,8 @@ def test_a_module_an_organization_installs_with_adds_to_what_others_own_as_when_
     ext = events(bundled, "type:Document")[-1]  # under the module's own install event, as when installed alone
     assert ext["cause"] == events(bundled, "module:dms-site")[0]["seq"]
     doc = bundled.create_record({"id": "module:dms", "kind": "automation", "name": "Document control", "status": "active"},
-                                "Document", {"title": "Rota", "status": "draft", "site": "north"})
+                                "Document", {"title": "Rota", "status": "draft", "site": "north",
+                                                 "owned_by": {"reference": a_document_space(bundled)}})
     assert doc["site"] == "north"
     plan = bundled.module_plan("dms-site")
     assert not (plan["new"] or plan["changed"] or plan["kept"] or plan["pending"] or plan["clashes"]), plan
@@ -2503,8 +2504,10 @@ def test_an_organization_whose_demo_makes_a_modules_records_itself_does_not_run_
     keeps them says so (``DEMO_REPLACES`` in its pack.py), and the module's demo is not run beside it."""
     from nova.hub import Hub
     copy = _building_on(tmp_path, monkeypatch, '["dms"]', 'DEMO_REPLACES = ["dms"]\n\n\ndef demo(hub):\n'
-                        '    hub.create_record({"id": "import:test", "kind": "automation", "name": "Import", '
-                        '"status": "active"}, "Document", {"title": "Engagement letter", "status": "draft"})')
+                        '    me = {"id": "import:test", "kind": "automation", "name": "Import", "status": "active"}\n'
+                        '    space = hub.create_record(me, "DocumentSpace", {"name": "Letters"})\n'
+                        '    hub.create_record(me, "Document", {"title": "Engagement letter", "status": "draft", '
+                        '"owned_by": {"reference": "DocumentSpace/" + space["id"]}})')
     state = tmp_path / "state"
     Hub(state, pack=str(copy)).install(str(copy), demo=True)
     assert [d["title"] for d in Hub(state).records.search("Document")] == ["Engagement letter"]
@@ -6488,7 +6491,8 @@ def test_a_run_moving_a_record_nothing_walks_moves_it_and_its_workflow_picks_it_
         m.module.demo(hub)
     rana = M(hub, "rana")
     doc = hub.records.create("Document", {"resourceType": "Document", "title": "Old SOP", "body": "B",
-                                          "status": "released", "revision": 3, "keeper": "rana"})
+                                          "status": "released", "revision": 3, "keeper": "rana",
+                                          "owned_by": {"reference": a_document_space(hub)}})
     dref = f"Document/{doc['id']}"
     assert not hub.db.runs.find_one({"record": dref})   # approved before its type named a workflow
     capa = hub.create_record(rana, "CAPA", {"title": "Old SOP", "kind": "corrective", "problem": "P",
