@@ -139,7 +139,7 @@ def test_a_move_the_viewer_may_not_make_has_no_button_and_its_reason_is_under_th
     assert "by its workflow" not in approved  # and not the workflow's either: a person's move
     why = page.split('class="rw-not"', 1)[1].split("</details>", 1)[0]
     assert "What you may not do here, and why" in why and "Approve" in why  # the reason stays, folded
-    assert page.index('class="wf-strip"') < page.index('class="rw-not"') < page.index('id="content"')
+    assert 'class="rw-not"' in strip and page.count('class="rw-not"') == 1  # in the workflow's own box, at its foot
 
 
 def test_no_strip_for_a_type_without_a_lifecycle_and_its_text_is_still_the_content(hub, server):

@@ -3079,7 +3079,7 @@ class RecordPages:
 
         # the workflow strip, with the moves a person may make on it
         strip = self.workflow_strip(me, ref, rt, rec, st, url, parts) if lc else ""
-        reasons = self.reasons_html(parts)
+        reasons = "" if strip else self.reasons_html(parts)  # in the strip, where there is one
         loose = ""  # work they may start and cancel, where no strip carries it
         if not lc and parts["starts"]:
             loose = f'<div class="rw-starts" role="group" aria-label="Start work on it">{parts["starts"]}</div>'

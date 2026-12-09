@@ -6537,6 +6537,7 @@ ul.wfs-moves{display:flex;flex-wrap:wrap;gap:10px 20px;list-style:none;margin:0;
 .wfs-starts{display:flex;flex-wrap:wrap;gap:8px}
 .wfs-later{flex-basis:100%}.wfs-later p{margin:0}
 .rw-not{margin:0 0 12px}
+.wf-strip>.rw-not{flex-basis:100%;margin:0;padding-top:8px;border-top:1px solid var(--border)}
 .rw-starts{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
 .rec-page{display:flex;flex-direction:column;gap:20px;margin:16px 0 28px}
 .rec-page>*{margin-top:0;margin-bottom:0}

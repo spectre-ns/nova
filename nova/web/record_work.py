@@ -535,7 +535,7 @@ class RecordWork:
         go to, each with its move button when the member may make that move (the buttons of ``record_work_parts``'
         screen, the record page's one way to move a record: the same dialogs, the same checks). A state only the
         workflow reaches says so and has no button; a move the member may not make has none, and why is in the
-        disclosure under the strip. One state each, as many edges as lead to it; never where the workflow starts
+        strip's own disclosure, at its foot. One state each, as many edges as lead to it; never where the workflow starts
         the record again (``entry``) or where it goes only if its work is cancelled (``abandon``). Empty for a type
         with no lifecycle. ``parts``: ``record_work_parts``."""
         lc = rt.lifecycle
@@ -570,10 +570,11 @@ class RecordWork:
         view = f'<a class="btn subtle wfs-view" href="{url}/workflow" data-modal>View workflow</a>'
         return (f'<section class="wf-strip" aria-label="Its workflow"><ol class="wfs">{"".join(items)}</ol>'
                 f'<div class="wfs-end">{starts}{view}</div>'
-                + (later and f'<div class="wfs-later">{later}</div>') + '</section>')
+                + (later and f'<div class="wfs-later">{later}</div>') + self.reasons_html(parts) + '</section>')
 
     def reasons_html(self, parts: dict) -> str:
-        """What the member may not do here, and why, folded away: under the workflow strip."""
+        """What the member may not do here, and why, folded away: at the foot of the workflow strip, or on its own
+        where the type has no strip."""
         if not parts["quiet"]:
             return ""
         return (f'<details class="rw-not"><summary>What you may not do here, and why</summary>'
