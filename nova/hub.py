@@ -43,6 +43,7 @@ from .moves import MovesMixin
 from .activity import ActivityMixin
 from .journey import JourneyMixin
 from .owners import OwnersMixin
+from .tapas_people import TapasMixin
 from .retype import RetypeMixin
 from .models import default_model
 from .records import LocalRecordStore, RecordStore, new_id
@@ -268,7 +269,7 @@ class _OutsideCalls:
 
 
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, OwnersMixin,
-          RetypeMixin):
+          RetypeMixin, TapasMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None):
         self.state_dir = Path(state_dir) if state_dir else None
@@ -3223,6 +3224,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid("a member needs an id and a name")
         if self.db.members.exists({"_id": m["id"]}):
             raise Invalid(f"there is already a member {m['id']!r}")
+        if m.get("external_id") and (kind != "person"
+                                     or self.db.members.exists({"external_id": str(m["external_id"])})):
+            raise Invalid("a Tapas name is one person's, and one member has it")
         sponsor = m.get("sponsor")
         if kind != "person":
             if not sponsor:
@@ -3252,7 +3256,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.db.members.insert({"_id": m["id"], "id": m["id"], "kind": kind, "name": m["name"],
                                     "title": m.get("title", ""), "email": m.get("email", ""), "sponsor": sponsor,
                                     "status": "active", "profile": profile, "created_at": utcnow(),
-                                    **({"answers_from": answers_from} if answers_from else {})})
+                                    **({"answers_from": answers_from} if answers_from else {}),
+                                    **({"external_id": str(m["external_id"])} if m.get("external_id") else {})})
             tuples = [(f"role:{r}", "assignee", member_ref(m["id"])) for r in roles]
             if kind == "person":
                 tuples.append((f"role:{EVERYONE}", "assignee", member_ref(m["id"])))

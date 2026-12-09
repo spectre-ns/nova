@@ -75,7 +75,15 @@ SHAPES = {
     "counters": ("the sequence's name", "n holder"),
     "locks": ('"writer": the lease of the one writer (store.py)', "owner until host pid"),
     # members, roles and what they may do
-    "members": ("id", "id kind name title email sponsor status profile prefs created_at answers_from"),
+    # external_id: the Tapas name of the person (unique; ``Hub.member_by_tapas``). tapas_hash: the full sha256 of their
+    # Tapas identity (iss, newline, sub), kept once an MCP call matched it to them (``Hub.member_by_tapas_hash``)
+    "members": ("id", "id kind name title email sponsor status profile prefs created_at answers_from external_id "
+                      "tapas_hash"),
+    # Nova as a Tapas app (nova/tapas_people.py): who asked to be added, the emails an admin invited ahead, and which
+    # of a demo's people each Tapas viewer acts as
+    "access_requests": ("the Tapas name", "id username email display groups at seen_at"),
+    "access_invites": ("the email, lower-cased", "email roles invited_by at"),
+    "demo_picks": ("the Tapas name", "id member at"),
     "roles": ("id", "id name description module"),
     "data_classes": ("id", "id name description module"),
     "tuples": ('"object#relation@subject"', "object relation subject"),
@@ -162,7 +170,9 @@ def fields(collection: str) -> frozenset:
 
 
 INDEXES = {
-    "members": ["kind", "sponsor"],
+    "members": ["kind", "sponsor",
+                {"fields": ["external_id"], "unique": True, "partial": {"external_id": {"$type": "string"}}},
+                {"fields": ["tapas_hash"], "unique": True, "partial": {"tapas_hash": {"$type": "string"}}}],
     "tokens": ["member"],
     "tuples": ["subject", "object"],
     "records": [("type", "updated_at"), ("subject", "updated_at"), "updated_at", ("type", "ix"),
