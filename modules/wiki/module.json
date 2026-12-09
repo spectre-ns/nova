@@ -34,19 +34,21 @@
       " (a page at the top of its tree) or by the page it sits under. The navigator lists the spaces (not the top pages). A page's",
       " member field Owner (who keeps it current and publishes it) is its Keeper. It needs a core that has owners (1.18).",
       "15: the Wiki view (wiki-home) is removed; an upgrade retires it. Its tree is the navigator on every page, and a page",
-      " waiting for a check is in the holder's work and on the Board (remarks 6 and 13 describe that view as it was)."
+      " waiting for a check is in the holder's work and on the Board (remarks 6 and 13 describe that view as it was).",
+      "16: the sidebar names Wiki spaces only: a space's page lists its pages, so Wiki pages is not a shortcut of its own."
     ],
     "requires_core": "1.18",
     "id": "wiki",
     "name": "Wiki",
-    "version": "15",
+    "version": "16",
     "changes": [
+      "16: the sidebar has one wiki entry, Wiki spaces: open a space to find its pages. Wiki pages still opens from All records and by its address, and none of your pages change.",
       "15: the Wiki view is gone: it repeated the Documents view, and every page's own screen has the tree beside it. Pages waiting for a check are no longer a table of their own: they are in the holder's Your work and on the Board. The Wiki pages and Wiki spaces lists are as they were, and none of your pages change.",
       "14: a space is now a record of its own: it has a name and says what it is for, and each page belongs to one (a page at the top of its tree) or to the page it sits under, so a page is never loose. The Wiki's side column lists the spaces and the open space's pages. Each tree you had becomes a space named after its top page, and a page's Owner (who keeps it current and publishes it) is now called its Keeper. Nothing else about your pages changes.",
       "13: The Wiki's \"Spaces and pages\" and \"Recently changed\" now list every kind of page you may read, not wiki pages alone: another module's pages (an SBIR batch, say) appear beside them, marked with their kind and their status. Searching wiki pages finds those too, and hovering a page in the tree shows its full title and where it stands. A person who may read only the wiki sees none of them. Nothing about your wiki pages changes."
     ],
     "summary": "Pages of formatted text in spaces and trees, linked to records and work, checked for being out of date.",
-    "shortcuts": ["WikiPage", "WikiSpace"]
+    "shortcuts": ["WikiSpace"]
   },
   "roles": [
     {

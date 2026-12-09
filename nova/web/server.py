@@ -25,6 +25,7 @@ from .. import remarks
 from . import coolpass
 from .. import blocks as blockmod
 from .. import expr
+from .. import defaults
 from .. import listing
 from .. import export as exportmod
 from .. import fields as fieldmod
@@ -1141,8 +1142,9 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         something else already gives it: the outline of a family of pages (an ``every_kind`` tree: a record page's
         navigator column is that tree); a list of a type that has its entry, a subject's own or a shortcut of the
         organization, a module or a connector (a type under one is covered by it, as the subject's page lists its
-        whole family); a list whose types a written view the person sees already shows (the type or a kind of it, in
-        any widget). Left out of the sidebar, a generated view still opens by its address and by its id, and is a tab
+        whole family); a list of a tree that hangs under a type with its entry (wiki pages under their space: that record's
+        page and its navigator browse it); a list whose types a written view the person sees already shows (the type
+        or a kind of it, in any widget). Left out of the sidebar, a generated view still opens by its address and by its id, and is a tab
         on a record's page where it applies."""
         if not me:
             return []
@@ -1151,13 +1153,20 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         shown = {t for v in views if not v.generated for w in v.widgets for t in
                  ([w["type"]] if isinstance(w.get("type"), str) else [])}
 
+        def hangs(t) -> bool:  # a tree (pages, say) under a type with its entry: browsed from that record's page
+            rt = self.hub.record_type(t)
+            if rt is None or not (rt.parent or schema.tree_base(rt) is not None):
+                return False
+            return any(not self.hub.is_a(t, o) and any(self.hub.is_a(o, h) for h in have)
+                       for o, _ in defaults.owners(self.hub, rt))
+
         def covered(v) -> bool:
             if not (v.generated and not v.of):
                 return False
             if any(w.get("kind") == "tree" and w.get("every_kind") for w in v.widgets):
                 return True
             types = {w.get("type") for w in v.widgets if w.get("kind") == "table"}
-            return bool(types) and all(t and (any(self.hub.is_a(t, h) for h in have)
+            return bool(types) and all(t and (any(self.hub.is_a(t, h) for h in have) or hangs(t)
                                               or any(self.hub.is_a(s, t) for s in shown)) for t in types)
         return [v for v in views if not covered(v)]
 

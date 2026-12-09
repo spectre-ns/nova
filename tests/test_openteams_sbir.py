@@ -2252,7 +2252,8 @@ def test_the_sidebar_s_views_are_the_modules_and_the_overlay_s_and_no_generated_
     assert [v.title for v in app._sidebar_views(lee)] == ["Documents", "Training", "SBIR batches", "SBIR proposals"]
     listed = {v.id for v in firm.views_for(lee)}      # the views a person has, before the sidebar leaves any out
     shown = {v.id for v in app._sidebar_views(lee)}
-    for left_out in ("base-trainingrecord-list", "base-sbirbatch-list", "base-sbirproposal-list", "base-page-tree"):
+    for left_out in ("base-trainingrecord-list", "base-sbirbatch-list", "base-sbirproposal-list", "base-page-tree",
+                     "base-wikipage-list"):      # wiki pages hang under their space: its page browses them
         assert left_out in listed and left_out not in shown and firm.view(left_out).generated
     assert firm.view("wiki-home") is None
     tok = token(firm, "priya")
@@ -2260,3 +2261,5 @@ def test_the_sidebar_s_views_are_the_modules_and_the_overlay_s_and_no_generated_
     side = call(web, "GET", "/", tok)[1]
     assert 'href="/views/dms-training"' in side and 'href="/views/base-page-tree"' not in side
     assert 'href="/views/base-trainingrecord-list"' not in side
+    assert 'href="/records/WikiSpace"' in side and 'href="/records/WikiPage"' not in side    # one wiki entry: its spaces
+    assert call(web, "GET", "/records/WikiPage", tok)[0] == 200 and call(web, "GET", "/views/base-wikipage-list", tok)[0] == 200
