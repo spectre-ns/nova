@@ -25,13 +25,15 @@ Owner decisions (2026-12-08):
   Drive **as the person asking** with an **organization-level token held in Tapas**, reads the top files and hands
   the best passages to the model. Google decides what each person can see; nothing from Drive is kept in Nova.
   The Google client is **internal to the Workspace**. (This replaced an earlier batch-indexed design the same day.)
-- **The SBIR analyst works from Drive files people link to it**, not from a search: the key pieces (capability
-  statement, past proposals, CVs) are chosen by a person and read whole.
+- **The SBIR analyst works from Drive files people link to it**: the key pieces (capability statement, past
+  proposals, CVs) are chosen by a person and read whole. **It may also search Drive** during its work, as the person
+  the work is for, to find what nobody linked.
 - **People**: an **admin adds people** in Nova (matched by email on first visit); nobody else gets in.
 - **Web search**: Tapas has none (its connectors are Slack, GitHub, Notion, HubSpot, Gmail, Calendar, Drive), so Nova
   **hosts its own SearXNG** beside MongoDB; Nova's `web_search` already speaks to SearXNG.
 - **SBIR agents split**: a **scout** searches the web with only the public topic text; the **analyst** reads Drive,
-  the wiki and GitHub and may only open addresses. Words from private documents never go into a search.
+  the wiki and GitHub, searches only inside the Workspace's Drive, and may only open web addresses. Words from
+  private documents never go into a web search.
 - **Real OpenTeams values live in the running Nova only** (its database), never in this public repo; the
   `overlays/openteams` example keeps its demo values.
 - **Local Tapas first**, with real SBIR.gov, web, GitHub and Google data; then the real cluster.
@@ -44,7 +46,7 @@ browser ── Tapas gateway (Keycloak sign-in, sharing, X-Tapas-* headers)
               ▼
         Nova app (admin template `nova`: Nova image, port $PORT=8200, no files kept)
               │                          └──► Google Drive API: linked files as the person who linked them;
-              │                                chat search as the person asking
+              │                                searches as the person asking or the work is for
               ▼
    namespace nova-data: MongoDB (our chart), SearXNG ──► public search engines
      db nova_<app>, db nova_<app>_anchors
@@ -155,7 +157,7 @@ Check-in after Phase 1.
 
 Check-in after Phase 2.
 
-## Phase 3: Google Drive: linked files, and a live search for chat
+## Phase 3: Google Drive: linked files and live search
 
 **Shared parts**
 - **Credential**: a Google service account with domain-wide delegation, scope `drive.readonly` only; key in Tapas
@@ -182,7 +184,7 @@ Check-in after Phase 2.
 - Read live each time an agent's material is gathered, so an edit in Drive shows at the next run; what the agent
   read is recorded with each file's modified time.
 
-**Live search** (chat and document agents)
+**Live search** (chat, document agents, and agents at work on a workflow step)
 - A live `drive:` source in `nova/sources.py` (`KINDS` :41, `parse_source` :183, `describe` :566), written
   `drive:all` or `drive:<shared drive id>`. Agents and chat already search and read sources through the
   `sources_search` and `sources_read` tools (:685, :693); for `drive:` specs:
@@ -193,7 +195,11 @@ Check-in after Phase 2.
      over the fetched passages in memory; merge with indexed record hits in `search` (:522) and return the best,
      each citing the file name and its Drive link.
   3. `sources_read` on a Drive hit reads that file part live, again as the asker.
-- **Whose access**: the person chatting. A member with no Workspace email gets no Drive results.
+- **Sources on a workflow step** (generic core): today `sources_search` is a chat extension for document agents
+  only (`sources.py:711`). A step may now name sources (`"sources": ["drive:all"]`); an agent doing that step gets
+  `sources_search` and `sources_read` over them, beside the step's `internet` tools (`web_access.step_tools` :990).
+- **Whose access**: in chat, the person chatting; on a workflow step, the person the item is for (as `readable`
+  does for records, :307). A member with no Workspace email gets no Drive results.
 - UI: "Google Drive" offered as a source on document agents and in chat; a Drive error shows as a plain note in the
   answer, not a failure.
 
@@ -212,7 +218,7 @@ demo's `stand_in` topics and invented company pages, with one `sbir-analyst` lim
 | SBIR.gov awards API | past awards on like topics (who won, how much) | scout | the same public client, a new read |
 | Agency exports | topics the API lacks | the lead attaches | existing `from_export` path |
 | The web (SearXNG) | agency pages, dates, public context | **scout** | `web_search` + `web_fetch` |
-| Google Drive | capability statement, past proposals, CVs, past performance | **analyst** | files people link (Phase 3), read whole by the provider |
+| Google Drive | capability statement, past proposals, CVs, past performance | **analyst** | files people link, read whole by the provider; and a Drive search during its step (Phase 3) |
 | GitHub | the company's repositories as evidence of past work | **analyst** | GitHub's MCP server, read tools only |
 | Nova wiki | the kept company pages | **analyst** | existing `company_pages` provider |
 
@@ -236,11 +242,16 @@ demo's `stand_in` topics and invented company pages, with one `sbir-analyst` lim
   material with its name and Drive link, beside the wiki's company pages (`sbir_providers.py`, `PAGE_CAP` :12 for
   pages; Drive files get their own caps, about 40,000 characters a file and 150,000 in all). A cut or an unreadable
   file is named in words, so the agent knows what it did not see.
+- **Drive search as well.** The analyst's drafting steps (batch review, application) name `"sources": ["drive:all"]`,
+  so it can search Drive for what nobody linked, as the person the item is for (the lead for the month's review, the
+  proposal's assignee for an application). The search goes to Google inside the Workspace, never to a web search
+  engine. Its instructions: start from the linked files, search for the gaps. Every Drive file a draft draws on is
+  cited with its link, so the person keeping the draft sees what came in.
 - **GitHub through MCP.** The github connector follows pull requests and builds on project management, which this
   organization does not run. Instead, an `[internet.mcp]` entry for GitHub's MCP server (http transport), listing
   only `sbir-analyst` and only its read tools (repository details, file contents, commits; no search tools),
   `auth_env` naming a read-only token held as a Tapas secret. `[internet.only]` gives the analyst `fetch` and
-  `mcp:github`. The repositories that count as evidence are named in the `sbir` settings (`repos`).
+  `mcp:github`, and its drafting steps list both in `internet` (`step_tools` gives a step only what it names). The repositories that count as evidence are named in the `sbir` settings (`repos`).
 - Its review and application drafts cite Drive files, repositories and wiki pages.
 
 **C. Real values in the running Nova only**
@@ -294,10 +305,12 @@ seccomp blocks user namespaces for app sandboxes; no MCP tool to create an app; 
 - Phase 3: `tests/test_outside.py`, `tests/test_source_agents.py`, new `tests/test_drive.py` with a fake Google
   server (like `tests/fake_github.py`) that answers per impersonated person: a link to a file the person can't open
   is refused; a linked file is read as its linker; a linker who lost access gives a named gap, not an error; chat
-  search sees only the asker's files. The signer checked against openssl.
+  search sees only the asker's files; a step that names `drive:all` gives its agent the sources tools, searching as
+  the item's person, and a step that names none gives none. The signer checked against openssl.
 - Phase 4: the overlay's SBIR tests with the stand-in topics: the scout's provider shows no company words; the
   analyst has no `web_search` and only the GitHub read tools; the review shows the settings' Drive files and an
-  application also its proposal's own (fake Google server), within the caps; editable `sbir` settings are checked and tracked; a non-demo install makes no invented people. Then one
+  application also its proposal's own (fake Google server), within the caps; the analyst's Drive search runs as the
+  lead for a review and as the assignee for an application; editable `sbir` settings are checked and tracked; a non-demo install makes no invented people. Then one
   real month on local Tapas.
 - Tests use `scripts/test-mongo.sh` Mongo and the standin model; only the tests each change needs.
 - End to end: the Phase 5 walk.
