@@ -3926,10 +3926,12 @@ class RecordPages:
             return f"<div class='section'><h2>{e(w['title'] or fallback)}</h2><ul class='dash-links'>{items}</ul></div>"
         if w["kind"] == "tree":
             cols = self._tree_columns(w)
+            # a reader shown one kind of page only (a wiki reader in a tree that also holds documents) sees no badges
+            badges = w.get("every_kind") and len({r.get("resourceType") for _, r in w["tree"]}) > 1
             items = "".join(
                 f'<li style="--depth:{d}">{self._key_tag(w, r)}<a href="{e(self._view_href(w, r))}"'
                 f'{self._tree_tip(r) if w.get("every_kind") else ""}>{keep_dates(hub.title(r))}</a>'
-                f'{self._kind_badge(w["type"], r) if w.get("every_kind") else ""}'
+                f'{self._kind_badge(w["type"], r) if badges else ""}'
                 + (' <span class="tree-cs">' + "".join(
                     f'<span class="tree-c{"" if cell else " none"}"><span class="vh">{e(c["label"])}: </span>{cell}</span> '
                     for c, cell in ((c, self._tree_cell(w, r, c)) for c in cols)) + "</span>" if cols else "")

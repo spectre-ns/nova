@@ -1164,7 +1164,7 @@ def test_the_agency_s_answer_may_be_a_rejection(firm):
 
 
 def comments_on(h, ref):
-    return sorted(h.db.live_comments.find({"ref": ref}), key=lambda c: c["at"])
+    return h.db.live_comments.find({"ref": ref}, sort=[("at", 1), ("seq", 1)])
 
 
 def test_management_sends_it_back_with_a_note_that_is_a_comment_and_the_next_pass_starts_in_sme_review(firm):
@@ -2246,9 +2246,7 @@ def test_the_sidebar_s_views_are_the_modules_and_the_overlay_s_and_no_generated_
     written view the person sees already shows its type, and the outline of a family is never listed (a record page's
     navigator column is it); a left-out view still opens by its address and by its id."""
     from nova.web.server import App
-    first, second = [m for m in firm.members("person") if firm.is_policy_owner(m)][:2]
-    firm.approve_module_code(first, "dms")    # the demo has document control beside the wiki
-    firm.install_module(second, "dms")
+    assert "dms" in firm.installed_modules()      # the overlay brings document control beside the wiki
     app = App(firm, dev=False)
     lee = firm.member("priya")
     assert [v.title for v in app._sidebar_views(lee)] == ["Documents", "Training", "SBIR batches", "SBIR proposals"]
