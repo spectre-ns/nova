@@ -14,9 +14,12 @@ websocket (``Upgrade``) is piped both ways after coolwsd's ``101``. What is chec
 * the framing: a body is a ``Content-Length`` of digits and at most ``MAX_BODY`` (never ``Transfer-Encoding``, and never
   both: that is how a request is smuggled); a websocket upgrade has no body;
 * the path decoded the way coolwsd will read it (percent-encoding undone until it stops changing, slashes collapsed,
-  case ignored): a ``.`` or ``..`` segment is refused, and so is every REST and admin endpoint, which are for Nova
-  alone on 127.0.0.1 (conversion, the admin console, metrics, the WOPI access check, discovery): coolwsd would take
-  any request from Nova's own address as local.
+  case ignored): a ``.`` or ``..`` segment is refused, and only what the viewer needs is passed (``passed``): the
+  editor's own files under ``browser/`` (not its admin pages), the clipboard, the capabilities, and a document's
+  addresses, whose first part is the document's WOPI source at Nova (``NOVA_WOPI_BASE``). Everything else is a 404:
+  coolwsd's REST and admin endpoints (conversion, the admin console, metrics, discovery, and their old ``/lool/``
+  spellings) are for Nova alone, and coolwsd would take any request from Nova's own address as local;
+* in Tapas mode, a viewer: the gateway's ``X-Tapas-Id``, as for every page of Nova's.
 
 Nothing of Nova's own is sent on: no cookie, no ``Authorization``, no ``X-Tapas-*``, ``X-Javo-*`` or ``X-Nova-*``
 header, and no forwarding header that says who the client is (coolwsd trusts the peer, which is Nova).
@@ -55,12 +58,10 @@ _DROP_PREFIXES = ("x-tapas-", "x-javo-", "x-nova-")
 _TOKEN = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 _HOST = re.compile(r"[A-Za-z0-9.\-\[\]:]{1,255}")
 _PRINTABLE = re.compile(r"/[\x21-\x7e]*")
-# coolwsd's REST and admin endpoints, as Nova sees them: under ``<service_root>/cool/`` and ``/hosting/``, from the
-# decoded, lower-cased path. ``extract`` and ``transform`` are the document-structure calls, ``get-thumbnail`` and
-# ``compare`` more REST. The admin console's pages are any ``admin...`` file of ``/browser/``.
-_REFUSED = re.compile(r"^/cool/cool/(convert-to|extract|transform|render-search-result|adminws|getmetrics|"
-                      r"get-thumbnail|compare)|^/cool/hosting/(wopiaccesscheck|discovery)|"
-                      r"^/cool/browser/([^/]+/)*admin")
+# what the viewer needs, as Nova sees it (decoded, lower case): the editor's files, which are any file of ``browser/``
+# but its admin console's; the clipboard; the capabilities. A document's addresses are checked in ``passed``.
+_PASSED = re.compile(r"^/cool/browser/[^/]+(/[^/]+)*$|^/cool/cool/clipboard$|^/cool/hosting/capabilities$")
+_ADMIN = re.compile(r"^/cool/browser/([^/]+/)*admin")
 
 
 def upstream() -> tuple[str, int] | None:
@@ -108,11 +109,25 @@ def decoded(path: str) -> str | None:
     return cur
 
 
+def _document_root() -> str:
+    """The start of a document's addresses, as ``decoded`` gives them: coolwsd names a document by its WOPI source,
+    which is Nova's (``NOVA_WOPI_BASE``) ``/wopi/``, URL-encoded into one segment of the path."""
+    base = (os.environ.get("NOVA_WOPI_BASE", "").strip() or "http://127.0.0.1:8200").rstrip("/")
+    return "/cool/cool/" + re.sub(r"/{2,}", "/", (base + "/wopi/").lower())
+
+
+def passed(norm: str) -> bool:
+    """Whether a decoded path is one the viewer needs (module docstring); anything else is never passed."""
+    if _ADMIN.search(norm):
+        return False
+    return bool(_PASSED.search(norm)) or norm.startswith(_document_root())
+
+
 def refused(path: str) -> bool:
-    """Whether this path (without its query) is one that is never passed: undecodable or odd, or a REST or admin
-    endpoint of coolwsd. The query is not read: coolwsd's routes are by path."""
+    """Whether this path (without its query) is one that is never passed: undecodable or odd, or not one the viewer
+    needs. The query is not read: coolwsd's routes are by path."""
     norm = decoded(path)
-    return norm is None or bool(_REFUSED.search(norm))
+    return norm is None or not passed(norm)
 
 
 def _refuse(handler, code: int) -> None:
@@ -177,6 +192,8 @@ def _request_head(handler) -> tuple[bytes, int, bool] | int:
     headers = handler.headers
     expected = tapas.expected_prefix()
     if tapas.enabled():
+        if not (headers.get("X-Tapas-Id") or "").strip():
+            return 401  # not through the gateway, or nobody signed in
         given = headers.get(prefixmod.HEADER)
         # coolwsd's service root is the prefix it was started with: another prefix is another app's address
         if given is not None and (not prefixmod.plain_path(given) or prefixmod.plain_path(given) != expected):

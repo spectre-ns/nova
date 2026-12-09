@@ -11,6 +11,7 @@ import pytest
 from nova.web import coolpass
 
 PREFIX = "/u/owner/nova"
+DOC = "http%3A%2F%2F127.0.0.1%3A8200%2Fwopi%2Ffiles%2Fabc123%3Faccess_token%3Dx"  # a document, as coolwsd names it
 PUBLIC = "https://apps.example.org" + PREFIX
 
 
@@ -145,6 +146,13 @@ REFUSED = [
     "/cool/hosting/discovery", "/cool/hosting/Discovery", "/cool/hosting/wopiAccessCheck", "/cool/%68osting/discovery",
     "/cool/browser/dist/admin/admin.html", "/cool/browser/abc123/admin.html", "/cool/browser/dist/Admin/x.js",
     "/cool/browser/%61dmin/x", "/cool/browser//dist//admin/x",
+    # the old spellings coolwsd still routes, and anything else the viewer does not need
+    "/cool/lool/convert-to/docx", "/cool/lool/convert-to", "/cool/LOOL/getMetrics", "/cool/cool/lool/convert-to",
+    "/cool/x", "/cool", "/cool/", "/cool/cool/doc/ws", "/cool/hosting/capabilities/x", "/cool/cool/clipboard/x",
+    "/cool/browser", "/cool/browser/",
+    # a document at another WOPI host, or one that climbs out of Nova's /wopi/
+    "/cool/cool/http%3A%2F%2Fevil.org%2Fwopi%2Ffiles%2Fx/ws", "/cool/cool/http%3A%2F%2F127.0.0.1%3A9999%2Fwopi%2Fx/ws",
+    "/cool/cool/http%3A%2F%2F127.0.0.1%3A8200%2Fwopi%2F..%2F..%2Fconvert-to",
     # undecodable or odd: not passed at all
     "/cool/../x", "/cool/cool/./x", "/cool/cool/../hosting/discovery", "/cool/cool/%2e%2e/x", "/cool/cool/%2E%2E%2Fx",
     "/cool/cool/%252e%252e/x", "/cool/cool/%25252e%25252e/x", "/cool/cool/x;y", "/cool/cool/x%3By", "/cool/cool/x\\y",
@@ -169,8 +177,9 @@ def test_the_decoding_reads_a_path_as_coolwsd_will():
         deep = deep.replace("%", "%25")  # seven levels of encoding: still changing after the rounds allowed
     assert coolpass.decoded(f"/cool/cool/{deep}/x") is None
     # a document's address, as coolwsd's own pages write it into the websocket path, is passed
-    doc = "http%3A%2F%2F127.0.0.1%3A8200%2Fwopi%2Ffiles%2Fabc123%3Faccess_token%3Dx"
-    assert not coolpass.refused(f"/cool/cool/{doc}/ws")
+    assert not coolpass.refused(f"/cool/cool/{DOC}/ws")
+    assert not coolpass.refused(f"/cool/cool/{DOC}/42/dl/report.pdf")  # a download from the document's session
+    assert not coolpass.refused("/cool/hosting/capabilities")
     assert not coolpass.refused("/cool/browser/42745e44dd/cool.html")
     assert not coolpass.refused("/cool/cool/clipboard")
     assert coolpass.refused("/cool/cool/convert-to/docx")
@@ -203,11 +212,11 @@ def test_nothing_of_novas_own_goes_to_coolwsd(front, upstream):
 
 
 def test_a_header_that_would_inject_another_is_refused(front, upstream):
-    folded = get(front, "/cool/x", "X-Thing: a", " X-Injected: yes")  # an obsolete folded line
+    folded = get(front, "/cool/browser/x", "X-Thing: a", " X-Injected: yes")  # an obsolete folded line
     assert status(folded) == 400
-    assert status(get(front, "/cool/x", "X-Forwarded-Host: a.org\tb")) == 400  # not a host
-    assert status(get(front, "/cool/x", "X-Forwarded-Host: evil.org\x00x")) == 400
-    get(front, "/cool/x", "Bad Name: x", "Another\x01: y")  # not headers of the parser's (dropped), never written on
+    assert status(get(front, "/cool/browser/x", "X-Forwarded-Host: a.org\tb")) == 400  # not a host
+    assert status(get(front, "/cool/browser/x", "X-Forwarded-Host: evil.org\x00x")) == 400
+    get(front, "/cool/browser/x", "Bad Name: x", "Another\x01: y")  # not headers of the parser's (dropped), never written on
     assert "bad name" not in upstream.heads[-1].lower() and "another" not in upstream.heads[-1].lower()
     upstream.heads.clear()
     assert upstream.seen() == 0
@@ -215,15 +224,15 @@ def test_a_header_that_would_inject_another_is_refused(front, upstream):
 
 # ------------------------------------------------------------------------------------------------ framing
 def test_a_request_that_could_be_smuggled_is_refused(front, upstream):
-    both = get(front, "/cool/x", "Content-Length: 4", "Transfer-Encoding: chunked", method="POST",
+    both = get(front, "/cool/browser/x", "Content-Length: 4", "Transfer-Encoding: chunked", method="POST",
                body=b"0\r\n\r\nGET /cool/cool/convert-to HTTP/1.1\r\nHost: x\r\n\r\n")
     assert status(both) == 400
-    assert status(get(front, "/cool/x", "Transfer-Encoding: chunked", method="POST", body=b"0\r\n\r\n")) == 501
-    assert status(get(front, "/cool/x", "Content-Length: 4", "Content-Length: 4", method="POST", body=b"abcd")) == 400
+    assert status(get(front, "/cool/browser/x", "Transfer-Encoding: chunked", method="POST", body=b"0\r\n\r\n")) == 501
+    assert status(get(front, "/cool/browser/x", "Content-Length: 4", "Content-Length: 4", method="POST", body=b"abcd")) == 400
     for bad in ("+4", "0x4", "4 4", "-1", "\xb2"):
-        assert status(get(front, "/cool/x", f"Content-Length: {bad}", method="POST", body=b"abcd")) == 400, bad
-    assert status(get(front, "/cool/x", f"Content-Length: {coolpass.MAX_BODY + 1}", method="POST")) == 413
-    assert status(get(front, "/cool/x", "Host: second.example.org", method="POST")) == 400  # two Host headers
+        assert status(get(front, "/cool/browser/x", f"Content-Length: {bad}", method="POST", body=b"abcd")) == 400, bad
+    assert status(get(front, "/cool/browser/x", f"Content-Length: {coolpass.MAX_BODY + 1}", method="POST")) == 413
+    assert status(get(front, "/cool/browser/x", "Host: second.example.org", method="POST")) == 400  # two Host headers
     assert upstream.seen() == 0
 
 
@@ -244,7 +253,7 @@ def _tapas(monkeypatch):
 def test_the_apps_prefix_is_coolwsds_service_root(front, upstream, monkeypatch):
     _tapas(monkeypatch)
     assert coolpass.service_root() == PREFIX + "/cool"
-    answer = get(front, "/cool/browser/x/cool.html", f"X-Forwarded-Prefix: {PREFIX}")
+    answer = get(front, "/cool/browser/x/cool.html", "X-Tapas-Id: jo-1", f"X-Forwarded-Prefix: {PREFIX}")
     assert status(answer) == 200
     assert upstream.heads[0].startswith(f"GET {PREFIX}/cool/browser/x/cool.html HTTP/1.1")
     assert "x-forwarded-prefix" in upstream.heads[0].lower()  # as coolwsd gets it from any proxy
@@ -253,10 +262,17 @@ def test_the_apps_prefix_is_coolwsds_service_root(front, upstream, monkeypatch):
 def test_another_prefix_is_a_421(front, upstream, monkeypatch):
     _tapas(monkeypatch)
     for given in ("/u/other/app", "/u/owner/nova/extra", "/u/owner/../x", "/", "u/owner/nova", "/u/owner/nova/"):
-        assert status(get(front, "/cool/browser/x", f"X-Forwarded-Prefix: {given}")) == 421, given
+        assert status(get(front, "/cool/browser/x", "X-Tapas-Id: jo-1", f"X-Forwarded-Prefix: {given}")) == 421, given
     assert upstream.seen() == 0
-    # no prefix at all (a request that did not come through the gateway) is passed under the service root
-    assert status(get(front, "/cool/browser/x")) == 200
+    # no prefix at all (subdomain mode) is passed under the service root
+    assert status(get(front, "/cool/browser/x", "X-Tapas-Id: jo-1")) == 200
+
+
+def test_in_tapas_mode_only_a_viewer_is_passed(front, upstream, monkeypatch):
+    _tapas(monkeypatch)
+    assert status(get(front, "/cool/browser/x", f"X-Forwarded-Prefix: {PREFIX}")) == 401
+    assert status(get(front, "/cool/browser/x", "X-Tapas-Id:  ", f"X-Forwarded-Prefix: {PREFIX}")) == 401
+    assert upstream.seen() == 0
 
 
 def test_outside_tapas_mode_the_header_is_not_read(front, upstream):
@@ -284,7 +300,7 @@ def test_coolwsd_that_is_down_or_silent_is_an_error_not_a_hang(front, upstream, 
 
 
 # ------------------------------------------------------------------------------------------------ a websocket
-def _upgrade(port, path="/cool/cool/doc/ws"):
+def _upgrade(port, path=f"/cool/cool/{DOC}/ws"):
     s = socket.create_connection(("127.0.0.1", port), timeout=10)
     s.sendall((f"GET {path} HTTP/1.1\r\nHost: apps.example.org\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                f"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nCookie: nova_as=jo\r\n\r\n").encode())
@@ -318,7 +334,7 @@ def test_a_websocket_upgrade_is_piped_both_ways_and_closed_with_the_browser(fron
 
 
 def test_a_websocket_upgrade_that_is_not_one_is_refused(front, upstream):
-    assert status(get(front, "/cool/x", "Upgrade: h2c", "Connection: Upgrade")) == 400
-    assert status(get(front, "/cool/x", "Upgrade: websocket", "Content-Length: 3", method="POST", body=b"abc")) == 400
+    assert status(get(front, "/cool/browser/x", "Upgrade: h2c", "Connection: Upgrade")) == 400
+    assert status(get(front, "/cool/browser/x", "Upgrade: websocket", "Content-Length: 3", method="POST", body=b"abc")) == 400
     assert status(get(front, "/cool/cool/convert-to", "Upgrade: websocket", "Connection: Upgrade")) == 404
     assert upstream.seen() == 0

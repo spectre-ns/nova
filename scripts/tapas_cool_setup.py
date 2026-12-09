@@ -1,4 +1,4 @@
-"""Collabora's configuration for the pod (TRIAL, branch tapas-cool), written by tapas-start.sh before coolwsd starts.
+"""Collabora's configuration for the pod, written by tapas-start.sh before coolwsd starts.
 
     python tapas_cool_setup.py <installed coolwsd.xml> <coolwsd.xml to write> <WOPI host, e.g. http://127.0.0.1:8200>
 
