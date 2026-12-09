@@ -51,7 +51,7 @@ def home_widgets(h, who):
 
 def test_a_controlled_document_is_a_kind_of_page_in_the_wiki_s_tree(team):
     assert team.record_type("Document").extends == "Page" and team.record_type("WikiPage").extends == "Page"
-    assert set(team.tree_types("WikiPage")) == set(team.tree_types("Document")) == {"WikiPage", "Document", "SbirBatch", "SbirProposal"}
+    assert set(team.tree_types("WikiPage")) == set(team.tree_types("Document")) == {"WikiPage", "Document", "DocumentFolder", "SbirBatch", "SbirProposal"}
 
 
 def test_the_wiki_s_home_lists_every_kind_of_page_the_reader_may_read_each_marked_with_its_kind(team, web):

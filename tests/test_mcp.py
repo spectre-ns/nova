@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import M
+from conftest import M, a_document_space
 from nova import mcp, remarks
 from nova.hub import Denied
 from nova.web.server import App, make_handler
@@ -260,7 +260,7 @@ def test_every_installed_module_has_a_server_with_tools_from_its_definitions(hub
     assert {"search_document", "read_document", "create_document", "update_document", "move_document",
             "view_dms_documents"} <= set(jo)
     create = jo["create_document"]["inputSchema"]
-    assert create["required"] == ["title"] and create["properties"]["training_days"]["type"] == "number"
+    assert sorted(create["required"]) == ["owned_by", "title"] and create["properties"]["training_days"]["type"] == "number"
     assert "revision" not in create["properties"]  # its workflow numbers each revision: no tool writes it
     assert "status" not in create["properties"]  # the lifecycle moves with move_, not by writing it
     move = jo["move_document"]["inputSchema"]["properties"]["to"]["enum"]
@@ -317,7 +317,7 @@ def test_create_search_and_move_go_through_the_hub_and_are_logged(hub, server):
     install_dms(hub)
     hub.set_roles(M(hub, "rana"), "jo", M(hub, "jo")["roles"] + ["document-author"])
     hub.approve_roles(M(hub, "dr-amara"), "jo")  # documents are beyond the practice manager's own reach
-    out = call(hub, "dms", "jo", "create_document", {"title": "Hand hygiene", "number": "SOP-001"})
+    out = call(hub, "dms", "jo", "create_document", {"title": "Hand hygiene", "number": "SOP-001", "owned_by": a_document_space(hub)})
     assert not out["isError"], out
     ref = out["structuredContent"]["ref"]
     assert out["structuredContent"]["state"] == "draft"

@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from conftest import M, snapshot_onto
+from conftest import M, snapshot_onto, make_doc
 from nova.integrations import collabora as cool
 from nova.integrations.wopi import EDITED_BY, Wopi
 from nova.web.server import App, make_handler
@@ -65,7 +65,7 @@ def docs(hub):
             m.module.demo(hub)
         rana = M(hub, "rana")
         att = hub.add_file(rana, "Document", cool.blank_document("odt"), "Visitors.odt", cool.mime_of("odt"))
-        rec = hub.create_record(rana, "Document", {"title": "Visitors", "number": "SOP-021", "status": "draft",
+        rec = make_doc(hub, rana, {"title": "Visitors", "number": "SOP-021", "status": "draft",
                                                    "file": att})
         return f"Document/{rec['id']}", att["blob"]
     ref, blob = snapshot_onto(hub, "office:docs", build, modules=["dms"])
@@ -143,7 +143,7 @@ def test_check_file_info_for_a_writer_a_reader_and_a_locked_record(wopi):
     rana = M(hub, "rana")
     installer = {"id": "module:dms", "kind": "automation", "name": "Document control", "status": "active"}
     att = hub.add_file(rana, "Document", cool.blank_document("odt"), "Released.odt", cool.mime_of("odt"))
-    rel = hub.create_record(installer, "Document", {"title": "Released", "status": "released", "file": att})
+    rel = make_doc(hub, installer, {"title": "Released", "status": "released", "file": att})
     fid, token = _open(w, hub, f"Document/{rel['id']}", att["blob"], "rana")
     assert json.loads(_call(w, "GET", fid, token)[2])["UserCanWrite"] is False  # locked: read-only
     assert _call(w, "POST", fid, token, b"x", x_cool_wopi_isexitsave="true")[0] == 403
@@ -328,7 +328,7 @@ def test_a_new_blank_document(docs, mock_cool, monkeypatch):
     hub, _, _ = docs
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
     app = App(hub, dev=True)
-    rec = hub.create_record(M(hub, "rana"), "Document", {"title": "Rota", "status": "draft"})
+    rec = make_doc(hub, M(hub, "rana"), {"title": "Rota", "status": "draft"})
     path = f"/records/Document/{rec['id']}"
     assert "New document" in _page(app, path)[2].decode()
     code, headers, _ = _page(app, f"{path}/office/file/new", method="POST", body=b"kind=ods&name=Rota")
@@ -365,7 +365,7 @@ def test_a_signed_file_saved_again_is_said_to_be_unsigned(docs, mock_cool, monke
     app = App(hub, dev=True)
     installer = {"id": "module:dms", "kind": "automation", "name": "Document control", "status": "active"}
     att = hub.add_file(M(hub, "rana"), "Document", cool.blank_document("odt"), "Signed.odt", cool.mime_of("odt"))
-    ref, blob = f"Document/{hub.create_record(installer, 'Document', {'title': 'S', 'status': 'released', 'file': att})['id']}", att["blob"]
+    ref, blob = f"Document/{make_doc(hub, installer, {'title': 'S', 'status': 'released', 'file': att})['id']}", att["blob"]
     hub.sign_record(M(hub, "dr-amara"), ref, "I have read and understood this document")
     assert "Revise" in _page(app, f"/records/{ref}/office/file/{blob}")[2].decode()  # released: read-only, says why
     hub.update_record(M(hub, "dr-amara"), ref, {"status": "draft"})  # Revise: numbered as the next revision

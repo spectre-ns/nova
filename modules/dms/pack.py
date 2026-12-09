@@ -278,7 +278,93 @@ def upgrade_documents_to_pages(hub, actor):
     return {"documents_moved": moved, "documents_taken_up": taken, "more": len(rows) == hub.UPGRADE_BATCH}
 
 
-UPGRADES = {"dms-documents-are-pages": upgrade_documents_to_pages}
+def check_folder_tree(record: dict, hub, before=None) -> list[str]:
+    """dms.folder-tree, a rule of every write of a document or a document folder: one in a folder is owned by it, and one at the
+    top of the tree is owned by a space. The write already fills one from the other (``Hub.owner_follows_parent``), so only a
+    disagreement reaches here, such as an owner given by hand that is not the folder it sits in."""
+    owner, up = _ref(record.get("owned_by")), _ref(record.get("parent"))
+    if up:
+        return [] if owner == up else ["A document or folder in a folder is kept in it: change its folder, not only where it is kept."]
+    if owner and not owner.startswith("DocumentSpace/"):
+        return ["A document or folder at the top is kept in a document space: pick the space, or the folder it goes in."]
+    return []
+
+
+CHECKS = {"dms.folder-tree": check_folder_tree}
+
+SPACE_NAME = "Controlled documents"  # the space an upgrade finds or makes for documents that had no space
+
+
+def upgrade_spaces(hub, actor):
+    """dms-13-spaces: every document is kept in a document space or a folder of one. A document not owned by one moves into the
+    space named Controlled documents (made only when one is needed, or found by that name): one that sat under another page (a
+    wiki page, say) goes into a folder of that space named after the page, one folder for each such page (found by its name and
+    kept in the space's top, so a second run makes none again); one that sat under nothing goes to the top of the space. A
+    document already in a space or a folder is left alone. Written straight to the record, by Nova, to each document's History
+    (a document in review is locked to people, not to this). None until the spaces and folders and the owner of a document are in
+    force; then a batch of documents a call, in id order from where the last stopped."""
+    doc, space, folder = hub.record_type("Document"), hub.record_type("DocumentSpace"), hub.record_type("DocumentFolder")
+    if doc is None or space is None or folder is None or not doc.owner:
+        return None
+    kinds = [t for t in hub.record_types() if hub.is_a(t, "Document")]
+    rows = hub.db.records.find({"type": {"$in": kinds}, "_id": {"$gt": hub.upgrade_state.get("after") or ""}},
+                               sort="_id", limit=hub.UPGRADE_BATCH, fields=["_id"])
+    home: dict = {}   # the space and its top folders by name, found when the first document needs them
+
+    def the_space() -> str:
+        if "space" not in home:
+            found = next((r for r in hub.records.search("DocumentSpace", limit=None) if r.get("name") == SPACE_NAME), None)
+            made = found or hub.create_record(actor, "DocumentSpace", {
+                "name": SPACE_NAME, "description": "Every controlled document that was kept before document spaces."})
+            home["space"] = f"DocumentSpace/{made['id']}"
+            home["made"] = [] if found else [home["space"]]
+            home["folders"] = {r.get("title"): f"DocumentFolder/{r['id']}"
+                               for r in hub.records.search("DocumentFolder", limit=None)
+                               if _ref(r.get("owned_by")) == home["space"] and not _ref(r.get("parent"))}
+        return home["space"]
+
+    def the_folder(title: str) -> str:
+        top = the_space()
+        if title not in home["folders"]:
+            made = hub.create_record(actor, "DocumentFolder", {"title": title, "owned_by": {"reference": top}})
+            home["folders"][title] = f"DocumentFolder/{made['id']}"
+            home["made"].append(home["folders"][title])
+        return home["folders"][title]
+    moved = []
+    for row in rows:
+        hub.upgrade_state["after"] = row["_id"]
+        ref = row["_id"]
+        rec = hub.records.read(*ref.split("/", 1)) or {}
+        was, up = dict(rec), _ref(rec.get("parent"))
+        owner = _ref(rec.get("owned_by"))
+        held = owner.split("/", 1)[0] if owner else ""
+        if held and (hub.is_a(held, "DocumentSpace") or hub.is_a(held, "DocumentFolder")) \
+                and hub.records.read(*owner.split("/", 1)) is not None:
+            continue
+        above = hub.records.read(*up.split("/", 1)) if "/" in up else None
+        if above is not None and hub.is_a(above["resourceType"], "DocumentFolder"):
+            target = up
+        elif above is not None:
+            target = the_folder(str(hub.title(above) or "Pages")[:200])
+        else:
+            target = the_space()
+        rec["owned_by"] = {"reference": target}
+        if target.startswith("DocumentFolder/"):
+            rec["parent"] = {"reference": target}
+        else:
+            rec.pop("parent", None)
+        if rec == was:
+            continue
+        rt = hub.type_for(hub.record_type(rec["resourceType"]), rec)
+        rec = hub.records.update(rec["resourceType"], rec["id"], rec)
+        why = "The dms module 13 keeps every controlled document in a document space or folder"
+        hub._write_version(rt, rec, actor, None, comment=why)
+        hub.track.append(actor, "record.updated", ref, data={"changed": ["owned_by", "parent"], "comment": why})
+        moved.append(f"{ref}: {target}")
+    return {"documents_moved": moved, "spaces_and_folders_made": home.get("made", []), "more": len(rows) == hub.UPGRADE_BATCH}
+
+
+UPGRADES = {"dms-documents-are-pages": upgrade_documents_to_pages, "dms-13-spaces": upgrade_spaces}
 
 ACTIONS = {"dms.ask-trainees": act_ask_trainees, "dms.withdraw-training": act_withdraw_training,
            "dms.training-overdue": act_training_overdue, "dms.open-training": act_open_training}
@@ -297,7 +383,12 @@ def demo(hub) -> None:
     hub.authz.write([(f"role:{r}", "assignee", member_ref(m["id"])) for m in owners
                      for r in ("document-controller", "document-author")])
     installer = {"id": "module:dms", "kind": "automation", "name": "Document control demo", "status": "active"}
+    manual = hub.create_record(installer, "DocumentSpace", {
+        "name": "Quality manual", "description": "The procedures and forms everyone here works under."})
+    procedures = hub.create_record(installer, "DocumentFolder", {
+        "title": "Procedures", "owned_by": {"reference": f"DocumentSpace/{manual['id']}"}})
     hub.create_record(installer, "Document", {
         "title": "Handling a critical lab result", "number": "SOP-014", "revision": 3, "status": "released",
+        "owned_by": {"reference": f"DocumentFolder/{procedures['id']}"},
         "keeper": owners[0]["id"], "effective": "2026-09-01",
         "body": "Call the patient the same day. If the physician is away, the covering physician decides."})

@@ -8,7 +8,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from conftest import M, item_for, snapshot_onto
+from conftest import M, item_for, snapshot_onto, make_doc
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 from nova import catalog, schema
 from nova.hub import Denied, Invalid, member_ref
@@ -461,7 +461,7 @@ def test_a_capa_s_investigation_names_the_documents_it_affects_in_its_own_dialog
     rana = M(hub, "rana")
     sop = hub.records.search("Document", limit=None)[0]
     dref = f"Document/{sop['id']}"
-    draft = f"Document/{hub.create_record(rana, 'Document', {'title': 'Cover rota'})['id']}"
+    draft = f"Document/{make_doc(hub, rana, {'title': 'Cover rota'})['id']}"
     assert sop["status"] == "released"
     capa = hub.create_record(rana, "CAPA", {"title": "Missed callback", "kind": "corrective", "problem": "P",
                                             "documents": [draft]})
@@ -531,7 +531,7 @@ def test_review_figures_count_only_the_types_the_organization_has(quality, monke
         return {x["measure"]: x["count"] for x in rows if x["topic"] == "changes"}
 
     was = documents()
-    hub.create_record(rana, "Document", {"title": "Complaint handling"})  # not yet in force: dated the day it was made
+    make_doc(hub, rana, {"title": "Complaint handling"})  # not yet in force: dated the day it was made
     now = documents()
     assert now["controlled documents in the period"] == was["controlled documents in the period"] + 1
     assert now["controlled documents in the period, now: Draft"] == \

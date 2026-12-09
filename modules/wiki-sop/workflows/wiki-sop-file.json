@@ -3,7 +3,7 @@
   "title": "Make a controlled document",
   "summary": [
     "A document author makes a wiki page a controlled document: a PDF of the page as it is now is filed in document",
-    "control as a new draft, with the number they give it, owned by them. Document control's own workflow takes it from",
+    "control as a new draft, with the number they give it, kept in the document space or folder they pick and owned by them. Document control's own workflow takes it from",
     "there: its owner sends it for review, and a document controller who did not write it approves it."
   ],
   "record": "WikiPage",
@@ -29,6 +29,16 @@
       "label": "Title",
       "type": "string",
       "help": "leave it empty to use the page's title"
+    },
+    {
+      "remark": "of_record: the place is no one the page is about; a controlled document is never loose, so it is asked for here",
+      "name": "keep_in",
+      "label": "Keep it in",
+      "type": "reference",
+      "target": ["DocumentSpace", "DocumentFolder"],
+      "of_record": false,
+      "required": true,
+      "help": "the document space or folder the controlled document is kept in (not under the wiki page)"
     }
   ],
   "start": {
@@ -47,6 +57,7 @@
           "page": "{{run.record}}",
           "number": "{{input.number}}",
           "title": "{{input.title}}",
+          "keep_in": "{{input.keep_in}}",
           "owner": "{{run.started_by}}"
         }
       }

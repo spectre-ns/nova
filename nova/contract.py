@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.19"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.20"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -67,6 +67,7 @@ CORE_CONTRACT = "1.19"  # 1.1: a decimal field (exact text) and a table field (a
 # ``Record``; an attachment field's ``office`` flag; the base organization (``base = "base"``, an overlay's ``requires``), connectors (``connector.json``), an overlay's ``scripts/``;
 # an organization's words for what a module brings: ``[types.<Id>]`` (key, label, plural, summary, and the pattern of a number series) and ``[role_words.<id>]`` (name, description); and a module's or connector's ``replaces_types``
 # (an upgrade turns the records of a type it renamed into the new one in place, ``record.retyped``)
+# 1.20: a core base type Folder, under Page: a page that holds pages and shows no text of its own (a core base may extend another core base; a field's ``show = false`` keeps a narrowed field out of its forms and pages)
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

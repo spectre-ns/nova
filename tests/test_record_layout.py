@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from conftest import M
+from conftest import M, make_doc
 from nova.web.server import App
 from test_office import docs, mock_cool, _page  # noqa: F401 - fixtures
 from test_rules import _in_force
@@ -202,7 +202,7 @@ def test_the_recap_of_what_a_move_ran_is_in_the_history_tab_and_not_above_the_co
 def _doc_with(hub, data: bytes, name: str, ctype: str):
     rana = M(hub, "rana")
     att = hub.add_file(rana, "Document", data, name, ctype)
-    rec = hub.create_record(rana, "Document", {"title": name, "number": "SOP-077", "status": "draft", "file": att})
+    rec = make_doc(hub, rana, {"title": name, "number": "SOP-077", "status": "draft", "file": att})
     return f"Document/{rec['id']}", att["blob"]
 
 

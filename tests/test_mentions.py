@@ -2,7 +2,7 @@
 
 import pytest
 
-from conftest import M, snapshot_onto
+from conftest import M, snapshot_onto, make_doc
 from nova.hub import Denied, Invalid, member_ref
 from nova.live import Live
 from nova.mentions import mentioned_ids, mentions_of
@@ -132,7 +132,7 @@ def test_an_agent_never_approves_a_controlled_document(wiki):
     rana = M(hub, "rana")
     hub.authz.write([("role:document-controller", "assignee", member_ref(AGENT))])  # even holding the role
     assert "document-controller" in M(hub, AGENT)["roles"]
-    d = hub.create_record(rana, "Document", {"title": "Sharps", "number": "SOP-090", "keeper": "rana"})
+    d = make_doc(hub, rana, {"title": "Sharps", "number": "SOP-090", "keeper": "rana"})
     hub.update_record(rana, f"Document/{d['id']}", {"status": "review"})
     run = next(r for r in hub.engine.runs(status="running") if r["workflow_id"] == "dms-document"
                and r["record"] == f"Document/{d['id']}")

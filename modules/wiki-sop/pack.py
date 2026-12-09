@@ -6,7 +6,7 @@ from nova import pdf, schema
 def file_page(engine, run, step, params, actor):
     """``wiki-sop.file-page``: a PDF of the page (``page``, a WikiPage reference) at its version now, as a new
     Document (in its type's first state: a draft) numbered ``number``, titled ``title`` (else the page's), kept by
-    ``owner``. Refused while another document in use has that number: one its type's own workflow still walks, as
+    ``owner``, and kept in ``keep_in`` (a document space, or a folder of one: never under the wiki page). Refused while another document in use has that number: one its type's own workflow still walks, as
     the Document type says (never a list of states kept here). Returns the new document's reference."""
     hub = engine.hub
     ref = str(params.get("page") or "")
@@ -20,6 +20,12 @@ def file_page(engine, run, step, params, actor):
     number = str(params.get("number") or "").strip()
     if not number:
         raise ValueError("give the controlled document a number")
+    place = params.get("keep_in")
+    place = str(place.get("reference") if isinstance(place, dict) else place or "")
+    ptype = place.split("/", 1)[0]
+    if "/" not in place or not (hub.is_a(ptype, "DocumentSpace") or hub.is_a(ptype, "DocumentFolder")) \
+            or hub.records.read(*place.split("/", 1)) is None:
+        raise ValueError("pick the document space or folder the controlled document is kept in")
     rt = hub.record_type("Document")
     taken = [d for d in hub.records.search("Document", limit=None)
              if str(d.get("number") or "").strip().lower() == number.lower() and schema.starts_workflow(rt, d)]
@@ -33,8 +39,11 @@ def file_page(engine, run, step, params, actor):
               f"not controlled: check document control for the revision in force.")
     data = pdf.render(f"{number} {title}", str(page.get("body") or ""), footer)
     att = hub.add_file(actor, "Document", data, f"{number} {title}.pdf", "application/pdf")
+    where = {"owned_by": {"reference": place}}
+    if hub.is_a(ptype, "DocumentFolder"):
+        where["parent"] = {"reference": place}
     doc = hub.create_record(actor, "Document", {
-        "title": title, "number": number, "keeper": params.get("owner") or page.get("keeper"),
+        **where, "title": title, "number": number, "keeper": params.get("owner") or page.get("keeper"),
         "file": att,
         "change_summary": f"First issue, made from the wiki page {name}.",
         "body": (f"Made from the wiki page [[{ref}|{name}]] (version {version}) on {today}. The controlled text is "
@@ -53,4 +62,12 @@ def demo(hub) -> None:
     page = next((p for p in hub.records.search("WikiPage", limit=None) if p.get("title") == "Hand hygiene"), None)
     if not owners or not page:
         return
-    hub.engine.start(owners[0], "wiki-sop-file", record=f"WikiPage/{page['id']}", inputs={"number": "SOP-021"})
+    spaces = hub.records.search("DocumentSpace", limit=None)
+    space = next((s for s in spaces if s.get("name") == "Quality manual"), None) or next(iter(spaces), None)
+    if space is None:
+        return
+    folder = next((f for f in hub.records.search("DocumentFolder", limit=None)
+                   if (f.get("owned_by") or {}).get("reference", f.get("owned_by")) == f"DocumentSpace/{space['id']}"), None)
+    place = f"DocumentFolder/{folder['id']}" if folder else f"DocumentSpace/{space['id']}"
+    hub.engine.start(owners[0], "wiki-sop-file", record=f"WikiPage/{page['id']}",
+                     inputs={"number": "SOP-021", "keep_in": place})

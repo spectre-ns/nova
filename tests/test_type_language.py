@@ -687,8 +687,8 @@ def test_a_type_under_the_page_base_has_its_tree_its_text_and_its_layout():
 def test_a_parent_field_may_point_at_another_kind_only_under_a_base_that_names_a_tree():
     elsewhere = '[[field]]\nname = "parent"\ntype = "reference"\ntarget = ["Elsewhere"]\n'
     assert ok(PAGE + elsewhere).parent == "parent"           # another kind of page (the catalog says which exist)
-    own = 'id = "Folder"\ndata_class = "clinic-clinical"\nparent = "up"\n[[field]]\nname = "up"\ntype = "reference"\n'
-    assert any("is not a field that refers to one other Folder" in p
+    own = 'id = "Binder"\ndata_class = "clinic-clinical"\nparent = "up"\n[[field]]\nname = "up"\ntype = "reference"\n'
+    assert any("is not a field that refers to one other Binder" in p
                for p in problems(own + 'target = ["Elsewhere"]\n'))   # a tree of no base is still its own kind's
 
 

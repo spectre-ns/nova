@@ -169,7 +169,10 @@ def demo(hub) -> None:
     hub.authz.write([(f"role:{r}", "assignee", member_ref(m["id"])) for m in owners
                      for r in ("product-owner", "change-board", "verification-engineer")])
     me = {"id": "module:plm", "kind": "automation", "name": "Product lifecycle demo", "status": "active"}
+    specs = hub.create_record(me, "DocumentSpace", {
+        "name": "Product specifications", "description": "What each product contains and how it is packed."})
     spec = hub.create_record(me, "Document", {
+        "owned_by": {"reference": f"DocumentSpace/{specs['id']}"},
         "title": "Wound care kit: contents and packing", "number": "SPEC-101", "revision": 1, "status": "released",
         "keeper": owners[0]["id"], "effective": "2026-10-01",
         "body": "## Contents\n\n| Part | Quantity |\n| --- | --- |\n| WC-201 Sterile gauze 10x10 | 2 |\n"

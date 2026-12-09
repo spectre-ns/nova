@@ -86,6 +86,12 @@ OWNERS = {"spec": "june", "assembly": "june", "test": "june", "label": "june", "
 READ = "I have read and understood this document"
 
 
+def _quality_system(hub) -> dict:
+    """The document space the company's controlled documents are kept in (made by the first call)."""
+    found = next((r for r in hub.records.search("DocumentSpace", limit=None) if r.get("name") == "Quality system"), None)
+    return {"reference": f"DocumentSpace/{(found or hub.create_record(IMPORTER, 'DocumentSpace', {'name': 'Quality system'}))['id']}"}
+
+
 def demo(hub):
     me = IMPORTER
     year = int(_today(hub)[:4])
@@ -111,7 +117,7 @@ def demo(hub):
              "- Volume accuracy as SL-100.\n- Weight under 120 g.\n- Wireless link to the clinic's tablet."),
     ):
         # in force since the day the old system approved it, and due for its periodic review a year after
-        rec = hub.create_record(me, "Document", {"title": title, "number": number, "revision": rev,
+        rec = hub.create_record(me, "Document", {"owned_by": _quality_system(hub), "title": title, "number": number, "revision": rev,
                                                  "status": "released", "keeper": OWNERS[key],
                                                  "effective": f"{year}-01-15",
                                                  "review_by": _years_on(f"{year}-01-15", 1), "body": body,
@@ -170,7 +176,7 @@ def demo(hub):
     # specification (a design output, her draft) and its part (a draft until quality approves it, under the policy)
     june = hub.member("june")
     mini_spec = _ref("Document", hub.create_record(june, "Document", {
-        "title": "SpiroLite Mini SL-200: device specification", "number": "SPEC-301", "keeper": "june",
+        "owned_by": _quality_system(hub), "title": "SpiroLite Mini SL-200: device specification", "number": "SPEC-301", "keeper": "june",
         "body": "## Physical\n\nUnder 120 g with its battery and a mouthpiece fitted: housing 62 g, flow sensor 18 g, "
                 "board 14 g, battery 16 g, mouthpiece 8 g (118 g).\n\n## Performance\n\nVolume accuracy as SL-100 "
                 "(SPEC-201).\n\n## Link\n\nA wireless link to the clinic's tablet."}))
@@ -528,12 +534,12 @@ def _dated(hub):
     me, ken = IMPORTER, hub.member("ken")
     review_by = _days(hub, -1)
     hub.create_record(me, "Document", {
-        "title": "Receiving inspection", "number": "SOP-120", "revision": 2, "status": "released", "keeper": "kayla",
+        "owned_by": _quality_system(hub), "title": "Receiving inspection", "number": "SOP-120", "revision": 2, "status": "released", "keeper": "kayla",
         "effective": _years_on(review_by, -1), "review_by": review_by,
         "body": "Every delivery is checked against its order before it is put away: the part, the lot, the quantity "
                 "and the supplier's certificate. Nothing is used until quality has released it."})
     effective = _days(hub, -31)
-    notice = {"title": "Quality notice: heat, smoke or a burn", "number": "QN-031", "revision": 1,
+    notice = {"owned_by": _quality_system(hub), "title": "Quality notice: heat, smoke or a burn", "number": "QN-031", "revision": 1,
               "status": "released", "keeper": "kayla", "effective": effective, "review_by": _years_on(effective, 1),
               "trainees": ["production"],
               "body": "If anyone tells you a SpiroLite got hot, smoked or burned someone, tell quality the same day. "

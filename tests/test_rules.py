@@ -11,7 +11,7 @@ from bson import json_util
 
 import defs
 
-from conftest import M, a_space, acct, claim_run, clinic_overlay, item_for, quiet, run_of, snapshot_onto, visit_run, openteams_full
+from conftest import M, a_space, acct, claim_run, clinic_overlay, item_for, quiet, run_of, snapshot_onto, visit_run, openteams_full, make_doc, a_document_space
 from test_accounting_office import firm  # noqa: F401 - firm is a fixture: the accounting firm's hub
 from device_maker import company  # noqa: F401 - company is a fixture: the device maker's hub (tests/device_maker.py)
 from nova.agents.runner import AgentRunner, LocalClient, Refused, run_all_local
@@ -1208,7 +1208,7 @@ def test_a_type_must_point_at_types_that_exist(hub):
 def test_a_lifecycle_move_reserved_to_workflows_is_refused_to_people(quality):
     hub = quality
     rana = M(hub, "rana")
-    d = hub.create_record(rana, "Document", {"title": "Draft policy"})
+    d = make_doc(hub, rana, {"title": "Draft policy"})
     assert d["status"] == "draft"
     ref = f"Document/{d['id']}"
     with pytest.raises((Denied, Invalid)):  # only its workflow puts it there (a revision walked from in force)
@@ -1224,7 +1224,7 @@ def test_modules_meet_at_the_record_a_capa_sends_its_documents_for_review(qualit
     hub = quality
     rana, amara = M(hub, "rana"), M(hub, "dr-amara")
     dref = _doc(hub)
-    draft = hub.create_record(rana, "Document", {"title": "Cover rota"})
+    draft = make_doc(hub, rana, {"title": "Cover rota"})
     before = hub.records.read(*dref.split("/"))["revision"]
     capa = hub.create_record(rana, "CAPA", {"title": "Missed callback", "kind": "corrective",
                                             "problem": "A critical result was not called",
@@ -1267,7 +1267,7 @@ def test_a_task_field_s_default_is_read_from_the_run_as_it_is_now(quality):
     The CAPA's investigation names the documents it affects so, starting from those the CAPA names."""
     hub = quality
     rana = M(hub, "rana")
-    dref, draft = _doc(hub), f"Document/{hub.create_record(rana, 'Document', {'title': 'Cover rota'})['id']}"
+    dref, draft = _doc(hub), f"Document/{make_doc(hub, rana, {'title': 'Cover rota'})['id']}"
 
     def investigate(named):
         capa = hub.create_record(rana, "CAPA", {"title": "Missed callback", "kind": "corrective", "problem": "P",
@@ -1336,7 +1336,7 @@ def test_an_office_document_saved_in_collabora_becomes_a_new_version_by_its_edit
     hub, rana, amara = quality, M(quality, "rana"), M(quality, "dr-amara")
     w = Wopi(hub, cool.Collabora("http://127.0.0.1:9", "http://hub"))  # no Collabora: no proof keys to check
     att = hub.add_file(rana, "Document", cool.blank_document("odt"), "Rota.odt", cool.mime_of("odt"))
-    ref = f"Document/{hub.create_record(rana, 'Document', {'title': 'Rota', 'status': 'draft', 'file': att})['id']}"
+    ref = f"Document/{make_doc(hub, rana, {'title': 'Rota', 'status': 'draft', 'file': att})['id']}"
     sess = w.open(rana, ref, "file", att["blob"])
     assert w.open(amara, ref, "file", att["blob"])["_id"] == sess["_id"]  # both edit the one document
 
@@ -1354,7 +1354,7 @@ def test_an_office_document_saved_in_collabora_becomes_a_new_version_by_its_edit
     assert hub.read_file(rana, ref, hub.read_record(rana, ref)["file"]["blob"])[0] == b"draft two"
 
     installer = {"id": "module:dms", "kind": "automation", "name": "Document control", "status": "active"}
-    released = hub.create_record(installer, "Document", {"title": "Released", "status": "released", "file": att})
+    released = make_doc(hub, installer, {"title": "Released", "status": "released", "file": att})
     assert not w.may_edit(rana, released, "file")
     sess = w.open(rana, f"Document/{released['id']}", "file", att["blob"])
     assert put(rana, b"sneaky", **{"x-cool-wopi-isexitsave": "true"}) == 403
@@ -1367,7 +1367,7 @@ def test_a_signature_can_be_limited_to_a_role_and_a_state(quality):
     src = edited(hub.record_type("Document").source, lambda d: d.setdefault("signature", []).append(
         {"meaning": meaning, "states": ["released"], "roles": ["quality-manager"]}))
     hub.approve(M(hub, "dr-amara"), "type", "Document", hub.propose("type", rana, src, "an audit check")["version"])
-    draft = hub.create_record(rana, "Document", {"title": "T", "body": "B"})
+    draft = make_doc(hub, rana, {"title": "T", "body": "B"})
     with pytest.raises(Invalid):  # only while it is in force
         hub.sign_record(rana, f"Document/{draft['id']}", meaning)
     with pytest.raises(Denied):  # only a quality manager
@@ -1377,7 +1377,7 @@ def test_a_signature_can_be_limited_to_a_role_and_a_state(quality):
 def test_a_gate_decision_is_a_signature_on_its_record_and_survives_the_move_it_makes(quality):
     hub = quality
     rana, amara = M(hub, "rana"), M(hub, "dr-amara")
-    d = hub.create_record(rana, "Document", {"title": "Hand hygiene", "body": "Wash."})
+    d = make_doc(hub, rana, {"title": "Hand hygiene", "body": "Wash."})
     ref = f"Document/{d['id']}"
     hub.update_record(rana, ref, {"status": "review"})
     i = item_for(hub, hub.engine.runs(record=ref)[0], "approve")
@@ -1391,7 +1391,7 @@ def test_a_gate_decision_is_a_signature_on_its_record_and_survives_the_move_it_m
 def test_cancelled_work_hands_the_record_back_instead_of_stranding_it(quality):
     hub = quality
     rana = M(hub, "rana")
-    d = hub.create_record(rana, "Document", {"title": "Sharps", "body": "Bin."})
+    d = make_doc(hub, rana, {"title": "Sharps", "body": "Bin."})
     ref = f"Document/{d['id']}"
     hub.update_record(rana, ref, {"status": "review"})
     hub.engine.cancel(rana, hub.engine.runs(record=ref)[0]["id"], "wrong draft")
@@ -1416,7 +1416,7 @@ def test_a_signature_that_moves_a_record_waits_for_open_work_on_it(quality):
         {"meaning": "Withdrawn", "states": ["review"], "moves_to": "draft", "roles": ["quality-manager"]}))
     p = hub.propose("type", rana, src, "a withdrawal signature")
     hub.approve(M(hub, "dr-amara"), "type", "Document", p["version"])
-    d = hub.create_record(rana, "Document", {"title": "X", "body": "Y"})
+    d = make_doc(hub, rana, {"title": "X", "body": "Y"})
     ref = f"Document/{d['id']}"
     hub.update_record(rana, ref, {"status": "review"})
     with pytest.raises(Invalid):  # the review is open: it decides, not a signature beside it
@@ -1667,7 +1667,8 @@ def test_a_module_an_organization_installs_with_adds_to_what_others_own_as_when_
     ext = events(bundled, "type:Document")[-1]  # under the module's own install event, as when installed alone
     assert ext["cause"] == events(bundled, "module:dms-site")[0]["seq"]
     doc = bundled.create_record({"id": "module:dms", "kind": "automation", "name": "Document control", "status": "active"},
-                                "Document", {"title": "Rota", "status": "draft", "site": "north"})
+                                "Document", {"title": "Rota", "status": "draft", "site": "north",
+                                                 "owned_by": {"reference": a_document_space(bundled)}})
     assert doc["site"] == "north"
     plan = bundled.module_plan("dms-site")
     assert not (plan["new"] or plan["changed"] or plan["kept"] or plan["pending"] or plan["clashes"]), plan
@@ -2255,7 +2256,7 @@ def test_whoever_had_a_document_open_to_edit_in_collabora_does_not_approve_it(qu
     hub, rana, amara = quality, M(quality, "rana"), M(quality, "dr-amara")
     w = Wopi(hub, cool.Collabora("http://127.0.0.1:9", "http://hub"))  # no Collabora: no proof keys to check
     att = hub.add_file(amara, "Document", cool.blank_document("odt"), "Rota.odt", cool.mime_of("odt"))
-    ref = f"Document/{hub.create_record(amara, 'Document', {'title': 'Rota', 'status': 'draft', 'file': att})['id']}"
+    ref = f"Document/{make_doc(hub, amara, {'title': 'Rota', 'status': 'draft', 'file': att})['id']}"
     sess = w.open(amara, ref, "file", att["blob"])
 
     def call(m, method, body=b"", contents=False, **h):
@@ -2503,8 +2504,10 @@ def test_an_organization_whose_demo_makes_a_modules_records_itself_does_not_run_
     keeps them says so (``DEMO_REPLACES`` in its pack.py), and the module's demo is not run beside it."""
     from nova.hub import Hub
     copy = _building_on(tmp_path, monkeypatch, '["dms"]', 'DEMO_REPLACES = ["dms"]\n\n\ndef demo(hub):\n'
-                        '    hub.create_record({"id": "import:test", "kind": "automation", "name": "Import", '
-                        '"status": "active"}, "Document", {"title": "Engagement letter", "status": "draft"})')
+                        '    me = {"id": "import:test", "kind": "automation", "name": "Import", "status": "active"}\n'
+                        '    space = hub.create_record(me, "DocumentSpace", {"name": "Letters"})\n'
+                        '    hub.create_record(me, "Document", {"title": "Engagement letter", "status": "draft", '
+                        '"owned_by": {"reference": "DocumentSpace/" + space["id"]}})')
     state = tmp_path / "state"
     Hub(state, pack=str(copy)).install(str(copy), demo=True)
     assert [d["title"] for d in Hub(state).records.search("Document")] == ["Engagement letter"]
@@ -4444,7 +4447,7 @@ def test_a_page_links_a_record_by_its_key_or_the_number_people_call_it_and_only_
     pref = f"WikiPage/{page['id']}"
     assert hub.mention_links(hub.record_type("WikiPage"), page) == [("mentions", sref)]
     assert {"rel": "mentions", "ref": pref} in hub.linked(amara, sref)
-    form = hub.create_record(HUB_ITSELF, "Document", {"title": "Critical result form", "number": "FRM-900",
+    form = make_doc(hub, HUB_ITSELF, {"title": "Critical result form", "number": "FRM-900",
                                                       "status": "draft", "keeper": "dr-amara"})
     fref = f"Document/{form['id']}"
     assert {"rel": "mentions", "ref": pref} in hub.linked(amara, fref)  # named before it had the number
@@ -4464,7 +4467,7 @@ def test_a_key_or_number_begun_offers_the_records_whose_names_start_so_shortest_
     hub, amara = wiki, M(wiki, "dr-amara")
     made = {}
     for n in ("SOP-240", "SOP-115", "SOP-110", "WI-210", "WI-21"):
-        doc = hub.create_record(HUB_ITSELF, "Document", {"title": n, "number": n, "status": "draft", "keeper": "dr-amara"})
+        doc = make_doc(hub, HUB_ITSELF, {"title": n, "number": n, "status": "draft", "keeper": "dr-amara"})
         made[n] = f"Document/{doc['id']}"
     got = hub.names_starting(amara, " sop-11 ")
     assert [(g["name"], g["ref"]) for g in got] == [("SOP-110", made["SOP-110"]), ("SOP-115", made["SOP-115"])]
@@ -5140,12 +5143,12 @@ def test_a_note_is_a_workflow_s_field_of_its_own_and_a_type_under_it_keeps_it():
 
 
 def test_a_navigator_is_only_for_a_tree_and_hides_only_its_own_states(hub):
-    base = 'id = "Folder"\ndata_class = "clinic-clinical"\n[[field]]\nname = "name"\n'
+    base = 'id = "Binder"\ndata_class = "clinic-clinical"\n[[field]]\nname = "name"\n'
     with pytest.raises(Invalid) as e:
         hub.propose("type", M(hub, "rana"), base.replace("\n[[field]]", '\n[navigator]\ntops = "Areas"\n[[field]]', 1))
     assert any("navigator" in p for p in e.value.problems)
-    tree = ('id = "Folder"\ndata_class = "clinic-clinical"\nparent = "up"\n[navigator]\ntops = "Areas"\nhide = ["gone"]\n'
-            '[[field]]\nname = "name"\n[[field]]\nname = "up"\ntype = "reference"\ntarget = ["Folder"]\nrel = "up"\n'
+    tree = ('id = "Binder"\ndata_class = "clinic-clinical"\nparent = "up"\n[navigator]\ntops = "Areas"\nhide = ["gone"]\n'
+            '[[field]]\nname = "name"\n[[field]]\nname = "up"\ntype = "reference"\ntarget = ["Binder"]\nrel = "up"\n'
             '[[field]]\nname = "status"\ntype = "choice"\nchoices = ["open", "gone"]\n[lifecycle]\nfield = "status"\n'
             'initial = "open"\n[[lifecycle.transition]]\nfrom = ["open"]\nto = "gone"\n')
     assert hub.propose("type", M(hub, "rana"), tree)
@@ -6488,7 +6491,8 @@ def test_a_run_moving_a_record_nothing_walks_moves_it_and_its_workflow_picks_it_
         m.module.demo(hub)
     rana = M(hub, "rana")
     doc = hub.records.create("Document", {"resourceType": "Document", "title": "Old SOP", "body": "B",
-                                          "status": "released", "revision": 3, "keeper": "rana"})
+                                          "status": "released", "revision": 3, "keeper": "rana",
+                                          "owned_by": {"reference": a_document_space(hub)}})
     dref = f"Document/{doc['id']}"
     assert not hub.db.runs.find_one({"record": dref})   # approved before its type named a workflow
     capa = hub.create_record(rana, "CAPA", {"title": "Old SOP", "kind": "corrective", "problem": "P",
@@ -7276,20 +7280,20 @@ def test_the_wiki_holds_no_controlled_documents_and_a_page_becomes_one_only_as_a
     page = _page(hub, "Cleaning the treatment rooms")
     pref = f"WikiPage/{page['id']}"
     with pytest.raises(Denied):  # a wiki editor who does not author documents does not make one
-        hub.engine.start(sam, "wiki-sop-file", record=pref, inputs={"number": "SOP-030"})
-    run = hub.engine.start(rana, "wiki-sop-file", record=pref, inputs={"number": "SOP-030", "title": "Cleaning"})
+        hub.engine.start(sam, "wiki-sop-file", record=pref, inputs={"keep_in": a_document_space(hub), "number": "SOP-030"})
+    run = hub.engine.start(rana, "wiki-sop-file", record=pref, inputs={"keep_in": a_document_space(hub), "number": "SOP-030", "title": "Cleaning"})
     assert hub.engine.run(run["id"])["status"] == "completed"
     doc = next(d for d in hub.records.search("Document", limit=None) if d.get("number") == "SOP-030")
     assert doc["status"] == "draft" and doc["title"] == "Cleaning" and doc["keeper"] == "rana"
     assert hub.records.read("WikiPage", page["id"])["body"] == page["body"]  # the page itself is not changed
     data, meta = hub.read_file(rana, f"Document/{doc['id']}", doc["file"]["blob"])
     assert data.startswith(b"%PDF-") and b"Between patients" in data and b"SOP-030 Cleaning" in data
-    again = hub.engine.start(rana, "wiki-sop-file", record=pref, inputs={"number": "SOP-030"})  # the number is taken
+    again = hub.engine.start(rana, "wiki-sop-file", record=pref, inputs={"keep_in": a_document_space(hub), "number": "SOP-030"})  # the number is taken
     assert hub.engine.run(again["id"])["status"] != "completed"
     assert sum(1 for d in hub.records.search("Document", limit=None) if d.get("number") == "SOP-030") == 1
     hub.engine.cancel(rana, again["id"], "number taken")
     hub.update_record(rana, pref, {"status": "archived"})
-    gone = hub.engine.start(rana, "wiki-sop-file", record=pref, inputs={"number": "SOP-031"})
+    gone = hub.engine.start(rana, "wiki-sop-file", record=pref, inputs={"keep_in": a_document_space(hub), "number": "SOP-031"})
     assert hub.engine.run(gone["id"])["status"] != "completed"
     assert not any(d.get("number") == "SOP-031" for d in hub.records.search("Document", limit=None))
 
@@ -7338,7 +7342,7 @@ def test_a_suggestion_on_a_file_is_never_applied_by_the_hub(quality):
     rana, agent = M(hub, "rana"), M(hub, "scribe-agent")
     hub.authz.write([("data_class:documents", "reader", member_ref("scribe-agent"))])
     att = hub.add_file(rana, "Document", b"Visitors sign in at the desk.", "Visitors.txt", "text/plain")
-    rec = hub.create_record(rana, "Document", {"title": "Visitors", "status": "draft", "file": att})
+    rec = make_doc(hub, rana, {"title": "Visitors", "status": "draft", "file": att})
     ref = f"Document/{rec['id']}"
     c = lv.comment(M(hub, "jo"), ref, "@scribe-agent clearer?", field="file", file="Visitors.txt")
     s = lv.suggest(agent, ref, c["id"], "", "at the desk", "at the front desk")["replies"][-1]
@@ -8106,7 +8110,7 @@ def test_run_today_is_the_day_a_step_or_edge_is_done_not_the_day_its_run_began(q
     hub = quality
     rana, amara = M(hub, "rana"), M(hub, "dr-amara")
     hub.engine._now = _utc(2026, 11, 2, 15, 0)  # 11:00 in Halifax
-    d = hub.create_record(rana, "Document", {"title": "Sterile field", "body": "Keep it sterile.", "keeper": "rana"})
+    d = make_doc(hub, rana, {"title": "Sterile field", "body": "Keep it sterile.", "keeper": "rana"})
     ref = f"Document/{d['id']}"
     run = open_run(hub, "dms-document", ref)
     assert hub.engine.run(run["id"])["ctx"]["run"]["today"] == "2026-11-02"
@@ -8128,7 +8132,7 @@ def test_a_step_done_keeps_its_doers_name_for_the_text_a_later_step_writes(quali
     from test_module_workflows import open_run
     hub = quality
     rana, amara = M(hub, "rana"), M(hub, "dr-amara")
-    d = hub.create_record(rana, "Document", {"title": "Sterile field", "body": "Keep it sterile.", "keeper": "rana"})
+    d = make_doc(hub, rana, {"title": "Sterile field", "body": "Keep it sterile.", "keeper": "rana"})
     ref = f"Document/{d['id']}"
     run = open_run(hub, "dms-document", ref)
     hub.update_record(rana, ref, {"status": "review"})
@@ -8148,7 +8152,7 @@ def test_a_persons_move_out_of_an_automated_state_heads_what_it_set_going(qualit
     from test_module_workflows import open_run
     hub = quality
     rana, amara = M(hub, "rana"), M(hub, "dr-amara")
-    d = hub.create_record(rana, "Document", {"title": "Sterile field", "body": "Keep it sterile.", "keeper": "rana"})
+    d = make_doc(hub, rana, {"title": "Sterile field", "body": "Keep it sterile.", "keeper": "rana"})
     ref = f"Document/{d['id']}"
     run = open_run(hub, "dms-document", ref)
     hub.update_record(rana, ref, {"status": "review"})
@@ -8286,7 +8290,7 @@ def test_another_runs_move_out_of_an_automated_state_heads_what_it_set_going(qua
     from nova.web.server import App
     hub = quality
     rana, amara = M(hub, "rana"), M(hub, "dr-amara")
-    d = hub.create_record(rana, "Document", {"title": "Sterile field", "body": "Keep it sterile.", "keeper": "rana"})
+    d = make_doc(hub, rana, {"title": "Sterile field", "body": "Keep it sterile.", "keeper": "rana"})
     ref = f"Document/{d['id']}"
     run = open_run(hub, "dms-document", ref)
     hub.update_record(rana, ref, {"status": "review"})

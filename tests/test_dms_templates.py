@@ -14,7 +14,7 @@ import zipfile
 
 import pytest
 
-from conftest import M, item_for, snapshot_onto
+from conftest import M, item_for, snapshot_onto, make_doc
 from nova import filetext
 from nova.hub import Denied, Invalid
 from nova.integrations import collabora as cool
@@ -317,7 +317,7 @@ def release(hub, title: str, data: bytes, template: bool = True, name: str = "Br
     """A document in force (a template unless said): made as a draft by rana, reviewed and approved by dr-amara."""
     rana, amara = M(hub, "rana"), M(hub, "dr-amara")
     att = hub.add_file(rana, "Document", data, name, cool.mime_of(name.rsplit(".", 1)[-1]))
-    d = hub.create_record(rana, "Document", {"title": title, "keeper": "rana", "file": att, "template": template})
+    d = make_doc(hub, rana, {"title": title, "keeper": "rana", "file": att, "template": template})
     ref = f"Document/{d['id']}"
     if approve:
         run = open_run(hub, "dms-document", ref)
@@ -342,7 +342,7 @@ def test_a_released_template_is_filled_by_the_values_given_and_filed_as_a_new_dr
     f = fake()
     rana, amara = M(hub, "rana"), M(hub, "dr-amara")
     ref = release(hub, "Project brief", worksheet())
-    other = hub.create_record(rana, "Document", {"title": "Hand hygiene", "keeper": "rana"})
+    other = make_doc(hub, rana, {"title": "Hand hygiene", "keeper": "rana"})
     before = ids(hub)
     run = hub.engine.start(rana, "dms-template-fill", record=ref,
                            inputs={"title": "Brief for the clinic move", "for": f"Document/{other['id']}"})
@@ -414,7 +414,7 @@ def test_a_start_is_refused_in_words_unless_it_is_a_released_docx_template_and_c
     plain = release(hub, "Hand hygiene", worksheet(), template=False)
     draft = release(hub, "Draft brief", worksheet(), approve=False)
     pdf = release(hub, "Scanned brief", b"%PDF-1.4 x", name="Brief.pdf")
-    bare = hub.create_record(rana, "Document", {"title": "No file", "keeper": "rana", "template": True})
+    bare = make_doc(hub, rana, {"title": "No file", "keeper": "rana", "template": True})
     hub.records.update("Document", bare["id"], {**bare, "status": "released"})  # in force without a file: as no review would leave it
 
     def start(ref, who=rana, **inputs):

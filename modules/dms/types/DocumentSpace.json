@@ -1,0 +1,33 @@
+{
+  "remark": [
+    "A document space: a home for controlled documents (a quality manual's procedures, a department's forms). Every controlled",
+    "document is kept in a space (at its top) or in a folder of one, so a document is never loose, and the navigator lists the",
+    "spaces, then the open space's folders and documents. A space says what it is for; what it holds is its folders and",
+    "documents, not fields of it. Only a document controller makes a space or renames it: it decides where controlled",
+    "documents are kept, so it has a data class of its own (everyone reads it)."
+  ],
+  "id": "DocumentSpace",
+  "extends": "Record",
+  "key": "DSPACE",
+  "label": "Document space",
+  "plural": "Document spaces",
+  "data_class": "document-spaces",
+  "title": "{name}",
+  "order": 9,
+  "summary": "A place controlled documents are kept: a manual's procedures, a department's forms, with the folders and documents it holds.",
+  "field": [
+    {
+      "name": "name",
+      "label": "Name",
+      "required": true,
+      "max_length": 100
+    },
+    {
+      "name": "description",
+      "label": "What it is for",
+      "type": "markdown",
+      "max_length": 2000,
+      "help": "what the space holds, and who it is for"
+    }
+  ]
+}

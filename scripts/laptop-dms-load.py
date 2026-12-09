@@ -10,9 +10,9 @@ CLI's environment (database, secret, state), which `scripts/laptop-nova.sh --run
 
 * title: the file name without its extension; number: whatever dms assigns (the key, DOC-n); file: the file itself,
   kept as it is (never converted); body: a one-line note of the folder it came from and that it was loaded for a demo.
-* The folder structure is kept as a page tree when the wiki module is installed: a Document may sit under any page of
-  the core's Page tree, so each folder is a plain wiki page (in one space, ``--space``) and each Document sits under
-  its folder's page. Without the wiki, or with ``--tree none``, the folder path is in the body only.
+* Every Document is kept in a document space (``--space``, made once by the approver, a document controller). The folder
+  structure is kept as document folders in that space (made by the keeper): each Document is in its folder's document
+  folder. With ``--tree none`` the Documents are at the top of the space and the folder path is in the body only.
 * Idempotent: a file whose SHA-256 is already on a Document is skipped and reported (one left part-way, in draft or in
   review, is walked on to approved).
 * Nothing is converted: a file the Document refuses is reported, with the hub's reason, and the load goes on with the
@@ -57,46 +57,44 @@ class Walk:
     def __init__(self, hub, keeper: dict, approver: dict):
         self.hub, self.keeper, self.approver = hub, keeper, approver
 
-    # ---------------------------------------------------------------- the page tree
-    def tree_ready(self, space_name: str):
-        """The space the folder pages live in (made once), or None when this hub has no plain page to put them under."""
+    # ---------------------------------------------------------------- the space and its folders
+    def space_ready(self, space_name: str):
+        """The document space the load goes in (made once, by the approver: a document controller makes spaces)."""
         hub = self.hub
-        if not (hub.record_type("WikiPage") and hub.record_type("WikiSpace")):
-            return None
-        for r in hub.records.search("WikiSpace", limit=None):
+        for r in hub.records.search("DocumentSpace", limit=None):
             if r.get("name") == space_name:
                 return r
-        return hub.create_record(self.keeper, "WikiSpace", {
-            "name": space_name, "description": "Folders of documents loaded for the demo; each document sits under its folder."})
+        return hub.create_record(self.approver, "DocumentSpace", {
+            "name": space_name, "description": "Folders of documents loaded for the demo; each document is in its folder."})
 
-    def folder_page(self, space, parts: tuple[str, ...], made: dict) -> str | None:
-        """The wiki page of a folder (made with its parents, once), as a ref; None for the folder the load started in."""
+    def folder_of(self, space, parts: tuple[str, ...], made: dict) -> str | None:
+        """The document folder of a folder (made with its parents, once), as a ref; None for the folder the load started in."""
         if not parts:
             return None
         if parts in made:
             return made[parts]
-        up = self.folder_page(space, parts[:-1], made)
-        owner = up or f"WikiSpace/{space['id']}"
-        found = next((r for r in self.hub.records.search("WikiPage", limit=None)
+        up = self.folder_of(space, parts[:-1], made)
+        owner = up or f"DocumentSpace/{space['id']}"
+        found = next((r for r in self.hub.records.search("DocumentFolder", limit=None)
                       if r.get("title") == parts[-1] and (r.get("owned_by") or {}).get("reference", r.get("owned_by")) == owner), None)
         if found is None:
-            data = {"title": parts[-1], "body": f"A folder of documents loaded for the demo: {'/'.join(parts)}.",
-                    "keeper": self.keeper["id"], "owned_by": {"reference": owner}}
+            data = {"title": parts[-1], "owned_by": {"reference": owner}}
             if up:
                 data["parent"] = {"reference": up}
-            found = self.hub.create_record(self.keeper, "WikiPage", data)
-        made[parts] = f"WikiPage/{found['id']}"
+            found = self.hub.create_record(self.keeper, "DocumentFolder", data)
+        made[parts] = f"DocumentFolder/{found['id']}"
         return made[parts]
 
     # ---------------------------------------------------------------- one document
-    def file_document(self, path: Path, rel: Path, data: bytes, parent: str | None) -> str:
+    def file_document(self, path: Path, rel: Path, data: bytes, space, folder: str | None) -> str:
         hub = self.hub
         att = hub.add_file(self.keeper, "Document", data, path.name, content_type(path))
         where = "/".join(rel.parent.parts) or "(the folder it was loaded from)"
         rec = {"title": path.stem, "keeper": self.keeper["id"], "file": att,
                "body": f"From the folder {where}. Loaded for the demo."}
-        if parent:
-            rec["parent"] = {"reference": parent}
+        rec["owned_by"] = {"reference": folder or f"DocumentSpace/{space['id']}"}
+        if folder:
+            rec["parent"] = {"reference": folder}
         made = hub.create_record(self.keeper, "Document", rec)
         return f"Document/{made['id']}"
 
@@ -128,8 +126,8 @@ def main(argv=None) -> int:
     ap.add_argument("--approver", required=True,
                     help="the other person who approves and signs each (holds document-controller)")
     ap.add_argument("--tree", choices=("auto", "none"), default="auto",
-                    help="auto: a wiki page per folder when the wiki is installed; none: the folder path in the body only")
-    ap.add_argument("--space", default="Loaded documents", help="the wiki space for the folder pages (made once)")
+                    help="auto: a document folder per folder; none: every document at the top of the space, the folder path in the body only")
+    ap.add_argument("--space", default="Loaded documents", help="the document space the documents are kept in (made once)")
     ap.add_argument("--limit", type=int, default=0, help="load at most this many files (0: all)")
     ap.add_argument("--dry-run", action="store_true", help="say what would be done and write nothing")
     ap.add_argument("--no-warm", action="store_true", help="do not warm the sources index at the end")
@@ -164,10 +162,8 @@ def main(argv=None) -> int:
     files = files_in(root)
     if args.limit:
         files = files[:args.limit]
-    space = w.tree_ready(args.space) if args.tree == "auto" and not args.dry_run else None
-    if args.tree == "auto" and not args.dry_run and space is None:
-        print("no wiki here: the folder path goes in each body only")
-    made_pages: dict = {}
+    space = w.space_ready(args.space) if not args.dry_run else None
+    made_folders: dict = {}
     rows, refused = [], []
     for path in files:
         rel = path.relative_to(root)
@@ -186,8 +182,8 @@ def main(argv=None) -> int:
             rows.append(("would file", "-", "-", path.stem))
             continue
         try:
-            parent = w.folder_page(space, rel.parent.parts, made_pages) if space else None
-            ref = w.file_document(path, rel, data, parent)
+            folder = w.folder_of(space, rel.parent.parts, made_folders) if args.tree == "auto" else None
+            ref = w.file_document(path, rel, data, space, folder)
             have[sha] = hub.records.read(*ref.split("/", 1))
             status = w.walk(ref)
             rows.append(("filed", ref, status, path.stem))

@@ -709,13 +709,15 @@ def _documents(hub, owners) -> None:
     _grant(hub, "document-controller", owners)
     _grant(hub, "document-author", owners)
     me = ACTOR
+    space = hub.create_record(me, "DocumentSpace", {"name": "Company documents"})
     for number, title, rev, body in (
             ("SOW-001", "Statement of work", 2,
              "What we will do, what the client provides, how often we report and how a change is agreed."),
             ("POL-001", "Handling client data", 1,
              "Client data stays in the client's own environment. Work on copies only with the client's written "
              "agreement, and remove them when the work ends.")):
-        hub.create_record(me, "Document", {"title": title, "number": number, "revision": rev, "status": "released",
+        hub.create_record(me, "Document", {"owned_by": {"reference": f"DocumentSpace/{space['id']}"},
+                                           "title": title, "number": number, "revision": rev, "status": "released",
                                            "keeper": owners[0]["id"], "effective": "2026-09-01", "body": body})
 
 
