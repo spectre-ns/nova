@@ -226,6 +226,7 @@ def ensure_app(tw, name, display, image_ref, port, env, secret_env, size="medium
         tw.api("PUT", f"/api/workspaces/{name}/env", {"env": envlist}, ok=(200, 204))
         tw.api("PUT", f"/api/workspaces/{name}/launch", {"image": image_ref, "port": port}, ok=(200, 204))
         print(f"moved {name} to {image_ref.split('@')[-1][:19]}")
+        time.sleep(8)  # the phase of the old pod (a Failed one, say) is still shown for a moment
     # Start private first: a shared app's home is read-only, and Tapas then cannot make ~/.cache in a home that has no
     # such folder yet (the first start of a new person's first app fails with "read-only file system").
     tw.wait_running(name)
