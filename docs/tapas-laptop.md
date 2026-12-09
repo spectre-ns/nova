@@ -156,6 +156,19 @@ anchors from it. Note: `nova backup` today opens the hub the way every command d
 (`--backup-user` shows the failure). The web UI of the `nova` app is the other way in: sign in through Tapas, pick a
 demo person.
 
+**Load a folder of demo documents.** `scripts/laptop-dms-load.py` files every file under a folder as an approved,
+in-force controlled document (the `dms` module must be installed, and two people hold `document-author` and
+`document-controller`). It holds no data, takes the folder as an argument and refuses a hub that is not a demo:
+
+```sh
+scripts/laptop-nova.sh --run scripts/laptop-dms-load.py <folder> --keeper <person> --approver <other person> [--dry-run]
+```
+
+The keeper files each document and sends it for review; the approver signs it through the `dms-document` workflow. The
+folders become wiki pages in one space (the documents sit under them). A file whose SHA-256 is already on a document is
+skipped, so it is safe to run again. At the end it warms the sources index. Keep the folder out of the repository: it
+is the owner's material.
+
 **Reset the demo.** The laptop holds demo data only, so a reset drops it:
 
 ```sh

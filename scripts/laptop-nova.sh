@@ -6,6 +6,7 @@
 #   scripts/laptop-nova.sh backup ~/.local/share/nova/laptop/backups/2026-12-09
 #   scripts/laptop-nova.sh --root restore ~/.local/share/nova/laptop/backups/2026-12-09 --force   (as the root user)
 #   scripts/laptop-nova.sh --backup-user backup <dest>       (as the backup user, the same one the pod's schedule uses)
+#   scripts/laptop-nova.sh --run scripts/laptop-dms-load.py <folder> --keeper A --approver B   (a script, in this environment)
 #
 # Stop the twin's `nova` app first for init --force and restore, and restart it after. Nothing secret is printed.
 set -euo pipefail
@@ -31,6 +32,8 @@ case "$as" in
   backup) NOVA_DATABASE=$NOVA_BACKUP_DATABASE ;;
 esac
 export NOVA_DATABASE
+script=
+if [ "${1:-}" = --run ]; then script=${2:?--run takes a script}; shift 2; fi
 unset NOVA_LAPTOP_MONGO_ROOT
 # the app's own secret (the one tapas-local.sh gives the twin's `nova` app), made once
 if [ ! -s "$TWIN/nova.secret" ]; then
@@ -41,4 +44,5 @@ NOVA_SECRET=$(cat "$TWIN/nova.secret"); export NOVA_SECRET
 export NOVA_STATE=${NOVA_STATE:-$HOME/.local/share/nova/laptop/state}
 mkdir -p "$NOVA_STATE"
 cd "$root"
+if [ -n "$script" ]; then exec "$PY" "$script" "$@"; fi
 exec "$PY" -m nova.cli "$@"
