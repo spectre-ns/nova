@@ -83,9 +83,10 @@ reach: SBIR.gov, the web, Google Drive, GitHub and the wiki. This replaces the d
   documents never go into a web search.
 - **Real OpenTeams values live in the running Nova only** (its database), never in this public repo. The
   `overlays/openteams` example keeps its demo values.
-- **Powershift, through its guide** (2026-12-09). The Tapas is powershift, and Nova is deployed the way its
-  `/llms.txt` says: a coding agent signs in as the owner account once a holder approves, and secrets and sharing are
-  set in the browser. This replaces "local first": a local Tapas is kept only for what needs admin rights (Phase 4I).
+- **Powershift, through its guide** (2026-12-09). The Tapas is powershift, and Nova is deployed the way its `/llms.txt`
+  says: a coding agent signs in as the owner account once a holder approves, and secrets and sharing are set in the
+  browser. This replaces "local first": a local twin of powershift runs the test loop and what needs admin rights (Phase
+  4I).
 - **The image on GitHub's registry** (2026-12-09). CI publishes Nova's image publicly at `ghcr.io/spectre-ns/nova`, from
   `main` only, with a build attestation, and the apps name it by digest (Phase 4B). Publishing the first image waits for
   the owner's go-ahead.
@@ -97,9 +98,9 @@ reach: SBIR.gov, the web, Google Drive, GitHub and the wiki. This replaces the d
   its own (Phase 10).
 - **A test loop with a person only at the end** (2026-12-09). A coding agent can deploy through Tapas's API but can't
   open an app: Tapas never lets an API token act as a viewer (Tapas `internal/gateway/proxy/tickets.go:102-112`). So the
-  agent tests Nova on a local Tapas at the commit powershift runs, signed in as test users. On powershift it reads
-  Nova's own self-check in the app's log, and a person runs a short checklist before production takes a release
-  (Development and releases).
+  agent tests Nova on a local twin of powershift, with the same Tapas, settings and kind of sign-in, signed in as test
+  users. On powershift it reads Nova's own self-check in the app's log, and a person runs a short checklist before
+  production takes a release (Development and releases).
 
 **Still open**
 - **The first image:** the go-ahead to publish it to `ghcr.io/spectre-ns/nova` (Phase 4B).
@@ -132,7 +133,7 @@ browser ── powershift's gateway (OpenTeams sign-in, TLS) ── https://apps
   Tapas chat (pi) and agents ── Tapas /mcp ── connector "nova": the person's Keycloak token, internal host ──┘
 
   developer's computer: coding agent ── powershift's guide (/llms.txt), signed in as nova-service ──► Tapas API
-                        local Tapas at powershift's commit ◄── browser suite, signed in as test users (Phase 4I)
+                        local twin of powershift ◄── browser suite, signed in as test users (Phase 4I)
   GitHub: main ──► Actions ──► ghcr.io/spectre-ns/nova (public, by digest) ──► nova-staging, then nova
 
   Production is shared once powershift is in subdomain mode: https://<owner>-nova.apps.powershift.openteams.app/
@@ -447,6 +448,8 @@ command of Nova's own. The guide's steps:
 **What powershift is known to do** (read 2026-12-09, through its API signed in as a person, and from its public pages):
 - **Version:** Tapas v0.5.13 at commit `00de5b8b` (`/api/info`), the commit this plan's Tapas lines come from. Its API
   docs page is off; `/api/openapi.json` is public.
+- **Sign-in** is only through Keycloak, labelled "OpenTeams" (realm `nebari` at `keycloak.powershift.openteams.app`;
+  `/api/auth/options`). There are no local accounts.
 - **Apps are served by path, on an apps host:** `https://apps.powershift.openteams.app/u/<owner>/<app>/`.
   - Every app shares that one origin.
   - The name `*.apps.powershift.openteams.app` already reaches the same gateway, but its certificate doesn't cover
@@ -645,6 +648,8 @@ writes it down in `docs/tapas.md`. Anything that differs from this plan is a che
   whether people's chats are remembered is powershift's setting, and the plan asks for it to be off.
 - **The data namespace,** only if the owner picks it over Atlas (A): the chart, and `nova-data` in
   `networkPolicy.egress.allowNamespaces`.
+- **Its Helm values, with the secrets taken out,** so the local twin runs with the same settings (I). They are kept on
+  the developer's computer, never in this repo, and asked for again when powershift changes them.
 
 **H. Docs.**
 - `docs/tapas.md` covers:
@@ -655,19 +660,37 @@ writes it down in `docs/tapas.md`. Anything that differs from this plan is a che
   - the asks in G.
 - `AGENTS.md` says that deploying goes through the guide, and that an agent never handles secret values.
 
-**I. A local Tapas at powershift's commit: the test loop's first stage** (`make up` in a separate worktree of the Tapas
-repo)
+**I. A local twin of powershift: the test loop's first stage** (`make up` in a separate worktree of the Tapas repo)
 - **The same Tapas.** The worktree is checked out at the commit powershift runs (`/api/info`; `00de5b8b` today), and
-  moved when powershift upgrades. Like powershift, it serves apps by path on an apps host
-  (`http://apps.localhost:8090/u/<owner>/<app>/`), has the Container image template, and runs Tapas's own gateway,
-  sign-in and network policies.
-- **Settings:** `JAVO_KEYCLOAK=1` (a test Keycloak, realm `javo`) and `JAVO_HTTP_PORT=8090`. Never ports 8080, 9980 or
+  moved when powershift upgrades. Tapas's source isn't changed, and nothing is pushed to nebari-dev.
+- **The same settings.** After `make up`, `scripts/tapas-twin.sh` applies powershift's Helm values (G) over the local
+  release with Helm, changing only what must differ (below). Until the values come, it sets what powershift shows a
+  signed-in person: path mode on an apps host, the templates, sizes, idle stop and storage.
+- **The same kind of sign-in.** Keycloak is the only sign-in, labelled "OpenTeams", as on powershift. Local sign-in is
+  turned off (`config.auth.local.enabled: false`).
+- **Settings for `make up`:** `JAVO_KEYCLOAK=1` (the test Keycloak) and `JAVO_HTTP_PORT=8090`. Never ports 8080, 9980 or
   11434 (`AGENTS.md`).
-- **Accounts,** each with a password Tapas's scripts generate into a file (mode 0600) and never print:
-  - `nova-service`, a local account (`scripts/install/ensure-local-user.sh`), owns the apps, as on powershift;
-  - `alice` and `bob`, the test Keycloak's people, are the testers. They sign in through Keycloak, as people sign in to
-    powershift through OpenTeams, so their MCP tokens match their Tapas names (Phase 3A);
-  - `carol`, a local account the apps aren't shared with.
+- **Accounts,** all in the test Keycloak, each with a password generated into a file (mode 0600) and never printed.
+  Tapas's scripts make `alice` and `bob`; ours adds the others through Keycloak's admin API:
+  - `nova-service` owns the apps, as on powershift;
+  - `alice` and `bob` are the testers, and their MCP tokens match their Tapas names as on powershift (Phase 3A);
+  - `carol` is someone the apps aren't shared with.
+- **A parity check,** `scripts/tapas-parity.py`, runs before each use. It reads what any signed-in person can read on
+  both: `/api/info`, `/api/auth/options`, `/api/templates`, `/api/sizes`, `/api/idle-stop`, `/api/storage`,
+  `/api/storage/placement`, `/api/environments`, `/api/connectors`, `/api/engines`, `/api/plans`, `/api/ai/status` and
+  `/api/chat/status`. With the hosts taken out, any difference stops the loop until the twin is fixed. powershift's side
+  is read during the agent's approved sign-in, and kept on the developer's computer with its date. It is read again when
+  powershift's commit changes.
+- **What can't be the same,** listed in `docs/tapas.md` and checked by stages B and C of Phase 8:
+  - hosts and TLS: `http://javo.localhost:8090` and `http://apps.localhost:8090` instead of HTTPS, so cookies aren't
+    marked Secure;
+  - the cluster: k3s in a container instead of powershift's on AWS, with another network plugin, storage and nodes.
+    Tapas checks at start that NetworkPolicy is enforced, on both;
+  - who stands behind sign-in: the test Keycloak has plain passwords, where powershift's may send people on to
+    OpenTeams' own accounts and ask for MFA;
+  - the outside network, and the real Google Workspace.
+- **A twin in the cloud,** with powershift's chart and values on a cluster like its own, is the next step only if one of
+  these differences hides a failure that staging finds. It needs the owner's go-ahead.
 - **The image** is built from the working tree by `scripts/tapas-local.sh` and pushed only to the local registry every
   Tapas checkout shares (`localhost:5001`). It is never published.
 - **The apps** are made and moved by digest with the same API calls as on powershift (C, F), by the script, as
@@ -678,14 +701,12 @@ repo)
   Here the script also sets the secrets and the sharing through the API, because every value is made up: a random
   `NOVA_SECRET`, and sharing with `alice` and `bob`. For an agent walk on Anthropic, the script copies the key from the
   developer's key file into the app's secret, never printing it. On powershift both stay in the browser (D).
-- **The browser suite,** `tests/tapas/`, signs in as each test user the way Tapas's own end-to-end tests do
-  (`test/e2e/e2e_test.go:251-269`) and runs Phase 8A. It uses Playwright, in a venv of its own like the videos'
-  (`marketing/videos/README.md`), outside Nova's runtime. It is skipped unless `NOVA_TAPAS_LOCAL` names the local Tapas.
+- **The browser suite,** `tests/tapas/`, signs in as each test user through Keycloak, the way Tapas's own end-to-end
+  tests do (`test/e2e/oidc_test.go:68`), and runs Phase 8A. It uses Playwright, in a venv of its own like the videos'
+  (`marketing/videos/README.md`), outside Nova's runtime. It is skipped unless `NOVA_TAPAS_LOCAL` names the twin.
 - **What needs admin rights** is set here too, as powershift's admins would: the connector (Phase 5A), subdomain mode on
-  `apps.localhost`, through our own values, and the `nova-data` chart if it is picked.
-- **It is a test bed only:** Mongo on the machine's disk, no TLS, and a privileged k3s container. It can't show
-  powershift's OpenTeams sign-in, certificates, outbound network or real Google Workspace (Phase 8B, 8C).
-- Tapas's source isn't changed, and nothing is pushed to nebari-dev.
+  `apps.localhost`, and the `nova-data` chart if it is picked.
+- **It is a test bed only:** Mongo on the machine's disk, and a privileged k3s container.
 
 ## Phase 5: Tapas as Nova's chat, through MCP; Nova's chat removed (branch `mcp-chat`, after Phases 3 and 4)
 
@@ -978,7 +999,7 @@ In Tapas it runs on real data:
 
 Three stages, in order. The agent runs the first two, and a person runs the third (Development and releases).
 
-**A. On the local Tapas, by the browser suite** (Phase 4I)
+**A. On the local twin of powershift, by the browser suite** (Phase 4I)
 - Install: `nova-staging` made from the local image by digest, `Running`, its self-check passed, and it opens under its
   prefix with the demo made.
 - The picker: a tester picks a demo person, no agent is offered, and signing out clears the pick.
@@ -1001,7 +1022,7 @@ Three stages, in order. The agent runs the first two, and a person runs the thir
   - a request for a catalog approved;
   - a wheel with a bad hash refused.
 - A backup taken, then restored into a scratch database.
-- Tapas's chat against Nova's MCP (the connector added as the local Tapas's admin):
+- Tapas's chat against Nova's MCP (the connector added as the twin's admin):
   - a person's MCP calls land on the same member as their visits;
   - `alice` and `bob` each see their own records;
   - a `people_only` class is withheld;
@@ -1232,8 +1253,8 @@ the owner's go-ahead.
 
 **The test loop** (2026-12-09). From a change to a release, the agent works alone until the last step:
 1. **Nova's tests,** targeted, as now.
-2. **The local Tapas** (Phase 4I). When a change touches sign-in, the prefix, the image, the start script, sharing or
-   MCP, the browser suite runs before the merge (Phase 8A).
+2. **The local twin of powershift** (Phase 4I), once its parity check passes. When a change touches sign-in, the prefix,
+   the image, the start script, sharing or MCP, the browser suite runs before the merge (Phase 8A).
 3. **Merge,** and CI publishes the image from `main`.
 4. **Staging, through powershift's API.** The agent moves `nova-staging` to the new digest and reads the self-check
    (Phase 4F, 8B). On a failure, staging goes back to the last digest that passed, and the fix starts again at step 1.
@@ -1311,7 +1332,8 @@ runs step 4 without asking. The agent reports each digest with the steps it pass
 - **Phase 4:**
   - new tests for the backup tick: it runs as the backup user, keeps the set number, and calls rclone (a fake one on
     `PATH`) without a key on its command line; its archive restored;
-  - `scripts/tapas-local.sh` on the local Tapas at powershift's commit: the image pushed to the local registry only,
+  - `scripts/tapas-parity.py`: a changed template, size or sign-in option stops the run; the hosts are ignored;
+  - `scripts/tapas-local.sh` on the local twin: the image pushed to the local registry only,
     both apps made by digest, the browser suite green (Phase 8A), and the app moved back after a self-check that fails
     on purpose (an image with a module's file changed);
   - the guide followed on powershift for `nova-staging`: made with an image from CI by digest, `Running`, its self-check
