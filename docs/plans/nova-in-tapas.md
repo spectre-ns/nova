@@ -61,7 +61,7 @@ browser ── Tapas gateway (Keycloak sign-in, sharing, X-Tapas-* headers)
 | Tapas templates | packaged Nova: pinned image, pull secrets, HTTP readiness | admin `PUT /api/templates/nova` |
 | Tapas secrets | Mongo URLs, `NOVA_SECRET`, model keys, Google key, GitHub read token | bound by name to the app |
 | Tapas app log view | Nova's stdout logs | built in |
-| Nebari Longhorn backups | Mongo volume backups | Mongo PVC on Longhorn |
+| Cluster persistent disks | Mongo's volume | the cluster's default StorageClass (gp3 EBS on AWS), never Longhorn |
 | Nebari llm-serving-pack | in-cluster models (optional) | Nova's `litellm/<model>` provider; its namespace in `allowNamespaces` |
 | Anthropic | hosted agents (Opus) | key as a Tapas secret (public internet egress is allowed) |
 | SearXNG (ours, in `nova-data`) | web search for the scout agent | Nova's existing `searxng` search provider |
@@ -69,7 +69,8 @@ browser ── Tapas gateway (Keycloak sign-in, sharing, X-Tapas-* headers)
 Not usable without Tapas changes, so they become maintainer notes (Phase 7): the model proxy (private agent apps only,
 `internal/gateway/apps/apiaccess.go:138`); connectors called from an app (`internal/connectors/caller.go:65`) or
 with an organization token; Tapas's backup bucket; a writable home for shared apps (`workspace/plan.go:216`).
-Nebari has no shared MongoDB or S3 service.
+Nebari has no shared MongoDB or S3 service, and its Longhorn is not a safe home for the database (Phase 2), so backups
+are our own.
 
 **Install requirement (Tapas Helm values):** subdomain app addresses (`<owner>-nova.apps.<domain>`). With the
 default path-on-UI-host mode a shared app opens only for its owner (`authz/open.go:47`); subdomain mode also gives
@@ -135,7 +136,19 @@ Check-in after Phase 1.
   `ping` and `rs.initiate` in an authenticated setup Job (today's probe calls `rs.status()` with no credentials and
   would fail once auth is on); per-app users (readWrite `nova_<app>`; insert+find on `nova_<app>_anchors`);
   NetworkPolicy admitting only Nova's pods (namespace label `javo.nebari.dev/managed=true` and pod label
-  `javo.nebari.dev/owner=<owner>`) on 27017; Longhorn storage; pack metadata.
+  `javo.nebari.dev/owner=<owner>`) on 27017; pack metadata.
+- **Storage, not Longhorn.** Nebari's Longhorn keeps its replicas on the nodes' own disks, which are deleted with the
+  node: a `nic deploy` that rolled the storage nodes lost every Longhorn volume on a real cluster
+  (nebari-dev/nebari-infrastructure-core#572, open). Since 2026-11-03 Nebari no longer installs Longhorn on AWS by
+  default (#756; a later release removes it there) and makes gp3 EBS the default class. The chart takes
+  `storageClassName` (empty: the cluster's default), and `docs/tapas.md` says to pick a class whose disks outlive the
+  nodes: gp3 EBS on AWS, the cloud's own disks on GCP and Azure, the provider's CSI class (`hcloud-volumes`) where
+  Longhorn is still the default (Hetzner, existing clusters). A gp3 disk stays in one availability zone, so Mongo
+  reschedules only inside it; one member is accepted for now.
+- **Backups of our own.** A CronJob in `nova-data` runs `mongodump --oplog --gzip --archive` as a `backup`-role user
+  (a consistent copy of the replica set, attached files included) and uploads it to a bucket the admin names at
+  install (S3 or S3-compatible; credentials in a Secret in `nova-data`), keeping a set number. CSI volume snapshots
+  may be added where the cluster has a snapshot class, but the dump is the backup.
 - `deploy/tapas/searxng/` (same namespace): SearXNG with the `json` format on (`nova/internet.py` needs it), its
   limiter off, a generated secret key, NetworkPolicy admitting only Nova's pods. `NOVA_SEARCH_URL` (new, read by
   `web_access.config`) means provider `searxng` at that address, so the address is not written into a pack;
@@ -151,7 +164,8 @@ Check-in after Phase 1.
   `apiAccess: None`, `NOVA_TAPAS_OWNER`, `NOVA_SEARCH_URL`, `NOVA_ALLOW_INTERNET=1`) and sharing (`PUT …/sharing`). With an admin
   token it also writes the template.
   Idempotent; prints the app URL.
-- `docs/tapas.md`: install, upgrade (template image bump), backups, each secret.
+- `docs/tapas.md`: install (choosing the storage class), upgrade (template image bump), backups and restore, each
+  secret.
 - Local test bed: Tapas `deploy/compose` (k3s) with `JAVO_PORT=8090` in its gitignored `.env`, subdomain mode, a
   local registry. Nothing pushed to nebari-dev/tapas; no image published to ghcr.io without asking.
 
@@ -276,12 +290,14 @@ Check-in after Phase 4.
 
 On the k3s Tapas: Mongo chart installed; template and `nova tapas deploy`; the owner's first visit makes them
 owner; an invited second user binds by email; an uninvited user gets the 403 page; sharing to a group; forms, chat
-and live updates work on the subdomain; an app restart keeps everything; Mongo refuses other users' pods; a workflow
+and live updates work on the subdomain; an app restart keeps everything; Mongo refuses other users' pods; a backup
+is taken and restored into a scratch database; a workflow
 walked with agents on Anthropic; Drive files linked and read, and a chat question answered from Drive, against
 the fake Google server and then the real Workspace once delegation is granted, with two people seeing different
 search results; the Phase 4 SBIR month run
 end to end. Then merge `tapas-app` to main and push, and install on the real Nebari cluster: an admin adds the
-template and the Tapas Helm values, then `nova tapas deploy` and the same checks against the real Keycloak and Workspace.
+template and the Tapas Helm values, then `nova tapas deploy` and the same checks against the real Keycloak and Workspace,
+plus Mongo's node drained and replaced with its data kept, and a backup landing in the bucket.
 
 ## Phase 6 (separate approval): Nova as a Tapas connector
 
@@ -301,7 +317,9 @@ seccomp blocks user namespaces for app sandboxes; no MCP tool to create an app; 
 - 1B: `tests/test_rules.py` anchor/backup cases, `tests/test_cli_overlay.py`, new Mongo-anchor tests.
 - 1C: sandbox tests with the boundary forced off.
 - 1E (if built): prefix tests on `make_handler` (port 0) and `tests/test_answer_in_browser.py` behind a prefixing proxy.
-- Phase 2: `nova tapas deploy` against a fake Tapas API; `helm lint` and `helm template` on the chart.
+- Phase 2: `nova tapas deploy` against a fake Tapas API; `helm lint` and `helm template` on the chart, with
+  `storageClassName` set and empty; the backup CronJob run once against a local S3 store (MinIO) on the test bed, and
+  its archive restored.
 - Phase 3: `tests/test_outside.py`, `tests/test_source_agents.py`, new `tests/test_drive.py` with a fake Google
   server (like `tests/fake_github.py`) that answers per impersonated person: a link to a file the person can't open
   is refused; a linked file is read as its linker; a linker who lost access gives a named gap, not an error; chat
