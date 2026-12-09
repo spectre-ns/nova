@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 IMAGE = os.environ.get("NOVA_TEST_IMAGE", "nova:local")
+PUBLIC = "https://apps.example.org/u/owner/nova"
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -57,16 +58,18 @@ def _listening(name: str) -> dict:
 
 
 @pytest.fixture(scope="module")
-def container():
+def container(tmp_path_factory):
     name = f"nova-image-test-{secrets.token_hex(4)}"
     port = _free_port()
     secret = secrets.token_hex(16)
+    # Tapas mounts a shared app's home read-only (and ~/.cache with it): HOME here is a folder nothing may write in
+    home = tmp_path_factory.mktemp("readonly-home")
+    home.chmod(0o755)
+    # Tapas mode, as the app runs: the anchors are not given, so the start script makes the anchors database and its user
     args = ["run", "-d", "--name", name, "--user", "150000:100", "--read-only", "--tmpfs", "/tmp",
-            "--tmpfs", "/scratch", "-p", f"127.0.0.1:{port}:8200", "-e", f"NOVA_SECRET={secret}", "-e", "NOVA_DEMO=1",
-            "-e", "NOVA_OVERLAY=openteams"]
-    if "mongodb" not in (ROOT / "nova" / "track.py").read_text():
-        # until Nova reads a Mongo URL in NOVA_ANCHORS (the anchors lane), the anchors go to a file under /tmp
-        args += ["-e", "NOVA_ANCHORS=/tmp/nova-state/track.anchors"]
+            "--tmpfs", "/scratch", "-v", f"{home}:/home/tapas:ro", "-e", "HOME=/home/tapas",
+            "-p", f"127.0.0.1:{port}:8200", "-e", f"NOVA_SECRET={secret}", "-e", "NOVA_DEMO=1", "-e", "NOVA_OVERLAY=openteams",
+            "-e", "NOVA_AUTH=tapas", "-e", f"NOVA_PUBLIC_URL={PUBLIC}", "-e", "NOVA_DEMO_PICKER=1"]
     _docker(*args, IMAGE)
     try:
         deadline = time.time() + 240
@@ -78,7 +81,7 @@ def container():
             if _docker("inspect", "-f", "{{.State.Running}}", name, check=False).stdout.strip() != "true":
                 break
             time.sleep(2)
-        yield {"name": name, "port": port, "secret": secret}
+        yield {"name": name, "port": port, "secret": secret, "home": home}
     finally:
         _docker("rm", "-f", name, check=False)
 
@@ -119,6 +122,17 @@ def test_the_demo_is_made_and_the_self_check_line_is_in_the_log(container):
     assert not [f for f in failed if f != "outside hosts"], log[-2000:]
     assert container["secret"] not in log
     assert not re.search(r"mongodb://[^\s'\"]*:[^\s'\"@]+@", log)
+    # this start made the demo (its own mongod, a new init), so the checks that write ran: pages as a demo person, and an item
+    assert re.search(r"^nova selfcheck: note: demo pages: \d+ pages carry the prefix /u/owner/nova$", log, re.M), log[-2000:]
+    assert re.search(r"^nova selfcheck: note: demo item: the \S+ agent walked one demo item on \S+$", log, re.M), log[-2000:]
+
+
+def test_the_anchors_are_in_mongo_and_nothing_was_written_under_home(container):
+    log = _docker("logs", container["name"], check=False)
+    text = log.stdout + log.stderr
+    assert "NOVA_ANCHORS must be" not in text and "SetupError" not in text
+    assert not list(container["home"].iterdir())  # the read-only home: not a file, not even ~/.cache
+    assert "Read-only file system" not in text and "Permission denied" not in text
 
 
 def test_a_stop_shuts_nova_then_searxng_then_mongod_down(container):

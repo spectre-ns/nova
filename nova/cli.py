@@ -211,6 +211,8 @@ def cmd_serve(args):
     start_clock(hub, args.tick_interval)
     if args.agents:
         start_agent_loop(hub, args.agent_interval)
+        from . import selfcheck  # the read-only checks again every hour, the same lines to the log
+        selfcheck.start_hourly(args.port, args.selfcheck_interval)
     wopi_hosts = tuple(args.wopi_host or ())
     if any(h in ("0.0.0.0", "::", "") for h in wopi_hosts):
         raise SystemExit("--wopi-host names one address (the docker bridge, say), never every address")
@@ -512,7 +514,7 @@ def cmd_member(args):
 
 def cmd_selfcheck(args):
     from . import selfcheck
-    raise SystemExit(selfcheck.main(port=args.port))
+    raise SystemExit(selfcheck.main(port=args.port, fresh=args.fresh))
 
 
 def cmd_verify(args):
@@ -1174,6 +1176,9 @@ def main(argv=None):
                    help="also listen here, for Collabora's WOPI calls only (e.g. the docker bridge, 172.17.0.1)")
     p.add_argument("--agents", action="store_true", help="also run the agents in this process, as work appears")
     p.add_argument("--agent-interval", type=float, default=30.0, help="seconds between agent rounds when idle")
+    p.add_argument("--selfcheck-interval", type=float, default=3600.0,
+                   help="with --agents: seconds between the self-check's read-only checks, written to the log; 0 turns "
+                        "it off")
     p.add_argument("--tick-interval", type=float, default=60.0, help="seconds between ticks (scheduled work, overdue items); 0 turns it off")
     p.add_argument("--job-workers", type=int, default=3,
                    help="threads that run block automations outside the requests that make them ready; 0 runs "
@@ -1313,6 +1318,9 @@ def main(argv=None):
     p.set_defaults(fn=cmd_import)
     p = sub.add_parser("selfcheck", help="check that this install works, in one line for the log (reads only)")
     p.add_argument("--port", type=int, default=int(os.environ.get("NOVA_PORT") or 8200), help="Nova's port (default 8200)")
+    p.add_argument("--fresh", action="store_true",
+                   help="this start made the demo (its own database, a new `nova init`): the checks that write to a demo "
+                        "may run; without it a demo is written nothing")
     p.set_defaults(fn=cmd_selfcheck)
     p = sub.add_parser("verify", help="verify the track")
     p.set_defaults(fn=cmd_verify)

@@ -6,15 +6,15 @@
 # once that port takes connections. Once Nova answers, `nova selfcheck` writes its one line to the log. A stop (SIGTERM)
 # stops Nova, then SearXNG, then mongod.
 #
-# It runs as any uid, with a read-only root: it writes only to /tmp and /scratch. No password or key is ever printed;
-# passwords are made here and handed to Nova in its environment only.
+# It runs as any uid, with a read-only root: it writes only to /tmp and /scratch, never under $HOME (Tapas mounts a shared
+# app's home, and ~/.cache, read-only): HOME and every cache and config folder of the programs here are set under /tmp
+# below. No password or key is ever printed; passwords are made here and handed to Nova in its environment only.
 #
 # Settings (environment):
 #   NOVA_DATABASE        a MongoDB URL; when set, no mongod is started (a database outside the pod)
 #   NOVA_ANCHORS         the track's anchors; made here when mongod runs here and it is unset
 #   NOVA_OVERLAY         the overlay `nova init --if-new` sets up (a name under overlays/, or a path)
 #   NOVA_DEMO=1          init with --demo
-#   NOVA_INSTALL_MODULES modules to install beyond the overlay's (not yet read by `nova init`: said in the log)
 #   NOVA_PORT            Nova's port (8200)
 set -u
 
@@ -28,6 +28,15 @@ if [ -d /scratch ] && [ -w /scratch ]; then SCRATCH=/scratch; else SCRATCH=/tmp;
 RUN="/tmp/nova-run"
 mkdir -p "$RUN" "${NOVA_STATE:-/tmp/nova-state}"
 export NOVA_STATE="${NOVA_STATE:-/tmp/nova-state}"
+
+# Nothing under $HOME: whatever it is set to here (a read-only mount), the programs started below find their home, cache,
+# config and data folders under /tmp. SearXNG, Python, pixi and rclone read these (XDG_*, PIXI_HOME, RCLONE_*, PIP_*).
+export HOME="$RUN/home" XDG_CACHE_HOME="$RUN/cache" XDG_CONFIG_HOME="$RUN/config" XDG_DATA_HOME="$RUN/data" \
+    XDG_STATE_HOME="$RUN/xdg-state" XDG_RUNTIME_DIR="$RUN/runtime" PIXI_HOME="$RUN/pixi" PIXI_CACHE_DIR="$RUN/cache/pixi" \
+    RATTLER_CACHE_DIR="$RUN/cache/rattler" PIP_CACHE_DIR="$RUN/cache/pip" PYTHONUSERBASE="$RUN/pyuser" \
+    RCLONE_CONFIG="$RUN/config/rclone.conf" RCLONE_CACHE_DIR="$RUN/cache/rclone" MPLCONFIGDIR="$RUN/cache/mpl"
+mkdir -p "$HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$XDG_RUNTIME_DIR" "$PIXI_HOME"
+chmod 700 "$XDG_RUNTIME_DIR"
 
 MONGO_PID="" SEARX_PID="" NOVA_PID="" CHECK_PID=""
 
@@ -102,16 +111,22 @@ SEARX_PID=$!
 export NOVA_SEARCH_URL="${NOVA_SEARCH_URL:-http://127.0.0.1:$SEARX_PORT}"
 
 # ------------------------------------------------------------------------------------------ 3. nova init
+# FRESH: this start made the demo (mongod here, and `nova init` set up a new organization), so the self-check may write to
+# it. A demo kept from an earlier start, in a database outside the pod, is written nothing.
+FRESH=()
 if [ -n "${NOVA_OVERLAY:-}" ]; then
     DEMO=()
     [ "${NOVA_DEMO:-}" = "1" ] && DEMO=(--demo)
     say "nova init --if-new --overlay $NOVA_OVERLAY ${DEMO[*]:-}"
-    nova init --if-new --overlay "$NOVA_OVERLAY" "${DEMO[@]}" || fail "nova init failed"
+    nova init --if-new --overlay "$NOVA_OVERLAY" "${DEMO[@]}" > "$RUN/init.out" 2>&1
+    INIT_CODE=$?
+    cat "$RUN/init.out"
+    [ "$INIT_CODE" -eq 0 ] || fail "nova init failed"
+    if [ -n "$MONGO_PID" ] && [ "${NOVA_DEMO:-}" = "1" ] && grep -q " is set up in the database " "$RUN/init.out"; then
+        FRESH=(--fresh)
+    fi
 else
     say "NOVA_OVERLAY is not set: no organization is set up here"
-fi
-if [ -n "${NOVA_INSTALL_MODULES:-}" ]; then
-    say "NOVA_INSTALL_MODULES is set, but nova init takes no module list yet: the overlay's own modules are installed"
 fi
 
 # ----------------------------------------------------------------------------- 4. Nova, last, and 5. selfcheck
@@ -128,7 +143,7 @@ PY
         sleep 0.5
     done
     exit 1
-) && nova selfcheck --port "$PORT" &
+) && nova selfcheck --port "$PORT" "${FRESH[@]}" &
 CHECK_PID=$!
 
 # ------------------------------------------------------------------------------------------- 6. until a stop

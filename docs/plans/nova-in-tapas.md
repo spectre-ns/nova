@@ -409,8 +409,8 @@ Today there are four formats of Nova's own:
   None of these is part of Nova's runtime, and `AGENTS.md` says so.
 - **The start script,** `scripts/tapas-start.sh`, is the image's command. It:
   1. starts mongod on `127.0.0.1` while no `NOVA_MONGO_URL` is set (Phase 4A), and SearXNG on `127.0.0.1:8888`;
-  2. runs `nova init --if-new`, with the overlay from `NOVA_OVERLAY`, the modules from `NOVA_INSTALL_MODULES`, and
-     `--demo` where `NOVA_DEMO=1`;
+  2. runs `nova init --if-new`, with the overlay from `NOVA_OVERLAY` (the overlay decides the modules), and `--demo`
+     where `NOVA_DEMO=1`;
   3. runs `nova serve --agents` on 8200, the port the app names (Phase 4C). Nova's guard against 8080
      (`FORBIDDEN_PORTS`, `server.py:94`) stays: the trial ran on a template fixed on 8080 and had to lift it;
   4. runs `nova selfcheck` once Nova answers (below);
@@ -430,8 +430,11 @@ Today there are four formats of Nova's own:
     matched `NOVA_PUBLIC_URL`. Outside a demo hub, the pages aren't fetched (below).
   - **On a demo hub (staging), also:** the demo is made; pages fetched as a demo person through the picker, under the
     prefix `NOVA_PUBLIC_URL` names, have every link, form action, script and stylesheet start with it; and one demo item
-    is walked by its agent on the model its profile names (in Hermes, once Phase 10 is in). The demo is made again at
-    the next start, so these writes are lost.
+    is walked by its agent on the model its profile names (in Hermes, once Phase 10 is in).
+  - **These two write** (a stored demo pick, a work item done), so they run only when this start made the demo: its own
+    mongod in the pod and a new `nova init`. The start script knows, and passes `--fresh` to `nova selfcheck`. A demo kept
+    across restarts in an outside Mongo (the laptop's `nova` app) is written nothing: the pages are not fetched as a demo
+    person and no item is walked, and the line says so.
   - **Outside a demo hub** it writes nothing: no record, no access request. It sends no `X-Tapas-*` headers, and renders
     no page as anyone.
   - **Its result** is one line: `nova selfcheck: passed` with the commit the image was built from, or `nova selfcheck:
@@ -583,7 +586,7 @@ writes it down in `docs/tapas.md`. Anything that differs from this plan is a che
     account's Tapas name (`/api/me`) and the app's name. Once the app is made, the agent compares it with the address
     Tapas gives the app (`status.url`). If they differ, it sets the value Tapas gives and the app restarts. It checks
     again after every move (F), and when powershift moves to subdomain mode (G);
-  - `NOVA_OVERLAY`, `NOVA_INSTALL_MODULES` and `NOVA_CATALOGS`;
+  - `NOVA_OVERLAY` and `NOVA_CATALOGS`;
   - `NOVA_SEARCH_URL` and `NOVA_ALLOW_INTERNET=1`;
   - `NOVA_ALLOW_EXTERNAL_MODELS=1`, so agents may use Anthropic where the organization approved it for them;
   - for staging only, `NOVA_DEMO=1` and `NOVA_DEMO_PICKER=1` (Phase 3A);

@@ -45,7 +45,8 @@ def plain_path(value) -> str:
     return v
 
 
-def _loopback(peer: str) -> bool:
+def is_loopback(peer: str) -> bool:
+    """Whether ``peer`` (the address the listener saw the connection come from) is this machine."""
     import ipaddress
     try:
         return ipaddress.ip_address(str(peer or "").strip()).is_loopback
@@ -73,7 +74,7 @@ _bare = False  # a request from the gateway came with no prefix (subdomain mode)
 
 def _note(prefix: str, peer: str) -> None:
     global _bare
-    if _loopback(peer):
+    if is_loopback(peer):
         return
     if not prefix:
         _bare = True

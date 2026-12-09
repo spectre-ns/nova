@@ -1,0 +1,139 @@
+# Nova as a Tapas app
+
+Nova can run as an app on Tapas (the platform behind powershift): Tapas signs people in and sends their name in headers,
+Nova keeps nothing on disk, and every address Nova writes carries the prefix Tapas serves it under. This page is how it
+is set up and how to read it. The plan, with the reasons, is `docs/plans/nova-in-tapas.md` (Phase 3 is what is here); the
+local twin, and the laptop's data services behind it, are in `docs/tapas-laptop.md`.
+
+Turning it on is one setting, `NOVA_AUTH=tapas`. Without it Nova is what it was.
+
+## Settings
+
+Each is an environment variable of the app. The ones marked **secret** are Tapas secrets, entered by a person and
+given to the app by name; Nova never prints one, and the self-check says only that one is set or missing.
+
+| Variable | What | |
+|---|---|---|
+| `NOVA_AUTH` | `tapas` turns Tapas mode on | |
+| `NOVA_PUBLIC_URL` | the app's address as Tapas gives it (its `status.url`). Its path is the prefix Nova expects. Nova will not start as a Tapas app without it. Links that leave the page (notices, OAuth metadata) are built from it | |
+| `NOVA_SECRET` | the key that seals the track and signatures. Required in Tapas mode: Nova writes no `.secret` file | **secret** |
+| `NOVA_DATABASE` | a MongoDB address (a replica set, for transactions). Unset in the image: the start script then runs mongod in the pod, on `127.0.0.1`, and makes the address | **secret** |
+| `NOVA_ANCHORS` | the track's anchors, which must be a `mongodb://` address in Tapas mode: a database of its own (`nova_anchors`), written by a user who may only find and insert, so a track that was cut is still noticed. Made by the start script when mongod is in the pod | **secret** |
+| `NOVA_BACKUP_DATABASE` | the address of the backup user (MongoDB's `backup` role: it reads and writes nothing). `nova backup` runs as it, and makes no index and no event | **secret** |
+| `NOVA_BACKUP_S3_ENDPOINT`, `_BUCKET`, `_REGION`, `_PATH_STYLE` | where backups go (an S3 bucket, or a server that speaks S3). Not secrets. Their values on the laptop are in `docs/tapas-laptop.md` | |
+| `NOVA_BACKUP_S3_KEY_ID`, `NOVA_BACKUP_S3_SECRET` | the bucket's key pair | **secret** |
+| `NOVA_OVERLAY` | the overlay `nova init --if-new` sets up at the first start (a name under `overlays/`, or a path). The overlay decides which modules are installed | |
+| `NOVA_DEMO` | `1`: set the overlay up with its demo records and work (`nova init --demo`) | |
+| `NOVA_DEMO_PICKER` | `1`: a viewer picks which of the demo's people they act as. Only for a hub made with `--demo`; Nova will not start with it set on any other, or outside Tapas mode. Never set in production | |
+| `NOVA_TAPAS_OWNER` | the Tapas name of the first owner (`<owner>`, as it shows in the app's addresses) | |
+| `NOVA_SEARCH_URL` | the web search agents use (SearXNG: the image runs one on `127.0.0.1:8888` and sets this) | |
+| `NOVA_ALLOW_INTERNET` | `1`: agents the organization names may read the web. Without it a step that reads the web is people's work | |
+| `NOVA_ALLOW_EXTERNAL_MODELS` | `1`: agents may use a model hosted outside the premises, if the organization approved it for that agent | |
+| `ANTHROPIC_API_KEY` | the key for hosted Claude agents. Without it those agents cannot run (the self-check says so, as a note) | **secret** |
+| `NOVA_PORT` | Nova's port (8200) | |
+
+## Signing in
+
+Tapas drops every `X-Tapas-*` header the browser sends, and only its gateway reaches the app's pod, so Nova believes them
+whatever the peer's address. `X-Tapas-Id` is the person's Tapas name: unique, never changing, and the key Nova stores.
+The others are for display. A request without it is a 401, and so is a name that is not one Tapas makes.
+
+- **A name Nova knows** is that member. A member who is switched off is refused, not asked again.
+- **A name Nova does not know** is told to ask an admin, and Nova records one **access request** for that name (with the
+  username, email, display name and groups Tapas sent). It shows on the Team page, where someone who manages members
+  admits it, choosing roles, or declines it. Either is on the track. Tapas's groups give no role: who reaches Nova at all
+  is the app's sharing.
+- **An invite** is an email an admin adds ahead, with roles. A visit with that email shows its request as invited, with the
+  roles filled in. It is never admitted by itself, because Tapas says an email may be unverified.
+- **The first owner** is the name in `NOVA_TAPAS_OWNER`: on a fresh install, their first visit makes them the owner. Later
+  owners are admitted the usual way.
+- **Signing** asks for no passphrase. The signature event itself records the person's Tapas name and that they signed in
+  through Tapas (`through`), and the signature covers it. Nova holds no token of theirs to check, so this is what it can
+  say.
+- **The same person over MCP** (a later phase) is found by the hash Tapas puts on a name; if that stops matching, MCP calls
+  are refused, never given to someone else.
+
+Nova's own `/login`, `/setup`, dev sign-in and passphrases are off in Tapas mode.
+
+### The demo picker
+
+Staging's testers are not the demo's people. On a hub made with `--demo` and `NOVA_DEMO_PICKER=1`, a viewer goes to
+`/pick`, which lists the demo's people (never agents or services), and acts as the one they pick. The pick is kept per
+Tapas name in the database, so it lasts as long as the demo does, and signing out (`/logout`) clears it. Signing asks for
+a passphrase only if the picked person has set one.
+
+## The prefix
+
+In path mode Tapas serves the app at `/u/<owner>/<app>`, takes that off each request and names it in
+`X-Forwarded-Prefix`. Nova takes it from there, whatever the peer's address, as a plain path only, and writes it in front
+of every link, form action, script and stylesheet; a small script in each page does the same for addresses the page
+builds later (fetches, live updates, address changes). In subdomain mode there is no header and nothing changes.
+
+Nova logs the first prefix it gets, and each new value once:
+
+    nova prefix: /u/<owner>/<app> from the gateway, matches NOVA_PUBLIC_URL
+    nova prefix: /u/other/app from the gateway, differs from NOVA_PUBLIC_URL (/u/<owner>/<app>)
+
+A request from this machine (the self-check's) never counts as the gateway's. A page must not build an absolute path that
+skips `NovaPfx` (the script's helper); `tests/test_tapas_prefix.py` fails if one does.
+
+## Nothing on disk
+
+The app can be restarted or moved, so it keeps no file: the secret is `NOVA_SECRET`, the anchors are in Mongo, and the
+image writes only to `/tmp` and `/scratch`, never under `$HOME` (Tapas mounts a shared app's home read-only). Nova does
+not start as a Tapas app without `NOVA_SECRET`, or, with a state folder, without a Mongo `NOVA_ANCHORS`, and says which.
+
+**Python blocks are refused** where the host gives no OS boundary (`unshare --user --net`; Tapas runs apps under Pod
+Security `restricted`, which may not allow it). They would otherwise run as the server's user, able to read its secrets.
+A workflow that needs one fails in words; none of the shipped modules does.
+
+## The image and its start script
+
+`scripts/tapas-start.sh` is the image's command. As any uid, with a read-only root, it:
+
+1. starts mongod on `127.0.0.1` as a one-member replica set with auth, and makes its three users, while `NOVA_DATABASE` is
+   unset (`scripts/tapas_mongo_setup.py`: `nova_app` read and write on Nova's database, `nova_anchors` with only find and
+   insert on `nova_anchors.anchors`, `nova_backup` with the `backup` role; the passwords are made there and never shown);
+2. starts SearXNG on `127.0.0.1:8888`;
+3. runs `nova init --if-new` for `NOVA_OVERLAY` (with `--demo` where `NOVA_DEMO=1`);
+4. starts `nova serve --agents` on 8200 last, since Tapas counts the app ready once its port takes connections;
+5. runs `nova selfcheck` once Nova answers, and stops Nova, then SearXNG, then mongod, on a stop.
+
+mongod, SearXNG, rclone and the rest of the image are not part of Nova's runtime (which is the standard library, pymongo
+and pypdf), and nothing of Nova depends on them.
+
+## The self-check
+
+`nova selfcheck` is how a person or an agent who cannot open the app learns that it works: its result is in the app's
+log. At the first start, and every hour after (a tick of `nova serve --agents`, the read-only checks only), one of:
+
+    nova selfcheck: passed (commit <sha>)
+    nova selfcheck: failed (commit <sha>)
+      <check>: <what is wrong>              one line for each check that failed
+    nova selfcheck: note: <check>: <text>   something worth knowing that is not a failure
+
+The checks: Nova answers on its port; a request with no viewer is a 401; MongoDB is a replica set and completes a
+transaction; the anchors store answers; each secret Nova expects is set (named, never shown); the prefix (whether a request
+has come through the gateway yet, and whether its prefix matched `NOVA_PUBLIC_URL`: a difference fails); the installed
+modules match their reviewed digests; SearXNG answers JSON; Anthropic's and GitHub's hosts answer a TLS handshake (no key
+sent). The server tells the check its prefix and its modules on `/api/selfcheck`, which answers connections from the same
+machine only.
+
+**On a demo hub, if this start made the demo** (its own mongod and a new `nova init`; the script passes `--fresh`), it also
+fetches pages as a demo person, picked through the picker, and checks that every link, form action, script and stylesheet
+starts with the prefix; and it walks one demo item with its agent on the model its profile names. **A demo kept from an
+earlier start** (the laptop's `nova` app, in an outside Mongo) is written nothing: the line says these two were skipped.
+Outside a demo hub it writes nothing, sends no `X-Tapas-*` header, and renders no page as anyone. Nothing it writes holds a
+secret's value or a record's content.
+
+## Backups
+
+`nova backup <dest>` copies the database, its files and the anchors, and runs as the backup user (`NOVA_DATABASE` set to
+`NOVA_BACKUP_DATABASE`'s address): it opens the database read-only, makes no index and writes no event. Putting a backup on
+the track is the scheduled backup's job, which runs inside the server as the app's own user (a later phase). `nova restore`
+is run from a developer's computer, against a scratch database first.
+
+## See also
+
+- `docs/tapas-laptop.md`: the local Tapas twin, the laptop's Mongo and S3, and `scripts/tapas-local.sh`.
+- `docs/plans/nova-in-tapas.md`: the plan, its phases and its checks.

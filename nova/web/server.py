@@ -199,6 +199,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         R("POST", r"/api/members/(?P<mid>[\w-]+)/(?P<verb>roles|approve-roles|withdraw-roles|sponsor|profile|"
           r"approve-profile|withdraw-profile|switch-off-request|approve-switch-off|withdraw-switch-off|revoke)",
           self.api_member_change)
+        R("GET", r"/api/selfcheck", self.api_selfcheck, auth=False)  # this machine only (``nova selfcheck``)
         R("GET", r"/api/outbox", self.api_outbox)
         R("POST", r"/api/outbox/(?P<oid>\d+)/(?P<verb>claim|sent|failed)", self.api_outbox_verb)
         R("GET", r"/api/outbox/(?P<oid>\d+)/files/(?P<blob>[0-9a-f]{64})", self.api_outbox_file)
@@ -571,6 +572,21 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         return may_see_item(self.hub, me, item, run, reach)
 
     # ================================================================================================ API
+    def api_selfcheck(self, req):
+        """What the self-check, a separate process on this machine, cannot see for itself: the prefix the gateway has sent,
+        whether the hub is a demo, and what is not running (modules and connectors whose files differ from what was
+        reviewed). Answered only to a connection from this machine (the listener says whose it is, a client cannot): a
+        request that came through Tapas's gateway finds no such endpoint."""
+        if not prefixmod.is_loopback(req["headers"].get(prefixmod.PEER_HEADER, "")):
+            raise NotFound("no such endpoint")
+        hub = self.hub
+        hub.sync_modules()
+        return {"tapas": self.tapas, "prefix": prefixmod.prefix_status() if self.tapas else None,
+                "demo": hub.is_demo(), "picker": self.picker,
+                "modules_not_running": dict(hub.module_problems),
+                "connectors_not_running": dict(hub.connector_problems),
+                "organization_not_running": hub.pack_problem or ""}
+
     def api_me(self, req):
         me = req["me"]
         return {**me, "organization": self.hub.organization.get("name"), "pack": self.hub.pack.id if self.hub.pack else None,
