@@ -67,11 +67,12 @@ class LocalhostPolicy(http.cookiejar.DefaultCookiePolicy):
 
 
 class Twin:
-    def __init__(self):
+    def __init__(self, user=SERVICE_USER):
+        self.user = user
         self.http_port, self.kc_port = twin_ports()
         self.base = f"http://javo.localhost:{self.http_port}"
         self.apps_base = f"http://apps.localhost:{self.http_port}"
-        self.token_file = PASSWORDS / f"{SERVICE_USER}.token"
+        self.token_file = PASSWORDS / f"{user}.token"
         self.token = self.token_file.read_text().strip() if self.token_file.exists() else ""
         if not self.token or self.api("GET", "/api/me", ok=(200, 401))[0] != 200:
             self.sign_in()
@@ -135,7 +136,7 @@ class Twin:
             return json.loads(r.read())["id"]
 
     def sign_in(self):
-        opener = self.browser_login(SERVICE_USER)
+        opener = self.browser_login(self.user)
         body = json.dumps({"name": "nova-local", "scope": "read-write", "expiresInDays": 1}).encode()
         req = urllib.request.Request(self.base + "/api/tokens", data=body, method="POST", headers={
             "Content-Type": "application/json", "X-Javo-Request": "1"})
@@ -149,7 +150,7 @@ class Twin:
         with os.fdopen(fd, "w") as f:
             f.write(token)
         self.token = token
-        print(f"signed in as {SERVICE_USER}; API token kept in {self.token_file} (0600, one day)")
+        print(f"signed in as {self.user}; API token kept in {self.token_file} (0600, one day)")
 
     # secrets
     def set_secret(self, name, value, note=""):
