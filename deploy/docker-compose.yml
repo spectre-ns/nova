@@ -68,6 +68,7 @@ services:
     command: ["agents", "run", "--interval", "10"]
     volumes: ["hub-state:/state", "hub-anchors:/anchors"]
     environment:
+      NOVA_STATE: /state  # the image's default is /tmp/nova-state: without this the sealing key made here would not be the hub's
       NOVA_ANCHORS: /anchors/track.anchors
       NOVA_DATABASE: mongodb://mongo:27017/nova?replicaSet=rs0&directConnection=true
     env_file: [{ path: .env, required: false }]

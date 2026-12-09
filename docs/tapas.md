@@ -19,7 +19,7 @@ given to the app by name; Nova never prints one, and the self-check says only th
 | `NOVA_SECRET` | the key that seals the track and signatures. Required in Tapas mode: Nova writes no `.secret` file | **secret** |
 | `NOVA_DATABASE` | a MongoDB address (a replica set, for transactions). Unset in the image: the start script then runs mongod in the pod, on `127.0.0.1`, and makes the address | **secret** |
 | `NOVA_ANCHORS` | the track's anchors, which must be a `mongodb://` address in Tapas mode: a database of its own (`nova_anchors`), written by a user who may only find and insert, so a track that was cut is still noticed. Made by the start script when mongod is in the pod | **secret** |
-| `NOVA_BACKUP_DATABASE` | the address of the backup user (MongoDB's `backup` role: it reads and writes nothing). `nova backup` runs as it, and makes no index and no event | **secret** |
+| `NOVA_BACKUP_DATABASE` | the address of the backup user (MongoDB's `backup` role: it reads and writes nothing). `nova backup` runs as it, and makes no index and no event. The start script does not pass it to Nova: it keeps it in a 0600 file, `/tmp/nova-run/backup-database`, for a backup job | **secret** |
 | `NOVA_BACKUP_S3_ENDPOINT`, `_BUCKET`, `_REGION`, `_PATH_STYLE` | where backups go (an S3 bucket, or a server that speaks S3). Not secrets. Their values on the laptop are in `docs/tapas-laptop.md` | |
 | `NOVA_BACKUP_S3_KEY_ID`, `NOVA_BACKUP_S3_SECRET` | the bucket's key pair | **secret** |
 | `NOVA_OVERLAY` | the overlay `nova init --if-new` sets up at the first start (a name under `overlays/`, or a path). The overlay decides which modules are installed | |
@@ -94,10 +94,26 @@ A workflow that needs one fails in words; none of the shipped modules does.
 1. starts mongod on `127.0.0.1` as a one-member replica set with auth, and makes its three users, while `NOVA_DATABASE` is
    unset (`scripts/tapas_mongo_setup.py`: `nova_app` read and write on Nova's database, `nova_anchors` with only find and
    insert on `nova_anchors.anchors`, `nova_backup` with the `backup` role; the passwords are made there and never shown);
-2. starts SearXNG on `127.0.0.1:8888`;
+2. starts SearXNG on `127.0.0.1:8888`. mongod and SearXNG are started with `env -i` and a short list (PATH, HOME, the locale and
+   time zone, the cache and config folders, SearXNG's own settings path and key, and a web proxy if the pod has one), so
+   they never hold `NOVA_SECRET`, `ANTHROPIC_API_KEY` or a database address;
 3. runs `nova init --if-new` for `NOVA_OVERLAY` (with `--demo` where `NOVA_DEMO=1`);
 4. starts `nova serve --agents` on 8200 last, since Tapas counts the app ready once its port takes connections;
-5. runs `nova selfcheck` once Nova answers, and stops Nova, then SearXNG, then mongod, on a stop.
+5. runs `nova selfcheck` once Nova answers, and on a stop stops it, then Nova, then SearXNG, then mongod.
+
+`/tmp` and `/scratch` are emptyDirs, so they outlive a restart of the container within the pod. A start with its own mongod
+is therefore always a clean one: it removes `/scratch/mongo` and `/tmp/nova-run` (the old keyfile and the users' data, whose
+passwords are gone) and makes the replica set, the users and the organization again. With `NOVA_DATABASE` set, nothing of
+the database is touched. A database kept in the pod is for staging and demos only.
+
+### Running the image outside Tapas
+
+The image's own command, user (`100000:100`) and state folder (`NOVA_STATE=/tmp/nova-state`) are Tapas's. Docker Compose
+and Helm (`deploy/`) do not use them: each runs `nova` as its own command (`serve`, `agents run`, `init`), sets its own
+`NOVA_STATE` (`/state`), `NOVA_DATABASE` and `NOVA_ANCHORS`, and brings its own MongoDB. The image holds no volumes, so
+those are mounted and, in Compose, their owner is set to `100000:100` once (the `state-owner` service). A second service
+that runs Nova from this image (Compose's `agents`) must set the same `NOVA_STATE` as `hub`, or it would make a sealing key
+of its own.
 
 mongod, SearXNG, rclone and the rest of the image are not part of Nova's runtime (which is the standard library, pymongo
 and pypdf), and nothing of Nova depends on them.

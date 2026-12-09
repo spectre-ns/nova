@@ -26,6 +26,11 @@ say() { printf 'nova start: %s\n' "$*"; }
 umask 077
 if [ -d /scratch ] && [ -w /scratch ]; then SCRATCH=/scratch; else SCRATCH=/tmp; fi
 RUN="/tmp/nova-run"
+# /tmp and /scratch are emptyDirs: they outlive a restart of this container within the pod. A start with its own mongod
+# is a clean one: the data folder holds users whose passwords are gone and no organization is kept in it, and the run
+# folder holds the old 0400 keyfile. (With a database outside the pod only a keyfile, if one is left, is removed.)
+rm -f "$RUN/mongo.key"
+if [ -z "${NOVA_DATABASE:-}" ]; then rm -rf "$SCRATCH/mongo" "$RUN"; fi
 mkdir -p "$RUN" "${NOVA_STATE:-/tmp/nova-state}"
 export NOVA_STATE="${NOVA_STATE:-/tmp/nova-state}"
 
@@ -37,6 +42,19 @@ export HOME="$RUN/home" XDG_CACHE_HOME="$RUN/cache" XDG_CONFIG_HOME="$RUN/config
     RCLONE_CONFIG="$RUN/config/rclone.conf" RCLONE_CACHE_DIR="$RUN/cache/rclone" MPLCONFIGDIR="$RUN/cache/mpl"
 mkdir -p "$HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$XDG_RUNTIME_DIR" "$PIXI_HOME"
 chmod 700 "$XDG_RUNTIME_DIR"
+
+# What mongod and SearXNG are given: these and nothing else (never NOVA_SECRET, ANTHROPIC_API_KEY or a database address).
+CLEAN_ENV=(PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" XDG_CACHE_HOME="$XDG_CACHE_HOME" XDG_CONFIG_HOME="$XDG_CONFIG_HOME"
+    XDG_DATA_HOME="$XDG_DATA_HOME" XDG_STATE_HOME="$XDG_STATE_HOME" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR"
+    PYTHONUSERBASE="$PYTHONUSERBASE" MPLCONFIGDIR="$MPLCONFIGDIR" PIP_CACHE_DIR="$PIP_CACHE_DIR"
+    PYTHONDONTWRITEBYTECODE="${PYTHONDONTWRITEBYTECODE:-1}" PYTHONUNBUFFERED="${PYTHONUNBUFFERED:-1}")
+for _v in LANG LC_ALL TZ; do [ -n "${!_v:-}" ] && CLEAN_ENV+=("$_v=${!_v}"); done
+# SearXNG also reaches the web: a proxy and certificate settings, if the pod has them
+NET_ENV=()
+for _v in HTTP_PROXY HTTPS_PROXY NO_PROXY ALL_PROXY http_proxy https_proxy no_proxy all_proxy SSL_CERT_FILE SSL_CERT_DIR REQUESTS_CA_BUNDLE; do
+    [ -n "${!_v:-}" ] && NET_ENV+=("$_v=${!_v}")
+done
+unset _v
 
 MONGO_PID="" SEARX_PID="" NOVA_PID="" CHECK_PID=""
 
@@ -53,7 +71,7 @@ stop_one() {  # stop_one <pid> <name>: ask, wait up to 30 s, then insist
 shutdown() {  # Nova first, then SearXNG, then mongod
     trap '' TERM INT
     say "stopping"
-    [ -n "$CHECK_PID" ] && kill "$CHECK_PID" 2>/dev/null
+    stop_one "$CHECK_PID" selfcheck   # before Nova, and before mongod: it may be walking an item
     stop_one "$NOVA_PID" nova
     stop_one "$SEARX_PID" searxng
     stop_one "$MONGO_PID" mongod
@@ -71,7 +89,7 @@ if [ -z "${NOVA_DATABASE:-}" ]; then
     ( umask 377; python -c "import base64, os; print(base64.b64encode(os.urandom(512)).decode())" > "$KEYFILE" ) || fail "no keyfile"
     chmod 0400 "$KEYFILE"
     say "starting mongod on 127.0.0.1:$MONGO_PORT (data in $DATA)"
-    mongod --replSet rs0 --bind_ip 127.0.0.1 --port "$MONGO_PORT" --dbpath "$DATA" --keyFile "$KEYFILE" \
+    env -i "${CLEAN_ENV[@]}" mongod --replSet rs0 --bind_ip 127.0.0.1 --port "$MONGO_PORT" --dbpath "$DATA" --keyFile "$KEYFILE" \
         --auth --nounixsocket --wiredTigerCacheSizeGB 0.25 --oplogSize 128 --quiet &
     MONGO_PID=$!
     # the helper initiates the set and makes the users; its output is captured here and never shown
@@ -79,11 +97,17 @@ if [ -z "${NOVA_DATABASE:-}" ]; then
         || fail "the replica set could not be set up"
     eval "$EXPORTS"
     unset EXPORTS
-    export NOVA_DATABASE NOVA_BACKUP_DATABASE
+    export NOVA_DATABASE
     [ -n "${NOVA_ANCHORS:-}" ] && export NOVA_ANCHORS
     say "mongod is a replica set with its users"
 else
     say "NOVA_DATABASE is set: no mongod here"
+fi
+# The backup user's address is not for the server (nothing in it uses it yet): it is kept in a 0600 file in the run folder,
+# $RUN/backup-database, for a backup job to read, and is not in the environment of Nova, SearXNG or anything else here.
+if [ -n "${NOVA_BACKUP_DATABASE:-}" ]; then
+    ( umask 077; printf '%s\n' "$NOVA_BACKUP_DATABASE" > "$RUN/backup-database" ) || fail "no backup address file"
+    unset NOVA_BACKUP_DATABASE
 fi
 
 # ----------------------------------------------------------------------------------------- 2. SearXNG
@@ -104,10 +128,11 @@ server:
   image_proxy: false
 YML
 say "starting SearXNG on 127.0.0.1:$SEARX_PORT"
-SEARXNG_SECRET="$(python -c "import secrets; print(secrets.token_hex(32))")" \
-SEARXNG_SETTINGS_PATH="$SX/settings.yml" PYTHONPATH=/opt/searxng/src \
-    /opt/searxng/.pixi/envs/searxng/bin/python -m searx.webapp &
+SEARXNG_SECRET="$(python -c "import secrets; print(secrets.token_hex(32))")"
+env -i "${CLEAN_ENV[@]}" "${NET_ENV[@]}" SEARXNG_SECRET="$SEARXNG_SECRET" SEARXNG_SETTINGS_PATH="$SX/settings.yml" \
+    PYTHONPATH=/opt/searxng/src /opt/searxng/.pixi/envs/searxng/bin/python -m searx.webapp &
 SEARX_PID=$!
+unset SEARXNG_SECRET
 export NOVA_SEARCH_URL="${NOVA_SEARCH_URL:-http://127.0.0.1:$SEARX_PORT}"
 
 # ------------------------------------------------------------------------------------------ 3. nova init
@@ -136,14 +161,15 @@ NOVA_PID=$!
 
 (   # once Nova answers, the self-check; the app is already counted ready by its port taking connections
     for _ in $(seq 1 300); do
-        python - "$PORT" <<'PY' 2>/dev/null && exit 0
+        if python - "$PORT" <<'PY' 2>/dev/null
 import socket, sys
 socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=1).close()
 PY
+        then exec nova selfcheck --port "$PORT" "${FRESH[@]}"; fi   # exec: CHECK_PID is the self-check itself
         sleep 0.5
     done
     exit 1
-) && nova selfcheck --port "$PORT" "${FRESH[@]}" &
+) &
 CHECK_PID=$!
 
 # ------------------------------------------------------------------------------------------- 6. until a stop

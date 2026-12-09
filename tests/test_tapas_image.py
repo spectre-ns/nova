@@ -62,13 +62,14 @@ def container(tmp_path_factory):
     name = f"nova-image-test-{secrets.token_hex(4)}"
     port = _free_port()
     secret = secrets.token_hex(16)
+    api_key = "sk-ant-dummy-" + secrets.token_hex(8)  # a secret mongod and SearXNG must not inherit
     # Tapas mounts a shared app's home read-only (and ~/.cache with it): HOME here is a folder nothing may write in
     home = tmp_path_factory.mktemp("readonly-home")
     home.chmod(0o755)
     # Tapas mode, as the app runs: the anchors are not given, so the start script makes the anchors database and its user
     args = ["run", "-d", "--name", name, "--user", "150000:100", "--read-only", "--tmpfs", "/tmp",
             "--tmpfs", "/scratch", "-v", f"{home}:/home/tapas:ro", "-e", "HOME=/home/tapas",
-            "-p", f"127.0.0.1:{port}:8200", "-e", f"NOVA_SECRET={secret}", "-e", "NOVA_DEMO=1", "-e", "NOVA_OVERLAY=openteams",
+            "-p", f"127.0.0.1:{port}:8200", "-e", f"NOVA_SECRET={secret}", "-e", f"ANTHROPIC_API_KEY={api_key}", "-e", "NOVA_DEMO=1", "-e", "NOVA_OVERLAY=openteams",
             "-e", "NOVA_AUTH=tapas", "-e", f"NOVA_PUBLIC_URL={PUBLIC}", "-e", "NOVA_DEMO_PICKER=1",
             "-e", "NOVA_DEFAULT_MODEL=standin"]  # no model server in the sandbox: the demo's agents answer from the stand-in
     _docker(*args, IMAGE)
@@ -82,7 +83,7 @@ def container(tmp_path_factory):
             if _docker("inspect", "-f", "{{.State.Running}}", name, check=False).stdout.strip() != "true":
                 break
             time.sleep(2)
-        yield {"name": name, "port": port, "secret": secret, "home": home}
+        yield {"name": name, "port": port, "secret": secret, "api_key": api_key, "home": home}
     finally:
         _docker("rm", "-f", name, check=False)
 
@@ -138,9 +139,99 @@ def test_the_anchors_are_in_mongo_and_nothing_was_written_under_home(container):
     assert "Read-only file system" not in text and "Permission denied" not in text
 
 
+_ENVIRON = """
+import os, sys
+for pid in filter(str.isdigit, os.listdir('/proc')):
+    try:
+        cmd = open(f'/proc/{pid}/cmdline', 'rb').read().replace(b'\\0', b' ').decode()
+        env = open(f'/proc/{pid}/environ', 'rb').read().split(b'\\0')
+    except OSError:
+        continue
+    if 'python -c' in cmd:
+        continue
+    for needle in sys.argv[1:]:
+        if needle in cmd:
+            print(needle + '|' + ','.join(sorted(e.split(b'=')[0].decode() for e in env if e)))
+"""
+
+
+def _environ_names(name: str, *needles: str) -> dict[str, list[set]]:
+    """{needle: [the variable NAMES of each process whose command line holds it]}, read from /proc (never a value)."""
+    out = _docker("exec", name, "python", "-c", _ENVIRON, *needles).stdout
+    found: dict[str, list[set]] = {}
+    for line in out.splitlines():
+        needle, names = line.split("|", 1)
+        found.setdefault(needle, []).append(set(names.split(",")))
+    return found
+
+
+def test_mongod_and_searxng_do_not_inherit_secrets(container):
+    name = container["name"]
+    found = _environ_names(name, "mongod --replSet", "searx.webapp", "nova serve")
+    assert found.get("mongod --replSet") and found.get("searx.webapp") and found.get("nova serve"), found
+    for needle in ("mongod --replSet", "searx.webapp"):
+        for names in found[needle]:
+            assert not {"NOVA_SECRET", "ANTHROPIC_API_KEY", "NOVA_DATABASE", "NOVA_ANCHORS", "NOVA_BACKUP_DATABASE"} & names, \
+                (needle, sorted(names))
+            assert "PATH" in names and "HOME" in names
+    assert any("SEARXNG_SECRET" in names for names in found["searx.webapp"])
+    # Nova itself holds what it needs, and not the backup user's address (a 0600 file in the run folder, for a backup job)
+    for names in found["nova serve"]:
+        assert {"NOVA_SECRET", "NOVA_DATABASE", "NOVA_ANCHORS"} <= names
+        assert "NOVA_BACKUP_DATABASE" not in names
+    mode = _docker("exec", name, "stat", "-c", "%a", "/tmp/nova-run/backup-database").stdout.strip()
+    assert mode == "600"
+
+
 def test_a_stop_shuts_nova_then_searxng_then_mongod_down(container):
     _docker("stop", "-t", "60", container["name"], timeout=90)
     log = _docker("logs", container["name"], check=False).stdout
     order = [m for m in re.findall(r"^nova start: (nova|searxng|mongod) stopped$", log, re.M)]
     assert order == ["nova", "searxng", "mongod"], log[-1500:]
     assert json.loads(_docker("inspect", "-f", "{{json .State.ExitCode}}", container["name"]).stdout) == 0
+
+
+@pytest.fixture
+def restarted():
+    """A container started, stopped and started again with /tmp and /scratch kept (volumes, as Tapas's emptyDirs are)."""
+    tag = secrets.token_hex(4)
+    name, tmp, scratch = f"nova-image-restart-{tag}", f"nova-image-tmp-{tag}", f"nova-image-scratch-{tag}"
+    port = _free_port()
+    for volume in (tmp, scratch):
+        _docker("volume", "create", volume)
+        _docker("run", "--rm", "--user", "0", "--entrypoint", "chmod", "-v", f"{volume}:/v", IMAGE, "1777", "/v")
+    _docker("run", "-d", "--name", name, "--user", "150000:100", "--read-only", "-v", f"{tmp}:/tmp", "-v", f"{scratch}:/scratch",
+            "-p", f"127.0.0.1:{port}:8200", "-e", f"NOVA_SECRET={secrets.token_hex(16)}", "-e", "NOVA_DEMO=1",
+            "-e", "NOVA_OVERLAY=openteams", "-e", "NOVA_AUTH=tapas", "-e", f"NOVA_PUBLIC_URL={PUBLIC}",
+            "-e", "NOVA_DEMO_PICKER=1", "-e", "NOVA_DEFAULT_MODEL=standin", IMAGE)
+    try:
+        yield name
+    finally:
+        _docker("rm", "-f", name, check=False)
+        _docker("volume", "rm", "-f", tmp, scratch, check=False)
+
+
+def _wait_for_selfchecks(name: str, count: int, seconds: float = 240) -> str:
+    deadline = time.time() + seconds
+    log = ""
+    while time.time() < deadline:
+        logs = _docker("logs", name, check=False)
+        log = logs.stdout + logs.stderr
+        if len(re.findall(r"^nova selfcheck: (?:passed|failed)", log, re.M)) >= count:
+            break
+        time.sleep(2)
+    return log
+
+
+def test_a_restart_in_the_same_pod_starts_clean(restarted):
+    """Tapas keeps /tmp and /scratch across a container restart: the 0400 keyfile and the old data folder are there."""
+    first = _wait_for_selfchecks(restarted, 1)
+    assert re.search(r"^nova selfcheck: passed", first, re.M), first[-2000:]
+    _docker("stop", "-t", "60", restarted, timeout=90)
+    _docker("start", restarted)
+    log = _wait_for_selfchecks(restarted, 2)
+    assert len(re.findall(r"^nova selfcheck: passed \(commit", log, re.M)) == 2, log[-3000:]
+    # (a note of the self-check may say Unauthorized of a getParameter the app's user may not run: not the start's concern)
+    assert not re.search(r"^nova start: (no keyfile|the replica set could not be set up|nova init failed)", log, re.M), log[-3000:]
+    assert "Permission denied" not in log
+    assert len(re.findall(r" is set up in the database ", log)) == 2  # the second start made the demo again, in a clean mongod
