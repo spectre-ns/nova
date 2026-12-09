@@ -45,6 +45,11 @@ words = ["Patient", "patient", "Appointment", "appointment", "AllergyIntolerance
 reason = "the Medplum record store is a FHIR adapter: it names FHIR's resources and search parameters"
 
 [[allow]]
+file = "filetext.py"
+words = ["Relationship", "relationships"]
+reason = "Office Open XML names its package parts' links Relationship, in the relationships namespace"
+
+[[allow]]
 file = "web/assets.py"
 words = ["wiki"]
 reason = "a word people may type to find the editor's link command"
