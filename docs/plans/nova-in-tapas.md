@@ -4,8 +4,9 @@ Status: planned 2026-12-09, as requested. It replaces "Nova on Nebari, beside Ta
 `docs/plans/nova-on-nebari.md` until 033e15e1). Phases 1, 2, 6, 6B and 7 come from that plan almost unchanged; Phases 3,
 4, 5, 8 and 9 are written for Tapas. Phase 10 (Nova's agents in Hermes) was added later the same day, and Phase 4 was
 rewritten for powershift, deployed through its own guide (`/llms.txt`), then for the owner's answers on the database,
-the image and staging, for what a trial on powershift showed, and for powershift's settings as its API gives them. Not
-started. Check in after each phase. Written for whoever implements it: read `AGENTS.md` first.
+the image and staging, for what a trial on powershift showed, and for powershift's settings as its API gives them. The
+test loop (Phase 8, Development and releases) was added last. Not started. Check in after each phase. Written for
+whoever implements it: read `AGENTS.md` first.
 
 Line numbers are from:
 - Nova main `033e15e1` (no code has changed since `4304da01`);
@@ -41,7 +42,7 @@ reach: SBIR.gov, the web, Google Drive, GitHub and the wiki. This replaces the d
 | An app runs as its owner, with the owner's secrets, home and group folders (`internal/controller/workspace/plan.go:216`) | whoever owns the app holds Nova's keys | a dedicated Tapas account owns Nova, never a person (Phase 4D) |
 | A shared app reads its owner's folders read-only; `/tmp`, `/scratch` and `~/.cache` are writable but emptied when it stops (`using/sharing.md:39`, `internal/storage/podstorage/podstorage.go:115,183`) | no disk that keeps anything | Nova keeps nothing on disk. For now Mongo runs in the pod and holds only staging's demo, made again at each start; production's Mongo is outside the app (Phases 3B, 4A) |
 | The app learns the viewer from `X-Tapas-*` headers, not a token; the email may be unverified (`using/apps.mdx:85-99`) | sign-in by header | the Tapas name is the key; email never admits anyone alone (Phase 3A) |
-| Only Tapas's gateway reaches an app's pod (`internal/controller/namespace/reconciler.go:355`) | the headers can be trusted | checked on powershift (Phase 8) |
+| Only Tapas's gateway reaches an app's pod (`internal/controller/namespace/reconciler.go:355`) | the headers can be trusted | checked by a probe app, locally and on powershift (Phase 8) |
 | Shared apps get no model proxy and can't call Tapas connectors (`internal/gateway/apps/apiaccess.go:138`, `internal/connectors/caller.go:65`) | Nova brings its own keys | Anthropic, Google and GitHub keys in the owner account's Tapas secrets |
 | powershift serves apps by path on an apps host (`https://apps.powershift.openteams.app/u/<owner>/<app>/`), so every app shares one origin (`admin/app-addresses.md`) | a page on another app can act in Nova as whoever opens it | staging is shared only with testers, on demo data; production is shared once powershift is in subdomain mode, asked of its admins (Phase 4G) |
 | Apps reach the internet, but inside the cluster only DNS, the gateway and the namespaces in `networkPolicy.egress.allowNamespaces` (`admin/configuration.md:48`) | Mongo needs a way in | for now Mongo and SearXNG run inside Nova's pod; later Atlas over the internet, or `nova-data` listed and its policies admitting only Nova (Phase 4A) |
@@ -94,6 +95,11 @@ reach: SBIR.gov, the web, Google Drive, GitHub and the wiki. This replaces the d
   reasoning loop. Learning is off everywhere: no memory, no self-written skills. An agent's instructions are records in
   Nova, reviewed and versioned, and Hermes reads them as its skills. Hermes ships in Nova's image, in an environment of
   its own (Phase 10).
+- **A test loop with a person only at the end** (2026-12-09). A coding agent can deploy through Tapas's API but can't
+  open an app: Tapas never lets an API token act as a viewer (Tapas `internal/gateway/proxy/tickets.go:102-112`). So the
+  agent tests Nova on a local Tapas at the commit powershift runs, signed in as test users. On powershift it reads
+  Nova's own self-check in the app's log, and a person runs a short checklist before production takes a release
+  (Development and releases).
 
 **Still open**
 - **The first image:** the go-ahead to publish it to `ghcr.io/spectre-ns/nova` (Phase 4B).
@@ -101,6 +107,12 @@ reach: SBIR.gov, the web, Google Drive, GitHub and the wiki. This replaces the d
   - Until then, Mongo runs in the pod and keeps nothing across a restart, so only staging runs.
 - **Subdomain mode** on powershift, before production is shared (Phase 4G).
 - **Phase 6B:** choices 1 to 7.
+- **A separate account for staging** (recommended). With one owner account, the sign-in the test loop holds could also
+  move production, so the release gate (Phase 4F) would be an agreement, not a lock. An account of its own for
+  `nova-staging` makes it a lock (Phase 4D).
+- **The person's checklist, or a test account.** A person runs staging's checklist for now (Phase 8C). A dedicated
+  OpenTeams test account, signing in with a password alone, would let the browser suite run it instead, if OpenTeams IT
+  allows one.
 - **Go-ahead:** Phases 1, 3 and 6, and the Phase 10 spike.
 
 ## Target shape
@@ -120,6 +132,7 @@ browser ── powershift's gateway (OpenTeams sign-in, TLS) ── https://apps
   Tapas chat (pi) and agents ── Tapas /mcp ── connector "nova": the person's Keycloak token, internal host ──┘
 
   developer's computer: coding agent ── powershift's guide (/llms.txt), signed in as nova-service ──► Tapas API
+                        local Tapas at powershift's commit ◄── browser suite, signed in as test users (Phase 4I)
   GitHub: main ──► Actions ──► ghcr.io/spectre-ns/nova (public, by digest) ──► nova-staging, then nova
 
   Production is shared once powershift is in subdomain mode: https://<owner>-nova.apps.powershift.openteams.app/
@@ -388,8 +401,27 @@ Today there are four formats of Nova's own:
      `--demo` where `NOVA_DEMO=1`;
   3. runs `nova serve --agents` on 8200, the port the app names (Phase 4C). Nova's guard against 8080
      (`FORBIDDEN_PORTS`, `server.py:94`) stays: the trial ran on a template fixed on 8080 and had to lift it;
-  4. stops them in order when the app stops.
+  4. runs `nova selfcheck` once Nova answers (below);
+  5. stops them in order when the app stops.
 - Nova's log names each secret it expects and lacks (Phase 4C).
+- **The self-check,** `nova selfcheck`, is how an agent that can't open the app learns that it works: it writes its
+  result to the app's log, which the agent reads through Tapas's API (Phase 4F).
+  - **Everywhere, reading only:**
+    - Nova's server answers on its port, and refuses a request with no viewer;
+    - Mongo is a replica set and completes a transaction, and the anchors store answers;
+    - each secret Nova expects is set, named and never shown;
+    - SearXNG answers a query in JSON;
+    - the outside hosts Nova uses (Anthropic, Google, GitHub) answer a TLS connection, with no key sent;
+    - the installed modules match their reviewed digests, and Hermes starts (once Phase 10 is in).
+  - **On a demo hub (staging), also:** the demo is made; pages fetched as a demo person through the picker, under a
+    made-up prefix, have every link, form action, script and stylesheet start with it; and one demo item is walked by
+    its agent on the model its profile names (in Hermes, once Phase 10 is in). The demo is made again at the next
+    start, so these writes are lost.
+  - **Outside a demo hub** it writes nothing: no record, no access request. It sends no `X-Tapas-*` headers, and renders
+    no page as anyone.
+  - **Its result** is one line: `nova selfcheck: passed` with the commit the image was built from, or `nova selfcheck:
+    failed` with each failed check, one line each. It never writes a secret's value or a record's content.
+  - It runs at each start, and the read-only checks run again every hour as a tick of `nova serve --agents`.
 - **Built by CI only** (Phase 4B). The same image runs on plain Kubernetes.
 
 ## Phase 4: Nova on powershift (branch `tapas-deploy`, after Phase 3)
@@ -407,7 +439,8 @@ command of Nova's own. The guide's steps:
    `/api/storage`, and the apps if they exist.
 3. **Create or change the apps** (B, C, F). The agent:
    - waits for `Running`;
-   - when a start fails, reads the steps, the logs and Tapas's diagnosis;
+   - reads the self-check's line in the app's log (Phase 3D);
+   - when a start or the self-check fails, reads the steps, the logs and Tapas's diagnosis;
    - gives the app's link.
 4. **Secrets and sharing stay in the browser** (D). The agent never sees a secret's value and never sets sharing.
 
@@ -540,6 +573,8 @@ writes it down in `docs/tapas.md`. Anything that differs from this plan is a che
 - **A dedicated OpenTeams account,** `nova-service`, that is no person.
   - It owns only Nova's two apps and their secrets.
   - Two people hold its credentials, with MFA. It isn't used day to day.
+  - If the owner agrees (Still open), `nova-staging` instead gets an account of its own, `nova-staging-service`, held by
+    the same two people, so a sign-in that moves staging can't move production.
 - **What the account can do:** change the apps' image, command, environment and secrets, which decide what runs;
   restart, stop or delete them; and start other apps that read its secrets. That is why two people hold it.
 - **What it can't do:** publish an image (only CI does, from `main`; B), or cut the track unseen once production's
@@ -583,6 +618,9 @@ writes it down in `docs/tapas.md`. Anything that differs from this plan is a che
 **F. Upgrades: a new digest**
 - **Staging first.** CI publishes a new image from `main`. Staging takes it by `PUT /api/workspaces/nova-staging/launch`
   with the new digest. The app restarts on it and makes its demo again.
+- **Checked by the self-check.** After each move, the agent waits for `Running` and for the self-check's line in the
+  app's log (`GET /api/workspaces/<name>/logs`), for up to 15 minutes. If it fails or never comes, the agent reads the
+  events and Tapas's diagnosis, moves the app back to the last digest that passed, and reports what failed.
 - **Then production,** the same way, with a digest staging passed. **Choosing that digest is the release gate:** only
   the owner account's holders can approve the sign-in that moves an app.
 - **From a developer's computer.** These calls go through the guide's sign-in, which acts as the owner account. A coding
@@ -617,12 +655,36 @@ writes it down in `docs/tapas.md`. Anything that differs from this plan is a che
   - the asks in G.
 - `AGENTS.md` says that deploying goes through the guide, and that an agent never handles secret values.
 
-**I. A local Tapas, only for what needs admin rights** (`make up` in a separate worktree of the Tapas repo)
-- It covers the parts powershift's admins would do: the connector (Phase 5A), subdomain mode, and the `nova-data` chart
-  if it is picked.
-- Settings: `JAVO_KEYCLOAK=1` (a test Keycloak, realm `javo`) and `JAVO_HTTP_PORT=8090`. Subdomain mode runs on
-  `apps.localhost`, through our own values. Never ports 8080, 9980 or 11434 (`AGENTS.md`).
-- It is a test bed only: Mongo on the machine's disk, no TLS, and a privileged k3s container.
+**I. A local Tapas at powershift's commit: the test loop's first stage** (`make up` in a separate worktree of the Tapas
+repo)
+- **The same Tapas.** The worktree is checked out at the commit powershift runs (`/api/info`; `00de5b8b` today), and
+  moved when powershift upgrades. Like powershift, it serves apps by path on an apps host
+  (`http://apps.localhost:8090/u/<owner>/<app>/`), has the Container image template, and runs Tapas's own gateway,
+  sign-in and network policies.
+- **Settings:** `JAVO_KEYCLOAK=1` (a test Keycloak, realm `javo`) and `JAVO_HTTP_PORT=8090`. Never ports 8080, 9980 or
+  11434 (`AGENTS.md`).
+- **Accounts,** each with a password Tapas's scripts generate into a file (mode 0600) and never print:
+  - `nova-service`, a local account (`scripts/install/ensure-local-user.sh`), owns the apps, as on powershift;
+  - `alice` and `bob`, the test Keycloak's people, are the testers. They sign in through Keycloak, as people sign in to
+    powershift through OpenTeams, so their MCP tokens match their Tapas names (Phase 3A);
+  - `carol`, a local account the apps aren't shared with.
+- **The image** is built from the working tree by `scripts/tapas-local.sh` and pushed only to the local registry every
+  Tapas checkout shares (`localhost:5001`). It is never published.
+- **The apps** are made and moved by digest with the same API calls as on powershift (C, F), by the script, as
+  `nova-service`:
+  - `nova-staging`, with the demo and the picker;
+  - `nova-signin`, without the demo, for the sign-in checks.
+
+  Here the script also sets the secrets and the sharing through the API, because every value is made up: a random
+  `NOVA_SECRET`, and sharing with `alice` and `bob`. For an agent walk on Anthropic, the script copies the key from the
+  developer's key file into the app's secret, never printing it. On powershift both stay in the browser (D).
+- **The browser suite,** `tests/tapas/`, signs in as each test user the way Tapas's own end-to-end tests do
+  (`test/e2e/e2e_test.go:251-269`) and runs Phase 8A. It uses Playwright, in a venv of its own like the videos'
+  (`marketing/videos/README.md`), outside Nova's runtime. It is skipped unless `NOVA_TAPAS_LOCAL` names the local Tapas.
+- **What needs admin rights** is set here too, as powershift's admins would: the connector (Phase 5A), subdomain mode on
+  `apps.localhost`, through our own values, and the `nova-data` chart if it is picked.
+- **It is a test bed only:** Mongo on the machine's disk, no TLS, and a privileged k3s container. It can't show
+  powershift's OpenTeams sign-in, certificates, outbound network or real Google Workspace (Phase 8B, 8C).
 - Tapas's source isn't changed, and nothing is pushed to nebari-dev.
 
 ## Phase 5: Tapas as Nova's chat, through MCP; Nova's chat removed (branch `mcp-chat`, after Phases 3 and 4)
@@ -912,49 +974,77 @@ In Tapas it runs on real data:
   - SBIR applications stay private in Nova.
 - **Models.** Agents run on Anthropic Opus, with the key in a Tapas secret.
 
-## Phase 8: verify in staging on powershift, merge, then production
+## Phase 8: verify locally, then on staging, merge, then production
 
-**On powershift, in the `nova-staging` app** (the connector first on a local Tapas, until powershift's admins add it)
-- Install: the guide followed as the owner account, making the app with the newest image from `main`, by digest; the
-  secrets entered and the sharing set in the browser; the app opens under its prefix, with the demo made.
+Three stages, in order. The agent runs the first two, and a person runs the third (Development and releases).
+
+**A. On the local Tapas, by the browser suite** (Phase 4I)
+- Install: `nova-staging` made from the local image by digest, `Running`, its self-check passed, and it opens under its
+  prefix with the demo made.
 - The picker: a tester picks a demo person, no agent is offered, and signing out clears the pick.
-- Sign-in, with the picker off for this part:
+- Sign-in, on `nova-signin`:
   - the first owner's visit makes them owner;
   - another person's visit becomes an access request, and an admin admits them;
   - an invited email fills in the request and doesn't admit it;
-  - someone the app isn't shared with never reaches Nova (Tapas refuses);
+  - `carol`, whom the app isn't shared with, never reaches Nova (Tapas refuses);
   - an `X-Tapas-Id` sent by the browser is dropped, and the real one is used.
 - Network:
-  - another app (a developer's own terminal on powershift) can't reach Nova's pod, its mongod or its SearXNG;
+  - a probe app of `carol`'s, and one of `nova-service`'s own, can't reach Nova's pod, its mongod or its SearXNG; each
+    logs what it tried;
   - mongod refuses a connection without its users' passwords.
 - The app restarted (a sharing change, a new image): it comes back with the demo made again.
-- Under the prefix: links, forms, scripts, fetches, live updates and redirects, none reaching Tapas's "No app with that
-  name" page or refused as another app's; and an expired Tapas session in an open page.
+- Under the prefix: links, forms, scripts, fetches, live updates, redirects and the browser's back button, none reaching
+  Tapas's "No app with that name" page or refused as another app's; and an open page after the tester signs out of Tapas
+  in another tab.
 - Catalogs and requests:
   - a module requested from a local catalog, reviewed and approved, then running from its stored files;
   - a request for a catalog approved;
   - a wheel with a bad hash refused.
 - A backup taken, then restored into a scratch database.
-- Tapas's chat against Nova's MCP:
+- Tapas's chat against Nova's MCP (the connector added as the local Tapas's admin):
   - a person's MCP calls land on the same member as their visits;
-  - two people each see their own records;
+  - `alice` and `bob` each see their own records;
   - a `people_only` class is withheld;
   - a write is asked about in Tapas, then marked in Nova;
   - a page is kept as a draft.
-- A workflow walked with agents on Anthropic.
-- Drive: files linked and read, and a step's Drive search, against the fake Google server. The real Workspace, with
-  two people seeing different results, once delegation is granted and powershift is in subdomain mode (Phase 4D).
-- The Phase 7 SBIR month, run end to end on the stand-in topics.
+- A workflow walked with agents on Anthropic, and the Phase 7 SBIR month on the stand-in topics.
 - Agents on Hermes:
   - an agent finds and follows an instruction, and the completed item names it;
   - a retired instruction is gone at the next run;
   - no run writes memory or skills;
   - a run by an agent without web access makes no outside call, watched through a proxy.
 
+The suite runs whenever a change touches sign-in, the prefix, the image, the start script, sharing or MCP, and in full
+before staging takes a release. A failure is fixed and the suite run again, with no person involved.
+
+**B. On powershift's `nova-staging`, through its API** (by the agent, for each image CI publishes from `main`)
+- Install: the guide followed as the owner account, the app made by digest; the secrets entered and the sharing set in
+  the browser by a holder.
+- Each new image: the image's attestation checked (`gh attestation verify`), the app moved to it, `Running`, and the
+  self-check passed (Phase 4F). That covers powershift's own network and outside hosts, the demo, pages under a prefix,
+  and one agent walk on Anthropic.
+- Restarted (`POST …/restart`): it comes back, and the self-check passes again with the demo made again.
+- A probe app, made once and again after a powershift upgrade: Nova's image, with a command that tries Nova's pod, its
+  mongod and its SearXNG and logs each refusal. It is deleted after.
+
+**C. On powershift, by a person** (the checklist in `docs/tapas.md`; a few minutes, before production takes a digest)
+1. Open staging's link, signed in through OpenTeams: Nova's sign-in page offers the demo's people.
+2. Pick one. Open the board, a record, a page reached by a link and one by a form, and go back: none opens Tapas's own
+   pages.
+3. Move one item, signing if asked. A second tab shows the change without a reload.
+4. Sign out: the pick is cleared.
+5. After a powershift upgrade only: someone the app isn't shared with opens the link, and Tapas refuses them.
+6. Once Google's key is on staging (subdomain mode, Phase 4D): two people link Drive files and search, and each sees
+   only what they may open.
+
+The person tells the agent which commit passed. If OpenTeams allows a test account (Still open), the browser suite runs
+this checklist instead.
+
 **Then** merge each branch to main and push, and staging takes the image CI makes from it.
 
 **Production** starts once its database is outside the pod and powershift is in subdomain mode (Phase 4A, 4G). The
-`nova` app is made through the guide with the image staging passed, and the same checks run there with real data, plus:
+`nova` app is made through the guide with the image staging passed. Its self-check (reading only, since it isn't a demo)
+and the person's checklist run there with real data, plus:
 - the app restarted, and nothing lost;
 - a scheduled backup lands in the bucket, and is restored into a scratch database;
 - Atlas's failover test (or, in `nova-data`, Mongo's node drained and replaced), with the data kept;
@@ -1140,6 +1230,18 @@ briefly allowed earlier on 2026-12-09, then turned off everywhere.
 digest, with an attestation (Phase 4B). Images are never built for powershift on a laptop. The first publish waits for
 the owner's go-ahead.
 
+**The test loop** (2026-12-09). From a change to a release, the agent works alone until the last step:
+1. **Nova's tests,** targeted, as now.
+2. **The local Tapas** (Phase 4I). When a change touches sign-in, the prefix, the image, the start script, sharing or
+   MCP, the browser suite runs before the merge (Phase 8A).
+3. **Merge,** and CI publishes the image from `main`.
+4. **Staging, through powershift's API.** The agent moves `nova-staging` to the new digest and reads the self-check
+   (Phase 4F, 8B). On a failure, staging goes back to the last digest that passed, and the fix starts again at step 1.
+5. **A person's checklist** on staging (Phase 8C), before production takes the digest.
+
+A holder of staging's owner account approves the agent's sign-in once per session (up to 8 hours). Within it the agent
+runs step 4 without asking. The agent reports each digest with the steps it passed.
+
 **Staging on powershift** (owner, 2026-12-09)
 - A second app, `nova-staging`, owned by the owner account and made the same way as production (Phase 4C), with:
   - MongoDB in its pod, holding the demo, which is made again at each start (Phase 4A);
@@ -1148,12 +1250,9 @@ the owner's go-ahead.
   - sharing limited to the people testing (Phase 4D).
 - **Each change worth trying goes there first:** merged to main, built by CI, then taken by its digest (Phase 4F).
   Staging is where the real sign-in, Workspace, Drive and connectors meet before production.
-- **What only Tapas shows** is checked there before a release:
-  - sign-in and sharing;
-  - Tapas's chat calling Nova;
-  - restarts;
-  - agents in Hermes;
-  - Nova under its prefix.
+- **What only powershift shows** is checked there before a release: its OpenTeams sign-in, certificates, network and
+  outside hosts, by the self-check and the person's checklist. Tapas's own behaviour (sign-in headers, sharing, the
+  prefix, restarts, the chat calling Nova) is the same code locally, so the browser suite has checked it already.
 - **Module changes** go through a catalog, then a request and an approval on staging's Modules page: the same path as
   production.
 
@@ -1206,11 +1305,17 @@ the owner's go-ahead.
   - the image run locally as an arbitrary uid (`--user 150000:100`), with its root read-only and only `/tmp` and
     `/scratch` writable, on a free host port: mongod, SearXNG and Nova come up on `127.0.0.1` inside it, SearXNG
     answers JSON, the demo is made, and a stop shuts them down in order.
+  - new `tests/test_selfcheck.py`: passes on a sound install and prints the commit; names each failed check (Mongo down,
+    a secret missing, SearXNG not answering, a module's digest changed); on a demo hub checks the prefix and walks one
+    item on the standin model; outside a demo hub writes nothing; never prints a secret's value.
 - **Phase 4:**
   - new tests for the backup tick: it runs as the backup user, keeps the set number, and calls rclone (a fake one on
     `PATH`) without a key on its command line; its archive restored;
-  - the guide followed on powershift for `nova-staging`: made with an image from CI by digest, `Running` with its
-    demo, and moved to a newer digest by `PUT …/launch`;
+  - `scripts/tapas-local.sh` on the local Tapas at powershift's commit: the image pushed to the local registry only,
+    both apps made by digest, the browser suite green (Phase 8A), and the app moved back after a self-check that fails
+    on purpose (an image with a module's file changed);
+  - the guide followed on powershift for `nova-staging`: made with an image from CI by digest, `Running`, its self-check
+    read from the log, and moved to a newer digest by `PUT …/launch`;
   - the image's attestation checked (`gh attestation verify`);
   - only if `nova-data` is picked: `helm lint` and `helm template`, with `mongo.storageClass` set and empty.
 - **Phase 5:**
@@ -1268,4 +1373,4 @@ the owner's go-ahead.
     - Hermes has no tool but Nova's and the skill readers.
   - Real engines: a workflow walked on Hermes with local Ollama, then with Anthropic Opus.
 - **How tests run.** On `scripts/test-mongo.sh` Mongo with the standin model, and only the tests each change needs.
-- **End to end:** the Phase 8 walk.
+- **End to end:** Phase 8's three stages.
