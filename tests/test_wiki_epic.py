@@ -327,7 +327,7 @@ def test_page_to_plan_to_approval_the_epic_shows_its_stories_and_the_page_its_ep
     assert "Planned from here" in back and f'/records/{ref}"' in back and "New checkout" in back
     assert "1 of 2 done" in back and "Hidden work" in back
     assert not any(s["id"] in back for s in stories)  # the stories are under their epic, not listed again
-    assert at.index("back-links") < at.index('class="page-body')  # near the top, above the page's text
+    assert at.index('class="page-body') < at.index("back-links") < at.index('<nav class="tabs"')  # after its text, above the tabs
     code, at = call(web, "GET", f"/records/{src}", tok(plan, "ana"))
     back = at.split('class="children back-links"', 1)[1].split("</section>", 1)[0]
     assert "New checkout" in back and "Hidden work" not in back  # only what the reader may read

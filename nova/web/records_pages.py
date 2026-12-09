@@ -2785,6 +2785,66 @@ class RecordPages:
         return ("<h2>Followers</h2>" + (f'<ul class="plain followers">{names}</ul>' if names
                                          else '<p class="muted">No one follows it yet.</p>'))
 
+    def facts_html(self, me, rt, rec: dict, ref: str, sigs: list, cur: list) -> str:
+        """What the Details tab holds besides the fields: who follows the record (and Follow), the signatures on it
+        at a glance, and the record's facts (its type, the data class it is kept with, its version, when it last
+        changed)."""
+        m = rec.get("meta") or {}
+        say = f"{len(cur)} on this version" + (f", {len(sigs) - len(cur)} on earlier ones" if len(sigs) > len(cur) else "")
+        return ('<div class="rec-facts">'
+                f'<section class="rec-fact">{self._followers_html(ref, rec)}{self.follow_button(me, ref)}</section>'
+                f'<section class="rec-fact"><h2>Signatures</h2><p>{say} <a href="?tab=signatures#tabs">See them</a></p></section>'
+                f'<section class="rec-fact"><h2>Record</h2>'
+                f'<dl class="facts"><dt>Type</dt><dd>{e(rt.label)}</dd>'
+                f'<dt>Kept with</dt><dd>{e(self._class_in_a_sentence(rt.data_class))}</dd>'
+                f'<dt>Version</dt><dd>{e(str(m.get("versionId", "")))}</dd>'
+                f'<dt>Last changed</dt><dd>{self._at(m.get("lastUpdated", ""))}</dd></dl></section></div>')
+
+    IMAGES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
+    OFFICE_VIEWED = {"docx", "xlsx", "pptx", "odt", "ods", "odp"}  # an office file shown in the page when Collabora is set up
+
+    def files_html(self, me, rt, rec: dict, ref: str, unseen=()) -> str:
+        """The record's files, shown in its page: a PDF in a frame (the file's own address, which serves a PDF inline),
+        an image as an image, an office file in Collabora's viewer, read only, when Collabora is set up (else a box
+        with its name, its size and a link to download it, saying the live view comes with Collabora), any other file
+        as such a box. Nothing for a record that holds none."""
+        out = []
+        for f in rt.fields:
+            if f["type"] != "attachment" or f.get("show", True) is False or f in unseen:
+                continue
+            for v in schema.get(rec, schema.locate(rec, f["path"], f.get("with"))):
+                for a in (v if isinstance(v, list) else [v]):
+                    if isinstance(a, dict) and re.fullmatch(r"[0-9a-f]{64}", str(a.get("blob") or "")):
+                        out.append(self._file_slot(rec, a))
+        return f'<section class="rec-files" aria-label="Its file">{"".join(out)}</section>' if out else ""
+
+    def _file_slot(self, rec: dict, a: dict) -> str:
+        """One file of the record, shown (``files_html``)."""
+        from ..integrations import collabora as cool
+        name = str(a.get("name") or a.get("title") or "file")
+        ctype = str(a.get("contentType") or "").split(";", 1)[0].strip().lower()
+        href = (f"/records/{urllib.parse.quote(str(rec.get('resourceType', '')))}/{urllib.parse.quote(rec['id'])}"
+                f"/files/{a['blob']}")
+        size = a.get("size")
+        kb = f' <span class="muted">{max(1, round(size / 1024))} KB</span>' if isinstance(size, int) else ""
+        ext = cool.extension(name, ctype)
+        head = (f'<p class="rec-file-head"><b>{e(name)}</b>{kb} <a href="{e(href)}" download>Download</a>')
+        if ctype == "application/pdf":
+            return (f'<figure class="rec-file">{head}</p><iframe class="doc-frame" src="{e(href)}" title="{e(name)}" '
+                    f'loading="lazy"></iframe></figure>')
+        if ctype in self.IMAGES:
+            return f'<figure class="rec-file">{head}</p><img class="doc-image" src="{e(href)}" alt="{e(name)}"></figure>'
+        if ext in self.OFFICE_VIEWED:
+            src = self.office_embed_src(rec, a) if hasattr(self, "office_embed_src") else ""
+            if src:
+                buttons = self.office_buttons(rec, a)
+                return (f'<figure class="rec-file">{head}{buttons}</p><iframe class="doc-frame doc-office" src="{e(src)}" '
+                        f'title="{e(name)}" loading="lazy" allow="clipboard-read; clipboard-write; fullscreen"></iframe>'
+                        f'</figure>')
+            return (f'<figure class="rec-file rec-file-box">{head}</p><p class="muted">The live view of an office '
+                    f'document comes with Collabora. Until it is set up, download the file to read it.</p></figure>')
+        return f'<figure class="rec-file rec-file-box">{head}</p></figure>'
+
     def post_override(self, req, rtype, rid):
         """Break the glass (``hub.break_glass``), then back to the record, now open, under the banner."""
         reason = str(self.form(req).get("reason") or "")
@@ -2834,10 +2894,12 @@ class RecordPages:
         may_write = hub.may_write(me, rtype)
         gone_whole = bool((visibility.withheld(rec) or {}).get("whole"))
         of_views = {f"view-{v.id}": v for v in hub.record_views(me, rtype)} if not gone_whole else {}
-        lead = next((t for t, v in of_views.items() if v.lead), None)  # a view that leads: the page opens on it
-        tab = req["query"].get("tab") or ("details" if req["query"].get("edit") or not lead else lead)
+        lead = next((t for t, v in of_views.items() if v.lead), None)  # a view that leads: it is the page's content
+        tab = req["query"].get("tab") or "details"
+        if tab == lead or tab not in ("details", "signatures", "links", "history", "work", *of_views):
+            tab = "details"  # the lead view is above the tabs already
 
-        # main column: the fields, then the tabs
+        # the details: its fields, as a table (the Details tab, at the bottom of the page)
         unseen = visibility.hidden_fields(hub, me, rt)  # a field of a class they may not read: no row at all
         prose = [f for f in rt.fields if f["type"] == "markdown" and f.get("show", True) is not False
                  and f not in unseen]
@@ -2878,19 +2940,9 @@ class RecordPages:
         gone = visibility.withheld(rec)
         if gone and gone.get("whole"):
             fields, prose, adv_rows = "", [], ""
-        main = [(self.withheld_panel(me, rec, ref) if gone else "") + f"<table class='kv'>{fields}</table>"
-                + self._prose_html(prose, rec)
-                + (f"<details class='advanced'><summary>All values</summary><table class='kv'>{adv_rows}</table>"
-                   f"</details>" if adv_rows else "")]
-        views_tabs = [(t, v.title) for t, v in of_views.items()]
-        tabs = [*(x for x in views_tabs if x[0] == lead), ("details", "Details"), *(x for x in views_tabs if x[0] != lead),
-                ("signatures", "Signatures"), ("links", "Linked"), ("history", "History"), ("work", "Work")]
-        main.insert(0, '<nav class="tabs" aria-label="Sections">' + "".join(
-            f'<a href="?tab={e(t)}"{" aria-current=page" if t == tab else ""}>{e(lbl)}</a>' for t, lbl in tabs)
-            + "</nav>")
-        main.insert(1, '<h2 class="visually-hidden">' + e(dict(tabs)[tab] if tab in dict(tabs) else "Details") + "</h2>")
-        if tab in of_views:  # a view's tab is the view: the record's details are the tab of their own
-            main[2] = ""
+        details = (f"<table class='kv'>{fields}</table>"
+                   + (f"<details class='advanced'><summary>All values</summary><table class='kv'>{adv_rows}</table>"
+                      f"</details>" if adv_rows else ""))
         locked = bool(lc and st in lc.get("locked", []))
         # a part's actions are addressed under its owner, like its page
         url = e(self.record_href(ref)) if rt.part_of else f"/records/{e(rtype)}/{e(rid)}"
@@ -2903,7 +2955,6 @@ class RecordPages:
         refused = (f'<div class="flash error" role="alert">{self.refusal_html(error, doing="save")}</div>'
                    if editing and error else "")
         is_page = rt.layout == "page"
-        backs, listed = "", set()  # the records that name it by a link that reads back (``back_sections``)
         edit_btn = (self.follow_button(me, ref) + f'<a class="btn secondary" href="{url}/export" data-modal>Export</a>'
                     if not editing else "") + (
             f'<a class="btn primary" href="{url}?edit=1#edit" accesskey="e" aria-keyshortcuts="Alt+E">Edit</a>'
@@ -2913,67 +2964,55 @@ class RecordPages:
         if editable and not editing and rt.is_a("Booking") and schema.is_active(rt, rec):  # another time, member
             edit_btn = (f'<a class="btn secondary" href="{url}/reschedule" data-modal>Move</a>' + edit_btn)
         rail: list = []
-        page_note = ""  # a page's note that it is not edited: under its status, where it is read first
-        if tab == "details" and rt.graphs and not (gone and gone.get("whole")):
-            main.append(self._graph_panels(me, rt, rec, ref))
-        if tab == "details":
-            used = hub.in_use_version(me, ref) if not is_page else None  # a page says so in its banner
-            if used:
-                d = used["data"]
-                body = "".join(self._kv_row(f, d)
-                               for f in rt.fields if f.get("show", True) is not False
-                               and not (lc and f["path"] == lc["path"]) and schema.first(d, schema.locate(d, f["path"], f.get("with"))) not in (None, ""))
-                main.append(f'<section class="card in-use"><h3>In use: the {e(lc["in_use"])} version</h3>'
-                            f'<p class="muted">This {e(schema.mid_sentence(rt.label))} is being revised ({e(rt.state_label(st).lower())}). Until the '
-                            f'revision is {e(lc["in_use"])}, work from this version (saved {self._at(used["at"])}).'
-                            f'</p><table class="kv">{body}</table></section>')
-            if locked and schema.sealed(rt, st):
-                reverse = (f' <a class="btn secondary" href="/records/{e(rtype)}/new?{e(rt.reverses["field"])}='
-                           f'{e(urllib.parse.quote(ref, safe=""))}" data-modal>Reverse it</a>'
-                           if rt.reverses and rt.is_final(st) and self._may_create(me, rtype) else "")
-                note = (f'<div class="flash info"><p>{e(a_an(rt.label)[0].upper() + a_an(rt.label)[1:])} that is '
-                        f'<b>{e(rt.state_label(st))}</b> is '
-                        + ("final: nothing changes it." + (" A record that reverses it corrects it." if rt.reverses
-                                                           else "")
-                           if rt.is_final(st) else "closing a period: a signed move reopens it.")
-                        + f'{reverse}</p></div>')
-                if is_page:
-                    page_note = note
-                else:
-                    main.append(note)
-            elif locked:  # what really changes it: a move that reopens it, not one that only moves it on
-                how = schema.reopened_words(rt, st)
-                note = (f'<div class="flash info"><p>{e(a_an(rt.label)[0].upper() + a_an(rt.label)[1:])} that is '
-                        f'<b>{e(rt.state_label(st))}</b> is not edited. {e(how)}</p></div>')
-                if is_page:
-                    page_note = note
-                else:
-                    main.append(note)
-            elif editing and not is_page:
-                inputs = self._inputs(rt, shown, me, "edit", skip=(rt.part_of["field"],) if rt.part_of else ())
-                main[2] = (f'{refused}<form method="post" action="{url}/edit" class="card stack editing" id="edit">'
-                           f'<input type="hidden" name="_version" value="{ver}">{self._req_note(inputs)}{inputs}'
-                           f'<div class="filters"><button class="primary">Save</button>'
-                           f'<a class="btn secondary" href="{url}">Cancel</a></div></form>')
-            elif not may_write and not is_page:
-                main.append("<p class='muted'>You may read this record but not change it.</p>")
-            files = [f for f in rt.fields if f["type"] == "attachment" and SIMPLE.fullmatch(f["path"])
-                     and f.get("show", True) is not False]
-            if may_write and not locked and files and not editing:
-                pick = ("".join(f'<option value="{e(f["name"])}">{e(f["label"])}</option>' for f in files))
-                main.append(f'<form method="post" action="/records/{e(rtype)}/{e(rid)}/attach" '
-                            f'enctype="multipart/form-data" class="card stack">'
-                            f'<input type="hidden" name="_version" value="{ver}">'
-                            + (f'<label>Attach as <select name="field">{pick}</select></label>' if len(files) > 1 else
-                               f'<input type="hidden" name="field" value="{e(files[0]["name"])}">')
-                            + f'<label>File (up to {self.hub.MAX_FILE // (1024 * 1024)} MB) '
-                              f'<input type="file" name="file" required></label>'
-                              f'<button>Attach</button></form>')
-                if hasattr(self, "office_new_html"):  # a blank office document, when Collabora is set up
-                    main.append(self.office_new_html(rt, rec, files))
-            if hasattr(self, "office_comments_html") and not editing:  # threads on each document, Collabora or not
-                main.append(self.office_comments_html(me, rt, rec))
-            if rt.parent and not editing:
+        notes: list[str] = []  # what it is, as it stands: under the workflow strip, where it is read first
+        graphs = self._graph_panels(me, rt, rec, ref) if rt.graphs and not (gone and gone.get("whole")) else ""
+        in_use = ""  # the version in use while it is revised: its values, a card of the Details tab
+        used = hub.in_use_version(me, ref) if not is_page and not editing else None  # a page says so in its banner
+        if used:
+            d = used["data"]
+            body = "".join(self._kv_row(f, d)
+                           for f in rt.fields if f.get("show", True) is not False
+                           and not (lc and f["path"] == lc["path"]) and schema.first(d, schema.locate(d, f["path"], f.get("with"))) not in (None, ""))
+            in_use = (f'<section class="card in-use"><h3>In use: the {e(lc["in_use"])} version</h3>'
+                      f'<p class="muted">This {e(schema.mid_sentence(rt.label))} is being revised ({e(rt.state_label(st).lower())}). Until the '
+                      f'revision is {e(lc["in_use"])}, work from this version (saved {self._at(used["at"])}).'
+                      f'</p><table class="kv">{body}</table></section>')
+        if locked and not editing and schema.sealed(rt, st):
+            reverse = (f' <a class="btn secondary" href="/records/{e(rtype)}/new?{e(rt.reverses["field"])}='
+                       f'{e(urllib.parse.quote(ref, safe=""))}" data-modal>Reverse it</a>'
+                       if rt.reverses and rt.is_final(st) and self._may_create(me, rtype) else "")
+            notes.append(f'<div class="flash info"><p>{e(a_an(rt.label)[0].upper() + a_an(rt.label)[1:])} that is '
+                         f'<b>{e(rt.state_label(st))}</b> is '
+                         + ("final: nothing changes it." + (" A record that reverses it corrects it." if rt.reverses
+                                                            else "")
+                            if rt.is_final(st) else "closing a period: a signed move reopens it.")
+                         + f'{reverse}</p></div>')
+        elif locked and not editing:  # what really changes it: a move that reopens it, not one that only moves it on
+            how = schema.reopened_words(rt, st)
+            notes.append(f'<div class="flash info"><p>{e(a_an(rt.label)[0].upper() + a_an(rt.label)[1:])} that is '
+                         f'<b>{e(rt.state_label(st))}</b> is not edited. {e(how)}</p></div>')
+        read_only = "" if may_write or locked or editing else "<p class='muted'>You may read this record but not change it.</p>"
+        attach = ""
+        files = [f for f in rt.fields if f["type"] == "attachment" and SIMPLE.fullmatch(f["path"])
+                 and f.get("show", True) is not False]
+        if may_write and not locked and files and not editing:
+            pick = ("".join(f'<option value="{e(f["name"])}">{e(f["label"])}</option>' for f in files))
+            attach = (f'<form method="post" action="/records/{e(rtype)}/{e(rid)}/attach" '
+                      f'enctype="multipart/form-data" class="card stack">'
+                      f'<input type="hidden" name="_version" value="{ver}">'
+                      + (f'<label>Attach as <select name="field">{pick}</select></label>' if len(files) > 1 else
+                         f'<input type="hidden" name="field" value="{e(files[0]["name"])}">')
+                      + f'<label>File (up to {self.hub.MAX_FILE // (1024 * 1024)} MB) '
+                        f'<input type="file" name="file" required></label>'
+                        f'<button>Attach</button></form>')
+            if hasattr(self, "office_new_html"):  # a blank office document, when Collabora is set up
+                attach += self.office_new_html(rt, rec, files)
+
+        # what belongs to it: what is part of it, what is under it, what points at it, what it started
+        belongs: list[str] = []
+        backs, listed = "", set()  # the records that name it by a link that reads back (``back_sections``)
+        if not editing:
+            if rt.parent:
                 kids = hub.children(me, ref)
                 first = list(rt.doc.get("adds") or [])  # the kinds its type puts first, in its order; the rest by label
                 open_to_add = not schema.sealed(rt, st) and (  # a sealed record (final, or closing a period) is offered no new work under it
@@ -2987,55 +3026,22 @@ class RecordPages:
                     f'<a class="btn secondary" href="/records/{e(t)}/new?parent={e(urllib.parse.quote(ref))}" data-modal>'
                     f'Add {e(a_an(self._lower(hub.record_type(t).label)))} under this one</a>' for t in kinds)
                        + "</div>") if kinds else ""
-                main.append(f"<section class='children'><h2>Under this {e(self._lower(rt.label))}</h2>{add}" + (
+                belongs.append(f"<section class='children'><h2>Under this {e(self._lower(rt.label))}</h2>{add}" + (
                     "<ul class='plain'>" + "".join(
                         f'<li>{self.key_tag_of(k, hub.title(k))}<a href="{e(self.record_href(f"{k["resourceType"]}/{k["id"]}"))}">{e(hub.title(k))}</a>'
                         f'{self._kind_badge(rtype, k)}</li>'
                         for k in kids) + "</ul>" if kids else "<p class='muted'>Nothing yet.</p>") + "</section>")
-            if not editing:  # what is part of it, then what links to it
-                main.append(self.hand_links_html(me, rt, ref, url, may_write and not locked))
-                sections, rail, hidden = self.owner_sections(me, ref) if not is_page else ("", [], 0)
-                backs, listed = self.back_sections(me, ref)  # a page has them above its text, beside its work
-                main.append("" if is_page else backs)
-                main.append(self.started_from(me, ref, rt, skip=listed))  # what was made from it (a visit's referrals, orders)
-                main.append(sections)
-                if hidden:
-                    main.append('<p class="muted">Some records are kept from your role and are not shown.</p>')
-                if not is_page:  # a page's comments are with its text (``live_parts``)
-                    main.append(self.comments_section(me, rt, rec, ref))
-        elif tab in of_views:
-            main.append(self.view_of_html(req, me, of_views[tab], ref, keep={"tab": tab}))
-        elif tab == "signatures":
-            main.append(self._signatures_panel(me, rt, rec, ref, st, None if typed else kept, error))
-        elif tab == "links":
-            main.append(self._links_panel(me, rt, rec, ref))
-        elif tab == "history":
-            main.append(self._history_panel(me, rt, ref))
-        else:
-            runs = hub.engine.runs(mentions=ref, member=me)
+            belongs.insert(0, self.hand_links_html(me, rt, ref, url, may_write and not locked))
+            sections, rail, hidden = self.owner_sections(me, ref) if not is_page else ("", [], 0)
+            backs, listed = self.back_sections(me, ref)
+            belongs.append(backs)
+            belongs.append(self.started_from(me, ref, rt, skip=listed))  # what was made from it (a visit's referrals, orders)
+            belongs.append(sections)
+            if hidden:
+                belongs.append('<p class="muted">Some records are kept from your role and are not shown.</p>')
 
-            def work_name(r):
-                name = e(self.hub.run_title(req["me"], r))
-                if r.get("record") == ref:  # its own work: its steps are in History, where it is now at the top
-                    return name
-                return f'<a href="{e(self.run_href(r))}">{name}</a>'
-            main.append(("<div class='tablewrap'><table><tr><th>Work</th><th>Status</th><th>Started</th></tr>" + "".join(
-                f'<tr><td>{work_name(r)}</td><td>{self._loz(self.RUN_STATUS, r["status"])}</td>'
-                f'<td class="muted">{self._at(r["created_at"])}</td></tr>' for r in runs)
-                + "</table></div>") if runs else "<p class='muted'>No work about this record.</p>")
-            starts = self.start_buttons(me, rtype, ref, walks=False)  # the work walking it is beside its moves
-            if starts:
-                main.append(f"<div class='starts' role='group' aria-label='Start work'>{starts}</div>")
-
-        moves = [t for t in lc.get("transition", []) if schema.leaves(lc, t, st) and t["to"] != st] \
-            if lc else []
-        # where its workflow moves it from here: not where it goes only if that work is cancelled (``abandoned``),
-        # and not where the workflow begins (``entry``): a workflow starting on it again is no way on from here
-        # one move per state it reaches: two edges to one state (a review passed, a review waived) name it once
-        auto = list({t["to"]: t for t in moves if t["by"] == "workflow" and not t.get("abandon")
-                     and not t.get("entry")}.values())
-        status, work = self.record_work(req, ref, rt, rec, st, url, editing=editing)
-        moves_html = ""
+        parts = self.record_work_parts(req, ref, rt, rec, st, url, editing=editing)
+        status, work = parts["head"], parts["open"]
         sigs = hub.signatures(me, ref)
         cur = [s for s in sigs if s["current"]]
         title = hub.short_title(rec, seen=True)
@@ -3050,53 +3056,117 @@ class RecordPages:
                 banner = self.subject_banner(me, subs[0][1])
         nav = self.navigator(me, rtype, ref)
         if not nav and owner and not editing:  # a part is read inside its owner: the owner's sections beside it
-            nav = self.part_rail(me, owner, rtype, rail if tab == "details" else [], rt.label)
-        if not nav and tab == "details" and not editing and len(rail) >= 3:  # a few sections need no column
+            nav = self.part_rail(me, owner, rtype, rail, rt.label)
+        if not nav and not editing and len(rail) >= 3:  # a few sections need no column
             nav = self.owner_rail(title, rail, label=rt.label)
-        if is_page:
-            lp = self.live_parts(req, rt, rec, ref, st, tab, may_write, locked) if not editing else {}
-            if lc and not editing:  # its lifecycle, drawn, beside its moves
-                moves_html = f'<a class="btn subtle" href="{url}/workflow" data-modal>View workflow</a>' + moves_html
-            panel = self.work_panel(me, ref, own=False) if not editing and tab == "details" else ""
-            work = (work if not editing else "") + (f'<div class="wp-inline">{panel}</div>' if panel else "") + backs
-            body = refused + self._page_body(req, rt, shown if editing else lp.get("rec", rec), main, prose, st, tab,
-                                             editing, url, ver, moves_html, lp.get("edit") or edit_btn, auto, sigs,
-                                             cur, may_write, live=lp, work=work, note=page_note)
-            above = [(self.record_href(f"{a['resourceType']}/{a['id']}"), hub.labelled(a, short=True)) for a in hub.ancestors(me, ref)]
-            return self.layout(req, hub.short_title(rec), body, heading=not editing,
-                               crumbs=part_crumbs or [("/records", "Records"), (f"/records/{rtype}", rt.plural), *above,
-                                                      (None, hub.short_title(rec))], subnav=nav, above=banner,
-                               status=status if not editing else "")
-
-        # side column: state, moves a person may make, signatures at a glance
-        # side column: the lifecycle (state, moves a person may make, the diagram), the open work about it, then
-        # signatures at a glance
-        side = [self.work_panel(me, ref, own=False, block=True)]  # every child of the aside is a side-block section
-        if lc:  # its lifecycle, drawn; what only its workflow moves it to
-            side.insert(0, f'<section class="side-block"><p class="wp-lifecycle"><a href="{url}/workflow" data-modal>View workflow</a>'
-                        + (f'<br><span class="muted small">Its workflow moves it to '
-                           f'{e(", ".join(rt.state_label(t["to"]) for t in auto))}.</span>' if auto else "")
-                        + "</p></section>")
-        side[1 if lc else 0:1 if lc else 0] = self._side_panels(me, ref, rt, rec)  # a module's, near the top
-        side.append('<section class="side-block">' + self._followers_html(ref, rec) + "</section>")
-        side.append(f'<section class="side-block"><h2>Signatures</h2><p>{len(cur)} on this version'
-                    + (f", {len(sigs) - len(cur)} on earlier ones" if len(sigs) > len(cur) else "") + "</p></section>")
-        side.append(f'<section class="side-block"><h2>Record</h2><p class="muted">{e(rt.label)}, kept with {e(self._class_in_a_sentence(rt.data_class))}<br>version '
-                    f'{e(str(rec.get("meta", {}).get("versionId", "")))} · {self._at(rec.get("meta", {}).get("lastUpdated", ""))}</p></section>')
-        from .. import markup
-        heads = [h for f in prose for v in schema.get(rec, f["path"]) if isinstance(v, str)
-                 for h in markup.headings(v)]
-        if len(heads) >= 3 and tab == "details":
-            side.insert(0, "<section class='side-block'><h2>On this page</h2><ul class='plain toc'>" + "".join(
-                f'<li class="l{lvl}"><a href="#{e(anchor)}">{e(words)}</a></li>' for lvl, words, anchor in heads)
-                + "</ul></section>")
-        body = ((work if not editing else "")
-                + f'<div class="issue{" wide" if tab in of_views else ""}"><div>{"".join(main)}</div><aside class="issue-side">{"".join(side)}'
-                f'</aside></div>')
         above = [(self.record_href(f"{a['resourceType']}/{a['id']}"), hub.labelled(a, short=True)) for a in hub.ancestors(me, ref)]
-        return self.layout(req, title, body, crumbs=part_crumbs or [("/records", "Records"), (f"/records/{rtype}", rt.plural),
-                                                                    *above, (None, title)], subnav=nav,
-                           actions=edit_btn, above=banner, status=status if not editing else "")
+        crumbs = part_crumbs or [("/records", "Records"), (f"/records/{rtype}", rt.plural), *above, (None, title)]
+
+        if editing and not is_page:  # the form, where the page stood
+            inputs = self._inputs(rt, shown, me, "edit", skip=(rt.part_of["field"],) if rt.part_of else ())
+            body = (f'{refused}<form method="post" action="{url}/edit" class="card stack editing" id="edit">'
+                    f'<input type="hidden" name="_version" value="{ver}">{self._req_note(inputs)}{inputs}'
+                    f'<div class="filters"><button class="primary">Save</button>'
+                    f'<a class="btn secondary" href="{url}">Cancel</a></div></form>')
+            return self.layout(req, title, body, crumbs=crumbs, subnav=nav, above=banner, actions=edit_btn,
+                               status="")
+        lp = self.live_parts(req, rt, rec, ref, st, "details", may_write, locked) if is_page and not editing else {}
+        body_rec = lp.get("rec", rec)  # a page being revised: the version in use, for who only reads
+        if is_page and editing:
+            body = refused + self._page_body(req, rt, shown, graphs, prose, st, url, ver, edit_btn)
+            return self.layout(req, hub.short_title(rec), body, heading=False, crumbs=crumbs, subnav=nav, above=banner,
+                               status="")
+
+        # the workflow strip, with the moves a person may make on it
+        strip = self.workflow_strip(me, ref, rt, rec, st, url, parts) if lc else ""
+        reasons = self.reasons_html(parts)
+        loose = ""  # work they may start and cancel, where no strip carries it
+        if not lc and parts["starts"]:
+            loose = f'<div class="rw-starts" role="group" aria-label="Start work on it">{parts["starts"]}</div>'
+        withheld = self.withheld_panel(me, rec, ref) if gone else ""
+
+        # content: its text and contents, its file, its lead view, then what belongs to it, then the comments
+        from .. import markup
+        content: list[str] = []
+        if is_page:
+            text = f'<article class="page-body"{lp.get("article", "")}>' + self._prose_html(prose, body_rec) + "</article>"
+            if lp.get("side"):  # its comments beside it
+                text = f'<div class="page-with-side">{text}{lp["side"]}</div>'
+            content.append(text)
+        else:
+            heads = [h for f in prose for v in schema.get(rec, f["path"]) if isinstance(v, str)
+                     for h in markup.headings(v)]
+            if len(heads) >= 3:  # a long text: its contents, inline above it
+                content.append("<details class='rec-toc'><summary>On this page</summary><ul class='plain toc'>" + "".join(
+                    f'<li class="l{lvl}"><a href="#{e(anchor)}">{e(words)}</a></li>' for lvl, words, anchor in heads)
+                    + "</ul></details>")
+            content.append(self._prose_html(prose, rec))
+        content.append(graphs)
+        content.append(self.files_html(me, rt, rec, ref, unseen))
+        if lead:
+            content.append(f'<section class="rec-lead" aria-label="{e(of_views[lead].title)}">'
+                           f'{self.view_of_html(req, me, of_views[lead], ref, keep={"tab": lead})}</section>')
+        content += belongs
+        cards = self._side_panels(me, ref, rt, rec) + [self.work_panel(me, ref, own=False, block=True)]
+        cards = [c for c in cards if c]
+        if cards:
+            content.append(f'<div class="rec-cards">{"".join(cards)}</div>')
+        if hasattr(self, "office_comments_html"):  # threads on each document, Collabora or not
+            content.append(self.office_comments_html(me, rt, rec))
+        if is_page:  # a page's comments are with its text (``live_parts``)
+            content.append(lp.get("after", ""))
+        else:
+            content.append(self.comments_section(me, rt, rec, ref))
+        content = "".join(c for c in content if c)
+
+        # the tabs, at the bottom: Details, then Signatures, Linked, History, Work and the module's other views
+        views_tabs = [(t, v.title) for t, v in of_views.items() if t != lead]
+        tabs = [("details", "Details"), ("signatures", f"Signatures ({len(cur)})" if cur else "Signatures"),
+                ("links", "Linked"), ("history", "History"), ("work", "Work"), *views_tabs]
+        if tab not in dict(tabs):
+            tab = "details"
+        nav_tabs = ('<nav class="tabs" id="tabs" aria-label="Sections">' + "".join(
+            f'<a href="?tab={e(t)}#tabs"{" aria-current=page" if t == tab else ""}>{e(lbl)}</a>' for t, lbl in tabs)
+            + "</nav>")
+        if tab == "details":
+            panel = (in_use + details + read_only + attach + self.facts_html(me, rt, rec, ref, sigs, cur))
+        elif tab in of_views:  # a view's tab is the view
+            panel = self.view_of_html(req, me, of_views[tab], ref, keep={"tab": tab})
+        elif tab == "signatures":
+            panel = self._signatures_panel(me, rt, rec, ref, st, None if typed else kept, error)
+        elif tab == "links":
+            panel = self._links_panel(me, rt, rec, ref)
+        elif tab == "history":
+            panel = parts["recap"] + self._history_panel(me, rt, ref)
+        else:
+            runs = hub.engine.runs(mentions=ref, member=me)
+
+            def work_name(r):
+                name = e(self.hub.run_title(req["me"], r))
+                if r.get("record") == ref:  # its own work: its steps are in History, where it is now at the top
+                    return name
+                return f'<a href="{e(self.run_href(r))}">{name}</a>'
+            panel = (("<div class='tablewrap'><table><tr><th>Work</th><th>Status</th><th>Started</th></tr>" + "".join(
+                f'<tr><td>{work_name(r)}</td><td>{self._loz(self.RUN_STATUS, r["status"])}</td>'
+                f'<td class="muted">{self._at(r["created_at"])}</td></tr>' for r in runs)
+                + "</table></div>") if runs else "<p class='muted'>No work about this record.</p>")
+            starts = self.start_buttons(me, rtype, ref, walks=False)  # the work walking it is beside its moves
+            if starts:
+                panel += f"<div class='starts' role='group' aria-label='Start work'>{starts}</div>"
+            if parts["ends"]:
+                panel += f"<div class='rw-ends'>{parts['ends']}</div>"
+        tabbed = (f'{nav_tabs}<h2 class="visually-hidden">{e(dict(tabs)[tab])}</h2>'
+                  f'<div class="rec-tab" id="tab-{e(tab)}">{panel}</div>')
+
+        # the page: header, strip, open work, content, tabs: one column, no side
+        if is_page:
+            bar = self._page_bar(rt, body_rec, st, prose, False, url, lp.get("edit") or edit_btn)
+            head_ = bar + "".join(notes) + strip + reasons + loose + lp.get("banner", "")
+        else:
+            head_ = strip + reasons + loose + "".join(notes)
+        body = head_ + withheld + work + f'<div class="rec-page" id="content">{content}</div>' + tabbed
+        return self.layout(req, hub.short_title(rec) if is_page else title, body, heading=True, crumbs=crumbs, subnav=nav,
+                           above=banner, actions="" if is_page else edit_btn, status=status)
 
     @staticmethod
     def _outward(link) -> str:
@@ -3171,65 +3241,38 @@ class RecordPages:
             out.append(f'<section class="side-block side-panel">{"".join(html_)}</section>')
         return out
 
-    def _page_body(self, req, rt, rec, main, prose, st, tab, editing, url, ver, moves_html, edit_btn, auto, sigs, cur,
-                   may_write, live=None, work: str = "", note: str = "") -> str:
-        """A type with ``layout = "page"``: its formatted text is the page. Above it, one bar holds what it is (status,
-        its other fields, version, signatures) and what can be done (the sections, moves, Edit). Edit turns the page
-        itself into its editor, where it stood, with Save and Cancel in the bar."""
+    def _page_bar(self, rt, rec, st, prose, editing, url, edit_btn) -> str:
+        """A type with ``layout = "page"``: the bar above its text holds what can be done: the page's sections, and
+        Follow, Export and Edit; while it is edited in place, that it is being edited and Save and Cancel. What the
+        page is (its fields, version, signatures) is in the Details tab, and its moves are on the workflow strip."""
         from .. import markup
-        me = req["me"]
         lc = rt.lifecycle
-        meta = [self._state_loz(st, rt)] if lc and editing else []
         if editing:
-            meta.insert(0, '<span class="lozenge editing-flag">Editing</span>')
-        else:
-            for f in rt.fields:
-                if (f in prose or not schema.shows(rt, f, rec) or f.get("advanced") or (lc and f["path"] == lc["path"])
-                        or f["path"] == rt.parent or (f["type"] == "list"
-                                                     and any(g["path"] == f["path"] + ".*" for g in rt.fields))):
-                    continue
-                if not [v for v in schema.get(rec, schema.locate(rec, f["path"], f.get("with"))) if v not in (None, "")]:
-                    continue
-                meta.append(f'<span class="meta-item"><span class="k">{e(f["label"])}</span> '
-                            f'{self._value_html(f, rec)}</span>')
-            m = rec.get("meta") or {}
-            meta.append(f'<span class="meta-item">version {e(str(m.get("versionId", "")))} · '
-                        f'{self._at(m.get("lastUpdated", ""))}</span>')
-            meta.append(f'<a class="meta-item" href="?tab=signatures">{len(cur)} signature{"s" if len(cur) != 1 else ""}'
-                        + (f' ({len(sigs) - len(cur)} on earlier versions)' if len(sigs) > len(cur) else "") + "</a>")
-            if auto:
-                meta.append(f'<span class="meta-item">a workflow moves it to {e(", ".join(rt.state_label(t["to"]) for t in auto))}</span>')
-            if not may_write:
-                meta.append('<span class="meta-item">read only</span>')
-        if editing:
+            meta = ['<span class="lozenge editing-flag">Editing</span>'] + ([self._state_loz(st, rt)] if lc else [])
             controls = (f'<span class="grow"></span><a class="btn secondary" href="{url}">Cancel</a>'
                         f'<button class="primary">Save</button>')
         else:
+            meta = []
             heads = [h for f in prose for v in schema.get(rec, f["path"]) if isinstance(v, str)
-                     for h in markup.headings(v)] if tab == "details" else []
+                     for h in markup.headings(v)]
             toc = ('<details class="menu-pop"><summary class="btn secondary">On this page</summary>'
                    '<ul class="plain toc">' + "".join(f'<li class="l{lvl}"><a href="#{e(a)}">{e(w)}</a></li>'
                                                       for lvl, w, a in heads) + "</ul></details>") if len(heads) >= 3 else ""
-            controls = f'{main[0]}<span class="grow"></span>{toc}{moves_html}{edit_btn}'
-        bar = (f'<div class="page-bar"><div class="page-meta">{"".join(meta)}</div>'
-               f'<div class="page-controls">{controls}</div></div>')
-        if not editing:
-            rest = main[1:]
-            live = live or {}
-            if tab == "details":  # its text is the page; the other fields are in the bar
-                rest[1] = f'<article class="page-body"{live.get("article", "")}>' + self._prose_html(prose, rec) + "</article>"
-                if live.get("side"):  # its comments beside it
-                    rest[1] = f'<div class="page-with-side">{rest[1]}{live["side"]}</div>'
-            else:  # the other tabs (history, work, linked) are read in place of the text, not under it
-                rest[1] = ""
-            return bar + note + live.get("banner", "") + work + "".join(rest) + live.get("after", "")
+            controls = f'<span class="grow"></span>{toc}{edit_btn}'
+        return (f'<div class="page-bar">' + (f'<div class="page-meta">{"".join(meta)}</div>' if meta else "")
+                + f'<div class="page-controls">{controls}</div></div>')
+
+    def _page_body(self, req, rt, rec, graphs, prose, st, url, ver, edit_btn) -> str:
+        """A page being edited: the page itself is its editor, where it stood, with Save and Cancel in the bar."""
+        me = req["me"]
+        bar = self._page_bar(rt, rec, st, prose, True, url, edit_btn)
         fields = self._editable(rt)
         title_f = next((f for f in fields if f["name"] == "title"), None)
         texts = [f for f in fields if f["type"] == "markdown"]
         others = [f for f in fields if f is not title_f and f not in texts]
         need = any(f.get("required") and not schema.first(rec, f["path"]) for f in others)
         return (f'<form method="post" action="{url}/edit" class="page-edit" id="edit">'
-                f'<input type="hidden" name="_version" value="{ver}">{bar}{"".join(main[3:4])}'
+                f'<input type="hidden" name="_version" value="{ver}">{bar}{graphs}'
                 + (f'<div class="page-title-field">{self._input(title_f, rec, me)}</div>' if title_f else "")
                 + (f'<details class="page-details"{" open" if need else ""}><summary>Page details</summary>'
                    f'<div class="page-details-grid">{"".join(self._input(f, rec, me) for f in others)}</div></details>'

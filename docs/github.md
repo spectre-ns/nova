@@ -296,7 +296,7 @@ can be done:
 
 ## On the page: Development and On GitHub
 
-A story's page has a **Development** panel near the top of its side column, as Jira's development panel is: its pull
+A story's page has a **Development** panel as a card after its content, as Jira's development panel is: its pull
 requests counted by state (“1 open”, “1 merged”), a line with the review and checks of those still open (“Changes
 requested, checks passing.”), and a row for each: its number and title (a link to the pull request's page in Nova), its
 state, review and checks as lozenges, the repository, and “Open on GitHub ↗”, which opens it on GitHub in a new tab. Two
