@@ -24,7 +24,7 @@
 ## Scene 2: A wiki that lives in the hub
 
 - sign in as: ken (Ken Boudreau, Production lead)
-- page: Views → Wiki (/views/wiki-home), then Line clearance in its tree (/WIKI-5)
+- page: the Wiki pages list (/records/WikiPage), then Line clearance in its tree (/WIKI-5)
 - shots:
   1. The Wiki view: "Spaces and pages": Company handbook; under it How we work, with Line clearance under that; Onboarding; Reporting a complaint; each Published. Below: "Pages waiting for a check 0".
   2. Click Line clearance in the tree. The page opens: Line clearance, WIKI-5, PUBLISHED; Owner Omar Haddad; version 1; 0 signatures; and its four numbered steps.
@@ -35,7 +35,7 @@
 - callouts:
 - narration: "Here's a wiki that lives inside Nova. Anyone can write on a page. An agent answers questions from it. And when a page falls behind, a workflow gets it checked... by a named person, who signs."
 - backed by:
-  - a wiki inside the hub: overlays/ironbound/pack.toml (`modules = ["wiki", "wiki-sop"]`); modules/wiki/views/wiki-home.toml ("Spaces and pages", "Pages waiting for a check")
+  - a wiki inside the hub: overlays/ironbound/pack.toml (`modules = ["wiki", "wiki-sop"]`); the Wiki pages list and the wiki-check work (the Wiki view of wiki 14 is gone)
   - anyone can write on a page: packs/medical-device/pack.py `_wiki()` (every active person is given wiki-editor); modules/wiki/module.toml `[grants.wiki-editor]` (`write = ["wiki"]`); modules/wiki/types/WikiPage.toml (`layout = "page"`; the Page field's `live = true`)
   - an agent answers questions from it: overlays/ironbound/pack.toml member `wiki-agent` ("answers a person who mentions it in a comment on a wiki page, from what the page says"); the line under the box: nova/web/live_pages.py ("an agent answers here (… may read this page)")
   - a workflow gets it checked: modules/wiki/types/WikiPage.toml (transition "Flag as out of date"; `workflow = { id = "wiki-check", when = "record.status == 'needs-check'" }`); modules/wiki/workflows/wiki-check.toml
@@ -133,7 +133,7 @@
 ## Scene 8: The page says so itself
 
 - sign in as: omar (Omar Haddad, Regulatory and quality manager)
-- page: Line clearance (/WIKI-5), its History tab; then Views → Wiki (/views/wiki-home); then Settings → Track (/track)
+- page: Line clearance (/WIKI-5), its History tab; then the Wiki pages list (/records/WikiPage); then Settings → Track (/track)
 - shots:
   1. The stage strip goes down. Omar clicks the page's History tab; it opens with the History's own strip in the middle of the frame: PUBLISHED › NEEDS A CHECK › PUBLISHED.
   2. In one frame: the row "Last checked", today's date; under the page's steps, the History. PUBLISHED, created (the hub's mark: the demo made the page). "Flag as out of date → NEEDS A CHECK", by hand, Ken Boudreau. Under NEEDS A CHECK: "“Check a wiki page” began", Ken Boudreau; "Changed Page: Edited by Ken Boudreau"; Omar Haddad, "Check the page is current", decided: “Confirm it is current”, signed; "Changed Last checked". Then "Confirm it is current → PUBLISHED", Omar Haddad, with "Note when it was checked: ✓ done" and "Move to Published: ✓ done"; PUBLISHED, where it is now.
@@ -152,7 +152,7 @@
   - signed by Omar: the History lists the decision with its signer and "signed" (nova/journey.py `Hub.record_journey`; nova/web/journey_pages.py), and the Signatures tab the signature itself; WikiPage.toml `[[signature]]` "I have checked this page is current"; wiki-check.toml (`signer = "person"`)
   - anyone can flag it: WikiPage.toml transition "Flag as out of date" names no role (whoever may change the page); every active person is a wiki-editor (packs/medical-device/pack.py `_wiki()`); on the History, Ken (a wiki editor, not an owner) made the flag, by hand
   - the hub sends it round again: WikiPage.toml (`workflow = { id = "wiki-check", when = "record.status == 'needs-check'" }`: each flag starts the check again); the History's "“Check a wiki page” began" under the flag; tests/test_module_workflows.py `test_a_flagged_page_is_walked_by_its_check_and_each_flag_is_one_pass`
-  - nobody keeps a list: modules/wiki/views/wiki-home.toml ("Pages waiting for a check": the wiki-check work open or claimed); the work itself is in the owner's list, with its date (wiki-check.toml `due = "7d"`)
+  - nobody keeps a list: the wiki-check work, open or claimed (the Wiki view that listed it is gone in wiki 15); the work itself is in the owner's list, with its date (wiki-check.toml `due = "7d"`)
   - the audit trail: nova/track.py (`append`: each event's hash covers the one before; `verify`)
 
 ## Scene 9: Who did what

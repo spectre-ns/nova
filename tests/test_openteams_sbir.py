@@ -1972,16 +1972,31 @@ def test_a_wiki_only_reader_and_the_analyst_agent_see_neither_the_batch_nor_its_
                 firm.read_record(who, target)
 
 
+HOME = {"id": "test-pages-home", "title": "Pages", "widget": [
+    {"kind": "tree", "title": "Spaces and pages", "type": "WikiPage", "every_kind": True,
+     "where": "record.status != 'archived'", "columns": ["status"]},
+    {"kind": "table", "title": "Recently changed", "type": "WikiPage", "every_kind": True,
+     "where": "record.status != 'archived'", "limit": 10,
+     "columns": [{"label": "Page", "path": "title"}, {"label": "Status", "path": "status"},
+                 {"label": "Changed", "path": "meta.lastUpdated"}]}]}
+
+
+def home(h):
+    """A written view of the two every_kind widgets the wiki's own view had (it was removed in wiki 15)."""
+    from nova import views as viewmod
+    return viewmod.parse(viewmod.to_text(HOME), h)
+
+
 def home_widgets(h, who):
     """The wiki home's widgets as the reader sees them, by title."""
     from nova import views as viewmod
-    return {w["title"]: w for w in viewmod.compute(h, who, h.view("wiki-home"))}
+    return {w["title"]: w for w in viewmod.compute(h, who, home(h))}
 
 
 def test_the_wiki_s_home_lists_every_kind_of_page_the_reader_may_read_each_marked_with_its_kind(firm, web):
     proposed(firm)
     lee, wes = firm.member("priya"), wiki_reader(firm)
-    assert firm.check_view(firm.view("wiki-home")) == []
+    assert firm.check_view(home(firm)) == []
     batch_titles = {b["title"] for b in batches(firm)}
     for who in (lee, wes):
         w = home_widgets(firm, who)
@@ -1996,11 +2011,10 @@ def test_the_wiki_s_home_lists_every_kind_of_page_the_reader_may_read_each_marke
             assert not (batch_titles & set(shown)) and {r["resourceType"] for _, r in tree["tree"]} == {"WikiPage"}
             assert {r["resourceType"] for r in recent["rows"]} == {"WikiPage"}
     tok = token(firm, "priya")
-    page = call(web, "GET", "/views/wiki-home", tok)[1]
-    assert page.count('<span class="kind-badge">SBIR batch</span>') >= 2 and "SBIR topics: December 2026" in page
+    page = call(web, "GET", "/views/base-page-tree", tok)[1]
+    assert page.count('<span class="kind-badge">SBIR batch</span>') >= 1 and "SBIR topics: December 2026" in page
     assert '<span class="kind-badge">SBIR proposal</span>' in page
-    assert re.search(r"Recently changed <span class='badge'>\d+</span>", page)
-    only = call(web, "GET", "/views/wiki-home", token(firm, "wes"))[1]
+    only = call(web, "GET", "/views/base-page-tree", token(firm, "wes"))[1]
     assert "SBIR topics" not in only and "kind-badge" not in only and "DEMO-" not in only and "SBIRB" not in only
 
 
@@ -2221,3 +2235,28 @@ def test_a_proposal_carries_its_agency_when_the_topic_names_one_the_organization
     one, two = proposal(h, "DEMO-C01-01"), proposal(h, "DEMO-N02-01")
     assert one["agency"] == "Department of Energy" and one["agency_record"] == {"reference": f"Agency/{doe['id']}"}
     assert two["agency"] != "Department of Energy" and not two.get("agency_record")    # the NSF is not kept here: left blank
+
+
+# ---- the sidebar's Views: each thing once
+
+def test_the_sidebar_s_views_are_the_modules_and_the_overlay_s_and_no_generated_view_repeats_one(firm, web):
+    """Rule: a generated view (a list of a type, the outline of a family of pages) is left out of the sidebar where a
+    written view the person sees already shows its type, and the outline of a family is never listed (a record page's
+    navigator column is it); a left-out view still opens by its address and by its id."""
+    from nova.web.server import App
+    first, second = [m for m in firm.members("person") if firm.is_policy_owner(m)][:2]
+    firm.approve_module_code(first, "dms")    # the demo has document control beside the wiki
+    firm.install_module(second, "dms")
+    app = App(firm, dev=False)
+    lee = firm.member("priya")
+    assert [v.title for v in app._sidebar_views(lee)] == ["Documents", "Training", "SBIR batches", "SBIR proposals"]
+    listed = {v.id for v in firm.views_for(lee)}      # the views a person has, before the sidebar leaves any out
+    shown = {v.id for v in app._sidebar_views(lee)}
+    for left_out in ("base-trainingrecord-list", "base-sbirbatch-list", "base-sbirproposal-list", "base-page-tree"):
+        assert left_out in listed and left_out not in shown and firm.view(left_out).generated
+    assert firm.view("wiki-home") is None
+    tok = token(firm, "priya")
+    assert call(web, "GET", "/views/base-page-tree", tok)[0] == 200 and call(web, "GET", "/views/base-trainingrecord-list", tok)[0] == 200
+    side = call(web, "GET", "/", tok)[1]
+    assert 'href="/views/dms-training"' in side and 'href="/views/base-page-tree"' not in side
+    assert 'href="/views/base-trainingrecord-list"' not in side

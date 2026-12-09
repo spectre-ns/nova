@@ -25,7 +25,7 @@
 ## Scene 2: The same job, in one place
 
 - sign in as: ken (Ken Boudreau, Production lead)
-- page: Views → Wiki (/views/wiki-home), then Line clearance in its tree (/WIKI-5)
+- page: the Wiki pages list (/records/WikiPage), then Line clearance in its tree (/WIKI-5)
 - shots:
   1. The Wiki view: "Spaces and pages": Company handbook; under it How we work, with Line clearance under that; Onboarding; Reporting a complaint; each Published.
   2. The cursor goes to the sidebar, where "Controlled documents" sits above "Wiki pages".

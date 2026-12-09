@@ -1215,7 +1215,7 @@ def test_a_wiki_page_reads_as_a_page_with_its_place_in_the_tree_and_its_links(hu
     pages = {p["title"]: p for p in hub.records.search("WikiPage", limit=None)}
     sam = token(hub, "sam")
 
-    view = call(server, "GET", "/views/wiki-home", sam)[1]
+    view = call(server, "GET", "/views/base-page-tree", sam)[1]
     # its status column lines up under its name (a tree with columns, contract 1.7)
     assert "<ul class='tree cols'>" in view and '--depth:1"' in view and "On-call guide" in view
 
@@ -1252,7 +1252,7 @@ def test_a_wiki_page_reads_as_a_page_with_its_place_in_the_tree_and_its_links(hu
 
 
 def test_the_wiki_names_each_check_offers_records_to_link_and_files_a_page_from_the_page_itself(hub, server):
-    """The Wiki view's checks name the page, who holds each and when it is due; the link box offers records of any
+    """A table of the wiki's checks names the page, who holds each and when it is due (the Wiki view that showed it was removed in wiki 15); the link box offers records of any
     kind the member may read, by their number or words; and the work that walks a page (Make a controlled document)
     is on the page beside its own moves, not only on its Work tab."""
     from nova import clock
@@ -1269,14 +1269,16 @@ def test_the_wiki_names_each_check_offers_records_to_link_and_files_a_page_from_
     booking = pages["Booking rules"]
     run = next(r for r in hub.engine.runs() if r["workflow_id"] == "wiki-check")
     it = hub.db.items.get(item_for(hub, run, "check"))
-    view = call(server, "GET", "/views/wiki-home", sam)[1]
-    checks = view[view.index("Pages waiting for a check"):]
+    from nova import views as viewmod
+    waiting = viewmod.parse(viewmod.to_text({"id": "test-checks", "title": "Checks", "widget": [
+        {"kind": "table", "source": "items", "title": "Pages waiting for a check", "workflow": "wiki-check",
+         "status": ["open", "claimed"], "columns": [{"label": "Page", "path": "record"},
+                                                    {"label": "Held by", "path": "held_by"},
+                                                    {"label": "Due", "path": "due_at"}]}]}), hub)
+    rows = viewmod.compute(hub, M(hub, "sam"), waiting)[0]["rows"]   # the check is a row: its page, its holder, its date
+    assert [r["record"] for r in rows] == [f"WikiPage/{booking['id']}"]
     held = holder(it)["member"]
-    who = hub.member(held)["name"] if held else f"anyone in {hub.role(it['role'])['name']}"
-    assert "Check a wiki page" not in checks[:2000]
-    assert html.escape(booking["title"]) in checks and html.escape(who) in checks
-    assert clock.shown(it["due_at"], hub.engine.zone()) in checks and it["due_at"] not in checks
-
+    assert rows[0]["held_by"] == held and rows[0]["role"] == it["role"] and rows[0]["due_at"] == it["due_at"]
     # the link box: a controlled document by its number, first, as it was named; records by their words
     oncall = pages["On-call guide"]
     sop = next(r for r in hub.records.search("Document") if r.get("number") == "SOP-014")
@@ -1394,7 +1396,7 @@ def test_a_wiki_has_a_second_column_of_spaces_and_the_open_spaces_page_tree(hub,
                      re.search(r'<nav class="subnav".*?</nav>', archived, re.S).group(0))
     # the list of pages and the wiki's home show the spaces too; a type without a navigator has none
     assert '<nav class="subnav"' in call(server, "GET", "/records/WikiPage", sam)[1]
-    assert '<nav class="subnav"' in call(server, "GET", "/views/wiki-home", sam)[1]
+    assert '<nav class="subnav"' in call(server, "GET", "/views/base-page-tree", sam)[1]
     assert '<nav class="subnav"' in call(server, "GET", "/records/Document", amara)[1]  # a document is a page: the tree's
 
 
