@@ -2,7 +2,8 @@
 
 A file's text is what a member is shown about a file without opening it: an agent asked about a document reads it
 here, and a field ``from_file`` an attachment is filled with it. OpenDocument (``.odt``, ``.ods``, ``.odp``) and Word
-(``.docx``) files are zip archives of XML, read with ``zipfile`` and ``xml.etree``; a plain text file (``.txt``,
+(``.docx``, ``.xlsx``, ``.pptx``) files are zip archives of XML, read with ``zipfile`` and ``xml.etree`` (a workbook's
+cached cell values, never its formulas; a deck's slides in presentation order, with their notes); a plain text file (``.txt``,
 ``.csv``, ``.md``, any ``text/*``) is its own text, and so is a bank's OFX export (:func:`csv_type` and
 :func:`ofx_type` say a file is one by its bytes); a PDF's words are its text layer, read with pypdf (the one place
 the hub uses it), from at most :data:`MAX_PAGES` pages. A PDF with no text layer (a scan) and a picture have no text
@@ -21,6 +22,7 @@ reading it is "no text" (or "no pages").
 from __future__ import annotations
 
 import io
+import posixpath
 import re
 import struct
 import zipfile
@@ -36,10 +38,25 @@ PDF = "application/pdf"
 PICTURES = (("image/png", b"\x89PNG\r\n\x1a\n"), ("image/jpeg", b"\xff\xd8\xff"))
 PLAIN = {"txt", "csv", "tsv", "md", "markdown", "text"}
 ODF = {"odt", "ods", "odp", "odg"}
+XLSX = {"xlsx", "xlsm", "xltx", "xltm"}
+PPTX = {"pptx", "pptm", "potx", "potm", "ppsx", "ppsm"}
+MAX_SHEETS = 100  # sheets of one workbook read
+MAX_SHEET_ROWS = 5000  # non-empty rows of one sheet read
+MAX_SHEET_COLS = 256  # columns of one sheet read (a cell further right is left out)
+MAX_SLIDES = 500  # slides of one deck read
+MAX_OFFICE_CHARS = 1_000_000  # characters of one workbook or deck read; the rest is cut, and said to be
 
 _ODF_TEXT = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
 _ODF_TABLE = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
 _W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+_S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+_P = "http://schemas.openxmlformats.org/presentationml/2006/main"
+_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+_REL = "http://schemas.openxmlformats.org/package/2006/relationships"
+_XLSX_TYPES = ("spreadsheetml", "ms-excel.sheet.macroenabled", "ms-excel.template.macroenabled")
+_PPTX_TYPES = ("presentationml", "ms-powerpoint.presentation.macroenabled", "ms-powerpoint.slideshow.macroenabled",
+               "ms-powerpoint.template.macroenabled")
 
 
 def extension(name: str) -> str:
@@ -130,6 +147,236 @@ def _docx_text(root, marks: list | None = None) -> str:
             m = re.fullmatch(r"(?i)(?:heading|titre)\s*([1-9])", name)
             marks.append((int(m.group(1)) if m else 1 if name.lower() == "title" else 0, out[-1]))
     return "\n".join(out)
+
+
+# ------------------------------------------------------------------------------------- Excel and PowerPoint (OOXML)
+def _is_xlsx(ext: str, ctype: str) -> bool:
+    return ext in XLSX or any(t in ctype for t in _XLSX_TYPES)
+
+
+def _is_pptx(ext: str, ctype: str) -> bool:
+    return ext in PPTX or any(t in ctype for t in _PPTX_TYPES)
+
+
+def _rels(zf: zipfile.ZipFile, part: str) -> dict[str, tuple[str, str]]:
+    """The relationships of a package part: ``{id: (type, path of the target in the archive)}``."""
+    folder, name = posixpath.split(part)
+    root = _xml(zf, posixpath.join(folder, "_rels", name + ".rels"))
+    out = {}
+    for r in root.iter("{%s}Relationship" % _REL) if root is not None else ():
+        if r.get("TargetMode") == "External" or not r.get("Id") or not r.get("Target"):
+            continue
+        t = r.get("Target")
+        path = posixpath.normpath(t[1:] if t.startswith("/") else posixpath.join(folder, t))
+        out[r.get("Id")] = (r.get("Type") or "", path)
+    return out
+
+
+class _Budget:
+    """Blocks ``(level, text)`` of one workbook or deck, up to :data:`MAX_OFFICE_CHARS` characters in all."""
+
+    def __init__(self) -> None:
+        self.marks: list[tuple[int, str]] = []
+        self.size = 0
+        self.cut = False  # a limit left something out
+        self.content = False  # something besides headings was written
+
+    def add(self, level: int, text: str) -> bool:
+        if self.size + len(text) > MAX_OFFICE_CHARS:
+            if not self.cut:
+                self.marks.append((0, f"(cut at {MAX_OFFICE_CHARS} characters)"))
+            self.cut = True
+            return False
+        self.marks.append((level, text))
+        self.size += len(text) + 1
+        self.content = self.content or level == 0
+        return True
+
+    def note(self, text: str) -> None:
+        self.cut = True
+        self.marks.append((0, text))
+
+
+def _col(ref: str) -> int:
+    """The column of a cell reference (``AB12`` is 27, from 0); -1 when it has none."""
+    n = 0
+    for ch in ref:
+        if not ch.isalpha():
+            break
+        n = n * 26 + ord(ch.upper()) - 64
+    return n - 1
+
+
+def _rich_text(el) -> str:
+    """The text of a shared string (``si``) or an inline one (``is``): its runs joined, its phonetic guides left out."""
+    S = "{%s}" % _S
+    return "".join(t.text or "" for c in el if c.tag in (S + "t", S + "r")
+                   for t in ([c] if c.tag == S + "t" else c.iter(S + "t")))
+
+
+def _shared_strings(zf: zipfile.ZipFile, path: str) -> list[str]:
+    root = _xml(zf, path)
+    return [_rich_text(si) for si in root.iter("{%s}si" % _S)] if root is not None else []
+
+
+def _cell_text(c, shared: list[str]) -> str:
+    """What a cell shows: its string, number or boolean, or the value its formula last had (the formula itself is
+    never read). A date is the number the file keeps."""
+    S = "{%s}" % _S
+    kind = c.get("t") or "n"
+    if kind == "inlineStr":
+        el = c.find(S + "is")
+        v = _rich_text(el) if el is not None else ""
+    else:
+        el = c.find(S + "v")
+        v = (el.text or "") if el is not None else ""
+        if kind == "s":
+            try:
+                v = shared[int(v)]
+            except (ValueError, IndexError):
+                v = ""
+        elif kind == "b":
+            v = {"1": "TRUE", "0": "FALSE"}.get(v.strip(), v)
+    return re.sub(r"\s*[\r\n]+\s*", " ", v).strip()
+
+
+def _xlsx_marks(zf: zipfile.ZipFile) -> _Budget | None:
+    """The sheets of a workbook in its order, each a heading (level 1) of its name and its non-empty rows (level 0), a
+    row's cells separated by `` | `` with the empty ones kept so that the columns line up. A hidden sheet is not read."""
+    S = "{%s}" % _S
+    book = _xml(zf, "xl/workbook.xml")
+    if book is None:
+        return None
+    rels = _rels(zf, "xl/workbook.xml")
+    shared_path = next((p for t, p in rels.values() if t.endswith("/sharedStrings")), "xl/sharedStrings.xml")
+    shared = _shared_strings(zf, shared_path)
+    out = _Budget()
+    sheets = [s for s in book.iter(S + "sheet") if (s.get("state") or "visible") == "visible"]
+    for n, sheet in enumerate(sheets):
+        if n >= MAX_SHEETS:
+            out.note(f"(workbook cut at {MAX_SHEETS} sheets)")
+            break
+        target = rels.get(sheet.get("{%s}id" % _R) or "")
+        root = _xml(zf, target[1]) if target else None
+        if root is None:
+            continue
+        if not out.add(1, sheet.get("name") or f"Sheet {n + 1}"):
+            break
+        rows = 0
+        for row in root.iter(S + "row"):
+            cells: dict[int, str] = {}
+            nxt = 0  # the column of a cell with no reference: the one after the last
+            for c in row.iter(S + "c"):
+                col = _col(c.get("r") or "")
+                col = col if col >= 0 else nxt
+                nxt = col + 1
+                text = _cell_text(c, shared) if col < MAX_SHEET_COLS else ""
+                if text:
+                    cells[col] = text
+            if not cells:
+                continue
+            if rows >= MAX_SHEET_ROWS:
+                out.note(f"(sheet cut at {MAX_SHEET_ROWS} rows)")
+                break
+            rows += 1
+            if not out.add(0, " | ".join(cells.get(i, "") for i in range(max(cells) + 1))):
+                return out
+    return out if out.content else None
+
+
+def _shape_paragraphs(body, A: str) -> list[str]:
+    """The paragraphs of a ``txBody``: its runs and fields joined, a line break as a space; empty ones left out."""
+    out = []
+    for p in body.iter(A + "p"):
+        s = []
+        for el in p.iter():
+            if el.tag == A + "t":
+                s.append(el.text or "")
+            elif el.tag == A + "br":
+                s.append(" ")
+        t = re.sub(r"\s+", " ", "".join(s)).strip()
+        if t:
+            out.append(t)
+    return out
+
+
+def _slide_text(root) -> tuple[str, list[str]]:
+    """``(title, paragraphs)`` of a slide or its notes: the text of its shapes in the order of the file (a group's
+    shapes in place, a table's rows as lines of cells separated by `` | ``). The title is that of the title
+    placeholder, which is not repeated in the paragraphs. A notes page gives only its notes placeholder: not the
+    picture of the slide or the number of the page."""
+    A, P = "{%s}" % _A, "{%s}" % _P
+    title: list[str] = []
+    out: list[str] = []
+    notes = root.tag == "{%s}notes" % _P
+
+    def walk(el) -> None:
+        for c in el:
+            if c.tag == P + "sp":
+                ph = c.find(f"{P}nvSpPr/{P}nvPr/{P}ph")
+                kind = (ph.get("type") or "") if ph is not None else ""
+                body = c.find(P + "txBody")
+                if body is None or (notes and kind != "body"):
+                    continue
+                paras = _shape_paragraphs(body, A)
+                if kind in ("title", "ctrTitle") and not notes:
+                    title.extend(paras)
+                elif kind not in ("sldNum", "dt", "ftr"):
+                    out.extend(paras)
+            elif c.tag == P + "graphicFrame":
+                for tr in c.iter(A + "tr"):
+                    cells = [" ".join(_shape_paragraphs(tc, A)) for tc in tr if tc.tag == A + "tc"]
+                    while cells and not cells[-1]:
+                        cells.pop()
+                    if cells:
+                        out.append(" | ".join(cells))
+            elif c.tag == P + "grpSp":
+                walk(c)
+
+    tree = root.find(f"{P}cSld/{P}spTree")
+    if tree is not None:
+        walk(tree)
+    return " ".join(title), out
+
+
+def _pptx_marks(zf: zipfile.ZipFile) -> _Budget | None:
+    """The slides of a deck in presentation order (not the order of their file names), each a heading (level 1)
+    ``Slide N`` and its title, then the text of its shapes, then its speaker notes under ``Notes`` (level 2). A hidden
+    slide is read like another."""
+    P = "{%s}" % _P
+    pres = _xml(zf, "ppt/presentation.xml")
+    if pres is None:
+        return None
+    rels = _rels(zf, "ppt/presentation.xml")
+    ids = [i.get("{%s}id" % _R) for i in pres.iter(P + "sldId")]
+    out = _Budget()
+    for n, rid in enumerate(ids, 1):
+        if n > MAX_SLIDES:
+            out.note(f"(deck cut at {MAX_SLIDES} slides)")
+            break
+        target = rels.get(rid or "")
+        root = _xml(zf, target[1]) if target else None
+        if root is None:
+            continue
+        title, paras = _slide_text(root)
+        notes: list[str] = []
+        note_part = next((p for t, p in _rels(zf, target[1]).values() if t.endswith("/notesSlide")), None)
+        nroot = _xml(zf, note_part) if note_part else None
+        if nroot is not None:
+            notes = _slide_text(nroot)[1]
+        if not out.add(1, f"Slide {n}: {title}" if title else f"Slide {n}"):
+            break
+        if title:
+            out.content = True
+        if not all(out.add(0, t) for t in paras):
+            break
+        if notes and (not out.add(2, "Notes") or not all(out.add(0, t) for t in notes)):
+            break
+    return out if out.content else None
+
+
+def _office_marks(zf: zipfile.ZipFile, ext: str, ctype: str) -> _Budget | None:
+    return _xlsx_marks(zf) if _is_xlsx(ext, ctype) else _pptx_marks(zf)
 
 
 def _pdf_text(data: bytes) -> str | None:
@@ -413,14 +660,18 @@ def text_of(data: bytes, name: str = "", content_type: str = "") -> str | None:
     ext = extension(name)
     ctype = (content_type or "").split(";", 1)[0].strip().lower()
     text = None
-    if ext in ODF or ext == "docx" or ctype.startswith("application/vnd.oasis.opendocument") or \
+    office = _is_xlsx(ext, ctype) or _is_pptx(ext, ctype)
+    if office or ext in ODF or ext == "docx" or ctype.startswith("application/vnd.oasis.opendocument") or \
             ctype == "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
         try:
             zf = zipfile.ZipFile(io.BytesIO(data))
         except (zipfile.BadZipFile, ValueError):
             return None
         with zf:
-            if ext == "docx" or "wordprocessingml" in ctype:
+            if office:
+                got = _office_marks(zf, ext, ctype)
+                text = "\n".join(t for _, t in got.marks) if got is not None else None
+            elif ext == "docx" or "wordprocessingml" in ctype:
                 root = _xml(zf, "word/document.xml")
                 text = _docx_text(root) if root is not None else None
             else:
@@ -483,7 +734,8 @@ def blocks_of(data: bytes, name: str = "", content_type: str = "") -> dict | Non
     blocks: list[dict] = []
     pages = None
     cut = False
-    if ext in ODF or ext == "docx" or ctype.startswith("application/vnd.oasis.opendocument") or \
+    office = _is_xlsx(ext, ctype) or _is_pptx(ext, ctype)
+    if office or ext in ODF or ext == "docx" or ctype.startswith("application/vnd.oasis.opendocument") or \
             ctype == "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
         try:
             zf = zipfile.ZipFile(io.BytesIO(data))
@@ -491,7 +743,12 @@ def blocks_of(data: bytes, name: str = "", content_type: str = "") -> dict | Non
             return None
         marks: list = []
         with zf:
-            if ext == "docx" or "wordprocessingml" in ctype:
+            if office:
+                got = _office_marks(zf, ext, ctype)
+                if got is None:
+                    return None
+                marks, cut = got.marks, got.cut
+            elif ext == "docx" or "wordprocessingml" in ctype:
                 root = _xml(zf, "word/document.xml")
                 if root is None:
                     return None
