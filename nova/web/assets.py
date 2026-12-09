@@ -131,6 +131,7 @@ box-shadow:inset 2px 0 0 transparent}
 .avatar-menu [role=menuitem]:hover,.avatar-menu [role=menuitem]:focus{background:var(--neutral);color:var(--fg);text-decoration:none;
 box-shadow:inset 2px 0 0 var(--brand)}
 .avatar-menu [role=menuitem]:focus-visible{outline-offset:-2px}
+.avatar-menu .menu-form{margin:0}.avatar-menu button[role=menuitem]{cursor:pointer}
 .avatar-menu [role=separator],.avatar-menu hr{border:0;border-top:1px solid var(--border);margin:4px 0}
 
 /* ---- shell and sidebar */

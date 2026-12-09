@@ -1088,7 +1088,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 f'<div class="menu-head"><b>{e(me["name"])}</b><span>{e(roles)}</span></div>'
                 + item(f"/team/{me['id']}", "Your profile") + item("/me/settings", "My settings")
                 + ('<div role="separator"></div>' + item("/logout", "Sign out") if not self.tapas else
-                   '<div role="separator"></div>' + item("/logout", "Act as someone else") if self.picker else "")
+                   '<div role="separator"></div><form method="post" action="/logout" class="menu-form">'
+                   '<button type="submit" role="menuitem">Act as someone else</button></form>' if self.picker else "")
                 + '</div></div>')
 
     def _nav_path(self, req, me) -> str:
