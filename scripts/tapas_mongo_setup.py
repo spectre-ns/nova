@@ -8,8 +8,8 @@ go to stderr without a password.
 The users, all in the ``admin`` database:
 
 * ``nova_app``: ``readWrite`` on Nova's database (NOVA_DATABASE);
-* ``nova_anchors``: a role of its own that can only ``find`` and ``insert`` on ``nova_anchors.anchors`` (NOVA_ANCHORS), so
-  a track that was cut is still detected: it can neither change nor remove an anchor. The collection is made here, as
+* ``nova_anchors``: a role of its own that can only ``find`` and ``insert`` on ``nova_anchors.anchors`` (NOVA_ANCHORS),
+  so a track that was cut is still detected: it can neither change nor remove an anchor. The collection is made here, as
   root, because that user cannot;
 * ``nova_backup``: the built-in ``backup`` role (NOVA_BACKUP_DATABASE).
 

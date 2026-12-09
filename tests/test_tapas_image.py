@@ -61,8 +61,8 @@ def container():
     name = f"nova-image-test-{secrets.token_hex(4)}"
     port = _free_port()
     secret = secrets.token_hex(16)
-    args = ["run", "-d", "--name", name, "--user", "150000:100", "--read-only", "--tmpfs", "/tmp", "--tmpfs", "/scratch",
-            "-p", f"127.0.0.1:{port}:8200", "-e", f"NOVA_SECRET={secret}", "-e", "NOVA_DEMO=1",
+    args = ["run", "-d", "--name", name, "--user", "150000:100", "--read-only", "--tmpfs", "/tmp",
+            "--tmpfs", "/scratch", "-p", f"127.0.0.1:{port}:8200", "-e", f"NOVA_SECRET={secret}", "-e", "NOVA_DEMO=1",
             "-e", "NOVA_OVERLAY=openteams"]
     if "mongodb" not in (ROOT / "nova" / "track.py").read_text():
         # until Nova reads a Mongo URL in NOVA_ANCHORS (the anchors lane), the anchors go to a file under /tmp
@@ -108,12 +108,14 @@ def test_searxng_answers_json(container):
 
 
 def test_the_demo_is_made_and_the_self_check_line_is_in_the_log(container):
-    log = _docker("logs", container["name"], check=False).stdout + _docker("logs", container["name"], check=False).stderr
+    logs = _docker("logs", container["name"], check=False)
+    log = logs.stdout + logs.stderr
     assert "demo records and work" in log
     line = re.search(r"^nova selfcheck: (passed|failed) \(commit (\S+)\)$", log, re.M)
     assert line, log[-2000:]
     # a failed outside host is the sandbox's network, not the image: only the checks of the image itself are asserted
-    failed = re.findall(r"^  (\S[^:]*):", log[line.end():].split("nova stop")[0], re.M) if line.group(1) == "failed" else []
+    after = log[line.end():].split("nova stop")[0]
+    failed = re.findall(r"^  (\S[^:]*):", after, re.M) if line.group(1) == "failed" else []
     assert not [f for f in failed if f != "outside hosts"], log[-2000:]
     assert container["secret"] not in log
     assert not re.search(r"mongodb://[^\s'\"]*:[^\s'\"@]+@", log)

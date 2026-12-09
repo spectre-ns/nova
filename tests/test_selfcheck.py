@@ -1,5 +1,5 @@
-"""``nova selfcheck`` (nova/selfcheck.py): passes on a sound install and prints the commit; names each failed check; never
-writes a secret's value; writes nothing."""
+"""``nova selfcheck`` (nova/selfcheck.py): passes on a sound install and prints the commit; names each failed check;
+never writes a secret's value; writes nothing."""
 
 import http.server
 import io
