@@ -18,7 +18,7 @@ given to the app by name; Nova never prints one, and the self-check says only th
 | `NOVA_PUBLIC_URL` | the app's address as Tapas gives it (its `status.url`). Its path is the prefix Nova expects. Nova will not start as a Tapas app without it. Links that leave the page (notices, OAuth metadata) are built from it | |
 | `NOVA_SECRET` | the key that seals the track and signatures. Required in Tapas mode: Nova writes no `.secret` file | **secret** |
 | `NOVA_DATABASE` | a MongoDB address (a replica set, for transactions). Unset in the image: the start script then runs mongod in the pod, on `127.0.0.1`, and makes the address | **secret** |
-| `NOVA_ANCHORS` | the track's anchors, which must be a `mongodb://` address in Tapas mode: a database of its own (`nova_anchors`), written by a user who may only find and insert, so a track that was cut is still noticed. Made by the start script when mongod is in the pod | **secret** |
+| `NOVA_ANCHORS` | the track's anchors, which must be a `mongodb://` address in Tapas mode: a database of its own (`nova_anchors`), written by a user who may only find and insert, so a track that was cut is still noticed (an address naming the hub's own database, on the same servers, is refused). Made by the start script when mongod is in the pod | **secret** |
 | `NOVA_BACKUP_DATABASE` | the address of the backup user (MongoDB's `backup` role: it reads and writes nothing). `nova backup` runs as it, and makes no index and no event. The start script does not pass it to Nova: it keeps it in a 0600 file, `/tmp/nova-run/backup-database`, for a backup job | **secret** |
 | `NOVA_BACKUP_S3_ENDPOINT`, `_BUCKET`, `_REGION`, `_PATH_STYLE` | where backups go (an S3 bucket, or a server that speaks S3). Not secrets. Their values on the laptop are in `docs/tapas-laptop.md` | |
 | `NOVA_BACKUP_S3_KEY_ID`, `NOVA_BACKUP_S3_SECRET` | the bucket's key pair | **secret** |
@@ -138,8 +138,12 @@ The checks: Nova answers on its port; a request with no viewer is a 401; MongoDB
 transaction; the anchors store answers; each secret Nova expects is set (named, never shown); the prefix (whether a request
 has come through the gateway yet, and whether its prefix matched `NOVA_PUBLIC_URL`: a difference fails); the installed
 modules match their reviewed digests; SearXNG answers JSON; Anthropic's and GitHub's hosts answer a TLS handshake (no key
-sent). The server tells the check its prefix and its modules on `/api/selfcheck`, which answers connections from the same
-machine only.
+sent). The server tells the check its prefix and its modules on `/api/selfcheck`. That endpoint exists only in Tapas mode,
+and answers only a request from the same machine that carries this start's token: `nova serve` makes a random token at
+each start and writes it to `selfcheck.token` in the state folder (mode 0600), and the self-check, the same user in the same
+pod, reads it and sends it in `X-Nova-Selfcheck` (compared in constant time; anything else gets a 404, as if there were no
+such endpoint). A loopback address alone is no proof, since behind a proxy or beside a sidecar every peer is loopback.
+Outside Tapas mode the checks that need the endpoint (modules, prefix, the demo's two) have nothing to ask and pass quietly.
 
 **On a demo hub, if this start made the demo** (its own mongod and a new `nova init`; the script passes `--fresh`), it also
 fetches pages as a demo person, picked through the picker, and checks that every link, form action, script and stylesheet

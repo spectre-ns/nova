@@ -16,8 +16,11 @@ an earlier start (the laptop's, in an outside Mongo) is written nothing, and the
 secret's value or a record's content: a secret is named and said to be set or missing, and what an error says is scrubbed
 of every secret in the environment and of any password in a URL.
 
-What the server alone knows (the prefix the gateway sent, the modules it is not running) comes from its loopback-only
-``/api/selfcheck``: the check runs as a separate process. The read-only checks run again every hour in ``nova serve
+What the server alone knows (the prefix the gateway sent, the modules it is not running) comes from its
+``/api/selfcheck``: the check runs as a separate process. That endpoint exists only in Tapas mode and answers only a
+request that carries the token ``nova serve`` wrote at its start (a 0600 file, ``selfcheck.token``, in the state folder).
+Outside Tapas mode the checks that need it (``modules``, ``prefix`` and the demo's two) have nothing to ask and pass
+without a word: the prefix and the gateway are Tapas's, and a demo is checked by the start script that makes one. The read-only checks run again every hour in ``nova serve
 --agents`` (``start_hourly``), with the same lines.
 
 The checks are a list of named functions, each registered with ``@check("name")``: a check returns a note (or None), or
@@ -57,6 +60,10 @@ class CheckFailed(Exception):
     """A check's way of saying what is wrong, in words that hold no secret."""
 
 
+class NotInTapas(Exception):
+    """A check that needs what only the server's ``/api/selfcheck`` tells, which exists only in Tapas mode."""
+
+
 @dataclass
 class Context:
     env: dict
@@ -66,11 +73,19 @@ class Context:
     _status: dict | None = None
 
     def status(self) -> dict:
-        """What the running server says of itself (``/api/selfcheck``), asked once for a run."""
+        """What the running server says of itself (``/api/selfcheck``), asked once for a run. It is there only in Tapas
+        mode, and answers only with the token ``nova serve`` wrote at its start in the state folder."""
         if self._status is None:
-            code, _, body = fetch(self, "/api/selfcheck")
+            if not tapas.enabled(self.env):
+                raise NotInTapas
+            token = tapas.read_selfcheck_token(self.env.get("NOVA_STATE") or "state")
+            if not token:
+                raise CheckFailed("no self-check token in the state folder: Nova's server has not started here, or "
+                                  "runs as another user")
+            code, _, body = fetch(self, "/api/selfcheck", headers={tapas.SELFCHECK_HEADER: token})
             if code != 200:
-                raise CheckFailed(f"the server gave no status (/api/selfcheck answered {code})")
+                raise CheckFailed(f"the server gave no status (/api/selfcheck answered {code}"
+                                  + (": it did not take this start's token" if code == 404 else "") + ")")
             try:
                 self._status = json.loads(body.decode("utf-8", "replace"))
             except ValueError:
@@ -266,9 +281,9 @@ def prefix_seen(ctx: Context):
     """As a Tapas app: whether a request has come through the gateway yet, and whether its ``X-Forwarded-Prefix`` is the
     path of ``NOVA_PUBLIC_URL`` (a different one fails: every link Nova writes would lead somewhere else). A request
     from this machine, such as this check's, never counts as the gateway's."""
-    status = ctx.status()
-    if not status.get("tapas"):
+    if not tapas.enabled(ctx.env):
         return None
+    status = ctx.status()
     p = status.get("prefix") or {}
     expected = p.get("expected") or ""
     if p.get("seen") and not p.get("matches"):
@@ -444,6 +459,8 @@ def run_checks(env=None, port: int = 8200, *, fresh: bool = False, hourly: bool 
             results.append(Result(name, True, note or ""))
         except CheckFailed as exc:
             results.append(Result(name, False, scrub(str(exc), env)))
+        except NotInTapas:
+            results.append(Result(name, True))  # nothing to say: not in Tapas mode, the server has no status to give
         except Exception as exc:  # a check that breaks is a failed check, never a crash
             results.append(Result(name, False, f"{type(exc).__name__}: {scrub(str(exc), env)[:200]}"))
     return results

@@ -61,6 +61,20 @@ def test_two_writers_never_take_the_same_place(anchors_url):
         assert [x["i"] for x in got if x["who"] == who] == list(range(25))  # each writer's own lines stay in order
 
 
+def test_an_id_that_is_not_a_place_cannot_stop_an_append(anchors_url):
+    """A text, a fractional, a negative or an enormous _id is not one of ours: the newest place is the largest ordinary one."""
+    a = MongoAnchors(anchors_url)
+    a.append({"seq": 1})
+    coll = anchorsmod._client(anchors_url).get_database(a.database)[anchorsmod.COLLECTION]
+    coll.insert_many([{"_id": "zzz", "line": {}}, {"_id": 2.5, "line": {}}, {"_id": -4, "line": {}},
+                      {"_id": 2 ** 62, "line": {}}, {"_id": 10 ** 18 * 9, "line": {}}])
+    a.append({"seq": 2})
+    a.set_aside(lambda place: {"aside": "now", "mac": "m"})
+    ours = [d["_id"] for d in _raw(anchors_url) if isinstance(d["_id"], int) and 0 < d["_id"] < 100]
+    assert ours == [1, 2, 3]
+    assert a.exists() and a.lines()  # reading goes on too
+
+
 def test_a_mongo_store_makes_no_index_and_uses_no_update_or_delete(anchors_url, monkeypatch):
     """What the insert-and-find-only user can do is all this uses: no index, update, delete or drop."""
     import pymongo.collection as pc
@@ -94,6 +108,31 @@ def test_the_setting_chooses_the_store(tmp_path, anchors_url, monkeypatch):
     assert anchorsmod.choose(tmp_path).path == tmp_path / "track.anchors"
     assert anchorsmod.choose(None) is None
     assert MongoAnchors("mongodb://127.0.0.1:1/?directConnection=true").database == "nova_anchors"
+
+
+def test_anchors_in_the_hubs_own_database_are_refused(tmp_path):
+    hub = {"NOVA_DATABASE": "mongodb://nova:pw@db1:27017,db2:27017/nova?replicaSet=rs0&authSource=admin"}
+    for url in ("mongodb://anchors:other@db2:27017/nova",  # another user, another host of the same set
+                "mongodb://anchors:x@DB1/nova?retryWrites=true"):  # the default port, a host in other case
+        env = {**hub, "NOVA_ANCHORS": url}
+        with pytest.raises(SetupError, match="hub's own database") as err:
+            anchorsmod.choose(tmp_path, env)
+        assert "pw" not in str(err.value) and "other" not in str(err.value)
+    srv = {"NOVA_DATABASE": "mongodb+srv://u:p@cluster0.example.net/nova"}  # (not looked up)
+    with pytest.raises(SetupError, match="hub's own database"):
+        anchorsmod.choose(tmp_path, {**srv, "NOVA_ANCHORS": "mongodb+srv://a:b@Cluster0.example.net/nova?x=1"})
+    # the name comes from NOVA_DATABASE_NAME when it is set, and from the default when the address names none
+    with pytest.raises(SetupError, match="hub's own database"):
+        anchorsmod.choose(tmp_path, {"NOVA_DATABASE": "mongodb://db1/x", "NOVA_DATABASE_NAME": "prod",
+                                     "NOVA_ANCHORS": "mongodb://db1/prod"})
+    with pytest.raises(SetupError, match="hub's own database"):
+        anchorsmod.choose(tmp_path, {"NOVA_DATABASE": "mongodb://127.0.0.1:27017/?replicaSet=rs0", "NOVA_ANCHORS": "mongodb://localhost/nova"})
+    with pytest.raises(SetupError, match="hub's own database"):  # the default hub database is nova, on the default server
+        anchorsmod.choose(tmp_path, {"NOVA_ANCHORS": "mongodb://127.0.0.1:27017/nova"})
+    # a database of its own, a name on another server, and the default name are all fine
+    for url in ("mongodb://a:b@db1:27017/nova_anchors", "mongodb://a:b@elsewhere:27017/nova", "mongodb://a:b@db1:27018/nova",
+                "mongodb://a:b@db1:27017"):
+        assert isinstance(anchorsmod.choose(tmp_path, {**hub, "NOVA_ANCHORS": url}), MongoAnchors), url
 
 
 def test_as_a_tapas_app_only_a_mongo_address_will_do(tmp_path, monkeypatch):

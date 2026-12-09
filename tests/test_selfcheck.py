@@ -4,23 +4,26 @@ never writes a secret's value; writes nothing."""
 import http.server
 import io
 import json
+import stat
 import threading
 import time
 
 import pytest
 
 from nova import selfcheck
+from nova.integrations import tapas
 from tests.conftest import TEST_URI
 
 
 SERVED = {"status": {"tapas": False, "prefix": None, "demo": False, "picker": False, "modules_not_running": {},
                      "connectors_not_running": {}, "organization_not_running": ""},
-          "root": 401, "headers": []}
+          "root": 401, "headers": [], "paths": []}
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         SERVED["headers"].append(dict(self.headers))
+        SERVED["paths"].append(self.path)
         if self.path.startswith("/search"):
             body = json.dumps({"query": "nova", "results": []}).encode()
             self.send_response(200)
@@ -46,6 +49,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 @pytest.fixture
 def server():
     SERVED["headers"].clear()
+    SERVED["paths"].clear()
     SERVED["root"] = 401
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -268,14 +272,66 @@ def test_the_self_checks_own_requests_never_count_as_the_gateway(live):
     assert "no request has come through the gateway yet" in named(port)["prefix"].detail
 
 
-def test_only_this_machine_may_ask_the_server_for_its_status(live):
+def test_only_a_request_with_this_starts_token_from_this_machine_may_ask_for_the_status(live):
     from nova.web import prefix as pfx
     hub, app, port = live
-    for peer in ("10.1.2.3", "203.0.113.9", ""):
-        code, _, body = app.handle("GET", "/api/selfcheck", {pfx.PEER_HEADER: peer}, b"")
+    token = app.selfcheck_token
+    here, other = {pfx.PEER_HEADER: "127.0.0.1"}, "10.1.2.3"
+    for peer in (other, "203.0.113.9", ""):  # not this machine, with the token
+        code, _, body = app.handle("GET", "/api/selfcheck", {pfx.PEER_HEADER: peer, tapas.SELFCHECK_HEADER: token}, b"")
         assert code == 404, peer
-    code, _, body = app.handle("GET", "/api/selfcheck", {pfx.PEER_HEADER: "127.0.0.1"}, b"")
+        assert b"modules_not_running" not in body
+    for sent in (None, "", "wrong", token[:-1], token + "x"):  # this machine, without the token
+        head = {**here, **({} if sent is None else {tapas.SELFCHECK_HEADER: sent})}
+        assert app.handle("GET", "/api/selfcheck", head, b"")[0] == 404, sent
+    code, _, body = app.handle("GET", "/api/selfcheck", {**here, tapas.SELFCHECK_HEADER: token}, b"")
     assert code == 200 and json.loads(body)["tapas"] is True
+
+
+def test_the_token_is_new_at_each_start_in_a_file_only_its_user_can_read(live, tmp_path):
+    hub, app, port = live
+    path = tmp_path / "state" / "selfcheck.token"
+    assert path.read_text() == app.selfcheck_token and len(app.selfcheck_token) >= 32
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    from nova.web.server import App
+    again = App(hub)
+    assert again.selfcheck_token != app.selfcheck_token and path.read_text() == again.selfcheck_token
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_without_a_token_on_disk_or_with_a_stale_one_the_checks_that_ask_the_server_fail(live, tmp_path):
+    hub, app, port = live
+    path = tmp_path / "state" / "selfcheck.token"
+    path.write_text("a-token-of-an-earlier-start")
+    stale = named(port)
+    assert not stale["modules"].ok and "did not take this start's token" in stale["modules"].detail
+    assert not stale["prefix"].ok and app.selfcheck_token not in stale["modules"].detail
+    path.unlink()
+    gone = named(port)
+    assert not gone["modules"].ok and "no self-check token" in gone["modules"].detail
+    assert gone["nova answers"].ok and gone["anchors"].ok  # what needs no status still runs
+
+
+def test_outside_tapas_mode_there_is_no_endpoint_and_the_checks_that_need_it_ask_nothing(server, monkeypatch, tmp_path):
+    from conftest import clinic_overlay
+    from nova.hub import Hub
+    from nova.web import prefix as pfx
+    from nova.web.server import App
+    monkeypatch.delenv("NOVA_AUTH", raising=False)
+    monkeypatch.setenv("NOVA_SECRET", "a-secret-for-this-test-1234")
+    monkeypatch.setenv("NOVA_STATE", str(tmp_path / "state"))
+    monkeypatch.setattr(selfcheck, "OUTSIDE_HOSTS", ())
+    monkeypatch.delenv("NOVA_SEARCH_URL", raising=False)
+    hub = Hub(tmp_path / "state", pack=clinic_overlay())
+    hub.install(clinic_overlay(), demo=False)
+    app = App(hub)
+    assert app.selfcheck_token == "" and not (tmp_path / "state" / "selfcheck.token").exists()
+    for token in ("", "anything"):
+        code, _, _ = app.handle("GET", "/api/selfcheck", {pfx.PEER_HEADER: "127.0.0.1", tapas.SELFCHECK_HEADER: token}, b"")
+        assert code == 404
+    got = named(server, fresh=True)
+    assert all(r.ok for r in got.values()), {n: r.detail for n, r in got.items() if not r.ok}
+    assert not [p for p in SERVED["paths"] if p.startswith("/api/selfcheck")]  # it did not even ask
 
 
 def test_a_module_that_is_not_running_fails_the_modules_check(live):
