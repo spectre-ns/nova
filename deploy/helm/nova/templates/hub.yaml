@@ -46,6 +46,7 @@ spec:
         - name: init
           image: {{ include "ph.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["nova"]  # the image's own command is the Tapas start script, which starts its own mongod
           args: ["init", "--if-new", "--overlay", "{{ .Values.overlay }}"]
           env: {{- include "ph.env" . | nindent 12 }}
           {{- with .Values.hub.envFrom }}
@@ -56,6 +57,7 @@ spec:
         - name: hub
           image: {{ include "ph.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["nova"]
           args: ["serve", "--host", "0.0.0.0", "--port", "{{ .Values.hub.port }}"{{ if .Values.agents.enabled }}, "--agents"{{ end }}]
           ports: [{ name: http, containerPort: {{ .Values.hub.port }} }]
           env: {{- include "ph.env" . | nindent 12 }}
