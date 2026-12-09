@@ -68,6 +68,8 @@ reach: SBIR.gov, the web, Google Drive, GitHub and the wiki. This replaces the d
 - **Agents run in Hermes and learn on record** (2026-12-09). Nova's workflow agents run in Hermes Agent, for its
   reasoning loop and memory. What they learn takes effect with no approval first, but it is kept in Nova as versioned
   records that a policy owner can undo, and an organization may require approval first for chosen agents (Phase 10).
+  An agent that reads outside words never learns, and no setting changes that. What an agent writes for itself is
+  called its instructions. Hermes ships in Nova's image in an environment of its own.
 
 ## Target shape
 
@@ -708,6 +710,7 @@ In Tapas it runs on real data:
 - Agents on Hermes:
   - an agent learns in one run and uses it in the next;
   - a reverted memory entry is gone at the next run;
+  - the SBIR scout, and an analyst run that read the scout's notes, file nothing;
   - a run by an agent without web access makes no outside call, watched through a proxy.
 
 **Then** merge each branch to main and push. Install on the real Tapas, and run the same checks against its Keycloak
@@ -759,11 +762,13 @@ and the real Workspace, plus:
 - "Skill" in Nova already means a reviewed instruction set that a module defines (`nova/pack.py:316-348`).
 
 **A. Where Hermes runs**
-- **In Nova's image, in an environment of its own** (`/opt/hermes`): Python 3.14, Hermes pinned to its release commit
-  and its `uv.lock`, without Node or Chromium.
+- **In Nova's image, in an environment of its own** (`/opt/hermes`; owner, 2026-12-09): Python 3.14, Hermes pinned to
+  its release commit and its `uv.lock`, without Node or Chromium.
   - Nova never imports Hermes, so Nova's runtime stays the standard library, pymongo and pypdf.
   - A small adapter, `harness/hermes/` in this repo (outside `nova/`), runs inside that environment and is the only code
     that imports Hermes.
+  - `AGENTS.md` gains a line saying so: Hermes is a separate program in its own environment, not part of Nova's
+    runtime.
 - **One process per run,** started by Nova's agent runner (`nova/agents/runner.py`, `handle` :435). It runs in Nova's
   pod because in Tapas only the gateway reaches that pod, and Hermes has to call Nova's tools.
 - **A fresh home per run,** `/tmp/nova-hermes/<run>`, deleted when the run ends.
@@ -812,33 +817,42 @@ and the real Workspace, plus:
 **C. Learning, kept in Nova** (new `nova/learning.py`; the agent's page)
 - **Two kinds per agent:**
   - **memory:** Hermes's `MEMORY.md` entries;
-  - **playbooks:** Hermes's self-written skills (`SKILL.md` text). They are called playbooks in Nova because "skill"
-    is taken.
+  - **instructions:** Hermes's self-written skills (`SKILL.md` text). Nova calls them the agent's instructions, because
+    "skill" is taken; they are kept apart from the instructions in a module's skills and steps.
 - **Stored as versioned records** (`agent_learning`).
   - Each version keeps its text, its digest, the run and item that wrote it, the model, the time, and the data
     classes that run read.
   - Each change is an `agent.learned` event on the track, carrying digests, not text.
 - **Each run:**
-  1. Before it, Nova writes into the run's home the memory entries and playbooks that this run may see.
+  1. Before it, Nova writes into the run's home the memory entries and instructions that this run may see.
   2. After it, once Hermes's own end-of-run review has finished, the adapter reports what changed: memory entries
-     added, changed or removed, and playbooks created, edited or deleted. It reads the skill ledger and checks it
+     added, changed or removed, and instructions created, edited or deleted. It reads the skill ledger and checks it
      against a diff of the folder.
   3. Nova files each change as a new version.
 - **Whose eyes.** What an agent learns on one item may hold that item's data.
   - Each version carries the data classes read by the run that wrote it.
   - A run loads only versions whose classes the item's person may read, and never a `people_only` class.
-  - A playbook edited in a run keeps the classes of both versions.
-- **In force at once,** by the owner's decision. A profile may say otherwise with `learning`:
+  - An instruction edited in a run keeps the classes of both versions.
+- **Never from outside words** (owner, 2026-12-09). Words from outside could plant a memory that steers every later
+  run, so learning is off for good wherever they reach. This is in the core and no setting changes it.
+  - An agent that may use the web (named in `[internet.only]`, or given internet tools by any step) never learns.
+    It gets no memory or instruction tools, and `_check_profile` (`hub.py:4064-4152`) refuses `learning` on it.
+  - Any other agent's run that reads outside words gets no memory or instruction tools, and nothing it changes is
+    filed. Outside words are whatever Nova frames as outside: web results, records marked as an agent's or a
+    stranger's words, and outside text such as SBIR topics or the scout's notes. The run may still be shown what the
+    agent learned before.
+  - So the SBIR scout never learns, and neither does the analyst while it reads the scout's notes.
+- **In force at once,** by the owner's decision, for every other agent. A profile may say otherwise with `learning`:
   - `"on"` (the default);
   - `"approve"`: each change waits for a policy owner, like a profile change (`hub.py:4276-4304`);
-  - `"off"`: no memory or playbook tools.
-- **Undo.** The agent's page lists its memory and playbooks, each with its history and the runs that wrote and used
-  it. A policy owner may revert a version or retire a playbook; both go on the track.
+  - `"off"`: no memory or instruction tools.
+- **Undo.** The agent's page lists its memory and instructions, each with its history and the runs that wrote and
+  used it. A policy owner may revert a version or retire an instruction; both go on the track.
 - **Limits:**
-  - Playbooks are text only. Files other than `SKILL.md` and Markdown references are refused.
-  - There is a cap on the number of playbooks per agent and on their size.
+  - Instructions are text only. Files other than `SKILL.md` and Markdown references are refused.
+  - There is a cap on the number of instructions per agent and on their size.
   - Hermes's user profile (`USER.md`) is off, because one agent serves many people.
-- **What a run knew.** The item's `item.completed` event names the digests of the memory and playbooks loaded, so a
+- **What a run knew.** The item's `item.completed` event names the digests of the memory and instructions loaded, so a
   draft someone signs can be traced to exactly what the agent knew.
 
 **D. What a run leaves on record**
@@ -860,7 +874,8 @@ and the real Workspace, plus:
 - Confirm:
   - no network call beyond the model and the MCP server, watched through a proxy;
   - the end-of-run review's writes are in the home before the process exits;
-  - the skill ledger catches every playbook change;
+  - the skill ledger catches every change to the agent's instructions;
+  - Hermes still shows earlier memory and instructions when its memory and skill tools are off;
   - whether models.dev can be mirrored from the image;
   - the memory and start-up time per process.
 - Check in with the results before building.
@@ -952,7 +967,9 @@ and the real Workspace, plus:
     - changes are filed as versions, and `learning: "approve"` holds them;
     - a reverted version is gone at the next run;
     - a version with a class the item's person can't read isn't loaded;
-    - playbook files other than text are refused;
+    - instruction files other than text are refused;
+    - a web agent gets no memory or instruction tools, and a profile turning its learning on is refused;
+    - a run that read outside words files nothing, and still sees what was learned before;
     - `item.completed` names what was loaded.
   - new `tests/test_hermes_harness.py` (runs where the Hermes environment is installed, skipped elsewhere):
     - a scripted OpenAI-compatible model on port 0 drives Hermes through a step;
