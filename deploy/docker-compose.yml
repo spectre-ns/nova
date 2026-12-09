@@ -17,8 +17,20 @@
 name: nova
 
 services:
+  state-owner:
+    # the image holds no /state or /anchors (it runs as any uid and keeps nothing itself): the volumes' owner is set
+    # here once, to the image's user and group
+    image: alpine:3.21
+    user: root
+    command: ["chown", "100000:100", "/state", "/anchors"]
+    volumes: ["hub-state:/state", "hub-anchors:/anchors"]
+
   hub:
     build: ..
+    # the image's own command is the Tapas start script (it starts its own mongod, SearXNG and Nova): Compose has a
+    # mongo service, so it runs `nova` itself
+    entrypoint: ["nova"]
+    command: ["serve", "--host", "0.0.0.0", "--port", "8200"]
     ports: ["127.0.0.1:8200:8200"]
     # the anchors (the track's head, written every minute) are on their own volume, off the state volume: put
     # hub-anchors on other storage, or copy it off the host, so a restored or rolled-back database is noticed
@@ -28,7 +40,9 @@ services:
       NOVA_STATE: /state
       NOVA_ANCHORS: /anchors/track.anchors
       NOVA_DATABASE: mongodb://mongo:27017/nova?replicaSet=rs0&directConnection=true
-    depends_on: { mongo: { condition: service_healthy } }
+    depends_on:
+      mongo: { condition: service_healthy }
+      state-owner: { condition: service_completed_successfully }
     restart: unless-stopped
 
   mongo:
@@ -50,13 +64,14 @@ services:
     # every agent works its inbox in-process; for per-agent tokens over the API, run one
     # `nova agents run --agent <id> --url http://hub:8200` per agent instead
     build: ..
+    entrypoint: ["nova"]
     command: ["agents", "run", "--interval", "10"]
     volumes: ["hub-state:/state", "hub-anchors:/anchors"]
     environment:
       NOVA_ANCHORS: /anchors/track.anchors
       NOVA_DATABASE: mongodb://mongo:27017/nova?replicaSet=rs0&directConnection=true
     env_file: [{ path: .env, required: false }]
-    depends_on: [hub, mongo]
+    depends_on: [hub, mongo, state-owner]
     restart: unless-stopped
     profiles: ["agents"]
 

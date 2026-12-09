@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# The image's command (docs/plans/nova-in-tapas.md, Phase 3D). It starts, on 127.0.0.1 only:
+#   1. mongod, as a one-member replica set with auth on, while NOVA_DATABASE is unset (Phase 4A);
+#   2. SearXNG on 127.0.0.1:8888, for Nova's web search;
+# then sets the organization up (`nova init --if-new`), and starts Nova last, on 0.0.0.0:8200: Tapas counts the app ready
+# once that port takes connections. Once Nova answers, `nova selfcheck` writes its one line to the log. A stop (SIGTERM)
+# stops Nova, then SearXNG, then mongod.
+#
+# It runs as any uid, with a read-only root: it writes only to /tmp and /scratch. No password or key is ever printed;
+# passwords are made here and handed to Nova in its environment only.
+#
+# Settings (environment):
+#   NOVA_DATABASE        a MongoDB URL; when set, no mongod is started (a database outside the pod)
+#   NOVA_ANCHORS         the track's anchors; made here when mongod runs here and it is unset
+#   NOVA_OVERLAY         the overlay `nova init --if-new` sets up (a name under overlays/, or a path)
+#   NOVA_DEMO=1          init with --demo
+#   NOVA_INSTALL_MODULES modules to install beyond the overlay's (not yet read by `nova init`: said in the log)
+#   NOVA_PORT            Nova's port (8200)
+set -u
+
+PORT="${NOVA_PORT:-8200}"
+SEARX_PORT=8888
+MONGO_PORT="${NOVA_MONGO_PORT:-27017}"
+say() { printf 'nova start: %s\n' "$*"; }
+
+umask 077
+if [ -d /scratch ] && [ -w /scratch ]; then SCRATCH=/scratch; else SCRATCH=/tmp; fi
+RUN="/tmp/nova-run"
+mkdir -p "$RUN" "${NOVA_STATE:-/tmp/nova-state}"
+export NOVA_STATE="${NOVA_STATE:-/tmp/nova-state}"
+
+MONGO_PID="" SEARX_PID="" NOVA_PID="" CHECK_PID=""
+
+stop_one() {  # stop_one <pid> <name>: ask, wait up to 30 s, then insist
+    local pid="$1" name="$2" n=0
+    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 0
+    kill -TERM "$pid" 2>/dev/null
+    while kill -0 "$pid" 2>/dev/null && [ "$n" -lt 300 ]; do sleep 0.1; n=$((n + 1)); done
+    if kill -0 "$pid" 2>/dev/null; then kill -KILL "$pid" 2>/dev/null; say "$name did not stop in 30 s: killed"; fi
+    wait "$pid" 2>/dev/null
+    say "$name stopped"
+}
+
+shutdown() {  # Nova first, then SearXNG, then mongod
+    trap '' TERM INT
+    say "stopping"
+    [ -n "$CHECK_PID" ] && kill "$CHECK_PID" 2>/dev/null
+    stop_one "$NOVA_PID" nova
+    stop_one "$SEARX_PID" searxng
+    stop_one "$MONGO_PID" mongod
+}
+on_signal() { shutdown; exit 0; }
+trap on_signal TERM INT
+
+fail() { say "$*"; shutdown; exit 1; }
+
+# ------------------------------------------------------------------------------------------- 1. mongod
+if [ -z "${NOVA_DATABASE:-}" ]; then
+    DATA="$SCRATCH/mongo"
+    mkdir -p "$DATA"
+    KEYFILE="$RUN/mongo.key"
+    ( umask 377; python -c "import base64, os; print(base64.b64encode(os.urandom(512)).decode())" > "$KEYFILE" ) || fail "no keyfile"
+    chmod 0400 "$KEYFILE"
+    say "starting mongod on 127.0.0.1:$MONGO_PORT (data in $DATA)"
+    mongod --replSet rs0 --bind_ip 127.0.0.1 --port "$MONGO_PORT" --dbpath "$DATA" --keyFile "$KEYFILE" \
+        --auth --nounixsocket --wiredTigerCacheSizeGB 0.25 --oplogSize 128 --quiet &
+    MONGO_PID=$!
+    # the helper initiates the set and makes the users; its output is captured here and never shown
+    EXPORTS="$(NOVA_MONGO_PORT="$MONGO_PORT" python /app/scripts/tapas_mongo_setup.py)" \
+        || fail "the replica set could not be set up"
+    eval "$EXPORTS"
+    unset EXPORTS
+    export NOVA_DATABASE NOVA_BACKUP_DATABASE
+    [ -n "${NOVA_ANCHORS:-}" ] && export NOVA_ANCHORS
+    say "mongod is a replica set with its users"
+else
+    say "NOVA_DATABASE is set: no mongod here"
+fi
+
+# ----------------------------------------------------------------------------------------- 2. SearXNG
+SX="$RUN/searxng"
+mkdir -p "$SX"
+cat > "$SX/settings.yml" <<YML
+use_default_settings: true
+general:
+  debug: false
+  instance_name: "Nova search"
+  contact_url: "https://github.com/spectre-ns/nova"
+search:
+  formats: [html, json]
+server:
+  bind_address: "127.0.0.1"
+  port: $SEARX_PORT
+  limiter: false
+  image_proxy: false
+YML
+say "starting SearXNG on 127.0.0.1:$SEARX_PORT"
+SEARXNG_SECRET="$(python -c "import secrets; print(secrets.token_hex(32))")" \
+SEARXNG_SETTINGS_PATH="$SX/settings.yml" PYTHONPATH=/opt/searxng/src \
+    /opt/searxng/.pixi/envs/searxng/bin/python -m searx.webapp &
+SEARX_PID=$!
+export NOVA_SEARCH_URL="${NOVA_SEARCH_URL:-http://127.0.0.1:$SEARX_PORT}"
+
+# ------------------------------------------------------------------------------------------ 3. nova init
+if [ -n "${NOVA_OVERLAY:-}" ]; then
+    DEMO=()
+    [ "${NOVA_DEMO:-}" = "1" ] && DEMO=(--demo)
+    say "nova init --if-new --overlay $NOVA_OVERLAY ${DEMO[*]:-}"
+    nova init --if-new --overlay "$NOVA_OVERLAY" "${DEMO[@]}" || fail "nova init failed"
+else
+    say "NOVA_OVERLAY is not set: no organization is set up here"
+fi
+if [ -n "${NOVA_INSTALL_MODULES:-}" ]; then
+    say "NOVA_INSTALL_MODULES is set, but nova init takes no module list yet: the overlay's own modules are installed"
+fi
+
+# ----------------------------------------------------------------------------- 4. Nova, last, and 5. selfcheck
+say "starting nova on 0.0.0.0:$PORT"
+nova serve --host 0.0.0.0 --port "$PORT" --agents &
+NOVA_PID=$!
+
+(   # once Nova answers, the self-check; the app is already counted ready by its port taking connections
+    for _ in $(seq 1 300); do
+        python - "$PORT" <<'PY' 2>/dev/null && exit 0
+import socket, sys
+socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=1).close()
+PY
+        sleep 0.5
+    done
+    exit 1
+) && nova selfcheck --port "$PORT" &
+CHECK_PID=$!
+
+# ------------------------------------------------------------------------------------------- 6. until a stop
+# if any of the three ends by itself, the rest are stopped in order and the start fails
+PIDS=("$NOVA_PID" "$SEARX_PID")
+[ -n "$MONGO_PID" ] && PIDS+=("$MONGO_PID")
+wait -n "${PIDS[@]}"
+CODE=$?
+say "a process ended (exit $CODE): stopping the rest"
+shutdown
+exit "$((CODE == 0 ? 1 : CODE))"

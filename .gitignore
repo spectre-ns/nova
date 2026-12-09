@@ -10,3 +10,4 @@ state/
 deploy/.env
 deploy/keycloak/*.json
 deploy/collabora/
+.pixi/

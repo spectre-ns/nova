@@ -499,6 +499,11 @@ def cmd_member(args):
               f"nova member approve-roles {args.id} --as <another policy owner>")
 
 
+def cmd_selfcheck(args):
+    from . import selfcheck
+    raise SystemExit(selfcheck.main(port=args.port))
+
+
 def cmd_verify(args):
     hub = build_hub(args)
     v = hub.verify()
@@ -1254,6 +1259,9 @@ def main(argv=None):
     p.add_argument("--file", required=True, help="the data file")
     p.add_argument("--dry-run", action="store_true", help="check every row and say what it would do; write nothing")
     p.set_defaults(fn=cmd_import)
+    p = sub.add_parser("selfcheck", help="check that this install works, in one line for the log (reads only)")
+    p.add_argument("--port", type=int, default=int(os.environ.get("NOVA_PORT") or 8200), help="Nova's port (default 8200)")
+    p.set_defaults(fn=cmd_selfcheck)
     p = sub.add_parser("verify", help="verify the track")
     p.set_defaults(fn=cmd_verify)
     tr = sub.add_parser("track", help="the track itself").add_subparsers(dest="sub", required=True)

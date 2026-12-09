@@ -6,3 +6,8 @@ state/
 **/__pycache__/
 .pytest_cache/
 tests/
+.pixi/
+.claude/
+docs/
+marketing/
+deploy/
