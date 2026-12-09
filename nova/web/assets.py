@@ -62,21 +62,21 @@ _DARK = """color-scheme:dark;
 
 CSS = (r"""
 /* Nebari's type: Geist (sans) and IBM Plex Mono (mono), both SIL OFL 1.1, bundled in nova/web/fonts (licences beside
-   them) and served from /static/fonts: nothing is fetched from another site. */
+   them) and served from /static/fonts (relative to the stylesheet, so an app prefix keeps them): nothing is fetched from another site. */
 @font-face{font-family:'Geist Variable';font-style:normal;font-display:swap;font-weight:100 900;
-src:url(/static/fonts/geist-latin-ext-wght-normal.woff2) format('woff2-variations');
+src:url(fonts/geist-latin-ext-wght-normal.woff2) format('woff2-variations');
 unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
 @font-face{font-family:'Geist Variable';font-style:normal;font-display:swap;font-weight:100 900;
-src:url(/static/fonts/geist-latin-wght-normal.woff2) format('woff2-variations');
+src:url(fonts/geist-latin-wght-normal.woff2) format('woff2-variations');
 unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 @font-face{font-family:'IBM Plex Mono';font-style:normal;font-display:swap;font-weight:400;
-src:url(/static/fonts/ibm-plex-mono-latin-ext-400-normal.woff2) format('woff2');
+src:url(fonts/ibm-plex-mono-latin-ext-400-normal.woff2) format('woff2');
 unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
 @font-face{font-family:'IBM Plex Mono';font-style:normal;font-display:swap;font-weight:400;
-src:url(/static/fonts/ibm-plex-mono-latin-400-normal.woff2) format('woff2');
+src:url(fonts/ibm-plex-mono-latin-400-normal.woff2) format('woff2');
 unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 @font-face{font-family:'IBM Plex Mono';font-style:normal;font-display:swap;font-weight:500 700;
-src:url(/static/fonts/ibm-plex-mono-latin-600-normal.woff2) format('woff2');
+src:url(fonts/ibm-plex-mono-latin-600-normal.woff2) format('woff2');
 unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 :root{color-scheme:light;
 --bg:#ffffff;--surface:#ffffff;--raised:#ffffff;--raised-hover:#eeeeef;--overlay:#ffffff;--sunken:#f8f8f8;--header:#f8f8f8;
@@ -1137,7 +1137,7 @@ fieldset.overbook{border:1px solid var(--border);border-radius:var(--radius);pad
 
 # Nova's mark, the browser tab's icon: two blocks, an arrow from one to the next (a workflow's step and the one after),
 # white on the brand blue. deploy/tapas/nova-card.svg draws the same for the app's card in Tapas.
-ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#0C66E4"/><rect x="3" y="10.5" width="8.5" height="11" rx="2.2" fill="#fff"/><rect x="20.5" y="10.5" width="8.5" height="11" rx="2.2" fill="#fff"/><path d="M11.5 16h4" stroke="#fff" stroke-width="2.6"/><path d="M15 11.4 20.5 16 15 20.6z" fill="#fff"/></svg>'
+ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#9547c0"/><rect x="3" y="10.5" width="8.5" height="11" rx="2.2" fill="#fff"/><rect x="20.5" y="10.5" width="8.5" height="11" rx="2.2" fill="#fff"/><path d="M11.5 16h4" stroke="#fff" stroke-width="2.6"/><path d="M15 11.4 20.5 16 15 20.6z" fill="#fff"/></svg>'
 
 ICONS = {
     "inbox": '<path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5 5h14l2 8v6H3v-6z"/>',
@@ -6517,12 +6517,12 @@ CSS = CSS + RECWORK_CSS
 
 # a record's page: the header, the workflow strip, the open work, its content, then the tabs; one column, no side
 RECPAGE_CSS = r"""
-.wf-strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 12px;padding:10px 14px;border:1px solid var(--border);border-radius:6px;background:var(--sunken)}
+.wf-strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 12px;padding:10px 14px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--sunken)}
 ol.wfs{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 32px;flex:1 1 auto;min-width:0}
 .wfs>li{display:flex;flex-direction:column;align-items:flex-start;gap:4px;position:relative;min-width:0}
 .wfs-k{font-size:11px;line-height:16px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle)}
 @media (min-width:700px){.wfs>li+li::before{content:"\203A";content:"\203A" / "";position:absolute;left:-20px;top:17px;font-size:20px;line-height:20px;color:var(--subtle)}}
-.wfs-ring{display:inline-flex;padding:2px;border:2px solid var(--brand);border-radius:6px}
+.wfs-ring{display:inline-flex;padding:2px;border:2px solid var(--brand);border-radius:var(--radius-sm)}
 .wfs-came .loz{opacity:.75}
 ul.wfs-moves{display:flex;flex-wrap:wrap;gap:10px 20px;list-style:none;margin:0;padding:0}
 .wfs-moves>li{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin:0}
@@ -6535,21 +6535,21 @@ ul.wfs-moves{display:flex;flex-wrap:wrap;gap:10px 20px;list-style:none;margin:0;
 .rec-page{display:flex;flex-direction:column;gap:20px;margin:16px 0 28px}
 .rec-page>*{margin-top:0;margin-bottom:0}
 .rec-page>.prose{max-width:820px}
-.rec-toc{border:1px solid var(--border);border-radius:3px;padding:6px 12px;max-width:820px}.rec-toc>summary{cursor:pointer;color:var(--subtle);font-size:13px}
+.rec-toc{border:1px solid var(--border);border-radius:var(--radius-sm);padding:6px 12px;max-width:820px}.rec-toc>summary{cursor:pointer;color:var(--subtle);font-size:13px}
 .rec-files{display:flex;flex-direction:column;gap:16px}
 .rec-file{margin:0}.rec-file-head{margin:0 0 6px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
-.doc-frame{display:block;width:100%;height:78vh;min-height:420px;border:1px solid var(--border);border-radius:4px;background:var(--surface)}
-.doc-image{display:block;max-width:100%;height:auto;border:1px solid var(--border);border-radius:4px}
-.rec-file-box{border:1px solid var(--border);border-radius:6px;background:var(--sunken);padding:12px 16px}.rec-file-box p{margin:0}.rec-file-box p+p{margin-top:4px}
+.doc-frame{display:block;width:100%;height:78vh;min-height:420px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface)}
+.doc-image{display:block;max-width:100%;height:auto;border:1px solid var(--border);border-radius:var(--radius-sm)}
+.rec-file-box{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--sunken);padding:12px 16px}.rec-file-box p{margin:0}.rec-file-box p+p{margin-top:4px}
 .rec-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;align-items:start}
-.rec-cards>section{background:var(--surface);border:1px solid var(--border);border-radius:3px;padding:12px 16px;min-width:0}
+.rec-cards>section{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px 16px;min-width:0}
 .rec-cards>section>*:first-child{margin-top:0}.rec-cards>section>:last-child{margin-bottom:0}
 .rec-cards h2,.rec-fact h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle);margin:0 0 4px}
 .rec-cards .count{font-size:12px;line-height:16px;background:var(--neutral);color:var(--fg);border-radius:8px;padding:0 6px;margin-left:4px;letter-spacing:0}
 #tabs{scroll-margin-top:72px}
 .rec-tab{margin:0 0 24px}
 .rec-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-top:24px;align-items:start}
-.rec-fact{border:1px solid var(--border);border-radius:3px;padding:12px 16px;background:var(--surface);min-width:0}
+.rec-fact{border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px 16px;background:var(--surface);min-width:0}
 .rec-fact p{margin:0 0 4px}.rec-fact ul.followers{margin:0;padding:0}.rec-fact ul.followers li{margin:0 0 2px}
 .rec-fact form.inline{margin-top:8px}
 dl.facts{display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin:0}dl.facts dt{color:var(--subtle);font-size:12px;margin-top:6px}dl.facts dt:first-child{margin-top:0}dl.facts dd{margin:0;overflow-wrap:anywhere}
@@ -8144,7 +8144,7 @@ box-shadow:var(--shadow-raised);padding:32px}
 .pick-grid.roomy{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
 .pick-grid form{margin:0;display:flex}
 .pick-card{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:12px;width:100%;min-width:0;padding:12px;
-border-radius:6px;background:var(--raised);box-shadow:0 0 0 1px var(--card-edge);color:var(--fg);cursor:pointer;
+border-radius:var(--radius-sm);background:var(--raised);box-shadow:0 0 0 1px var(--card-edge);color:var(--fg);cursor:pointer;
 font:inherit;transition:background .12s,box-shadow .12s}
 .pick-card:hover{background:var(--neutral);box-shadow:0 0 0 1px var(--border-bold)}
 .pick-card:active{background:var(--neutral-hover)}

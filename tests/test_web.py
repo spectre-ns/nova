@@ -2257,7 +2257,10 @@ def test_the_look_is_nebaris_magenta_zinc_geist_and_round_corners():
     css = assets.CSS
     assert "fonts.googleapis" not in css and "@import" not in css
     assert "'Geist Variable'" in css and "'IBM Plex Mono'" in css and "ui-monospace,SFMono" not in css.split("--font-mono:", 1)[1].split("\n", 1)[1]
-    for name in re.findall(r"url\(/static/fonts/([\w.-]+)\)", css):
+    assert "url(/static/" not in css   # relative to /static/app.css, so a Tapas app prefix keeps them
+    names = re.findall(r"url\(fonts/([\w.-]+)\)", css)
+    assert len(names) == 5, names
+    for name in names:
         assert assets.font_file(f"/static/fonts/{name}")[:4] == b"wOF2", name        # every face named is bundled
     assert assets.font_file("/static/fonts/../assets.py") is None and assets.font_file("/static/fonts/nope.woff2") is None
     assert (assets.FONT_DIR / "OFL-Geist.txt").read_text().count("SIL OPEN FONT LICENSE") and (assets.FONT_DIR / "OFL-IBM-Plex-Mono.txt").exists()
