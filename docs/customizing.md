@@ -655,9 +655,7 @@ instructions, its sources and who may talk with it are changed there and nowhere
 agent (a change to its profile) is refused with a pointer to its page: the configuration assistant does not touch it. Only
 policy owners propose or approve it, and an approver must be able to read every source (a source an approver may not read
 cannot be approved by them: another policy owner who can must). Once it is approved its page has **Talk with it**, which
-opens a new conversation with it. In the OpenTeams demo (`nova init --overlay openteams --demo`) the **Wiki helper** is such an
-agent over every wiki page, proposed by one director and approved by the other through these same steps, which anyone who
-works there may talk with.
+opens a new conversation with it.
 
 
 **Who is shown what is decided when the question is asked, never by the index**: a passage goes to a conversation only
