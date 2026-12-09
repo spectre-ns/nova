@@ -25,6 +25,8 @@ Owner decisions (2026-12-08):
   Drive **as the person asking** with an **organization-level token held in Tapas**, reads the top files and hands
   the best passages to the model. Google decides what each person can see; nothing from Drive is kept in Nova.
   The Google client is **internal to the Workspace**. (This replaced an earlier batch-indexed design the same day.)
+- **The SBIR analyst works from Drive files people link to it**, not from a search: the key pieces (capability
+  statement, past proposals, CVs) are chosen by a person and read whole.
 - **People**: an **admin adds people** in Nova (matched by email on first visit); nobody else gets in.
 - **Web search**: Tapas has none (its connectors are Slack, GitHub, Notion, HubSpot, Gmail, Calendar, Drive), so Nova
   **hosts its own SearXNG** beside MongoDB; Nova's `web_search` already speaks to SearXNG.
@@ -41,7 +43,8 @@ browser ── Tapas gateway (Keycloak sign-in, sharing, X-Tapas-* headers)
               │  only gateway pods may reach app pods; Nova gets its own subdomain
               ▼
         Nova app (admin template `nova`: Nova image, port $PORT=8200, no files kept)
-              │                          └──► Google Drive API, as the person asking (live RAG search)
+              │                          └──► Google Drive API: linked files as the person who linked them;
+              │                                chat search as the person asking
               ▼
    namespace nova-data: MongoDB (our chart), SearXNG ──► public search engines
      db nova_<app>, db nova_<app>_anchors
@@ -152,33 +155,47 @@ Check-in after Phase 1.
 
 Check-in after Phase 2.
 
-## Phase 3: Google Drive RAG search
+## Phase 3: Google Drive: linked files, and a live search for chat
 
+**Shared parts**
 - **Credential**: a Google service account with domain-wide delegation, scope `drive.readonly` only; key in Tapas
   secret `nova-google`, bound to the app. A Workspace super admin grants the delegation once. Every call
-  impersonates the person asking, so Google applies that person's own access.
+  impersonates a member, so Google applies that person's own access.
 - **Signing** the service-account assertion (RS256) without a new dependency: a PKCS#1 v1.5 signer on Python's
   `pow()` with a DER key reader in `nova/integrations/google.py`, tested against `openssl dgst -sign`. Access tokens
   are cached in memory per person until they expire; nothing is stored.
 - **`outside.Service`** (`nova/outside.py:115`): per-call bearer token, form-encoded POST, bytes mode with a cap;
   calls still recorded through `hub.outside` (hub.py:1160).
-- **A live `drive:` source** in `nova/sources.py` (`KINDS` :41, `parse_source` :183, `describe` :566), written
+- **Reading a file** (`google.drive_text`): Docs and Slides exported as `text/plain`, Sheets as `text/csv`, PDFs
+  through pypdf; other binaries refused in words; a size cap per file. Exported text is cached in process memory by
+  file id and modified time (a few minutes, a size cap), never written to Mongo.
+
+**Linked Drive files** (what the SBIR analyst uses)
+- A core field type `drive_file` (one or many), usable on any record type and in a pack's editable settings. A person
+  pastes Drive links (`docs.google.com/<kind>/d/<id>`, `drive.google.com/file/d/<id>`, `open?id=<id>`); Nova reads
+  the file's metadata **as that person** and refuses a file they cannot open. Kept per file: id, name, type, Drive
+  link, who linked it and when. No file content is kept.
+- A linked file is read **as the person who linked it**: linking a file vouches for its words reaching the agent
+  and the people who read its drafts. The link and who made it are on the track. If that person can no longer open
+  the file (left the organization, access removed), the agent is told the file could not be read, and the page
+  shows "link it again".
+- Read live each time an agent's material is gathered, so an edit in Drive shows at the next run; what the agent
+  read is recorded with each file's modified time.
+
+**Live search** (chat and document agents)
+- A live `drive:` source in `nova/sources.py` (`KINDS` :41, `parse_source` :183, `describe` :566), written
   `drive:all` or `drive:<shared drive id>`. Agents and chat already search and read sources through the
   `sources_search` and `sources_read` tools (:685, :693); for `drive:` specs:
   1. **Retrieve**: `files.list` as the asker with `fullText contains` clauses built from the query's terms
      (`tokens` :92; all terms first, any term if too few hits), `corpora=allDrives`, trashed files left out; the top
-     8 files.
-  2. **Read**: Docs/Slides export `text/plain`, Sheets `text/csv`, PDFs through pypdf; size cap per file, a time
-     budget per search, other binaries skipped. Exported text is cached in process memory by file id and modified
-     time (a few minutes, a size cap), never written to Mongo.
-  3. **Rank**: split with `passages` (:130) and score those passages with the same BM25 as `_rank` (:484), worked
+     8 files, read with `drive_text`, a time budget per search.
+  2. **Rank**: split with `passages` (:130) and score those passages with the same BM25 as `_rank` (:484), worked
      over the fetched passages in memory; merge with indexed record hits in `search` (:522) and return the best,
      each citing the file name and its Drive link.
-  4. `sources_read` on a Drive hit reads that file part live, again as the asker.
-- **Whose access**: in chat, the person chatting; for agent work, the person the item is for (as `readable` does
-  for records, :307). A member with no Workspace email gets no Drive results.
-- UI: "Google Drive" offered as a source on agents and in chat; a Drive error shows as a plain note in the answer,
-  not a failure.
+  3. `sources_read` on a Drive hit reads that file part live, again as the asker.
+- **Whose access**: the person chatting. A member with no Workspace email gets no Drive results.
+- UI: "Google Drive" offered as a source on document agents and in chat; a Drive error shows as a plain note in the
+  answer, not a failure.
 
 Check-in after Phase 3.
 
@@ -195,7 +212,7 @@ demo's `stand_in` topics and invented company pages, with one `sbir-analyst` lim
 | SBIR.gov awards API | past awards on like topics (who won, how much) | scout | the same public client, a new read |
 | Agency exports | topics the API lacks | the lead attaches | existing `from_export` path |
 | The web (SearXNG) | agency pages, dates, public context | **scout** | `web_search` + `web_fetch` |
-| Google Drive | capability, past proposals, CVs, past performance | **analyst** | the Phase 3 search, run by the provider |
+| Google Drive | capability statement, past proposals, CVs, past performance | **analyst** | files people link (Phase 3), read whole by the provider |
 | GitHub | the company's repositories as evidence of past work | **analyst** | GitHub's MCP server, read tools only |
 | Nova wiki | the kept company pages | **analyst** | existing `company_pages` provider |
 
@@ -209,11 +226,16 @@ demo's `stand_in` topics and invented company pages, with one `sbir-analyst` lim
 - Roles and grants mirror the analyst's: no grant on batch or proposal records.
 
 **B. The analyst** (`sbir-analyst`, keeps `fetch`, never searches the web)
-- **Drive through its provider.** Workflow agents get their material from providers; the `sources_search` tool is a
-  chat extension for document agents (`sources.py:711`). So the batch and topic providers run the Phase 3 Drive
-  search themselves, with the topic's own (public) words as the query, as the person the item is for (the lead for
-  the month's review, the proposal's assignee for an application). The best passages are shown as company material,
-  each with its file name and Drive link.
+- **Drive files people link, not a search.** Two places hold them:
+  - `sbir.drive_files` in the editable settings: the organization's standing material (capability statement, CVs,
+    past performance), set by a policy owner and given to every review and application.
+  - a new `drive_files` field on `SbirProposal`: files for that one application (a past proposal to build on, a
+    letter of support), added by the proposal's lead, SME or manager.
+- The batch provider shows the settings' files; the topic provider shows the settings' files and the proposal's
+  own. Each file is read whole through `drive_text`, as the person who linked it, framed as the company's own
+  material with its name and Drive link, beside the wiki's company pages (`sbir_providers.py`, `PAGE_CAP` :12 for
+  pages; Drive files get their own caps, about 40,000 characters a file and 150,000 in all). A cut or an unreadable
+  file is named in words, so the agent knows what it did not see.
 - **GitHub through MCP.** The github connector follows pull requests and builds on project management, which this
   organization does not run. Instead, an `[internet.mcp]` entry for GitHub's MCP server (http transport), listing
   only `sbir-analyst` and only its read tools (repository details, file contents, commits; no search tools),
@@ -225,16 +247,16 @@ demo's `stand_in` topics and invented company pages, with one `sbir-analyst` lim
 - **Editable pack settings** (generic core): a pack may mark parts of its organization table as editable by policy
   owners, each checked by a script the pack names and tracked with its old value, as `set_organization` is
   (`nova/hub.py:2760`, `ORGANIZATION_EDITABLE`). `openteams` marks `sbir`, checked by `sbir_config`, so the owner
-  sets `stand_in: false` and the real agencies, programs, keywords, lead, space, company pages and repos on the
-  settings page.
+  sets `stand_in: false` and the real agencies, programs, keywords, lead, space, company pages, Drive files and
+  repos on the settings page.
 - **Demo-only people** (generic core): installing a pack makes all its members today (`nova/hub.py:1596`), so the
   overlay's seven invented people would join a real install, Sophie as owner. Members gain `"demo": true`, made only
   with `--demo`; `openteams` marks its people that way and keeps its two agents. On a real install an agent whose
   sponsor is a demo person is sponsored by the first owner (`NOVA_TAPAS_OWNER`), and the admin adds the real people
   and gives them the `sbir-*` roles.
 - The install is `init --overlay openteams` without `--demo`. The demo install is unchanged.
-- **Real company pages**: written in the running Nova (drafts from Drive material, kept and published by a person),
-  then named in `sbir.company_pages`. SBIR applications stay private in Nova.
+- **Real company material**: the key Drive files linked in `sbir.drive_files`; wiki company pages written in the
+  running Nova where a kept summary helps, named in `sbir.company_pages`. SBIR applications stay private in Nova.
 - **Models**: agents on Anthropic Opus, key as a Tapas secret.
 
 Check-in after Phase 4.
@@ -244,8 +266,9 @@ Check-in after Phase 4.
 On the k3s Tapas: Mongo chart installed; template and `nova tapas deploy`; the owner's first visit makes them
 owner; an invited second user binds by email; an uninvited user gets the 403 page; sharing to a group; forms, chat
 and live updates work on the subdomain; an app restart keeps everything; Mongo refuses other users' pods; a workflow
-walked with agents on Anthropic; a chat question answered from Drive against the fake Google server, and against
-the real Workspace once delegation is granted, with two people seeing different results; the Phase 4 SBIR month run
+walked with agents on Anthropic; Drive files linked and read, and a chat question answered from Drive, against
+the fake Google server and then the real Workspace once delegation is granted, with two people seeing different
+search results; the Phase 4 SBIR month run
 end to end. Then merge `tapas-app` to main and push, and install on the real Nebari cluster: an admin adds the
 template and the Tapas Helm values, then `nova tapas deploy` and the same checks against the real Keycloak and Workspace.
 
@@ -268,12 +291,13 @@ seccomp blocks user namespaces for app sandboxes; no MCP tool to create an app; 
 - 1C: sandbox tests with the boundary forced off.
 - 1E (if built): prefix tests on `make_handler` (port 0) and `tests/test_answer_in_browser.py` behind a prefixing proxy.
 - Phase 2: `nova tapas deploy` against a fake Tapas API; `helm lint` and `helm template` on the chart.
-- Phase 3: `tests/test_outside.py`, `tests/test_source_agents.py`, new `tests/test_drive_search.py` with a fake
-  Google server (like `tests/fake_github.py`) that answers per impersonated person; the signer checked against
-  openssl.
+- Phase 3: `tests/test_outside.py`, `tests/test_source_agents.py`, new `tests/test_drive.py` with a fake Google
+  server (like `tests/fake_github.py`) that answers per impersonated person: a link to a file the person can't open
+  is refused; a linked file is read as its linker; a linker who lost access gives a named gap, not an error; chat
+  search sees only the asker's files. The signer checked against openssl.
 - Phase 4: the overlay's SBIR tests with the stand-in topics: the scout's provider shows no company words; the
-  analyst has no `web_search` and only the GitHub read tools; Drive passages come as the item's person (fake Google
-  server); editable `sbir` settings are checked and tracked; a non-demo install makes no invented people. Then one
+  analyst has no `web_search` and only the GitHub read tools; the review shows the settings' Drive files and an
+  application also its proposal's own (fake Google server), within the caps; editable `sbir` settings are checked and tracked; a non-demo install makes no invented people. Then one
   real month on local Tapas.
 - Tests use `scripts/test-mongo.sh` Mongo and the standin model; only the tests each change needs.
 - End to end: the Phase 5 walk.
