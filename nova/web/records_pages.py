@@ -1157,9 +1157,13 @@ class RecordPages:
         offers only the records that share that field's value with ``rec`` (a parcel's crate at its own site);
         while ``rec`` has none yet, all of them are offered, told apart, and saving refuses one that is not of its
         own. Records that still share a name are told apart. A new record that is owned and sits in a tree (its owner
-        is preset) is offered, as its parent, only its owner and what is owned inside it, down the owner chain."""
+        is preset) is offered, as its parent, only its owner and what is owned inside it, down the owner chain; one
+        already made, where it is kept and its place in the tree, only the root it is kept under (its space) and what
+        is inside that (``_home_root``). Either way each is named by its path (``_path_label``)."""
         options, many = [], False
         within = self._within_owner(f, rec)  # the owner a new record's parent must be in, or None
+        home = None if within else self._home_root(f, rec)  # the root a record already made stays under, or None
+        pathed = bool(within) and self._folder_tree(self.hub.record_type((rec or {}).get("resourceType") or ""))
         scope = None  # the value of the field ``same`` names, in the record the form is for
         if f.get("same") and rec:
             own = self.hub.record_type(rec.get("resourceType") or "")
@@ -1183,15 +1187,19 @@ class RecordPages:
                     found = [r for r in self.hub.records.search(t, limit=None, **self.hub._reach_arg(me, [t]))
                              if (schema.ref_of(schema.first(r, tsf["path"])) if tsf["type"] == "reference"
                                  else schema.first(r, tsf["path"])) == scope]
-                elif within and tt.owner:   # only the owner and what is inside it, every one asked before the cut
+                elif (within and tt.owner) or home:   # only the owner (the root) and what is inside it, every one
+                    top = within or home                  # asked before the cut
                     found = [r for r in self.hub.records.search(t, limit=None, **self.hub._reach_arg(me, [t]))
-                             if f"{t}/{r['id']}" == within or within in self.hub.owner_chain(r)]
+                             if f"{t}/{r['id']}" == top or top in self.hub.owner_chain(r)]
                 else:
                     found = self.hub.records.search(t, limit=PICK + 1, **self.hub._reach_arg(me, [t]))
                 many = many or len(found) > PICK
                 # no scope yet: every one, each with the record it is of, to tell them apart
-                options += [(f"{t}/{r['id']}", self._with_scope(self.hub.labelled(r), r, tsf)
+                options += [(f"{t}/{r['id']}", self._path_label(r) if home or (within and pathed) else
+                             self._with_scope(self.hub.labelled(r), r, tsf)
                              if tsf is not None and not scope else self.hub.labelled(r)) for r in found[:PICK]]
+        if home or (within and pathed):   # named by their paths: in path order, so the tree reads from its root down
+            options.sort(key=lambda o: o[1].casefold())
         have = {v for v, _ in options}
 
         reach = self.reach_of(me)
@@ -1219,6 +1227,37 @@ class RecordPages:
                 or rt.parent == rt.owner["field"]:
             return None
         return self.hub.direct_owner(rec, rt)
+
+    def _folder_tree(self, rt) -> bool:
+        """Whether ``rt`` sits in a tree of folders (the core ``Folder`` base) that is one with its owners: owned, its
+        parent field naming only kinds of folder, and the owner following the parent (``Hub.owner_follows_parent``: a
+        document's "In folder" and "Kept in"). An issue's project and its epic are two things: not such a tree."""
+        if rt is None or not (rt.owner and rt.parent and not rt.part_of) or rt.parent == rt.owner["field"]:
+            return False
+        kinds = self.hub.concrete((rt.field(rt.parent) or {}).get("target") or [])
+        return bool(kinds) and all((k := self.hub.record_type(t)) is not None and k.is_a("Folder") for t in kinds) \
+            and bool(set(kinds) & set(self.hub.concrete(rt.owner["target"])))
+
+    def _home_root(self, f: dict, rec: dict | None) -> str | None:
+        """For the fields that place a record already made in a tree of folders (``_folder_tree``: its owner and its
+        parent): the root its owners end at (a document space), whose records alone the field then offers. So a record
+        is moved within the space it is kept in, never into another space's folder by its form (a private space's
+        record is never put where another space's readers read it). None for any other field, a record not made yet
+        (``_within_owner``) or one kept under nothing."""
+        rt = self.hub.record_type((rec or {}).get("resourceType") or "")
+        if rt is None or not rec.get("id") or not self._folder_tree(rt):
+            return None
+        names = {rt.owner.get("field"), rt.owner.get("path"), rt.parent, (rt.field(rt.parent) or {}).get("path")}
+        if f.get("name") not in names and f.get("path") not in names:
+            return None
+        chain = self.hub.owner_chain(rec, rt)
+        return chain[-1] if chain else None
+
+    def _path_label(self, r: dict) -> str:
+        """A record named by where it is kept: its owners' titles from the root down, then its own key and title
+        (Space › Folder › DFOLD-3 Folder), so two folders of one name in different places are told apart."""
+        ups = [self.hub.title(o) for _, o in self.hub.owners_up(r) if o]
+        return " › ".join([*reversed(ups), self.hub.labelled(r)])
 
     def _with_scope(self, label: str, r: dict, sf: dict) -> str:
         """A record's label with the record it is of (``same``): Crate 1 (North site)."""
