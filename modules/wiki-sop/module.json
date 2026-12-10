@@ -17,9 +17,7 @@
     "id": "wiki-sop",
     "name": "Wiki to SOP",
     "version": "3",
-    "changes": [
-      "3: making a controlled document from a wiki page asks which document space or folder it is kept in, and the new document is kept there, not under the wiki page."
-    ],
+    "changes": "3: making a controlled document from a wiki page asks which document space or folder it is kept in, and the new document is kept there, not under the wiki page.",
     "summary": "Make a wiki page a controlled document: a PDF of the page, filed in document control as a draft for review.",
     "requires": ["dms>=13", "wiki"]
   }
