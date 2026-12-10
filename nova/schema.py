@@ -2210,7 +2210,8 @@ def _check_package(rt: RecordType, raw) -> list[str]:
     """``[package]``: a folder (a type under the core Folder) that governs the records below it of the ``contents`` types.
     Every lifecycle state is in exactly one of ``editable``, ``locked``, ``frozen`` or ``let_go``; ``signed`` is a
     signature meaning the type carries; each ``sign_before`` state is frozen or let go. The catalog checks the types it
-    names (``CatalogMixin._package_problems``). Sets ``rt.package`` (with ``hold``: each state's hold) when sound."""
+    names (``CatalogMixin._package_problems``). Sets ``rt.package`` (with ``hold``: each state's hold) when sound, and
+    locks the package itself (``lifecycle.locked``) in every state but an editable one."""
     where = "package"
     if not isinstance(raw, dict):
         return ['package: a table: contents = ["Document"], then the states of each hold (editable, locked, frozen, let_go)']
@@ -2273,6 +2274,10 @@ def _check_package(rt: RecordType, raw) -> list[str]:
     rt.package = {"contents": list(contents), "editable": lists["editable"], "locked": lists["locked"],
                   "frozen": lists["frozen"], "let_go": lists["let_go"], "signed": signed,
                   "sign_before": list(before), "hold": hold}
+    # the package itself is edited only while what it holds is: in a state that locks, freezes or lets go of its
+    # contents (sent for review, withdrawn, released) its own fields (title, folder, keeper) are written by its
+    # workflow alone, as a locked state's are, and a person still moves it on
+    lc["locked"] = list(dict.fromkeys([*lc.get("locked", []), *(st for st in states if hold[st] != "editable")]))
     return []
 
 

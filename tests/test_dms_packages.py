@@ -44,6 +44,23 @@ def test_a_package_has_the_five_states_and_no_issued_one(dms):
     assert dms.record_type("DocumentPackage").field("made_from")["target"] == ["Template"]
 
 
+def test_a_package_is_edited_itself_only_while_its_documents_are_and_by_its_workflow_after(dms):
+    """Walk 4: a released package still offered Edit (its title, folder and keeper). A package is locked itself in
+    every state that locks, freezes or lets go of what it holds: its workflow writes it, a person only moves it on."""
+    h = dms
+    rt = h.record_type("DocumentPackage")
+    assert set(rt.lifecycle["locked"]) == {"review", "approved", "released", "withdrawn"}   # all but drafting
+    p = a_package(h)
+    h.update_record(M(h, "sam"), p["package"], {"title": "March review, final"})   # drafting: its keeper's to edit
+    send(h, p)
+    decide(h, p["package"], "approve", workflow="dms-package")
+    assert status(h, p["package"]) == "released"
+    with pytest.raises(Invalid, match="not edited"):
+        h.update_record(M(h, "sam"), p["package"], {"title": "Renamed after release"})
+    assert "not edited" in h.edit_lock_refusal(M(h, "sam"), rt, read(h, p["package"]))   # so its page offers no Edit
+    h.update_record(M(h, "sam"), p["two"], {"status": "draft"})   # what it let go of is its own again
+
+
 def test_its_documents_are_editable_while_drafting_and_not_walked_by_their_own_workflow(dms):
     h = dms
     p = a_package(h)
