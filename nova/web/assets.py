@@ -8179,6 +8179,117 @@ a.pick-card:hover{text-decoration:none;color:var(--fg)}
 """
 CSS = CSS + AUTH_CSS
 
+
+# ---- resizable columns: the sidebar, the navigator, the content. ``COLS_BOOT`` runs in the page before the shell is
+# drawn (so a saved width is there at first paint); ``COLS_JS`` (in app.js) makes the handles work. Both use the
+# limits in ``COLS_BOOT``, which leaves ``window.NovaCols`` behind.
+COLS_CSS = r"""
+/* ---- resizable columns (wider than the menu-toggle width only) */
+.col-resizer{display:none}
+@media (min-width:901px){
+  .shell{position:relative;grid-template-columns:var(--side-w,240px) minmax(0,1fr)}
+  .shell.has-subnav{grid-template-columns:var(--side-w,240px) var(--nav-w,260px) minmax(0,1fr)}
+  .col-resizer{display:block;position:absolute;top:0;bottom:0;width:9px;z-index:6;cursor:col-resize;touch-action:none;
+    outline:0;left:calc(var(--side-w,240px) - 5px)}
+  .col-resizer[data-col=nav]{left:calc(var(--side-w,240px) + var(--nav-w,260px) - 5px)}
+  .col-resizer::after{content:"";position:absolute;top:0;bottom:0;left:4px;width:1px;background:transparent;
+    transition:background .12s,left .12s,width .12s}
+  .col-resizer:hover::after{left:3px;width:3px;background:var(--border-bold,var(--border))}
+  .col-resizer:focus-visible::after,.col-resizer.dragging::after{left:3px;width:3px;background:var(--brand)}
+  .col-resizer:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+  html.col-resizing,html.col-resizing *{cursor:col-resize!important;user-select:none!important;-webkit-user-select:none!important}
+}
+"""
+CSS = CSS + COLS_CSS
+
+COLS_BOOT = r"""(function(){
+var P=(window.NovaPrefix&&window.NovaPrefix.prefix)||"",root=document.documentElement,HAS_NAV=@HASNAV@;
+var D={side:{def:240,min:180,max:480,v:"--side-w"},nav:{def:260,min:160,max:640,v:"--nav-w"}},CONTENT=360;
+function key(c){return"nova.cols."+(P||"/")+"."+c}
+function get(c){try{var n=parseInt(localStorage.getItem(key(c)),10);return n>0?n:D[c].def}catch(e){return D[c].def}}
+function put(c,n){try{if(n===D[c].def)localStorage.removeItem(key(c));else localStorage.setItem(key(c),String(n))}catch(e){}}
+function cl(c,n,max){return Math.max(D[c].min,Math.min(max==null?D[c].max:Math.min(D[c].max,max),Math.round(n)))}
+function room(){return(root.clientWidth||innerWidth)-CONTENT}
+var want={side:get("side"),nav:get("nav")},now={};
+function fit(){
+  now.nav=HAS_NAV?cl("nav",want.nav,room()-D.side.min):want.nav;
+  now.side=cl("side",want.side,room()-(HAS_NAV?now.nav:0));
+  if(HAS_NAV)now.nav=cl("nav",want.nav,room()-now.side);
+  root.style.setProperty(D.side.v,now.side+"px");
+  root.style.setProperty(D.nav.v,now.nav+"px");
+}
+function maxOf(c){return c==="side"?Math.min(D.side.max,Math.max(D.side.min,room()-(HAS_NAV?now.nav:0))):
+  Math.min(D.nav.max,Math.max(D.nav.min,room()-now.side))}
+window.NovaCols={D:D,want:want,now:now,fit:fit,put:put,maxOf:maxOf,hasNav:HAS_NAV};
+fit();
+})();"""
+
+COLS_JS = r"""
+// The column handles: drag, arrow keys (Shift: bigger steps), double-click or Enter to go back to the default.
+(function () {
+  const C = window.NovaCols;
+  const handles = document.querySelectorAll(".col-resizer");
+  if (!C || !handles.length) return;
+  const narrow = window.matchMedia("(max-width:900px)");
+  function show() {
+    C.fit();
+    handles.forEach((h) => {
+      const c = h.dataset.col;
+      h.setAttribute("aria-valuenow", String(C.now[c]));
+      h.setAttribute("aria-valuemin", String(C.D[c].min));
+      h.setAttribute("aria-valuemax", String(C.maxOf(c)));
+    });
+  }
+  function set(c, px, keep) {
+    C.want[c] = Math.max(C.D[c].min, Math.min(C.maxOf(c), Math.round(px)));
+    show();
+    if (keep) C.put(c, C.want[c]);
+  }
+  function origin(h) { return h.parentNode.getBoundingClientRect().left; }
+  handles.forEach((h) => {
+    const c = h.dataset.col;
+    h.addEventListener("pointerdown", (ev) => {
+      if (narrow.matches || (ev.button !== undefined && ev.button !== 0)) return;
+      ev.preventDefault();
+      h.setPointerCapture(ev.pointerId);
+      h.classList.add("dragging");
+      document.documentElement.classList.add("col-resizing");
+    });
+    h.addEventListener("pointermove", (ev) => {
+      if (!h.hasPointerCapture(ev.pointerId)) return;
+      const x = ev.clientX - origin(h);
+      set(c, c === "side" ? x : x - C.now.side, false);
+    });
+    const end = (ev) => {
+      if (!h.classList.contains("dragging")) return;
+      h.classList.remove("dragging");
+      document.documentElement.classList.remove("col-resizing");
+      if (h.hasPointerCapture(ev.pointerId)) h.releasePointerCapture(ev.pointerId);
+      C.put(c, C.want[c]);
+    };
+    h.addEventListener("pointerup", end);
+    h.addEventListener("pointercancel", end);
+    h.addEventListener("lostpointercapture", end);
+    h.addEventListener("dblclick", () => { set(c, C.D[c].def, true); });
+    h.addEventListener("keydown", (ev) => {
+      const step = ev.shiftKey ? 64 : 16;
+      let to = null;
+      if (ev.key === "ArrowLeft") to = C.now[c] - step;
+      else if (ev.key === "ArrowRight") to = C.now[c] + step;
+      else if (ev.key === "Home") to = C.D[c].min;
+      else if (ev.key === "End") to = C.maxOf(c);
+      else if (ev.key === "Enter") to = C.D[c].def;
+      if (to === null) return;
+      ev.preventDefault();
+      set(c, to, true);
+    });
+  });
+  window.addEventListener("resize", show);
+  show();
+})();
+"""
+JS = JS + COLS_JS
+
 # first in the script: what the page says about the app's prefix (``prefix.py``), or addresses as they are
 from .prefix import JS_SHIM  # noqa: E402
 JS = JS_SHIM + JS

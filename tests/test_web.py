@@ -1406,6 +1406,16 @@ def test_a_wiki_has_a_second_column_of_spaces_and_the_open_spaces_page_tree(hub,
     assert '<nav class="subnav"' in call(server, "GET", "/records/WikiPage", sam)[1]
     assert '<nav class="subnav"' in call(server, "GET", "/views/base-page-tree", sam)[1]
     assert '<nav class="subnav"' in call(server, "GET", "/records/Document", amara)[1]  # a document is a page: the tree's
+    # the columns can be resized: a handle on each border (the sidebar's, and the navigator's when there is one)
+    seps = lambda html: re.findall(r'<div class="col-resizer"[^>]*>', html)
+    two = seps(page)
+    assert len(two) == 2 and all('role="separator"' in x and 'aria-orientation="vertical"' in x and "tabindex=\"0\"" in x
+                                 and all(f"aria-value{k}=" in x for k in ("now", "min", "max")) for x in two)
+    assert 'data-col="side"' in two[0] and 'aria-label="Resize the sidebar"' in two[0]
+    assert 'data-col="nav"' in two[1] and 'aria-label="Resize the navigator"' in two[1]
+    assert "NovaCols" in page and "var P=" in page and "HAS_NAV=true" in page  # the saved widths are set before first paint
+    home = call(server, "GET", "/", sam)[1]
+    assert 'class="shell"' in home and len(seps(home)) == 1 and 'data-col="side"' in seps(home)[0] and "HAS_NAV=false" in home
 
 
 def test_an_assembly_shows_its_bill_and_where_it_is_used_and_its_changes(hub, server):

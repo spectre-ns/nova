@@ -76,7 +76,7 @@ from ..visibility import Viewer, without_kept, workflow_classes as visibility_cl
 from . import prefix as prefixmod
 from .holder import HolderWords, holder
 from .analytics_pages import AnalyticsPages
-from .assets import CSS, ICON_SVG, ICONS, JS, font_file
+from .assets import COLS_BOOT, CSS, ICON_SVG, ICONS, JS, font_file
 from .bpmn_pages import BpmnPages
 from .dashboard_pages import DashboardPages
 from .definitions_pages import HELP_REMARK, DefinitionPages
@@ -918,7 +918,13 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                + '<a class="btn create" href="/start" data-modal accesskey="c" aria-keyshortcuts="Alt+C">Start work</a>'
                + self._me_menu(me) + '</header>')
         shell = "shell has-subnav" if subnav else "shell"
-        return (f'{head}{top}<div class="{shell}">{side}{subnav}'
+        grips = ('<div class="col-resizer" data-col="side" role="separator" aria-orientation="vertical" '
+                 'aria-label="Resize the sidebar" aria-valuenow="240" aria-valuemin="180" aria-valuemax="480" tabindex="0"></div>'
+                 + ('<div class="col-resizer" data-col="nav" role="separator" aria-orientation="vertical" '
+                    'aria-label="Resize the navigator" aria-valuenow="260" aria-valuemin="160" aria-valuemax="640" tabindex="0"></div>'
+                    if subnav else ""))
+        boot = "<script>" + COLS_BOOT.replace("@HASNAV@", "true" if subnav else "false") + "</script>"
+        return (f'{head}{top}{boot}<div class="{shell}">{side}{subnav}{grips}'
                 f'<main id="main" tabindex="-1"{" class=bleed" if bleed else ""}>{page}</main></div>'
                 f'{self.chat_dock(me) if dock else ""}</body></html>')
 
