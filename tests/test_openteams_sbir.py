@@ -1542,7 +1542,7 @@ def test_the_openteams_demo_makes_no_batch_and_the_lead_starts_the_month_from_sc
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     team = snapshot_hub("openteams:sbir-demo", "openteams", lambda h: h.install("openteams", demo=True))
     assert not batches(team) and not proposals(team)       # nothing seeded: the month is run for real
-    assert not team.records.search("Document", limit=None)  # nor a controlled document: the organization's are its own files
+    assert [d["title"] for d in team.records.search("Document", limit=None)] == ["Monthly summary"]  # nor a controlled document but the invented batch template's file: the organization's are its own files
     assert not team.records.search("WikiPage", limit=None)  # nor a company page: the analyst draws on the controlled documents a person loads
     assert {s["name"] for s in team.records.search("WikiSpace", limit=None)} == {"SBIR opportunities"}  # the SBIR process alone
     assert not [m for m in team.members("agent") if m.get("name") == "Wiki helper"]
@@ -1574,7 +1574,7 @@ def test_the_demo_makes_the_space_and_no_batch_and_no_company_material_and_does_
     lb.demo.make(firm)
     assert not batches(firm) and [s["name"] for s in firm.records.search("WikiSpace", limit=None)].count("SBIR opportunities") == 1
     # the demo makes no company material: no capability or past-performance page, no controlled document, no setting that names pages
-    assert len(firm.records.search("WikiPage", limit=None)) == had and not firm.records.search("Document", limit=None)
+    assert len(firm.records.search("WikiPage", limit=None)) == had and [d["title"] for d in firm.records.search("Document", limit=None)] == ["Monthly summary"]
     assert not hasattr(lb.demo, "SAMPLE_PAGES") and not hasattr(lb.demo, "pages_as") and "company_pages" not in lb.config.settings(firm)
     assert not firm.db.events.find_one({"action": "outside.called"})
 
