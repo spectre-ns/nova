@@ -224,7 +224,7 @@ class OfficePages:
         ref = f"{rtype}/{rid}"
         rt = hub.record_type(rtype)
         f = rt.field(field) if rt else None
-        if not f or f["type"] != "attachment" or not f.get("office"):
+        if not f or f["type"] != "attachment" or not f.get("office") or not f.get("attach", True):
             raise Invalid("pick the field to put the document in")
         rec = hub.read_record(me, ref)
         path = f["path"].removesuffix(".*")

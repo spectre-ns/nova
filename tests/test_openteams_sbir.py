@@ -2397,6 +2397,32 @@ def test_a_proposal_s_analyst_is_given_the_whole_review_even_when_its_topic_is_t
     assert set(got) == {"key", "title", "review", "found"}      # the review and nothing else: no company page rides with it
 
 
+def test_no_attach_for_the_files_the_workflows_make_and_a_released_batch_names_nothing_as_not_filled_in(firm, web):
+    """Walk 4: a batch offered "Attach as: Summary and review" (and a New document box); a released batch still said "Not
+    filled in: In folder, The month's export". The batch's Word document and topics workbook, and a proposal's
+    application, are their workflows' (``attach = false``): no Attach for them, none named as not filled in, a file
+    sent for one refused; the export a person attaches when SBIR.gov is down stays; a released batch names nothing."""
+    from test_web import _multipart, raw
+    ref = kept(firm)
+    tok = token(firm, "priya")
+    page = call(web, "GET", f"/records/{ref}", tok)[1]
+    form = re.search(r'<form method="post" action="/records/SbirBatch/[^"]+/attach".*?</form>', page, re.S).group(0)
+    assert '<input type="hidden" name="field" value="export">' in form and "Attach as" not in form   # the export alone
+    unfilled = re.search(r"<th>Not filled in</th><td[^>]*>(.*?)</td>", page)
+    assert not {"Summary and review", "Topics"} & set(unfilled.group(1).split(", ") if unfilled else ())
+    rec = read(firm, ref)
+    body, ctype = _multipart({"field": "file", "_version": rec["meta"]["versionId"]}, ("x.docx", "application/octet-stream", b"x"))
+    assert raw(web, "POST", f"/records/{ref}/attach", tok, body, {"Content-Type": ctype})[0] != 303
+    assert read(firm, ref)["file"] == rec["file"]
+    assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
+    accept(firm, ref)
+    run_all_local(firm, log=quiet)
+    assert read(firm, ref)["status"] == "released"
+    assert "Not filled in" not in call(web, "GET", f"/records/{ref}", tok)[1]                    # released: nothing to fill
+    page = call(web, "GET", f"/records/{pref(firm, 'DEMO-C01-01')}", token(firm, "ethan"))[1]
+    assert not re.search(r'action="/records/SbirProposal/[^"]+/attach"', page)                    # the application is its workflow's
+
+
 # ---- the batch's record: its Word document, and the topics workbook the lead assigns in
 
 @pytest.fixture

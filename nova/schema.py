@@ -234,6 +234,8 @@ answer that becomes a record, an engine calling the API.
                                   #   in the office suite (Collabora), by people who may write the record and while
                                   #   its lifecycle does not lock it; each save is a new version of the record. A
                                   #   file in an attachment field without it opens to read only
+    # attach = false              # its file is not attached, or made blank, by hand on the record's page: its workflow
+                                  #   makes it (it is still edited in the office suite, with office)
 
     [[field]]
     name = "amount"
@@ -723,7 +725,7 @@ KEYS = {
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "data_class", "pin",
               "roles", "required_unless", "scale", "unit", "column", "min_rows", "max_rows", "from_file", "graph",
               "identifier", "agents", "people", "empty", "note", "key_code", "rank", "same", "default", "change_by",
-              "back", "row_key", "office"},
+              "back", "row_key", "office", "attach"},
     "lifecycle": {"field", "states", "initial", "starts", "transition", "locked", "final", "gone", "abandoned", "in_use",
                   "labels", "tones"},
     "transition": {"from", "to", "by", "label", "screen", "comment", "asks", "requires", "sign", "opens", "confirm",
@@ -747,7 +749,7 @@ KEYS = {
                 "request_inputs"},
 }
 FIELD_BOOLS = ("required", "list", "show", "advanced", "fact", "match", "live", "pin", "identifier", "agents",
-               "people", "note", "key_code", "rank", "row_key", "office")
+               "people", "note", "key_code", "rank", "row_key", "office", "attach")
 # A key that is another table's word for what this one calls something else, and is nowhere near it in spelling: a
 # screen lists its ``fields``; a move ``asks`` for them.
 OTHER_WORD = {"transition": {"fields": "asks"}}
@@ -848,7 +850,7 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
         problems += [f"{where}: {k} is said of the table, not of a column" for k in
                      ("path", "list", "data_class", "pin", "column", "min_rows", "max_rows", "live", "fact",
                       "match", "advanced", "required_unless", "with", "from_file", "identifier", "key_code", "rank", "same",
-                      "default", "change_by", "back", "office")
+                      "default", "change_by", "back", "office", "attach")
                      if k in raw]
     scale = raw.get("scale")
     if typ == "decimal":
@@ -985,6 +987,9 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
         problems.append(f"{where}: from_file is for a text field (it holds the words read from a file)")
     if raw.get("office") is True and typ != "attachment":
         problems.append(f"{where}: office is for an attachment field (its file is edited in the office suite)")
+    if "attach" in raw and typ != "attachment":
+        problems.append(f"{where}: attach is for an attachment field (whether a person attaches its file on the "
+                        f"record's page)")
     if raw.get("identifier") is True and (typ != "string" or raw.get("list") or "*" in str(raw.get("path") or "")):
         problems.append(f"{where}: identifier is for a string field of one value: what people name a record by "
                         f"(a document's number, SOP-014)")
@@ -1086,6 +1091,7 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
          "scale": scale if typ == "decimal" else None, "unit": unit or None, "from_file": raw.get("from_file") or None,
          "graph": dict(graph) if graph else None, "identifier": raw.get("identifier") is True,
          "office": raw.get("office") is True and typ == "attachment",
+         "attach": raw.get("attach") is not False,
          "key_code": raw.get("key_code") is True, "row_key": raw.get("row_key") is True and table is not None,
          "agents": raw.get("agents") is True, "people": raw.get("people") is True, "rank": raw.get("rank") is True,
          "same": raw["same"].strip() if isinstance(raw.get("same"), str) and raw["same"].strip() else None,
@@ -4079,9 +4085,10 @@ def reopened_words(rt: RecordType, st) -> str:
 
 def filled_in_by_hand(rt: RecordType, f: dict) -> bool:
     """Whether a field left empty is one a person has not filled in yet: not a workflow's (nor a move's stamp), not
-    a move's decision (``by = "move"``) and not what a move asks for as it is made (why it was cancelled). Those are
-    empty until that step or move comes, so a record's page does not name them among what is not filled in."""
-    return (written_by(rt, f) == "anyone"
+    a move's decision (``by = "move"``), not what a move asks for as it is made (why it was cancelled) and not a file
+    its workflow makes (``attach = false``). Those are empty until that step or move comes, so a record's page does not
+    name them among what is not filled in."""
+    return (written_by(rt, f) == "anyone" and f.get("attach", True) is not False
             and not any(f["name"] in t.get("asks", []) for t in (rt.lifecycle or {}).get("transition", [])))
 
 

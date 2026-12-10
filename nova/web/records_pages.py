@@ -3059,7 +3059,7 @@ class RecordPages:
         if self.is_subject_type(rtype) and hub.is_policy_owner(me):
             fields += (f"<tr><th>Privacy</th><td><a href='/access?subject={e(urllib.parse.quote(ref))}'>Who opened or "
                        f"changed this file</a></td></tr>")
-        if empty:
+        if empty and not (lc and (st in lc.get("locked", []) or rt.is_final(st))):  # a record nobody fills now
             fields += (f"<tr><th>Not filled in</th><td class='muted'>{e(', '.join(dict.fromkeys(empty)))}</td></tr>")
         gone = visibility.withheld(rec)
         if gone and gone.get("whole"):
@@ -3121,7 +3121,7 @@ class RecordPages:
         read_only = "" if may_write or locked or editing else "<p class='muted'>You may read this record but not change it.</p>"
         attach = ""
         files = [f for f in rt.fields if f["type"] == "attachment" and SIMPLE.fullmatch(f["path"])
-                 and f.get("show", True) is not False]
+                 and f.get("show", True) is not False and f.get("attach", True)]  # (``attach = false``: its workflow's)
         if may_write and not locked and files and not editing:
             pick = ("".join(f'<option value="{e(f["name"])}">{e(f["label"])}</option>' for f in files))
             attach = (f'<form method="post" action="/records/{e(rtype)}/{e(rid)}/attach" '
@@ -3941,7 +3941,7 @@ class RecordPages:
             raise Invalid(f"there is no record type {rtype}")
         form = multipart(req)
         f = rt.field(str(form.get("field") or "")) if form.get("field") else None
-        if not f or f["type"] != "attachment" or not SIMPLE.fullmatch(f["path"]):
+        if not f or f["type"] != "attachment" or not SIMPLE.fullmatch(f["path"]) or not f.get("attach", True):
             raise Invalid("pick the field to attach the file to")
         if not isinstance(form.get("file"), tuple) or not form["file"][2]:
             raise Invalid("choose a file to attach")

@@ -769,6 +769,10 @@ blob, so each save is a new version of the record (its signatures, which cover t
 an attachment field without `office` still opens to be read in the suite, never edited. `office` is for an attachment
 field only. A type with a lifecycle `locked` state (a document in review or released) opens its file read-only.
 
+An attachment field that says `"attach": false` holds a file its workflow makes (an SBIR proposal's Word document): the
+record's page offers no **Attach** and no **New document** for it, and a file sent to the page for it is refused. With
+`office` it is still edited together in the suite.
+
 ### Words read from a file
 
 A text field may hold the words of an attachment field's file, read by Nova when the file is attached:

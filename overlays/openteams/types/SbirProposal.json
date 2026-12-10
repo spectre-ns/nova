@@ -77,6 +77,7 @@
     {
       "name": "file",
       "label": "Application",
+      "attach": false,
       "help": "the proposal's Word document: the application, under a note that says who drafted it and who kept it. Open it to read it, or to edit it while the proposal is a draft"
     },
     {
