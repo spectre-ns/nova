@@ -1906,6 +1906,35 @@ def test_the_status_follows_the_record_through_the_moves_the_workflow_makes_itse
     assert lozenges(page("ethan"))[0] == "Submitted"
 
 
+def _strip_now(page: str) -> str:
+    """The words of the state the workflow strip rings under Now."""
+    now = page.split('class="wf-strip"', 1)[1].split('class="wfs-now"', 1)[1].split("</li>", 1)[0]
+    return re.search(r'<span class="wfs-ring">.*?<span class="loz[^"]*">([^<]*)</span>', now, re.S).group(1)
+
+
+def test_the_strip_rings_the_stop_the_badge_names_while_a_person_keeps_or_drops_an_agent_s_draft(firm, web):
+    """The record's status stays at the earlier state while the run waits for the person (an agent that read outside
+    words moves the record nowhere); the strip says where the run is, as the badge beside the title does."""
+    proposed(firm)
+    ref = pref(firm, "DEMO-C01-01")
+    page = lambda who: call(web, "GET", f"/records/{ref}", token(firm, who))[1]
+    got = page("ethan")
+    assert read(firm, ref)["status"] == "open" and lozenges(got)[0] == "To keep or drop"
+    assert _strip_now(got) == "To keep or drop"
+    decide(firm, "ethan", ref, "openteams-sbir-proposal", "read", "keep")                    # the record moves on: both say it
+    got = page("ethan")
+    assert lozenges(got)[0] == "SME review" and _strip_now(got) == "SME review"
+
+
+def test_the_batch_strip_rings_the_stop_the_badge_names_while_the_lead_keeps_or_drops_the_review(firm, web):
+    ref = reviewed(firm)
+    page = lambda: call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]
+    assert read(firm, ref)["status"] != "assigning" and lozenges(page())[0] == "To keep or drop"
+    assert _strip_now(page()) == "To keep or drop"
+    decide(firm, "priya", ref, "openteams-sbir-batch", "look", "keep")
+    assert lozenges(page())[0] == "Assigning topics" and _strip_now(page()) == "Assigning topics"
+
+
 def test_the_batch_page_hides_the_collectors_bookkeeping_until_a_read_has_failed(firm, web, monkeypatch):
     from nova import outside
     fake = sbir_gov(firm, monkeypatch)
