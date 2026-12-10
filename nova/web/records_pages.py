@@ -3167,7 +3167,7 @@ class RecordPages:
             loose = f'<div class="rw-starts" role="group" aria-label="Start work on it">{parts["starts"]}</div>'
         withheld = self.withheld_panel(me, rec, ref) if gone else ""
 
-        # content: its text and contents, its file, its lead view, then what belongs to it, then the comments
+        # content: its text and contents, its file, its lead view, then what belongs to it (the comments go below the tabs)
         from .. import markup
         content: list[str] = []
         if is_page:
@@ -3191,10 +3191,9 @@ class RecordPages:
         cards = [c for c in cards if c]
         if cards:
             content.append(f'<div class="rec-cards">{"".join(cards)}</div>')
-        if is_page:  # a page's comments are with its text (``live_parts``)
-            content.append(lp.get("after", ""))
-        else:  # one section: the record's and each of its documents' (Collabora or not)
-            content.append(self.comments_section(me, rt, rec, ref))
+        # the comments: below the tabs (Details first), never between the content and them; a page's are with its live
+        # text's other parts (``live_parts``), a record's one section: the record's and each of its documents'
+        comments = lp.get("after", "") if is_page else self.comments_section(me, rt, rec, ref)
         content = "".join(c for c in content if c)
 
         # the tabs, at the bottom: Details, then Signatures, Linked, History, Work and the module's other views
@@ -3242,13 +3241,13 @@ class RecordPages:
         tabbed = (f'{nav_tabs}<h2 class="visually-hidden">{e(dict(tabs)[tab])}</h2>'
                   f'<div class="rec-tab" id="tab-{e(tab)}">{panel}</div>')
 
-        # the page: header, strip, open work, content, tabs: one column, no side
+        # the page: header, strip, open work, content, tabs, comments: one column, no side
         if is_page:
             bar = self._page_bar(rt, body_rec, st, prose, False, url, lp.get("edit") or edit_btn)
             head_ = bar + "".join(notes) + strip + reasons + loose + lp.get("banner", "")
         else:
             head_ = strip + reasons + loose + "".join(notes)
-        body = head_ + withheld + work + f'<div class="rec-page" id="content">{content}</div>' + tabbed
+        body = head_ + withheld + work + f'<div class="rec-page" id="content">{content}</div>' + tabbed + comments
         return self.layout(req, hub.short_title(rec) if is_page else title, body, heading=True, crumbs=crumbs, subnav=nav,
                            above=banner, actions="" if is_page else edit_btn, status=status)
 

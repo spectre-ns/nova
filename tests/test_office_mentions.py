@@ -214,6 +214,7 @@ def test_a_comment_is_always_on_the_record_and_a_stored_file_thread_reads_as_one
     page = _page(app, f"/records/{ref}", "jo")[2].decode()
     assert page.count('aria-labelledby="c-rec-h"') == 1 and "doc-comments" not in page and "Comments on " not in page
     assert page.count('class="stack c-new"') == 1 and page.count('<h2 id="c-rec-h">Comments</h2>') == 1
+    assert page.index('<nav class="tabs" id="tabs"') < page.index('aria-labelledby="c-rec-h"')  # below the Details tabs
     sec = re.search(r'<section class="page-comments record-comments".*?</section>', page, re.S).group(0)
     assert "Is the record number right?" in sec and "Is 17:00 right?" in sec and "Posted" in sec
     assert sec.index("Is the record number right?") < sec.index("Is 17:00 right?")          # oldest first

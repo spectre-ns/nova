@@ -6543,7 +6543,7 @@ margin:4px 0 0;padding:8px 10px;background:var(--sunken);border:1px solid var(--
 
 CSS = CSS + RECWORK_CSS
 
-# a record's page: the header, the workflow strip, the open work, its content, then the tabs; one column, no side
+# a record's page: the header, the workflow strip, the open work, its content, then the tabs, then the comments; one column, no side
 RECPAGE_CSS = r"""
 .wf-strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 12px;padding:10px 14px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--sunken)}
 ol.wfs{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 32px;flex:1 1 auto;min-width:0}

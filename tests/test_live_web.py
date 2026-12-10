@@ -121,6 +121,7 @@ def test_a_page_has_no_comments_column_and_lists_its_comments_below_its_text(not
     empty = section(page)
     assert "<h2 id=\"c-page-h\">Comments</h2>" in empty and "No comments yet" in empty and 'id="c-new"' in empty
     assert page.index('class="page-body"') < page.index('class="page-comments"')       # below the text
+    assert page.index('<nav class="tabs" id="tabs"') < page.index('class="page-comments"')  # and below the tabs
     call(srv, "POST", url + "/comments", jo, form={"body": "On the whole page.", "quote": ""})
     call(srv, "POST", url + "/comments", jo, form={"body": "Still right?", "quote": "17:00"})
     call(srv, "POST", url + "/comments", jo, form={"body": "Done with this.", "quote": "17:00"})
