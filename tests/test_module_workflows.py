@@ -1095,3 +1095,33 @@ def test_upgrading_the_wiki_module_retires_the_wiki_view_it_no_longer_ships(hub,
     out = hub.upgrade_module(M(hub, "rana"), "wiki")
     assert not out["proposed"] and hub.view("wiki-home") is None
     assert "wiki-home" not in {v.id for v in hub.views_for(M(hub, "rana"))}
+
+
+def test_an_upgrade_whose_new_types_need_a_changed_type_puts_that_change_in_force_with_them(hub, tmp_path, monkeypatch):
+    """Rule: a new type that may only be owned through a type the module changed (a document folder that may now sit
+    in a template) is checked against that changed text, which goes into force with it, as reviewed with the module;
+    otherwise the upgrade could never pass its own check."""
+    import json
+    from nova import pack as packmod
+    mods = tmp_path / "modules"
+    shutil.copytree(packmod.MODULES_DIR / "dms", mods / "dms", ignore=shutil.ignore_patterns("__pycache__"))
+    monkeypatch.setattr(packmod, "MODULES_DIR", mods)
+    d = mods / "dms"
+    later = {p: p.read_text() for p in [*d.glob("types/*.json"), *d.glob("workflows/*.json")]}
+    for name in ("types/Template.json", "types/DocumentPackage.json", "workflows/dms-package.json",
+                 "workflows/dms-template.json", "workflows/dms-use-template.json",
+                 "workflows/dms-folder-to-template.json"):
+        (d / name).unlink()   # the earlier version: no templates, no packages
+    for name in ("types/DocumentFolder.json", "types/Document.json"):
+        p = d / name
+        p.write_text(p.read_text().replace(', "Template", "DocumentPackage"', ""))
+    install(hub, "dms")
+    assert hub.record_type("Template") is None
+    for p, text in later.items():
+        p.write_text(text)
+    hub.approve_module_code(M(hub, "dr-amara"), "dms")
+    out = hub.upgrade_module(M(hub, "rana"), "dms")
+    assert hub.record_type("Template") and hub.record_type("DocumentPackage")
+    folder = json.loads(hub._active_row("type", "DocumentFolder")["source"])
+    assert "Template" in folder["owner"]
+    assert not {p["id"] for p in out["proposed"]} & {"DocumentFolder", "Document"}

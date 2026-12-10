@@ -2414,6 +2414,31 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if row:
                 yield kind, did, self._extended_source(row["source"], m.id, fragment)
 
+    def _types_new_ones_need(self, actor: dict, new: packmod.Pack, defs: list, plan: dict, fresh: list,
+                             root: int) -> set[str]:
+        """Check the upgrade's new types. A new type may need a type the module changed (a folder that may now be
+        owned by a new kind of folder): a changed type is otherwise proposed for a second policy owner, so the new
+        one would be checked against the text still in force and never fit. When the new types do not fit as things
+        are, the module's changed types (never one the organization changed itself: those stay proposed) go into
+        force with them, as reviewed with the module's code and definitions, and everything is checked again. Returns
+        the ids of the types put into force this way."""
+        try:
+            for did, src in fresh:
+                self._check_source("type", did, src)
+            return set()
+        except Invalid:
+            changed = [(did, src) for kind, did, src in defs if kind == "type" and f"type {did}" in plan["changed"]]
+            if not changed:
+                raise
+        for did, src in changed:
+            self._put_version(actor, "type", did, src,
+                              f"Changed with the {new.id} module {new.version}: its new types need it (reviewed with "
+                              f"the module)", new.id, root, "type.upgraded")
+        self._defs_reset()
+        for did, src in fresh + changed:
+            self._check_source("type", did, src)
+        return {did for did, _ in changed}
+
     def upgrade_module(self, actor: dict, name: str) -> dict:
         """Move an installed module to the version on disk. Its new code runs from now on (signed into the track by
         the person upgrading); new definitions arrive active, as on install (its new types all in before any is
@@ -2489,11 +2514,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     self._put_version(actor, "type", did, src, f"Installed with the {new.id} module {new.version}",
                                       new.id, root, "type.installed")
                 self._defs_reset()
-                for did, src in fresh:
-                    self._check_source("type", did, src)
+                needed = self._types_new_ones_need(actor, new, defs, plan, fresh, root)
                 for kind, did, src in defs:
                     label = f"{kind} {did}"
                     if label in plan["new"] and kind == "type":
+                        continue
+                    if kind == "type" and did in needed:
                         continue
                     if label in plan["new"]:
                         self._check_source(kind, did, src)

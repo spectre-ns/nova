@@ -54,6 +54,13 @@ EDITOR_JS = r"""(() => {
     if (msg.MessageId === 'View_Removed') { views.delete(v.ViewId); draw(); }
     if (msg.MessageId === 'UI_Close') location.href = back;
   });
+  // Collabora opens in Nova's theme. A chosen theme is already in the form's address (the server put it there); with
+  // none chosen Nova follows the system, so the frame is told what the system says now.
+  if (!/[?&]ui_defaults=/.test(form.action)) {
+    const dark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    form.action += (dark ? '&darkTheme=true' : '') + '&ui_defaults=' + encodeURIComponent(
+      'UITheme=' + (dark ? 'dark' : 'light') + ';SavedUIState=false');
+  }
   form.submit();
 })();
 """
@@ -237,6 +244,18 @@ class OfficePages:
         host = (h.get("x-forwarded-host") or h.get("host") or "").split(",")[0].strip()
         return f"{proto}://{host}" if re.fullmatch(r"[A-Za-z0-9.\-\[\]:]+", host) and proto in ("http", "https") else ""
 
+    @staticmethod
+    def _office_theme_args(theme) -> str:
+        """What opens Collabora in the theme Nova shows. ``ui_defaults=UITheme=`` is the setting this Collabora reads, and
+        ``SavedUIState=false`` makes it win over a theme the frame remembered from a toggle; ``darkTheme=true`` (only ever
+        true: the frame reads any value as dark) also paints its first page dark. Nothing for "system": the page's script
+        asks the browser (``EDITOR_JS``). The document's own canvas follows the theme in Collabora (its "invert
+        background" is on by default in dark), so there is no second setting."""
+        if theme not in ("light", "dark"):
+            return ""
+        return (("&darkTheme=true" if theme == "dark" else "")
+                + "&ui_defaults=" + urllib.parse.quote(f"UITheme={theme};SavedUIState=false", safe=""))
+
     def page_office(self, req, rtype, rid, field, blob):
         from .records_pages import Download
         me, hub = req["me"], self.hub
@@ -258,7 +277,7 @@ class OfficePages:
         prefs = hub.preferences(me["id"])
         lang = re.sub(r"[^A-Za-z-]", "", str(prefs.get("lang") or "en"))[:10] or "en"
         action_url = (f"{action}WOPISrc={src}&lang={lang}" + ("" if embed else "&closebutton=1")
-                      + ("" if write else "&permission=readonly"))
+                      + ("" if write else "&permission=readonly") + self._office_theme_args(prefs.get("theme")))
         back = f"/records/{urllib.parse.quote(rtype)}/{urllib.parse.quote(rid)}"
         pfx = prefixmod.taken(req.get("headers") or {})  # "" outside Tapas mode and in subdomain mode
         notes = []
