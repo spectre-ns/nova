@@ -15,7 +15,9 @@ carries what followed (``then``).
 Nothing stores a journey. The record's own writes come from ``MovesMixin._record_changes``; the rest is read here
 from the runs about the record, their pinned workflow versions (``shape``, nova/states.py), their step states
 and the track. A step belongs to a move by the edge it was written on, never by when it ran: an edge's automations
-may run after the move they belong to, and a wait ends after the move that ended it.
+may run after the move they belong to, and a wait ends after the move that ended it. A run that went back round a
+loop of its own to a stop (``Engine._go_round``) is read as each time round it went (``activity.laps_of``), one after
+another, each its own run here (an earlier one's id is the run's with ``#<n>``; ``_of`` is the run's own).
 
 A piece of work an agent did carries what its model thought, attempt by attempt (``thoughts``, kept by
 ``Engine.think`` as the model thinks): shown to whoever may see the step, and never for a run withheld from them.
@@ -31,7 +33,7 @@ import hashlib
 from datetime import datetime, timezone
 
 from . import schema, visibility
-from .activity import _action, _has, said_of
+from .activity import _action, _has, laps_of, said_of
 from .states import ARRIVE, FAILED, moved_by
 from .store import ASC
 
@@ -158,17 +160,32 @@ class _Journey:
     def build(self) -> dict:
         hub, ref = self.hub, self.ref
         self.changes = hub._record_changes(self.viewer, self.rt, ref)
-        self.runs = sorted(hub.db.runs.find({"record": ref}), key=lambda r: (str(r.get("created_at") or ""), r["id"]))
-        self.wfs = {r["id"]: self.view.workflow_of_run(r["id"]) for r in self.runs}
+        self.runs, self.laps = [], {}  # each time round a run went, its own run here (``laps_of``)
+        for r in sorted(hub.db.runs.find({"record": ref}), key=lambda r: (str(r.get("created_at") or ""), r["id"])):
+            laps, kept = laps_of(r), r.get("laps") or []
+            for lap in laps:
+                last = lap is laps[-1]
+                lid = r["id"] if last else f"{r['id']}#{lap['lap']}"
+                self.runs.append({**lap, "id": lid, "_of": r["id"]})
+                if kept:  # where each time round ends: the track's seq, and the time
+                    self.laps.setdefault(r["id"], []).append(
+                        (lap["lap_seq"][1], None if last else kept[lap["lap"]].get("at"), lid))
+        ids = list(dict.fromkeys(r["_of"] for r in self.runs))
+        self.wfs = {r["id"]: self.view.workflow_of_run(r["_of"]) for r in self.runs}
+        for c in self.changes:
+            if c.get("run"):
+                c["run"] = self.lap_of(c["run"], seq=c.get("moved") or c["seq"])
         self.events: list[dict] = []
         if self.runs:
             self.events = hub.db.events.find(
-                {"run_id": {"$in": [r["id"] for r in self.runs]}, "action": {"$in": _STEP_ACTIONS}},
+                {"run_id": {"$in": ids}, "action": {"$in": _STEP_ACTIONS}},
                 sort=[("seq", ASC)],
                 fields=["seq", "at", "actor", "actor_kind", "action", "cause", "run_id", "signature", "data.step",
                         "data.output.outcome", "data.output.comment", "data.error", "data.state", "data.reason", "data.why",
                         "data.approved_by", "data.attested", "data.failed", "data.ms", "data.how", "data.note",
                         "data.attempt", "data.problems"])
+        for e in self.events:
+            e["run_id"] = self.lap_of(e["run_id"], seq=e["seq"])
         self.by_seq = {e["seq"]: e for e in self.events}
         self.by_step: dict = {}
         for e in self.events:
@@ -177,11 +194,11 @@ class _Journey:
                 self.by_step.setdefault((e["run_id"], sid), []).append(e)
         self.thoughts: dict = {}
         if self.runs:
-            for t in hub.db.thoughts.find({"run_id": {"$in": [r["id"] for r in self.runs]}},
+            for t in hub.db.thoughts.find({"run_id": {"$in": ids}},
                                           sort=[("started_at", ASC), ("attempt", ASC)]):
-                self.thoughts.setdefault((t["run_id"], t["step_id"]), []).append(t)
+                self.thoughts.setdefault((self.lap_of(t["run_id"], at=t.get("started_at")), t["step_id"]), []).append(t)
         self.items = {i["id"]: i for i in hub.db.items.find(
-            {"run_id": {"$in": [r["id"] for r in self.runs if r.get("status") == "running"]},
+            {"run_id": {"$in": [r["_of"] for r in self.runs if r.get("status") == "running"]},
              "kind": {"$ne": "notice"}}, fields=["id", "run_id", "step_id", "status", "claimed_by", "updated_at", "role", "assignee",
                                               "persons_only"])} \
             if self.runs else {}
@@ -202,6 +219,15 @@ class _Journey:
             prev = st
         return {"stages": stages, "live": self.live or self.busy, "busy": self.busy,
                 "token": hub.record_journey_token(self.viewer, ref)}
+
+    def lap_of(self, run_id: str, *, seq=None, at=None) -> str:
+        """The id here of the time round of run ``run_id`` that the event at ``seq`` (or the thinking begun ``at``)
+        happened in: the first that ended after it, else the one it is in now."""
+        for end, ended_at, lid in self.laps.get(run_id) or []:
+            if end is None or (seq is not None and seq <= end) or (seq is None and at is not None and ended_at
+                                                                    and str(at) <= str(ended_at)):
+                return lid
+        return run_id
 
     @staticmethod
     def brought(prev: dict | None, st: dict) -> dict | None:
@@ -377,6 +403,11 @@ class _Journey:
             b = {"seq": c["moved"], "at": c["at"], "from": c["from"], "to": c["to"], "change": c, "inst": inst,
                  "how": "edge" if inst else "hand" if c.get("by_kind") in ("person", "agent", "service")
                  and not c.get("run") else "auto"}
+            if inst and inst.get("to") and inst["to"] != c["to"] and inst["to"] not in self.states \
+                    and inst["_wf"] is not None and inst["_wf"].id in own:
+                # back round a loop of its own workflow to a stop inside the status it moved to (a send-back): the record
+                # is at the stop, which is where the move took it
+                b.update(to=inst["to"], stop=True)
             if inst and inst["_moved"]:
                 prior = next(x for x in bounds if x["inst"] is inst)
                 prior["to"] = c["to"]  # one edge, one move: it took the record where its last landing says
@@ -415,8 +446,8 @@ class _Journey:
         cause = self.by_seq.get(c.get("cause"))
         if cause and cause["run_id"] == run_id and cause["action"] in ("item.completed", "gate.decided", "step.done"):
             step = self.step(wf, (cause.get("data") or {}).get("step"))
-            if step is not None and step.state == c["to"] and step.on_edge:
-                return by_edge.get((run_id, step.on_edge))
+            if step is not None and step.on_edge and (step.state == c["to"] or step.state not in self.states):
+                return by_edge.get((run_id, step.on_edge))  # (the move to a stop inside the status it moved to)
         for e in self.events:
             if e["seq"] > c["moved"] and e["run_id"] == run_id and e["action"] in ("action.ran", "step.failed"):
                 step = self.step(wf, (e.get("data") or {}).get("step"))
@@ -580,8 +611,9 @@ class _Journey:
         for run in self.runs:
             wf = self.wfs.get(run["id"])
             title = str(run.get("title") or "").split(": ", 1)[0] or "the work"
-            again = seen_wf.get(run["workflow_id"], 0)
-            seen_wf[run["workflow_id"]] = again + 1
+            if not run.get("lap"):  # a run's first time round: a time round after it is the same run, not again
+                again = seen_wf.get(run["workflow_id"], 0)
+                seen_wf[run["workflow_id"]] = again + 1
             for e in self.events:
                 if e["run_id"] != run["id"] or not e["action"].startswith("run."):
                     continue

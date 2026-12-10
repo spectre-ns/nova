@@ -1344,8 +1344,10 @@ def _comes_back(firm, ref, words):
     """The accept did not go through: the batch is still where the lead assigns, with its task open for the lead again, nothing was
     made, and the lead is told in words (the move's History line, and a notice to the lead)."""
     assert stop(firm, ref) == "under-review" and not proposals(firm)
-    assert run_of(firm, ref, "openteams-sbir-batch", status="completed")["failed_to_stop"] == "under-review"   # marked: it walks on
-    run = run_of(firm, ref, "openteams-sbir-batch", status="running")
+    runs = firm.db.runs.find({"record": ref, "workflow_id": "openteams-sbir-batch"})
+    assert len(runs) == 1 and runs[0]["status"] == "running"                   # the run went round itself: no new pass
+    run = runs[0]
+    assert [lap["to"] for lap in run["laps"]] == ["under-review"]
     assert run["steps"]["assign"]["state"] == "active"                          # asked again, from where it is, not from the collecting
     assert firm.db.items.get(run["steps"]["assign"]["item"])["assignee"] == "priya"
     moves = firm.record_activity(firm.member("priya"), ref)
@@ -1390,25 +1392,25 @@ def test_a_batch_with_nothing_assigned_comes_back_in_words_at_the_accept(firm, m
     _comes_back(firm, ref, "No topic is assigned yet. In the topics table, pick a person in Assignee for each topic to pursue")
 
 
-def test_only_an_on_fail_to_a_stop_inside_a_status_walks_on_and_an_ordinary_run_that_never_moved_does_not(firm, monkeypatch):
-    """The walk on is marked on the run when an on_fail sends it to a stop inside a status (``failed_to_stop``), and only that mark
-    walks it on. An ordinary workflow's run (its stops are its record's statuses) that ends with a failed-over step and a stop of its
-    own (``at``, as an agent's outside work leaves it) is not walked again when its record never moved."""
+def test_only_an_on_fail_to_a_stop_inside_a_status_goes_round_and_an_ordinary_run_that_never_moved_is_not_walked_again(firm, monkeypatch):
+    """An on_fail that sends the run back round to a stop inside a status goes round in the same run (``laps``), and its failed
+    step is tried again when the lead accepts again. An ordinary workflow's run (its stops are its record's statuses) that ends with a
+    failed-over step and a stop of its own (``at``, as an agent's outside work leaves it) is not walked again when its record never
+    moved."""
     ref = kept(firm)
     _fails_at_the_action(firm, monkeypatch)
     accept(firm, ref)
-    ended = run_of(firm, ref, "openteams-sbir-batch", status="completed")
-    assert ended["failed_to_stop"] == "under-review" and any(st.get("failed_over") for st in ended["steps"].values())
-    assert not run_of(firm, ref, "openteams-sbir-batch", status="running").get("failed_to_stop")   # the new pass: none of its own
+    run = run_of(firm, ref, "openteams-sbir-batch")
+    assert run["status"] == "running" and run["steps"]["make"]["state"] == "pending"   # to be tried again, in this run
+    assert run["laps"][0]["steps"]["make"]["state"] == "failed" and run["laps"][0]["steps"]["make"]["failed_over"]
     doc = make_doc(firm, firm.member("priya"), {"title": "Visitor policy", "keeper": "priya"})
     dref = f"Document/{doc['id']}"
     run = run_of(firm, dref, "dms-document")
     firm.db.runs.set(run["id"], {"status": "completed", "at": "review",
                                  "steps": {**run["steps"], "file": {"state": "failed", "failed_over": True}}})
     run, rt, rec = firm.engine.run(run["id"]), firm.record_type("Document"), read(firm, dref)
-    assert rec["status"] == "draft" and not run.get("failed_to_stop")
-    assert firm.engine._walked_again({**run, "failed_to_stop": "review"}, rt, rec)   # the mark alone would walk it on...
-    assert not firm.engine._walked_again(run, rt, rec)                              # ...a stop and a failed-over step do not
+    assert rec["status"] == "draft"
+    assert not firm.engine._walked_again(run, rt, rec)                              # a stop and a failed-over step do not walk it on
     before = len(firm.engine.runs(record=dref, limit=50))
     firm.engine._re_enter(run, None)
     assert len(firm.engine.runs(record=dref, limit=50)) == before
@@ -1598,7 +1600,7 @@ def comments_on(h, ref):
     return h.db.live_comments.find({"ref": ref}, sort=[("at", 1), ("seq", 1)])
 
 
-def test_management_sends_it_back_with_a_note_that_is_a_comment_and_the_next_pass_starts_in_sme_review(firm):
+def test_management_sends_it_back_with_a_note_that_is_a_comment_and_the_same_run_goes_back_to_sme_review(firm):
     proposed(firm)
     ref = to_management(firm, "DEMO-C01-01")
     first = run_of(firm, ref, "openteams-sbir-proposal")
@@ -1611,19 +1613,32 @@ def test_management_sends_it_back_with_a_note_that_is_a_comment_and_the_next_pas
     (c,) = comments_on(firm, ref)
     assert c["by"] == "daniel" and c["body"] == "Sent back to the SME: The work plan has no test step; add one." and c["agent"] is False
     assert len(firm.db.events.find({"action": "comment.added", "subject": ref})) == 1                  # once for the send-back
-    assert firm.db.runs.get(first["id"])["status"] == "completed"                                   # the loop ended that pass
-    second = run_of(firm, ref, "openteams-sbir-proposal", status="running")
-    assert second["id"] != first["id"] and second["ctx"]["run"]["previous"] == first["id"]       # the next pass, linked to the one that ended
-    sme = firm.db.items.get(item_for(firm, second, "sme"))
-    assert sme["assignee"] == "ethan" and not firm.db.items.find_one({"run_id": second["id"], "step_id": "draft"})   # in SME review, not drafting again
+    # the run's own move along its own edge goes round in that run: no new pass, and the start edge's package is not made again
+    runs = firm.db.runs.find({"record": ref, "workflow_id": "openteams-sbir-proposal"})
+    assert [r["id"] for r in runs] == [first["id"]] and runs[0]["status"] == "running" and len(runs[0]["laps"]) == 1
+
+    def package_made():
+        return [e for e in firm.db.events.find({"action": "action.ran", "run_id": first["id"]}) if e["data"]["step"] == "package"]
+    assert len(package_made()) == 1
+    moved = firm.db.events.find({"action": "record.transitioned", "subject": ref}, sort="seq")[-1]
+    assert (moved["data"]["from"], moved["data"]["to"]) == ("review", "draft")                       # out of review, by the send-back
+    sme = firm.db.items.get(item_for(firm, first, "sme"))
+    assert sme["assignee"] == "ethan" and not firm.db.items.find_one({"run_id": first["id"], "step_id": "draft",
+                                                                       "status": {"$in": ["open", "claimed"]}})   # in SME review, not drafting again
     assert "comments on the proposal" in firm.workflow("openteams-sbir-proposal")[0].step("sme").instructions
-    # the note is on the SME's new task too, as a move's Note is: who wrote it and what it said
+    # the note is on the SME's task again, as a move's Note is: who wrote it and what it said
     assert sme["note"] == "Note from Daniel MacDonald: The work plan has no test step; add one."
     # the SME fixes it and sends it again; the note stays on the thread (nothing is cleared)
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "sme", "to-management", assign={"openteams-sbir-proposal/manage": "daniel"})
     assert len(comments_on(firm, ref)) == 1
+    # sent back a second time, the SME's task carries the second note, not the first; still one run, one package
+    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "send-back", comment="Cite the past project too.")
+    assert firm.db.items.get(item_for(firm, first, "sme"))["note"] == "Note from Daniel MacDonald: Cite the past project too."
+    assert firm.db.runs.count({"record": ref, "workflow_id": "openteams-sbir-proposal"}) == 1 and len(package_made()) == 1
+    decide(firm, "ethan", ref, "openteams-sbir-proposal", "sme", "to-management", assign={"openteams-sbir-proposal/manage": "daniel"})
     decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted")
     assert read(firm, ref)["status"] == "released" and not read(firm, ref).get("result")
+    assert [r["id"] for r in firm.db.runs.find({"record": ref, "workflow_id": "openteams-sbir-proposal"})] == [first["id"]]
     note = " ".join(str(e) for e in firm.record_timeline(firm.member("priya"), ref))
     assert "sent back" in note.lower() or "send back" in note.lower() or "Sent back" in note
 
@@ -2414,19 +2429,18 @@ def test_the_dialogs_of_the_answer_and_of_a_withdrawal_list_the_telling_in_the_a
     assert lis("withdraw-submitted") == ["Say why it was withdrawn", "Tell the lead it was withdrawn", "Move to Withdrawn after it was submitted"]
 
 
-def test_the_pass_that_starts_again_after_a_send_back_is_named_for_the_send_back(firm, web):
+def test_a_send_back_starts_no_new_pass_so_the_proposal_is_picked_from_its_batch_once(firm, web):
     proposed(firm)
     ref = to_management(firm, "DEMO-C01-01")
     decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "send-back", comment="The work plan has no test step; add one.")
     moves = firm.record_activity(firm.member("priya"), ref)
-    restart = [m for m in moves if m["edge"] == "start" and m["run"] == run_of(firm, ref, "openteams-sbir-proposal", status="running")["id"]]
-    assert [(m["label"], m["to"]) for m in restart] == [("Sent back to the SME", "sme-review")]
-    first = [m for m in moves if m["edge"] == "start" and m not in restart]
-    assert [(m["label"], m["to"]) for m in first] == [("Picked from a batch", "open")]      # the first pass is still filed so
+    assert [(m["label"], m["to"]) for m in moves if m["edge"] == "start"] == [("Picked from a batch", "open")]   # entered once
+    assert len({m["run"] for m in moves}) == 1                                                  # one run, gone back round
+    assert [(m["label"], m["to"]) for m in moves if m["edge"] == "send-back"] == [("Send back to the SME", "sme-review")]
     page = call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]
     assert "Picked from a batch" not in page.split('id="activity"', 1)[-1].split("</section>", 1)[0]   # "After ..."
     labels = [m["label"] for st in firm.record_journey(firm.member("priya"), ref)["stages"] for m in st["moves"]]
-    assert labels.count("Picked from a batch") == 1 and "Sent back to the SME" in labels      # History, too: the first pass is filed as picked (it makes its package), the next as sent back
+    assert labels.count("Picked from a batch") == 1 and "Send back to the SME" in labels and "Sent back to the SME" not in labels
 
 
 def test_a_send_back_note_is_a_comment_on_the_proposal(firm, web):
@@ -2436,17 +2450,17 @@ def test_a_send_back_note_is_a_comment_on_the_proposal(firm, web):
     assert "Sent back to the SME: The work plan has no test step; add one." in call(web, "GET", f"/records/{ref}", token(firm, "ethan"))[1]
 
 
-def test_history_tells_the_next_pass_after_a_send_back_before_the_work_done_in_it(firm, web):
+def test_history_tells_a_send_back_as_the_move_to_sme_review_and_the_work_done_there_after_it(firm, web):
     proposed(firm)
     ref = to_management(firm, "DEMO-C01-01")
     decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "send-back", comment="The work plan has no test step; add one.")
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "sme", "to-management", assign={"openteams-sbir-proposal/manage": "daniel"})
     stages = firm.record_journey(firm.member("priya"), ref)["stages"]
     labels = [m["label"] for st in stages for m in st["moves"] if m["label"]]
-    assert labels == ["Picked from a batch", "Drafted", "Keep it", "Send to management", "Send back to the SME", "Sent back to the SME", "Send to management"]
-    assert [st["state"] for st in stages][-3:] == ["draft", "sme-review", "review"]    # the pass after the send-back is told before the work done in it
+    assert labels == ["Picked from a batch", "Drafted", "Keep it", "Send to management", "Send back to the SME", "Send to management"]
+    assert [st["state"] for st in stages][-3:] == ["review", "sme-review", "review"]    # back to SME review, no draft between
     page = call(web, "GET", f"/records/{ref}/journey", token(firm, "priya"))[1]
-    last = page.split("Sent back to the SME", 1)[1]
+    last = page.split("Send back to the SME", 1)[1]
     assert last.index("Improve the application, then send it to management") < last.index("Send to management")
 
 

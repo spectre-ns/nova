@@ -386,6 +386,101 @@ def test_a_refused_decision_names_the_move_by_its_label_not_its_edge_id(hub):
     assert hub.engine.run(run["id"])["at"] == "returned"
 
 
+GOES_ROUND = '''id = "goes-round"
+title = "Goes round"
+record = "Patient"
+[trigger]
+starters = ["clinic-front-desk"]
+[start]
+to = "drafting"
+[[start.do]]
+id = "opened"
+action = "context.set"
+params = { opened = true }
+[[state]]
+id = "drafting"
+[[state.work]]
+id = "write"
+kind = "task"
+role = "clinic-front-desk"
+[[state.work.fields]]
+name = "done"
+type = "boolean"
+[[edge]]
+id = "written"
+from = "drafting"
+to = "checking"
+[[state]]
+id = "checking"
+[[state.work]]
+id = "check"
+kind = "task"
+role = "clinic-front-desk"
+[[state.work.fields]]
+name = "done"
+type = "boolean"
+[[edge]]
+id = "checked"
+from = "checking"
+to = "review"
+[[state]]
+id = "review"
+[[state.work]]
+id = "decide"
+kind = "gate"
+role = "clinic-front-desk"
+meaning = "I decided"
+[[edge]]
+id = "approve"
+from = "review"
+to = "done"
+[[edge]]
+id = "send-back"
+label = "Send back to checking"
+from = "review"
+to = "checking"
+[[edge.do]]
+id = "noted"
+action = "context.set"
+params = { sent_back = true }
+[[state]]
+id = "done"
+'''
+
+
+def test_a_send_back_to_a_stop_of_the_run_goes_round_in_the_same_run(hub):
+    """A move the run makes along its own edge back round a loop to a stop (a state the record's status has no value
+    for) goes round within the run: its work there is open again, with the Note of the send-back that sent it, and
+    nothing before the stop (the start edge's automations, the drafting) runs again. No new run starts, however many
+    times it goes round; the run keeps each time round (``laps``)."""
+    from conftest import M, item_for
+    p = hub.propose_workflow(M(hub, "jo"), GOES_ROUND, "going round")
+    hub.approve_workflow(M(hub, "rana"), "goes-round", p["version"])
+    assert hub.workflow("goes-round")[0].shape["edges"][3]["ends_pass"] == ["checking"]
+    pat = "Patient/" + hub.records.search("Patient", limit=1)[0]["id"]
+    run = hub.engine.start(M(hub, "jo"), "goes-round", record=pat)
+    hub.engine.complete(M(hub, "jo"), item_for(hub, run, "write"), {"done": True})
+    for n, why in enumerate(["The dose is missing", "Say which arm"], 1):
+        hub.engine.complete(M(hub, "jo"), item_for(hub, run, "check"), {"done": True})
+        hub.engine.decide(M(hub, "jo"), item_for(hub, run, "decide"), "send-back", why)
+        runs = hub.db.runs.find({"record": pat, "workflow_id": "goes-round"})
+        assert [r["id"] for r in runs] == [run["id"]] and runs[0]["status"] == "running"   # one run, going on
+        now = hub.engine.run(run["id"])
+        assert now["at"] == "checking" and len(now["laps"]) == n and now["laps"][-1]["to"] == "checking"
+        assert now["steps"]["write"]["state"] == "done" and now["steps"]["decide"]["state"] == "pending"
+        assert now["ctx"]["noted"] == {"sent_back": True}   # what the run did is kept
+        ran = [e["data"]["step"] for e in hub.db.events.find({"action": "action.ran", "run_id": run["id"]})]
+        assert ran.count("opened") == 1 and ran.count("noted") == n   # the start edge's automation ran once
+        assert hub.db.items.get(item_for(hub, run, "check"))["note"] == f"Note from {M(hub, 'jo')['name']}: {why}"
+        with pytest.raises(AssertionError):
+            item_for(hub, run, "write")   # the drafting is not done again
+    hub.engine.complete(M(hub, "jo"), item_for(hub, run, "check"), {"done": True})
+    hub.engine.decide(M(hub, "jo"), item_for(hub, run, "decide"), "approve", "")
+    done = hub.engine.run(run["id"])
+    assert done["status"] == "completed" and done["at"] == "done"
+    assert hub.db.runs.count({"record": pat, "workflow_id": "goes-round"}) == 1   # and no new pass after it ends
+
+
 WORKED_OUT = {"state": '"done"', "route": '[["yes", "true"]]', "needs": '["decide"]', "on_edge": '"yes"',
               "at_state": '"open"', "outcome_when": '{ yes = "true" }', "outcome_labels": '{ yes = "Yes" }',
               "outcomes": '["yes", "no"]'}

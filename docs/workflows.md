@@ -194,8 +194,17 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   step is not tried again. Without `on_fail`, a failed automation holds the record where it was until a policy
   owner retries it. A task whose state has one edge out with an `on_fail` (or a diversion) does not move the record
   by itself: the move waits for the edge's automations. When the state it names is a stop inside a status (a state
-  the record's status field has no value for), the record's status does not change, and the run that ended walks
-  on in a new run that takes the record up in that stop, with its work open again.
+  the record's status field has no value for), the run goes back round to it, as for an edge back below.
+- **An edge back** (a send-back: an edge to a state the record has already been through) is a loop. Where it lands
+  decides what happens next:
+  - *To a state the record's status has a value for*, the move changes the status, the run ends there, and a new
+    run takes the record up in that state.
+  - *To a stop inside a status*, the same run goes back round to it. The record's status goes back to the status
+    the stop is inside, by the edge's own move (named for the edge, such as "Send back to the SME"). The work of
+    the stop and of every state after it is open again, while its outputs so far are kept. The work before the
+    stop, and the start's automations, do not run again: there is one run, and the record's History tells each
+    time round within it. Only a change of status from outside the run (a person's move, or another workflow's)
+    ends the run and starts a new pass.
 - **A workflow that only acts** (a sweep that must never move its record) has a `start` with automations
   (`do`) and no `to`, and no states or edges: the run ends once they are done. It may be started by an event as
   well as by hand or the clock: `"trigger": { "event": "record.transitioned:Issue" }` with a `trigger.where` over the record starts

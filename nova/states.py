@@ -50,8 +50,21 @@ repeats neither (``catalog.lifecycle_fit``).
 
 A lifecycle may loop (a document returned to its author, revised after it was approved). States are listed in the
 order a pass goes through them: an edge back to a state listed at or before the one it leaves, from which the record
-can come back round, ends the pass. The record moves there and the run ends; the record's own workflow walks the next
-pass, a run of its own (``run.previous`` is this one), so a run never loops. A person's task whose ``moves`` names
+can come back round, is a loop (``ends_pass`` on the edge). Where it lands decides what happens:
+
+- back to one of the record's statuses (a document revised after it was released), the move ends the pass. The record
+  moves there and the run ends; the record's own workflow walks the next pass, a run of its own (``run.previous`` is
+  this one), so such a run never loops. The status is the record's own: whoever reads it sees the record start
+  again, and work that follows a status (its type's ``when``) follows it.
+- back to a stop the record's status has no value for (a proposal sent back from management to the SME's review,
+  a stop inside its draft status), the run goes back round itself (``Engine._go_round``): the record's status goes back
+  to the one the stop is inside (``status_inside``), and the work of the stop and of every state it can reach is
+  set to be done again in the same run, which goes on from the stop. Nothing before the stop runs again (the start
+  edge's automations), and the run's own move along its own edge starts no new pass: a new pass follows only a
+  change of status, the loop's above or one from outside the run (a person's move by hand, another run's), which
+  ``Hub._owner_follows_move`` picks up. The run keeps each time round (``run.laps``), so its history tells each one.
+
+A person's task whose ``moves`` names
 where its state's one edge goes is done by that move made by hand on the record's page (an author sending a draft
 for review there has done the task that asked them to).
 
@@ -96,6 +109,15 @@ def moved_by(wf, edge: dict, landed_step: str | None) -> str | None:
         return str(wf.step(landed_step).title or "") or None
     except KeyError:
         return None
+def status_inside(shape: dict, stop: str, statuses, initial: str | None) -> str | None:
+    """The record's status a stop its status field has no value for is inside: the last of the record's statuses
+    listed before the stop in the workflow's states (a pass goes through them in that order), else the status a
+    record starts in (``initial``). A proposal's SME review, after its drafting stops, is inside its draft status."""
+    order = [s["id"] for s in shape.get("states") or []]
+    before = order[:order.index(stop)] if stop in order else []
+    return next((s for s in reversed(before) if s in statuses), initial)
+
+
 # what the workflow works out from its states and edges, and no author writes on work or on an automation
 WORKED_OUT = ("state", "route", "needs", "on_edge", "edge_label", "at_state", "outcome_when", "outcome_labels")
 # what a workflow says, and where: a key that is none of these is a slip of the pen, refused rather than ignored
@@ -151,8 +173,9 @@ def _may_divert(edge: dict) -> bool:
 
 def _loops(edges: list[dict], order: list[str]) -> set:
     """The (edge, state) moves that go back round a loop: to a state listed at or before the one the edge leaves,
-    from which the record can come back to it. Such a move ends the pass: the record moves, and the run ends there
-    (its type's workflow walks the next pass, a run of its own), so a run never loops."""
+    from which the record can come back to it. Such a move never counts as the way into its state (``lands``): to one
+    of the record's statuses it ends the pass (the run ends there, and its type's workflow walks the next pass, a run of
+    its own); to a stop inside a status, the run goes back round itself (``Engine._go_round``)."""
     pos = {sid: i for i, sid in enumerate(order)}
     nxt: dict = {}
     for e in edges:

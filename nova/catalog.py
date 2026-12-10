@@ -407,7 +407,14 @@ class CatalogMixin:
 
         def edge_moves(e):
             for to in e.get("lands") or []:
-                if to not in states:  # a stop only the run keeps (the record's field has no value for it)
+                if to not in states and e["from"] and to in (e.get("ends_pass") or []):
+                    # back round a loop to a stop inside an earlier status, the record goes back to that status by
+                    # this edge (``Engine._move_record``): the move is the edge's, in its words
+                    from .states import status_inside
+                    to = status_inside(wf.shape, to, states, lc.get("initial"))
+                    if to is None or to == e["from"]:
+                        continue
+                elif to not in states:  # a stop only the run keeps (the record's field has no value for it)
                     continue
                 frm = (uncovered([e["from"]], to, e["label"]) if e["from"]
                        else uncovered([s for s in states if s != to], to))

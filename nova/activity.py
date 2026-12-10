@@ -2,8 +2,10 @@
 started.
 
 Nothing stores a move as such. A workflow written as states and edges compiles each edge's automations to steps
-with ``on_edge`` and ends the edge with an arrive step (``states.ARRIVE``); within one run each step runs once, so
-``(run, edge)`` names a move. ``Hub.record_activity`` reads the moves of every run about a record, oldest first, from
+with ``on_edge`` and ends the edge with an arrive step (``states.ARRIVE``); within one time round of a run each step
+runs once, so ``(run, edge)`` names a move in it. A run that went back round a loop of its own to a stop
+(``Engine._go_round``) is read as each time round it went (``laps_of``). ``Hub.record_activity`` reads the moves of
+every run about a record, oldest first, from
 the runs' pinned workflow versions, their step states and outputs, the track and the outbox. What the viewer may not
 see is marked, never given: a hidden automation carries no title, words, error or started records; a started record
 of a type they may not read is ``readable`` False (the page then names and links nothing).
@@ -17,6 +19,50 @@ from .store import ASC
 # the worst of several messages first: one refused, one not delivered, then one still waiting, ...
 _MESSAGE_ORDER = {"refused": -1, "failed": 0, "queued": 1, "sending": 2, "sent": 3, "delivered": 4}
 _UNSENT = ("failed", "queued", "sending")
+
+
+def laps_of(run: dict) -> list[dict]:
+    """A run as each time round it went, oldest first (``Engine._go_round``, ``run.laps``): one run-like dict each,
+    with its steps and their outputs as they were then. ``lap`` is its number (from 0), and ``lap_seq`` the stretch of
+    the track it covers, (after, up to] (up to None: the time round it is in now); a time round before the last has
+    ended (status completed). A step is a time round's when it was set going again for it, or was still open when the
+    one before ended (the first has every step); elsewhere it is pending, as one not reached. A run that never went
+    round is itself, alone."""
+    from .engine import _finished
+    laps = run.get("laps") or []
+    if not laps:
+        return [run]
+    steps_now, ctx_now = run.get("steps") or {}, run.get("ctx") or {}
+    out, owned, after = [], set(steps_now), 0
+    for k in range(len(laps) + 1):
+        lap = laps[k] if k < len(laps) else None
+        if lap is None:
+            steps = {sid: st if sid in owned else {"state": "pending"} for sid, st in steps_now.items()}
+        else:
+            steps = {sid: st if sid in owned and _finished(st) else {"state": "pending"}
+                     for sid, st in (lap.get("steps") or {}).items()}
+        ctx = dict(ctx_now)
+        for later in reversed(laps[k:]):  # each output as it was when that time round ended: the earliest wins
+            ctx.update(later.get("ctx") or {})
+        for sid in (lap or {}).get("reset") or []:
+            if sid not in (lap.get("ctx") or {}):
+                ctx.pop(sid, None)
+        out.append({**run, "steps": steps, "ctx": ctx, "lap": k, "lap_seq": (after, lap["seq"] if lap else None),
+                    **({"status": "completed"} if lap else {})})
+        if lap is not None:
+            owned = set(lap.get("reset") or []) | {sid for sid, st in (lap.get("steps") or {}).items()
+                                                   if not _finished(st)}
+            after = lap["seq"]
+    return out
+
+
+def lap_events(lap: dict, evs: dict) -> dict:
+    """``evs`` (``(run id, step id)`` -> events, oldest first) as far as they are this time round's (``laps_of``)."""
+    lo, hi = lap.get("lap_seq") or (0, None)
+    if not lo and hi is None:
+        return evs
+    return {key: [e for e in mine if lo < e["seq"] and (hi is None or e["seq"] <= hi)]
+            for key, mine in evs.items() if key[0] == lap["id"]}
 
 
 class ActivityMixin:
@@ -61,7 +107,8 @@ class ActivityMixin:
                 evs.setdefault((e["run_id"], sid), []).append(e)
         moves: list[dict] = []
         for run in runs:
-            moves += self._run_moves(viewer, view, run, evs)
+            for lap in laps_of(run):
+                moves += self._run_moves(viewer, view, lap, lap_events(lap, evs))
         moves.sort(key=lambda m: m["seq"])
         return moves
 
@@ -281,12 +328,13 @@ class ActivityMixin:
                 picks += [("ref", x) for x in (v if isinstance(v, list) else [v])
                           if isinstance(x, str) and "/" in x and x != run.get("record")]
         made: set = set()
+        own = run.get("_of") or run["id"]  # (one time round of it, as the History reads it: ``laps_of``)
         refs = list(dict.fromkeys(x for k, x in picks if k == "ref"))
         if refs:
             ran = [ev for ev in events or [] if ev.get("action") == "action.ran"]
             lo = min((ev["cause"] for ev in ran if ev.get("cause") is not None), default=None)
             hi = max((ev["seq"] for ev in ran), default=None)
-            made = {ev["subject"] for ev in self.db.events.find({"action": "record.created", "run_id": run["id"],
+            made = {ev["subject"] for ev in self.db.events.find({"action": "record.created", "run_id": own,
                                                                   "subject": {"$in": refs}})
                     if (lo is None or ev["seq"] > lo) and (hi is None or ev["seq"] < hi)}
         found: list[dict] = []
@@ -299,7 +347,7 @@ class ActivityMixin:
                 ref = row.get("record")
             elif x in made:
                 ref = x
-                row = self.db.runs.find_one({"record": ref, "ctx.run.parent": run["id"]}, sort="created_at") \
+                row = self.db.runs.find_one({"record": ref, "ctx.run.parent": own}, sort="created_at") \
                     or self.db.runs.find_one({"record": ref}, sort="created_at")
             else:
                 continue
