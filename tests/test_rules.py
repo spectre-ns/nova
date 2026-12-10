@@ -4389,7 +4389,8 @@ def test_documents_form_a_tree_and_link_each_other_by_title_even_before_the_docu
     # a document links another; the other names it on its Linked tab
     assert {"rel": "mentions", "ref": f"Document/{home['id']}"} in hub.linked(amara, f"Document/{sop['id']}")
     # a folder knows what is above it and below it
-    assert [a["title"] for a in hub.ancestors(amara, f"Document/{oncall['id']}")][-1] == "Procedures"
+    # (above the folder is its document space, which has a name, not a title: hub.title reads either)
+    assert [hub.title(a) for a in hub.ancestors(amara, f"Document/{oncall['id']}")][-1] == "Procedures"
     assert [k["title"] for k in hub.children(amara, folder)] == ["Clinic handbook", "On-call guide", "Handling a critical lab result"]
 
 
