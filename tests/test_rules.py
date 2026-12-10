@@ -6874,7 +6874,8 @@ def _writes(value, field):
 
 def _stops_that_decide_on_a_draft(wf, pack, stops) -> set:
     """Of ``stops`` (states of ``wf`` that are no value of its record's status), those the outside-work rule needs to be none
-    (``web_access.work_problems``): a state T, reached only by the one bare edge (no condition, nothing on it) out of a state whose
+    (``web_access.work_problems``): a state T, reached only by the one bare edge (no condition, nothing on it but at most the one
+    automation that says unread = true, whose own rules ``work_problems`` checks) out of a state whose
     work is an agent's outside work, whose every piece of work is a person's alone and reads that draft
     (``web_access.person_only``, ``decides_on_draft``). The draft's edge may not move the record, so T cannot be a status.
     ``pack``: what the workflow's module declares as ``OUTSIDE`` (the web roles are left out: a role no one holds yet)."""
@@ -6889,9 +6890,15 @@ def _stops_that_decide_on_a_draft(wf, pack, stops) -> set:
         out |= {t} if work.get(t) and into and all(
             web_access.person_only(w) and web_access.decides_on_draft(wf, w, frozenset(), pack) for w in work[t]
         ) and all(
-            len([x for x in edges if x["from"] == e["from"]]) == 1 and not e["when"] and not e.get("do")
+            len([x for x in edges if x["from"] == e["from"]]) == 1 and not e["when"] and _bare_but_unread(e)
             and any(web_access.outside_kind(w, frozenset(), outside) for w in work.get(e["from"], [])) for e in into) else set()
     return out
+
+
+def _bare_but_unread(e) -> bool:
+    """Nothing on the edge but, at most, the one automation the core's exception lets run on an agent's draft unread."""
+    do = e.get("do") or []
+    return len(do) <= 1 and all(isinstance(a, dict) and a.get("unread") is True for a in do)
 
 
 def _a_stop_inside_a_status(wf, lc, stop) -> bool:

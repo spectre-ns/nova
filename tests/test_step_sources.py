@@ -20,7 +20,7 @@ from conftest import item_for, quiet, snapshot_hub
 from nova import sources, web_access, workflows as wfmod
 from nova.agents.runner import SOURCE_TOOLS, run_all_local
 from nova.hub import Denied, Hub, Invalid
-from test_openteams_sbir import AGENT, accept, assign_on_page, firm, kept, opened, proposed, pref, release, run_of, write_doc  # noqa: F401 - the fixture
+from test_openteams_sbir import AGENT, accept, assign_topics, firm, kept, opened, proposed, pref, release, run_of, write_doc  # noqa: F401 - the fixture
 from test_web_work import Client, _ctx, _runner, call
 
 DOC = "type:Document@in_use"
@@ -150,7 +150,7 @@ def test_every_analyst_drafting_step_is_given_the_two_tools_for_the_person_it_is
     name no sources (nothing of the documents is offered to anyone who is not the agent)."""
     h = firm
     ref = kept(h)                                 # a batch kept, two topics assigned, the batch accepted: the drafts not yet made
-    assign_on_page(h, ref, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
+    assign_topics(h, ref, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
     accept(h, ref)
     analyst = h.member(AGENT)
     by_step = {}
