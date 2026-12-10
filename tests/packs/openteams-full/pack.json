@@ -376,12 +376,7 @@
       "read": ["crm-clients"]
     },
     "projects-researcher": {
-      "read": [
-        "project-management",
-        "project-management-work",
-        "directory",
-        "relationships"
-      ]
+      "read": ["project-management", "project-management-work", "directory", "relationships"]
     },
     "pr-reviewer": {
       "read": ["project-management", "project-management-work"]
@@ -444,34 +439,19 @@
       "id": "chloe",
       "name": "Chloe Campbell",
       "title": "Engineer",
-      "roles": [
-        "team-member",
-        "project-management-member",
-        "github-reader",
-        "sbir-sme"
-      ]
+      "roles": ["team-member", "project-management-member", "github-reader", "sbir-sme"]
     },
     {
       "id": "noah",
       "name": "Noah Wilson",
       "title": "Engineer",
-      "roles": [
-        "team-member",
-        "project-management-member",
-        "github-reader",
-        "sbir-sme"
-      ]
+      "roles": ["team-member", "project-management-member", "github-reader", "sbir-sme"]
     },
     {
       "id": "hannah",
       "name": "Hannah Roy",
       "title": "Engineer",
-      "roles": [
-        "team-member",
-        "project-management-member",
-        "github-reader",
-        "sbir-sme"
-      ]
+      "roles": ["team-member", "project-management-member", "github-reader", "sbir-sme"]
     },
     {
       "id": "jacob",
