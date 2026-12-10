@@ -86,7 +86,8 @@ class RecordWork:
         (``Hub.transition_screen``, for the moves the workflow strip draws); ``quiet`` (the moves and cancels the
         member may not make, each with why, as list items); ``starts`` (the work that walks the record
         they may start, as buttons); ``ends`` (cancelling the work, as buttons); ``recap`` (what the latest move ran,
-        for the History tab). ``req["_work"]``, after a refused step or move sent from this page: ``{"iid", "kept",
+        for the History tab); ``stop`` (the lozenge of a stop only the run keeps, where the record's status has not
+        caught up with it, or None: the strip's Now says it as the status line does). ``req["_work"]``, after a refused step or move sent from this page: ``{"iid", "kept",
         "error"}``."""
         me, hub, eng = req["me"], self.hub, self.hub.engine
         viewer = Viewer(hub, me)
@@ -105,6 +106,7 @@ class RecordWork:
         by_move = {m["to"] for m in screen["may"] if m.get("does")}
         in_strip = rt is not None and bool(rt.lifecycle) and not editing  # the workflow strip carries the step's buttons
         act = None  # the open step the member may do, for the strip: its title, words and buttons (see ``workflow_strip``)
+        stopped = None  # the lozenge of a stop only the run keeps: the strip rings it as the badge says it (``stop_loz``)
         for run, wf in self.own_runs(me, ref):
             here = next((x for x in wf.shape["states"] if x["id"] == run.get("at")), None)
             if here and rt is not None and wf.id not in hub.own_workflows(rt):
@@ -113,7 +115,7 @@ class RecordWork:
                 status.append(f'<span class="rs-item" title="{e(wf.title)}"><span class="muted">{e(wf.title)}:</span> '
                               f'<b>{e(here.get("label") or run["at"])}</b></span>')
             elif here and status and rt.lifecycle and (stop := self.stop_loz(run, wf, rt)):  # a stop only the run keeps
-                status[0] = stop
+                status[0] = stopped = stop
             n = self._pass_number(run)
             if n > 1:  # walked again: in words, and how the time before ended
                 ended = self._pass_ending(me, self._pass_runs(run)[-2])
@@ -249,7 +251,7 @@ class RecordWork:
         body = (f'<section id="work" class="rec-work" aria-label="Open work">{"".join(parts)}</section>'
                 if parts else '<span id="work"></span>')
         return {"head": head, "open": body, "act": act, "screen": screen, "quiet": quiet, "starts": starts,
-                "ends": "".join(ends), "recap": recap}
+                "ends": "".join(ends), "recap": recap, "stop": stopped}
 
     # ------------------------------------------------------------------------------- a draft from outside words
     @staticmethod
@@ -587,7 +589,7 @@ class RecordWork:
         for to, btn in (act["buttons"] if act else []):
             step_btns.setdefault(to if to in targets else None, []).append(btn)
         items.append(f'<li class="wfs-now" aria-current="step"><span class="wfs-k">Now</span> '
-                     f'<span class="wfs-ring">{self._state_loz(st, rt)}</span>'
+                     f'<span class="wfs-ring">{parts.get("stop") or self._state_loz(st, rt)}</span>'
                      + (f'<span class="wfs-step">{e(act["title"])}</span>' if act else "") + '</li>')
         nxt = []
         for to in targets:
