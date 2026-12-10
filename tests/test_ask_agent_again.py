@@ -144,7 +144,7 @@ def test_the_record_and_item_pages_say_an_agent_passed_the_work_up_and_why(hub, 
     assert "passed this to people" in seen and "ask-again" not in seen
     # once sent back, the card goes
     eng.ask_agent_again(jo, iid, "Try again")
-    assert "passed this to people" not in call(server, "GET", chart, token(hub, "jo"))[1]
+    assert 'class="card hand-note passed-up"' not in call(server, "GET", chart, token(hub, "jo"))[1]
     # a person who may not see the work does not get the agent's words
     hidden = next((m for m in hub.members("person") if not hub.may_read(m, "Patient")), None)
     if hidden is not None:
@@ -155,3 +155,41 @@ def test_the_record_and_item_pages_say_an_agent_passed_the_work_up_and_why(hub, 
 def e_name(agent):
     import html
     return html.escape(agent["name"])
+
+
+def test_the_history_tells_the_hand_up_and_the_ask_again_and_keeps_both_attempts_of_thinking(hub, server):
+    """The agent's hand-up and the person's ask-again are in the record's History in their place in time, with their
+    notes; the agent's second take of the work keeps its thinking beside the first take's, not over it."""
+    import html
+    from test_web import addr, call, token
+    eng, jo, agent = hub.engine, M(hub, "jo"), M(hub, "scheduling-agent")
+    pat = hub.records.search("Patient")[0]
+    run = eng.start(jo, "clinic-appointment-request", record=f"Patient/{pat['id']}",
+                    inputs={"reason": "annual check-up", "urgency": "routine"})
+    iid = item_for(hub, run, STEP)
+    eng.claim(agent, iid)
+    eng.think(agent, iid, 1, "First take: no doctor here", end="escalated")
+    eng.release(agent, iid, "patient asked for <b>a doctor</b> not here", escalate=True)
+    eng.ask_agent_again(jo, iid, "The doctor is now on the team & ready")
+    eng.claim(agent, iid)
+    eng.think(agent, iid, 1, "Second take, still going")
+    eng.think(agent, iid, 1, "Second take: the doctor is here", end="answered")
+    rows = list(hub.db.thoughts.find({"item": iid}, sort=[("attempt", 1)]))
+    assert [(t["attempt"], t["end"], t["text"]) for t in rows] == [
+        (1, "escalated", "First take: no doctor here"), (2, "answered", "Second take: the doctor is here")]
+    with pytest.raises(Invalid, match="ended"):  # an attempt that has ended is still not written again
+        eng.think(agent, iid, 1, "late")
+    assert [t["text"] for t in hub.db.thoughts.find({"item": iid}, sort=[("attempt", 1)])][0] == "First take: no doctor here"
+    chart = addr(hub, run["record"])
+    page = call(server, "GET", f"{chart}?tab=history", token(hub, "jo"))[1]
+    text = html.unescape(page)
+    assert "Scheduling agent passed this to people" in text and "patient asked for &lt;b&gt;a doctor&lt;/b&gt; not here" in page
+    assert "<b>a doctor</b>" not in page
+    assert f"{jo['name']} asked the agent again" in text and "The doctor is now on the team &amp; ready" in page
+    assert text.index("passed this to people") < text.index("asked the agent again")
+    assert "Attempt 1:" in text and "Attempt 2:" in text and "First take" in text and "Second take: the doctor is here" in text
+    # someone who may not see the work is told neither the notes nor the thinking
+    hidden = next((m for m in hub.members("person") if not hub.may_read(m, "Patient")), None)
+    if hidden is not None:
+        other = call(server, "GET", f"{chart}?tab=history", token(hub, hidden["id"]))
+        assert "ready" not in other[1] and "a doctor" not in other[1]

@@ -213,6 +213,13 @@ class JourneyPages:
                 text += f": {e(ln['why'])}"
             return (f'<li class="jr-line jr-note muted"><span class="jr-mark" aria-hidden="true">·</span> {text} '
                     f'<span class="jr-who">{self._by(ln.get("by"))}</span>{at(ln["at"])}</li>')
+        if kind == "handover":
+            asked = ln["what"] == "asked-again"
+            who = e((ln["by"] or {}).get("name") or ("someone" if asked else "an agent"))
+            said = f"{who} asked the agent again" if asked else f"{who} passed this to people"
+            why = f': “{e(ln["note"][:2000])}”' if ln.get("note") else ""
+            return (f'<li class="jr-line jr-note"><span class="jr-mark" aria-hidden="true">'
+                    f'{"↺" if asked else "↑"}</span> {said} on <b>{e(ln["title"])}</b>{why}{at(ln["at"])}</li>')
         return self._work_html(ln, day)
 
     SPIN = '<span class="jr-spin" aria-hidden="true"></span> '  # turning while something is being done right now
@@ -271,8 +278,8 @@ class JourneyPages:
         at = f' <span class="jr-at muted small">{self._clock(when, day)}{e(tail)}</span>' if when else ""
         going = " jr-going" if status in ("queued", "running", "taken") and cls != "person" else ""
         passed, p = "", ln.get("passed")
-        if p:  # an agent that could not do it, or someone who gave it back: said under the work it left open
-            did = "passed it up to a person" if p["up"] else "gave it back"
+        if p and not p["up"]:  # someone who gave it back, said under the work it left open (passed up: its own line)
+            did = "gave it back"
             why = f': “{e(p["note"][:300])}”' if p.get("note") else ""
             passed = (f'<span class="jr-passed muted small">{self._by(p["by"])} {did}'
                       f' at {self._clock(p["at"], day)}{why}</span>')
