@@ -279,10 +279,10 @@ page with the strip up, `tools/page_shot.py ... --track "Received,Triage,Closed"
   The voice waits; the picture runs on. A step of its own, never `after` or in a cut. `{at = 2, hold = 1.5}`
 
 **The organization's clock decides what a tick starts.** A daily schedule fires once a day, at or after its time on the
-organization's wall clock: America/Halifax for the medical-device, general-practice and accounting-office demos and the
-tidewater-crm overlay (this machine's zone too), America/New_York for ironbound (an hour behind). The times are 06:00
+organization's wall clock: America/Halifax for the medical-device demo
+(this machine's zone too), America/New_York for ironbound (an hour behind). The times are 06:00
 (inventory's expiry check), 06:15 (document control asks for training), 06:30 (training due; calibration due) and
-07:00 (document periodic review; crm follow-ups and consent expiry; inventory's supplier review). The recording's hub
+07:00 (document periodic review; inventory's supplier review). The recording's hub
 is a fresh demo whose schedules have never fired, and its own clock is off: nothing fires until a step ticks. So:
 
 - A tick made before 07:00 organization time starts nothing from the 07:00 schedules, and before 06:00 nothing at all.
@@ -293,8 +293,6 @@ is a fresh demo whose schedules have never fired, and its own clock is off: noth
 - Each schedule fires once a day, so a second tick in the same video starts nothing from it. Every build and
   rehearsal starts a fresh demo, so each can tick once. On your own scratch hub, restore a snapshot made before the
   tick to tick again (`tools/snapshot.py`: the day each schedule last fired goes back with it).
-- accounting-office, and so tidewater-crm, also opens the month on the 1st at 09:00: a tick on the first of a month
-  after 09:00 starts month-open too, and its work shows up in the lists. Record that video on another day.
 - A tick that starts no scheduled run fails the take. Its report gives the organization's clock and, for each
   schedule, whether it wasn't due yet, or had fired already or found nothing to start (a schedule that runs for
   each record starts only on the ones its condition picks).
@@ -354,7 +352,7 @@ reveal = "sentences"
 [scene.12.card]
 kind = "title"
 title = "One core, many packs"
-lines = ["Medical devices", ["Accounting offices", "small"]]   # a line, or [text, "small"]
+lines = ["Medical devices", ["and other kinds of business", "small"]]   # a line, or [text, "small"]
 ```
 
 `who` is `agent`, `person` or `hub`, in the callout colours. The hub is labelled "Nova" on cards (the map's

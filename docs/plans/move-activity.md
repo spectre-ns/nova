@@ -37,11 +37,11 @@ Lab result LR-204          [ In review ]
 
  Its work
  +--------------------------------------------+
- | After "Needs a call" (Dr. Lee, 2:14 pm)     |
+ | After "Needs a call" (Lee, 2:14 pm)     |
  |  v Paged the physicians                     |
- |  v Started Task T-88 "Call the patient"     |
+ |  v Started Task T-88 "Call the client"     |
  |      -> To do, with Nursing                 |
- |  ~ Sending the patient a message...         |
+ |  ~ Sending the client a message...         |
  +--------------------------------------------+
  [ Close ]
 
@@ -201,7 +201,7 @@ No new collection and no new index. The only change to stored shapes is the adde
 
 ## Rules the work must keep
 
-- `AGENTS.md`: standard library and pymongo only; no template engine; the core knows nothing medical (wording
+- `AGENTS.md`: standard library and pymongo only; no template engine; the core knows no one trade (wording
   comes from the record type and the workflow); never bind 8080, 9980 or 11434; commit only when asked.
 - Everything shown goes through `visibility.Viewer` and `hub.may_read`. What a member may not see is folded or
   unnamed, never titled. A change to a visibility rule needs a test in `tests/test_rules.py`.
@@ -241,7 +241,7 @@ Each step leaves the suite green. Steps 1 to 3 are useful without 4.
 ## Tests
 
 - `tests/test_activity.py` (new), on the demo install with `lab-result-review`
-  (`modules/clinic/workflows/clinic-lab-result-review.toml`; helpers in `tests/conftest.py`: `run_of`,
+  (a workflow of `modules/project-management`; helpers in `tests/conftest.py`: `run_of`,
   `item_for`, `follow_up_run`):
   - "needs a call": the move lists that edge's automations only, each done; the follow-up Task is in `started`
     with its run; the other outcomes' automations are absent; the Task's run has `ctx.run.origin`, and
@@ -250,7 +250,7 @@ Each step leaves the suite green. Steps 1 to 3 are useful without 4.
     outbox status, changing after `outbox_tick`.
   - an automation made to fail: `failed` with its error, what waits on it `held`, `settled` False; after `retry`,
     done and settled.
-  - a member without the clinical data class: hidden automations folded, the started record unnamed.
+  - a member without the data class: hidden automations folded, the started record unnamed.
 - `tests/test_record_page.py`: the block is inside `id="work"` with `class="rw-activity"`, also on a closed
   result with its Task open; `data-live` only while unsettled; History's move row holds `class="tl-ran"`, and
   there is no "skipped" line for an edge not taken; the Task's page says "Started by"; no `href="/runs/run-`

@@ -16,7 +16,7 @@ which is gitignored. The venvs, model caches and Chromium's libraries go in `~/.
 
 Run these from `marketing/videos/`. `VV` is the video venv's python, `~/.cache/practicehub-video/video-venv/bin/python`.
 Chromium finds the libraries the system lacks in `~/.cache/practicehub-video/chromelibs` by itself; no
-`LD_LIBRARY_PATH` to set. `scripts/` holds the series' eight scripts.
+`LD_LIBRARY_PATH` to set. `scripts/` holds the series' scripts.
 
 ```
 # rehearse one video: no voice, no Whisper, no GPU, the stand-in model; eight can run at once

@@ -8,7 +8,7 @@ through change control.
 The core knows nothing about any one line of work. Nova is built in layers, each written on the one before:
 
 - the **core** (`nova/`): record types, workflows, the track and change control;
-- **modules** (`modules/`): a domain or a capability, such as accounting, the clinic, project management or document
+- **modules** (`modules/`): a domain or a capability, such as the CRM, project management or document
   control, each installable on its own;
 - **connectors** (`connectors/`): what comes from outside Nova, such as GitHub, attached by an overlay;
 - the **base organization** (`base/`): the settings, roles, views and skills every organization starts from;
@@ -42,7 +42,7 @@ docker run -d --name nova-mongo -p 127.0.0.1:27017:27017 mongo:7.0 --replSet rs0
 docker exec nova-mongo mongosh --quiet --eval \
   'rs.initiate({_id: "rs0", members: [{_id: 0, host: "localhost:27017"}]})'
 
-nova init --overlay harbourview --demo   # a demo organization, in ./state, with demo records and open work
+nova init --overlay openteams --demo   # a demo organization, in ./state, with demo records and open work
 nova agents run --once    # the agents work their inboxes, on a local model through Ollama
 nova serve --dev --agents # http://127.0.0.1:8200/  (dev: sign in as anyone, local only;
                                  # --agents: agents take new work as soon as it appears)
@@ -109,20 +109,20 @@ An overlay is a few lines:
 {
   "remark": "northside/pack.json, in your own repository (overlays/ here holds examples)",
   "base": "base",
-  "requires": ["clinic>=1", "correspondence>=1", "wiki>=14"],
+  "requires": ["correspondence>=1", "wiki>=14", "crm>=14"],
   "organization": {
     "id": "northside",
     "name": "Northside",
     "timezone": "America/Toronto"
   },
   "subjects": [
-    {"type": "Patient"}
+    {"type": "Client"}
   ]
 }
 ```
 
 `base` is the base organization every overlay starts from. `requires` is the modules it runs (id and least version).
-A subject's `type` is one the clinic module brings.
+A subject's `type` is one the crm module brings.
 
 ```sh
 nova init --overlay northside --demo
@@ -549,12 +549,12 @@ policy owner reviews a module's code and another installs it (`nova module revie
   - **A person works it:** they name its owner, send the reply through the outbox, qualify it, and mark it won or
     lost. A reply to someone who may not be written to is refused there and the enquiry is Not sent, for its owner to
     answer another way. The agent makes none of these moves.
-  - **Won opens the work** the organization sets up as `won` under `"organization"` `"crm"` (in the accounting office, the client and
+  - **Won opens the work** the organization sets up as `won` under `"organization"` `"crm"` (for example the client and
     the engagement for the service asked about), each record starting its own workflow, and Became points at it. A
     organization that sets nothing up picks Became by hand.
 
 - **project-management**: issue tracking, as in Jira: projects, and issues that go from To do to Done on their own page. It
-  needs the wiki, and no clinic, firm or trade is assumed. It also plans an epic from a published wiki page ("Plan an epic from this page":
+  needs the wiki, and no one trade is assumed. It also plans an epic from a published wiki page ("Plan an epic from this page":
   the epic names its page and is in Drafting stories, its stories drafted from the page for the lead to review) and researches an empty
   draft page (an agent with internet access drafts it with its sources; the person who asked keeps or drops it). See [docs/project-management.md](docs/project-management.md).
   - **Keys:** a project's code starts its issues' keys (`WEB-12`; the project coded `OPS` has `OPS-1`), counted for
@@ -904,11 +904,11 @@ nova/          the core: hub, engine, workflows, blocks, sandbox, backends, trac
   integrations/       Keycloak; Collabora (discovery, proof keys, blank documents) and its WOPI host
 base/                 the base organization: settings, roles, views and skills every overlay starts from
 modules/              dms (document control), qms (quality), plm (changes, requirements), wiki, wiki-sop,
-                      inventory, crm, correspondence, accounting, clinic, project-management
-overlays/             examples and demos of overlays on the base (harbourview, openteams, tidewater);
+                      inventory, crm, correspondence, project-management
+overlays/             examples and demos of overlays on the base (openteams);
                       a client's own overlay normally lives in its own repository
 connectors/           what comes from outside Nova and an overlay attaches: github
 tests/                rules, web (real HTTP), an organization of another kind (tests/packs holds the test organizations)
 deploy/               docker compose, Helm chart, LiteLLM config, env example
-docs/                 getting started, customizing, workflows, overlays, accounting, clinic, project-management, openteams SBIR, github, the booking portal, inventory compliance
+docs/                 getting started, customizing, workflows, overlays, project-management, openteams SBIR, github, the booking portal, inventory compliance
 ```

@@ -1,12 +1,12 @@
 ---
 name: add-module
-description: Add a new Nova module (modules/<id>/): a domain (accounting, a clinic, a law firm's matters) or a capability (documents, quality, stock) any organization can install; or give an existing module new types, workflows, views or skills. Use when asked to "add a module", "write a module for X", "make X installable", "add a kind of business", or to extend a module another one owns (extends/). Not for one organization's own choices (an overlay: add-overlay) or something that comes from outside Nova (a connector).
+description: Add a new Nova module (modules/<id>/): a domain (a law firm's matters, a design studio's briefs) or a capability (documents, quality, stock) any organization can install; or give an existing module new types, workflows, views or skills. Use when asked to "add a module", "write a module for X", "make X installable", "add a kind of business", or to extend a module another one owns (extends/). Not for one organization's own choices (an overlay: add-overlay) or something that comes from outside Nova (a connector).
 ---
 
 # Add a Nova module
 
 A module adds record types, workflows, views, skills, blocks and roles to whatever organization installs it. It knows
-nothing about any one organization: a module carries a domain (the accounting module, the clinic module) or a capability
+nothing about any one organization: a module carries a domain (the crm module, a law firm's matters) or a capability
 (document control, a wiki), and an organization is an overlay that requires the modules it runs. There are no packs. Read these
 before writing anything:
 
@@ -26,12 +26,12 @@ before writing anything:
 | The capability | Write |
 |---|---|
 | A capability any kind of organization could use (documents, quality, stock, a wiki, a CRM, project management) | a module |
-| A kind of business (anything clinical, a T1 return, a law firm's matters) | a module of its own (`modules/clinic`, `modules/accounting`) that carries the trade; the organization that runs it is an overlay |
-| One client's choices of modules, people, agents and words | an overlay (the `add-overlay` skill; `"base": "base"`, e.g. `overlays/harbourview`) |
+| A kind of business (a law firm's matters, a studio's briefs) | a module of its own (`modules/<trade>`) that carries the trade; the organization that runs it is an overlay |
+| One client's choices of modules, people, agents and words | an overlay (the `add-overlay` skill; `"base": "base"`, e.g. `overlays/openteams`) |
 | GitHub, mail, chat, an outside MCP server: it comes from outside Nova | a connector (`connectors/<id>/connector.json`, `nova/connectors.py`), not a module: it `needs` modules, an overlay attaches it |
 | Something the core cannot do yet | add it to the core as something any organization could use, then the module |
 
-If the core needs a change, it must stay neutral: `tests/test_other_organization.py` fails if the core starts assuming patients (or any module's type),
+If the core needs a change, it must stay neutral: `tests/test_other_organization.py` fails if the core starts assuming one trade (or any module's type),
 `tests/test_core_is_neutral.py` if it uses one trade's words (a module with words of its own, as project-management has sprints
 and epics, adds them to that test's list), and `test_the_mcp_core_names_no_module_or_organization` in `tests/test_mcp.py`
 if it names a module.
@@ -82,8 +82,8 @@ Hard rules the loader enforces (`load`, `add_module` in `nova/pack.py`):
   adds fields, checks, links and widgets (`extends/types/<Type>.json`), a view extension widgets. The hub marks what a
   module added to another's definition with `"added_by"`, which is dropped where the file is read: write none. To give a type of another module keys it leaves unset (`standard`, `active`,
   `date`, `workflow`, `lifecycle`, `flag`, `flag_tones`, `number`, `unique`, `abstract`), put them in an `"also"` object
-  there: never one the type already says, and two modules never open the same one (accounting does it for crm's `Client`,
-  the clinic for correspondence's `Communication`).
+  there: never one the type already says, and two modules never open the same one (one module may do it for crm's `Client`,
+  another for correspondence's `Communication`).
 - A role or code id that already exists refuses the module, and the organization stays unchanged.
 - `"replaces_types": {"NewId": "OldId"}` in `"module"` renames a type of the module in a later version and keeps the
   records, in place (`nova/retype.py`): each new id is a type of the module and each old id one it no longer ships.
@@ -237,9 +237,9 @@ was already installed; a module that builds on this one cannot be installed unti
 
 ## 8. Wire it in
 
-- To show it in a demo: add it to `"requires"` in the example overlay that suits (`overlays/harbourview/pack.json`: id and
+- To show it in a demo: add it to `"requires"` in the example overlay that suits (`overlays/openteams/pack.json`: id and
   least version, a module's requirements before it), and to the list `test_a_custom_overlay_is_the_base_organization_with_its_own_modules_and_changes` in
-  `tests/test_rules.py` asserts for it. An overlay names every module it runs in `requires` (`tidewater` requires `accounting`, `crm` and `correspondence`).
+  `tests/test_rules.py` asserts for it. An overlay names every module it runs in `requires` (`openteams` requires `wiki`).
   The module's own generic demo runs unless the overlay's `scripts/demo.py` lists it in `DEMO_REPLACES`.
 - `README.md`: a bullet under "## Modules" (what it keeps, who does what, what is signed, what it needs) and its id
   on the `modules/` line under "## Layout". A module with much to say gets a page of its own, `docs/<id>.md`,
@@ -252,9 +252,9 @@ was already installed; a module that builds on this one cannot be installed unti
 
 Write `tests/test_<id>.py`, using `tests/test_crm.py` as the pattern: a fixture that builds a snapshot hub
 (`snapshot_hub(key, PACK, build, modules=[...])`, or `snapshot_onto(hub, key, build, modules=[...])` as in
-`tests/test_module_workflows.py`; both are in `tests/conftest.py`), installing required modules first. Install it in an organization that is not a clinic
-(the test organization `tests/packs/accounting`, as `tests/test_projects.py` does) when it does not need one: that proves it assumes no
-patients. Cover:
+`tests/test_module_workflows.py`; both are in `tests/conftest.py`), installing required modules first. Install it in an organization of no particular trade
+(a neutral test organization in `tests/packs`, as `tests/test_projects.py` does) when it does not need one: that proves it assumes no
+one trade. Cover:
 
 - each workflow walked from start to every end, and a returned or rejected pass walked again;
 - who may and may not read, write, move and sign (grants, `not_by`, agents never signing);
@@ -286,13 +286,13 @@ against a dev hub's database.
 export NOVA_DATABASE='mongodb://127.0.0.1:27118/?replicaSet=rs0&directConnection=true'
 export NOVA_DATABASE_NAME=<id>_check
 S=$(mktemp -d)
-.venv/bin/python -m nova.cli --state $S init --overlay harbourview --demo --force
-# a module it requires that harbourview lacks (harbourview runs dms, qms, wiki, wiki-sop, inventory and project-management): plan,
-# review and install that one first, the same way. A module harbourview already names was installed by `init`:
+.venv/bin/python -m nova.cli --state $S init --overlay openteams --demo --force
+# a module it requires that openteams lacks (openteams runs wiki): plan,
+# review and install that one first, the same way. A module openteams already names was installed by `init`:
 # for a change to one of those, use `module plan`, `module review` and `module upgrade` (docs/customizing.md §8)
 .venv/bin/python -m nova.cli --state $S module plan <id>
-.venv/bin/python -m nova.cli --state $S module review --as rana <id>
-.venv/bin/python -m nova.cli --state $S module install --as dr-amara <id> --demo
+.venv/bin/python -m nova.cli --state $S module review --as sophie <id>
+.venv/bin/python -m nova.cli --state $S module install --as daniel <id> --demo
 .venv/bin/python -m nova.cli --state $S agents run --once
 .venv/bin/python -m nova.cli --state $S verify
 # afterwards: drop the <id>_check database and remove $S

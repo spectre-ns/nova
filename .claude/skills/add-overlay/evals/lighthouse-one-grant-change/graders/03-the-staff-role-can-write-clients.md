@@ -4,4 +4,4 @@ focus: trace
 weight: 1
 ---
 
-The staff role can write books
+The staff role can write clients

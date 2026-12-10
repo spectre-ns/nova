@@ -1,6 +1,6 @@
 ---
 name: add-overlay
-description: Add a Nova overlay (<name>/pack.json with "base": "base" and "requires": [...]), one client's organization on the base organization and the modules it requires, normally in the client's own repository, or change an existing one such as overlays/harbourview. Use it whenever someone wants a new clinic, office, firm, company or client org set up on Nova; wants to choose which modules one organization runs; wants to give one organization its own name, time zone, people, agents, portal, record keys or demo data; wants a kind of a module's type for one client (a Farmer under Individual); wants to attach a connector (GitHub); or wants one organization's own version of a workflow, skill, view or block. This applies even when they don't say "overlay" ("set up Northside with the clinic module", "a demo firm with crm and dms"). Not for changing a module for every organization, a new module (add-module), or a new connector.
+description: Add a Nova overlay (<name>/pack.json with "base": "base" and "requires": [...]), one client's organization on the base organization and the modules it requires, normally in the client's own repository, or change an existing one such as overlays/openteams. Use it whenever someone wants a new office, studio, firm, company or client org set up on Nova; wants to choose which modules one organization runs; wants to give one organization its own name, time zone, people, agents, portal, record keys or demo data; wants a kind of a module's type for one client (a Farmer under Client); wants to attach a connector (GitHub); or wants one organization's own version of a workflow, skill, view or block. This applies even when they don't say "overlay" ("set up Northside with the crm module", "a demo firm with crm and dms"). Not for changing a module for every organization, a new module (add-module), or a new connector.
 ---
 
 # Add a Nova overlay
@@ -8,11 +8,9 @@ description: Add a Nova overlay (<name>/pack.json with "base": "base" and "requi
 Nova is built in layers: the core (`nova/`), modules (`modules/<id>/`), connectors (`connectors/<id>/`), the base
 organization (`base/`) and an overlay. There are no packs. An overlay is one organization: `"base": "base"`, the modules it
 `requires`, and its own members, agents, settings, subjects, portal and scripts. A kind of business is a module (the
-accounting module, the clinic module, project-management); an organization is the overlay that requires it.
+crm module, project-management, document control); an organization is the overlay that requires it.
 
-`overlays/harbourview` (a family clinic on `clinic`, `correspondence`, `dms`, `qms`, `wiki`, `wiki-sop`, `inventory`,
-`project-management`), `overlays/tidewater` (an accounting firm on `accounting`, `crm`, `correspondence`) and
-`overlays/openteams` (a software company on `wiki` alone, with its own SBIR work in its types, workflows and scripts; the organization it was, on `project-management`, `dms`, `crm` and the `github` connector, is `tests/packs/openteams-full`) are the shipped examples. A client's overlay normally lives in its own repository; `overlays/` in this
+`overlays/openteams` (a software company on `wiki` alone, with its own SBIR work in its types, workflows and scripts; the organization it was, on `project-management`, `dms`, `crm` and the `github` connector, is `tests/packs/openteams-full`) is the shipped example. A client's overlay normally lives in its own repository; `overlays/` in this
 repository holds examples and demos only. Read these before writing anything:
 
 - `docs/customizing.md` §2 (overlays), "A kind of another type", §8 (upgrades)
@@ -82,25 +80,25 @@ organization and what it runs. If its people and clients are made up, say so in 
 ```json
 {
   "remark": [
-    "Northside Family Practice: a family clinic on the clinic module, with a wiki and the CRM. An overlay on the base",
+    "Northside Design Studio: a design studio with a wiki and the CRM. An overlay on the base",
     "organization. Fictional."
   ],
   "base": "base",
-  "requires": ["clinic>=1", "correspondence>=1", "wiki>=14", "crm>=14"],
+  "requires": ["correspondence>=1", "wiki>=14", "crm>=14"],
   "organization": {
     "id": "northside",
-    "name": "Northside Family Practice",
+    "name": "Northside Design Studio",
     "timezone": "America/Toronto"
   },
   "subjects": [
-    {"type": "Patient"}
+    {"type": "Client"}
   ]
 }
 ```
 
 `requires` is each module's id and least version, installed first. `id` is the directory's name when left out. The
 `timezone` is whose clock "today" follows (the base organization does not say). A subject's `type` is what its work is
-about: a type the clinic module brings.
+about: a type the crm module brings.
 
 The base organization brings no types, members or subjects, so the overlay writes its settings, people, agents and
 portal in full: copy what the closest example says and change it.
@@ -140,7 +138,7 @@ module's own is CL-0001). The roles' words are `role_words`, not `roles`, which 
 
 Say keys and number patterns before the first record: a type keeps the key its records were given. `overlays/openteams`
 (SBIR words for the contracts module's `ContractBatch` and `ContractProposal`, which are kinds of the core's `Page`
-owned in the wiki) and `overlays/tidewater` (client and invoice numbers) show both; `docs/overlays.md`, "An organization's
+owned in the wiki) shows both; `docs/overlays.md`, "An organization's
 words for a module's type", has the refusals. Words in a module's workflows, demo data and letters are the module's:
 tell the user about them rather than changing the module as part of the overlay, because that reaches every organization and
 takes a version of its own.
@@ -148,13 +146,13 @@ takes a version of its own.
 ## 4. Modules and connectors
 
 `"requires"` lists every module the organization runs (id and least version, `"dms>=11"`). List each module's own
-requirements too, as harbourview does. See what each needs with:
+requirements too. See what each needs with:
 
 ```sh
 grep -H '"requires"' modules/*/module.json   # qms: dms; wiki-sop: dms, wiki; contracts: wiki; project-management: wiki
 ```
 
-A module that is only recommended (tidewater's `dms`) is left out and named in the header. On a Nova install already
+A module that is only recommended (one the overlay does not need) is left out and named in the header. On a Nova install already
 running from the overlay, adding a module to `requires` does not install it: Nova reports it as required but not installed
 until one policy owner runs `module review` and another runs `module install`. An overlay upgrade installs no module and
 adds no member (`docs/customizing.md` §8 has the steps for a running install). A module's own settings sit under
@@ -192,7 +190,7 @@ Writing `members` writes every member the organization has, so the overlay write
 - **Give every agent a sponsor** from your people: an active person who reaches whatever the agent's roles reach.
 - **Keep two policy owners**: people holding a role whose entry under `grants` has `"policy_owner": true`. Every change is
   proposed by one and approved by another.
-- **Keep the `portal`'s `member`** if the overlay has a `portal` (tidewater's `client-portal`); the loader refuses a portal
+- **Keep the `portal`'s `member`** if the overlay has a `portal` (a portal's service member, such as `client-portal`); the loader refuses a portal
   without one.
 - **Leave no role empty that the modules give work to.** Work an agent hands back, or a person's step, goes to people
   holding its role. If the organization has no one for a role, give that role to someone who does the work, or tell the user
@@ -223,9 +221,9 @@ workflow triggers. An overlay may take types only from modules it requires.
 
 ```json
 {
-  "remark": "types/Farmer.json, in an overlay that requires the accounting module (Individual is accounting's kind of Client)",
+  "remark": "types/Farmer.json, in an overlay that requires the crm module (Client is the crm module's type)",
   "id": "Farmer",
-  "extends": "Individual",
+  "extends": "Client",
   "label": "Farmer",
   "plural": "Farmers",
   "field": [
@@ -234,8 +232,7 @@ workflow triggers. An overlay may take types only from modules it requires.
 }
 ```
 
-A module's code sees the kind as its parent only where it asks by family (`is_a`); the accounting module's does
-throughout. Before adding a kind under a type another module's code reads, grep that module's `pack.py` for the parent's
+A module's code sees the kind as its parent only where it asks by family (`is_a`); a module may compare exact types. Before adding a kind under a type another module's code reads, grep that module's `pack.py` for the parent's
 id to see whether it compares exact types.
 
 **Replacing a workflow, skill, view or block** for this organization only: copy the module's file (or the base's) to the same
@@ -288,8 +285,7 @@ a changed script is not run until a policy owner reviews it (`nova overlay revie
   and checks that the copy differs only where it means to. A later change to the module then fails the test instead of
   passing unnoticed.
 - If the overlay brings types or replaced workflows, add a test like
-  `test_an_overlay_s_own_kind_of_individual_is_filed_like_any_individual` (`tests/test_accounting_office.py`, on the
-  Tidewater overlay) that walks its own definitions.
+  an overlay test (`tests/test_openteams_sbir.py` is one) that walks its own definitions.
 
 ## 10. Verify before calling it done
 

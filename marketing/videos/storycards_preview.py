@@ -60,8 +60,7 @@ EXAMPLES = {
                 "from": "Complaint handling", "to": "Corrective action"},
     "close": {"kind": "close"},
     "title": {"kind": "title", "title": "One core, packs and modules",
-              "lines": ["The same core runs an accounting office.",
-                        ["Written to ISO 13485 and 21 CFR 820. You validate it for your own use.", "small"]]},
+              "lines": [["Written to ISO 13485 and 21 CFR 820. You validate it for your own use.", "small"]]},
 }
 # what is spoken over an example, where the series fixes it: the close's line, as the build splits it
 SPOKEN = {"close": ["Schooner.", "Agents prepare.", "People decide...", "Schooner does the rest."]}

@@ -1,7 +1,7 @@
 # Writing workflows
 
 A workflow is how the organization does one piece of work, written as JSON (`workflows/<id>.json`). It is about one **record** (a renewal
-request, a lab result, a job), and it is written as that record's **states** (where the record stops, and the work
+request, a test result, a job), and it is written as that record's **states** (where the record stops, and the work
 done there) and the **edges** between them (the ways on, and the automations that run on the way), the way an issue
 tracker writes a workflow. Work is done by **roles**, never by named people. Whether a person or an agent does it
 depends on who holds the role and on the rules below.
@@ -19,12 +19,12 @@ depends on who holds the role and on the rules below.
 
 ```json
 {
-  "id": "prescription-renewal",
-  "title": "Prescription renewal",
+  "id": "contract-renewal",
+  "title": "Contract renewal",
   "record": "MedicationRequest",
-  "summary": "A patient asks for a renewal...",
+  "summary": "A client asks for a renewal...",
   "trigger": {
-    "starters": ["front-desk", "patient-portal"],
+    "starters": ["front-desk", "client-portal"],
     "event": "renewal.requested"
   },
   "new_record": {
@@ -51,7 +51,7 @@ depends on who holds the role and on the rules below.
           "id": "decide",
           "title": "Decide on the renewal",
           "kind": "gate",
-          "role": "physician",
+          "role": "manager",
           "signer": "person",
           "meaning": "I have reviewed this renewal and I am responsible for the decision"
         }
@@ -94,7 +94,7 @@ depends on who holds the role and on the rules below.
 In this example the `id` is lower-case letters, digits and dashes; `record` is the record a run walks (required: see "The
 record" below); `trigger.starters` are the roles that may start it by hand or through the API, and `trigger.event` is an
 event that starts it (`POST /api/events`), either or both; `new_record` is optional: a workflow started on what the record
-is about (a patient) makes its own record from it; `input` is what the starter gives, with the same field types as work
+is about (a client) makes its own record from it; `input` is what the starter gives, with the same field types as work
 fields.
 
 ### One open run at a time
@@ -124,11 +124,11 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
 
 ```json
 {
-  "cancel_by": ["physician"],
+  "cancel_by": ["manager"],
   "on_cancel": [
     {
       "id": "tell",
-      "title": "Tell the patient and the physician",
+      "title": "Tell the client and the manager",
       "action": "message.send",
       "when": "cancel.reason != ''",
       "params": {
@@ -147,14 +147,14 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
 - `on_cancel` actions run in the transaction that cancels the run. They are written like an automation's `action` and
   `params`, with an optional `when`. Their placeholders can also read
   `cancel.reason` and `cancel.by` (the canceller's name). They run inside the cancel. If one fails, the cancel is
-  refused ("it cannot be cancelled now: 'Tell the patient' did not go through (...)") and nothing of it is kept, so
+  refused ("it cannot be cancelled now: 'Tell the client' did not go through (...)") and nothing of it is kept, so
   nobody is left untold.
 - The run's record goes where its type's `abandoned` says for the state it is in (back to a draft, closed, or it
   stays where it is), unless other work on it is still open. See "What the type says, and what its workflow says".
 
 ## States and edges
 
-`modules/clinic/workflows/clinic-lab-result-review.json` and `clinic-patient-follow-up.json` are worked examples.
+`modules/project-management/workflows/` and `overlays/openteams/workflows/` hold worked examples.
 
 - **`start`** is the edge a record enters by: `to` (the state it enters), an optional `label`, and automations of
   its own (`do`). A run that starts on its record again (a corrected result) enters by it too. `"open": "<id>"`
@@ -172,7 +172,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   choose the edge, never the state it leads to.**
   - From **a person's state** with several edges out, the work's outcomes are the edge ids, in order, shown as one
     button each, labelled with the edge's `label`. Later work reads the choice as `<work>.outcome` (the edge id). An
-    edge's `when` decides whether it is offered at all: "File as normal" only when the lab, the sort and the range
+    edge's `when` decides whether it is offered at all: "File as normal" only when the supplier, the sort and the range
     check all call a result normal. With one edge out, the record takes it once the work is done. A gate decides
     between edges, so a state with a gate has more than one edge out.
   - From **an automated state**, the record leaves by itself, by the first edge whose `when` holds once the work is
@@ -200,7 +200,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   one for each record that move concerns, and it only acts on it (the project-management module's `project-management-epic-close` is one: when
   an issue is completed, it closes the epics above it, moving each by its own workflow's edge).
 - **A state with no edge out** is where the record ends. Every state with work needs an edge out, and an edge in.
-- **A follow-up that outlives the decision** (calling the patient, booking a visit) is a record of its own, started
+- **A follow-up that outlives the decision** (calling the client, booking a meeting) is a record of its own, started
   by an edge's `workflow.start`, so the source record can close. Do not keep a record open only because something it
   asked for is still being done.
 
@@ -208,7 +208,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
 {
   "start": {
     "to": "checking",
-    "label": "Filed by the lab"
+    "label": "Filed by the supplier"
   },
   "state": [
     {
@@ -218,7 +218,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
         {
           "id": "check",
           "kind": "automation",
-          "block": "lab-range-check"
+          "block": "range-check"
         }
       ]
     },
@@ -229,8 +229,8 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
         {
           "id": "sort",
           "kind": "task",
-          "role": "clinical-assistant",
-          "skill": "lab-triage"
+          "role": "analyst",
+          "skill": "triage"
         }
       ]
     },
@@ -242,7 +242,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
         {
           "id": "review",
           "kind": "gate",
-          "role": "physician",
+          "role": "manager",
           "signer": "person",
           "meaning": "I have reviewed this result"
         }
@@ -266,7 +266,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
           "action": "message.send",
           "params": {
             "channel": "page",
-            "to": "role:physician",
+            "to": "role:manager",
             "body": "Critical result for {{run.subject}}. Review now."
           }
         }
@@ -289,7 +289,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
       "when": "sort.category == 'normal' and check.band == 'normal'"
     },
     {
-      "id": "call-patient",
+      "id": "call-client",
       "from": "received",
       "to": "closed",
       "do": [
@@ -297,7 +297,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
           "id": "follow-up",
           "action": "workflow.start",
           "params": {
-            "workflow": "patient-follow-up",
+            "workflow": "client-follow-up",
             "record": "{{run.subject}}",
             "input": {
               "what": "Call about the result",
@@ -312,8 +312,8 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
 ```
 
 In this example `checking` is automated: the range check runs, then the record goes out by the first edge whose `when`
-holds (`critical`, which pages the physicians on the way), and `to-sort` is the otherwise, with no `when`. `file-normal`
-is a button only while its `when` holds. `call-patient` makes the call a follow-up of its own (`workflow.start`), so the
+holds (`critical`, which pages the managers on the way), and `to-sort` is the otherwise, with no `when`. `file-normal`
+is a button only while its `when` holds. `call-client` makes the call a follow-up of its own (`workflow.start`), so the
 result closes.
 
 ### Reading a workflow's page
@@ -365,7 +365,7 @@ A workflow is about a record (`"record": "<Type>"`). The states form moves that 
 - **Where the state field is a fixed standard vocabulary** (a FHIR status) that cannot say every stop, the type
   gets a separate stage field as its lifecycle field (Observation's `review`, Task's `stage`), and edge automations
   set the standard status with `record.update`.
-- **A type with no lifecycle** (no `lifecycle`, a patient, say) may still be walked: the run keeps where the
+- **A type with no lifecycle** (no `lifecycle`, a client, say) may still be walked: the run keeps where the
   record is (`run["at"]`) instead of moving it. So does a state the record's field has no value for (a stop only the
   run knows, such as a final sign-off that moves nothing): the field stays where it was. Prefer a value: then the
   record itself says where it is. Every module Nova ships lists each of its workflows' states on the
@@ -516,7 +516,7 @@ through change control, not by a module.
 
 A move is one edge taken in one run (`Hub.record_activity`, `nova/activity.py`). The record's page shows what
 each move ran and started, in the edge's own words, so write automation titles a person can read ("Page the
-physicians", "Ask a nurse to call the patient"):
+managers", "Ask an analyst to call the client"):
 
 - **The work section** has a block for the latest move (a person's, or one the work on another record set going by
   moving this one, as a CAPA opening a document for revision, credited to the automation; with any moves that followed
@@ -589,12 +589,12 @@ Every piece of work on a state, and every automation on an edge, takes these key
           "id": "prepare",
           "title": "Prepare the renewal",
           "kind": "task",
-          "role": "clinical-assistant",
+          "role": "analyst",
           "when": "input.urgency == 'routine'",
           "risk": "medium",
           "skill": "renewal-prep",
-          "context": ["record:clinical", "record:visits", "input"],
-          "instructions": "Check the last visit and the dose."
+          "context": ["record:contracts", "record:meetings", "input"],
+          "instructions": "Check the last meeting and the terms."
         }
       ]
     }
@@ -639,7 +639,7 @@ choice, which offers the active people who hold its role.
 The work counted is:
 - the work that follows in the same run;
 - the work waiting in the first state of a run that an automation on the edge starts (`workflow.start`: "Call the
-  patient" asks which nurse calls);
+  client" asks which analyst calls);
 - for a move, the work waiting in the state the record moves into.
 
 The dialog's "What follows", and the work it asks about, are read as if the move goes through. The edge's
@@ -745,7 +745,7 @@ make that move now:
 
 A correction open from every state (`"from": ["*"]`) stays anyone's who may write the record. A person's work, or a
 wait, may list `"moves": ["<state>", ...]`: the states a person may move the record to by hand while it is open
-(starting the work, stepping out of a visit and back). Only a person makes them: an agent doing the work, or holding
+(starting the work, stepping out of a meeting and back). Only a person makes them: an agent doing the work, or holding
 its role, moves the record only along the work's own edges, by its answer.
 
 Once a record has moved, an open task or decision whose `when` no longer holds of it is withdrawn (`step.withdrawn`,
@@ -753,7 +753,7 @@ Once a record has moved, an open task or decision whose `when` no longer holds o
 clock started that never moves it. The run goes on without that work, and ends if nothing else is left.
 
 **A write that is not a move can start the work again.** A record type names its workflow with
-`"workflow": { "id": "...", "when": "...", "again": "..." }`. Take a write that does not move the record, such as a lab
+`"workflow": { "id": "...", "when": "...", "again": "..." }`. Take a write that does not move the record, such as a test
 writing `"status": "corrected"` on a result already reviewed. If `again` holds after that write and did not hold
 before it, the type's workflow starts about the record again, entering by `start`. The last run becomes its
 previous run. This happens only when no run of the workflow is walking the record. `when` does not apply here, and a
@@ -773,7 +773,7 @@ write that leaves `again` as it was starts nothing.
   is never that move's);
 - its runs' work: started, done by whom, decided, skipped or waiting.
 
-What the viewer may not read is folded, one line per hidden stretch ("3 clinical steps"). (`Hub.record_history` stays
+What the viewer may not read is folded, one line per hidden stretch ("3 private steps"). (`Hub.record_history` stays
 the list of versions that pages and exports read.)
 
 ### task
@@ -845,10 +845,10 @@ Someone decides by choosing an edge out of the state. **The decision is an elect
         {
           "id": "decide",
           "kind": "gate",
-          "role": "physician",
+          "role": "manager",
           "meaning": "I have reviewed this renewal and I am responsible for the decision",
           "meanings": {
-            "decline": "I decline this prescription renewal"
+            "decline": "I decline this contract renewal"
           },
           "signer": "person",
           "agent_criteria": "code.amount <= 80",
@@ -1353,8 +1353,8 @@ work reads `<id>.<output>` as usual.
         {
           "id": "draft",
           "kind": "task",
-          "role": "clinical-assistant",
-          "block": "patient-reply-draft",
+          "role": "analyst",
+          "block": "reply-draft",
           "context": ["input.question"],
           "params": {
             "question": "{{input.question}}",
@@ -1370,7 +1370,7 @@ work reads `<id>.<output>` as usual.
       "do": [
         {
           "id": "assess",
-          "block": "clinic-missed-appointment-fee",
+          "block": "late-cancellation-fee",
           "params": {
             "notice_hours": "{{input.notice_hours}}",
             "fee": 50
@@ -1392,8 +1392,8 @@ A `block` that is a python or engine block is an automation. A prompt block is a
 | `external` | runs on an automation engine under Nova (`"engine": "webhook"` or `"kestra"`, `target` = what to run there). The engine sees the inputs only | people only |
 
 - **Plain params in a prompt block are written into the prompt; params read from the run are not.** The prompt says
-  `[question: see block-input.question in the context]` and the value travels as data (`block-input.question`), so a
-  patient's words can never become an instruction.
+  `[question: see block-input.question in the context]` and the value travels as data (`block-input.question`), so the
+  client's words can never become an instruction.
 - A block is proposed and approved like a workflow: a different policy owner approves and signs it, after a warning
   about what it changes (new Python code, a new prompt, a new engine call) and which workflows use it.
 - A run keeps the block versions that were active when it started (`run.blocks`).
@@ -1406,12 +1406,12 @@ A `block` that is a python or engine block is an automation. A prompt block is a
   on. The record's page shows it in the queue, under way and done as it happens. What reads its output waits for
   it; everything else goes on. A command or a test has no worker, and runs a block where it becomes ready
   (`--job-workers 0` does the same where Nova is served). The portal always runs a block in place, since it answers the
-  patient from what the screen found (`Engine.jobs_inline`).
+  person on the page (`Engine.jobs_inline`).
 - **To try an engine block on one machine**, `scripts/dev-engine.py` is a real engine for the webhook path: a small
   HTTP service that does a block's work with a local model through Ollama (`--model`, default `qwen3.5:4b`).
   Start it, then serve Nova with `NOVA_ENGINE_WEBHOOK_URL=http://127.0.0.1:8215/hook`. A block's
-  `target` names a flow there (what the model is asked, and the shape of its answer); the clinic module's
-  `clinic-post-claim-to-erp` has one built in, and `--flows` adds more. It posts nothing anywhere: it is for seeing an
+  `target` names a flow there (what the model is asked, and the shape of its answer); one block
+  (`erpnext/claim`) has one built in, and `--flows` adds more. It posts nothing anywhere: it is for seeing an
   engine block queued, under way and done with a call that really takes time, not a back office.
 - A job cut short (its worker stopped, or it ran past twice its engine's time limit) fails saying so when it was
   on an engine: whether it finished there is not known, so it is never run again by itself; a policy owner checks
@@ -1423,7 +1423,7 @@ A `block` that is a python or engine block is an automation. A prompt block is a
 
 | Entry | Gives |
 |---|---|
-| `record:<class>` | the run's record and its subject's records in that data class (e.g. `record:clinical`); with `"own_record_only": true` on the step, only the run's record and its subject, not the subject's other records of the class |
+| `record:<class>` | the run's record and its subject's records in that data class (e.g. `record:contracts`); with `"own_record_only": true` on the step, only the run's record and its subject, not the subject's other records of the class |
 | `input` / `input.<name>` | the run's inputs, or one of them |
 | `<work>` | earlier work's (or an automation's) whole output |
 | `<work>.<field>` | one field of it |
@@ -1487,10 +1487,10 @@ changing `reading_model` is approved by a second policy owner too.
 **Data classes travel with data.** A member may take work only if they may read every class it reads:
 
 - the classes in its `record:` entries;
-- for a `<work>` entry or a `review_of`, the classes *that* work read. A draft note is clinical wherever it goes.
+- for a `<work>` entry or a `review_of`, the classes *that* work read. A draft note is private wherever it goes.
 
-Naming a single field (`edit.diagnosis_codes`) passes on that field only. It is a deliberate disclosure, written in
-the approved workflow, which is how billing gets diagnosis codes without the note.
+Naming a single field (`edit.contract_terms`) passes on that field only. It is a deliberate disclosure, written in
+the approved workflow, which is how billing gets the contract terms without the note.
 
 On run pages and in the track, a member who cannot read a piece of work's classes sees who did it, when and why, but
 not the content.
