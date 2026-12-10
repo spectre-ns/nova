@@ -21,7 +21,6 @@ TEMPLATE_TITLE = "SBIR monthly batch"
 DOCUMENT_TITLE = "Monthly summary"
 FILE_NAME = "Monthly summary.dotx"
 SPACE_NAME = "Templates"
-SETTING = "sbir_templates"          # where a demo keeps the ref of the template it released (the overlay's own state)
 DOTX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.template"
 PURPOSE = ("The month's summary of new SBIR topics: the month, how many topics there are, the programs they belong to and a few "
            "words from the lead. Used when a month is opened. The text is invented.")
@@ -156,14 +155,8 @@ def ensure_batch_template(hub, actor: dict, release_by: dict | None = None) -> d
     return {"template": tpl, "document": _ref(docs[0], "Document") if docs else None, "made": made, "status": status}
 
 
-def remember(hub, ref: str) -> None:
-    """Keep the ref of the released template where the overlay keeps what a demo made: ``batch_template`` of the SBIR settings
-    reads it when the organization's own setting names none (``sbir_config.settings``)."""
-    hub.db.set_setting(SETTING, {"batch_template": ref})
-
-
 def ensure_demo_batch_template(hub, lead_id: str = "") -> dict | None:
-    """The demo's: two different invented people write and release it, so it is usable at once, and its ref is kept.
+    """The demo's: two different invented people write and release it, so it is usable at once, and a workflow finds it by its title.
     The author is the lead when the lead may write documents, else the first who may; the releaser is another who may
     release one. A role nobody holds is given to them. None (nothing made) when the organization has fewer than two people."""
     from nova.hub import member_ref
@@ -184,7 +177,4 @@ def ensure_demo_batch_template(hub, lead_id: str = "") -> dict | None:
         releaser = next(m for m in people if m["id"] != author["id"])
         hub.authz.write([("role:document-controller", "assignee", member_ref(releaser["id"]))])
         releaser = hub.member(releaser["id"])
-    got = ensure_batch_template(hub, author, releaser)
-    if got["status"] == "released":
-        remember(hub, got["template"])
-    return got
+    return ensure_batch_template(hub, author, releaser)

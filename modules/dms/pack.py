@@ -482,6 +482,27 @@ GUARDS = dict(lib.templates.GUARDS)   # noqa: F821
 GUARDS.update(lib.folders.GUARDS)   # noqa: F821
 STANDINS = dict(lib.templates.STANDINS)   # noqa: F821
 
+# What an action's params are, as a literal (read with ``ast`` where the code is not run; the shape docs/plans/actions-editor.md
+# gives: field specs of nova/fields.py). Only the actions that take params from a workflow's edge are declared here.
+ACTION_PARAMS = {
+    "dms.make-package": [
+        {"name": "template", "label": "Template", "type": "string", "required": True,
+         "help": "the template a package is made from: Template/<id>, its key, or its title (a released one first); or {{record.<field>}}"},
+        {"name": "into", "label": "Where it is kept", "type": "string", "required": True,
+         "help": "a document space or folder: its reference, key or name, or a path such as SBIR documents/Proposals (the space, then folders); or {{record.<field>}}"},
+        {"name": "make_folders", "label": "Make the folders of the path", "type": "boolean",
+         "help": "make a folder of the path that is not there (never the space); without it the package is not made and the note says why"},
+        {"name": "keeper", "label": "Who holds it", "type": "member",
+         "help": "a member, or {{record.<field>}} naming one; a list is tried in order, the first active member holds it. None: the one who started the run"},
+        {"name": "title", "label": "Title of the package", "type": "string",
+         "help": "defaults to the record's title (what its page is called); or {{record.<field>}} and words around it"},
+        {"name": "link", "label": "Record field for the package", "type": "string",
+         "help": "the run's record's reference field the package is written to; a record that already names one is left as it is"},
+        {"name": "note", "label": "Record field for the note", "type": "string",
+         "help": "the run's record's text field that says 'No document package was made: <why>' (or what the making left out); empty when all went well"},
+    ],
+}
+
 
 def demo(hub) -> None:
     """Demo only: the organization's policy owners hold the module's roles, and there is one released procedure."""

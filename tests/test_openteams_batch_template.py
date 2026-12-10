@@ -72,7 +72,7 @@ def test_outside_a_demo_it_is_a_draft_and_never_released_by_the_code(team):
         tpl(team).ensure_batch_template(team, M(team, "priya"), M(team, "priya"))
 
 
-def test_the_demo_releases_it_with_two_different_people_and_names_it_in_the_settings(demo):
+def test_the_demo_releases_it_with_two_different_people_and_the_workflow_finds_it_by_its_title(demo):
     got = tpl(demo).ensure_demo_batch_template(demo, "priya")
     assert got["made"] is False and got["status"] == "released"      # the demo install made it already: found, not made again
     (t,) = templates(demo)
@@ -80,10 +80,7 @@ def test_the_demo_releases_it_with_two_different_people_and_names_it_in_the_sett
     info, why = dms_lib(demo).folders.released_revision(demo, M(demo, "priya"), ref(t))
     assert why == "" and info["signature"]["by"] != t["keeper"] and info["signature"]["valid"]
     assert len([d for d in demo.records.search("Document", limit=None)]) == 1
-    assert demo.pack.scripts.sbir_config.settings(demo)["batch_template"] == ref(t)
-    # the organization's own setting wins over the demo's
-    demo.db.set_setting("organization_local", {"sbir": {**demo.organization["sbir"], "batch_template": "Template/other"}})
-    assert demo.pack.scripts.sbir_config.settings(demo)["batch_template"] == "Template/other"
+    assert dms_lib(demo).folders.find_template(demo, "SBIR monthly batch") == (ref(t), "")   # what the batch workflow's dms.make-package finds by its title
 
 
 def test_a_draft_left_by_an_operator_is_released_later_by_asking_for_it(team):

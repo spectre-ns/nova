@@ -448,6 +448,186 @@ def act_template_from_folder(engine, run, step, params, actor):
             "summary": _words(result, f"{_name(hub, template)} made from {_name(hub, folder)}")}
 
 
+# ------------------------------------------------------------------------------------------ dms.make-package, from any workflow
+NO_PACKAGE = "No document package was made"
+
+
+def _plain(text) -> str:
+    return " ".join(str(text or "").split())
+
+
+def _is(hub, ref: str, rtype: str) -> bool:
+    """Whether ``ref`` names a record of type ``rtype`` (or one that extends it)."""
+    head = ref.split("/", 1)[0]
+    return "/" in ref and hub.record_type(head) is not None and hub.is_a(head, rtype)
+
+
+def find_template(hub, named) -> tuple[str | None, str]:
+    """``(ref, "")`` of the Template ``named`` (``Template/<id>``, its key, or its title), else ``(None, why)`` in words. A title
+    finds a released template before any other (the first by id among equals); a withdrawn one is never found."""
+    if hub.record_type("Template") is None:
+        return None, "this organization has no templates"
+    text = _plain(_ref(named))
+    if not text:
+        return None, "no template is named"
+    if _is(hub, text, "Template"):
+        return (text, "") if hub.records.read(*text.split("/", 1)) else (None, f"the template {text} is not there")
+    found = hub.find_key(None, text)
+    if found and _is(hub, str(found.get("ref", "")), "Template"):
+        return found["ref"], ""
+    rows = [t for t in hub.records.search("Template", limit=None)
+            if _plain(t.get("title")).casefold() == text.casefold() and t.get("status") != "withdrawn"]
+    if not rows:
+        return None, f"there is no template called “{text}”"
+    rows.sort(key=lambda t: (t.get("status") != "released", str(t["id"])))
+    return f"Template/{rows[0]['id']}", ""
+
+
+def _space_named(hub, text: str) -> str | None:
+    found = hub.find_key(None, text)
+    if found and str(found.get("ref", "")).startswith("DocumentSpace/"):
+        return found["ref"]
+    for sp in sorted(hub.records.search("DocumentSpace", limit=None), key=lambda r: str(r.get("id"))):
+        if _plain(sp.get("name")).casefold() == text.casefold():
+            return f"DocumentSpace/{sp['id']}"
+    return None
+
+
+def _folder_in(hub, container: str, name: str) -> str | None:
+    """The folder called ``name`` kept directly in ``container`` (the first by id among equals)."""
+    owned = hub.owned_directly(container)
+    kids = [ref for ref, rec in (hub.records.read_many(owned) if owned else {}).items()
+            if ref.startswith("DocumentFolder/") and _plain(rec.get("title")).casefold() == name.casefold()]
+    return min(kids, key=lambda r: r.split("/", 1)[1]) if kids else None
+
+
+def find_container(hub, where, maker: dict, run_id, make_folders: bool) -> tuple[str | None, str]:
+    """``(ref, "")`` of the document space or folder ``where`` names, else ``(None, why)`` in words. ``where``: a reference
+    (``DocumentFolder/<id>``), a key, a space's name or key, a folder's name when only one folder has it, or a path
+    ``Space/Folder/Folder`` (the space by name or key, then folders by title). A folder of a path that is not there is made
+    under the one before it, by ``maker`` and in the run's savepoint, when ``make_folders``; a space is never made."""
+    text = _plain(_ref(where))
+    if not text:
+        return None, "no place is named for the package"
+    if _is(hub, text, "DocumentSpace") or _is(hub, text, "DocumentFolder"):
+        return (text, "") if hub.records.read(*text.split("/", 1)) else (None, f"{text} is not there")
+    found = hub.find_key(None, text)
+    if found and str(found.get("ref", "")).startswith(("DocumentSpace/", "DocumentFolder/")):
+        return found["ref"], ""
+    parts = [p for p in (_plain(x) for x in text.split("/")) if p]
+    here = _space_named(hub, parts[0])
+    if here is None and len(parts) == 1:
+        named = [f"DocumentFolder/{r['id']}" for r in hub.records.search("DocumentFolder", limit=None)
+                 if _plain(r.get("title")).casefold() == parts[0].casefold()]
+        if len(named) == 1:
+            return named[0], ""
+        if named:
+            return None, f"more than one folder is called “{parts[0]}”: name its space too (Space/{parts[0]})"
+    if here is None:
+        return None, f"there is no document space called “{parts[0]}”"
+    for name in parts[1:]:
+        nxt = _folder_in(hub, here, name)
+        if nxt is None:
+            if not make_folders:
+                return None, f"there is no folder called “{name}” in {_name(hub, here)} (make_folders makes it)"
+            made = hub.create_record(maker, "DocumentFolder", {"title": name[:200], **_in(here)}, run_id=run_id)
+            nxt = f"DocumentFolder/{made['id']}"
+        here = nxt
+    return here, ""
+
+
+def _keeper_of(hub, named, run: dict, actor: dict) -> str:
+    """Who holds the package: the first of ``named`` (one member, or a list tried in order) who is an active member, else
+    the one who started the run, else the one acting."""
+    for v in (named if isinstance(named, list) else [named]):
+        mid = _member(v).strip()
+        row = hub.db.members.get(mid) if mid else None
+        if row and row.get("status") == "active":
+            return mid
+    for mid in (str(run.get("started_by") or ""), str(actor.get("id") or "")):
+        row = hub.db.members.get(mid) if mid else None
+        if row and row.get("status") == "active":
+            return mid
+    return str(run.get("started_by") or actor["id"])
+
+
+def _find_package(hub, where: str, tpl: str, title: str, by: str, link: str) -> str | None:
+    """A package called ``title`` made from ``tpl`` already in ``where`` (by any run), else None. Refused in words when another
+    record has it in its ``link`` field."""
+    for ref in _same_name(hub, "DocumentPackage", where, title, tpl):
+        for row in (hub.db.links.find({"to_ref": ref, "rel": link}) if link else []):
+            if row["from_ref"] != by:
+                raise ValueError(f"a package called {title} made from that template is already there, for another record")
+        return ref
+    return None
+
+
+def _make_package(engine, run, step, params, actor, ref: str, rec: dict) -> tuple[str, list[str]]:
+    """The package for the run's record (found or made) and what the making left out. Raises ValueError, in words."""
+    hub = engine.hub
+    tpl, why = find_template(hub, params.get("template"))
+    if tpl is None:
+        raise ValueError(why)
+    where, why = find_container(hub, params.get("into"), actor, run["id"], params.get("make_folders") is True)
+    if where is None:
+        raise ValueError(why)
+    title = _plain(params.get("title") or (hub.title(rec) if rec else ""))
+    if not title:
+        raise ValueError("the package has no title")
+    keeper = _keeper_of(hub, params.get("keeper"), run, actor)
+    # the template is read as the one who will hold the package (a workflow's own automation reads nothing)
+    as_keeper = {**run, "started_by": keeper}
+    info, why = released_revision(hub, _starter(hub, as_keeper, actor), tpl)
+    if info is None:
+        raise ValueError(why)
+    found = _find_package(hub, where, tpl, title, ref, str(params.get("link") or ""))
+    if found:
+        return found, []
+    made = act_use_template(engine, as_keeper, step, {"template": tpl, "where": where, "title": title, "keeper": keeper}, actor)
+    return str(made["package"]), list(made.get("gaps") or [])
+
+
+def act_make_package(engine, run, step, params, actor):
+    """``dms.make-package``: makes a document package from a released template. Any workflow's edge may use it: the template, the
+    place, the holder and the title are params (``ACTION_PARAMS`` in pack.py), not decided in code.
+
+    It never fails the record's workflow: a template that is missing or not released, a place that is not there, or anything
+    else the module refuses is said in words (``note``: "No document package was made: ...") and the workflow goes on. It
+    makes one package once: a record that already names its package in ``link`` is left as it is, and a package of the same
+    title made from the same template in the same place is found and linked, never made twice. All of it is in a savepoint:
+    a package made halfway is undone."""
+    hub = engine.hub
+    ref = str(run.get("record") or "")
+    rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
+    link, note = str(params.get("link") or "").strip(), str(params.get("note") or "").strip()
+    have = _ref((rec or {}).get(link)) if link and rec else ""
+    if have and hub.records.read(*have.split("/", 1)) is not None:
+        return {"package": have, "made": False, "summary": "Its document package is already there: nothing was made."}
+    say: dict = {}
+    try:
+        with hub.db:
+            package, gaps = _make_package(engine, run, step, params, actor, ref, rec or {})
+        if link:
+            say[link] = {"reference": package}
+        if note:
+            say[note] = f"The document package was made, but: {' '.join(gaps)}" if gaps else ""
+        out = {"package": package, "made": True, "gaps": gaps, "reference": package,
+               "summary": f"Made its document package ({hub.key_of(package) or package})."}
+    except Exception as exc:  # noqa: BLE001 - the workflow goes on without it, and says why
+        problems = getattr(exc, "problems", None)
+        why = _plain(" ".join(problems) if problems else exc)
+        said = f"{NO_PACKAGE}: {why[:300].rstrip('.')}."
+        if note:
+            say[note] = said
+        out = {"package": None, "made": False, "summary": said}
+    if say and rec is not None:
+        try:
+            hub.update_record(actor, ref, say, run_id=run.get("id"))
+        except Exception as exc:  # noqa: BLE001 - the answer still says it; the record is not held up
+            out["summary"] += f" (It could not be written on the record: {_plain(exc)[:120]}.)"
+    return out
+
+
 def start_guard_use(values, ctx, hub=None) -> list[str]:
     """``trigger.start_guard`` of dms-use-template: said in words before anything is made."""
     out = []
@@ -486,5 +666,6 @@ def start_guard_from_folder(values, ctx, hub=None) -> list[str]:
     return out
 
 
-ACTIONS = {"dms.use-template": act_use_template, "dms.template-from-folder": act_template_from_folder}
+ACTIONS = {"dms.use-template": act_use_template, "dms.template-from-folder": act_template_from_folder,
+           "dms.make-package": act_make_package}
 GUARDS = {"dms.use-template-start": start_guard_use, "dms.folder-template-start": start_guard_from_folder}

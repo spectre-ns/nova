@@ -17,7 +17,15 @@
       {
         "id": "package",
         "title": "Make the proposal's document package from its released template",
-        "action": "openteams.sbir-make-package"
+        "action": "dms.make-package",
+        "params": {
+          "template": "SBIR proposal template",
+          "into": "SBIR documents/Proposals",
+          "keeper": "{{record.sme}}",
+          "title": "{{record.topic_number}} {{record.title}}",
+          "link": "package",
+          "note": "package_note"
+        }
       },
       {
         "id": "from-sme-review",

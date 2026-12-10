@@ -1,6 +1,6 @@
 {
   "base": "base",
-  "requires": ["wiki>=14", "dms>=15"],
+  "requires": ["wiki>=14", "dms>=17"],
   "leave_out": {
     "remark": [
       "What this organization does not run of the modules it uses: never installed (not active, not offered, started by nothing),",
@@ -57,10 +57,7 @@
       ],
       "max_topics": 30,
       "lead": "priya",
-      "space": "SBIR opportunities",
-      "batch_template": "",
-      "proposal_template": "",
-      "document_space": "SBIR documents"
+      "space": "SBIR opportunities"
     }
   },
   "internet": {

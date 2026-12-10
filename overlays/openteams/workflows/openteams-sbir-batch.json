@@ -17,7 +17,15 @@
       {
         "id": "package",
         "title": "Make the batch's document package from its released template",
-        "action": "openteams.sbir-make-package"
+        "action": "dms.make-package",
+        "params": {
+          "template": "SBIR monthly batch",
+          "into": "SBIR documents/Monthly reviews",
+          "keeper": "{{record.keeper}}",
+          "title": "{{record.title}}",
+          "link": "package",
+          "note": "package_note"
+        }
       }
     ]
   },

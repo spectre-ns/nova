@@ -65,7 +65,7 @@ def ensure_space(hub, actor, cfg: dict, owner: str = "") -> dict:
     name = cfg["space"]
     if re.fullmatch(r"[A-Z]+-\d+", name):
         raise ValueError(f"[organization.sbir] space names {name!r}, a key that is not there: name the space by its name, or make it")
-    return hub.create_record(actor, "WikiSpace", {"name": name[:100], "description": SPACE_LINE.format(documents=cfg["document_space"])})
+    return hub.create_record(actor, "WikiSpace", {"name": name[:100], "description": SPACE_LINE.format(documents=f"{cfg['name']} documents")})
 
 
 def under(space: dict) -> dict:

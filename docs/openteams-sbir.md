@@ -50,13 +50,12 @@ sees the batches and proposals in it, in the tree, in a search, in a title link 
 ```
 
 - `name` begins each batch's title; `space` is a wiki space (name or key) each month's batch goes in, made when it is not there.
-- `batch_template`, `proposal_template`, `document_space`: when a batch is opened and when a proposal is made, a document package
-  is made from a released template (the document control module's "Use this template") in the document space `document_space`
-  (name or key; "SBIR documents" when none), held by the batch's lead or the proposal's SME, and named in the record's `package`.
-  The templates are `Template/<id>`; with none set, the Template titled "SBIR monthly batch" and the one titled "SBIR proposal
-  template" are used. A template that is not there or not released, or a space that is not there, makes no package: the record's
-  `package_note` says why and the batch or proposal goes on. A proposal's package is kept in the space beside its batch's, never
-  inside it (a package is not kept in another).
+- Document packages are not a setting. The start edge of `openteams-sbir-batch` and of `openteams-sbir-proposal` runs the document control
+  module's `dms.make-package` with params that say what is made, where and for whom: the batch's from the Template "SBIR monthly batch" into
+  `SBIR documents/Monthly reviews`, held by the batch's keeper; the proposal's from "SBIR proposal template" into `SBIR documents/Proposals`,
+  held by its SME (with none, whoever started the run); each is named in the record's `package`, and a package that cannot be made leaves a
+  `package_note` that says why (a template that is not there or not released, a space or folder that is not there) and the work goes on. To
+  change any of it, change the params in the workflow. The demo makes the space and its two folders.
 - `stand_in`: true in a demo (no call is made; the overlay makes invented topics numbered `DEMO`).
 - `lead`: who keeps each month's review (a person holding `sbir-lead`). There is no setting for what the company has done:
   the analyst draws on the company's controlled documents (below).

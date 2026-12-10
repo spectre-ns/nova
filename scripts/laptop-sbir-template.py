@@ -64,8 +64,6 @@ def main(argv=None) -> int:
     except (Invalid, Denied) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 1
-    if got["status"] == "released":
-        mod.remember(hub, got["template"])
     print(f"batch template: {'made' if got['made'] else 'found'} {got['template']} ({got['status']}), "
           f"{1 if got['document'] else 0} document {got['document'] or '-'}")
     return 0

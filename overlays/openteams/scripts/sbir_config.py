@@ -12,9 +12,6 @@ The organization's table, as an overlay sets it::
     max_topics = 30                                   # the most a batch holds
     lead = "priya"                                    # the member who leads each month's review (a person who holds sbir-lead)
     space = "SBIR opportunities"                      # the wiki page (title or key) each month's batch goes under; made, published, when not there
-    batch_template = ""                               # the Template (dms) a month's document package is made from, as Template/<id>; empty: the one titled "SBIR monthly batch" (a demo's own is found when this is empty)
-    proposal_template = ""                            # the same for a proposal's package, as Template/<id>; empty: the one titled "SBIR proposal template"
-    document_space = "SBIR documents"                 # the document space (dms, by name or key) the packages are kept in, one for each batch and proposal; "<name> documents" when none
 
 Nothing here reads the network or the database beyond ``hub.organization``."""
 
@@ -27,7 +24,6 @@ MAX_TOPICS = 200            # the topics table holds at most this many rows
 DEFAULT_TOPICS = 30
 NAME = "SBIR"               # begins each batch's title, when the setting names none
 SPACE = "{name} opportunities"   # the wiki page the batches sit under, when the organization names none
-DOCUMENT_SPACE = "{name} documents"   # the document space the packages of batches and proposals are kept in, when the organization names none
 PAGE_ROWS = 25              # solicitations asked for at a time (the API allows up to 50)
 MIN_ROWS = 5
 MAX_PAGES = 40              # pages read for one agency: a loop that never ends is no month's work
@@ -90,12 +86,9 @@ def settings(hub) -> dict:
         raise ValueError(f"[organization.sbir] max_topics is a whole number from 1 to {MAX_TOPICS}")
     lead = str(raw.get("lead") or "").strip()
     name = " ".join(str(raw.get("name") or NAME).split())[:40] or NAME
-    template = str(raw.get("batch_template") or "").strip() or str((hub.db.get_setting("sbir_templates", {}) or {}).get("batch_template") or "")
-    proposal = str(raw.get("proposal_template") or "").strip() or str((hub.db.get_setting("sbir_templates", {}) or {}).get("proposal_template") or "")
-    return {"name": name, "api": api, "batch_template": template, "proposal_template": proposal, "stand_in": raw.get("stand_in") is True, "agencies": _words(raw, "agencies"),
+    return {"name": name, "api": api, "stand_in": raw.get("stand_in") is True, "agencies": _words(raw, "agencies"),
             "programs": [p.upper() for p in _words(raw, "programs")], "keywords": _words(raw, "keywords"),
-            "max_topics": most, "lead": lead, "space": " ".join(str(raw.get("space") or SPACE.format(name=name)).split()),
-            "document_space": " ".join(str(raw.get("document_space") or DOCUMENT_SPACE.format(name=name)).split())}
+            "max_topics": most, "lead": lead, "space": " ".join(str(raw.get("space") or SPACE.format(name=name)).split())}
 
 
 def month_of(hub) -> str:

@@ -265,7 +265,7 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
     assert "sbir" not in [x.id for x in m.modules] and [x.id for x in m.modules] == ["wiki", "dms"]
     assert {"SbirBatch", "SbirProposal"} <= set(m.type_sources) and {"openteams-sbir-batches", "openteams-sbir-proposals"} <= set(m.view_sources)
     sbir = {a for a in m.actions if a.startswith("openteams.sbir-")}
-    assert sbir == {"openteams.sbir-open-batch", "openteams.sbir-load-export", "openteams.sbir-stop-collecting", "openteams.sbir-make-package", "openteams.sbir-keep-review",
+    assert sbir == {"openteams.sbir-open-batch", "openteams.sbir-load-export", "openteams.sbir-stop-collecting", "openteams.sbir-keep-review",
                     "openteams.sbir-keep-application", "openteams.sbir-accept-batch", "openteams.sbir-tell"}
     assert {"openteams-sbir-review", "openteams-sbir-application", "openteams.sbir-start"} <= set(m.guards)
     assert {"openteams-sbir-review", "openteams-sbir-application"} <= set(m.standins)
@@ -975,30 +975,42 @@ def test_accept_makes_a_proposal_for_each_assigned_topic_with_its_sme_and_the_ba
     assert sorted(k["id"] for k in kids) == sorted([one["id"], two["id"]]) and {k["resourceType"] for k in kids} == {"SbirProposal"}
 
 
-def test_a_released_template_makes_the_batch_s_and_each_proposal_s_package_in_the_document_space_once_and_the_record_links_it(firm):
+def _released_proposal_template(firm, lb) -> str:
+    """A released template titled "SBIR proposal template" (the workflow finds it by that title): written by Priya, released by Ethan."""
+    made = lb.templates.ensure_batch_template(firm, firm.member("priya"))["template"]
+    firm.update_record(firm.member("priya"), made, {"title": "SBIR proposal template"})
+    assert lb.templates._walk(firm, made, firm.member("priya"), firm.member("ethan")) == "released"
+    return made
+
+
+def test_a_released_template_makes_the_batch_s_and_each_proposal_s_package_in_their_folders_once_and_the_record_links_it(firm):
     from nova import schema
     lb = firm._lib
-    tpl = lb.templates.ensure_batch_template(firm, firm.member("priya"), firm.member("ethan"))["template"]   # written by Priya, released by Ethan
-    space = lb.packages.ensure_space(firm, firm.member("ethan"), lb.config.settings(firm))
+    proposal_tpl = _released_proposal_template(firm, lb)
+    tpl = lb.templates.ensure_batch_template(firm, firm.member("priya"), firm.member("ethan"))["template"]   # "SBIR monthly batch": written by Priya, released by Ethan
+    assert tpl != proposal_tpl
+    space = lb.demo.ensure_document_space(firm, firm.member("ethan"))
     assert firm.records.read(*space.split("/", 1))["name"] == "SBIR documents"
-    settings_with(firm, proposal_template=tpl)       # the proposals' own template is named in the settings (here the same one)
+    folders = {r["title"]: f"DocumentFolder/{r['id']}" for r in firm.records.search("DocumentFolder", limit=None)}
+    assert set(folders) == {"Monthly reviews", "Proposals"}
     ref = proposed(firm, ("DEMO-C01-01", "DEMO-N02-01"), ("ethan", "chloe"))
     b = read(firm, ref)
     assert not b.get("package_note"), b.get("package_note")
     pkg = schema.ref_of(b["package"])
     made = read(firm, pkg)
     assert b["status"] == "closed" and not b.get("package_note") and made["title"] == b["title"] and made["keeper"] == "priya"
-    assert schema.ref_of(made["made_from"]) == tpl and schema.ref_of(made["owned_by"]) == space and not made.get("parent")
+    assert schema.ref_of(made["made_from"]) == tpl and schema.ref_of(made["owned_by"]) == folders["Monthly reviews"]
     one, two = proposal(firm, "DEMO-C01-01"), proposal(firm, "DEMO-N02-01")
     for rec, sme in ((one, "ethan"), (two, "chloe")):
         mine = read(firm, schema.ref_of(rec["package"]))
         assert mine["title"] == firm.title(rec) and mine["keeper"] == sme and not rec.get("package_note")
-        assert schema.ref_of(mine["owned_by"]) == space and not mine.get("parent")   # beside the batch's, never inside it
+        assert schema.ref_of(mine["made_from"]) == proposal_tpl and schema.ref_of(mine["owned_by"]) == folders["Proposals"]   # beside the batch's, never inside it
     assert len({pkg, schema.ref_of(one["package"]), schema.ref_of(two["package"])}) == 3
     assert len(firm.records.search("DocumentPackage", limit=None)) == 3
-    # run again, as a retry or a restart of the batch's run does: nothing more is made
+    # run again, as a retry or a restart of the batch's run does: the record names its package, so nothing more is made
     run = run_of(firm, ref, "openteams-sbir-batch")
-    out = firm.pack.actions["openteams.sbir-make-package"](firm.engine, run, SimpleNamespace(id="package"), {}, firm.engine.automation_actor(run))
+    params = {"template": "SBIR monthly batch", "into": "SBIR documents/Monthly reviews", "keeper": "priya", "link": "package", "note": "package_note"}
+    out = firm.pack.actions["dms.make-package"](firm.engine, run, SimpleNamespace(id="package"), params, firm.engine.automation_actor(run))
     assert out["made"] is False and out["package"] == pkg and len(firm.records.search("DocumentPackage", limit=None)) == 3
 
 
@@ -1012,7 +1024,7 @@ def test_a_missing_or_unreleased_template_or_space_leaves_a_note_and_the_batch_a
     # a template that is only a draft is not made from; the note says so
     firm.engine._now = datetime(2027, 1, 1, 9, 0)
     lb.templates.ensure_batch_template(firm, firm.member("priya"))
-    lb.packages.ensure_space(firm, firm.member("ethan"), lb.config.settings(firm))
+    lb.demo.ensure_document_space(firm, firm.member("ethan"))
     firm.engine.start(firm.member("priya"), "openteams-sbir-monthly")
     second = [x for x in batches(firm) if x["period"] == "2027-01"][0]
     assert not second.get("package") and "no released revision" in second["package_note"] and second["status"] == "pending"

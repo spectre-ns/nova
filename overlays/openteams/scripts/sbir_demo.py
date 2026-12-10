@@ -1,6 +1,6 @@
 """The SBIR demo: the SBIR space and the agencies, and the roles in a demo that holds none. It makes no company material: the
 analyst draws on the company's own controlled documents, which a person loads, and a fresh demo has none (the analyst says so).
-The month's summary is an invented Word template, released at once by two different people (sbir_templates.py), and the document space the batches' packages are made in (sbir_packages.py). No batch is made: the lead starts the month's from the SBIR space (the monthly workflow), and it runs as a real month does,
+The month's summary is an invented Word template, released at once by two different people (sbir_templates.py), and the document space "SBIR documents" with its folders Monthly reviews and Proposals, where the workflows' dms.make-package puts each package. No batch is made: the lead starts the month's from the SBIR space (the monthly workflow), and it runs as a real month does,
 collected from the stand-in. Made only where the organization says ``stand_in = true`` in ``[organization.sbir]`` (nothing
 is read from SBIR.gov then), and only for what an organization has: it reaches its people by role and returns when it cannot."""
 
@@ -31,6 +31,27 @@ def _grant(hub, role: str, people: list[dict]) -> None:
         hub.authz.write([(f"role:{role}", "assignee", member_ref(m["id"])) for m in people])
 
 
+DOCUMENT_SPACE = "SBIR documents"
+DOCUMENT_FOLDERS = ("Monthly reviews", "Proposals")   # the places the batch and proposal workflows name in their ``into``
+
+
+def ensure_document_space(hub, maker: dict) -> str:
+    """The document space "SBIR documents" and its two folders, each found or made by ``maker`` (a document controller): the
+    places ``openteams-sbir-batch`` and ``openteams-sbir-proposal`` say their packages go. Returns the space's ref."""
+    space = next((f"DocumentSpace/{r['id']}" for r in sorted(hub.records.search("DocumentSpace", limit=None), key=lambda r: str(r["id"]))
+                  if " ".join(str(r.get("name") or "").split()) == DOCUMENT_SPACE), None)
+    if space is None:
+        made = hub.create_record(maker, "DocumentSpace", {
+            "name": DOCUMENT_SPACE, "description": "The documents made for each SBIR batch and proposal from its template, one package each."})
+        space = f"DocumentSpace/{made['id']}"
+    have = {" ".join(str(r.get("title") or "").split()) for r in hub.records.search("DocumentFolder", limit=None)
+            if (r.get("owned_by") or {}).get("reference") == space}
+    for name in DOCUMENT_FOLDERS:
+        if name not in have:
+            hub.create_record(maker, "DocumentFolder", {"title": name, "owned_by": {"reference": space}})
+    return space
+
+
 def make(hub) -> None:
     lb = scripts   # noqa: F821
     try:
@@ -52,4 +73,4 @@ def make(hub) -> None:
     lb.sbir_templates.ensure_demo_batch_template(hub, lead["id"])   # the invented monthly summary template, released by two people (dms 15)
     maker = next(iter(_holders(hub, "document-controller")), None)
     if maker is not None:   # the document space each batch's package is kept in (a document controller makes a space)
-        lb.sbir_packages.ensure_space(hub, maker, cfg)
+        ensure_document_space(hub, maker)
