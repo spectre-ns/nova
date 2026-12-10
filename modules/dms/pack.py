@@ -501,6 +501,12 @@ ACTION_PARAMS = {
         {"name": "note", "label": "Record field for the note", "type": "string",
          "help": "the run's record's text field that says 'No document package was made: <why>' (or what the making left out); empty when all went well"},
     ],
+    "dms.fill-document": [
+        {"name": "document", "label": "Document", "type": "string",
+         "help": "the draft whose own Word file is filled: Document/<id>, or {{run.record}} (the run's record when not given)"},
+        {"name": "values", "label": "Values", "type": "text", "required": True,
+         "help": "a JSON object keyed by each fill-in field's tag, with the words to write (a tag left out, or \"\", stays as it is); or {{step.values}} of a step that supplied them"},
+    ],
 }
 
 

@@ -3,7 +3,7 @@
     "Started by hand on a released template (its page offers it to a document author): it makes a document package in the place",
     "chosen, with the template's folders and documents as the last released revision had them, each a new draft, held by the person",
     "picked. Nothing is changed in the template. A template that has no released revision is refused in words (the start guard).",
-    "Filling the Word and Excel fields of what was made comes in a later step; the files made from a .dotx or .xltx are marked."
+    "The files made from a .dotx or .xltx are marked to fill (to_fill): a Word one is filled in place by Fill in its fields (dms-document-fill) on its page, or by dms.fill-document from any workflow's edge; an Excel one is not filled yet."
   ],
   "id": "dms-use-template",
   "title": "Use this template",

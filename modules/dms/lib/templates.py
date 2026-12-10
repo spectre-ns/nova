@@ -3,6 +3,10 @@ Collabora and filed as a new draft document. This file holds what the dms-templa
 guard, the action that reads the template's fields, the guard on the values a person or an agent gives, the action
 that fills the file and files the draft, and the stand-in answer.
 
+A document made from a template (a package's copy, marked ``to_fill``) is filled where it stands: the dms-document-fill
+workflow reads the draft's own fields, a person or an agent holding document-author gives their values, and
+``dms.fill-document`` writes them into the draft's own file, which any workflow's edge may also call.
+
 Collabora is the core's (``nova.integrations.collabora``); what a template is, who may fill one and where the result
 goes is this module's."""
 
@@ -198,9 +202,10 @@ def act_fields(engine, run, step, params, actor):
     return got
 
 
-def parse_values(raw, tags: list[str]) -> tuple[dict | None, list[str]]:
+def parse_values(raw, tags: list[str], partial: bool = False) -> tuple[dict | None, list[str]]:
     """The answer (a JSON object, as text or already one) against the template's tags: ``(values, problems)``. An
-    unknown tag and a missing tag are each named; a value may be long, and ``""`` leaves its field blank."""
+    unknown tag and a missing tag are each named (with ``partial``, a missing tag is left as it is, not named); a value
+    may be long, and ``""`` leaves its field blank."""
     if isinstance(raw, dict):
         got = raw
     else:
@@ -219,7 +224,7 @@ def parse_values(raw, tags: list[str]) -> tuple[dict | None, list[str]]:
         problems.append(f"These are not fields of the template: {', '.join(map(str, unknown))} "
                         f"(its fields are {', '.join(tags)}).")
     missing = [t for t in tags if t not in got]
-    if missing:
+    if missing and not partial:
         problems.append(f'No value for: {", ".join(missing)} (give "" to leave a field blank).')
     bad = [k for k, v in got.items() if k in tags and (isinstance(v, (bool, list, dict)) or v is None)]
     if bad:
@@ -276,6 +281,113 @@ def act_fill(engine, run, step, params, actor):
             "summary": f"Filled {hub.short_title(doc)} and filed {ref} as a draft."}
 
 
+# ------------------------------------------------------------------------------------------ a draft's own fields
+def document_problems(hub, doc: dict | None) -> list[str]:
+    """Why ``doc`` (a Document record) is not a draft whose own fields can be filled in place now, in words; [] when it can.
+    Only a draft is changed (a document in review or in force is what was approved), only a Word document (.docx), and
+    never a template (a template is filled into a new document, and keeps its fields); nothing is filled where Collabora is
+    not set up."""
+    if doc is None:
+        return ["There is no such document."]
+    name = hub.short_title(doc)
+    if doc.get("status") != "draft":
+        return [f"{name} is {doc.get('status') or 'new'}, not a draft: only a draft's own file is filled in."]
+    if doc.get("template"):
+        return [f"{name} is a template: it is filled into a new document (Fill a document template), and keeps its fields."]
+    att = doc.get("file") if isinstance(doc.get("file"), dict) else None
+    if not att or not att.get("blob"):
+        return [f"{name} has no file: a Word document (.docx) with fill-in fields is filled."]
+    if _ext(att) != "docx":
+        return [f"{name}'s file is not a Word document (.docx): only a Word document's fields are filled in place."]
+    if not _cool().convert_url():
+        return [_cool().NOT_CONFIGURED]
+    return []
+
+
+def _own(hub, ref: str) -> tuple[dict, bytes]:
+    """The draft (a Document) and its file's bytes, or a ValueError in words."""
+    ref = _ref(ref)
+    doc = hub.records.read(*ref.split("/", 1)) if ref.startswith("Document/") else None
+    problems = document_problems(hub, doc)
+    if problems:
+        raise ValueError(problems[0])
+    got = hub.db.get_file(doc["file"]["blob"])
+    if got is None:
+        raise ValueError(f"{hub.short_title(doc)}'s file is not there.")
+    return doc, got[0]
+
+
+def fields_left(data: bytes) -> list[str]:
+    """The tags of the fill-in fields of a Word document that still show their placeholder (still to be filled): none when
+    every field holds words. Read from the document part itself, so no call is made to Collabora."""
+    try:
+        flat = lib.office_flip   # noqa: F821
+        zf = flat.open_zip(data)
+        xml = flat.xml_text(zf, flat.main_part(zf, "word/document.xml")) or ""
+    except (lib.office_flip.OfficeError, zipfile.BadZipFile, OSError, ValueError):   # noqa: F821
+        return []
+    wc = lib.word_controls   # noqa: F821
+    return list(dict.fromkeys(c.tag for c in wc.scan(xml)
+                              if c.tag and c.kind in wc.FILL_IN and re.search(r"<w:showingPlcHdr\b", c.props)))
+
+
+def fill_start_guard(values, ctx, hub=None) -> list[str]:
+    """``trigger.start_guard`` of dms-document-fill: said in words before anything is made. The draft's keeper, or anyone
+    who may write documents, fills it; a draft with no fields left to fill is not offered one."""
+    if hub is None:
+        return []
+    ref = str((ctx.get("run") or {}).get("record") or "")
+    doc = hub.records.read(*ref.split("/", 1)) if ref.startswith("Document/") else None
+    problems = document_problems(hub, doc)
+    if problems:
+        return problems
+    name = hub.short_title(doc)
+    if not doc.get("to_fill"):
+        return [f"{name} has no fields still to fill."]
+    who = str((ctx.get("by") or {}).get("id") or "")
+    try:
+        member = hub.member(who)
+    except Exception:  # noqa: BLE001 - nobody: refused below
+        member = None
+    if member is None or not (doc.get("keeper") == who or hub.may_write(member, "Document")):
+        return [f"Only the keeper of {name}, or someone who may write documents, fills in its fields."]
+    return []
+
+
+def act_document_fields(engine, run, step, params, actor):
+    """``dms.document-fields``: the draft's own fields and its words, for whoever supplies the values."""
+    doc, data = _own(engine.hub, params.get("document") or run.get("record"))
+    got = read_fields(data, "docx")
+    got["summary"] = (f"{engine.hub.short_title(doc)} has {len(got['fields'])} field(s) to fill"
+                      + (f" and {len(got['skipped'])} it leaves alone." if got["skipped"] else "."))
+    return got
+
+
+def act_fill_document(engine, run, step, params, actor):
+    """``dms.fill-document``: fill the fields of a draft Document's own file (``document``, the run's record when not given) with
+    ``values`` (a JSON object keyed by tag; a tag left out, or given as ``""``, stays as it is) through Collabora, replace
+    the draft's file with the filled one (a new version of the document, as a saved edit is) and clear ``to_fill`` once no
+    fill-in field is left showing its placeholder. A document that is not a draft is refused in words."""
+    hub = engine.hub
+    cool = _cool()
+    doc, data = _own(hub, params.get("document") or run.get("record"))
+    controls = cool.structure(data, "docx")
+    tags = list(dict.fromkeys(c["tag"] for c in controls if c["tag"] and c["type"] in cool.FILLABLE))
+    values, problems = parse_values(params.get("values"), tags, partial=True)
+    if problems:
+        raise ValueError(" ".join(problems))
+    made = _fill_controls(data, controls, values)
+    att = doc["file"]
+    new = hub.add_file(actor, "Document", made, att.get("name") or f"{hub.short_title(doc)}.docx", DOCX)
+    left = fields_left(made)
+    ref = f"Document/{doc['id']}"
+    hub.update_record(actor, ref, {"file": new, "to_fill": bool(left)}, run_id=run.get("id"),
+                      comment="Filled in its fields" + (f"; still to fill: {', '.join(left)}." if left else "."))
+    return {"reference": ref, "blob": new["blob"], "left": left,
+            "summary": f"Filled in {hub.short_title(doc)}"
+                       + (f"; {len(left)} field(s) are still to fill ({', '.join(left)})." if left else ": no field is left to fill.")}
+
+
 def standin_values(ctx) -> dict:
     """The stand-in model's values: a short line for each field, from its name. A person or a model writes the real ones."""
     shown = ((ctx.get("context") or {}).get("fields") or {})
@@ -286,6 +398,8 @@ def standin_values(ctx) -> dict:
     return {"answer": {"values": json.dumps(values, ensure_ascii=False)}, "reason": "a line for each field of the template"}
 
 
-ACTIONS = {"dms.template-fields": act_fields, "dms.fill-template": act_fill}
-GUARDS = {"dms-template-values": guard_values, "dms.template-start": start_guard}
-STANDINS = {"dms-template-values": standin_values}
+ACTIONS = {"dms.template-fields": act_fields, "dms.fill-template": act_fill,
+           "dms.document-fields": act_document_fields, "dms.fill-document": act_fill_document}
+GUARDS = {"dms-template-values": guard_values, "dms-document-values": guard_values,
+          "dms.template-start": start_guard, "dms.fill-document-start": fill_start_guard}
+STANDINS = {"dms-template-values": standin_values, "dms-document-values": standin_values}

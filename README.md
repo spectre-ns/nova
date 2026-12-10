@@ -454,7 +454,9 @@ policy owner reviews a module's code and another installs it (`nova module revie
     `template`. Once it is released, a document author starts **Fill a document template** (`dms-template-fill`) on it
     (`docs/dms.md`): a person, or an agent that holds the role, gives the words for each field, Collabora fills the file,
     and the result is filed as a new draft document that names the template, which `dms-document` then reviews and
-    releases. It needs Collabora (`NOVA_COLLABORA_URL` or `NOVA_COLLABORA_CONVERT_URL`).
+    releases. A draft made from a template (marked to be filled) has its own fields filled in place by **Fill in its fields**
+    (`dms-document-fill`, or `dms.fill-document` from any workflow's edge). It needs Collabora (`NOVA_COLLABORA_URL` or
+    `NOVA_COLLABORA_CONVERT_URL`).
   - **Periodic review:** a year after release, `dms-periodic-review` asks its keeper to sign that it is still right
     or to ask for a revision, which the document's own workflow opens. Staff sign that they have read it.
   - **Training:** a document may name who must read it (`trainees`: roles, or people). When a revision comes into

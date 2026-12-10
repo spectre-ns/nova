@@ -94,6 +94,27 @@ Online 26.04): plain text, rich text (its words, without formatting), drop-down,
 text given). A Word file whose properties lack the page and word counts is read by Collabora but its fields are not
 written; Nova converts it once, which adds them, and fills it again.
 
+## Fill in a draft's own fields (version 20)
+
+A document made from a Word template (by **Use this template**, or `dms.make-package` from a workflow) is a draft that keeps
+the template's guidance in its fields and is marked **Fields still to fill** (`to_fill`). Its keeper, or anyone who may write
+documents, starts **Fill in its fields** (`dms-document-fill`) on its page; the button is offered only while the document is a
+draft with that mark. Nothing is made if the document is not a draft, is a template, has no `.docx` file, or Collabora is not
+set up: the start is refused in a sentence.
+
+1. **Its fields are read** (`dms.document-fields`): the same tag, name, kind, count and surrounding words as for a template,
+   from the draft's own file.
+2. **The values are supplied**: a document author, or an agent that holds `document-author` and the skill
+   `dms-document-values`, answers with one JSON object keyed by each field's tag, held to the same check as a template's
+   values (`""` leaves a field as it is).
+3. **The draft is filled in place** (`dms.fill-document`): Collabora writes each field, the draft's file is replaced by the
+   filled one (a new version of the same record, as a saved edit is; nothing is copied and it stays a draft) and the mark clears
+   once no field is left showing its guidance. A field given `""` keeps its guidance, and the mark stays.
+
+`dms.fill-document` may also be called from any workflow's edge, with `document` (the draft; the run's record when not given)
+and `values` (a JSON object keyed by tag; a tag left out stays as it is). It refuses a document that is not a draft, in words.
+Only Word files are filled so far: an Excel copy keeps its mark.
+
 ## Version 11 (from 10)
 
 | Before | Now |

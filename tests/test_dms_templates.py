@@ -752,3 +752,116 @@ def test_a_rich_text_field_that_collabora_handed_back_as_plain_text_alone_in_its
     shared = xml.replace('<w:sdtContent><w:r><w:rPr></w:rPr></w:r>', '<w:sdtContent><w:r><w:rPr></w:rPr></w:r>').replace(
         "<w:p><w:pPr><w:pStyle", "<w:p><w:r><w:t>Scope: </w:t></w:r><w:pPr><w:pStyle")
     assert wc.fill_one(shared, [c for c in wc.scan(shared) if c.tag == "scope"][0], "A\nB") is None  # words beside it: line breaks stay
+
+
+# ------------------------------------------------------------------------------ a draft made from a template fills its own fields
+@pytest.fixture
+def tree(hub):
+    """The document tree helpers' hub (dmstree): sam writes, rana and dr-amara control."""
+    from dmstree import build_dms
+    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    return hub
+
+
+def made_from_template(hub, fake_collabora=True):
+    """A released template "Project brief" (a .dotx) used by sam to make a package: the package's copy of the brief, a draft marked to be
+    filled, as its record."""
+    from dmstree import doc, release as release_template, space, template, use
+    where = space(hub, "Work")
+    t = template(hub, "sam", "Brief pack", space(hub, "Templates"))
+    doc(hub, "sam", "Project brief", t, ("Brief.dotx", brief()))
+    tref = f"Template/{t['id']}"
+    release_template(hub, tref)
+    _, got = use(hub, tref, "Move the clinic", where=where, keeper="sam", who="sam")
+    (ref,) = [r for r in got["to_fill"]]
+    return ref
+
+
+def field_words(hub, ref: str, lib) -> dict:
+    """What each fill-in field of the document's file shows now: {tag: words} (what is still the template's guidance is shown too)."""
+    rec = hub.records.read(*ref.split("/", 1))
+    data, _ = hub.read_file(M(hub, "sam"), ref, rec["file"]["blob"])
+    xml = document_xml(data)
+    return {c.tag: c.shown for c in lib.word_controls.scan(xml)}
+
+
+def dms_lib(hub):
+    return next(m for m in hub.pack.modules if m.id == "dms").module.lib
+
+
+def test_a_package_copy_marked_to_fill_has_its_own_fields_filled_in_place_by_its_keeper_and_the_mark_clears(tree, fake):
+    hub = tree
+    f = fake()
+    sam = M(hub, "sam")
+    ref = made_from_template(hub)
+    lib = dms_lib(hub)
+    before = hub.records.read(*ref.split("/", 1))
+    assert before["to_fill"] is True and before["status"] == "draft" and before["file"]["name"] == "Brief.docx"
+    assert field_words(hub, ref, lib)["theme"] == "Click to enter"
+    run = hub.engine.start(sam, "dms-document-fill", record=ref)
+    shown = hub.engine.run(run["id"])["ctx"]["fields"]
+    assert [x["tag"] for x in shown["fields"]] == ["theme", "owner", "scope"]   # its own fields, read from its own file
+    i = item_for(hub, run, "supply")
+    hub.engine.claim(sam, i)
+    hub.engine.complete(sam, i, {"values": json.dumps({"theme": "Moving the clinic", "owner": "Rana", "scope": "One.\nTwo."})})
+    assert hub.engine.run(run["id"])["status"] == "completed"
+    after = hub.records.read(*ref.split("/", 1))
+    assert after["id"] == before["id"] and after["status"] == "draft" and after["to_fill"] is False   # the same draft, not a copy
+    assert after["file"]["blob"] != before["file"]["blob"] and after["file"]["name"] == "Brief.docx"
+    words = field_words(hub, ref, lib)
+    assert words["theme"] == "Moving the clinic" and words["owner"] == "Rana" and words["scope"] == "One.Two."   # a paragraph for each line
+    data, _ = hub.read_file(sam, ref, after["file"]["blob"])
+    assert document_xml(data).count("showingPlcHdr") == 2   # only the picture and the check box, which are not filled, keep their look
+    assert any(c["path"].endswith("transform-document-structure") for c in f.calls)
+
+
+def test_a_field_left_blank_keeps_the_mark_until_it_is_filled_and_a_filled_draft_is_no_longer_offered_it(tree, fake):
+    hub = tree
+    fake()
+    sam = M(hub, "sam")
+    ref = made_from_template(hub)
+
+    def fill(values: dict):
+        run = hub.engine.start(sam, "dms-document-fill", record=ref)
+        i = item_for(hub, run, "supply")
+        hub.engine.claim(sam, i)
+        hub.engine.complete(sam, i, {"values": json.dumps(values)})
+
+    fill({"theme": "Moving", "owner": "", "scope": ""})
+    got = hub.records.read(*ref.split("/", 1))
+    assert got["to_fill"] is True                                                       # two fields are still showing their guidance
+    fill({"theme": "Moving", "owner": "Rana", "scope": "Points."})
+    got = hub.records.read(*ref.split("/", 1))
+    assert got["to_fill"] is False
+    with pytest.raises(Invalid, match="Project brief has no fields still to fill"):
+        hub.engine.start(sam, "dms-document-fill", record=ref)
+
+
+def test_the_fill_in_is_refused_in_words_on_a_released_document_a_template_and_a_file_that_is_not_word(tree, fake):
+    from dmstree import doc, space
+    hub = tree
+    fake()
+    sam, rana = M(hub, "sam"), M(hub, "rana")
+    lib = dms_lib(hub)
+    where = space(hub, "Held")
+    made = doc(hub, "sam", "In force", where, ("Plain.docx", worksheet()))
+    ref = f"Document/{made['id']}"
+    run = open_run(hub, "dms-document", ref)
+    hub.update_record(sam, ref, {"change_summary": "First issue.", "status": "review"})
+    i = item_for(hub, run, "approve")
+    hub.engine.claim(M(hub, "dr-amara"), i)
+    hub.engine.decide(M(hub, "dr-amara"), i, "approve")
+    assert hub.records.read("Document", made["id"])["status"] == "released"
+    with pytest.raises(ValueError, match=r"In force is released, not a draft: only a draft's own file is filled in"):
+        lib.templates.act_fill_document(hub.engine, {"id": "r", "record": ref}, None, {"values": {"theme": "x"}},
+                                        hub.engine.automation_actor({"workflow_id": "w", "version": 1, "title": "t"}))
+    with pytest.raises(Invalid, match="In force is released, not a draft"):   # and a start is refused in the same words
+        hub.engine.start(sam, "dms-document-fill", record=ref)
+    tpl = doc(hub, "sam", "A template", where, ("T.docx", worksheet()), template=True)
+    problems = lib.templates.document_problems(hub, hub.records.read("Document", tpl["id"]))
+    assert problems == ["A template is a template: it is filled into a new document (Fill a document template), and keeps its fields."]
+    pdf = doc(hub, "sam", "Scan", where, ("Scan.pdf", b"%PDF-1.4 x"))
+    assert "not a Word document (.docx)" in lib.templates.document_problems(hub, hub.records.read("Document", pdf["id"]))[0]
+    bare = doc(hub, "sam", "Nothing attached", where)
+    assert "has no file" in lib.templates.document_problems(hub, hub.records.read("Document", bare["id"]))[0]
+    assert lib.templates.document_problems(hub, None) == ["There is no such document."]

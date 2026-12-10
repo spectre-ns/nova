@@ -1,0 +1,96 @@
+{
+  "remark": [
+    "Started by hand on a draft document that still has fields to fill (to_fill: a copy made from a Word template by Use this",
+    "template or dms.make-package): it never moves the document's status. The values are supplied by a person, or an agent that",
+    "holds the role; the edge out fills the draft's own file in place through Collabora (dms.fill-document), so the draft is",
+    "the same record with a new version, not a new document. Written as states and edges (nova/states.py) whose states are none",
+    "of the document's statuses: they are this run's own stops. One open run for each document."
+  ],
+  "id": "dms-document-fill",
+  "title": "Fill in its fields",
+  "summary": [
+    "A draft document made from a Word template still shows the template's guidance in its fill-in fields. Its keeper, or",
+    "anyone who may write documents, starts this on it: a person, or an agent that holds the role, supplies the value of each",
+    "field, Nova has Collabora fill the draft's own file, and the document then holds the words and is no longer marked as having",
+    "fields to fill, once none is left empty. Its review and release go on as for any draft."
+  ],
+  "record": "Document",
+  "trigger": {
+    "remark": [
+      "Started by hand from a draft's page (offered to a document author while the document is a draft with fields still to fill),",
+      "and refused in words when it is not one, its file is not a Word document, it is a template, the person starting it is not",
+      "its keeper and may not write documents, or Collabora is not set up (the start guard: no run is made)."
+    ],
+    "starters": ["document-author"],
+    "where": "record.status == 'draft' and record.to_fill == true",
+    "where_says": "Only a draft document with fields still to fill is filled in",
+    "one_open_per": "record",
+    "start_guard": "dms.fill-document-start"
+  },
+  "start": {
+    "to": "supplying",
+    "label": "Fill-in started",
+    "do": [
+      {
+        "remark": "the document's own fields and words, read once when it starts: what the doer is given and what the answer is held to",
+        "id": "fields",
+        "title": "Read the document's fields",
+        "action": "dms.document-fields",
+        "params": {
+          "document": "{{run.record}}"
+        }
+      }
+    ]
+  },
+  "state": [
+    {
+      "id": "supplying",
+      "label": "Waiting for the values",
+      "tone": "active",
+      "work": [
+        {
+          "remark": "role: a document author; an agent that holds it and the skill may take it. The answer is held to the document's fields (dms-document-values guard).",
+          "id": "supply",
+          "title": "Supply the values for the document's fields",
+          "kind": "task",
+          "role": "document-author",
+          "skill": "dms-document-values",
+          "risk": "low",
+          "due": "5d",
+          "escalate_to": "document-controller",
+          "people_role": "document-author",
+          "context": ["record:documents", "fields"],
+          "instructions": [
+            "Give the words for each field of the document as one JSON object keyed by the field's tag (listed under the document's",
+            "fields, with its own words by each): {\"month\": \"...\"}. A field that appears more than once gets the same words",
+            "each time; \"\" leaves a field as it is, still to fill. Pictures and check boxes are not filled."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "filled",
+      "label": "Filled in",
+      "tone": "done"
+    }
+  ],
+  "edge": [
+    {
+      "id": "fill",
+      "label": "Fill in the fields",
+      "from": "supplying",
+      "to": "filled",
+      "do": [
+        {
+          "id": "file",
+          "title": "Fill the draft's own file",
+          "action": "dms.fill-document",
+          "params": {
+            "document": "{{run.record}}",
+            "values": "{{supply.values}}"
+          }
+        }
+      ]
+    }
+  ]
+}

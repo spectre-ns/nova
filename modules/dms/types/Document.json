@@ -213,7 +213,11 @@
       "help": "the version of the document it was made from, as it stood then"
     },
     {
-      "remark": "to_fill: made from a Word or Excel template, whose fields are still to be filled (a later step of dms-use-template)",
+      "remark": [
+        "to_fill: made from a Word or Excel template, whose fields are still to be filled. For a Word file, Fill in its fields",
+        "(dms-document-fill) and dms.fill-document write the values into the draft and clear it once no field is left empty;",
+        "an Excel file is not filled yet, and keeps it"
+      ],
       "name": "to_fill",
       "label": "Fields still to fill",
       "type": "boolean",
