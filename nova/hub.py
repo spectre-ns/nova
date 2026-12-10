@@ -327,6 +327,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.mentions_now = threading.local()  # per thread: the mention a web agent is answering (``Mentions.reply``)
         self.agents_wanted = threading.Event()  # set when new work appears; an in-process agent loop waits on it
         self.jobs_wanted = threading.Event()  # set when a block is queued; the job workers wait on it
+        if self.pack and pack is None and self._pack_in_force() is not None and not self.db.in_transaction():
+            try:  # an organization upgraded before roles were taken away with what defined them is made clean at its next start
+                self.retire_undefined_role_assignments(None, "found when Nova opened")
+            except Exception as exc:  # noqa: BLE001 - the hub still opens; the next start tries again
+                self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "organization.roles_clean_failed",
+                                  f"organization:{(self.pack.organization or {}).get('id', self.pack.id)}",
+                                  data={"error": str(exc)[:500]})
         if self.pack and pack is None and self.pack.upgrades and self._pack_in_force() is not None:
             # an upgrade whose definitions were approved before this pack.py was running, or one a restart stopped
             # part way: the hub still opens if it fails, and the track says what did not happen
@@ -706,6 +713,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         kind, actor, did, src, f"The organization pack {p.version} changes this", module=None)})
             retired = self._retire_left_out(actor, p, root)
             self._defs_reset()
+            self.retire_undefined_role_assignments(actor, f"the organization pack {p.version}")
             self._scopes_ready()
             reach = self.reach_sweep(actor, f"the organization pack {p.version} changed what roles reach")
         # what this process's pack.py can do now (the new one runs after the restart), in batches of their own: the
@@ -2536,6 +2544,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._defs_reset()
                 self._scopes_ready()
                 self._modules_changed()
+                self.retire_undefined_role_assignments(actor, f"the {new.id} module {new.version}")
                 reach = self.reach_sweep(actor, f"the {new.id} module was upgraded")
         except Exception:
             packmod.remove_module(self.pack, new)
@@ -2676,6 +2685,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.module_problems.pop(name, None)
         self._modules_noted(name)
         self._defs_reset()
+        self.retire_undefined_role_assignments(actor, f"the {name} module was removed")  # its roles are no longer defined
         return {"module": name, "retired": owned}
 
     @staticmethod
@@ -3018,9 +3028,53 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rows = self.db.members.find({"kind": kind} if kind else {}, sort=[("kind", ASC), ("name", ASC)], fields=["id"])
         return [self.member(r["id"]) for r in rows]
 
+    def undefined_role_ids(self) -> set[str]:
+        """Roles the database still has a row for that no definition in force offers: the core, the modules running
+        here and the organization's overlay do not name them (a module was removed, or an overlay stopped defining
+        the role). A role of a module that is installed but not running here (its code failed to load) is not one of
+        them: it is offered again once the module runs. Read once, until a definition changes (``_defs_reset``)."""
+        if not self.pack:
+            return set()
+        if ("undefined roles",) not in self._defs:
+            offered = self.pack.role_ids()
+            running = {p.id for p in self.pack.all_parts()}
+            installed = set(self.installed_modules())
+            self._defs[("undefined roles",)] = frozenset(
+                r["id"] for r in self.db.roles.find({}, fields=["id", "module"]) if r["id"] not in offered and not (
+                    (r.get("module") or "") in installed and (r.get("module") or "") not in running))
+        return set(self._defs[("undefined roles",)])
+
     def roles_of(self, mid: str) -> list[str]:
+        """The roles a member holds that some definition offers (``undefined_role_ids``): an assignment of a role
+        nothing offers any more is not shown, and gives nothing new."""
+        gone = self.undefined_role_ids()
         return sorted(o.split(":", 1)[1] for (o, r, _) in self.authz.read(subject=member_ref(mid)) if
-                      o.startswith("role:") and r == "assignee" and o != f"role:{EVERYONE}")
+                      o.startswith("role:") and r == "assignee" and o != f"role:{EVERYONE}"
+                      and o.split(":", 1)[1] not in gone)
+
+    def retire_undefined_role_assignments(self, actor: dict | None = None, why: str = "") -> dict[str, list[str]]:
+        """Take away people's assignments of roles no definition offers (``undefined_role_ids``), each member's on the
+        track as ``member.roles_changed`` with the reason: the role is no longer defined. Nothing else is touched:
+        the role's row, the records and history that name it stay, and so does any grant it was given. Runs when an
+        upgrade retires what a module or the organization no longer defines, and when the hub opens, so an
+        organization upgraded before this existed is cleaned at its next start. Returns member id -> roles taken away."""
+        gone = self.undefined_role_ids()
+        if not gone:
+            return {}
+        actor = actor or {"id": "hub", "kind": "automation", "name": "Nova"}
+        held: dict[str, list[str]] = {}
+        for rid in sorted(gone):
+            for (_, _, s) in self.authz.read(obj=f"role:{rid}", relation="assignee"):
+                if s.startswith("member:"):
+                    held.setdefault(s.split(":", 1)[1], []).append(rid)
+        if held:
+            with self.db:
+                for mid, rids in sorted(held.items()):
+                    self.authz.delete([(f"role:{r}", "assignee", member_ref(mid)) for r in rids])
+                    self.track.append(actor, "member.roles_changed", member_ref(mid),
+                                      data={"added": [], "removed": rids,
+                                            "why": "the role is no longer defined" + (f" ({why})" if why else "")})
+        return held
 
     def role(self, rid: str) -> dict:
         row = self.db.roles.get(rid)
@@ -3122,7 +3176,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return sorted(r for r in used if not self.active_holders(r))
 
     def roles(self) -> list[dict]:
-        return [self.role(r["id"]) for r in self.db.roles.find({}, sort=[("name", ASC)], fields=["id"])]
+        """The roles some definition offers (``undefined_role_ids``), by name."""
+        gone = self.undefined_role_ids()
+        return [self.role(r["id"]) for r in self.db.roles.find({}, sort=[("name", ASC)], fields=["id"])
+                if r["id"] not in gone]
 
     def can(self, member: dict, relation: str, obj: str) -> bool:
         if member.get("status") != "active":
@@ -3337,7 +3394,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if profile["max_risk"] not in RISK_ORDER:
                 raise Invalid("max_risk is low, medium or high")
         roles = list(m.get("roles", []))
-        known = set(self.db.roles.distinct("_id"))
+        known = set(self.db.roles.distinct("_id")) - self.undefined_role_ids()
         for r in roles:
             if r not in known:
                 raise Invalid(f"there is no role {r!r}")
@@ -3642,7 +3699,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         target = self.member(mid)
         if target["id"] == actor["id"]:
             raise Denied("nobody changes their own roles")
-        known = set(self.db.roles.distinct("_id"))
+        known = set(self.db.roles.distinct("_id")) - self.undefined_role_ids()
         roles = list(dict.fromkeys(roles))
         bad = [r for r in roles if r not in known]
         if bad:

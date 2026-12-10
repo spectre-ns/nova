@@ -163,7 +163,7 @@ def ask_access(hub, actor: dict, sid: str, *, roles=(), members=(), clients=(), 
         where = residency(hub) or "where the organization keeps it"
         raise Invalid(f"confirm that you checked where the connecting clients send what they read: the organization "
                       f"keeps its data in {where}")
-    known = set(hub.db.roles.distinct("_id"))
+    known = set(hub.db.roles.distinct("_id")) - hub.undefined_role_ids()
     roles = sorted(dict.fromkeys(str(r) for r in roles if str(r)))
     bad = [r for r in roles if r not in known]
     if bad:
