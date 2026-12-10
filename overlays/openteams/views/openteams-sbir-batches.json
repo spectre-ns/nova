@@ -1,7 +1,7 @@
 {
   "id": "openteams-sbir-batches",
   "title": "SBIR batches",
-  "summary": "The month's batches of new SBIR topics: where each is (a draft while the analyst and the lead work, released and signed by the lead once closed), how many topics it found, and the document in the SBIR space where its summary, review and topics table are.",
+  "summary": "The month's batches of new SBIR topics: where each is (a draft while the analyst and the lead work, released and signed by the lead once closed), how many topics it found, and the document in the SBIR space where its summary and review (its Word document) and its topics workbook are.",
   "roles": ["sbir-lead", "sbir-manager", "sbir-sme"],
   "widget": [
     {

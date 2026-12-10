@@ -1,17 +1,17 @@
-"""Assigning a month's topics in the batch's topics table, and accepting the batch.
+"""Assigning a month's topics in the batch's topics workbook, and accepting the batch.
 
-Each topic of the batch is a row of its topics table, with the analyst's fit, whether it recommends the topic and why, once the lead
-kept its review. The lead picks a person in the Assignee of each topic to pursue (a person who holds ``sbir-sme``: the table offers no
-one else, and the hub refuses anyone else on save), then accepts the batch (``openteams.sbir-accept-batch``): each topic with an
-assignee becomes one proposal (that person its SME), the proposal is written into its row, and the batch closes. The rules on what is
-accepted (``problems``) are the product's own: they refuse in words before anything is made, at the lead's decision
-(``guards.decision``) and again here."""
+Each topic of the batch is a row of its topics workbook (``workbook.py``), with the analyst's fit, whether it recommends the topic and
+why, once the lead kept its review. The lead picks a person in the Assignee of each topic to pursue (a person who holds ``sbir-sme``:
+the column's drop-down offers no one else, and accepting refuses anyone else, naming the row), then accepts the batch
+(``openteams.sbir-accept-batch``): each topic with an assignee becomes one proposal (that person its SME), the proposal's key is
+written into its row's Proposal column, and the batch closes. The rules on what is accepted (``problems``) are the product's own:
+they refuse in words before anything is made, at the lead's decision (``guards.decision``) and again here."""
 
 import types
 
 
 NOT_ACCEPTED = "Not accepted, the batch is still open."
-FIX = "Correct the Assignee column of the topics table, then accept the batch again."
+FIX = "Correct the Assignee column of the topics workbook, then accept the batch again."
 
 
 def _lb():
@@ -21,34 +21,13 @@ def _lb():
 
 # ----------------------------------------------------------------------------------------------------- the rules
 def problems(hub, batch: dict) -> tuple[list[tuple[int, str, str]], list[str]]:
-    """``(assignments, problems)`` for accepting ``batch``: the assignments are ``(row index, member id, the row's id)`` in the
-    batch's order, and the problems say, in words, what is wrong (nothing is assigned, an assignee is not an active person holding
-    ``sbir-sme``)."""
-    rows = batch.get("topics") or []
-    ids = _lb().source.row_ids(rows)
-    holders = {m["id"] for m in hub.active_holders("sbir-sme")}
-    out, bad = [], []
-    for k, (row, ident) in enumerate(zip(rows, ids)):
-        mid = str(row.get("assignee") or "").strip()
-        if not mid:
-            continue
-        try:
-            m = hub.member(mid)
-        except Exception:  # noqa: BLE001 - an id of nobody
-            m = None
-        name = str((m or {}).get("name") or mid)
-        if m is None or m.get("status") != "active" or m.get("kind") != "person":
-            bad.append(f"{name} (for {ident}) is not an active person of the organization: assign a person who is.")
-        elif mid not in holders:
-            bad.append(f"{name} (for {ident}) does not hold the subject-matter expert role: assign someone who does.")
-        else:
-            out.append((k, mid, ident))
-    if bad:
-        return [], bad
-    if not out:
-        return [], ["No topic is assigned yet. In the topics table, pick a person in Assignee for each topic to pursue, then accept "
-                    "the batch (or reject the whole batch)."]
-    return out, []
+    """``(assignments, problems)`` for accepting ``batch``, read from its topics workbook as the lead left it (a copy still open in
+    the office editor included): the assignments are ``(row index of the batch's topics, member id, the topic's id)`` in the batch's
+    order, and the problems say, in words naming the workbook's row, what is wrong (nothing is assigned, an assignee is not an active
+    person holding ``sbir-sme``, a row's topic is not the batch's). A batch with no workbook is read as the one its topics make."""
+    wb = _lb().workbook
+    data = wb.current(hub, batch)
+    return wb.assignments(hub, batch, data if data is not None else wb.make(hub, batch))
 
 
 # ----------------------------------------------------------------------------------------------------- accepting
@@ -103,13 +82,15 @@ def act_accept_batch(engine, run, step, params, actor):
     """``openteams.sbir-accept-batch``: the accept edge of the batch. Refuses in words what the rules above refuse, makes one proposal
     for each assigned topic (its topic, fit and reason from the batch's row, ``sme`` the assignee, ``batch`` this batch: the proposal's
     own workflow starts as for any proposal, and each is kept in the space's Proposals folder, linked to the batch), and writes each
-    proposal into its row's Proposal column."""
+    proposal's key into its row's Proposal column of the topics workbook."""
     from nova.hub import Denied, Invalid, NotFound
     hub = engine.hub
     ref = str(run.get("record") or "")
     batch = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirBatch/") else None
     if not batch:
         raise ValueError("openteams.sbir-accept-batch: the run is about a batch")
+    _lb().pages.save_open_edits(hub, ref)   # the workbook as the lead left it in the office editor is the one accepted
+    batch = hub.records.read(*ref.split("/", 1))
     picks, bad = problems(hub, batch)
     if bad:
         raise ValueError(f"{NOT_ACCEPTED} {' '.join(bad)} {FIX}")
@@ -132,11 +113,16 @@ def act_accept_batch(engine, run, step, params, actor):
         pref = f"SbirProposal/{rec['id']}"
         made.append(pref)
         keys.append(hub.key_of(pref) or rec["id"])
-        row["proposal"] = {"reference": pref}
+        row.update({"assignee": sme, "proposal": {"reference": pref}})
     shown = ", ".join(keys)
     note = ""
     try:
-        hub.update_record(actor, ref, {"topics": rows}, run_id=run["id"], comment=f"Proposals opened for the assigned topics: {shown}")
-    except (Invalid, Denied, NotFound) as exc:   # the proposals stand; the table only misses its links
-        note = f" The topics table could not be given its proposals ({exc})."
+        wb = _lb().workbook
+        data = wb.current(hub, batch)
+        data = wb.write_proposals(hub, data if data is not None else wb.make(hub, batch),
+                                  [(ident, pref, key) for (_, _, ident), pref, key in zip(picks, made, keys)])
+        hub.update_record(actor, ref, {"topics": rows, wb.FIELD: wb.attach(hub, actor, ref, batch, data)}, run_id=run["id"],
+                          comment=f"Proposals opened for the assigned topics: {shown}")
+    except (Invalid, Denied, NotFound, ValueError) as exc:   # the proposals stand; the workbook only misses their keys
+        note = f" The topics workbook could not be given its proposals ({exc})."
     return {"made": made, "summary": f"Made {len(made)} proposal(s): {shown}.{note}"}

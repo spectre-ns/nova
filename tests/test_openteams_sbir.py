@@ -1,7 +1,7 @@
 """The OpenTeams overlay's SBIR opportunities (its own types, workflows, skills, views and scripts, built on document control): the
 monthly batch of new SBIR topics (collected by a stand-in or a fake SBIR.gov, or read from an export), the analyst's review written
-as a draft into the batch's own Word document for a person to keep, the proposals made from the topics assigned in its table, and
-each proposal's walk through SME and management review to the agency's answer.
+as a draft into the batch's own Word document for a person to keep, the proposals made from the topics assigned in its topics
+workbook (its second file, an Excel workbook), and each proposal's walk through SME and management review to the agency's answer.
 
 The overlay is installed without its demo, then given the company's pages. Priya leads, Ethan and Chloe are SMEs, Daniel is a manager,
 Jacob holds nothing of it. The model is a stand-in (STANDINS["openteams-sbir-review"], ["openteams-sbir-application"]) and SBIR.gov is
@@ -171,14 +171,50 @@ def kept(h):
     return ref
 
 
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def xw(h):
+    """The document control module's workbook writer (``modules/dms/lib/xlsx_write.py``)."""
+    return next(m.module for m in h.pack.modules if m.id == "dms").lib.xlsx_write
+
+
+def workbook_of(h, ref):
+    """The bytes of the batch's topics workbook (its ``workbook`` file), or None."""
+    att = read(h, ref).get("workbook")
+    got = h.db.get_file(att["blob"]) if isinstance(att, dict) and att.get("blob") else None
+    return got[0] if got else None
+
+
+def sheet_of(h, ref, data=None):
+    """The topics workbook's rows ({header: text}) by their Topic, and their row numbers by Topic."""
+    _, rows = xw(h).read_rows(data or workbook_of(h, ref), "Topics")
+    return {c["Topic"]: c for _, c in rows}, {c["Topic"]: n for n, c in rows}
+
+
+def edit_workbook(h, ref, cells, by="priya", save=True):
+    """A person's edit to the batch's topics workbook, as the office editor saves one: ``cells`` is {(topic, header): value}, the
+    topic a row's Topic (a topic number alone names the row whose Topic ends with it). The new bytes, kept on the batch unless
+    ``save`` is false."""
+    data = workbook_of(h, ref)
+    _, at = sheet_of(h, ref, data)
+    row = lambda t: at.get(t) or next(n for k, n in at.items() if k.endswith("/" + t))   # noqa: E731
+    data = xw(h).set_cells(data, {(row(t), header): v for (t, header), v in cells.items()}, "Topics")
+    if save:
+        att = h.add_file(h.member(by), "SbirBatch", data, read(h, ref)["workbook"]["name"], XLSX)   # the editor keeps its name
+        h.update_record(h.member(by), ref, {"workbook": att})
+    return data
+
+
+def row_of(h, ref, topic):
+    """The row of the topics workbook that holds ``topic``."""
+    return sheet_of(h, ref)[1][topic]
+
+
 def assign_topics(h, ref, who, by="priya"):
-    """The lead picks a person in the Assignee of each topic in ``who`` ({topic: member}) in the batch's topics table, and saves it:
+    """The lead picks a person in the Assignee of each topic in ``who`` ({topic: member}) in the batch's topics workbook, and saves it:
     those cells are changed and nothing else."""
-    rows = [dict(r) for r in read(h, ref).get("topics") or []]
-    for r in rows:
-        if r.get("topic_number") in who:
-            r["assignee"] = who[r["topic_number"]]
-    h.update_record(h.member(by), ref, {"topics": rows})
+    edit_workbook(h, ref, {(t, "Assignee"): m for t, m in who.items()}, by)
     return ref
 
 
@@ -232,7 +268,7 @@ def put_file(h, ref, data, by="priya"):
 DRAFTED = "Drafted by SBIR analyst agent on 2026-12-01 from the agencies' own words"
 
 
-ACCEPT_MAKES = ("Make a proposal for each topic assigned in the topics table, each with a copy of the released proposal template's documents, "
+ACCEPT_MAKES = ("Make a proposal for each topic assigned in the topics workbook, each with a copy of the released proposal template's documents, "
                 "given to its assignee")
 
 
@@ -241,7 +277,7 @@ def accept(h, ref, who="priya"):
 
 
 def proposed(h, numbers=("DEMO-C01-01", "DEMO-N02-01"), smes=("ethan", "chloe")):
-    """A batch kept, two topics assigned in its topics table and the batch accepted, the analyst's applications waiting for the
+    """A batch kept, two topics assigned in its topics workbook and the batch accepted, the analyst's applications waiting for the
     SMEs: the batch's ref."""
     ref = kept(h)
     assign_topics(h, ref, dict(zip(numbers, smes)))
@@ -509,16 +545,40 @@ def test_the_stand_in_makes_invented_topics_with_no_network_and_the_batch_goes_o
     assert not firm.db.events.find_one({"action": "outside.called"})              # nothing was called
 
 
-def test_the_topics_table_reads_topic_title_fit_why_first_then_who_it_is_assigned_to_and_the_agency_s_details_after(firm):
+def test_collecting_makes_the_topics_workbook_a_row_for_each_topic_with_an_sme_drop_down_and_the_table_is_nova_s_alone(firm):
+    import zipfile
+    ref = opened(firm)
+    b = read(firm, ref)
+    att = b["workbook"]
+    assert att["contentType"] == XLSX and att["name"].endswith(".xlsx")
+    data = workbook_of(firm, ref)
+    headers, rows = xw(firm).read_rows(data, "Topics")
+    assert headers == ["Topic", "Title", "Agency / program", "Closes", "Link", "Fit", "Recommended", "Reason", "Assignee", "Proposal"]
+    assert [c["Topic"] for _, c in rows] == [r["topic_number"] for r in b["topics"]] and [n for n, _ in rows] == list(range(2, 12))
+    first = rows[0][1]
+    assert first["Title"] == b["topics"][0]["title"] and first["Closes"] == b["topics"][0]["close_date"]
+    assert first["Link"] == b["topics"][0]["link"] and b["topics"][0]["agency"] in first["Agency / program"]
+    assert not any(c[h] for _, c in rows for h in ("Fit", "Recommended", "Reason", "Assignee", "Proposal"))   # the review is not kept yet
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        book, main, lists = (zf.read(n).decode() for n in ("xl/workbook.xml", "xl/worksheets/sheet1.xml", "xl/worksheets/sheet2.xml"))
+    assert 'state="hidden"' in book and "<formula1>choices_1</formula1>" in main and 'sqref="I2:I11"' in main   # Assignee: a drop-down
+    assert re.findall(r"<t[^>]*>([^<]*)</t>", lists) == ["chloe", "ethan", "hannah", "noah"]                    # the SMEs, by id
+    assert "ethan (Ethan Bouchard)" in html.unescape(main)                                                      # its prompt names them
     rt = firm.record_type("SbirBatch")
-    cols = {c["name"]: c for c in rt.field("topics")["columns"]}
-    assert list(cols) == ["topic_number", "title", "fit", "pursue", "reason", "assignee", "proposal", "agency", "branch", "program", "phase",
-                          "close_date", "link", "solicitation_number"]
-    assert cols["assignee"]["type"] == "member" and cols["assignee"]["roles"] == ["sbir-sme"] and cols["assignee"].get("by") in (None, "anyone")   # the lead's
-    assert cols["proposal"]["type"] == "reference" and cols["proposal"]["by"] == "workflow" and cols["pursue"]["by"] == "workflow"
-    assert rt.field("topics").get("by") in (None, "anyone")   # a person writes the Assignee column; the workflow every other one
+    assert rt.field("workbook")["type"] == "attachment" and rt.field("workbook")["office"] is True
+    assert rt.field("topics")["by"] == "workflow" and not schema.shows(rt, rt.field("topics"), b)   # Nova's own copy, shown nowhere
+    refused(lambda: assign_table(firm, ref, {"DEMO-C01-01": "ethan"}), Denied)   # and no second place to assign in
     shown = {f["name"]: schema.shows(rt, f, {}) for f in rt.fields if f["name"] in ("body", "file")}
     assert shown == {"body": False, "file": True}   # the batch's words are its Word file
+
+
+def assign_table(h, ref, who, by="priya"):
+    """A person writing an Assignee into the batch's topics table directly, as the old table let them."""
+    rows = [dict(r) for r in read(h, ref).get("topics") or []]
+    for r in rows:
+        if r.get("topic_number") in who:
+            r["assignee"] = who[r["topic_number"]]
+    h.update_record(h.member(by), ref, {"topics": rows})
 
 
 def test_the_batch_says_what_it_was_narrowed_by_and_what_it_left_out_in_words(firm):
@@ -878,6 +938,7 @@ def test_keeping_the_review_says_who_kept_it_in_the_note_keeps_the_lead_s_edits_
     docs_before = {p["title"] for p in firm.records.search("Document", limit=None)}
     ref = reviewed(firm)
     edit_file(firm, ref, "The lead's own line, written before keeping it.")              # an edit made in Collabora, saved
+    assign_topics(firm, ref, {"DEMO-C01-03": "chloe"})                                   # and one in the topics workbook
     decide(firm, "priya", ref, "openteams-sbir-batch", "look", "keep")
     b = read(firm, ref)
     assert b["title"] == "SBIR topics: December 2026" and b["keeper"] == "priya" and stop(firm, ref) == "under-review"
@@ -895,6 +956,13 @@ def test_keeping_the_review_says_who_kept_it_in_the_note_keeps_the_lead_s_edits_
     pursue = {r["topic_number"]: r["pursue"] for r in b["topics"]}
     assert pursue["DEMO-C01-01"] is True and pursue["DEMO-N02-02"] is False
     assert all(r["reason"] and not r.get("assignee") and not r.get("proposal") for r in b["topics"])
+    # the topics workbook's rows get the same: its Fit, Recommended and Reason; the lead's Assignee stays as the lead left it
+    rows, _ = sheet_of(firm, ref)
+    assert rows["DEMO-C01-01"]["Fit"] == "Strong" and rows["DEMO-N02-02"]["Fit"] == "Possible" and rows["DEMO-C01-03"]["Fit"] == "Weak"
+    assert rows["DEMO-C01-01"]["Recommended"] == "Yes" and rows["DEMO-N02-02"]["Recommended"] == "No"
+    assert all(rows[r["topic_number"]]["Reason"] == r["reason"] for r in b["topics"])
+    assert rows["DEMO-C01-03"]["Assignee"] == "chloe" and not any(c["Assignee"] for t, c in rows.items() if t != "DEMO-C01-03")
+    assert not any(c["Proposal"] for c in rows.values())
     assert "Priya Singh kept the analyst agent's review." in history_comments(firm, ref)
     assert item_for(firm, run_of(firm, ref, "openteams-sbir-batch"), "assign")
 
@@ -913,6 +981,34 @@ def test_what_the_lead_is_still_typing_in_collabora_is_saved_before_the_note_is_
     assert "Still being typed when the lead kept it." in words_of(firm, ref) and "kept by Priya Singh" in note_of(firm, ref)
     said = history_comments(firm, ref)
     assert said.index("Priya Singh kept the analyst agent's review.") < next(i for i, c in enumerate(said) if c.startswith(EDITED_BY))
+
+
+def test_keep_fills_the_topics_workbook_as_the_lead_left_it_open_in_the_office_editor(firm):
+    """The lead has picked an Assignee in the workbook in Collabora and not closed it (an autosave: a working copy, not yet a version).
+    Keep saves that copy first, as the lead's, and writes the review's cells into it: the lead's pick stays."""
+    from nova.integrations.wopi import Wopi
+    ref = reviewed(firm)
+    priya, w = firm.member("priya"), Wopi(firm, None)
+    sess = w.open(priya, ref, "workbook", read(firm, ref)["workbook"]["blob"])
+    typed = edit_workbook(firm, ref, {("DEMO-N02-01", "Assignee"): "ethan"}, save=False)
+    w.put_file(priya, {"w": True}, sess, {"x-cool-wopi-isautosave": "true"}, typed)
+    assert not sheet_of(firm, ref)[0]["DEMO-N02-01"]["Assignee"]                  # a working copy, not yet the record's file
+    assert "No topic is assigned yet" not in " ".join(firm._lib.assign.problems(firm, read(firm, ref))[1])   # yet what accept would read
+    decide(firm, "priya", ref, "openteams-sbir-batch", "look", "keep")
+    rows, _ = sheet_of(firm, ref)
+    assert rows["DEMO-N02-01"]["Assignee"] == "ethan" and rows["DEMO-N02-01"]["Fit"] and rows["DEMO-C01-01"]["Fit"] == "Strong"
+
+
+def test_a_workbook_whose_columns_were_renamed_is_left_as_it_was_and_the_review_is_kept_all_the_same(firm):
+    ref = reviewed(firm)
+    data = workbook_of(firm, ref)
+    headers, rows = xw(firm).read_rows(data, "Topics")
+    renamed = xw(firm).workbook([{"header": "Topic"}, {"header": "Our fit"}], [[c["Topic"], ""] for _, c in rows], sheet="Topics")
+    att = firm.add_file(firm.member("priya"), "SbirBatch", renamed, "topics.xlsx", XLSX)
+    firm.update_record(firm.member("priya"), ref, {"workbook": att})
+    decide(firm, "priya", ref, "openteams-sbir-batch", "look", "keep")
+    b = read(firm, ref)
+    assert stop(firm, ref) == "under-review" and b["topics"][0]["fit"] and workbook_of(firm, ref) == renamed
 
 
 def test_a_draft_that_could_not_be_written_comes_to_the_lead_all_the_same_and_keeping_it_writes_it(firm, monkeypatch):
@@ -967,6 +1063,7 @@ def test_the_review_is_dropped_for_the_month_s_topics_alone_and_the_lead_goes_on
     decide(firm, "priya", ref, "openteams-sbir-batch", "look", "drop")
     b = read(firm, ref)
     assert stop(firm, ref) == "under-review" and all(r.get("fit") is None for r in b["topics"])
+    assert not any(c["Fit"] or c["Reason"] for c in sheet_of(firm, ref)[0].values())
     assert {p["title"] for p in firm.records.search("Document", limit=None)} == docs_before
     assert item_for(firm, run_of(firm, ref, "openteams-sbir-batch"), "assign")
     words = words_of(firm, ref)
@@ -1061,29 +1158,40 @@ def test_an_agent_s_refused_review_is_not_taken_and_a_good_one_is(firm):
 
 
 # ------------------------------------------------------------------------------------- the lead assigns topics on the page
-def test_accepting_is_refused_in_words_when_nothing_is_assigned_and_the_table_takes_only_an_sme(firm):
+def test_accepting_is_refused_in_words_naming_the_workbook_s_row_when_nothing_or_no_sme_is_assigned(firm):
     ref = kept(firm)
     say = lambda: refused(lambda: accept(firm, ref))
-    assert say() == ["No topic is assigned yet. In the topics table, pick a person in Assignee for each topic to pursue, then accept "
+    assert say() == ["No topic is assigned yet. In the topics workbook, pick a person in Assignee for each topic to pursue, then accept "
                      "the batch (or reject the whole batch)."]
-    for who in ("jacob", "daniel", "nobody-here"):           # a member who holds nothing, a manager, nobody at all: refused on save
-        why = refused(lambda: assign_topics(firm, ref, {"DEMO-C01-01": who}))
-        assert any("Assignee" in p for p in why), why
-    assert not any(r.get("assignee") for r in read(firm, ref)["topics"])
+    n = row_of(firm, ref, "DEMO-C01-01")
+    # a member who holds nothing, a manager, nobody at all: the workbook keeps what was typed, and accepting refuses it, naming the row
+    for who, why in (("jacob", f"Jacob Martin (row {n}, for DEMO-C01-01) does not hold the subject-matter expert role: assign someone who does."),
+                     ("daniel", f"{firm.member('daniel')['name']} (row {n}, for DEMO-C01-01) does not hold the subject-matter expert role: assign someone who does."),
+                     ("nobody-here", f"nobody-here (row {n}, for DEMO-C01-01) is not an active person of the organization: assign a person who is.")):
+        assign_topics(firm, ref, {"DEMO-C01-01": who})
+        assert say() == [why]
     # an SME who was assigned and then lost the role, or left, is refused at the accept, by name
-    assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
+    assign_topics(firm, ref, {"DEMO-C01-01": "Ethan"})                  # an id, case aside
     firm.authz.delete([("role:sbir-sme", "assignee", member_ref("ethan"))])
-    assert say() == ["Ethan Bouchard (for DEMO-C01-01) does not hold the subject-matter expert role: assign someone who does."]
+    assert say() == [f"Ethan Bouchard (row {n}, for DEMO-C01-01) does not hold the subject-matter expert role: assign someone who does."]
     firm.authz.write([("role:sbir-sme", "assignee", member_ref("ethan"))])
     firm.db.members.set("ethan", {"status": "inactive"})
-    assert say() == ["Ethan Bouchard (for DEMO-C01-01) is not an active person of the organization: assign a person who is."]
+    assert say() == [f"Ethan Bouchard (row {n}, for DEMO-C01-01) is not an active person of the organization: assign a person who is."]
+    firm.db.members.set("ethan", {"status": "active"})
+    # a row whose topic was changed, and a topic assigned in two rows
+    m = row_of(firm, ref, "DEMO-N02-01")
+    edit_workbook(firm, ref, {("DEMO-N02-01", "Topic"): "DEMO-X99-99", ("DEMO-N02-01", "Assignee"): "chloe"})
+    assert say() == [f"Row {m} of the topics workbook is assigned to chloe but names DEMO-X99-99, which is not a topic of this batch: "
+                     "put its topic back as it was, or clear its Assignee."]
+    edit_workbook(firm, ref, {("DEMO-X99-99", "Topic"): "DEMO-C01-01"})
+    assert say() == [f"Rows {n} and {m} of the topics workbook both assign DEMO-C01-01: assign each topic in one row."]
     assert not proposals(firm) and stop(firm, ref) == "under-review"
 
 
 def test_accept_makes_a_proposal_for_each_assigned_topic_with_its_sme_and_the_batch_closes(firm):
     ref = proposed(firm, ("DEMO-C01-01", "DEMO-N02-01"), ("ethan", "chloe"))
     b = read(firm, ref)
-    assert b["status"] == "released" and b["outcome"] == "Proposals made for the topics assigned in the topics table."
+    assert b["status"] == "released" and b["outcome"] == "Proposals made for the topics assigned in the topics workbook."
     one, two = proposal(firm, "DEMO-C01-01"), proposal(firm, "DEMO-N02-01")
     assert len(proposals(firm)) == 2 and one["sme"] == "ethan" and two["sme"] == "chloe"
     assert not one.get("package") and "SBIR proposal template" in one["package_note"]   # no proposal template: a note, and the proposal goes on
@@ -1290,12 +1398,26 @@ def test_the_summary_is_written_once_and_a_step_tried_again_leaves_the_word_docu
     assert read(firm, ref)["file"]["blob"] == blob and words_of(firm, ref).count("Monthly summary") == 1
 
 
-def test_accept_reads_the_topics_table_as_it_stands_and_leaves_out_the_rows_with_no_assignee(firm):
+def test_accept_reads_the_topics_workbook_as_it_stands_and_leaves_out_the_rows_with_no_assignee(firm):
     ref = kept(firm)
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
-    assign_topics(firm, ref, {"DEMO-N02-01": "chloe"})             # saved after the first: both are in the table when accepted
+    assign_topics(firm, ref, {"DEMO-N02-01": "chloe"})             # saved after the first: both are in the workbook when accepted
     accept(firm, ref)
     assert [p["topic_number"] for p in proposals(firm)] == ["DEMO-C01-01", "DEMO-N02-01"]
+
+
+def test_accept_takes_the_assignees_still_open_in_the_office_editor(firm):
+    """The lead picked the assignees in Collabora and accepted without closing the workbook: what Collabora holds is saved, as the
+    lead's, and accepted."""
+    from nova.integrations.wopi import Wopi
+    ref = kept(firm)
+    priya, w = firm.member("priya"), Wopi(firm, None)
+    sess = w.open(priya, ref, "workbook", read(firm, ref)["workbook"]["blob"])
+    typed = edit_workbook(firm, ref, {("DEMO-C01-01", "Assignee"): "ethan"}, save=False)
+    w.put_file(priya, {"w": True}, sess, {"x-cool-wopi-isautosave": "true"}, typed)
+    accept(firm, ref)
+    assert [(p["topic_number"], p["sme"]) for p in proposals(firm)] == [("DEMO-C01-01", "ethan")]
+    assert sheet_of(firm, ref)[0]["DEMO-C01-01"]["Proposal"] == firm.key_of(pref(firm, "DEMO-C01-01"))
 
 
 def test_each_proposal_is_written_into_its_topic_s_row_and_the_batch_keeps_its_owner_title_parent_and_marks(firm):
@@ -1309,7 +1431,15 @@ def test_each_proposal_is_written_into_its_topic_s_row_and_the_batch_keeps_its_o
     assert schema.ref_of(rows["DEMO-C01-01"]["proposal"]) == one and schema.ref_of(rows["DEMO-N02-01"]["proposal"]) == two
     assert rows["DEMO-C01-01"]["assignee"] == "ethan" and rows["DEMO-N02-01"]["assignee"] == "chloe"
     assert not rows["DEMO-C01-03"].get("proposal") and not rows["DEMO-C01-03"].get("assignee")   # a topic not pursued has no proposal
-    assert [{k: v for k, v in r.items() if k != "proposal"} for r in b["topics"]] == before["topics"]   # nothing else in the table changed
+    assert [{k: v for k, v in r.items() if k not in ("proposal", "assignee")} for r in b["topics"]] == before["topics"]   # nothing else changed
+    # the topics workbook: each proposal's key in its row's Proposal column, every other cell as the lead left it
+    rows, _ = sheet_of(firm, ref)
+    was, _ = sheet_of(firm, ref, workbook_of_version(firm, ref, before))
+    assert rows["DEMO-C01-01"]["Proposal"] == firm.key_of(one) and rows["DEMO-N02-01"]["Proposal"] == firm.key_of(two)
+    assert not rows["DEMO-C01-03"]["Proposal"] and rows["DEMO-C01-01"]["Assignee"] == "ethan"
+    others = lambda sheet: {t: {k: v for k, v in c.items() if k != "Proposal"} for t, c in sheet.items()}   # noqa: E731
+    assert others(rows) == others(was) and not any(c["Proposal"] for c in was.values())
+    assert read(firm, ref)["workbook"]["name"] == before["workbook"]["name"]
     # the batch is as it was: its lead, its title, its place and its mark as made of an agent's words
     assert b["keeper"] == before["keeper"] == "priya" and b["status"] == "released" and b["title"] == before["title"]
     assert b["meta"]["kept"] == before["meta"]["kept"] and b.get("parent") == before.get("parent") and b["owned_by"] == before["owned_by"]
@@ -1320,18 +1450,28 @@ def test_each_proposal_is_written_into_its_topic_s_row_and_the_batch_keeps_its_o
     assert firm.mention_ref(firm.record_type("SbirBatch"), keys[0]) == one
 
 
-def test_a_closed_batch_is_sealed_with_its_word_document(firm):
+def workbook_of_version(h, ref, rec):
+    """The bytes of the topics workbook ``rec`` (a version of the batch) held."""
+    return h.db.get_file(rec["workbook"]["blob"])[0]
+
+
+def test_a_closed_batch_is_sealed_with_its_word_document_and_its_topics_workbook(firm):
     from nova.integrations.wopi import Wopi
     ref = kept(firm)
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
     lee = firm.member("priya")
     assert Wopi(firm, None).may_edit(lee, read(firm, ref), "file")             # the lead edits it in Collabora while it is open
+    assert Wopi(firm, None).may_edit(lee, read(firm, ref), "workbook")         # and the topics workbook beside it
+    assert not Wopi(firm, None).may_edit(firm.member("jacob"), read(firm, ref), "workbook")   # not one who may not write the batch
     accept(firm, ref)
     b = read(firm, ref)
     assert b["status"] == "released"
     assert refused(lambda: edit_file(firm, ref, "Changed after closing."), Exception)
     assert "Changed after closing." not in words_of(firm, ref) and read(firm, ref)["file"] == b["file"]
     assert not Wopi(firm, None).may_edit(lee, b, "file")                       # Collabora opens it to read only
+    assert not Wopi(firm, None).may_edit(lee, b, "workbook")                   # the workbook too
+    assert refused(lambda: assign_topics(firm, ref, {"DEMO-C01-03": "chloe"}), Exception)
+    assert read(firm, ref)["workbook"] == b["workbook"]
 
 
 def _fails_at_the_action(firm, monkeypatch):
@@ -1357,14 +1497,15 @@ def _comes_back(firm, ref, words):
     assert len(told) == 1 and words in told[0]["title"] and "After your \"Assign the topics" in told[0]["title"] and ".." not in told[0]["title"]
 
 
-def test_a_table_refused_at_the_accept_comes_back_to_the_lead_in_words_and_a_corrected_one_is_accepted(firm, monkeypatch):
+def test_a_workbook_refused_at_the_accept_comes_back_to_the_lead_in_words_and_a_corrected_one_is_accepted(firm, monkeypatch):
     ref = kept(firm)
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
     firm.authz.delete([("role:sbir-sme", "assignee", member_ref("ethan"))])               # ethan no longer holds the SME role
     _fails_at_the_action(firm, monkeypatch)
     accept(firm, ref)                                                                     # not an error out of the dialog: the move is answered
-    _comes_back(firm, ref, "Ethan Bouchard (for DEMO-C01-01) does not hold the subject-matter expert role: assign someone who does.")
-    assert ("Correct the Assignee column of the topics table, then accept the batch again."
+    _comes_back(firm, ref, f"Ethan Bouchard (row {row_of(firm, ref, 'DEMO-C01-01')}, for DEMO-C01-01) does not hold the subject-matter "
+                           "expert role: assign someone who does.")
+    assert ("Correct the Assignee column of the topics workbook, then accept the batch again."
             in firm.record_activity(firm.member("priya"), ref)[-1]["ran"][0]["error"])
     monkeypatch.undo()                                                                    # the guard is back
     firm.authz.write([("role:sbir-sme", "assignee", member_ref("ethan"))])
@@ -1381,15 +1522,16 @@ def test_each_refused_row_is_named_at_the_accept_too(firm, monkeypatch):
     accept(firm, ref)
     assert stop(firm, ref) == "under-review" and not proposals(firm)
     error = firm.record_activity(firm.member("priya"), ref)[-1]["ran"][0]["error"]
-    assert "Ethan Bouchard (for DEMO-C01-01) is not an active person of the organization: assign a person who is." in error
-    assert "Chloe Campbell (for DEMO-N02-01) does not hold the subject-matter expert role" in error
+    n, m = row_of(firm, ref, "DEMO-C01-01"), row_of(firm, ref, "DEMO-N02-01")
+    assert f"Ethan Bouchard (row {n}, for DEMO-C01-01) is not an active person of the organization: assign a person who is." in error
+    assert f"Chloe Campbell (row {m}, for DEMO-N02-01) does not hold the subject-matter expert role" in error
 
 
 def test_a_batch_with_nothing_assigned_comes_back_in_words_at_the_accept(firm, monkeypatch):
     ref = kept(firm)
     _fails_at_the_action(firm, monkeypatch)
     accept(firm, ref)
-    _comes_back(firm, ref, "No topic is assigned yet. In the topics table, pick a person in Assignee for each topic to pursue")
+    _comes_back(firm, ref, "No topic is assigned yet. In the topics workbook, pick a person in Assignee for each topic to pursue")
 
 
 def test_only_an_on_fail_to_a_stop_inside_a_status_goes_round_and_an_ordinary_run_that_never_moved_is_not_walked_again(firm, monkeypatch):
@@ -2239,7 +2381,7 @@ def test_a_proposal_s_analyst_is_given_the_whole_review_even_when_its_topic_is_t
     assert set(got) == {"key", "title", "review", "found"}      # the review and nothing else: no company page rides with it
 
 
-# ---- the batch's record: what was collected, and the topics table the lead assigns in
+# ---- the batch's record: its Word document, and the topics workbook the lead assigns in
 
 @pytest.fixture
 def web(firm):
@@ -2252,22 +2394,35 @@ def web(firm):
     httpd.shutdown()
 
 
-def _grid(page):
-    import re
-    return re.search(r'<fieldset class="grid" data-grid="topics".*?</fieldset>', page, re.S).group(0)
-
-
-def test_the_lead_assigns_in_the_batch_s_topics_table_and_its_text_is_its_word_document(firm, web):
-    ref = kept(firm)
-    rows = read(firm, ref)["topics"]
-    tok = token(firm, "priya")
-    code, edit = call(web, "GET", f"/records/{ref}?tab=details&edit=1", tok)
-    assert code == 200 and 'data-grid="topics"' in edit and "Assignee" in edit                   # the table to pick in
-    page = call(web, "GET", f"/records/{ref}", tok)[1]
-    assert all(r["topic_number"] in page for r in rows) and 'class="page-body"' not in page      # a record, not a page
-    assert "Summary and review" in page and "SBIR topics December 2026.docx" in page             # its Word document
-    names = [c["name"] for c in firm.record_type("SbirBatch").field("topics")["columns"]]
-    assert names[:6] == ["topic_number", "title", "fit", "pursue", "reason", "assignee"]
+def test_the_topics_workbook_is_shown_and_edited_under_the_word_document_and_no_topics_table_is_left_to_edit(firm, monkeypatch):
+    """With Collabora set up, the batch's page frames its Word document and, under it, its topics workbook, each with Open and Edit
+    together while the batch is a draft; the topics table is on no page and in no form. Once released both are read only."""
+    import test_office
+    acts = "".join(f'<action ext="{x}" name="{n}" urlsrc="http://collabora.internal:9980/browser/x/cool.html?"/>'
+                   for x in ("docx", "xlsx") for n in ("view", "edit"))
+    monkeypatch.setattr(test_office, "DISCOVERY", test_office.DISCOVERY.replace("</net-zone>", f'<app name="office">{acts}</app></net-zone>'))
+    httpd = test_office._discovery_server()
+    try:
+        monkeypatch.setenv("NOVA_COLLABORA_URL", f"http://127.0.0.1:{httpd.server_port}")
+        monkeypatch.setenv("NOVA_WOPI_BASE", "http://172.17.0.1:8204")
+        ref = kept(firm)
+        b, app = read(firm, ref), App(firm, dev=True)
+        page = test_office._page(app, f"/records/{ref}", "priya")[2].decode()
+        docx, xlsx = b["file"], b["workbook"]
+        assert xlsx["name"] == "SBIR topics December 2026.xlsx" and page.index(docx["name"]) < page.index(xlsx["name"])   # under it
+        for f, att in (("file", docx), ("workbook", xlsx)):
+            base = f"/records/{ref}/office/{f}/{att['blob']}"
+            assert f"{base}?view=1&amp;embed=1" in page and f'href="{base}">Edit together<' in page
+        assert 'data-grid="topics"' not in page and ">New topics<" not in page and 'class="page-body"' not in page
+        edit = test_office._page(app, f"/records/{ref}?tab=details&edit=1", "priya")[2].decode()
+        assert 'data-grid="topics"' not in edit and 'name="topics' not in edit                     # no second place to assign in
+        assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
+        accept(firm, ref)
+        b = read(firm, ref)
+        sealed = test_office._page(app, f"/records/{ref}", "priya")[2].decode()
+        assert f"/records/{ref}/office/workbook/{b['workbook']['blob']}?view=1&amp;embed=1" in sealed and "Edit together" not in sealed
+    finally:
+        httpd.shutdown()
 
 
 def test_the_lead_s_step_says_in_a_line_where_the_draft_is_and_shows_none_of_its_words(firm, web):
@@ -2816,17 +2971,17 @@ def test_the_space_is_found_by_its_key_too(firm):
     assert len([p for p in firm.records.search("DocumentSpace", limit=None) if p["name"] == "SBIR documents"]) == 1
 
 
-def test_the_batch_s_topics_table_is_shown_from_collecting_to_assigning_and_its_text_is_never_a_body(firm, web):
+def test_the_batch_s_topics_are_in_its_workbook_from_collecting_to_assigning_and_its_text_is_never_a_body(firm, web):
     ref = reviewed(firm)
     rt, tok = firm.record_type("SbirBatch"), token(firm, "priya")
     shows = lambda name: schema.shows(rt, rt.field(name), read(firm, ref))   # noqa: E731
-    assert shows("topics") is True and shows("file") is True and shows("body") is False
-    assert ">New topics<" in call(web, "GET", f"/records/{ref}", tok)[1]
+    assert shows("workbook") is True and shows("topics") is False and shows("file") is True and shows("body") is False
+    assert "SBIR topics December 2026.xlsx" in call(web, "GET", f"/records/{ref}", tok)[1]
     decide(firm, "priya", ref, "openteams-sbir-batch", "look", "keep")
-    assert shows("topics") is True and shows("body") is False
+    assert shows("workbook") is True and shows("topics") is False and shows("body") is False
     assert read(firm, ref)["topics"] and read(firm, ref)["topic_count"] == len(read(firm, ref)["topics"])
     after = call(web, "GET", f"/records/{ref}", tok)[1]
-    assert ">New topics<" in after and "Assign the topics" in after
+    assert "SBIR topics December 2026.xlsx" in after and "Assign the topics" in after and ">New topics<" not in after
 
 
 @pytest.mark.parametrize("path", ["accepted", "rejected", "withdrawn"])
@@ -2861,7 +3016,7 @@ def test_the_words_on_screen_are_the_video_script_s_and_the_statuses_read_as_the
     assert dos["drop"] == dos["drop-again"] == ["Make the batch's Word document the month's topics, in place of the review"]
     assert dos["drafted"] == ["Write the analyst agent's review into the batch's Word document"]
     assert dos["redrafted"] == ["Write the analyst agent's second review into the batch's Word document, in place of the first"]
-    assert works["assign"]["title"] == "Assign the topics in the topics table, then accept the batch"
+    assert works["assign"]["title"] == "Assign the topics in the topics workbook, then accept the batch"
     assert dos["accept"] == [ACCEPT_MAKES, "Say what the batch came to", "Put the month's summary into the batch's Word document: "
                              "what the analyst recommended, what the lead kept, and who was given which topic"]
     assert works["look"]["title"] == "Read the review, then keep it, ask for another draft, or drop it"
@@ -3000,7 +3155,7 @@ def test_the_accept_dialog_says_what_the_move_makes_and_a_submitted_form_says_it
     run = run_of(firm, ref, "openteams-sbir-batch", status="running")
     code, page = call(web, "GET", f"/items/{item_for(firm, run, 'assign')}/decide?outcome=accept", token(firm, "priya"))
     assert code == 200
-    assert "What follows" in page and "Make a proposal for each topic assigned in the topics table" in page
+    assert "What follows" in page and "Make a proposal for each topic assigned in the topics workbook" in page
     assert "copy of the released proposal template" in page and "documents, given to its assignee" in page
     assert "function sayWorking" in JS and "Working…" in JS and "aria-busy" in JS
 

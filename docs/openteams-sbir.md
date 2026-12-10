@@ -13,10 +13,10 @@ its own: `scripts/`"); the three `openteams-sbir-` workflows are the organizatio
 
 | What | Is |
 |---|---|
-| SBIR batch (`SbirBatch`, key `SBIRB`), a kind of the document control module's `Document`, owned by a document space or a document folder | "SBIR topics: December 2026": one month's new topics (a table, one row a topic: the topic's details, the analyst's fit, recommendation and reason once the review is kept, the Assignee the lead picks and the proposal made for it), who leads the review, and the document itself, a Word file ("Summary and review"): a note on who drafted and who kept it, then the monthly summary, then the review. It is a draft while the analyst and the lead work, and released, signed by the lead, when it closes |
+| SBIR batch (`SbirBatch`, key `SBIRB`), a kind of the document control module's `Document`, owned by a document space or a document folder | "SBIR topics: December 2026": one month's new topics, who leads the review, and two files. The document itself is a Word file ("Summary and review"): a note on who drafted and who kept it, then the monthly summary, then the review. The topics workbook (`workbook`, an Excel file, "Topics") has one row a topic: the topic's details, the analyst's fit, recommendation and reason once the review is kept, the Assignee the lead picks and the key of the proposal made for it. The batch also holds a `topics` table, Nova's own copy of what was collected, written by the workflow alone and shown nowhere. It is a draft while the analyst and the lead work, and released, signed by the lead, when it closes |
 | SBIR proposal (`SbirProposal`, key `SBIR`), a kind of `Document`, owned by the `Proposals` folder of the SBIR space | The proposal for one topic: its SME, the application (its own Word file, "Application"), its manager, when it was submitted and the agency's answer. A draft while the SME writes, in review for management, released when it is submitted (the manager's sign-off is its signature), or discarded when it is withdrawn before submission |
 | `openteams-sbir-monthly` | The clock opens the month's batch on the first (a lead may also start it by hand; a second batch in a month is refused, in words) |
-| `openteams-sbir-batch` | Collecting, the analyst's review written into the batch's Word file, the lead keeping it, the lead assigning the topics in the topics table and accepting the batch (a proposal for each assigned topic) or rejecting it |
+| `openteams-sbir-batch` | Collecting, the analyst's review written into the batch's Word file, the lead keeping it, the lead assigning the topics in the topics workbook and accepting the batch (a proposal for each assigned topic) or rejecting it |
 | `openteams-sbir-proposal` | The analyst's application draft written into the proposal's Word file, the SME keeping it, SME review, management review (send back with a note that becomes a comment, or approve it for submission), the agency's answer, withdrawal |
 | `sbir-lead`, `sbir-manager`, `sbir-sme` | The people's roles. They reach the private SBIR space (below) and read and write the class `sbir` (the agencies); give them to people only. The lead and each SME also need `document-author` to write on a batch or a proposal |
 | `sbir-analyst`, `openteams-sbir-review`, `openteams-sbir-application` | The agent's role and skills. The role reaches the private SBIR space so the analyst can do its batch and proposal work, and may read SBIR batches and proposals as company documents |
@@ -154,11 +154,28 @@ stays apart from `sbir-sme`: people hold both.
 
 ## Assigning the topics, and from a proposal to the answer
 
-The lead picks a person in the Assignee column of the topics table for each topic worth pursuing (the column offers only people
-who hold `sbir-sme`, and a save naming anyone else is refused) and chooses **Accept the batch** (`openteams.sbir-accept-batch`): it
-reads the table as it stands, makes one proposal for each row with an Assignee in the `Proposals` folder, writes each proposal into
-its row's Proposal column and releases the batch with the lead's signature. It is refused, in words naming the row, when no topic is
-assigned or an assignee is no longer an active person holding the SME role; the batch then goes back to assigning. The SME improves the application and sends it to management; the manager
+The batch's page shows the topics workbook under its Word document. Nova writes it when the topics are collected
+(`scripts/sbir_workbook.py`, with the dms module's `lib/xlsx_write.py`): one sheet, Topics, a row a topic, with the columns Topic,
+Title, Agency / program, Closes, Link, Fit, Recommended, Reason, Assignee and Proposal. Fit, Recommended and Reason stay empty
+until the lead keeps the analyst's review, which writes them into the workbook as people left it (a copy still open in the office
+editor is saved first). Every other cell stays as people left it. The analyst reads the topics from Nova's own copy, never from
+the workbook.
+
+The lead opens the workbook in the office editor (**Edit together**, with others at once) while the batch is a draft. For each
+topic worth pursuing, the lead picks a person in the Assignee column: a drop-down of the member ids of the active people who hold
+`sbir-sme`, as they were when the topics were collected. Then the lead chooses **Accept the batch**
+(`openteams.sbir-accept-batch`). It reads the workbook as the lead left it, saving what the office editor holds first. It makes one
+proposal in the `Proposals` folder for each row with an Assignee, writes each proposal's key into that row's Proposal column, and
+releases the batch with the lead's signature. The workbook is then read only, as the Word document is.
+
+Accepting is refused, in words naming the workbook's row, when:
+
+- no topic is assigned;
+- an assignee is not an active person holding the SME role (for example, someone who lost the role since the drop-down was made);
+- a row's Topic is not one of the batch's;
+- a topic is assigned in two rows.
+
+The batch then goes back to assigning. The SME improves the application and sends it to management; the manager
 approves it for submission (the comment is the agency's confirmation, and the day is the day submitted) or sends it back with a note (added as a
 comment on the proposal); the SME records the agency's answer in `result` (selected, not selected or withdrawn, with the agency's own words in
 `result_note`). **Answer received on** starts as today, in the organization's time zone, and the SME may change it. The lead and
@@ -183,6 +200,15 @@ starts the month's, and it runs as a real month does, collected from the stand-i
 without them.
 
 ## Changes
+
+- 2026-12-10 (topics workbook): the topics are now in an Excel workbook, the batch's second file (`workbook`), shown under its
+  Word document and edited live in the office editor while the batch is a draft. Collecting writes it, keeping the review fills
+  its Fit, Recommended and Reason, and accepting reads its Assignee column (a drop-down of the SMEs) and writes each proposal's key
+  into its Proposal column. It is read only once the batch is released. The `topics` table is no longer shown or edited by hand:
+  it is Nova's own copy, written by the workflow alone, so there is no second place to assign in. A batch collected before this
+  change has no workbook until its review is kept (keeping makes one); one already past keeping has none to assign in, and is
+  accepted from the Assignees its table holds. No migration is needed: the overlay is not in production, and the demo database
+  is rebuilt. Needs the dms module at version 25 (`lib/xlsx_write.py`).
 
 - 2026-12-10 (later): withdrawing a proposal withdraws its document package with the same reason and closes the work on it (the
   SME's task to prepare it, a controller's approval of it); a package already released is left as it is, and the history says so.

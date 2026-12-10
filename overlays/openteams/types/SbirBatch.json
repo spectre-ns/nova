@@ -5,8 +5,11 @@
     "written into it as soon as the agent has drafted it, under a note that no person has checked it; the lead keeps it (the note then",
     "says who kept it), asks for another draft (which replaces it, the first staying in the History) or drops it (the file is then the",
     "month's topics alone). When the batch closes the month's summary (the month, how many new topics, their programs and what people",
-    "decided) is put in right after the note. The topics table holds a row for each topic, the analyst's fit and reason once the lead",
-    "kept its review, and an Assignee the lead picks for each topic to pursue (a person who holds the SME role; each becomes a proposal).",
+    "decided) is put in right after the note. Its second file, the topics workbook (an Excel file, shown under the Word file and edited",
+    "in the office editor as it is), holds a row for each topic, the analyst's fit, recommendation and reason once the lead kept its",
+    "review, an Assignee the lead picks for each topic to pursue (a person who holds the SME role, from the column's list; each becomes a",
+    "proposal) and, once accepted, each proposal's key. The topics table is Nova's own copy of what was collected, written by the",
+    "workflow alone and shown nowhere: the analyst, the proposals and the summary read it, and people work in the workbook.",
     "The batch is made by the monthly workflow (openteams-sbir-monthly), filled by the clock's collection (or from an export a person",
     "attaches), reviewed by the analyst agent and the lead, and released, signed by the lead, when the batch closes: accepted, rejected,",
     "with no new topics, or closed without topics. It is a draft while the analyst and the lead work, and nothing leaves released.",
@@ -17,7 +20,7 @@
     "extends: a kind of Document: its lifecycle, data class and access are the document's; it names its own workflow, over the same states",
     "owner: a document space, or the document folder it sits in (its parent): the document's owners it keeps",
     "show: the document's body, number, revision, training and review fields do nothing here: a batch's words are its Word file",
-    "layout: a record, as any controlled document's: the Word file is shown and edited in the office editor while the batch is a draft, and read only once it is released"
+    "layout: a record, as any controlled document's: the Word file, and the topics workbook under it, are shown and edited in the office editor while the batch is a draft, and read only once it is released"
   ],
   "id": "SbirBatch",
   "extends": "Document",
@@ -60,7 +63,7 @@
       "draft": "draft"
     }
   },
-  "summary": "A month's new solicitation topics: its Word document holds the month's summary and the analyst's review, and its topics table who each topic to pursue is assigned to.",
+  "summary": "A month's new solicitation topics: its Word document holds the month's summary and the analyst's review, and its topics workbook who each topic to pursue is assigned to.",
   "check": [
     {
       "remark": "code: a released batch is the month's record: it is never revised, sent back or superseded, and a draft one is never discarded",
@@ -86,7 +89,7 @@
       "name": "keeper",
       "label": "Lead",
       "roles": ["sbir-lead"],
-      "help": "who keeps the review and assigns the topics: taken from the organization's settings when the batch is made"
+      "help": "who keeps the review and assigns the topics (in the topics workbook): taken from the organization's settings when the batch is made"
     },
     {
       "name": "effective",
@@ -166,7 +169,7 @@
       "type": "string",
       "by": "workflow",
       "max_length": 400,
-      "help": "the agencies, programs and words the organization follows, as they were applied when the topics were read: a topic outside them is not in the table"
+      "help": "the agencies, programs and words the organization follows, as they were applied when the topics were read: a topic outside them is not in the batch"
     },
     {
       "name": "topic_count",
@@ -193,11 +196,14 @@
       "help": "topics that matched but were left out: an earlier batch already held them, or the batch was full"
     },
     {
+      "remark": "show: Nova's own copy of the month's topics, written by the collection, the kept review and the accepting alone; people read and assign the topics in the topics workbook (workbook)",
       "name": "topics",
       "label": "New topics",
       "type": "table",
       "max_rows": 200,
-      "help": "what was collected this month, a row for each topic. The hub and the kept review write every cell but Assignee: pick a person (an SME) in it for each topic to pursue, then accept the batch, and each becomes a proposal",
+      "by": "workflow",
+      "show": false,
+      "help": "what was collected this month, a row for each topic, with the analyst's fit and reason once its review is kept and, once the batch is accepted, who each topic went to and its proposal",
       "column": [
         {
           "name": "topic_number",
@@ -238,7 +244,7 @@
           "label": "Assignee",
           "type": "member",
           "roles": ["sbir-sme"],
-          "help": "who answers for the topic, when it is one to pursue: a person who holds the SME role. Accepting the batch makes a proposal for each topic with one"
+          "help": "who the topic went to when the batch was accepted, as the topics workbook assigned it: a person who holds the SME role"
         },
         {
           "name": "proposal",
@@ -292,6 +298,13 @@
           "max_length": 80
         }
       ]
+    },
+    {
+      "name": "workbook",
+      "label": "Topics",
+      "type": "attachment",
+      "office": true,
+      "help": "the month's topics as an Excel workbook, a row for each: the analyst's fit, recommendation and reason once its review is kept, and an Assignee (an SME, from the list) to pick for each topic to pursue. Open it to edit it, with others at once, while the batch is a draft; accepting the batch makes a proposal for each assigned topic and writes its key in the Proposal column"
     },
     {
       "remark": "show: the collector's count: said only once a read has failed",

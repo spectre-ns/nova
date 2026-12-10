@@ -287,6 +287,12 @@ def _assessments(lines) -> list[dict]:
     return out
 
 
+def review_notes(hub, notes: list[dict]) -> dict[str, dict]:
+    """The analyst's assessments (``_assessments``) as each topic's ``fit``, ``pursue`` and ``reason`` (in plain words, as a
+    table cell or a workbook's shows them: ``readable``), by the topic's id, case aside."""
+    return {n["topic"].casefold(): {"fit": n["fit"], "pursue": n["pursue"], "reason": readable(hub, n["reason"])[:2000]} for n in notes}
+
+
 def _kept_note(hub, data, params: dict, today: str) -> list[str]:
     agent = _one(params.get("agent"), "the analyst agent")
     mark = params.get("outside")
@@ -335,7 +341,8 @@ def _dropped_batch(engine, run, actor, ref: str, batch: dict, params: dict) -> d
 def act_keep_review(engine, run, step, params, actor):
     """``openteams.sbir-keep-review``: the keep edges (and, with ``blank``, the drop edges) of the batch. Keeping stamps the note of
     the batch's Word document (the analyst's review, written there when it was drafted) with who kept it; what the lead changed in
-    it meanwhile stays. Each topic's row gets the analyst's fit, its reason and whether it recommends the topic. Dropping makes the
+    it meanwhile stays. Each topic's row, in the topics workbook and in Nova's own copy of the topics, gets the analyst's fit, its
+    reason and whether it recommends the topic (what people wrote in the workbook's other cells stays). Dropping makes the
     document the month's topics alone. The analyst's words stay marked as an agent's words written after it read outside ones."""
     hub = engine.hub
     ref, batch = _read(hub, run, "SbirBatch", "openteams.sbir-keep-review")
@@ -346,15 +353,20 @@ def act_keep_review(engine, run, step, params, actor):
     notes = _assessments(params.get("assessments"))
     title = _one(batch.get("title"), "SBIR batch")
     _keep(engine, run, actor, ref, batch, _review_text(batch, params, notes, ids), title, params, "review")
-    by_topic = {n["topic"].casefold(): n for n in notes}
+    by_topic = review_notes(hub, notes)
     batch = hub.records.read(*ref.split("/", 1))
-    filled = []
-    for r, ident in zip(batch.get("topics") or [], ids):
-        n = by_topic.get(ident.casefold())
-        filled.append({**r, **({"fit": n["fit"], "pursue": n["pursue"], "reason": readable(hub, n["reason"])[:2000]} if n else {})})
+    filled = [{**r, **by_topic.get(ident.casefold(), {})} for r, ident in zip(batch.get("topics") or [], ids)]
+    said = ""
     if notes:
-        hub.update_record(actor, ref, {"topics": filled}, run_id=run.get("id"))
-    return {"summary": f"Kept the review: {len(notes)} topic(s) assessed, {sum(1 for n in notes if n['pursue'])} recommended."}
+        wb = _lb().workbook
+        data = wb.current(hub, batch)   # _keep saved what was open in the office editor: this is the file as people left it
+        try:
+            data = wb.fill_review(hub, data, by_topic) if data is not None else wb.make(hub, {**batch, "topics": filled})
+            more = {wb.FIELD: wb.attach(hub, actor, ref, batch, data)}
+        except ValueError as exc:   # a workbook people reshaped (a column's header changed): it stays as they left it
+            more, said = {}, f" The topics workbook was left as it was: {exc}"
+        hub.update_record(actor, ref, {"topics": filled, **more}, run_id=run.get("id"))
+    return {"summary": f"Kept the review: {len(notes)} topic(s) assessed, {sum(1 for n in notes if n['pursue'])} recommended.{said}"}
 
 
 def act_keep_application(engine, run, step, params, actor):

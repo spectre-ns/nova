@@ -732,10 +732,16 @@ def fill(data: bytes, values: dict) -> bytes:
     chain (the part, its relationship and its content type) is removed; every other part is copied byte for byte. A
     template (``.xltx``) comes out as the workbook it makes. A ValueError in words, before anything is written: too many
     rows ("Labor holds 10 rows; 12 were given; nothing was written."), the wrong number of columns, the wrong kind of value."""
-    f = _f()
-    data, _ = f.template_to_document(data, "xltx")
+    data, _ = _f().template_to_document(data, "xltx")
     book = Book(data)
-    todo = plan(book, values)
+    return write_cells(data, book, plan(book, values))
+
+
+def write_cells(data: bytes, book: Book, todo: dict[str, dict[tuple[int, int], tuple]]) -> bytes:
+    """The workbook ``data`` (read as ``book``) with ``todo`` (``{sheet part: {(row, column): (how, text)}}``, ``how`` being
+    "text" or "number") written as :func:`fill` writes it: each cell in its own style, every formula cell's cached value
+    dropped, ``fullCalcOnLoad`` set and the calculation chain removed; every other part copied byte for byte."""
+    f = _f()
     replace, remove = {}, set()
     for _, part in book.sheets:
         raw = f.part_bytes(book.zf, part)

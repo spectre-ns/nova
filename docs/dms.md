@@ -133,6 +133,28 @@ is left with work on it. A package already approved, released or withdrawn is le
 so in the history of the work that called it. No package, or a move that is refused, is said in words too, and never fails
 the calling workflow. The approval of a package lets a package in review be withdrawn (its `moves`), as its lifecycle says.
 
+## Write a table as an Excel workbook (version 25)
+
+`lib/xlsx_write.py` writes a table as an `.xlsx` and reads it back, with the standard library alone, for an overlay's or
+another module's code (as `lib/word_write.py` writes a Word file); nothing in dms itself calls it yet. It is reached as
+`next(m.module for m in hub.pack.modules if m.id == "dms").lib.xlsx_write`.
+
+- `workbook(columns, rows, sheet=..., lists="Lists")`: one sheet whose first row is the headers (bold, shaded, kept in
+  view while the rows scroll) and one row under it for each item. Each column is a dict: `header`, `width` (characters),
+  `wrap`, and for a drop-down `choices` with its `prompt` and `error` words. A drop-down is a list check on the column's
+  rows: Excel and Collabora offer its choices, take a blank and refuse anything else. Its choices are kept on a hidden
+  sheet under a defined name (`choices_1`...), so the list is not bound to the 255 characters a list written inline may
+  hold; Collabora keeps the check, the hidden sheet and the name when it saves the file. A value is a text, a number, or
+  True and False (written as Yes and No). The same table makes the same bytes.
+- `read_rows(data, sheet="")`: the headers of the first sheet (or the one named) and its rows, each `(row number,
+  {header: text})`, as a person left them (shared or inline strings, numbers without a needless `.0`, TRUE and FALSE).
+- `set_cells(data, {(row, header): value}, sheet="")`: those cells written, each keeping its style (a new one takes its
+  column's), every other cell and part as it was. A header not on the sheet, or the header row, is refused in words
+  before anything is written.
+
+Filling an Excel template (`xlsx_fill.fill`) is unchanged: its writing of cells is now its own function, `write_cells`,
+which `set_cells` uses too.
+
 ## Version 11 (from 10)
 
 | Before | Now |

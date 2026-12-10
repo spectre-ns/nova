@@ -7,7 +7,8 @@
     "has done (its own controlled documents), and its review is written into the batch's Word document at once, under a note that no",
     "person has checked it; the lead reads it there and keeps it (what they changed in it stays), has it redrafted once (the new draft",
     "replaces it; the first stays in the History), or drops it; then the lead picks an SME in the Assignee of each topic to pursue, in",
-    "the topics table, and accepts the batch, which makes a proposal for each assigned topic; or rejects the whole batch. Every way the",
+    "the topics workbook (the batch's Excel file, under its Word document), and accepts the batch, which makes a proposal for each",
+    "assigned topic and writes its key in the workbook; or rejects the whole batch. Every way the",
     "batch ends releases it, signed by the lead (accepted, rejected, or closed without topics), or by the workflow when a month found no",
     "new topics, and puts the month's summary into its Word document, right after the note. The batch is",
     "a controlled document: it is a draft while the analyst and the lead work and released when it closes, and where the work is now is the",
@@ -110,7 +111,7 @@
           "escalate_to": "sbir-manager",
           "instructions": [
             "Read the review in the batch's Word document: an agent wrote it after reading the agencies' words, and no person has",
-            "checked it. You may correct it there before you decide. Keep it (the topics table then shows the analyst's fit and",
+            "checked it. You may correct it there before you decide. Keep it (the topics workbook then shows the analyst's fit and",
             "recommendation for each topic, and you assign the topics next), or ask for another draft (once) and say what to change,",
             "or drop it to go on with the topics alone."
           ],
@@ -192,7 +193,7 @@
       "work": [
         {
           "id": "assign",
-          "title": "Assign the topics in the topics table, then accept the batch",
+          "title": "Assign the topics in the topics workbook, then accept the batch",
           "kind": "gate",
           "role": "sbir-lead",
           "assign_to": "{{record.keeper}}",
@@ -200,12 +201,13 @@
           "due": "7d",
           "escalate_to": "sbir-manager",
           "instructions": [
-            "In the topics table, pick a person (an SME) in Assignee for each topic worth a proposal, and save. Then accept the batch:",
-            "each assigned topic becomes a proposal of its own, with that person as its SME, and the analyst drafts its application. Or",
+            "Open the topics workbook (the Excel file under the batch's Word document) and pick a person (an SME) from the list in",
+            "Assignee for each topic worth a proposal. Then accept the batch: each assigned topic becomes a proposal of its own, with",
+            "that person as its SME, its key written in the workbook's Proposal column, and the analyst drafts its application. Or",
             "reject the whole batch, and say why in your comment. Either way your decision signs the batch's release."
           ],
           "signer": "person",
-          "meaning": "I release this month's batch: the topics assigned in its topics table are the ones to pursue",
+          "meaning": "I release this month's batch: the topics assigned in its topics workbook are the ones to pursue",
           "meanings": {
             "reject-all": "I release this month's batch with no topic pursued"
           },
@@ -456,7 +458,7 @@
       "do": [
         {
           "id": "make",
-          "title": "Make a proposal for each topic assigned in the topics table, each with a copy of the released proposal template's documents, given to its assignee",
+          "title": "Make a proposal for each topic assigned in the topics workbook, each with a copy of the released proposal template's documents, given to its assignee",
           "action": "openteams.sbir-accept-batch",
           "on_fail": "under-review"
         },
@@ -468,7 +470,7 @@
           "params": {
             "ref": "{{run.record}}",
             "set": {
-              "outcome": "Proposals made for the topics assigned in the topics table.",
+              "outcome": "Proposals made for the topics assigned in the topics workbook.",
               "effective": "{{run.today}}"
             }
           }

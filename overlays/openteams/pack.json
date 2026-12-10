@@ -81,7 +81,7 @@
     {
       "id": "sbir-lead",
       "name": "SBIR lead",
-      "description": "Runs the monthly SBIR review: attaches an export when the API does not answer, keeps the analyst's review, assigns the topics to pursue (who answers for each, in the batch's topics table), and releases the batch (accepts it, or rejects it). Reaches the private SBIR document space and everything in it. Give it to people only: it reads what strangers wrote; and give it document-author as well, which is what lets a person edit the batch's Word document and its topics table."
+      "description": "Runs the monthly SBIR review: attaches an export when the API does not answer, keeps the analyst's review, assigns the topics to pursue (who answers for each, in the batch's topics workbook), and releases the batch (accepts it, or rejects it). Reaches the private SBIR document space and everything in it. Give it to people only: it reads what strangers wrote; and give it document-author as well, which is what lets a person edit the batch's Word document and its topics workbook."
     },
     {
       "id": "sbir-manager",

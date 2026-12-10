@@ -184,7 +184,7 @@ def application_draft(values, ctx, hub) -> list[str]:
 # ----------------------------------------------------------------------------------------- a person's decision
 def decision(values, ctx, hub) -> list[str]:
     """The person's answer on a batch: what must hold before it is taken, in words (the edge they chose is ``outcome``): the export
-    is readable and holds new topics (``loaded``), and accepting the batch has the topics assigned in its topics table
+    is readable and holds new topics (``loaded``), and accepting the batch has the topics assigned in its topics workbook
     (``scripts/sbir_assign.py``: at least one, each to an active person who holds the SME role)."""
     step, outcome = _step(ctx), str(values.get("outcome") or "")
     if hub is None or DECISIONS.get(step) != outcome:
@@ -198,7 +198,7 @@ def decision(values, ctx, hub) -> list[str]:
         except ValueError as exc:
             return [str(exc)]
         return []
-    return _lb().assign.problems(hub, batch)[1]   # accept: a topic assigned in the topics table, each to a subject-matter expert
+    return _lb().assign.problems(hub, batch)[1]   # accept: a topic assigned in the topics workbook, each to a subject-matter expert
 
 
 def guard_review(values, ctx, hub=None):

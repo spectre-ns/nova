@@ -73,15 +73,19 @@ def build(hub, cfg: dict, batch: dict, solicitations: list[dict], *, by_agency: 
 
 
 def write(hub, actor: dict, ref: str, built: dict) -> dict:
-    """Write what was read on the batch: the rows, the counts, and the filtered solicitations as a file (so the month can be
-    checked later). Called with the tick's actor, or the workflow's."""
+    """Write what was read on the batch: the rows, the counts, the filtered solicitations as a file (so the month can be
+    checked later), and, when there are topics, the topics workbook people work in (``workbook.make``). Called with the tick's
+    actor, or the workflow's."""
     rec = hub.records.read(*ref.split("/", 1))
     period = str(rec.get("period") or "month")
     att = hub.add_file(actor, "SbirBatch", json.dumps(built["snapshot"], indent=1).encode(),
                        name=f"sbir-{period}-topics.json", content_type="application/json")
-    hub.update_record(actor, ref, {**rec, "topics": built["rows"], "topic_count": len(built["rows"]),
-                                   "left_out": built["left_out"], "narrowed_to": built["narrowed"],
-                                   "snapshot": att, "fetch_failures": 0})
+    data = {**rec, "topics": built["rows"], "topic_count": len(built["rows"]), "left_out": built["left_out"],
+            "narrowed_to": built["narrowed"], "snapshot": att, "fetch_failures": 0}
+    if built["rows"]:
+        wb = _lb().workbook
+        data[wb.FIELD] = wb.attach(hub, actor, ref, data, wb.make(hub, data))
+    hub.update_record(actor, ref, data)
     return {"topics": len(built["rows"]), "left_out": built["left_out"]}
 
 
