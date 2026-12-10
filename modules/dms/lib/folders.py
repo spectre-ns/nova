@@ -215,6 +215,11 @@ def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, resul
             existing[container] = _existing(hub, container)
         return existing[container]
 
+    def wrote(ref: str) -> list[str] | None:
+        """Whoever wrote the source, for what is made from a folder as it stands: a two-person rule over the template
+        counts them as the writers of what it holds, as the workflow that copies it is no one's writing."""
+        return hub.record_writers(ref) if mode == "from-folder" else None
+
     def walk(src_container: str, depth: int) -> None:
         for ref in kids.get(src_container, []):
             data, here = nodes[ref], mapped[src_container]
@@ -228,7 +233,8 @@ def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, resul
                 else:
                     try:
                         made = hub.create_record(actor, "DocumentFolder", {
-                            "title": _title(data), **_in(here), "made_from": _link(ref)}, run_id=run_id)
+                            "title": _title(data), **_in(here), "made_from": _link(ref)},
+                            run_id=run_id, authors=wrote(ref))
                     except (Invalid, Denied, NotFound) as exc:
                         gaps.append(f"The folder {_title(data)} was not made: {exc}")
                         continue
@@ -280,7 +286,7 @@ def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, resul
         if flip:
             body["to_fill"] = True
         try:
-            made = hub.create_record(actor, "Document", body, run_id=run_id)
+            made = hub.create_record(actor, "Document", body, run_id=run_id, authors=wrote(ref))
         except (Invalid, Denied, NotFound) as exc:
             gaps.append(f"The document {_title(data)} was not made: {exc}")
             return

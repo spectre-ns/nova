@@ -5408,7 +5408,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     return (("you wrote or changed it: " if you else "")
                             + "whoever wrote or changed this record does not also approve it")
                 held = self.package_types().get(ref.split("/", 1)[0])  # a package: and whoever wrote what it holds
-                if held and who in self.package_writers(ref, since_at=self._signed_at(ref, held.package["signed"])):
+                if held and who in self.package_writers(ref, since=self._released_at(ref, held.package["signed"])):
                     return (("you wrote or changed something in it: " if you else "")
                             + "whoever wrote or changed what this package holds does not also approve it")
             elif m := wfmod.NAMED_EDITORS.fullmatch(name):
@@ -5431,16 +5431,28 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                             + f"{schema.member_whoever(f)} does not also do this")
         return None
 
-    def _signed_at(self, ref: str, meaning: str | None) -> str | None:
-        """When the latest signature of ``ref`` with ``meaning`` was given (None: none was): the point a package's writers
-        are counted from, as a two-person rule over what it holds asks."""
+    def _released_at(self, ref: str, meaning: str | None) -> dict | None:
+        """The latest signature of ``ref`` with ``meaning`` that a person gave, a hand one (``sign_record``: its type
+        checked who may give it) or a decision at a gate or a hold (its subject is the work, the record is in
+        ``data.signed``): ``{seq, at, run, manifest}`` (None: none was). The point a package's writers are counted from,
+        as a two-person rule over what it holds asks. An agent's decision is no signature."""
         if not meaning:
             return None
-        for e in self.db.events.find({"action": {"$in": ["record.signed", "gate.decided", "hold.decided"]},
-                                      "subject": {"$in": self.refs_of(ref)}, "data.signed.meaning": meaning},
-                                     sort=[("seq", DESC)], limit=1):
-            return e["at"]
+        named = self.refs_of(ref)
+        for e in self.db.events.find({"$or": [{"action": "record.signed", "subject": {"$in": named}},
+                                              {"action": {"$in": ["gate.decided", "hold.decided"]},
+                                               "data.signed.record": {"$in": named}}],
+                                      "data.signed.meaning": meaning}, sort=[("seq", DESC)]):
+            if e.get("signature"):
+                sg = e["data"]["signed"]
+                return {"seq": e["seq"], "at": e["at"], "run": e.get("run_id") if e["action"] != "record.signed" else None,
+                        "manifest": sg.get("manifest")}
         return None
+
+    def _signed_at(self, ref: str, meaning: str | None) -> str | None:
+        """When ``_released_at`` says ``ref`` was last signed with ``meaning`` (None: it was not)."""
+        got = self._released_at(ref, meaning)
+        return got["at"] if got else None
 
     def revision_authors(self, ref: str, before: int | None = None) -> set[str]:
         """Who wrote what the record says now: whoever created it or changed a field other than its lifecycle state,
@@ -5464,7 +5476,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             strip = (lambda x: {k: v for k, v in x.items() if not (lc and k == lc["path"].split(".")[0])
                                 and k not in ("meta", "revision")})
             if prev is None or strip(d) != strip(prev):
-                authors.update(r.get("authors") or [r["actor"]])  # a version several people wrote together names them
+                authors.update(self.writers_of(r))  # a version several people wrote together names them; a run's, whoever started it
             prev = d
         return authors
 
@@ -7054,8 +7066,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def create_record(self, member: dict, rtype: str, data: dict, *, cause: int | None = None,
                       run_id: str | None = None, overbook: str | None = None, start_workflow: bool = True,
-                      inputs: dict | None = None, origin: dict | None = None, imported: dict | None = None) -> dict:
-        """``overbook``: for a booking, why it is booked over another one (a member the type lets do so); it is kept
+                      inputs: dict | None = None, origin: dict | None = None, imported: dict | None = None,
+                      authors: list[str] | None = None) -> dict:
+        """``authors``: whose writing the record is made from (a workflow that makes a copy of what they wrote names
+        them), kept on its first version beside whoever made it, so a two-person rule over it still counts them (a name that is no member is left out).
+
+        ``overbook``: for a booking, why it is booked over another one (a member the type lets do so); it is kept
         on the booking and on the track.
 
         A type that names its ``workflow`` has that workflow start about the new record, in the same step (whoever
@@ -7118,7 +7134,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             rec = self.records.create(rtype, data, **({"workflow": follows} if follows else {}))
             for blob in named:
                 self.db.note_file(blob, records=f"{rtype}/{rec['id']}")
-            self._write_version(rt, rec, member, run_id)
+            self._write_version(rt, rec, member, run_id, authors=[a for a in (authors or []) if self.db.members.get(a)] or None)
             ev = self.track.append(member, "record.created", f"{rtype}/{rec['id']}", cause=cause, run_id=run_id,
                                    data={"subject": self.subject_of(rec), "summary": self.title(rec),
                                          **({"key": rec["meta"]["key"]} if (rec.get("meta") or {}).get("key") else {}),

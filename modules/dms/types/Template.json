@@ -189,7 +189,8 @@
     {
       "meaning": "I release this template for use",
       "states": ["review"],
-      "roles": ["document-controller"]
+      "roles": ["document-controller"],
+      "not_by": ["record.editors"]
     }
   ]
 }
