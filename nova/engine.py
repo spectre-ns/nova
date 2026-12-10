@@ -1232,6 +1232,12 @@ class Engine:
         into = [a for s in wf.steps if s.at_state == state for a in s.after]
         for i, sid in enumerate(dict.fromkeys(into)):
             run["steps"][sid] = {"state": "done", "by": actor["id"], "moved": True} if i == 0 else {"state": "skipped"}
+        ref = str(run.get("record") or "")
+        rec = self.hub.records.read(*ref.split("/", 1)) if "/" in ref else None
+        rt = self.hub.type_at(self.hub.record_type(ref.split("/", 1)[0]), ref) if rec else None
+        if rt is not None and (not rt.lifecycle or schema.first(rec, rt.lifecycle["path"]) != state):
+            run["at"] = state  # a stop inside a status: the run keeps where it took the record up
+            self.hub.db.runs.set(run["id"], {"at": state})
         self._save(run)
 
     def _own_record_input(self, wf, inputs: dict, subject: str) -> str | None:
@@ -1402,6 +1408,8 @@ class Engine:
         if not rt.lifecycle or not shape.get("states"):
             return None
         state = schema.first(rec, rt.lifecycle["path"])
+        if state and not any(s.at_state == state for s in wf.steps) and run.get("at"):
+            state = run["at"]  # a stop inside a status (the record's status is not a state of the workflow): where the run was sent
         if not state or state == (shape.get("start") or {}).get("to"):
             return None
         return state if any(s.at_state == state for s in wf.steps) else None
@@ -1414,6 +1422,8 @@ class Engine:
         rt = hub.type_for(rt, rec)  # the workflow the record follows now
         if schema.starts_workflow(rt, rec) != wid or hub.record_workflow(rt) != wid:
             return False
+        if run.get("at") and any((st or {}).get("failed_over") for st in (run.get("steps") or {}).values()):
+            return True  # an on_fail sent it to a stop inside a status: it moved in the workflow though its status did not
         return bool(hub.db.events.find_one({"action": "record.transitioned", "subject": run.get("record"),
                                             "seq": {"$gt": run.get("root_event") or 0}}, fields=["seq"]))
 
@@ -5155,7 +5165,15 @@ class Engine:
             if outcome not in self.open_outcomes(run, step):
                 raise Invalid(f"the decision is one of: {', '.join(self.open_outcomes(run, step))}")
             self._require_links(run, step, outcome)
+            if outcome in step.say_why and not str(comment or "").strip():
+                raise Invalid(f"say why: the decision {outcome!r} needs a comment")
             values = {"outcome": outcome, "comment": comment or ""}
+            guard = hub.pack.guards.get(step.skill) if step.checked and hub.pack and step.skill else None
+            if guard:  # the skill's guard sees the decision as it sees a task's answer, before anything is signed
+                problems = guard(dict(values), {**self.context(member, item_id), "by": {"id": member["id"], "kind": member["kind"]}},
+                                 **taken(guard, hub=hub)) or []
+                if problems:
+                    raise Invalid("the answer does not pass the step's checks", problems)
             what = {"run": run["id"], "step": step.id, "outcome": outcome,
                     "meaning": self.meaning_for(member, run, step, outcome),
                     "record": run["record"], "workflow": f"{wf.id}@v{run['version']}",

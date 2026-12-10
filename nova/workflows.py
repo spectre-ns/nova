@@ -296,6 +296,8 @@ class Step:
     meaning: str = ""
     meanings: dict = field(default_factory=dict)   # outcome -> what signing that outcome says
     meanings_if_did: dict = field(default_factory=dict)  # earlier step -> what signing says when its doer signs
+    checked: bool = False            # a gate: its skill's guard checks the decision before it is signed (the answer is {outcome, comment})
+    say_why: list = field(default_factory=list)    # the gate's outcomes whose decision needs a comment (a send-back, a withdrawal)
     agent_criteria: str | None = None
     action: str | None = None
     params: dict = field(default_factory=dict)
@@ -537,6 +539,8 @@ def parse(source: str, catalog=None) -> Workflow:
             meanings={str(k): str(v).strip() for k, v in (raw.get("meanings") or {}).items()} if isinstance(raw.get("meanings"), dict) else {},
             meanings_if_did={str(k): str(v).strip() for k, v in (raw.get("meanings_if_did") or {}).items()}
             if isinstance(raw.get("meanings_if_did"), dict) else {},
+            checked=raw.get("checked") is True,
+            say_why=[str(o) for o in raw["say_why"]] if isinstance(raw.get("say_why"), list) else [],
             agent_criteria=raw.get("agent_criteria"), action=raw.get("action"), params=dict(raw.get("params", {}) or {}),
             persons_only=bool(raw.get("persons_only", False)), block=raw.get("block") or None,
             due=raw.get("due"), escalate_to=raw.get("escalate_to"), priority=raw.get("priority", "normal"), assign_to=raw.get("assign_to"),
@@ -677,6 +681,10 @@ def parse(source: str, catalog=None) -> Workflow:
                 problems.append(f"{where}: a gate needs the meaning of its signature, e.g. 'I approve this renewal'")
             if raw.get("meanings") is not None and not isinstance(raw.get("meanings"), dict):
                 problems.append(f"{where}: meanings is a table of outcome = \"what signing it says\"")
+            if "checked" in raw and (raw["checked"] is not True or not step.skill):
+                problems.append(f"{where}: checked is true, on a decision that names a skill (its guard checks the decision before it is signed)")
+            if raw.get("say_why") is not None and not (isinstance(raw.get("say_why"), list) and all(o in step.outcomes for o in step.say_why)):
+                problems.append(f"{where}: say_why is the list of the gate's own outcomes whose decision needs a comment")
             for o, text in step.meanings.items():
                 if o not in step.outcomes:
                     problems.append(f"{where}: meanings names {o!r}, which is not one of its outcomes")

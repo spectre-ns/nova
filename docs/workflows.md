@@ -193,7 +193,9 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   work (give it an edge out, such as "followed up another way"). Whoever is told hears where the record went; the
   step is not tried again. Without `on_fail`, a failed automation holds the record where it was until a policy
   owner retries it. A task whose state has one edge out with an `on_fail` (or a diversion) does not move the record
-  by itself: the move waits for the edge's automations.
+  by itself: the move waits for the edge's automations. When the state it names is a stop inside a status (a state
+  the record's status field has no value for), the record's status does not change, and the run that ended walks
+  on in a new run that takes the record up in that stop, with its work open again.
 - **A workflow that only acts** (a sweep that must never move its record) has a `start` with automations
   (`do`) and no `to`, and no states or edges: the run ends once they are done. It may be started by an event as
   well as by hand or the clock: `"trigger": { "event": "record.transitioned:Issue" }` with a `trigger.where` over the record starts
@@ -869,6 +871,11 @@ The gate's choices are its state's edges (`renew`, `decline`, `see-first`), so `
 `meanings_if_did` names earlier work: when the signer is the member who did it, by the item's history, the signature
 says that meaning; anyone else signs the work's `meaning` (or the edge's, from `meanings`). The signer sees the
 meaning that applies to them before they sign, and the track keeps the one they signed.
+
+A gate takes one thing besides the choice, an optional comment. `"say_why": ["decline"]` lists the choices that need
+one: deciding them without a comment is refused, in words, before anything is signed. `"checked": true` (on a gate that
+names a `skill`) has the skill's guard look at the decision, as it looks at a task's answer, before it is signed; the
+answer the guard sees is `{ "outcome": ..., "comment": ... }`, and a refusal leaves the gate open and nothing signed.
 
 ### automation
 
