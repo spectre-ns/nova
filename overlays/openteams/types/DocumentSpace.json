@@ -1,0 +1,61 @@
+{
+  "remark": [
+    "The organization's own DocumentSpace: the document control module's type with one addition, a space may be private.",
+    "A private space is seen only by the people it lists and by whoever holds one of the SBIR roles (sbir-lead, sbir-manager, sbir-analyst,",
+    "sbir-sme): every folder, document and package kept in it, and every SBIR batch and proposal, falls under it, so the SBIR",
+    "work is as private as it was before it became controlled documents, and the analyst agent reaches it too (below). Another space is open to everyone who reads documents,",
+    "as the module's is. The SBIR document space is made private (organization.sbir.space), by the overlay's scripts.",
+    "Kept in step with the module's DocumentSpace by hand: the module's later upgrades leave this one alone (nova overlay status",
+    "says it is overridden).",
+    "A document space: a home for controlled documents (a quality manual's procedures, a department's forms). Every controlled",
+    "document is kept in a space (at its top) or in a folder of one, so a document is never loose, and the navigator lists the",
+    "spaces, then the open space's folders and documents. A space says what it is for; what it holds is its folders and",
+    "documents, not fields of it. Only a document controller makes a space or renames it: it decides where controlled",
+    "documents are kept, so it has a data class of its own (everyone reads it).",
+    "members: a private space is a scope: only the people it lists and the SBIR roles reach what falls under it; it only narrows, for reading still needs the data class",
+    "sbir-analyst: the analyst agent reaches the private space, as its work on a batch and a proposal needs (the engine gives work only on a record the worker reaches); it reads what is released in it as company documents (owner decision 2026-12-10). No other agent holds the role, and only a web agent listed in [internet] agents may (nova/web_access.py)."
+  ],
+  "id": "DocumentSpace",
+  "extends": "Record",
+  "key": "DSPACE",
+  "label": "Document space",
+  "plural": "Document spaces",
+  "data_class": "document-spaces",
+  "title": "{name}",
+  "order": 9,
+  "summary": "A place controlled documents are kept: a manual's procedures, a department's forms, with the folders and documents it holds.",
+  "members": {
+    "field": "people",
+    "override": ["sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"],
+    "restricted": "private"
+  },
+  "field": [
+    {
+      "name": "name",
+      "label": "Name",
+      "required": true,
+      "max_length": 100
+    },
+    {
+      "name": "description",
+      "label": "What it is for",
+      "type": "markdown",
+      "max_length": 2000,
+      "help": "what the space holds, and who it is for"
+    },
+    {
+      "name": "private",
+      "label": "Private",
+      "type": "boolean",
+      "help": "a private space, and everything kept in it, is seen only by the people listed below and by the SBIR roles: the SBIR documents are"
+    },
+    {
+      "name": "people",
+      "label": "Also open to",
+      "type": "member",
+      "list": true,
+      "agents": false,
+      "help": "people besides the SBIR roles who may see a private space and what is in it; leave it empty for the SBIR roles alone"
+    }
+  ]
+}

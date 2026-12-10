@@ -16,8 +16,8 @@ def _lb():
 
 
 # ---------------------------------------------------------------------------------------------------- the space
-SPACE_LINE = ("Each month's SBIR batches are in this space, and the proposals picked from them under each batch; the documents made "
-              "for a batch or a proposal from its template are in its folders. Only the SBIR roles see a batch or a proposal.")
+SPACE_LINE = ("Each month's SBIR batches are in this space, and the proposals picked from them in its Proposals folder, each beside its "
+              "package of documents made from the proposal template. The space is private: only the SBIR roles see it, and what is in it.")
 
 
 def space_of(hub, cfg: dict) -> dict | None:
@@ -36,15 +36,18 @@ def space_of(hub, cfg: dict) -> dict | None:
 
 
 def ensure_space(hub, actor, cfg: dict, owner: str = "") -> dict:
-    """The space: found, or made as a document space with one line saying what is in it. A name that is a key and finds nothing
-    cannot be made: said in words. ``owner`` is not used (a space has no keeper); it stays so a caller that gives it still works."""
+    """The space: found, or made as a private document space with one line saying what is in it. A space that is found and is not private
+    is made so (SBIR applications are private: only the SBIR roles and who the space lists see what is in it). A name that is a key and
+    finds nothing cannot be made: said in words. ``owner`` is not used (a space has no keeper); it stays so a caller that gives it still works."""
     found = space_of(hub, cfg)
     if found is not None:
+        if found.get("private") is not True and hub.record_type("DocumentSpace").field("private") is not None:
+            found = hub.update_record(actor, f"DocumentSpace/{found['id']}", {**found, "private": True})
         return found
     name = cfg["space"]
     if re.fullmatch(r"[A-Z]+-\d+", name):
         raise ValueError(f"[organization.sbir] space names {name!r}, a key that is not there: name the space by its name, or make it")
-    return hub.create_record(actor, "DocumentSpace", {"name": name[:100], "description": SPACE_LINE})
+    return hub.create_record(actor, "DocumentSpace", {"name": name[:100], "description": SPACE_LINE, "private": True})
 
 
 def under(space: dict) -> dict:

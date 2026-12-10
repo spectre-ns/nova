@@ -1,6 +1,6 @@
 {
   "base": "base",
-  "requires": ["dms>=20"],
+  "requires": ["dms>=21"],
   "leave_out": {
     "remark": [
       "What this organization does not run of the modules it uses: never installed (not active, not offered, started by nothing),",
@@ -81,22 +81,22 @@
     {
       "id": "sbir-lead",
       "name": "SBIR lead",
-      "description": "Runs the monthly SBIR review: attaches an export when the API does not answer, keeps the analyst's review, assigns the topics to pursue (and who answers for each) on its page, and accepts the batch. Give it to people only: it reads what strangers wrote."
+      "description": "Runs the monthly SBIR review: attaches an export when the API does not answer, keeps the analyst's review, assigns the topics to pursue (and who answers for each) on the batch's page, and releases the batch (accepts it, or rejects it). Reaches the private SBIR document space and everything in it. Give it to people only: it reads what strangers wrote; and give it document-author as well, which is what lets a person write on the batch's page."
     },
     {
       "id": "sbir-manager",
       "name": "SBIR manager",
-      "description": "Reviews a proposal after its SME and submits it to the agency, or sends it back with a note. Give it to people only."
+      "description": "Reviews a proposal after its SME and submits it to the agency (which releases it, signed), or sends it back with a note. Reaches the private SBIR document space and everything in it. Give it to people only."
     },
     {
       "id": "sbir-sme",
       "name": "SBIR subject-matter expert",
-      "description": "Keeps the application the analyst drafted, reviews and improves it, and records the agency's answer. Give it to people only."
+      "description": "Keeps the application the analyst drafted, reviews and improves it, and records the agency's answer on the released proposal. Reaches the private SBIR document space and everything in it. Give it to people only, with document-author as well (which is what lets a person write on the proposal's page and prepare its package)."
     },
     {
       "id": "sbir-analyst",
       "name": "SBIR analyst",
-      "description": "For the agent that drafts a month's review and an application. It reads the company's released controlled documents (its capability statements, past performance, past proposals and the like, searched through the step's sources, as the person the step is for may read them) and, through the overlay's provider, a topic's words framed as untrusted; it reads no batch or proposal record and writes nothing: a person reads each draft and decides. Give it only to an agent that is listed in [internet] agents (a role whose steps read an OUTSIDE provider's words may be held only by a web agent: nova/web_access.py plain_role_problems), never to a person's account. [internet.only] limits its tools to fetch: it cannot search with words from the company's documents."
+      "description": "For the agent that drafts a month's review and an application. It reads the company's released controlled documents (its capability statements, past performance, past proposals and the like, searched through the step's sources, as the person the step is for may read them) and, through the overlay's provider, a topic's words framed as untrusted; it reads no batch or proposal record (they are in the private SBIR document space, which it does not reach) and writes nothing: a person reads each draft and decides. Give it only to an agent that is listed in [internet] agents (a role whose steps read an OUTSIDE provider's words may be held only by a web agent: nova/web_access.py plain_role_problems), never to a person's account. [internet.only] limits its tools to fetch: it cannot search with words from the company's documents."
     }
   ],
   "grants": {
@@ -106,14 +106,17 @@
       "member_admin": true
     },
     "sbir-lead": {
+      "remark": "sbir: now the agencies alone (Agency); the SBIR batches and proposals are controlled documents in the private SBIR document space, which these roles reach (DocumentSpace)",
       "read": ["sbir"],
       "write": ["sbir"]
     },
     "sbir-manager": {
+      "remark": "sbir: now the agencies alone (Agency); the SBIR batches and proposals are controlled documents in the private SBIR document space, which these roles reach (DocumentSpace)",
       "read": ["sbir"],
       "write": ["sbir"]
     },
     "sbir-sme": {
+      "remark": "sbir: now the agencies alone (Agency); the SBIR batches and proposals are controlled documents in the private SBIR document space, which these roles reach (DocumentSpace)",
       "read": ["sbir"],
       "write": ["sbir"]
     },
@@ -187,8 +190,8 @@
   "data_classes": [
     {
       "id": "sbir",
-      "name": "SBIR opportunities",
-      "description": "A month's new solicitation topics and the proposals made from them: the government's own words (written by strangers: read by people only, never given to an agent), our fit and reasons, who answers for each, and the agency's answer. Nothing about the people the organization serves."
+      "name": "SBIR agencies",
+      "description": "The agencies the SBIR solicitations come from (name and code): public facts, nothing about the people the organization serves. The batches and proposals are controlled documents, in the private SBIR document space."
     }
   ]
 }
