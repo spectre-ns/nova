@@ -910,6 +910,8 @@ def test_the_fill_in_asks_each_field_by_its_title_with_its_tag_below_and_no_json
     for name, label in (("theme", "Theme"), ("owner", "Owner"), ("scope", "Scope")):
         assert f'name="{name}"' in form_html and f">{label}" in form_html  # one box for each, by its title
     assert "Tag owner." in form_html and "It says now: Name the owner" in form_html  # its tag and its guidance below it
+    # the guidance is a sentence of its own: closed with a full stop before what the field takes (walk 4)
+    assert "It says now: Name the owner. It takes " in form_html, form_html
     assert 'name="values"' not in form_html and "JSON" not in form_html and "month" not in page.lower()
     step = hub.workflow("dms-document-fill")[0].step("supply")
     assert [f["name"] for f in hub.engine.fields_for(step, hub.engine.run(run["id"]))] == ["theme", "owner", "scope"]

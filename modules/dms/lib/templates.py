@@ -127,8 +127,9 @@ def _form(fields: list[dict], controls: dict[str, str]) -> list[dict]:
     for f in fields:
         multi = controls.get(f["tag"]) in ("plain-text", "rich-text")
         said = [f"Tag {f['tag']}."]
-        if f.get("guidance"):
-            said.append(f"It says now: {f['guidance']}")
+        if f.get("guidance"):   # the template's own words, closed with a full stop so the next sentence is one
+            g = f["guidance"].rstrip()
+            said.append(f"It says now: {g}" + ("" if g.endswith((".", "!", "?", "…", ":")) else "."))
         if f.get("times", 1) > 1:
             said.append(f"It appears {f['times']} times; each gets these words.")
         said.append(f"It takes {f['kind']}.")
