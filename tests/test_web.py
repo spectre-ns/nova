@@ -240,11 +240,11 @@ def test_a_physician_edits_and_signs_with_forms(hub, server):
     code, _ = page("POST", f"/items/{edit}/complete", {**note, "assign:clinic-appointment-request/sign": "dr-amara"})
     assert code == 303
     sign = item_for(hub, run, "sign")
-    code, html = page("GET", f"/items/{sign}")
-    # the decision leads the step's page: a button per outcome, each opening its own dialog
-    assert html.index('class="section rw-decide"') < html.index("<h2>About this step</h2>") if "<h2>About this step</h2>" in html \
-        else 'class="section rw-decide"' in html
-    assert f'href="/items/{sign}/decide?outcome=sign' in html and 'type="radio"' not in html
+    code, html = page("GET", f"/items/{sign}")  # open work on a record: its address goes to the record's page
+    # the decision is up in the record's workflow strip: a button per outcome, each opening its own dialog
+    strip = html.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
+    assert f'href="/items/{sign}/decide?outcome=sign' in strip and 'type="radio"' not in html
+    assert 'class="section rw-decide"' not in html
     code, html = page("GET", f"/items/{sign}/decide?outcome=sign")
     assert "electronic signature" in html and 'name="passphrase"' in html and 'name="credential"' not in html
     seen = re.search(r'name="seen" value="([0-9a-f]{64})"', html).group(1)

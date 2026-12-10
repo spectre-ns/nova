@@ -32,11 +32,12 @@ def page_of_work(h, ref):
     return body
 
 
-def test_the_draft_is_open_above_do_it_with_its_note_on_the_record_page(firm, internet):
+def test_the_draft_is_open_with_its_note_on_the_record_page_under_the_strip(firm, internet):
     ref, run_id = drafted(firm)
     body = page_of_work(firm, ref)
-    note, fold, buttons = (body.index(NOTE), body.index("What this step reads"), body.index("<h2>Do it</h2>"))
-    assert note < fold < buttons                                     # the note, the text, then the buttons
+    note, fold = body.index(NOTE), body.index("What this step reads")
+    assert note < fold                                               # the note, then the text, in the box under the strip
+    assert body.index('class="wf-strip"') < note and "<h2>Do it</h2>" not in body and "<h2>Decide</h2>" not in body
     assert '<details class="section" open><summary><b>What this step reads' in body
     assert 'class="flash info outside-draft" role="note"' in body
     # the same words, said as finished work, in History
@@ -46,7 +47,7 @@ def test_the_draft_is_open_above_do_it_with_its_note_on_the_record_page(firm, in
 
 def test_the_hub_s_own_mark_is_not_a_row_and_the_sources_are_links_that_open_in_a_new_tab(firm, internet):
     ref, _ = drafted(firm)
-    reads = page_of_work(firm, ref).split("What this step reads", 1)[1].split("<h2>Do it</h2>", 1)[0]
+    reads = page_of_work(firm, ref).split("What this step reads", 1)[1].split("</details>", 1)[0]
     assert "<th>Outside</th>" not in reads and "Kind" not in reads and "<th>By</th>" in reads
     assert (f'<a href="{GUIDE}" target="_blank" rel="noopener noreferrer">{GUIDE}</a>'
             f'<span class="visually-hidden"> (opens in a new tab)</span>') in reads
@@ -77,7 +78,7 @@ def test_a_draft_a_person_wrote_is_read_as_before_closed_on_the_record_page_and_
     body = page_of_work(h, ref)
     assert "outside-draft" not in body and "Research agent, an agent" not in body
     assert '<details class="section"><summary><b>What this step reads' in body       # folded, as any step's reading
-    assert body.index("<h2>Do it</h2>") < body.index("What this step reads")
+    assert "<h2>Do it</h2>" not in body and "<h2>Decide</h2>" not in body  # the buttons are up in the strip
     assert item_for(h, h.engine.run(run_id), "approve")
 
 
