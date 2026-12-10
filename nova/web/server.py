@@ -2423,7 +2423,10 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         note = (f'<div class="note card">{"" if item["note"].startswith("Note from ") else "Note: "}{e(item["note"])}</div>'
                 if item.get("note") else "")  # (a move's Note says who wrote it)
         actions = ""
-        main = [note, self._pass_strip(me, run), self._blocked_html(item)]
+        passed = self._passed_up_html(me, item)
+        if passed:  # the card carries the agent's note: the plain note would say it twice
+            note = ""
+        main = [passed, note, self._pass_strip(me, run), self._blocked_html(item)]
         if error is not None:
             main.insert(0, f'<div class="error" role="alert">{self.refusal_html(error, "That did not go through: ")}'
                            "<p>Nothing was saved. What you typed is kept below.</p></div>")
@@ -2482,6 +2485,22 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         main.append(f'<div class="section"><h2>Activity</h2>{self._activity(list(reversed(events)), me)}</div>')
         body = f'<div class="issue"><div data-modal-body>{"".join(main)}</div>{details}</div>'
         return self.layout(req, item["title"], body, crumbs=crumbs, actions=actions)
+
+    def _passed_up_html(self, me, item) -> str:
+        """A card saying an agent passed this work up to people, and why in its own words; empty when none did. Shown to
+        whoever may see the item (not only to those who may act on it), on the record page and the item page."""
+        before = self.hub.engine._agent_escalation(item) if item.get("persons_only") else None
+        if before is None:
+            return ""
+        name = self.member_name(before["actor"])
+        who = f"The {name}" if "agent" in name.lower() else f"{name}, an agent,"
+        told = str(((before.get("data") or {}).get("note") or "")).strip()
+        may = self.hub.engine.ask_again_refusal(me, item) is None
+        how = ("You may do the step yourself, or send it back with “Ask the agent again”." if may else
+               "Whoever it reaches may do the step themselves or send it back to the agent.")
+        return (f'<div class="card hand-note passed-up" role="note"><p><b>{e(who)} passed this to people'
+                f'{":" if told else "."}</b>{" " + e(told) if told else ""}</p>'
+                f'<p class="muted">{how}</p></div>')
 
     def _item_actions(self, me, item, back: str = "") -> str:
         """What a member may do with a person's step besides its form: assign it to themselves, give it back, or take

@@ -123,3 +123,35 @@ def test_the_button_is_for_whoever_holds_the_passed_up_work_and_the_dialog_sends
     back = eng.item(iid)
     assert back["note"] == "It is fixed now" and not back["persons_only"] and back["status"] == "open"
     assert "Ask the agent again" not in call(server, "GET", chart, token(hub, "jo"))[1]
+
+
+def test_the_record_and_item_pages_say_an_agent_passed_the_work_up_and_why(hub, server):
+    import html
+    from test_web import addr, call, token
+    run, iid, jo, _ = _escalated(hub, reason="patient asked for <b>a doctor</b> not here")
+    eng = hub.engine
+    chart = addr(hub, run["record"])
+    agent = M(hub, "scheduling-agent")
+    for path in (chart, f"/items/{iid}"):
+        page = call(server, "GET", path, token(hub, "jo"))[1]
+        assert "passed this to people" in page and e_name(agent) in page, path
+        assert "patient asked for &lt;b&gt;a doctor&lt;/b&gt; not here" in page and "<b>a doctor</b>" not in page
+        assert "Ask the agent again" in html.unescape(page)  # (the button, and the card's words)
+    # someone who may see the record but whom the work does not reach is told too, with no way to act on it
+    other = next(m for m in hub.members("person") if not eng.eligibility(m, eng.item(iid))[0] and m["id"] != "jo"
+                 and hub.may_read(m, "Patient"))
+    seen = call(server, "GET", chart, token(hub, other["id"]))[1]
+    assert "passed this to people" in seen and "ask-again" not in seen
+    # once sent back, the card goes
+    eng.ask_agent_again(jo, iid, "Try again")
+    assert "passed this to people" not in call(server, "GET", chart, token(hub, "jo"))[1]
+    # a person who may not see the work does not get the agent's words
+    hidden = next((m for m in hub.members("person") if not hub.may_read(m, "Patient")), None)
+    if hidden is not None:
+        eng.release(agent, eng.claim(agent, iid)["id"], "second reason", escalate=True)
+        assert "second reason" not in call(server, "GET", chart, token(hub, hidden["id"]))[1]
+
+
+def e_name(agent):
+    import html
+    return html.escape(agent["name"])
