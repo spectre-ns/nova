@@ -843,7 +843,7 @@ def _item_doc(hub, **fields) -> dict:
     doc = {"id": None, "n": hub.db.next_seq("items"), "run_id": None, "step_id": "", "kind": None, "title": "",
            "role": None, "assignee": None, "persons_only": 0, "status": "open", "claimed_by": None, "output": None,
            "note": "", "cause": None, "created_at": utcnow(), "updated_at": utcnow(), "due_at": None, "escalated": 0,
-           "priority": "normal", "escalate_next": None,
+           "priority": "normal", "escalate_next": None, "asked_again": None,
            # one item per run walks its workflow: the step it is at now, what it did so far, and the child items of
            # people working in parallel (or once per person of a step's for_each)
            "step_title": "", "history": [], "parent_id": None, "children": [], "wave": [], "step_started_at": None,
@@ -3250,7 +3250,7 @@ class Engine:
         hub.db.items.set(parent["id"], {
             "step_id": step.id, "kind": step.kind, "step_title": step.title, "status": "open", "claimed_by": None,
             "note": self.hand_note(cause), "cause": cause, "escalated": 0, "escalate_next": None,
-            "step_started_at": utcnow(),
+            "asked_again": None, "step_started_at": utcnow(),
             "waiting": "", "wave": kids, "history": (parent.get("history") or []) + [self._entry(step, route, parent["id"])],
             "updated_at": utcnow(), **route})
         if not route["assignee"] and (not route["role"] or not hub.active_holders(
@@ -3940,6 +3940,75 @@ class Engine:
                               run_id=item["run_id"], cause=item["cause"], data={"note": note, "step": item["step_id"]})
         return self.item(item_id)
 
+    def _agent_escalation(self, item: dict) -> dict | None:
+        """The track event of an agent's escalation of this item to people, when that is the last thing said of it at
+        its step: an ``item.escalated`` by an agent since the step began, with no ``item.asked_again`` after it."""
+        for ev in self.hub.db.events.find({"subject": f"item:{item['id']}",
+                                           "action": {"$in": ["item.escalated", "item.asked_again"]}},
+                                          sort=[("seq", -1)], limit=1):
+            if (ev["action"] == "item.escalated" and ev.get("actor_kind") == "agent"
+                    and (ev.get("data") or {}).get("step") == item["step_id"]
+                    and (ev["at"] or "") >= (item.get("step_started_at") or "")):
+                return ev
+        return None
+
+    def ask_again_refusal(self, member: dict, item: dict) -> tuple[type, str] | None:
+        """Why ``member`` may not send this item back to the agents that escalated it, as (error class, words); None
+        when they may (the note, which they must give, apart)."""
+        from .hub import Denied, Invalid
+        if member["kind"] != "person":
+            return Denied, "only a person sends work back to an agent"
+        if item["status"] not in ("open", "claimed"):
+            return Invalid, "this item is finished"
+        if item["status"] == "claimed" and item["claimed_by"] != member["id"]:
+            who = self.hub.db.members.get(item["claimed_by"]) or {}
+            return Denied, f"{who.get('name') or 'someone else'} is working on it"
+        if item["kind"] != "task" or self._agent_escalation(item) is None:
+            return Invalid, "no agent passed this work up to people, so there is nothing to ask again"
+        ok, why = self.eligibility(member, item)
+        if not ok:
+            return Denied, f"{member['name']} does not have this work now: {why}"
+        run, wf, step = self.step_of(item)
+        capability = self._agent_capability(step)
+        if capability is None:
+            return Invalid, f"'{step.title}' is not work an agent may do, so it stays with people"
+        route = self._route(run, step)
+        if route["persons_only"]:
+            return Invalid, f"'{step.title}' is for people only now: no agent may be given it"
+        if route["assignee"] and (self.hub.db.members.get(route["assignee"]) or {}).get("kind") != "agent":
+            return Invalid, f"'{step.title}' names a person for it, not an agent"
+        if not any(self._agent_fits(m, step, capability, run=run) for m in self.hub.active_holders(step.role)):
+            return Invalid, (f"no agent that can do '{step.title}' holds the {self.hub.role_name(step.role)} now: "
+                             f"ask someone to turn one on, or do it yourself")
+        return None
+
+    def ask_agent_again(self, member: dict, item_id: str, note: str) -> dict:
+        """A person who holds work an agent passed up to people sends it back to the agents, with what changed or what
+        to do differently (``note``, required): the item is as the step made it (its role, its assignee, people only
+        only if the step says), open, and the agent's next try is given the person's words and its own earlier ones."""
+        from .hub import Invalid
+        note = (note or "").strip()
+        if not note:
+            raise Invalid("say what changed, or what the agent should do differently")
+        with self.hub.db:
+            item = self.item(item_id)
+            refused = self.ask_again_refusal(member, item)
+            if refused:
+                raise refused[0](refused[1])
+            run, wf, step = self.step_of(item)
+            route = self._route(run, step)
+            before = self._agent_escalation(item)
+            then = {"by": member["name"], "note": note[:2000], "agent": self.hub.member(before["actor"])["name"],
+                    "agent_note": str((before.get("data") or {}).get("note") or "")[:2000], "step": item["step_id"]}
+            self.hub.db.items.set(item_id, {
+                "status": "open", "claimed_by": None, "note": note, "asked_again": then, "role": route["role"],
+                "assignee": route["assignee"], "persons_only": route["persons_only"], "updated_at": utcnow()})
+            self.hub.track.append(member, "item.asked_again", f"item:{item_id}", run_id=item["run_id"],
+                                  cause=item["cause"], data={"note": note, "step": item["step_id"],
+                                                             "agent": before["actor"]})
+        self.hub.wake_agents()
+        return self.item(item_id)
+
     THOUGHT_ENDS = ("answered", "escalated", "failed", "looped")
 
     def think(self, member: dict, item_id: str, attempt: int, text: str, end: str | None = None,
@@ -4510,6 +4579,9 @@ class Engine:
             "schema": json_schema(fields, self._choice_ctx(fields, data, run)),
             "choices": {f["name"]: self._choices(f, data, run) for f in fields if f["type"] == "choice" or f.get("choices_from")},
         }
+        said = item.get("asked_again")
+        if isinstance(said, dict) and said.get("step") == item["step_id"]:  # a person sent this work back to the agents
+            out["sent_back"] = {k: said.get(k) for k in ("by", "note", "agent", "agent_note")}
         if step.internet:  # what the step may read of the web: the tools (only a web agent is given any) and the addresses seen
             seen = self._internet_state(item, data)
             out["internet"] = {"tools": web_access.step_tools(hub, member, step) if hub.is_web_agent(member) else [],
