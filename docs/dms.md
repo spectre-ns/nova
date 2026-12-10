@@ -40,6 +40,14 @@ document or a draft, decided by a document controller who signs; kept, it goes b
 - released: in force until it is revised (back to draft, the next revision) or superseded. The release sets *Effective
   from*, *Review by* (a year on) and asks each person the document names to read it (`dms-training`).
 - superseded: no longer in force; nothing walks it.
+- discarded (version 16, **Discard draft**): a draft that was never released (no released revision anywhere in its history) is
+  put aside by its keeper or a document controller, who says why (*Why discard it*). It is locked and nothing moves it again; it
+  leaves the document tree, the navigator, the "Holds N documents" counts and a package's or template's contents (so it never
+  blocks a release), and Use this template and Make a template from this folder do not make it again. It stays on record: its
+  link opens it and its history shows. A document that was released once, even one revised back to a draft, is never discarded
+  (`dms.never-released` refuses it): propose superseding it instead. In a document package or template that is editable
+  (drafting, draft) a person may discard what is in it; once it is locked, only its own workflow moves what it holds. This is the
+  core's lifecycle key `gone` (contract 1.22).
 
 `dms-periodic-review` is a separate workflow started by the clock: a released document past its *Review by* date goes to
 its keeper to confirm it is still right, or to ask for a revision, which `dms-document` opens.

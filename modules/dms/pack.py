@@ -371,6 +371,22 @@ def check_folder_tree(record: dict, hub, before=None) -> list[str]:
     return out
 
 
+def check_never_released(record: dict, hub, before=None) -> list[str]:
+    """dms.never-released, on a document put aside (``discarded``): only a draft that was never released is. A document that
+    was in force once, in any version of its history (or was ever numbered: its first approval numbers it), is superseded
+    instead. A write of a document already discarded is not asked again."""
+    if before and before.get("status") == record.get("status"):
+        return []
+    if record.get("revision") not in (None, "") or (before or {}).get("revision") not in (None, ""):
+        return ["It was released once, so it is not discarded: propose superseding it instead."]
+    rt = hub.record_type_for_reading("Document")
+    live = ((rt.lifecycle if rt is not None else None) or {}).get("in_use") or "released"
+    if record.get("id") and hub.db.record_versions.find_one({"type": "Document", "id": record["id"], "data.status": live},
+                                                           fields=["version"]):
+        return ["It was released once, so it is not discarded: propose superseding it instead."]
+    return []
+
+
 def check_template_ready(record: dict, hub, before=None) -> list[str]:
     """dms.template-ready, on the move that sends a template for review: it holds something."""
     ref = f"Template/{record['id']}" if record.get("id") else ""
@@ -380,6 +396,7 @@ def check_template_ready(record: dict, hub, before=None) -> list[str]:
 
 
 CHECKS = {"dms.folder-tree": check_folder_tree, "dms.template-ready": check_template_ready,
+          "dms.never-released": check_never_released,
           "dms.template-file": lib.template_check.check_template_file}   # noqa: F821 - lib/template_check.py: a .dotx or .xltx upload
 
 SPACE_NAME = "Controlled documents"  # the space an upgrade finds or makes for documents that had no space

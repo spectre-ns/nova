@@ -102,6 +102,14 @@ class OwnersMixin:
                 return ref, owner, ort
         return None
 
+    def is_gone(self, rec: dict | None, rt=None) -> bool:
+        """Whether ``rec`` is in a state its type's lifecycle puts a record aside in (``gone``: a draft discarded). Such a
+        record is still a record (it opens by its link, its history shows), but trees, the navigator, outlines, a
+        package's contents and what is counted of them leave it out."""
+        rt = rt or self.record_type_for_reading((rec or {}).get("resourceType") or "")
+        lc = (rt.lifecycle if rt is not None else None) or {}
+        return bool(lc.get("gone")) and schema.first(rec, lc["path"]) in lc["gone"]
+
     def owned_directly(self, ref: str) -> list[str]:
         """The records whose owner is ``ref`` (of the types that name an owner), by reference, in no order."""
         rt = self.record_type_for_reading(ref.split("/", 1)[0])
@@ -182,7 +190,8 @@ class OwnersMixin:
         return None
 
     def package_contents(self, ref: str) -> list[str]:
-        """The records a package governs: those of its ``contents`` types below it, at any depth, nearest first."""
+        """The records a package governs: those of its ``contents`` types below it, at any depth, nearest first, leaving out
+        those put aside (``is_gone``)."""
         prt = self.package_types().get(ref.split("/", 1)[0])
         if prt is None:
             return []
@@ -190,6 +199,8 @@ class OwnersMixin:
         for below in self.owned_below(ref):
             crt = self.record_type_for_reading(below.split("/", 1)[0])
             if crt is not None and any(crt.is_a(c) for c in prt.package["contents"]):
+                if (crt.lifecycle or {}).get("gone") and self.is_gone(self.records.read(*below.split("/", 1)), crt):
+                    continue   # put aside (a draft discarded): not part of what the package holds
                 out.append(below)
         return out
 
@@ -393,7 +404,8 @@ class OwnersMixin:
         """Every space of a type and what it holds, as nested nodes for the member: ``{"ref", "rec", "kids", "n"}``
         (``n``: how many records are below it, to the bottom). One read of the store for each type (never one per
         record), each through the member's own reading: a type their data classes do not give them is absent, so are
-        the records out of their reach and those in the states a type's navigator hides, and a record whose owner
+        the records out of their reach and those in the states a type's navigator hides or its lifecycle puts aside
+        (``gone``), and a record whose owner
         they may not see is not shown. Spaces by title, then in each space and folder the folders first, each by
         title (the numbers in it by value). None: the type is no space (``space_types``) or they may not read it."""
         if space_type not in self.space_types() or not self.may_read(member, space_type):
@@ -404,7 +416,7 @@ class OwnersMixin:
             if not self.may_read(member, t):
                 return []
             rt = self.record_type(t)
-            hide = set((rt.navigator or {}).get("hide") or ())
+            hide = set((rt.navigator or {}).get("hide") or ()) | set((rt.lifecycle or {}).get("gone") or ())
             got = self.reachable(self.redact_all(member, self.records.search(t, limit=None, **self._reach_arg(member, [t]))))
             if hide and rt.lifecycle:
                 got = [r for r in got if schema.first(r, rt.lifecycle["path"]) not in hide]

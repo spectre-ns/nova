@@ -178,6 +178,12 @@
             "type": "string"
           }
         },
+        "gone": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "in_use": {},
         "initial": {},
         "labels": {

@@ -65,7 +65,8 @@ class MovesMixin:
         if actor.get("status") != "active":
             return f"{actor.get('name') or 'this member'} is not active"
         pkg = self.package_of(rec, rt) if self.package_types() and not rt.package else None
-        if pkg is not None and pkg.governs and actor.get("kind") != "automation":
+        if pkg is not None and pkg.governs and actor.get("kind") != "automation" \
+                and not (pkg.hold == "editable" and to in ((rt.lifecycle or {}).get("gone") or ())):   # put aside: a person's, while editable
             return (f"it is in {self._package_name(pkg)}, which is {pkg.rt.state_label(pkg.state).lower()}: that package's "
                     f"own workflow moves it, not a person")
         if t["by"] == "workflow":
@@ -98,7 +99,8 @@ class MovesMixin:
                 return f"moving it to {where} while '{step.title}' is open is a person's to do, by hand"
             # a move the step lets through that a signature by named roles makes is theirs, whoever holds the step
             # (a reviewer stopping work another holds); the step's own move stays its holder's
-            signers = bool(t.get("sign") and (rt.signature(t["sign"]) or {}).get("roles"))
+            signers = bool(t.get("sign") and (rt.signature(t["sign"]) or {}).get("roles")) \
+                or bool(t.get("only_by"))   # a move that names who makes it (``only_by``) is theirs, whoever holds the step
             if to == step.state or (to in step.moves and not signers):
                 holder = self._holder_name(item)
                 held_by = item.get("claimed_by") if item.get("status") == "claimed" else item.get("assignee")

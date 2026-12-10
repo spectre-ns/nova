@@ -273,6 +273,9 @@ answer that becomes a record, an engine calling the API.
     # locked = ["final"]          # people change nothing but the state (its own workflow still writes it)
     # final = ["entered"]         # nothing changes it, no one (a workflow, an upgrade, a signature's move), and no move
                                   #   leaves it (``from = ["*"]`` does not match it); it is corrected by ``reverses``
+    # gone = ["discarded"]        # a record put aside: locked, no move leaves it, and it is left out of trees, outlines,
+                                  #   the navigator and a package's contents and counts; it is still a record (it opens
+                                  #   by its link, its history shows, nothing deletes it)
     # abandoned = { amended = "final" }   # where a record goes when the work moving it is cancelled: a move of its
                                   #   own, with no transition written for it; a state named as its own target stays
     [[lifecycle.transition]]      # a move people make by hand
@@ -711,8 +714,8 @@ KEYS = {
               "roles", "required_unless", "scale", "unit", "column", "min_rows", "max_rows", "from_file", "graph",
               "identifier", "agents", "people", "empty", "note", "key_code", "rank", "same", "default", "change_by",
               "back", "row_key", "office"},
-    "lifecycle": {"field", "states", "initial", "starts", "transition", "locked", "final", "abandoned", "in_use", "labels",
-                  "tones"},
+    "lifecycle": {"field", "states", "initial", "starts", "transition", "locked", "final", "gone", "abandoned", "in_use",
+                  "labels", "tones"},
     "transition": {"from", "to", "by", "label", "screen", "comment", "asks", "requires", "sign", "opens", "confirm",
                    "check", "stamp", "today", "writes", "only_by"},
     "check": {"when", "must", "message", "code"},
@@ -1498,6 +1501,22 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
                     problems.append(f"lifecycle.transition to {t['to']!r}: nothing moves a record out of {st!r}, "
                                     f"which is final")
         locked = list(dict.fromkeys([*locked, *final]))
+        # States a record is put aside in (a draft discarded): locked, and no move leaves one. Trees, the navigator,
+        # outlines and what a package holds leave the record out; it stays on record, as any other.
+        gone = lc.get("gone") or []
+        if not _strings(gone):
+            problems.append("lifecycle.gone: a list of its states")
+            gone = []
+        for st in gone:
+            if st not in states:
+                problems.append(f"lifecycle.gone: {st!r} is not one of its states")
+        gone = [st for st in gone if st in states]
+        for t in trans:
+            for st in t["from"]:
+                if st in gone:
+                    problems.append(f"lifecycle.transition to {t['to']!r}: nothing moves a record out of {st!r}, "
+                                    f"which is gone (put aside)")
+        locked = list(dict.fromkeys([*locked, *gone]))
         # Where a record goes when the work that was moving it is cancelled: a state that only workflows leave
         # would otherwise strand the record for good. It is a move of its own, which the engine makes
         # (``Engine._abandon``): no transition is written for it. A state named as its own target stays where it is.
@@ -1534,8 +1553,8 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         revising = revising_states(states, trans, in_use, final)
         tones = _lifecycle_tones(lc.get("tones"), states, problems)
         lc = {"field": lf, "path": (fd or {}).get("path", lf), "states": states, "initial": initial, "tones": tones,
-              "starts": list(starts), "transition": trans, "locked": locked, "final": final, "abandoned": abandoned,
-              "in_use": in_use, "revising": revising, "labels": labels}
+              "starts": list(starts), "transition": trans, "locked": locked, "final": final, "gone": gone,
+              "abandoned": abandoned, "in_use": in_use, "revising": revising, "labels": labels}
     flag_tones = _flag_tones(doc.get("flag_tones"), bool(doc.get("flag")), problems)
     for key in ("date", "flag", "version"):
         p = doc.get(key)

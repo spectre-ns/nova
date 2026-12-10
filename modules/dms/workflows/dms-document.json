@@ -52,7 +52,7 @@
           "remark": [
             "assign_to: the document's keeper writes its revisions; anyone with the role when it has none",
             "when: proposed for retirement while it is written, the task is withdrawn",
-            "moves: sent for review on its page (that does this task), or proposed for retirement"
+            "moves: sent for review on its page (that does this task), proposed for retirement, or discarded (a draft never released)"
           ],
           "id": "revise",
           "title": "Write the revision and send it for review",
@@ -60,7 +60,7 @@
           "role": "document-author",
           "assign_to": "{{record.keeper}}",
           "when": "record.status == 'draft'",
-          "moves": ["review", "retiring"],
+          "moves": ["review", "retiring", "discarded"],
           "due": "14d",
           "escalate_to": "document-controller",
           "context": ["record:documents"],
@@ -155,6 +155,12 @@
       "id": "superseded",
       "label": "Superseded",
       "tone": "done"
+    },
+    {
+      "remark": "a draft never released, put aside by hand (Discard draft): no run walks it, and nothing leaves it",
+      "id": "discarded",
+      "label": "Discarded",
+      "tone": "ended"
     }
   ],
   "edge": [

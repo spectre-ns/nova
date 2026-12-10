@@ -5902,7 +5902,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if not trt or not trt.lifecycle:
                 return True
             # a kind in a tree by a base hides only the states its own type names; any other tree: the one navigator's
-            hide = set((trt.navigator or ({"hide": []} if schema.tree_base(trt) else rt.navigator))["hide"])
+            hide = set((trt.navigator or ({"hide": []} if schema.tree_base(trt) else rt.navigator))["hide"]) \
+                | set(trt.lifecycle.get("gone") or ())   # a state it puts a record aside in is left out too
             return schema.first(r, trt.lifecycle["path"]) not in hide
         rows = self.tree(member, rtype, where=shown)
         spaces = self._navigator_spaces(rt, rtype)
@@ -8166,7 +8167,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """A record the package it is below governs (``[package]``) is not added, changed, moved in or moved out while the
         package holds it: ``locked``, unless by a run about the package itself (its own workflow: a release step), and
         ``frozen``, by no one; a pack upgrade is let through either way. While the package governs (any hold but
-        ``let_go``), the contents' own state is moved only by the package's run, never by hand, and a record with a run
+        ``let_go``), the contents' own state is moved only by the package's run, never by hand (but to a state its lifecycle
+        puts aside, ``gone``, by a person while the package is editable), and a record with a run
         open of its own does not move into one. A package is never made inside another. A part a record covers keeps
         its own lock (``_check_part_lock``)."""
         self._check_part_lock(rt, before, after, member, run_id)
@@ -8196,7 +8198,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 holder = pkg.holder
                 raise Invalid(f"{self._package_said(pkg)}: its {plural} are not {how} while it is"
                               + (f". {holder} holds it" if holder else ""))
-            if pkg.governs and changed_state and ran != pkg.ref:
+            if pkg.governs and changed_state and ran != pkg.ref \
+                    and not (pkg.hold == "editable" and schema.first(after, rt.lifecycle["path"]) in (rt.lifecycle.get("gone") or ())):
                 raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} in {self._package_name(pkg)} is moved by that "
                               f"package's own workflow while it is {pkg.rt.state_label(pkg.state).lower()}, not by hand")
         if before is not None and now and now.governs and (was is None or was.ref != now.ref):

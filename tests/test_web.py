@@ -2296,8 +2296,8 @@ def test_a_board_marks_where_each_card_may_be_dropped_by_the_same_rules_as_its_m
     page = call(server, "GET", "/views/dms-documents", rana)[1]
     assert all(f'data-col="{s}"' in page for s in ("draft", "review", "released", "superseded"))
     moves = _moves(page, f"Document/{doc['id']}")
-    assert set(moves) == {"review", "retiring"} and moves["review"]["how"] == "post" \
-        and moves["retiring"]["how"] == "screen"  # released: a workflow's; retiring asks for its reason
+    assert set(moves) == {"review", "retiring", "discarded"} and moves["review"]["how"] == "post" \
+        and moves["retiring"]["how"] == "screen" and moves["discarded"]["how"] == "screen"  # released: a workflow's; retiring and discarding ask for their reason
     card = page.split(f'data-card="Document/{doc["id"]}"')[1].split("</form>")[0]
     assert f'action="/records/Document/{doc["id"]}/move"' in card and '<select name="to"' in card \
         and '<option value="review">' in card and 'value="released"' not in card and 'type="radio"' not in card

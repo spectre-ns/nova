@@ -65,7 +65,7 @@
     {
       "name": "status",
       "type": "choice",
-      "choices": ["draft", "review", "released", "retiring", "superseded"]
+      "choices": ["draft", "review", "released", "retiring", "superseded", "discarded"]
     },
     {
       "remark": "name: the core Page's keeper (this module's own ``owner`` before module 11): the one who writes its revisions",
@@ -181,6 +181,18 @@
     },
     {
       "remark": [
+        "by: given only in the move that discards a draft that was never released: never on the edit form",
+        "Discarded is a state the document is put aside in (lifecycle.gone): it is locked, no move leaves it, and the tree, the",
+        "navigator and a package's contents leave it out. It stays on record: it opens by its link and its history shows."
+      ],
+      "name": "discarded_because",
+      "label": "Why discard it",
+      "type": "text",
+      "by": "move",
+      "help": "why this draft is not wanted: kept with the document, which stays on record"
+    },
+    {
+      "remark": [
         "made_from: set when a template's file is made into this document (dms.use-template) or a folder's into a template",
         "(dms.template-from-folder): a reference, never a pin, so the source's later changes never stop this one being signed",
         "by: written by the workflow that made it, never typed"
@@ -215,6 +227,11 @@
       "code": "dms.folder-tree"
     },
     {
+      "remark": "code: only a draft that was never released is discarded (a released revision is superseded instead)",
+      "when": "record.status == 'discarded'",
+      "code": "dms.never-released"
+    },
+    {
       "remark": "code: when the file of a .dotx or .xltx changes, each problem that would make the template misfill or be unsafe to read refuses the save (lib/template_check.py)",
       "code": "dms.template-file"
     }
@@ -222,6 +239,7 @@
   "lifecycle": {
     "remark": [
       "in_use: while a document is revised, staff keep reading its last released revision",
+      "gone: a discarded draft is put aside: locked, never left, and out of the tree, the navigator and a package",
       "locked: what was reviewed is what gets released",
       "abandoned: cancelled work hands it back as a draft: never released or superseded by a cancel, and no more than Revise already lets a person do"
     ],
@@ -229,6 +247,7 @@
     "initial": "draft",
     "in_use": "released",
     "locked": ["review", "released", "retiring", "superseded"],
+    "gone": ["discarded"],
     "abandoned": {
       "review": "draft",
       "retiring": "draft"
@@ -256,6 +275,22 @@
         "to": "released",
         "by": "workflow",
         "label": "Release with its package"
+      },
+      {
+        "remark": [
+          "Discarding a draft puts it aside: only its keeper or a document controller does it, and only a document that was never",
+          "released (code dms.never-released); one that was is superseded. It asks why, and the reason stays with the document.",
+          "A package that holds it ignores it; while the package is locked, only the package's own workflow moves what is in it."
+        ],
+        "from": ["draft"],
+        "to": "discarded",
+        "label": "Discard draft",
+        "asks": ["discarded_because"],
+        "requires": ["discarded_because"],
+        "only_by": {
+          "fields": ["keeper"],
+          "roles": ["document-controller"]
+        }
       },
       {
         "remark": [

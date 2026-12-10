@@ -20,7 +20,7 @@ def test_a_document_is_a_page_with_a_keeper_and_its_own_states(dms):
     hub = dms
     rt = hub.record_type("Document")
     assert hub.is_a("Document", "Page") and rt.field("keeper") and not rt.field("owner")
-    assert rt.field("status")["choices"] == ["draft", "review", "released", "retiring", "superseded"]
+    assert rt.field("status")["choices"] == ["draft", "review", "released", "retiring", "superseded", "discarded"]
     assert rt.workflow["id"] == "dms-document" and rt.field("file")["office"] is True
     rana = M(hub, "rana")
     d = make_doc(hub, rana, {"title": "Sharps", "keeper": "rana"})

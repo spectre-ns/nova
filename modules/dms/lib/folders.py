@@ -157,9 +157,12 @@ def _read_folder(hub, actor, folder: str, gaps: list[str]):
 
 
 def _children(hub, nodes: dict, root: str) -> dict[str, list[str]]:
-    """The nodes by the record that owns them, folders first and each by title, as the outline lists them."""
+    """The nodes by the record that owns them, folders first and each by title, as the outline lists them. A record put
+    aside (``Hub.is_gone``: a document discarded) is left out."""
     out: dict[str, list[str]] = {}
     for ref, data in nodes.items():
+        if hub.is_gone(data):   # put aside (a draft discarded): never made again, in either mode
+            continue
         out.setdefault(hub.direct_owner(data) or "", []).append(ref)
     for owner, kids in out.items():
         kids.sort(key=lambda r: (not hub.is_a(r.split("/", 1)[0], "Folder"), natural_key(_title(nodes[r])), r))
