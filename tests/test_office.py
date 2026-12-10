@@ -305,7 +305,7 @@ def test_office_buttons_only_when_collabora_is_set_up(docs, mock_cool, monkeypat
     path = "/records/" + ref
     monkeypatch.delenv("NOVA_COLLABORA_URL", raising=False)
     page = _page(App(hub, dev=True), path)[2].decode()
-    assert "Visitors.odt" in page and ">Edit together<" not in page and "New document" not in page
+    assert "Visitors.odt" in page and ">Edit together<" not in page and "data-office-new" not in page
     assert _page(App(hub, dev=True), f"/wopi/files/{'0' * 40}?access_token=x")[0] == 404
 
     monkeypatch.setenv("NOVA_COLLABORA_URL", "http://127.0.0.1:9")  # set, but unreachable
@@ -362,7 +362,7 @@ def test_a_new_blank_document(docs, mock_cool, monkeypatch):
     app = App(hub, dev=True)
     rec = make_doc(hub, M(hub, "rana"), {"title": "Rota", "status": "draft"})
     path = f"/records/Document/{rec['id']}"
-    assert "New document" in _page(app, path)[2].decode()
+    assert "data-office-new" in _page(app, path)[2].decode()
     code, headers, _ = _page(app, f"{path}/office/file/new", method="POST", body=b"kind=ods&name=Rota")
     assert code == 303 and "/office/file/" in headers["Location"]
     att = hub.read_record(M(hub, "rana"), f"Document/{rec['id']}")["file"]
