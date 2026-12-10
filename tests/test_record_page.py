@@ -13,7 +13,7 @@ from http.server import ThreadingHTTPServer
 import pytest
 
 from conftest import M, follow_up_run, item_for, quiet, visit_run
-from nova import remarks
+from nova import remarks, schema
 from nova.agents.runner import AgentRunner, HttpClient
 from nova.web.server import App, make_handler
 from test_crm import firm  # noqa: F401 - a fixture: an accounting firm with the relationships module
@@ -220,12 +220,15 @@ def test_on_the_record_a_decision_leads_its_step_before_the_request_it_is_about(
     run = next(r for r in hub.engine.runs(limit=1000) if r["workflow_id"] == "clinic-prescription-renewal"
                and r["steps"].get("decide", {}).get("state") == "active")
     page = call(server, "GET", f"/records/{run['record']}", token(hub, "dr-amara"))[1]
+    strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
+    assert "<h2>Decide</h2>" not in page and "Each opens what that decision signs" not in page  # the strip carries it
+    assert "decide?outcome=" in strip
     step = page.split('class="rw-step"', 1)[1]
-    assert "<h2>Decide</h2>" in step and "<h2>The request</h2>" in step
-    assert step.index("<h2>Decide</h2>") < step.index("<h2>The request</h2>") < step.index("What this step reads")
+    assert "decide?outcome=" not in step  # the buttons are not in the box below the strip
+    assert "<h2>The request</h2>" in step and step.index("<h2>The request</h2>") < step.index("What this step reads")
     # the request's own status is where its renewal is, said in the workflow's words and tone
     assert hub.records.read(*run["record"].split("/", 1))["status"] == "deciding" and run.get("at") is None
-    head = page.split('class="rw-step"', 1)[0]
+    head = page.split('class="wf-strip"', 1)[0]
     assert '<span class="loz moved">To decide</span>' in head and ">Draft</span>" not in head
 
 
@@ -258,12 +261,12 @@ def test_a_decision_on_the_record_is_a_button_per_outcome_each_opening_its_own_d
     ref = hub.engine.run(run["id"])["record"]
     tok = token(hub, "dr-amara")
     page = call(server, "GET", f"/records/{ref}", tok)[1]
-    step = page.split('class="rw-step"', 1)[1]
-    assert 'name="outcome"' not in step  # no radios on the record: a button each
+    strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]  # the buttons are up in the workflow strip
+    assert 'name="outcome"' not in page.split('class="wf-strip"', 1)[1]  # no radios on the record: a button each
     iid = item_for(hub, run, "review")
-    assert f'href="/items/{iid}/decide?outcome=file-normal' not in step  # an edge not offered: it is abnormal
+    assert f'href="/items/{iid}/decide?outcome=file-normal' not in strip  # an edge not offered: it is abnormal
     for o in ("no-action-needed", "call-patient", "book-visit"):
-        assert f'href="/items/{iid}/decide?outcome={o}' in step
+        assert f'href="/items/{iid}/decide?outcome={o}' in strip
     code, book = call(server, "GET", f"/items/{iid}/decide?outcome=book-visit", tok)
     assert code == 200 and "data-modal-body" in book and "Book a visit" in book and "Tell the patient" not in book
     assert "I have reviewed this result" in book and 'name="outcome" value="book-visit"' in book
@@ -299,12 +302,13 @@ def test_a_call_to_the_patient_ends_with_a_button_per_outcome_each_opening_its_d
     iid = item_for(hub, run, "call")
     tok = token(hub, "noor")
     page = call(server, "GET", f"/records/{ref}", tok)[1]
+    strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
     step = page.split('class="rw-step"', 1)[1]
     assert "Your answer" not in page and 'name="notes"' not in step  # the fields are in the dialogs
-    buttons = step.split('class="rw-moves"', 1)[1].split("</div>", 1)[0]
-    assert f'href="/items/{iid}/answer?outcome=patient-reached' in buttons and ">Patient reached…<" in buttons
-    assert f'href="/items/{iid}/answer?outcome=could-not-reach' in buttons and ">Could not reach…<" in buttons
-    assert step.index('class="rw-moves"') < step.index("What this step reads")  # the buttons lead the step
+    assert 'class="rw-moves"' not in page and "<h2>Do it</h2>" not in page  # the buttons are in the strip
+    assert f'href="/items/{iid}/answer?outcome=patient-reached' in strip and ">Patient reached…<" in strip
+    assert f'href="/items/{iid}/answer?outcome=could-not-reach' in strip and ">Could not reach…<" in strip
+    assert f"/items/{iid}/answer" not in step  # and not in the box below it
     code, dlg = call(server, "GET", f"/items/{iid}/answer?outcome=could-not-reach", tok)
     assert code == 200 and "data-modal-body" in dlg and 'name="notes"' in dlg
     assert 'name="outcome" value="could-not-reach"' in dlg and "could not be reached" in dlg  # what follows
@@ -320,6 +324,67 @@ def test_a_call_to_the_patient_ends_with_a_button_per_outcome_each_opening_its_d
     code, _ = call(server, "POST", f"/items/{iid}/complete", tok, form={**form, "notes": "no answer, voicemail"})
     assert code == 303 and hub.engine.item(iid)["output"]["outcome"] == "could-not-reach"
     assert hub.engine.run(run["id"])["steps"]["not-reached"]["state"] == "active"
+
+
+def test_the_steps_buttons_and_words_are_in_the_workflow_strip_and_stay_on_the_items_own_page(hub, server):
+    """The open step the member may do is acted on in the record's workflow strip: its title under Now, each
+    button beside the state it leads to (or, leading to none shown, in a group named for the step) and its words as
+    a short paragraph under them. The box below keeps what the step is read with. The step's own page keeps its
+    "Do it" section and its "About this step" card."""
+    from tests.test_clinic_records import LAB, _pat
+    run = hub.engine.start(M(hub, "lab-feed"), "clinic-lab-result-review", record=_pat(hub),
+                           inputs={**LAB, "value": "131", "flag": "abnormal"})
+    hub.engine.complete(M(hub, "clinical-admin-agent"), item_for(hub, run, "sort"),
+                        {"category": "abnormal", "rationale": "low"})
+    amara = M(hub, "dr-amara")
+    flagged = item_for(hub, run, "review")
+    hub.engine.decide(amara, flagged, "call-patient", "", seen=hub.engine.shown_digest(amara, flagged))
+    run = follow_up_run(hub, run)
+    ref, iid = run["record"], item_for(hub, run, "call")
+    tok = token(hub, "noor")
+    page = call(server, "GET", f"/records/{ref}", tok)[1]
+    strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
+    now = strip.split('class="wfs-now"', 1)[1].split("</li>", 1)[0]
+    assert 'class="wfs-step"' in now  # the step's title, under Now
+    for o in ("patient-reached", "could-not-reach"):
+        assert f'href="/items/{iid}/answer?outcome={o}' in strip
+    assert 'class="btn primary" href="/items/' in strip  # the first one keeps its primary look
+    assert 'class="wfs-about' in strip  # the step's words, under the buttons
+    assert "<h2>About this step</h2>" not in page and f"/items/{iid}/answer" not in page.split('class="rw-step"', 1)[1]
+    # the step's own page is as before: its section and its card
+    own = App(hub).page_item({"me": M(hub, "noor"), "query": {}, "path": f"/items/{iid}"}, iid)  # (its address goes to the record)
+    assert "<h2>Do it</h2>" in own and 'class="rw-moves"' in own and "<h2>About this step</h2>" in own
+    assert f'href="/items/{iid}/answer?outcome=patient-reached' in own and "wf-strip" not in own
+    assert 'class="wfs-about' not in own
+
+
+def test_an_outcome_that_leads_to_no_state_shown_is_in_a_group_named_for_the_step(hub, server):
+    """An outcome whose edge leads to no state shown under Next is in a small group in the strip, labelled with the
+    step's title, not beside a state; one that leads to a state shown is beside it."""
+    from tests.test_clinic_records import LAB, _pat
+    run = hub.engine.start(M(hub, "lab-feed"), "clinic-lab-result-review", record=_pat(hub),
+                           inputs={**LAB, "value": "131", "flag": "abnormal"})
+    hub.engine.complete(M(hub, "clinical-admin-agent"), item_for(hub, run, "sort"),
+                        {"category": "abnormal", "rationale": "low"})
+    amara = M(hub, "dr-amara")
+    flagged = item_for(hub, run, "review")
+    hub.engine.decide(amara, flagged, "call-patient", "", seen=hub.engine.shown_digest(amara, flagged))
+    run = follow_up_run(hub, run)
+    ref, iid = run["record"], item_for(hub, run, "call")
+    app, me = App(hub), M(hub, "noor")
+    rt, rec = hub.record_type(ref.split("/", 1)[0]), hub.records.read(*ref.split("/", 1))
+    st = schema.first(rec, rt.lifecycle["path"])
+    parts = app.record_work_parts({"me": me}, ref, rt, rec, st, f"/records/{ref}")
+    assert parts["act"] and all(to for to, _ in parts["act"]["buttons"])  # each leads to a state shown: beside it
+    strip = app.workflow_strip(me, ref, rt, rec, st, f"/records/{ref}", parts)
+    assert 'class="wfs-act"' not in strip
+    # a way to end it that leads to no state shown (it stays here, or the workflow does not say) is grouped
+    parts["act"]["buttons"] = [(None, '<a class="btn primary" data-x="stay">Stay…</a>'), *parts["act"]["buttons"]]
+    strip = app.workflow_strip(me, ref, rt, rec, st, f"/records/{ref}", parts)
+    group = strip.split('class="wfs-act"', 1)[1].split("</li>", 1)[0]
+    assert 'data-x="stay"' in group and 'role="group" aria-label="Call the patient"' in group and "Call the patient" in group
+    assert group.count("<a ") == 1 and strip.count('data-x="stay"') == 1  # and not also beside a state
+
 
 
 def test_a_part_is_addressed_under_its_owner_layer_by_layer(hub, server):
@@ -844,11 +909,13 @@ def test_a_record_page_says_each_place_its_workflow_moves_it_once_and_names_reco
     page = html.unescape(call(web, "GET", f"/records/{eco}", token(hub, "ruth"))[1])
     nxt = page.split('class="wfs-next"', 1)[1].split("</section>", 1)[0]  # the strip's Next: each state once
     assert nxt.count(">Approved</span>") == 1 and nxt.count(">Rejected</span>") == 1
-    assert "<h2>Decide</h2>" in page and "in use before" not in page and "all of it is new" not in page
+    assert "/decide?outcome=" in page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]  # the decision, up in the strip
+    assert "<h2>Decide</h2>" not in page and "in use before" not in page and "all of it is new" not in page
     dp = _first(hub, "DesignProject", status="inputs")
     page = html.unescape(call(web, "GET", f"/records/{dp}", token(hub, "june"))[1])
     nxt = page.split('class="wfs-next"', 1)[1].split("</section>", 1)[0]
-    assert nxt.count(">Design inputs review</span>") == 1 and "by its workflow" in nxt
+    assert nxt.count(">Design inputs review</span>") == 1
+    assert "by its workflow" not in nxt and "/answer" in nxt  # the task's own Done is beside it, not "by its workflow"
     assert page.count("Can't define the design inputs: every requirement") == 1  # the step's dialog says it so
     held = _first(hub, "StockMove", kind="hold")
     rec = hub.records.read(*held.split("/"))

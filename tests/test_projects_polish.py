@@ -253,7 +253,9 @@ def test_a_step_s_instructions_are_headed_apart_from_the_record_s_own_descriptio
     lee = firm.member("lee")
     story = issue(firm, lee, project(firm, lee, "WEB"), description="A cart is kept for a returning visitor.")
     code, page = call(web, "GET", f"/records/{story}", token(firm, "lee"))
-    assert "<h2>About this step</h2>" in page and "<h2>Description</h2>" not in page
+    strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
+    assert 'class="wfs-about' in strip and "<h2>About this step</h2>" not in page  # the step's words are in the strip
+    assert "<h2>Description</h2>" not in page
 
 
 def test_the_roadmap_puts_today_above_the_axis_and_keeps_the_last_day_inside_the_drawing():

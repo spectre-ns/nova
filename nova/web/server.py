@@ -2539,21 +2539,51 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
 
     def _work_form(self, me, item, iid, step, kept: dict | None = None, *, back: str = "",
                    on_record: bool = False) -> str:
-        """A person's step: what it reads and its form (a decision, or its answer). ``back``: the page its forms return
-        to; ``on_record``: shown on the record's own page, which is what the step reads, so that stays folded (unless an
-        agent wrote it after reading outside words: the person reads that first, open, above the buttons)."""
+        """A person's step: what it reads and its form (a decision, or its answer), the buttons first. ``back``: the
+        page its forms return to; ``on_record``: shown on the record's own page, which is what the step reads, so
+        that stays folded (unless an agent wrote it after reading outside words: the person reads that first, open,
+        above the buttons). A record page with a workflow strip takes the pieces apart (``_work_parts``) and puts
+        the buttons and the step's about text in the strip."""
+        w = self._work_parts(me, item, iid, step, kept, back=back, on_record=on_record)
+        if w["buttons"] is None:  # it cannot be taken, or shown: only what says why
+            return w["head"]
+        said = ("Each opens what that decision signs and what follows it." if w["kind"] == "gate"
+                else "Each opens what to note for it and what follows it." if w["outcomes"]
+                else "Opens what this step asks you to fill in.")
+        deciding = (f'<div class="section rw-decide"><h2>{"Decide" if w["kind"] == "gate" else "Do it"}</h2>'
+                    f'<div class="rw-moves" role="group" '
+                    f'aria-label="{"Your decision" if w["kind"] == "gate" else "How it went"}">'
+                    f'{"".join(self.work_button_html(b) for b in w["buttons"])}</div><p class="muted">{said}</p></div>')
+        about = (f'<div class="section"><h2>About this step</h2><div class="card">{e(w["about"])}</div></div>'
+                 if w["about"] else "")
+        return "".join(w["up"]) + deciding + w["head"] + about + w["tail"]
+
+    def work_button_html(self, b: dict) -> str:
+        """One of a step's buttons (``_work_parts``): a link that opens the dialog for that outcome."""
+        return f'<a class="btn {b["kind"]}" href="{b["href"]}" data-modal>{e(b["label"])}…</a>'
+
+    def _work_parts(self, me, item, iid, step, kept: dict | None = None, *, back: str = "",
+                    on_record: bool = False) -> dict:
+        """A person's step in the pieces the page places apart: ``buttons`` (one for each way it can end, as
+        ``{"outcome", "label", "kind", "href"}``; None when the step cannot be taken or shown, and then ``head``
+        says why); ``kind`` ("gate" or "task") and ``outcomes`` (whether it has outcomes); ``about`` (the step's
+        own instructions); ``up`` (what is read before the buttons, an agent's draft from outside words, with its
+        callout); ``head`` (the request and any callout not already up) and ``tail`` (the rest, after the about
+        text: what to link first, what it reads, the draft). ``_work_form`` puts them in one column."""
         eng = self.hub.engine
         kept = kept or {}
-        hidden = f'<input type="hidden" name="_back" value="{e(back)}">' if back else ""
+        none = {"buttons": None, "kind": "", "outcomes": False, "about": "", "up": [], "tail": ""}
         ok, why = eng.eligibility(me, item)
         if not ok:
-            return f'<div class="error">You cannot take this: {e(self.holder_refusal(me, item, why))}</div>'
+            return {**none, "head": f'<div class="error">You cannot take this: {e(self.holder_refusal(me, item, why))}</div>'}
         try:
             ctx = eng.context(me, iid)
         except ProviderMissing as exc:  # its module is not running: the record's page still opens, and says why
-            return f'<div class="flash error" role="alert"><p>This step cannot be shown: {e(str(exc))}.</p></div>'
+            return {**none, "head": f'<div class="flash error" role="alert"><p>This step cannot be shown: {e(str(exc))}.</p></div>'}
         st = ctx["step"]
-        parts = []
+        head: list[str] = []  # what comes before the step's about text; ``tail``, what comes after it
+        tail: list[str] = []
+        parts = head
         run = self.hub.engine.run(item["run_id"])
         wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
         asked = {k: v for k, v in ctx["context"].items() if k == "input" or k.startswith("input.")}
@@ -2571,8 +2601,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         outside_in = read_out or marked(ctx.get("draft"))
         callout = self.outside_callout({**rest, **({"draft": ctx["draft"]} if ctx.get("draft") else {})})
         (up if outside_in else parts).append(callout)
-        if st.get("instructions"):
-            parts.append(f'<div class="section"><h2>About this step</h2><div class="card">{e(st["instructions"])}</div></div>')
+        parts = tail
         if st.get("needs") or st.get("needs_for"):  # requires_links: what to link first, on the record's page
             rec_url = self.record_href(run["record"]) + "#links"
             said = [f'Before this is done, the record needs: {e("; ".join(st["needs"]))}.'] if st.get("needs") else []
@@ -2598,7 +2627,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 f'<div class="section"><h2>Draft{f" by {self.who(by)}" if by else ""}</h2><div class="card">'
                 f'{self._values(ctx["draft"], me, ctx.get("draft_fields"))}</div></div>')
         q = urllib.parse.quote(back, safe="") if back else ""
-        tail = f'&amp;_back={e(q)}' if q else ""
+        tail_q = f'&amp;_back={e(q)}' if q else ""
         if st["kind"] == "gate":
             # on the record's page, the record is the page above: only what changed in it is said again
             parts.append(self._signed_changes(me, run, step) if on_record else self._signed_record_view(me, run, step))
@@ -2606,30 +2635,21 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             # moves are, each opening a dialog for that outcome alone (what it signs, what it sets going, a comment,
             # the signature)
             last = len(st["outcomes"]) - 1
-            btns = "".join(
-                f'<a class="btn {"primary" if i == 0 else "danger-subtle" if i == last and self._ends(o) else "secondary"}" '
-                f'href="/items/{e(iid)}/decide?outcome={e(urllib.parse.quote(o, safe=""))}{tail}" '
-                f'data-modal>{e(self.outcome_word(step, o))}…</a>'
-                for i, o in enumerate(st["outcomes"]))
-            parts[0:0] = [*up, f'<div class="section rw-decide"><h2>Decide</h2>'
-                            f'<div class="rw-moves" role="group" aria-label="Your decision">{btns}</div>'
-                            f'<p class="muted">Each opens what that decision signs and what follows it.</p></div>']
+            buttons = [{"outcome": o, "label": self.outcome_word(step, o),
+                        "kind": "primary" if i == 0 else "danger-subtle" if i == last and self._ends(o) else "secondary",
+                        "href": f'/items/{e(iid)}/decide?outcome={e(urllib.parse.quote(o, safe=""))}{tail_q}'}
+                       for i, o in enumerate(st["outcomes"])]
         else:
             # a task leads the same way: a button for each way it can end (its outcomes), or one Done, each opening
             # a dialog with the step's fields; an answer refused comes back in its dialog, as typed
             outs = list(st["outcomes"]) if step else []
-            btns = "".join(
-                f'<a class="btn {"primary" if i == 0 else "secondary"}" '
-                f'href="/items/{e(iid)}/answer?outcome={e(urllib.parse.quote(o, safe=""))}{tail}" '
-                f'data-modal>{e(self.outcome_word(step, o))}…</a>' for i, o in enumerate(outs)) or (
-                f'<a class="btn primary" href="/items/{e(iid)}/answer?{tail[5:]}" data-modal>'
-                f'{e((step.edge_label if step else None) or "Done")}…</a>')
-            said = ("Each opens what to note for it and what follows it." if outs
-                    else "Opens what this step asks you to fill in.")
-            parts[0:0] = [*up, f'<div class="section rw-decide"><h2>Do it</h2>'
-                            f'<div class="rw-moves" role="group" aria-label="How it went">{btns}</div>'
-                            f'<p class="muted">{said}</p></div>']
-        return "".join(parts)
+            buttons = [{"outcome": o, "label": self.outcome_word(step, o), "kind": "primary" if i == 0 else "secondary",
+                        "href": f'/items/{e(iid)}/answer?outcome={e(urllib.parse.quote(o, safe=""))}{tail_q}'}
+                       for i, o in enumerate(outs)] or [
+                {"outcome": "", "label": (step.edge_label if step else None) or "Done", "kind": "primary",
+                 "href": f'/items/{e(iid)}/answer?{tail_q[5:]}'}]
+        return {"buttons": buttons, "kind": "gate" if st["kind"] == "gate" else "task", "outcomes": any(b["outcome"] for b in buttons),
+                "about": st.get("instructions") or "", "up": up, "head": "".join(head), "tail": "".join(tail)}
 
     def outcome_word(self, step, outcome: str) -> str:
         """An outcome in words: on a workflow written as states and edges, its edge's label."""

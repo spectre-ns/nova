@@ -6462,7 +6462,7 @@ RECWORK_CSS = r"""
 .rw-moves{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .rw-moves form.inline{margin:0}
 .rw-acts,.rw-starts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.rw-step{border-top:1px solid var(--line);padding-top:12px}.rw-step>h3{margin:0 0 8px}
+.rw-step{border-top:1px solid var(--line);padding-top:12px}.rw-step>h3{margin:0 0 8px}.rec-work>.rw-step:first-child{border-top:0;padding-top:0}
 .rw-verbs{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
 .rw-not>summary,.cancel-work>summary{cursor:pointer;color:var(--subtle);font-size:13px}
 .rw-not ul{margin:8px 0 0}
@@ -6559,6 +6559,9 @@ ol.wfs{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-item
 ul.wfs-moves{display:flex;flex-wrap:wrap;gap:10px 20px;list-style:none;margin:0;padding:0}
 .wfs-moves>li{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin:0}
 .wfs-do{display:flex;flex-wrap:wrap;gap:4px}.wfs-do form.inline{margin:0}
+.wfs-step{max-width:32ch;font-size:13px;line-height:18px;font-weight:600;overflow-wrap:anywhere}
+.wfs-act{padding-left:16px;border-left:2px solid var(--border)}.wfs-act>.wfs-k{text-transform:none;letter-spacing:0;font-size:13px;overflow-wrap:anywhere}
+.wfs-about{flex-basis:100%;margin:0;max-width:80ch}
 .wfs-end{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-left:auto}
 .wfs-starts{display:flex;flex-wrap:wrap;gap:8px}
 .wfs-later{flex-basis:100%}.wfs-later p{margin:0}
