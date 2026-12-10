@@ -2989,10 +2989,13 @@ class Engine:
             if run["status"] != "running":
                 raise Invalid(f"only running work can be retried; this is {run['status']}")
             st = run["steps"].get(step_id)
-            if not st or st["state"] != "failed":
-                raise Invalid(f"step {step_id!r} has not failed")
-            if st.get("failed_over"):
-                raise Invalid(f"step {step_id!r} failed and the record went on without it: it is not run again")
+            if not st or st["state"] != "failed" or st.get("failed_over"):
+                wf, _ = self.hub.workflow(run["workflow_id"], run["version"])
+                step = next((x for x in wf.steps if x.id == step_id), None)
+                said = f"'{step.title}'" if step and step.title else "this step"  # as people see it, not its id
+                if not st or st["state"] != "failed":
+                    raise Invalid(f"{said} has not failed")
+                raise Invalid(f"{said} failed and the record went on without it: it is not run again")
             run["steps"][step_id] = {"state": "pending", **({"attempt": st["attempt"]} if st.get("attempt") else {})}
             self._save(run)
             self.hub.db.items.update({"run_id": run_id, "step_id": step_id, "kind": "notice", "status": "open"},
@@ -4458,6 +4461,12 @@ class Engine:
     def _outcome_words(step) -> dict:
         return {"labels": dict(step.outcome_labels)} if step.outcome_labels else {}
 
+    @staticmethod
+    def outcome_label(step, outcome: str) -> str:
+        """An outcome as people see it: its edge's label (Send back to the SME), or its code in words where it has
+        none (send-back -> Send back). A refusal names the move by this, never by its edge's id."""
+        return (step.outcome_labels or {}).get(outcome) or schema.state_words(outcome)
+
     def _answer_fields(self, step, run: dict | None = None) -> list[dict]:
         if step.fields:
             return step.fields
@@ -5170,10 +5179,11 @@ class Engine:
             self._require_eligible(member, item)
             run, wf, step = self.step_of(item)
             if outcome not in self.open_outcomes(run, step):
-                raise Invalid(f"the decision is one of: {', '.join(self.open_outcomes(run, step))}")
+                said = [self.outcome_label(step, o) for o in self.open_outcomes(run, step)]
+                raise Invalid(f"the decision is one of: {', '.join(said)}")
             self._require_links(run, step, outcome)
             if outcome in step.say_why and not str(comment or "").strip():
-                raise Invalid(f"say why: the decision {outcome!r} needs a comment")
+                raise Invalid(f"{self.outcome_label(step, outcome)} needs a comment: say why.")
             values = {"outcome": outcome, "comment": comment or ""}
             guard = hub.pack.guards.get(step.skill) if step.checked and hub.pack and step.skill else None
             if guard:  # the skill's guard sees the decision as it sees a task's answer, before anything is signed

@@ -332,6 +332,60 @@ def test_the_hubs_own_workflows_are_written_as_workflows_that_only_act(hub):
         '[[start.do]]\nid = "look"\ntitle = "Look"\naction = "context.set"\n')
 
 
+SAYS_WHY = '''id = "says-why"
+title = "Says why"
+record = "Patient"
+[trigger]
+starters = ["clinic-front-desk"]
+[start]
+to = "review"
+[[state]]
+id = "review"
+[[state.work]]
+id = "decide"
+kind = "gate"
+role = "clinic-front-desk"
+meaning = "I decided"
+say_why = ["send-back"]
+[[edge]]
+id = "approve"
+from = "review"
+to = "done"
+[[edge]]
+id = "send-back"
+label = "Send back to the SME"
+from = "review"
+to = "returned"
+[[state]]
+id = "done"
+[[state]]
+id = "returned"
+'''
+
+
+def test_a_refused_decision_names_the_move_by_its_label_not_its_edge_id(hub):
+    """A decision ``say_why`` asks a comment of, made without one, is refused in the words of the move as people see
+    it, saying what to do; a decision that is none of the gate's ways out lists them by their labels too."""
+    from conftest import M, item_for
+    from nova.hub import Invalid
+    p = hub.propose_workflow(M(hub, "jo"), SAYS_WHY, "saying why")
+    hub.approve_workflow(M(hub, "rana"), "says-why", p["version"])
+    pat = "Patient/" + hub.records.search("Patient", limit=1)[0]["id"]
+    run = hub.engine.start(M(hub, "jo"), "says-why", record=pat)
+    iid = item_for(hub, run, "decide")
+    with pytest.raises(Invalid) as no_why:
+        hub.engine.decide(M(hub, "jo"), iid, "send-back", "  ")
+    assert str(no_why.value) == "Send back to the SME needs a comment: say why."
+    with pytest.raises(Invalid) as none_of:
+        hub.engine.decide(M(hub, "jo"), iid, "shelve", "")
+    assert str(none_of.value) == "the decision is one of: Approve, Send back to the SME"
+    with pytest.raises(Invalid) as not_failed:  # a retry of a step names it by its title, not its id, too
+        hub.engine.retry(M(hub, "rana"), run["id"], "decide")
+    assert str(not_failed.value) == f"'{hub.workflow('says-why')[0].step('decide').title}' has not failed"
+    hub.engine.decide(M(hub, "jo"), iid, "send-back", "The budget is missing")  # with its reason, it goes through
+    assert hub.engine.run(run["id"])["at"] == "returned"
+
+
 WORKED_OUT = {"state": '"done"', "route": '[["yes", "true"]]', "needs": '["decide"]', "on_edge": '"yes"',
               "at_state": '"open"', "outcome_when": '{ yes = "true" }', "outcome_labels": '{ yes = "Yes" }',
               "outcomes": '["yes", "no"]'}
