@@ -63,9 +63,9 @@
           "escalate_to": "clinic-practice-manager",
           "signer": "person",
           "meaning": "I accept this patient into the organization's roster",
+          "unsigned": ["decline"],
           "meanings": {
-            "waitlist": "I put this patient on the waitlist",
-            "decline": "I decline this patient for the roster"
+            "waitlist": "I put this patient on the waitlist"
           },
           "context": ["record:clinic-demographics", "record:clinic-intake", "review"],
           "instructions": "Read the intake agent's summary and flags. The roster has room unless the practice manager has said otherwise."

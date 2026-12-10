@@ -101,8 +101,12 @@ The `inventory-nonconformance` workflow walks it.
    "I approve this disposition of the nonconforming stock". Once signed:
    - the held stock is released, returned or written off by posted moves that name the nonconformance as their
      authority;
-   - reworked stock stays held;
-   - sent back, it is investigated again.
+   - reworked stock stays held.
+
+   Sent back instead, it is investigated again. A send-back is a decline, so it is not signed: it is kept in the
+   history with who sent it back and their comment. The same holds for sending back a part, a supplier, an order or a
+   policy, and for rejecting a build or a stock change at its signature. Rejecting a received lot, suspending a
+   supplier and reopening a nonconformance at verification are signed: each has its own consequence.
 4. **Rework** (only for rework). A stock keeper reworks the stock and says what was done. The stock stays held.
 5. **Verification: quality closes it.** Under a second-person policy, this is someone other than whoever reworked it,
    in this pass or an earlier one. This is the re-inspection of reworked stock, which is released only when it closes.

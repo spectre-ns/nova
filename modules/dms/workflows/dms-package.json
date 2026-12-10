@@ -86,16 +86,15 @@
           "not_by": ["record.editors"],
           "moves": ["withdrawn"],
           "meaning": "I approve these documents for release",
-          "meanings": {
-            "return": "I return these documents to their keeper unapproved"
-          },
+          "unsigned": ["return"],
           "context": ["record:documents"],
           "warn": "dms-still-to-fill",
           "due": "3d",
           "escalate_to": "document-controller",
           "instructions": [
             "Read every document in the package: your signature covers each of them, as shown here. Approve them for release, or return",
-            "the package to its keeper with what to change (your comment is written on it as the reason)."
+            "the package to its keeper with what to change (your comment is written on it as the reason). A return is not signed:",
+            "it is kept in the history, with your name and your comment."
           ]
         }
       ]

@@ -55,6 +55,7 @@
           "when": "policy.signoff == 'second'",
           "not_by": ["record.editors"],
           "meaning": "I approve this order: the supplier, the parts, the quantities and the purchasing requirements are right",
+          "unsigned": ["send-back"],
           "context": ["record:inventory"],
           "due": "3d",
           "escalate_to": "inventory-manager",
@@ -71,6 +72,7 @@
           "signer": "person",
           "when": "policy.signoff != 'second'",
           "meaning": "I approve this order: the supplier, the parts, the quantities and the purchasing requirements are right",
+          "unsigned": ["send-back"],
           "context": ["record:inventory"],
           "due": "3d",
           "instructions": [

@@ -77,11 +77,13 @@
           "signer": "person",
           "when": "check.ok and check.self",
           "meaning": "I have checked this change to stock",
+          "unsigned": ["reject"],
           "context": ["record:inventory"],
           "due": "2d",
           "instructions": [
             "The move says why it needs a signature, and each lot before and after. Check the reason (and,",
-            "for a count, that the shelf was counted): post it, or reject it and it goes back to whoever wrote it."
+            "for a count, that the shelf was counted): post it (your signature), or reject it and it goes back to whoever wrote",
+            "it (a rejection is not signed)."
           ]
         },
         {
@@ -93,13 +95,14 @@
           "when": "check.ok and check.second",
           "not_by": ["record.editors"],
           "meaning": "I have checked this change to stock",
+          "unsigned": ["reject"],
           "context": ["record:inventory"],
           "due": "2d",
           "escalate_to": "inventory-manager",
           "instructions": [
             "The move says why it needs a signature, and each lot before and after. Check the reason (and,",
-            "for a count, that the shelf was counted): post it, or reject it and it goes back to whoever wrote it. Someone other",
-            "than its author signs it."
+            "for a count, that the shelf was counted): post it (your signature), or reject it and it goes back to whoever wrote",
+            "it (a rejection is not signed). Someone other than its author decides it."
           ]
         }
       ]

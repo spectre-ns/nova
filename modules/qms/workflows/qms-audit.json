@@ -119,15 +119,13 @@
           "escalate_to": "quality-manager",
           "signer": "person",
           "meaning": "I report the findings of this audit",
-          "meanings": {
-            "return": "I return this audit for more fieldwork"
-          },
+          "unsigned": ["return"],
           "not_by": ["record.auditee"],
           "context": ["record:quality", "record:documents"],
           "instructions": [
             "Check the findings and the summary as they are written on the audit: they are what you sign. Report",
             "and close: each major or minor nonconformity opens its own CAPA, linked back to this audit. More fieldwork is needed:",
-            "say why in your comment; it is written on the audit."
+            "say why in your comment; it is written on the audit, and sending it back is not signed."
           ]
         }
       ]

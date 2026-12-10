@@ -62,6 +62,7 @@
           "when": "policy.signoff == 'second'",
           "not_by": ["record.editors"],
           "meaning": "I approve this supplier for the scope and parts listed, until the date given",
+          "unsigned": ["send-back"],
           "context": ["record:inventory"],
           "due": "10d",
           "instructions": [
@@ -78,6 +79,7 @@
           "signer": "person",
           "when": "policy.signoff != 'second'",
           "meaning": "I approve this supplier for the scope and parts listed, until the date given",
+          "unsigned": ["send-back"],
           "context": ["record:inventory"],
           "due": "10d",
           "instructions": [

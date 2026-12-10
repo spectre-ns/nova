@@ -110,10 +110,7 @@
           "escalate_to": "clinic-medical-director",
           "signer": "person",
           "meaning": "I authorize this prescription renewal as prepared: medication, dose, quantity and repeats",
-          "meanings": {
-            "book-visit": "I do not renew this prescription without a visit",
-            "decline": "I decline this prescription renewal"
-          },
+          "unsigned": ["book-visit", "decline"],
           "context": ["input.medication", "input.pharmacy", "prepare", "record:clinic-clinical"],
           "instructions": [
             "Check the medication, dose, quantity and repeats the assistant copied from the current order. Renew only",
@@ -251,9 +248,7 @@
           "escalate_to": "clinic-medical-director",
           "signer": "person",
           "meaning": "I prescribe this medication as written",
-          "meanings": {
-            "not-written": "I do not issue this prescription"
-          },
+          "unsigned": ["not-written"],
           "context": ["write-rx", "not-on-chart", "input.pharmacy"]
         }
       ]

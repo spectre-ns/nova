@@ -51,16 +51,15 @@
           "assign_to": "{{record.keeper}}",
           "signer": "person",
           "meaning": "I have reviewed this document and it is still right",
-          "meanings": {
-            "revise": "I ask for a revision of this document"
-          },
+          "unsigned": ["revise"],
           "context": ["record:documents"],
           "due": "14d",
           "escalate_to": "document-controller",
           "instructions": [
             "The document is due for its periodic review. Read it: if it is still right, confirm it (its next",
             "review is a year from today). If something has to change, choose revise: a new revision is opened for its owner, and",
-            "staff keep reading the one in force until the new one is approved."
+            "staff keep reading the one in force until the new one is approved. Confirming it is signed; asking for a revision",
+            "is not, and is kept in the history with your name and your comment."
           ]
         }
       ]

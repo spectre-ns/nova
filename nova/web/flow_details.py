@@ -230,6 +230,9 @@ class FlowDetails:
             out.append({"k": "Signing says", "t": w.meaning})
         for outcome, said in (w.meanings or {}).items():
             out.append({"k": f"Signing “{ctx.edge_label(outcome)}” says", "t": said})
+        if getattr(w, "unsigned", None):  # declines: recorded with who and why, never signed
+            out.append({"k": "Not signed", "t": _list([ctx.edge_label(o) for o in w.unsigned]),
+                        "s": "kept in the history with who decided it and their comment"})
         return out
 
     def _not_by(self, ctx, name: str) -> str:

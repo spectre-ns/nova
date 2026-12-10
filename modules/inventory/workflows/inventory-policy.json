@@ -62,6 +62,7 @@
           "signer": "person",
           "when": "not check.second",
           "meaning": "I put this inventory policy into force",
+          "unsigned": ["send-back"],
           "context": ["record:inventory"],
           "due": "5d"
         },
@@ -74,11 +75,12 @@
           "when": "check.second",
           "not_by": ["record.editors"],
           "meaning": "I put this inventory policy into force",
+          "unsigned": ["send-back"],
           "context": ["record:inventory"],
           "due": "5d",
           "instructions": [
-            "It loosens a control the organization signs with a second person: someone other than its author signs",
-            "it."
+            "It loosens a control the organization signs with a second person: someone other than its author signs it into",
+            "force, or sends it back (sending it back is not signed)."
           ]
         }
       ]

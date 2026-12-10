@@ -199,6 +199,7 @@
           "role": "clinic-front-desk",
           "signer": "person",
           "meaning": "I have read this reply and it may go to the patient",
+          "unsigned": ["needs-a-clinician"],
           "due": "1d",
           "escalate_to": "clinic-nurse",
           "context": ["input.question", "draft.reply"],

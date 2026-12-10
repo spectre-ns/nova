@@ -177,7 +177,7 @@ Accepting is refused, in words naming the workbook's row, when:
 
 The batch then goes back to assigning. The SME improves the application and sends it to management; the manager
 approves it for submission (the comment is the agency's confirmation, and the day is the day submitted) or sends it back with a note (added as a
-comment on the proposal); the SME records the agency's answer in `result` (selected, not selected or withdrawn, with the agency's own words in
+comment on the proposal; a send-back is a decline, so it is not signed, and the proposal's history keeps who sent it back and why); the SME records the agency's answer in `result` (selected, not selected or withdrawn, with the agency's own words in
 `result_note`). **Answer received on** starts as today, in the organization's time zone, and the SME may change it. The lead and
 each manager are sent a notice with the answer, and the lead is told of a withdrawal and why.
 
