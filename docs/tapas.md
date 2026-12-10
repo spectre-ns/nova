@@ -156,15 +156,14 @@ and pypdf), and nothing of Nova depends on them.
 
 ### The icon and the card picture
 
-Nova's mark is a photograph of the Andromeda galaxy (M31): "Andromeda Galaxy (with h-alpha)" by Adam Evans, licensed
-CC BY 2.0 (https://creativecommons.org/licenses/by/2.0/), from Wikimedia Commons; cropped and resized for Nova
-(`nova/web/mark/ATTRIBUTION.txt`). Every page links it as the browser tab's icon (`/static/nova.svg`, from `ICON_SVG` in
-`nova/web/assets.py`: the 128px crop in `nova/web/mark/andromeda.jpg`, carried inline in a rounded square, under the
-app's prefix like any other link). The app's card in Tapas shows a picture only where the Tapas has thumbnails on
-(powershift does: its `/api/openapi.json` lists `/api/workspaces/{name}/thumbnail`). The picture is
-`deploy/tapas/nova-card.jpg`, the same photo at 960x540. On powershift a holder of the owner account uploads it on the
-app's page; on the twin, `scripts/tapas-local.sh` sets it with each deploy (or alone: `scripts/tapas-local.sh card
-<app>`). An agent's token can't set it on an app that holds a secret, so it is the owner's upload.
+Nova's mark is a nova drawn as a cartoon: a pink shock ring round blue layers and a white core, tilted, on a starry
+sky. Every page links it as the browser tab's icon (`/static/nova.svg`, the file `nova/web/mark/nova.svg`, read into
+`ICON_SVG` in `nova/web/assets.py`, under the app's prefix like any other link). The app's card in Tapas shows a picture
+only where the Tapas has thumbnails on (powershift does: its `/api/openapi.json` lists
+`/api/workspaces/{name}/thumbnail`). The picture is `deploy/tapas/nova-card.jpg` (960x540), drawn from
+`deploy/tapas/nova-card.svg`. On powershift a holder of the owner account uploads it on the app's page; on the twin,
+`scripts/tapas-local.sh` sets it with each deploy (or alone: `scripts/tapas-local.sh card <app>`). An agent's
+token can't set it on an app that holds a secret, so it is the owner's upload.
 
 ## The self-check
 

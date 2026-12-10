@@ -265,7 +265,7 @@ CARD = Path(__file__).resolve().parent.parent / "deploy" / "tapas" / "nova-card.
 
 
 def set_card(tw, name):
-    """The app's card picture in Tapas (deploy/tapas/nova-card.jpg, the Andromeda photo); none where thumbnails are off."""
+    """The app's card picture in Tapas (deploy/tapas/nova-card.jpg, the drawn nova); none where thumbnails are off."""
     status, text = tw.api("PUT", f"/api/workspaces/{name}/thumbnail", data=CARD.read_bytes(), ctype="image/jpeg",
                           ok=(200, 404), raw=True)
     print(f"  {name}: card picture {'set' if status == 200 else 'skipped (thumbnails are off)'}")
