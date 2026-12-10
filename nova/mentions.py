@@ -68,6 +68,25 @@ def mentioned_ids(text: str) -> list[str]:
     return seen
 
 
+_WORD = re.compile(r"[^\W_]+")  # a name's or an id's words: Mary-Jane O'Neil -> mary, jane, o, neil
+
+
+def match_rank(q: str, name: str, mid: str) -> int:
+    """How well ``q`` (what was typed after the @) names a member, for the order of the @ list: 0 their first name,
+    last name or id starts with it (``han``: Hannah Ward, @hannah), 1 another word of their name or id does (a middle
+    name, ``dr-hannah``), 2 it is somewhere inside (``han``: Ethan), 3 it is not there at all. Nothing typed: 0."""
+    q = (q or "").casefold()
+    if not q:
+        return 0
+    name, mid = (name or "").casefold(), (mid or "").casefold()
+    words = name.split()
+    if mid.startswith(q) or name.startswith(q) or (words and words[-1].startswith(q)):
+        return 0
+    if any(w.startswith(q) for w in _WORD.findall(name) + _WORD.findall(mid)):
+        return 1
+    return 2 if q in name or q in mid else 3
+
+
 def _around(text: str, mid: str, width: int = 80) -> str:
     i = (text or "").find("@" + mid)
     if i < 0:
@@ -94,7 +113,8 @@ class Mentions:
         """Whom ``member`` may mention on ``ref``: active people and agents, each with whether they may read it. A
         member out of reach of ``ref`` (not in the scope it is under) is refused, in the words opening it is refused
         in, and a ref of a scoped type that is no record is refused in the same ones: the answer never says whether
-        a record is there."""
+        a record is there. Those whose name or id starts with ``q`` come first (:func:`match_rank`): ``@han`` and
+        Enter picks Hannah, not Ethan; then people before agents, those who may read it, and by name."""
         self.hub.require(member, "reader", f"data_class:{self._class(ref)}", "read this record")
         reach = self.hub.reach(member)
         t = ref.partition("/")[0]
@@ -115,7 +135,8 @@ class Mentions:
             ok = self.may_see(m, ref)
             out.append({"id": m["id"], "name": m["name"], "kind": m["kind"], "title": m.get("title") or "",
                         "may_read": ok, "why": "" if ok else f"{m['name']} may not read this"})
-        out.sort(key=lambda r: (r["kind"] != "person", not r["may_read"], r["name"].casefold()))
+        out.sort(key=lambda r: (match_rank(q, r["name"], r["id"]), r["kind"] != "person", not r["may_read"],
+                                r["name"].casefold()))
         return out
 
     def answerers(self, ref: str) -> list[dict]:

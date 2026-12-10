@@ -147,3 +147,22 @@ def test_a_records_work_tab_leaves_out_the_notice_that_tells_someone_they_were_m
     for who in ("jo", "noor"):
         page = str(app.page_record({"me": M(hub, who), "query": {"tab": "work"}, "path": "/records/" + ref}, rtype, rid))
         assert "You were mentioned" not in page
+
+
+def test_the_at_list_puts_those_whose_name_starts_with_the_letters_first(notes):
+    """``@han`` lists Hannah (her first name starts with it) before Ethan (it is inside his): Enter picks the
+    first, so it is Hannah. A last name or an id that starts with it ranks as high; a word inside a name or an id
+    next; letters elsewhere last. What is offered stays the same: only the order changes."""
+    from nova.mentions import match_rank
+    hub, rana = notes, M(notes, "rana")
+    for mid, name in (("ethan", "Ethan Clarke"), ("hannah", "Hannah Ward"), ("dr-hanley", "Owen Price"),
+                      ("mhan", "Mara Hanson-Lee")):
+        hub.add_member(rana, {"id": mid, "kind": "person", "name": name, "roles": ["document-author"]})
+    ref, _ = _page(hub, "On-call guide")
+    got = [c["id"] for c in mentions_of(hub).candidates(M(hub, "jo"), ref, "han")]
+    assert got.index("hannah") < got.index("mhan") < got.index("ethan")  # first name, last name; inside a name last
+    assert got.index("dr-hanley") < got.index("ethan")  # a word of the id
+    assert set(got) >= {"ethan", "hannah", "dr-hanley", "mhan"}
+    assert match_rank("han", "Hannah Ward", "hannah") == 0 and match_rank("war", "Hannah Ward", "hannah") == 0
+    assert match_rank("han", "Owen Price", "dr-hanley") == 1 and match_rank("mar", "Anne Marie Roy", "anne") == 1
+    assert match_rank("han", "Ethan Clarke", "ethan") == 2 and match_rank("", "Ethan Clarke", "ethan") == 0
