@@ -20,7 +20,7 @@ from .. import defaults, keep, listing, schema, visibility
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
 from ..hub import Conflict, HubError, Denied, Invalid, NotFound
 from .. import clock, decimals
-from .outline import Tree, nodes_of_rows, outline_html
+from .outline import CONTROLS, Tree, adder, counted, nodes_of_rows, outline_html
 
 e = html.escape
 log = logging.getLogger(__name__)
@@ -3306,53 +3306,40 @@ class RecordPages:
         return bool(f and prt is not None and any(prt.is_a(x) for x in f["target"]))
 
     def navigator(self, me, rtype: str, ref: str | None = None) -> str:
-        """A tree type's second navigation column: a folded list of its spaces (or top pages), then the open one as the
-        same tree the outline of spaces draws (``outline.Tree``): the current record marked and its way open, and the
-        ways to make a record gathered in one "+ New" menu. It reads without the script (``<details>``)."""
+        """A tree type's second navigation column: the whole tree, every space the reader may read (or every top page) as
+        a node of it, drawn by the one class the outline of spaces draws with (``outline.Tree``), so the two are the same
+        tree: the current record marked, its way open (and it, if it holds some), the others folded, a "+" on each row
+        that takes something, Expand all and Collapse all, and one "+ New" menu for a new space. It reads without the
+        script (``<details>``)."""
         nav = self.hub.navigator(me, rtype, ref)
         if not nav:
             return ""
         hub, label = self.hub, nav["label"]
         rtype = nav["type"]
         link = lambda r: f"{r['resourceType']}/{r['id']}"
-        top = next((r for r in nav["tops"] if link(r) == nav["top"]), None)
-        node = {"ref": link(top), "rec": top, "kids": nodes_of_rows(self, nav["tree"]), "n": 0} if top is not None else None
-        # the list of spaces: one flat row each, the open one marked; folded while one is open
-        switch = Tree(self, [], current=nav["top"], nav=True, flat=True)
-        tops = "".join(switch.draw({"ref": link(r), "rec": r, "kids": [], "n": 0}) for r in nav["tops"]) \
-            or '<li class="ot-empty">None yet</li>'
-        # the ways to make a record: one menu, what lands in the open space or page, then a new space
-        q = lambda t: urllib.parse.quote(nav["top"])
-        ask = lambda t: ("owned_by" if nav.get("spaces") and hub.record_type(t).owner else "parent")  # a space owns, a page holds
-        inside, elsewhere = [], []
-        if top is not None:
-            for t in hub.tree_types(rtype):
-                rt = hub.record_type(t)
-                if not self._may_create(me, t):
-                    continue
-                if t != rtype and not (self._owned_in(rt, top) if nav.get("spaces") else self._sits_under(rt, top)):
-                    continue
-                inside.append(f'<li><a href="/records/{e(t)}/new?{ask(t)}={e(q(t))}" data-modal>New {e(self._lower(rt.label))}</a></li>')
-        for t in (hub._navigator_spaces(hub.record_type(rtype), rtype) if nav.get("spaces") else ()):
-            if self._may_create(me, t):
-                elsewhere.append(f'<li><a href="/records/{e(t)}/new" data-modal title="New {e(self._lower(hub.record_type(t).label))}"'
-                                 f' aria-label="New {e(self._lower(hub.record_type(t).label))}">New space</a></li>')
-        menu = ""
-        if inside or elsewhere:
-            menu = (f'<details class="menu-pop nav-new"><summary class="btn subtle" aria-label="Add'
-                    f'{" to " + e(hub.title(top)) if top is not None else ""}">+ New</summary><ul class="nav-menu">'
-                    + (f'<li class="sec">In {e(hub.title(top))}</li>' + "".join(inside) if inside else "")
-                    + (f'<li class="sec">Elsewhere</li>' if inside and elsewhere else "") + "".join(elsewhere) + "</ul></details>")
-        tree = ""
-        if node is not None:
-            tree = (f'<div class="otree ot-nav ot-still" data-tree="nav:{e(rtype)}"><ul class="ot-list ot-top" '
-                    f'aria-label="{e(hub.title(top))}">'
-                    + Tree(self, [node], current=ref, nav=True, opened=(node["ref"],), primary=rtype).draw(node)
-                    + '</ul></div>' + ('' if node["kids"] else '<p class="muted nav-none">Nothing under it yet.</p>'))
+        spaces = hub._navigator_spaces(hub.record_type(rtype), rtype) if nav.get("spaces") else []
+        if spaces:   # the spaces are the tops, each with what it holds (the rows of the tree, grouped by their space)
+            nodes = [{"ref": link(r), "rec": r, "kids": nodes_of_rows(self, nav["branches"].get(link(r), [])), "n": 0}
+                     for r in nav["tops"]]
+            kinds = list(dict.fromkeys(t for s in spaces for t in hub.outline_kinds(s)))
+            adds = adder(self, me, kinds)
+        else:      # the top pages are the tops
+            nodes = nodes_of_rows(self, nav["rows"])
+            adds = adder(self, me, hub.tree_types(rtype), by_owner=False)
+        counted(nodes)
+        # a new space (a record that owns the pages): the one thing the "+" on a row does not make
+        makes = [t for t in spaces if self._may_create(me, t)]
+        elsewhere = [f'<li><a href="/records/{e(t)}/new" data-modal aria-label="New {e(self._lower(hub.record_type(t).label))}">'
+                     f'New {"space" if len(makes) == 1 else e(self._lower(hub.record_type(t).label))}</a></li>' for t in makes]
+        menu = (f'<details class="menu-pop nav-new"><summary class="btn subtle" aria-label="Add a space">+ New</summary>'
+                f'<ul class="nav-menu">{"".join(elsewhere)}</ul></details>') if elsewhere else ""
+        some = any(n["kids"] for n in nodes)
+        bar = f'<div class="ot-bar">{CONTROLS if some else ""}{menu}</div>' if some or menu else ""
+        tree = Tree(self, nodes, current=ref, adds=adds, opened=(nav["top"],) if nav["top"] else ())
+        tops = "".join(tree.draw(n) for n in nodes) or '<li class="ot-empty">None yet</li>'
         return (f'<nav class="subnav" aria-label="{e(label)} and pages"><div class="treenav">'
-                f'<div class="nav-bar"><details class="spaces" {"" if top is not None else "open"}>'
-                f'<summary class="sec">{e(label)}</summary><div class="otree ot-nav ot-flat"><ul class="ot-list tops">{tops}'
-                f'</ul></div></details>{menu}</div>{tree}</div></nav>')
+                f'<div class="otree ot-nav ot-still" data-tree="{e(spaces[0] if spaces else "nav:" + rtype)}">{bar}'
+                f'<ul class="ot-list ot-top" aria-label="{e(label)}">{tops}</ul></div></div></nav>')
 
     def _owned_in(self, rt, owner: dict) -> bool:
         """Whether a record of the type ``rt`` may be owned by ``owner`` (a record): its type is, or is under, one the
@@ -3368,20 +3355,17 @@ class RecordPages:
         other = self.hub.record_type(t)
         return f' <span class="kind-badge">{e(other.label if other else t)}</span>' if other else ""
 
-    def _tree_tip(self, r: dict, keyed: bool = False, kind: bool = False) -> str:
+    def _tree_tip(self, r: dict, kind: bool = False) -> str:
         """The tooltip of a row in a tree of pages: its full title (a narrow column cuts it short) and, for a kind with
         a lifecycle, where it stands, in that kind's own words ("Topics: November 2026 (Closed)"). It says what
-        the reader may see in the row already: the status only when the record gave it to them. ``keyed``: the
-        record's key first (a column that shows the key only on hover); ``kind``: and its type's name last (a record
-        of another type than the tree's own)."""
+        the reader may see in the row already: the status only when the record gave it to them. ``kind``: and the
+        record's type's name last."""
         rt = self.hub.record_type(r.get("resourceType") or "")
         title = self.hub.title(r)
         lc = getattr(rt, "lifecycle", None)
         st = schema.first(r, lc["path"]) if lc else None
-        key = (self.hub.key_shown(r) or "") if keyed else ""
-        key = f"{key} · " if key and not title.startswith(key) else ""
         tail = f" ({rt.state_label(st)})" if st else ""
-        return f' title="{e(key + title + tail + (f" · {rt.label}" if kind and rt is not None else ""))}"'
+        return f' title="{e(title + tail + (f" · {rt.label}" if kind and rt is not None else ""))}"'
 
     def _signed_outcome(self, s: dict) -> str:
         """The way a signed decision went, in words: on a workflow written as states and edges, its edge's label

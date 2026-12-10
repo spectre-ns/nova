@@ -1391,18 +1391,18 @@ def test_a_wiki_has_a_second_column_of_spaces_and_the_open_spaces_page_tree(hub,
     title = lambda t: f'<span class="ot-title">{t}</span>'
     assert title("Clinic") in nav and title("Meetings") in nav and title("IT") in nav            # every space
     assert re.search(rf'href="/records/WikiPage/{oncall["id"]}"[^>]* aria-current=page>', nav)  # this page, in its space's tree
-    assert '<ul class="ot-list ot-top"' in nav and "In Clinic" in nav and "pagetree" not in nav
+    assert '<ul class="ot-list ot-top"' in nav and 'aria-label="Add to Clinic"' in nav and "pagetree" not in nav
     # a page with pages under it is listed by its title, folded or not: only what is under it folds away
     how = pages["How we work"]
-    folded = nav.split(f'<details data-id="WikiPage/{how["id"]}"', 1)[1].split("</details>", 1)[0]
+    folded = nav.split(f'<details data-id="WikiPage/{how["id"]}"', 1)[1].split('</ul></details><details class="menu-pop ot-add">', 1)[0]
     assert re.search(r'<summary class="ot-row">.*?<span class="ot-title">How we work</span>', folded, re.S)
     assert title("Hand hygiene") in folded.split("</summary>", 1)[1]
-    # the key follows the title and shows on hover, so a page can still be told apart and found again; a space has none
-    assert re.search(r'<span class="ot-title">How we work</span><span class="key ot-key">[A-Z]+-\d+</span>', nav)
+    # the key comes before the title, as in the outline, so a page can still be told apart and found again; a space has none
+    assert re.search(r'<span class="key">[A-Z]+-\d+</span> <span class="ot-title">How we work</span>', nav)
     assert not any('class="key' in a for a in re.findall(r'<a class="ot-name ot-space".*?</a>', nav, re.S))
     assert "Old rota" not in nav                                              # archived pages are left out
     archived = call(server, "GET", f"/records/WikiPage/{old['id']}", sam)[1]  # unless it is the one open
-    assert re.search(r'aria-current=page>.*?<span class="ot-title">Old rota</span><span class="key ot-key">[A-Z]+-\d+</span>',
+    assert re.search(r'aria-current=page>.*?<span class="key">[A-Z]+-\d+</span> <span class="ot-title">Old rota</span>',
                      re.search(r'<nav class="subnav".*?</nav>', archived, re.S).group(0), re.S)
     # the list of pages and the wiki's home show the spaces too; a type without a navigator has none
     assert '<nav class="subnav"' in call(server, "GET", "/records/WikiPage", sam)[1]

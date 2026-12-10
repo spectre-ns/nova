@@ -2,16 +2,19 @@
 (``assets.py``). It uses the page's variables, so the light and dark themes and an organization's colours carry over."""
 
 OUTLINE_CSS = r"""
-/* ---- the outline of spaces: <div class="otree"> a bar, then nested <ul class="ot-list"> of <li class="ot-node"> */
-.otree{max-width:880px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);overflow:hidden}
+/* ---- the folded tree: <div class="otree"> a bar, then nested <ul class="ot-list"> of <li class="ot-node">. The outline of spaces
+   (outline.py) and the navigator column beside a record (records_pages.py navigator) are this one tree; the column only
+   narrows it (.ot-nav) */
+.otree{max-width:880px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface)}
 .ot-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;padding:6px 8px 6px 16px;
-border-bottom:1px solid var(--border);background:var(--sunken)}
+border-bottom:1px solid var(--border);background:var(--sunken);border-radius:var(--radius) var(--radius) 0 0}
 .ot-sum{font-size:12px;line-height:16px;font-weight:600;color:var(--subtlest)}
 .ot-ctl{display:flex;gap:2px}.ot-ctl .btn{height:28px;padding:0 8px;font-size:13px}
 .otree ul.ot-list{list-style:none;margin:0;padding:0}
 .otree .ot-top{padding:8px}
 .otree .ot-node>details>ul.ot-list{position:relative;margin:0 0 0 15px;padding:0 0 0 8px;border-left:1px solid var(--line)}
 .otree .ot-top>.ot-node+.ot-node{margin-top:2px}
+.ot-node{position:relative}
 .ot-row{display:flex;align-items:center;gap:4px;min-height:32px;box-sizing:border-box;padding:2px 8px 2px 0;
 border-radius:var(--radius-md);color:var(--fg);cursor:default;list-style:none;position:relative}
 summary.ot-row{cursor:pointer}summary.ot-row::-webkit-details-marker{display:none}
@@ -41,61 +44,54 @@ color:var(--fg);text-decoration:none;outline:none}
 .ot-n{flex:none;margin-left:auto;min-width:20px;padding:0 6px;box-sizing:border-box;border-radius:10px;background:var(--neutral);
 color:var(--subtle);font-size:11px;line-height:18px;font-weight:600;text-align:center}
 .ot-row .loz+.ot-n,.ot-row .ot-name+.ot-n{margin-left:auto}
-.ot-row .ot-name+.loz{margin-left:4px}
 .ot-row:has(.loz) .ot-n{margin-left:8px}.ot-row .ot-name+.loz{margin-right:auto}
 .ot-empty{padding:6px 8px 6px 4px;color:var(--subtlest);font-size:13px;line-height:20px;font-style:italic}
-.ot-add{display:flex;flex-wrap:wrap;gap:2px 4px;padding:2px 0 4px 20px}
-.ot-add .btn{height:26px;padding:0 8px;font-size:13px;color:var(--subtle)}.ot-add .btn:hover{color:var(--fg)}
+/* the "+" of a row: one menu of what may be made in it, over the end of the row where its count is (the count steps aside) */
+.otree .ot-add{position:absolute;top:0;right:4px;height:32px;display:flex;align-items:center;opacity:0}
+.ot-space>.ot-add{height:36px}
+.ot-plus{display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:var(--radius-sm);cursor:pointer;
+color:var(--subtle);background:var(--surface);box-shadow:inset 0 0 0 1px var(--border);list-style:none;outline:none}
+.ot-plus::-webkit-details-marker{display:none}
+.ot-plus svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.ot-plus:hover{background:var(--neutral);color:var(--fg)}
+.ot-plus:focus-visible{box-shadow:inset 0 0 0 2px var(--focus);color:var(--fg)}
+.ot-node:has(>details>summary.ot-row:hover)>.ot-add,.ot-node:has(>details>summary.ot-row:focus-within)>.ot-add,
+.ot-leaf:hover>.ot-add,.ot-leaf:focus-within>.ot-add,.ot-add:hover,.ot-add:focus-within,.ot-add[open]{opacity:1}
+.ot-add[open]{z-index:5}
+.ot-node:has(>.ot-add):has(>details>summary.ot-row:hover,>details>summary.ot-row:focus-within,>.ot-add:hover,>.ot-add:focus-within,>.ot-add[open])>details>summary .ot-n{visibility:hidden}
+.otree .ot-menu{right:0;left:auto;width:max-content;min-width:0;max-width:260px;padding:4px;top:calc(100% - 2px)}
+.otree .ot-menu li{list-style:none}
+.otree .ot-menu a{display:block;padding:4px 8px;border-radius:var(--radius-sm);white-space:nowrap;color:var(--fg)}
+.otree .ot-menu a:hover{background:var(--neutral);text-decoration:none}
+@media (hover:none){.otree .ot-add{opacity:1}.otree .ot-row{padding-right:34px}}
 @media (max-width:640px){
   .ot-bar{padding-left:12px}.otree .ot-top{padding:4px}
   .otree .ot-node>details>ul.ot-list{margin-left:11px;padding-left:4px}
-  .ot-row{padding-right:4px}.ot-name{padding:4px 2px}.otree:not(.ot-nav) .ot-row .loz{display:none}
+  .ot-row{padding-right:4px}.ot-name{padding:4px 2px}
 }
-/* ---- the navigator beside a record page: the same tree in the narrow column (nova/web/records_pages.py navigator) */
-.subnav:has(.treenav){padding-top:0}
-.nav-bar{position:sticky;top:0;z-index:3;display:flex;align-items:flex-start;gap:4px;padding:12px 0 6px;background:var(--bg)}
-.nav-bar details.spaces{flex:1 1 0;min-width:0}
-.subnav .nav-bar summary.sec{display:flex;align-items:center;gap:4px;margin:0;padding:3px 4px 3px 0;min-height:28px;box-sizing:border-box;
-cursor:pointer;list-style:none;border-radius:var(--radius-sm);outline:none}
-.nav-bar summary.sec::-webkit-details-marker{display:none}
-.nav-bar summary.sec::before{content:"";flex:none;width:6px;height:6px;margin:0 7px 0 7px;box-sizing:border-box;
-border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);transition:transform .15s ease}
-.nav-bar details[open]>summary.sec::before{transform:rotate(45deg)}
-.nav-bar summary.sec:hover{color:var(--fg)}
-.nav-bar summary.sec:focus-visible{box-shadow:inset 0 0 0 2px var(--focus)}
-.nav-bar details.spaces[open]>.otree{max-height:50vh;overflow-y:auto}
-.nav-bar details.nav-new{flex:none}
-.nav-bar details.nav-new>summary.btn{height:28px;padding:0 8px;font-size:13px;white-space:nowrap}
+/* ---- the column beside a record: the same tree, narrower (nova/web/records_pages.py navigator) */
+.subnav:has(.otree){padding-top:0}
+.otree.ot-nav{max-width:none;border:0;border-radius:0;background:transparent}
+.ot-nav .ot-bar{position:sticky;top:0;z-index:4;padding:12px 0 6px;border-bottom:0;border-radius:0;background:var(--bg);justify-content:flex-start}
+.ot-nav .ot-bar .ot-ctl .btn{padding:0 6px}
+.ot-nav .ot-bar details.nav-new{margin-left:auto;flex:none}
+.ot-nav .ot-bar details.nav-new>summary.btn{height:28px;padding:0 8px;font-size:13px;white-space:nowrap}
 .subnav .nav-menu{right:0;left:auto;width:220px;min-width:0;padding:4px}
 .subnav .nav-menu li{list-style:none}
-.subnav .nav-menu .sec{margin:6px 8px 2px}
 .subnav .nav-menu a{white-space:nowrap}
-.otree.ot-nav{max-width:none;border:0;border-radius:0;background:transparent;overflow:visible}
 .ot-nav .ot-top{padding:0}
 .ot-nav .ot-top>.ot-node+.ot-node{margin-top:0}
 .otree.ot-nav .ot-node>details>ul.ot-list{margin-left:9px;padding-left:6px}
 .ot-nav .ot-row{min-height:30px;padding-right:4px}
-.ot-nav .ot-flat .ot-row,.ot-flat .ot-row{padding-left:6px}
-.ot-flat .ot-chev{display:none}
 .ot-nav .ot-name{padding:3px 4px}
-.ot-nav .ot-key{display:none;position:absolute;right:4px;top:50%;transform:translateY(-50%);padding:0 4px;border-radius:var(--radius-sm);
-background:var(--neutral);font-size:11px;line-height:16px;color:var(--subtle);font-weight:600}   /* over the end of the title, never taking its room */
-.ot-nav .ot-row.on .ot-key{background:var(--selected-bg);color:var(--selected-fg)}
-.ot-nav .ot-row:hover .ot-key,.ot-nav .ot-row:focus-within .ot-key{display:inline}
-.ot-nav .ot-row .loz{flex:none;width:8px;height:8px;margin:0 4px 0 0;padding:0;border-radius:50%;background:currentColor;
-overflow:hidden;font-size:0;line-height:0;color:var(--loz-default-fg)}   /* the state is a dot here: its words are in the tooltip and read aloud */
-.ot-nav .ot-row .loz.inprogress{color:var(--loz-inprogress-fg)}.ot-nav .ot-row .loz.success{color:var(--loz-success-fg)}
-.ot-nav .ot-row .loz.removed{color:var(--loz-removed-fg)}.ot-nav .ot-row .loz.moved{color:var(--loz-moved-fg)}
-.ot-nav .ot-row .loz.new{color:var(--loz-new-fg)}
-.ot-nav .ot-row .ot-name+.loz{margin-left:auto}
-.nav-none{margin:4px 8px;font-size:13px}
 .subnav .ot-nav a.ot-name{color:var(--fg);padding:3px 4px}
+.ot-nav .ot-add{height:30px}.ot-nav .ot-space>.ot-add{height:36px}
 .ot-still .ot-chev::before{transition:none}
-@media (prefers-reduced-motion:reduce){.ot-chev::before,.nav-bar summary.sec::before{transition:none}}
+@media (prefers-reduced-motion:reduce){.ot-chev::before{transition:none}}
 """
 
 OUTLINE_JS = r"""
-// The outline of spaces (outline.py): what is open is kept in the browser for each tree, Expand all and Collapse all, and
+// The folded tree (outline.py; the outline of spaces and the column beside a record): what is open is kept in the browser for each tree, Expand all and Collapse all, and
 // the arrow keys (Up and Down move, Right opens or goes in, Left closes or goes out, Home and End). The server draws it
 // folded with <details>, so it also works without this; here the links alone take the Tab key (one stop, then the arrows).
 (function () {
@@ -127,12 +123,18 @@ OUTLINE_JS = r"""
     const detail = (a) => { const li = a.closest("li"); return li && li.firstElementChild && li.firstElementChild.tagName === "DETAILS" ? li.firstElementChild : null; };
     const parentLink = (a) => { const d = a.closest("ul").closest("details[data-id]"); return d ? d.querySelector("a.ot-name") : null; };
     let stop = tree.querySelector("a.ot-name[aria-current]") || tree.querySelector("a.ot-name");
-    const mark = (a) => { if (stop) stop.tabIndex = -1; stop = a; if (a) a.tabIndex = 0; };
+    const plus = (a) => { const li = a && a.closest("li"); return li ? li.querySelector(":scope > .ot-add > summary") : null; };
+    const mark = (a) => {   // the tab stop: the row's link, and after it that row's "+"
+      const p = plus(stop); if (p) p.tabIndex = -1;
+      if (stop) stop.tabIndex = -1; stop = a;
+      if (a) a.tabIndex = 0;
+      const q = plus(a); if (q) q.tabIndex = 0;
+    };
     function fit() {   // the tab stop is on a link that can be seen
       links().forEach((a) => { a.tabIndex = -1; });
       tree.querySelectorAll("summary").forEach((s) => { s.tabIndex = -1; });
       if (stop && !shown(stop)) { let up = parentLink(stop); while (up && !shown(up)) up = parentLink(up); stop = up || links()[0]; }
-      if (stop) stop.tabIndex = 0;
+      if (stop) { stop.tabIndex = 0; const q = plus(stop); if (q) q.tabIndex = 0; }
     }
     fit();
     const here = tree.querySelector("a.ot-name[aria-current]"), box = here && tree.closest(".subnav");
@@ -159,8 +161,8 @@ OUTLINE_JS = r"""
       if (to) to.focus();
     });
   }
-  function menus() {   // the "+ New" menu of the column beside a record closes on a choice, an outside click or Escape
-    const open = () => Array.from(document.querySelectorAll("details.nav-new[open]"));
+  function menus() {   // the "+" of a row and the "+ New" of the column beside a record close on a choice, an outside click or Escape
+    const open = () => Array.from(document.querySelectorAll("details.nav-new[open], details.ot-add[open]"));
     document.addEventListener("click", (ev) => { open().forEach((d) => { if (!d.contains(ev.target) || ev.target.closest("a")) d.open = false; }); });
     document.addEventListener("keydown", (ev) => {
       if (ev.key !== "Escape") return;

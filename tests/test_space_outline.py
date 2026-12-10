@@ -104,7 +104,8 @@ def test_the_new_space_buttons_are_for_whoever_may_make_one_and_a_space_offers_w
     html = _page(server, hub, "rana", "/records/DocumentSpace")
     sref = ref_of(space)
     assert f'href="/records/DocumentFolder/new?owned_by={sref}" data-modal' in html     # a folder lands in its space
-    assert 'aria-label="New document folder in Quality manual"' in html
+    assert 'aria-label="Add to Quality manual"' in html and 'menu-pop ot-add"' in html   # one "+" menu on the row, no row of links
+    assert "ot-add\"><a" not in html and '<a class="btn subtle" href="/records/DocumentFolder/new' not in html
     fref = ref_of(procedures)
     assert f'href="/records/Document/new?owned_by={fref}" data-modal' in html
     assert "No wiki" not in html and 'href="/records/WikiPage/new?owned_by=' not in html   # a document space offers no wiki page
@@ -116,3 +117,41 @@ def test_the_new_space_buttons_are_for_whoever_may_make_one_and_a_space_offers_w
     assert '>New space</a>' in nav("rana") and '>New space</a>' in nav("dr-liam")   # both may make a wiki space
     docnav = lambda who: re.search(r'<nav class="subnav".*?</nav>', _page(server, hub, who, f"/records/{ref_of(doc)}"), re.S).group(0)
     assert 'href="/records/DocumentSpace/new"' in docnav("rana") and "New space" not in docnav("dr-liam")   # only a controller makes a document space
+
+
+def _rows(html):
+    """Each row of a tree (``ot-row``) by the record's address it links to, as drawn."""
+    return {m.group(2): m.group(0) for m in re.finditer(
+        r'<(div|summary) class="ot-row(?: on)?">.*?<a class="ot-name [^"]*" href="([^"]+)".*?</\1>', html, re.S)}
+
+
+def _same(row):
+    return row.replace(" on", "", 1) if row.startswith('<div class="ot-row on"') or row.startswith('<summary class="ot-row on"') \
+        else row
+
+
+def test_the_navigator_and_the_outline_draw_the_same_row_and_the_navigator_opens_the_current_folder(wiki, server):
+    hub = wiki
+    space, other, procedures, nested, doc, top = _tree(hub)
+    outline = _page(server, hub, "rana", "/records/DocumentSpace", f"?at={ref_of(procedures)}")
+    column = re.search(r'<nav class="subnav".*?</nav>', _page(server, hub, "rana", f"/records/{ref_of(procedures)}"), re.S).group(0)
+    drawn, beside = _rows(outline), _rows(column)
+    for rec in (space, other, procedures, nested, doc, top):   # a space, folders, documents: key, title, lozenge, count and all
+        href = f"/records/{ref_of(rec)}"
+        assert href in drawn and href in beside, href
+        assert _same(drawn[href]).replace(" aria-current=page", "") == _same(beside[href]).replace(" aria-current=page", ""), href
+    assert 'class="loz' in beside[f"/records/{ref_of(doc)}"] and 'class="ot-n"' in beside[f"/records/{ref_of(procedures)}"]
+    # the column opens the way to the current record, and the current folder itself, since it holds some; another folded
+    assert f'<details data-id="{ref_of(space)}" open>' in column and f'<details data-id="{ref_of(procedures)}" open>' in column
+    assert f'<details data-id="{ref_of(nested)}">' in column and f'<details data-id="{ref_of(other)}">' in column
+    assert column.count('aria-current=page') == 1 and 'class="ot-row on"' in beside[f"/records/{ref_of(procedures)}"]
+    # every space the reader may read is in it, as the outline's tops, with Expand all and Collapse all; no separate list
+    assert "Empty shelf" in column and "Expand all" in column and "Collapse all" in column and "ot-flat" not in column
+    # each space and folder has its own "+", with the links the outline has
+    for what, path in (("outline", outline), ("column", column)):
+        assert f'aria-label="Add to {hub.title(procedures)}"' in path, what
+        assert f'href="/records/Document/new?owned_by={ref_of(procedures)}" data-modal' in path, what
+    # the sidebar lights the space type's entry, not All records, for a record in its tree
+    side = _page(server, hub, "rana", f"/records/{ref_of(doc)}")
+    assert re.search(r'<a class="nav on" href="/records/DocumentSpace" aria-current="page">', side)
+    assert 'class="nav on" href="/records"' not in side
