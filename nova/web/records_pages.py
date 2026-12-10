@@ -3090,8 +3090,6 @@ class RecordPages:
         content: list[str] = []
         if is_page:
             text = f'<article class="page-body"{lp.get("article", "")}>' + self._prose_html(prose, body_rec) + "</article>"
-            if lp.get("side"):  # its comments beside it
-                text = f'<div class="page-with-side">{text}{lp["side"]}</div>'
             content.append(text)
         else:
             heads = [h for f in prose for v in schema.get(rec, f["path"]) if isinstance(v, str)
@@ -3111,11 +3109,9 @@ class RecordPages:
         cards = [c for c in cards if c]
         if cards:
             content.append(f'<div class="rec-cards">{"".join(cards)}</div>')
-        if hasattr(self, "office_comments_html"):  # threads on each document, Collabora or not
-            content.append(self.office_comments_html(me, rt, rec))
         if is_page:  # a page's comments are with its text (``live_parts``)
             content.append(lp.get("after", ""))
-        else:
+        else:  # one section: the record's and each of its documents' (Collabora or not)
             content.append(self.comments_section(me, rt, rec, ref))
         content = "".join(c for c in content if c)
 

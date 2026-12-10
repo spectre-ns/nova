@@ -1837,18 +1837,18 @@ def test_the_pass_that_starts_again_after_a_send_back_is_named_for_the_send_back
     assert "Picked from a batch" not in labels and "Sent back to the SME" in labels      # History, too
 
 
-def test_the_side_panel_counts_the_comments_on_the_whole_page_too(firm, web):
+def test_the_comments_below_the_page_list_the_comments_on_the_whole_page_too(firm, web):
     proposed(firm)
     ref = to_management(firm, "DEMO-C01-01")
     page = lambda: call(web, "GET", f"/records/{ref}", token(firm, "ethan"))[1]
-    side = lambda html: re.search(r'<aside class="comments-side".*?</aside>', html, re.S).group(0)
-    assert 'Comments <span class="muted">0</span>' in side(page())
+    section = lambda html: re.search(r'<section class="page-comments".*?</section>', html, re.S).group(0)
+    assert "comments-side" not in page() and "No comments yet" in section(page())
     decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "send-back", note="The work plan has no test step; add one.")
     html = page()
-    assert "Sent back to the SME: The work plan has no test step; add one." in html          # on the page, below the text
-    assert 'Comments <span class="muted">1</span>' in side(html) and "1 on the whole page, below" in side(html)
+    assert "Sent back to the SME: The work plan has no test step; add one." in section(html)    # below the text, in the one section
+    assert "comments-side" not in html and "No comments yet" not in section(html)
     firm._live.comment(firm.member("ethan"), ref, "Added it.")
-    assert 'Comments <span class="muted">2</span>' in side(page())
+    assert "Added it." in section(page())
 
 
 def test_history_tells_the_next_pass_after_a_send_back_before_the_work_done_in_it(firm, web):

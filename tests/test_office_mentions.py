@@ -185,7 +185,28 @@ def test_an_agent_replies_in_the_thread_marked_as_an_agents(doc, monkeypatch):
     assert hub.engine.item(item["id"])["status"] == "done"
     assert hub.db.events.find_one({"action": "mention.answered", "data.anchor": c["id"]})
     page = _page(app, f"/records/{ref}", "jo")[2].decode()
-    assert "Comments on Visitors.odt" in page and "17:00 matches the rota" in page and "by-agent" in page
+    assert "On Visitors.odt" in page and "17:00 matches the rota" in page and "by-agent" in page
+
+
+def test_a_document_has_one_comments_section_holding_a_thread_on_its_file_and_one_on_the_record(doc, monkeypatch):
+    import re
+    hub, ref, att = doc
+    _let_read(hub)
+    monkeypatch.delenv("NOVA_COLLABORA_URL", raising=False)
+    jo = M(hub, "jo")
+    hub._live.comment(jo, ref, "Is the record number right?")
+    hub._live.comment(jo, ref, "Is 17:00 right?", field="file", file="Visitors.odt", quote="before 17:00")
+    page = _page(App(hub, dev=True), f"/records/{ref}", "jo")[2].decode()
+    assert page.count('aria-labelledby="c-rec-h"') == 1 and "doc-comments" not in page and "Comments on " not in page
+    assert page.count('class="stack c-new"') == 1 and page.count('<h2 id="c-rec-h">Comments</h2>') == 1
+    sec = re.search(r'<section class="page-comments record-comments".*?</section>', page, re.S).group(0)
+    assert "Is the record number right?" in sec and "Is 17:00 right?" in sec and "On Visitors.odt" in sec
+    assert sec.index("Is the record number right?") < sec.index("Is 17:00 right?")          # oldest first
+    assert "No comments yet" not in sec and "Comments <span" not in sec
+    # the form asks what it is about: the one file, chosen first, then the record itself; the posted fields stay
+    assert '<select class="c-about">' in sec and 'data-file="Visitors.odt" selected' in sec and "the record itself" in sec
+    assert 'name="field" value="file"' in sec and 'name="file" value="Visitors.odt"' in sec and 'name="quote"' in sec
+    assert sec.count("Write @ to ask a person") == 1
 
 
 def test_a_suggestion_on_a_file_is_made_by_a_person_accepted_or_rejected(doc, monkeypatch):
