@@ -308,7 +308,7 @@ def test_the_navigator_beside_a_record_draws_the_same_tree_as_the_outline_with_t
     # a row reads as the outline's: the key first and always there, then the title, whose whole words and state are in the tooltip
     key = hub.key_shown(hub.records.read("Document", doc["id"]))
     assert f'<span class="key">{key}</span> <span class="ot-title">Hand hygiene policy' in nav and "ot-key" not in nav
-    assert f'title="Hand hygiene policy and the long title of it that a narrow column must cut (Draft) · ' in nav
+    assert f'title="{key} Hand hygiene policy and the long title of it that a narrow column must cut (Draft) · ' in nav   # the key too: a narrow column leaves it out
     # a draft is the same lozenge as the outline's, with its words; no kind badge on a row of another type
     assert re.search(r'<span class="loz [a-z]+">Draft</span>', nav) and "badge" not in nav
     # a folder holds one below it, and says so on the right as the outline does

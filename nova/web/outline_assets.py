@@ -12,10 +12,11 @@ border-bottom:1px solid var(--border);background:var(--sunken);border-radius:var
 .ot-ctl{display:flex;gap:2px}.ot-ctl .btn{height:28px;padding:0 8px;font-size:13px}
 .otree ul.ot-list{list-style:none;margin:0;padding:0}
 .otree .ot-top{padding:8px}
-.otree .ot-node>details>ul.ot-list{position:relative;margin:0 0 0 15px;padding:0 0 0 8px;border-left:1px solid var(--line)}
+/* one indent per level (12px and the line), here and in the column: the line runs under the parent's chevron */
+.otree .ot-node>details>ul.ot-list{position:relative;margin:0 0 0 8px;padding:0 0 0 4px;border-left:1px solid var(--line)}
 .otree .ot-top>.ot-node+.ot-node{margin-top:2px}
 .ot-node{position:relative}
-.ot-row{display:flex;align-items:center;gap:4px;min-height:32px;box-sizing:border-box;padding:2px 8px 2px 0;
+.ot-row{display:flex;align-items:center;gap:4px;min-height:30px;box-sizing:border-box;padding:2px 4px 2px 0;
 border-radius:var(--radius-md);color:var(--fg);cursor:default;list-style:none;position:relative}
 summary.ot-row{cursor:pointer}summary.ot-row::-webkit-details-marker{display:none}
 .ot-row:hover{background:var(--neutral)}
@@ -23,18 +24,20 @@ summary.ot-row{cursor:pointer}summary.ot-row::-webkit-details-marker{display:non
 .ot-row.on{background:var(--selected-bg);box-shadow:inset 2px 0 0 var(--selected-fg)}
 .ot-row.on:focus-within{box-shadow:inset 0 0 0 2px var(--focus)}
 .ot-row.on .ot-title{color:var(--selected-fg);font-weight:600}
-.ot-chev{flex:none;width:20px;height:20px;position:relative;color:var(--subtlest)}
-.ot-chev::before{content:"";position:absolute;left:6px;top:6px;width:6px;height:6px;box-sizing:border-box;
+.ot-chev{flex:none;width:16px;height:20px;position:relative;color:var(--subtlest)}
+.ot-chev::before{content:"";position:absolute;left:4px;top:6px;width:6px;height:6px;box-sizing:border-box;
 border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);
 transition:transform .15s ease}
 .ot-leaf .ot-chev::before{display:none}
 details[open]>summary .ot-chev::before{transform:rotate(45deg);top:5px}
 summary.ot-row:hover .ot-chev{color:var(--fg)}
-.ot-name{display:flex;align-items:center;gap:6px;flex:0 1 auto;min-width:0;padding:4px 4px;border-radius:var(--radius-sm);
+.ot-name{display:flex;align-items:center;gap:5px;flex:0 1 auto;min-width:0;padding:3px 4px;border-radius:var(--radius-sm);
 color:var(--fg);text-decoration:none;outline:none}
 .ot-name:hover{text-decoration:none}.ot-name:hover .ot-title{text-decoration:underline;text-underline-offset:2px}
-.ot-name .key{flex:none}
-.ot-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* the key, smaller and muted (the same in both places; the column drops it when it is narrow, below); the title may take
+   two lines before it is cut, its whole text in the tooltip */
+.ot-name .key{flex:none;font-size:11px;line-height:16px;font-weight:500;color:var(--subtle)}
+.ot-title{min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;line-height:18px}
 .ot-ico{flex:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .ot-space .ot-ico{color:var(--brand)}.ot-folder .ot-ico{color:var(--warning-icon)}
 .ot-page .ot-ico{color:var(--subtlest)}.ot-document .ot-ico{color:var(--discovery)}
@@ -47,7 +50,7 @@ color:var(--subtle);font-size:11px;line-height:18px;font-weight:600;text-align:c
 .ot-row:has(.loz) .ot-n{margin-left:8px}.ot-row .ot-name+.loz{margin-right:auto}
 .ot-empty{padding:6px 8px 6px 4px;color:var(--subtlest);font-size:13px;line-height:20px;font-style:italic}
 /* the "+" of a row: one menu of what may be made in it, over the end of the row where its count is (the count steps aside) */
-.otree .ot-add{position:absolute;top:0;right:4px;height:32px;display:flex;align-items:center;opacity:0}
+.otree .ot-add{position:absolute;top:0;right:4px;height:30px;display:flex;align-items:center;opacity:0}
 .ot-space>.ot-add{height:36px}
 .ot-plus{display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:var(--radius-sm);cursor:pointer;
 color:var(--subtle);background:var(--surface);box-shadow:inset 0 0 0 1px var(--border);list-style:none;outline:none}
@@ -66,8 +69,7 @@ color:var(--subtle);background:var(--surface);box-shadow:inset 0 0 0 1px var(--b
 @media (hover:none){.otree .ot-add{opacity:1}.otree .ot-row{padding-right:34px}}
 @media (max-width:640px){
   .ot-bar{padding-left:12px}.otree .ot-top{padding:4px}
-  .otree .ot-node>details>ul.ot-list{margin-left:11px;padding-left:4px}
-  .ot-row{padding-right:4px}.ot-name{padding:4px 2px}
+  .ot-name{padding:3px 2px}
 }
 /* ---- the column beside a record: the same tree, narrower (nova/web/records_pages.py navigator) */
 .subnav:has(.otree){padding-top:0}
@@ -81,11 +83,10 @@ color:var(--subtle);background:var(--surface);box-shadow:inset 0 0 0 1px var(--b
 .subnav .nav-menu a{white-space:nowrap}
 .ot-nav .ot-top{padding:0}
 .ot-nav .ot-top>.ot-node+.ot-node{margin-top:0}
-.otree.ot-nav .ot-node>details>ul.ot-list{margin-left:9px;padding-left:6px}
-.ot-nav .ot-row{min-height:30px;padding-right:4px}
-.ot-nav .ot-name{padding:3px 4px}
 .subnav .ot-nav a.ot-name{color:var(--fg);padding:3px 4px}
-.ot-nav .ot-add{height:30px}.ot-nav .ot-space>.ot-add{height:36px}
+/* a column too narrow for a title and its key gives the room to the title (the tooltip keeps the key) */
+.otree.ot-nav{container-type:inline-size}
+@container (max-width:280px){.ot-nav .ot-name .key{display:none}}
 .ot-still .ot-chev::before{transition:none}
 @media (prefers-reduced-motion:reduce){.ot-chev::before{transition:none}}
 """

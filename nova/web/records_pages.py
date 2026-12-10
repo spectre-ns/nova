@@ -2425,10 +2425,12 @@ class RecordPages:
                            + "".join(rows) + "</ul></section>")
         return "".join(out), listed
 
-    def owner_sections(self, me, ref: str) -> tuple[str, list[tuple[str, str, int]], int]:
+    def owner_sections(self, me, ref: str, drawn: tuple = ()) -> tuple[str, list[tuple[str, str, int]], int]:
         """A record's parts, one section per part type (by ``order``): heading and count, newest first, and an Add
         button that opens the create dialog with the owner set. Then the records that link to it, grouped by type,
-        each with its own New. Returns (html, rail entries (anchor, words, count), records hidden from this member)."""
+        each with its own New. ``drawn``: the types the navigator's tree already draws (a tree of spaces): what they
+        own is under this record there, with a "+" to add, so it is not listed a second time. Returns (html, rail
+        entries (anchor, words, count), records hidden from this member)."""
         hub = self.hub
         rtype = ref.split("/", 1)[0]
         q = urllib.parse.quote(ref)
@@ -2459,6 +2461,7 @@ class RecordPages:
             if (not rt or rt.part_of or t in hub.member_types() or rt.abstract
                     or (t == rtype and rt.parent and len(tree) == 1)  # a tree of one type: all its links are its tree's
                     or (rt.parent and t in tree and x["rel"] == tree_rel(rt))
+                    or (t in drawn and rt.owner and x["rel"] == (rt.field(rt.owner["field"]) or {}).get("rel"))
                     or (rt.link(x["rel"]) or {}).get("back")):
                 continue  # parts are under their own owner; a tree's children are under it already; a link that
                 # reads back from here is in its own section (``back_sections``)
@@ -3034,8 +3037,11 @@ class RecordPages:
         # what belongs to it: what is part of it, what is under it, what points at it, what it started
         belongs: list[str] = []
         backs, listed = "", set()  # the records that name it by a link that reads back (``back_sections``)
+        navdata = hub.navigator(me, rtype, ref)   # the column beside it (drawn below), read once
+        # a record the column draws in a tree of spaces: its children are under it there, each row with a "+" to add
+        drawn = tuple(hub.tree_types(navdata["type"])) if navdata and navdata.get("spaces") else ()
         if not editing:
-            if rt.parent:
+            if rt.parent and not drawn:
                 kids = hub.children(me, ref)
                 first = list(rt.doc.get("adds") or [])  # the kinds its type puts first, in its order; the rest by label
                 open_to_add = not schema.sealed(rt, st) and (  # a sealed record (final, or closing a period) is offered no new work under it
@@ -3055,7 +3061,7 @@ class RecordPages:
                         f'{self._kind_badge(rtype, k)}</li>'
                         for k in kids) + "</ul>" if kids else "<p class='muted'>Nothing yet.</p>") + "</section>")
             belongs.insert(0, self.hand_links_html(me, rt, ref, url, may_write and not locked))
-            sections, rail, hidden = self.owner_sections(me, ref) if not is_page else ("", [], 0)
+            sections, rail, hidden = self.owner_sections(me, ref, drawn) if not is_page else ("", [], 0)
             backs, listed = self.back_sections(me, ref)
             belongs.append(backs)
             belongs.append(self.started_from(me, ref, rt, skip=listed))  # what was made from it (a visit's referrals, orders)
@@ -3077,7 +3083,7 @@ class RecordPages:
             subs = self._subjects_of(rt, rec)
             if subs and self._may_read(me, subs[0][1].split("/", 1)[0]):
                 banner = self.subject_banner(me, subs[0][1])
-        nav = self.navigator(me, rtype, ref)
+        nav = self.navigator(me, rtype, ref, data=navdata)
         if not nav and owner and not editing:  # a part is read inside its owner: the owner's sections beside it
             nav = self.part_rail(me, owner, rtype, rail, rt.label)
         if not nav and not editing and len(rail) >= 3:  # a few sections need no column
@@ -3305,13 +3311,13 @@ class RecordPages:
         f = rt.field(rt.parent) if rt is not None and rt.parent else None
         return bool(f and prt is not None and any(prt.is_a(x) for x in f["target"]))
 
-    def navigator(self, me, rtype: str, ref: str | None = None) -> str:
+    def navigator(self, me, rtype: str, ref: str | None = None, data: dict | None = None) -> str:
         """A tree type's second navigation column: the whole tree, every space the reader may read (or every top page) as
         a node of it, drawn by the one class the outline of spaces draws with (``outline.Tree``), so the two are the same
         tree: the current record marked, its way open (and it, if it holds some), the others folded, a "+" on each row
         that takes something, Expand all and Collapse all, and one "+ New" menu for a new space. It reads without the
         script (``<details>``)."""
-        nav = self.hub.navigator(me, rtype, ref)
+        nav = data or self.hub.navigator(me, rtype, ref)
         if not nav:
             return ""
         hub, label = self.hub, nav["label"]
@@ -3355,13 +3361,13 @@ class RecordPages:
         other = self.hub.record_type(t)
         return f' <span class="kind-badge">{e(other.label if other else t)}</span>' if other else ""
 
-    def _tree_tip(self, r: dict, kind: bool = False) -> str:
+    def _tree_tip(self, r: dict, kind: bool = False, key: str = "") -> str:
         """The tooltip of a row in a tree of pages: its full title (a narrow column cuts it short) and, for a kind with
         a lifecycle, where it stands, in that kind's own words ("Topics: November 2026 (Closed)"). It says what
         the reader may see in the row already: the status only when the record gave it to them. ``kind``: and the
-        record's type's name last."""
+        record's type's name last. ``key``: and its key first (a narrow column leaves the key out of the row)."""
         rt = self.hub.record_type(r.get("resourceType") or "")
-        title = self.hub.title(r)
+        title = (key + " " if key else "") + self.hub.title(r)
         lc = getattr(rt, "lifecycle", None)
         st = schema.first(r, lc["path"]) if lc else None
         tail = f" ({rt.state_label(st)})" if st else ""

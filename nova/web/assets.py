@@ -184,7 +184,7 @@ box-shadow:inset 2px 0 0 var(--brand)}
 
 /* ---- shell and sidebar */
 /* a second navigation column: a tree type's spaces, then the open space's pages */
-.shell.has-subnav{grid-template-columns:240px 260px minmax(0,1fr)}
+.shell.has-subnav{grid-template-columns:240px 340px minmax(0,1fr)}
 .subnav{border-right:1px solid var(--border);padding:16px 8px;position:sticky;top:56px;height:calc(100vh - 56px);
 overflow-y:auto;background:var(--bg)}
 .subnav .sec{font-size:12px;line-height:16px;font-weight:600;color:var(--subtlest);margin:12px 8px 4px;list-style:none}
@@ -8196,14 +8196,14 @@ COLS_CSS = r"""
 .col-resizer{display:none}
 @media (min-width:901px){
   .shell{position:relative;grid-template-columns:var(--side-w,240px) minmax(0,1fr)}
-  .shell.has-subnav{grid-template-columns:var(--side-w,240px) var(--nav-w,260px) minmax(0,1fr)}
+  .shell.has-subnav{grid-template-columns:var(--side-w,240px) var(--nav-w,340px) minmax(0,1fr)}
   /* the columns' backgrounds and edges run the whole height of the page, not only the height of the window */
   .shell::before,.shell.has-subnav::after{content:"";position:absolute;top:0;bottom:0;pointer-events:none;border-right:1px solid var(--border)}
   .shell::before{left:0;width:var(--side-w,240px);background:var(--header)}
-  .shell.has-subnav::after{left:var(--side-w,240px);width:var(--nav-w,260px)}
+  .shell.has-subnav::after{left:var(--side-w,240px);width:var(--nav-w,340px)}
   .col-resizer{display:block;position:absolute;top:0;bottom:0;width:9px;z-index:6;cursor:col-resize;touch-action:none;
     outline:0;left:calc(var(--side-w,240px) - 5px)}
-  .col-resizer[data-col=nav]{left:calc(var(--side-w,240px) + var(--nav-w,260px) - 5px)}
+  .col-resizer[data-col=nav]{left:calc(var(--side-w,240px) + var(--nav-w,340px) - 5px)}
   .col-resizer::after{content:"";position:absolute;top:0;bottom:0;left:4px;width:1px;background:transparent;
     transition:background .12s,left .12s,width .12s}
   .col-resizer:hover::after{left:3px;width:3px;background:var(--border-bold,var(--border))}
@@ -8216,7 +8216,7 @@ CSS = CSS + COLS_CSS
 
 COLS_BOOT = r"""(function(){
 var P=(window.NovaPrefix&&window.NovaPrefix.prefix)||"",root=document.documentElement,HAS_NAV=@HASNAV@;
-var D={side:{def:240,min:180,max:480,v:"--side-w"},nav:{def:260,min:160,max:640,v:"--nav-w"}},CONTENT=360;
+var D={side:{def:240,min:180,max:480,v:"--side-w"},nav:{def:340,min:160,max:640,v:"--nav-w"}},CONTENT=360;
 function key(c){return"nova.cols."+(P||"/")+"."+c}
 function get(c){try{var n=parseInt(localStorage.getItem(key(c)),10);return n>0?n:D[c].def}catch(e){return D[c].def}}
 function put(c,n){try{if(n===D[c].def)localStorage.removeItem(key(c));else localStorage.setItem(key(c),String(n))}catch(e){}}

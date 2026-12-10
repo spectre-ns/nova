@@ -921,7 +921,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         grips = ('<div class="col-resizer" data-col="side" role="separator" aria-orientation="vertical" '
                  'aria-label="Resize the sidebar" aria-valuenow="240" aria-valuemin="180" aria-valuemax="480" tabindex="0"></div>'
                  + ('<div class="col-resizer" data-col="nav" role="separator" aria-orientation="vertical" '
-                    'aria-label="Resize the navigator" aria-valuenow="260" aria-valuemin="160" aria-valuemax="640" tabindex="0"></div>'
+                    'aria-label="Resize the navigator" aria-valuenow="340" aria-valuemin="160" aria-valuemax="640" tabindex="0"></div>'
                     if subnav else ""))
         boot = "<script>" + COLS_BOOT.replace("@HASNAV@", "true" if subnav else "false") + "</script>"
         return (f'{head}{top}{boot}<div class="{shell}">{side}{subnav}{grips}'

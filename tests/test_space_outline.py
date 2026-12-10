@@ -155,3 +155,20 @@ def test_the_navigator_and_the_outline_draw_the_same_row_and_the_navigator_opens
     side = _page(server, hub, "rana", f"/records/{ref_of(doc)}")
     assert re.search(r'<a class="nav on" href="/records/DocumentSpace" aria-current="page">', side)
     assert 'class="nav on" href="/records"' not in side
+
+
+def test_a_folder_in_a_space_does_not_list_its_children_in_its_body_and_the_two_trees_share_one_indent(wiki, server):
+    from nova.web.assets import COLS_BOOT, COLS_CSS
+    from nova.web.outline_assets import OUTLINE_CSS
+    hub = wiki
+    space, other, procedures, nested, doc, top = _tree(hub)
+    html = _page(server, hub, "rana", f"/records/{ref_of(procedures)}")
+    body = re.sub(r'<nav class="subnav".*?</nav>', "", html, flags=re.S)
+    assert "Supplier controls" not in body and "Under this" not in body and "Linked here" not in body   # the column draws them
+    assert f'href="/records/DocumentFolder/new?owned_by={ref_of(procedures)}" data-modal' in html   # and its "+" makes them
+    assert "Supplier controls" in re.search(r'<nav class="subnav".*?</nav>', html, re.S).group(0)
+    assert "Linked here" not in re.sub(r'<nav class="subnav".*?</nav>', "", _page(server, hub, "rana", f"/records/{ref_of(space)}"), flags=re.S)
+    # one indent for a level, for the outline and the column alike (no rule of the column's own), and a wider column
+    assert len(re.findall(r"ul\.ot-list\{[^}]*margin:0 0 0 8px;padding:0 0 0 4px", OUTLINE_CSS)) == 1
+    assert not re.search(r"\.ot-nav[^{]*ul\.ot-list\{[^}]*(margin|padding)", OUTLINE_CSS)
+    assert "--nav-w,340px" in COLS_CSS and "def:340" in COLS_BOOT

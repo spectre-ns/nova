@@ -110,7 +110,8 @@ class Tree:
         kind = self.kind(rec)
         title = hub.title(rec)
         key = "" if kind == "space" else pages.key_tag_of(rec, title)   # a space is named, not keyed
-        tip = pages._tree_tip(rec, kind=True)   # a narrow column cuts the title: the whole of it, its state and its kind are here
+        shown = "" if kind == "space" else (hub.key_shown(rec) or "")
+        tip = pages._tree_tip(rec, kind=True, key="" if title.startswith(shown) else shown)   # a narrow column cuts the title (and may leave the key out): all of it, its state and its kind are here
         here = node["ref"] == self.current
         count = f'<span class="ot-n" title="{node["n"]} below">{node["n"]}</span>' if node["n"] else ""
         return (f'<{tag} class="ot-row{" on" if here else ""}"><span class="ot-chev" aria-hidden="true"></span>'
