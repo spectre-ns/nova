@@ -1,6 +1,6 @@
 """The SBIR demo: the SBIR space and the agencies, and the roles in a demo that holds none. It makes no company material: the
 analyst draws on the company's own controlled documents, which a person loads, and a fresh demo has none (the analyst says so).
-The month's summary is an invented Word template, released at once by two different people (sbir_templates.py). No batch is made: the lead starts the month's from the SBIR space (the monthly workflow), and it runs as a real month does,
+The month's summary is an invented Word template, released at once by two different people (sbir_templates.py), and the document space the batches' packages are made in (sbir_packages.py). No batch is made: the lead starts the month's from the SBIR space (the monthly workflow), and it runs as a real month does,
 collected from the stand-in. Made only where the organization says ``stand_in = true`` in ``[organization.sbir]`` (nothing
 is read from SBIR.gov then), and only for what an organization has: it reaches its people by role and returns when it cannot."""
 
@@ -50,3 +50,6 @@ def make(hub) -> None:
     _agencies(hub, me, cfg, lead)
     lb.sbir_pages.ensure_space(hub, me, cfg, lead["id"])   # the organization's SBIR space: each month's batch goes in it
     lb.sbir_templates.ensure_demo_batch_template(hub, lead["id"])   # the invented monthly summary template, released by two people (dms 15)
+    maker = next(iter(_holders(hub, "document-controller")), None)
+    if maker is not None:   # the document space each batch's package is kept in (a document controller makes a space)
+        lb.sbir_packages.ensure_space(hub, maker, cfg)

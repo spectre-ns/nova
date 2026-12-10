@@ -265,7 +265,7 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
     assert "sbir" not in [x.id for x in m.modules] and [x.id for x in m.modules] == ["wiki", "dms"]
     assert {"SbirBatch", "SbirProposal"} <= set(m.type_sources) and {"openteams-sbir-batches", "openteams-sbir-proposals"} <= set(m.view_sources)
     sbir = {a for a in m.actions if a.startswith("openteams.sbir-")}
-    assert sbir == {"openteams.sbir-open-batch", "openteams.sbir-load-export", "openteams.sbir-stop-collecting", "openteams.sbir-keep-review",
+    assert sbir == {"openteams.sbir-open-batch", "openteams.sbir-load-export", "openteams.sbir-stop-collecting", "openteams.sbir-make-package", "openteams.sbir-keep-review",
                     "openteams.sbir-keep-application", "openteams.sbir-accept-batch", "openteams.sbir-tell"}
     assert {"openteams-sbir-review", "openteams-sbir-application", "openteams.sbir-start"} <= set(m.guards)
     assert {"openteams-sbir-review", "openteams-sbir-application"} <= set(m.standins)
@@ -958,6 +958,7 @@ def test_accept_makes_a_proposal_for_each_assigned_topic_with_its_sme_and_the_ba
     assert b["status"] == "closed" and b["outcome"] == "Proposals made for the topics assigned on this page."
     one, two = proposal(firm, "DEMO-C01-01"), proposal(firm, "DEMO-N02-01")
     assert len(proposals(firm)) == 2 and one["sme"] == "ethan" and two["sme"] == "chloe"
+    assert not one.get("package") and "SBIR proposal template" in one["package_note"]   # no proposal template: a note, and the proposal goes on
     from nova import schema
     assert schema.ref_of(one["batch"]) == ref and one["status"] == "open" and one["fit"] == "strong"
     assert one["title"] == "Open-source workflow tools for reproducible scientific computing" and one["agency"] == "Department of Energy"
@@ -973,6 +974,49 @@ def test_accept_makes_a_proposal_for_each_assigned_topic_with_its_sme_and_the_ba
     kids = firm.children(firm.member("priya"), ref)
     assert sorted(k["id"] for k in kids) == sorted([one["id"], two["id"]]) and {k["resourceType"] for k in kids} == {"SbirProposal"}
 
+
+def test_a_released_template_makes_the_batch_s_and_each_proposal_s_package_in_the_document_space_once_and_the_record_links_it(firm):
+    from nova import schema
+    lb = firm._lib
+    tpl = lb.templates.ensure_batch_template(firm, firm.member("priya"), firm.member("ethan"))["template"]   # written by Priya, released by Ethan
+    space = lb.packages.ensure_space(firm, firm.member("ethan"), lb.config.settings(firm))
+    assert firm.records.read(*space.split("/", 1))["name"] == "SBIR documents"
+    settings_with(firm, proposal_template=tpl)       # the proposals' own template is named in the settings (here the same one)
+    ref = proposed(firm, ("DEMO-C01-01", "DEMO-N02-01"), ("ethan", "chloe"))
+    b = read(firm, ref)
+    assert not b.get("package_note"), b.get("package_note")
+    pkg = schema.ref_of(b["package"])
+    made = read(firm, pkg)
+    assert b["status"] == "closed" and not b.get("package_note") and made["title"] == b["title"] and made["keeper"] == "priya"
+    assert schema.ref_of(made["made_from"]) == tpl and schema.ref_of(made["owned_by"]) == space and not made.get("parent")
+    one, two = proposal(firm, "DEMO-C01-01"), proposal(firm, "DEMO-N02-01")
+    for rec, sme in ((one, "ethan"), (two, "chloe")):
+        mine = read(firm, schema.ref_of(rec["package"]))
+        assert mine["title"] == firm.title(rec) and mine["keeper"] == sme and not rec.get("package_note")
+        assert schema.ref_of(mine["owned_by"]) == space and not mine.get("parent")   # beside the batch's, never inside it
+    assert len({pkg, schema.ref_of(one["package"]), schema.ref_of(two["package"])}) == 3
+    assert len(firm.records.search("DocumentPackage", limit=None)) == 3
+    # run again, as a retry or a restart of the batch's run does: nothing more is made
+    run = run_of(firm, ref, "openteams-sbir-batch")
+    out = firm.pack.actions["openteams.sbir-make-package"](firm.engine, run, SimpleNamespace(id="package"), {}, firm.engine.automation_actor(run))
+    assert out["made"] is False and out["package"] == pkg and len(firm.records.search("DocumentPackage", limit=None)) == 3
+
+
+def test_a_missing_or_unreleased_template_or_space_leaves_a_note_and_the_batch_and_its_proposals_go_on(firm):
+    lb = firm._lib
+    ref = opened(firm)       # no template, and no document space: the batch goes on
+    b = read(firm, ref)
+    assert b["status"] == "drafting" and not b.get("package") and run_of(firm, ref, "openteams-sbir-batch")["status"] == "running"
+    assert b["package_note"].startswith("No document package was made") and "SBIR monthly batch" in b["package_note"]
+    assert not firm.records.search("DocumentPackage", limit=None)
+    # a template that is only a draft is not made from; the note says so
+    firm.engine._now = datetime(2027, 1, 1, 9, 0)
+    lb.templates.ensure_batch_template(firm, firm.member("priya"))
+    lb.packages.ensure_space(firm, firm.member("ethan"), lb.config.settings(firm))
+    firm.engine.start(firm.member("priya"), "openteams-sbir-monthly")
+    second = [x for x in batches(firm) if x["period"] == "2027-01"][0]
+    assert not second.get("package") and "no released revision" in second["package_note"] and second["status"] == "pending"
+    assert not firm.records.search("DocumentPackage", limit=None)
 
 def test_accept_reads_the_body_as_it_stands_and_leaves_out_the_rows_with_no_assignee(firm):
     ref = kept(firm)
@@ -1932,7 +1976,7 @@ def test_the_pass_that_starts_again_after_a_send_back_is_named_for_the_send_back
     page = call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]
     assert "Picked from a batch" not in page.split('id="activity"', 1)[-1].split("</section>", 1)[0]   # "After ..."
     labels = [m["label"] for st in firm.record_journey(firm.member("priya"), ref)["stages"] for m in st["moves"]]
-    assert "Picked from a batch" not in labels and "Sent back to the SME" in labels      # History, too
+    assert labels.count("Picked from a batch") == 1 and "Sent back to the SME" in labels      # History, too: the first pass is filed as picked (it makes its package), the next as sent back
 
 
 def test_the_comments_below_the_page_list_the_comments_on_the_whole_page_too(firm, web):

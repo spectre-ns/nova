@@ -35,7 +35,9 @@ def find_page(hub, text: str, *, published: bool = False) -> dict | None:
 
 
 # ---------------------------------------------------------------------------------------------------- the space
-SPACE_LINE = "Each month's batches sit in this space, and the proposals picked from them under each batch. Everyone sees this space; only the SBIR roles see what is in it."
+SPACE_LINE = ("Each month's batches sit in this space, and the proposals picked from them under each batch. Everyone sees this space; "
+              "only the SBIR roles see what is in it. The documents made for a batch or a proposal from its template are not here: they are "
+              "kept in the document space “{documents}”.")
 
 
 def space_of(hub, cfg: dict) -> dict | None:
@@ -63,7 +65,7 @@ def ensure_space(hub, actor, cfg: dict, owner: str = "") -> dict:
     name = cfg["space"]
     if re.fullmatch(r"[A-Z]+-\d+", name):
         raise ValueError(f"[organization.sbir] space names {name!r}, a key that is not there: name the space by its name, or make it")
-    return hub.create_record(actor, "WikiSpace", {"name": name[:100], "description": SPACE_LINE})
+    return hub.create_record(actor, "WikiSpace", {"name": name[:100], "description": SPACE_LINE.format(documents=cfg["document_space"])})
 
 
 def under(space: dict) -> dict:

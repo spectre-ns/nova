@@ -12,7 +12,14 @@
   "record": "SbirBatch",
   "start": {
     "to": "pending",
-    "label": "Batch opened"
+    "label": "Batch opened",
+    "do": [
+      {
+        "id": "package",
+        "title": "Make the batch's document package from its released template",
+        "action": "openteams.sbir-make-package"
+      }
+    ]
   },
   "state": [
     {

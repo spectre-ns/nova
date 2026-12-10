@@ -212,6 +212,23 @@
       "help": "the solicitations and topics kept, as they were read, so the month can be checked later"
     },
     {
+      "name": "package",
+      "label": "Document package",
+      "type": "reference",
+      "target": ["DocumentPackage"],
+      "by": "workflow",
+      "rel": "documents for",
+      "back": "Made for the SBIR batch",
+      "help": "the document package made from the released SBIR monthly batch template when the batch was opened, kept in the SBIR document space and held by the lead; empty when none was made (the note says why)"
+    },
+    {
+      "name": "package_note",
+      "label": "About the document package",
+      "type": "text",
+      "by": "workflow",
+      "help": "said in words when no document package was made (no released template, no document space) or the making left something out; the batch goes on either way"
+    },
+    {
       "name": "outcome",
       "label": "What the batch ended with",
       "type": "text",

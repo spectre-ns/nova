@@ -58,7 +58,9 @@
       "max_topics": 30,
       "lead": "priya",
       "space": "SBIR opportunities",
-      "batch_template": ""
+      "batch_template": "",
+      "proposal_template": "",
+      "document_space": "SBIR documents"
     }
   },
   "internet": {

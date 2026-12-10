@@ -3,7 +3,7 @@ from an export a person attaches), an analyst agent's review of them against the
 person picks from it, taken through SME and management review to the agency's answer. Which agencies, programs and words, who
 leads, and the space the batches sit in are the overlay's settings (``[organization.sbir]``).
 
-What it holds: ``ACTIONS`` (open the month's batch, read an export, keep a review or an application as the record's own body, accept a batch (one proposal for each topic the lead assigned on its page), tell the lead and the managers of a withdrawal or the agency's answer),
+What it holds: ``ACTIONS`` (open the month's batch, read an export, keep a review or an application as the record's own body, accept a batch (one proposal for each topic the lead assigned on its page), make a batch's or a proposal's document package from its template, tell the lead and the managers of a withdrawal or the agency's answer),
 ``PROVIDERS`` (what the analyst is shown: the topics, framed as words from outside, and a proposal's kept review), ``GUARDS`` (the hard
 rules on its drafts and on a person's decisions on them, and the monthly start's own words), ``STANDINS`` (the model-free analyst),
 ``TICKS`` (the collection, every 60 seconds, one page at a time), ``OUTSIDE`` and ``UNREAD``. The other ``sbir_*.py`` scripts
@@ -24,7 +24,8 @@ def _act(part, name):
 ACTIONS = {"openteams.sbir-open-batch": _act("collect", "act_open_batch"), "openteams.sbir-load-export": _act("collect", "act_load_export"),
            "openteams.sbir-stop-collecting": _act("collect", "act_stop_collecting"),
            "openteams.sbir-keep-review": _act("pages", "act_keep_review"), "openteams.sbir-keep-application": _act("pages", "act_keep_application"),
-           "openteams.sbir-accept-batch": _act("assign", "act_accept_batch"), "openteams.sbir-tell": _act("tell", "act_tell")}
+           "openteams.sbir-accept-batch": _act("assign", "act_accept_batch"), "openteams.sbir-tell": _act("tell", "act_tell"),
+           "openteams.sbir-make-package": _act("packages", "act_make_package")}
 
 
 # --------------------------------------------------------------------------------------------------------- providers

@@ -15,6 +15,11 @@
     "label": "Picked from a batch",
     "do": [
       {
+        "id": "package",
+        "title": "Make the proposal's document package from its released template",
+        "action": "openteams.sbir-make-package"
+      },
+      {
         "id": "from-sme-review",
         "title": "Sent back to the SME",
         "when": "record.status == 'sme-review'",
