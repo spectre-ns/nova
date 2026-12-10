@@ -25,7 +25,7 @@ include = ["nova*"]
 [tool.setuptools.package-data]
 "nova.base" = ["*.json"]
 nova = ["legacy_digests.json"]
-"nova.web" = ["fonts/*"]   # the bundled fonts and their licences (nova/web/fonts)
+"nova.web" = ["fonts/*", "mark/*"]   # the bundled fonts and their licences (nova/web/fonts), Nova's mark and its attribution (nova/web/mark)
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
