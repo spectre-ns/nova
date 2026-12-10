@@ -857,7 +857,7 @@ def _run_doc(**fields) -> dict:
     """A new run with every field it has: what is not given takes its default."""
     doc = {"id": None, "workflow_id": None, "version": None, "title": "", "record": None, "subject": None,
            "status": "running", "ctx": {}, "steps": {}, "started_by": None, "root_event": None, "item": None,
-           "waits_on": None, "resting": False, "jobs": None, "picks": None, "at": None, "deadline_at": None,
+           "waits_on": None, "resting": False, "jobs": None, "picks": None, "at": None, "failed_to_stop": None, "deadline_at": None,
            "deadline_missed_at": None, "created_at": utcnow(), "updated_at": utcnow()}
     doc.update(fields)
     doc["_id"] = doc["id"]
@@ -1408,8 +1408,8 @@ class Engine:
         if not rt.lifecycle or not shape.get("states"):
             return None
         state = schema.first(rec, rt.lifecycle["path"])
-        if state and not any(s.at_state == state for s in wf.steps) and run.get("at"):
-            state = run["at"]  # a stop inside a status (the record's status is not a state of the workflow): where the run was sent
+        if state and not any(s.at_state == state for s in wf.steps) and run.get("failed_to_stop") and run.get("at"):
+            state = run["at"]  # an on_fail sent it to a stop inside a status (the record's status is not a state of the workflow): where the run is
         if not state or state == (shape.get("start") or {}).get("to"):
             return None
         return state if any(s.at_state == state for s in wf.steps) else None
@@ -1422,8 +1422,8 @@ class Engine:
         rt = hub.type_for(rt, rec)  # the workflow the record follows now
         if schema.starts_workflow(rt, rec) != wid or hub.record_workflow(rt) != wid:
             return False
-        if run.get("at") and any((st or {}).get("failed_over") for st in (run.get("steps") or {}).values()):
-            return True  # an on_fail sent it to a stop inside a status: it moved in the workflow though its status did not
+        if run.get("failed_to_stop"):
+            return True  # an on_fail sent it to a stop inside a status (marked by ``_fail_over``): it moved in the workflow though its status did not
         return bool(hub.db.events.find_one({"action": "record.transitioned", "subject": run.get("record"),
                                             "seq": {"$gt": run.get("root_event") or 0}}, fields=["seq"]))
 
@@ -1980,6 +1980,13 @@ class Engine:
             return
         run = self.run(run["id"])
         run["steps"][fid] = {"state": "done", "by": actor["id"], "moved": True}
+        ref = str(run.get("record") or "")
+        rt = hub.type_at(hub.record_type(ref.split("/", 1)[0]), ref) if "/" in ref else None
+        if rt is not None and rt.lifecycle and fb.state not in rt.states() and run.get("at") == fb.state:
+            # sent to a stop inside a status: the record moved in the workflow though its status did not, so the run that
+            # ends walks on from there (``_walked_again``, ``_pass_enters_at``); marked here, and only here
+            run["failed_to_stop"] = fb.state
+            hub.db.runs.set(run["id"], {"failed_to_stop": fb.state})
         self._save(run)
         self._hist_note(run, fb, outcome="done", by=actor["id"])
         hub.track.append(actor, "action.ran", f"step:{fid}", run_id=run["id"], cause=cause,

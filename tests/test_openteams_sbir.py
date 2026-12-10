@@ -1278,6 +1278,7 @@ def _comes_back(firm, ref, words):
     """The accept did not go through: the batch is still where the lead assigns, with its task open for the lead again, nothing was
     made, and the lead is told in words (the move's History line, and a notice to the lead)."""
     assert stop(firm, ref) == "under-review" and not proposals(firm)
+    assert run_of(firm, ref, "openteams-sbir-batch", status="completed")["failed_to_stop"] == "under-review"   # marked: it walks on
     run = run_of(firm, ref, "openteams-sbir-batch", status="running")
     assert run["steps"]["assign"]["state"] == "active"                          # asked again, from where it is, not from the collecting
     assert firm.db.items.get(run["steps"]["assign"]["item"])["assignee"] == "priya"
@@ -1317,6 +1318,30 @@ def test_a_batch_with_nothing_assigned_comes_back_in_words_at_the_accept(firm, m
     _fails_at_the_action(firm, monkeypatch)
     accept(firm, ref)
     _comes_back(firm, ref, "No topic is assigned yet. On this page, put an @person in Assignee for each topic to pursue")
+
+
+def test_only_an_on_fail_to_a_stop_inside_a_status_walks_on_and_an_ordinary_run_that_never_moved_does_not(firm, monkeypatch):
+    """The walk on is marked on the run when an on_fail sends it to a stop inside a status (``failed_to_stop``), and only that mark
+    walks it on. An ordinary workflow's run (its stops are its record's statuses) that ends with a failed-over step and a stop of its
+    own (``at``, as an agent's outside work leaves it) is not walked again when its record never moved."""
+    ref = kept(firm)
+    _fails_at_the_action(firm, monkeypatch)
+    accept(firm, ref)
+    ended = run_of(firm, ref, "openteams-sbir-batch", status="completed")
+    assert ended["failed_to_stop"] == "under-review" and any(st.get("failed_over") for st in ended["steps"].values())
+    assert not run_of(firm, ref, "openteams-sbir-batch", status="running").get("failed_to_stop")   # the new pass: none of its own
+    doc = make_doc(firm, firm.member("priya"), {"title": "Visitor policy", "keeper": "priya"})
+    dref = f"Document/{doc['id']}"
+    run = run_of(firm, dref, "dms-document")
+    firm.db.runs.set(run["id"], {"status": "completed", "at": "review",
+                                 "steps": {**run["steps"], "file": {"state": "failed", "failed_over": True}}})
+    run, rt, rec = firm.engine.run(run["id"]), firm.record_type("Document"), read(firm, dref)
+    assert rec["status"] == "draft" and not run.get("failed_to_stop")
+    assert firm.engine._walked_again({**run, "failed_to_stop": "review"}, rt, rec)   # the mark alone would walk it on...
+    assert not firm.engine._walked_again(run, rt, rec)                              # ...a stop and a failed-over step do not
+    before = len(firm.engine.runs(record=dref, limit=50))
+    firm.engine._re_enter(run, None)
+    assert len(firm.engine.runs(record=dref, limit=50)) == before
 
 
 def test_a_proposal_that_cannot_be_made_undoes_the_whole_accept_and_says_which_topic(firm, monkeypatch):
