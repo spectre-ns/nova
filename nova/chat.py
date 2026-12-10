@@ -823,7 +823,7 @@ class Chat:
     def tools(self, offer: Offer) -> list[dict]:
         """The tools the model is given: ``{name, description, schema}``, each over what both members may do."""
         types = offer.having("search")
-        out = [{"name": "find", "description": "What a key names (like T1-12): its record's ref, title and state.",
+        out = [{"name": "find", "description": "What a key names (like ENG-12): its record's ref, title and state.",
                 "schema": _obj({"key": {"type": "string", "maxLength": 20}}, ["key"])}]
         if types:
             ty = {"type": "string", "enum": types}

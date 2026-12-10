@@ -82,7 +82,7 @@ def act_message_send(engine, run, step, params, actor):
         classes.add(to_address["class"])
     body = str(params.get("body", ""))
     gap = hub.restrictions.incomplete(run.get("record"), classes) if str(to) != run.get("record") else None
-    if gap and gap not in body:  # a letter written from a file the patient limited says it is incomplete
+    if gap and gap not in body:  # a letter written from a file the client limited says it is incomplete
         body = f"{body.rstrip()}\n\n{gap}"
     subject = str(params.get("subject", ""))
 
@@ -156,7 +156,7 @@ def _split_for_directive(hub, run, to: str):
 
 def message_classes(hub, run, step) -> set[str]:
     """The data classes a message's words come from, so the outbox shows it only to those who may read them. What a
-    step was shown (``record:clinical`` in its context) and what it quotes (another step's output, or the run's
+    step was shown (``record:restricted`` in its context) and what it quotes (another step's output, or the run's
     input) both count, followed back through the steps quoted. Free text (the subject's own words, or what a person
     or agent wrote with nothing on record about what they were shown) is the pack's ``free_text_class``; fixed
     wording is its ``message_class``."""
@@ -603,7 +603,7 @@ def bookings(hub, *, active_only: bool = True, since: str | None = None, until: 
             hidden = bool((visibility.withheld(rec) or {}).get("whole"))
             # the time is held whoever may read what it is for: when and with whom come from the booking itself, so a
             # visit a directive withholds still holds its slot (shown as Busy), never shows as free time; whose visit
-            # it is, and why, stay withheld (never on the patient's own list of what is coming)
+            # it is, and why, stay withheld (never on the client's own list of what is coming)
             seen.update({k: raw.get(k) for k in ("start", "end", "with", "cancelled")})
             if hidden:
                 seen.update(subject=None, reason="", kind="", priority="", overbooked="")
@@ -687,7 +687,7 @@ def prov_free_slots(engine, run, step, member):
     """Free appointment slots in the organization calendar, for the next ``lookahead_days`` working days.
 
     ``max_slots`` caps each provider's free slots on each day, never the whole list: every working day in the window
-    and every provider is offered, so a patient who asked for a later day or a named physician can have it (a cap on
+    and every provider is offered, so a client who asked for a later day or a named person can have it (a cap on
     the whole list offered only the first morning). Each option also says its day and whom it is with (``day``,
     ``day_label``, ``time``, ``with``, ``with_name``), so a page can let the scheduler pick a day and a provider
     first. Earliest first; at one time, providers in the role's order."""
@@ -938,7 +938,7 @@ class Engine:
     def runs(self, *, record: str | None = None, mentions: str | None = None, status: str | None = None,
              limit: int = 100, member: dict | None = None) -> list[dict]:
         """``record``: runs about that record. ``mentions``: runs about it or that carry it in their inputs or data
-        (a lab-result review is about the patient, and its input is the result). ``member``: leave out the runs about a
+        (a result review is about the client, and its input is the result). ``member``: leave out the runs about a
         record out of that member's reach under scopes (the one place a list of runs is limited by reach; the
         newest ``limit`` of what they reach are returned). Without it nothing is left out: the hub's own automation
         asks of all of them."""
@@ -990,7 +990,7 @@ class Engine:
     def _check_references(self, wf, record: str | None, values: dict, actor: dict | None = None) -> list[str]:
         """A record named on the start form exists, is of a type the input takes, and (for a workflow about a
         record, unless ``of_record = false``) is about that same record: a lab review never files another
-        patient's result, a note never lands on another patient's visit. Checked before anything runs, so a
+        client's result, a note never lands on another client's visit. Checked before anything runs, so a
         wrong reference never stops a signed decision halfway. For ``actor`` (None: automation, which reaches all) a
         record out of their reach is answered as one that is not there: the form says nothing of which ids exist."""
         hub, bad = self.hub, []
@@ -1894,7 +1894,7 @@ class Engine:
 
     def _failed(self, run: dict, step, exc: Exception, seq: int) -> None:
         """Tell the organization's escalation role that a step failed, and each person who decided something in this
-        run (the physician who signed "call the patient", "file this note") that what they decided has not all
+        run (the approver who signed "call the client", "file this note") that what they decided has not all
         happened: which step waits for a fix, and which steps go on without it."""
         hub = self.hub
         wf, _ = hub.workflow(run["workflow_id"], run["version"])
@@ -2869,7 +2869,7 @@ class Engine:
     def cancel_refusal(self, actor: dict, run: dict) -> str | None:
         """Why ``actor`` may not cancel ``run``, in words, or None. A policy owner may; else whoever started it,
         until a step for one of the workflow's ``cancel_by`` roles is claimed: from then on only someone holding
-        one of the roles whose step was claimed (a renewal a physician took up is the physician's to cancel)."""
+        one of the roles whose step was claimed (a renewal a manager took up is the manager's to cancel)."""
         if self.hub.is_policy_owner(actor):
             return None
         try:
@@ -2950,7 +2950,7 @@ class Engine:
         """A run about a record was cancelled: move the record where its lifecycle says abandoned work goes
         (``abandoned``, a move of its own that needs no transition written for it; a state named as its own target
         stays where it is), unless other work on it is still open. ``stranded_only``: the run finished, on a way that
-        never moved its record on (a request a nurse dealt with by phone): only a state that workflows alone leave is
+        never moved its record on (a request an assistant dealt with by phone): only a state that workflows alone leave is
         closed so."""
         ref = run.get("record") or ""
         if "/" not in ref:
@@ -3675,7 +3675,7 @@ class Engine:
         for c in step.context:
             if c.startswith("record:") and not hub.can(member, "reader", f"data_class:{c[7:]}"):
                 yield f"it needs to read {c[7:]} records"
-        # an earlier step's whole output carries the data classes that step read (a draft note is clinical); naming
+        # an earlier step's whole output carries the data classes that step read (a draft note is restricted); naming
         # one field of it (``edit.diagnosis_codes``) is a deliberate disclosure, written in the approved workflow
         from .visibility import step_classes
         ids = {s.id for s in wf.steps}
@@ -4053,7 +4053,7 @@ class Engine:
     def take_over(self, member: dict, item_id: str, note: str = "", to: str | None = None) -> dict:
         """Take work off whoever has it. ``to`` names the person it goes to (who must be able to do the step), or
         "queue" for anyone who can; without it, overdue work is claimed by this member when they may do it, else it
-        goes back to the queue (a manager reassigns clinical work, never does it)."""
+        goes back to the queue (a manager reassigns restricted work, never does it)."""
         from .hub import Denied, Invalid
         if self.item(item_id)["kind"] == "notice":
             return self.take_over_from_notice(member, item_id, note)
@@ -5238,7 +5238,7 @@ class Engine:
             return False
 
     def emit(self, actor: dict, event_type: str, *, record: str | None = None, data: dict | None = None) -> list[dict]:
-        """An event from outside (a lab interface, a patient portal, a schedule) starts the workflows listening for it,
+        """An event from outside (a feed, a client portal, a schedule) starts the workflows listening for it,
         when their ``trigger.when`` holds. The emitter must be a member allowed to start them."""
         from .hub import Conflict, Invalid
         if record and "/" in record:  # an event about a record the sender does not reach is refused, as a start is
@@ -5614,7 +5614,7 @@ class Engine:
                                **once)
                 else:
                     # a pool nobody took: each holder of the escalation role is named, though they are in the pool
-                    # (the medical director is a physician); when that tells no one outside the pool, the organization's
+                    # (the director is a manager); when that tells no one outside the pool, the organization's
                     # escalation role hears too, so it is never only those it already waits on
                     named = self._staffed(step.escalate_to)
                     for m in named:

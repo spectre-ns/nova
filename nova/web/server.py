@@ -111,7 +111,7 @@ class _NoType:
     part_of = None
 
 
-KEY_PATH = r"[A-Za-z][A-Za-z0-9]{0,7}-[0-9]{1,9}"  # a key in an address: /T1-12
+KEY_PATH = r"[A-Za-z][A-Za-z0-9]{0,7}-[0-9]{1,9}"  # a key in an address: /ENG-12
 
 
 class Redirect(Exception):
@@ -154,7 +154,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         except tapas.StartupError as exc:
             raise SystemExit(str(exc)) from None
         self._local = threading.local()  # per request (one thread each): who is reading
-        # who and what the work is about, from the pack: patients in a clinic; clients and matters in a firm;
+        # who and what the work is about, from the pack: clients and matters in a firm;
         # customers and products in a factory. Each has its pages under its own path; the first is the main one. An
         # organization may name none (a wiki's): no such pages, and ``main`` is None. A hub with no pack at all (a test of
         # one page) has one in the core's own words.
@@ -366,7 +366,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         if method == "GET" and (face := font_file(path)) is not None:  # the bundled fonts (nova/web/fonts, SIL OFL)
             return 200, {"Content-Type": "font/woff2", "Cache-Control": "public, max-age=604800"}, face
         if not is_api:
-            # a part is addressed under its owner (/patients/7f3a/lab-results/b147): routed by its own address, and
+            # a part is addressed under its owner (/clients/7f3a/line-items/b147): routed by its own address, and
             # shown by the nested one; its own address, asked for in a browser, goes to the nested one
             flat = self.flat_path(path)
             if flat != path:
@@ -527,8 +527,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
 
     def _item_for(self, me, iid):
         """An item and its run, for a member who may see it: a notice only by whom (or whose role) it is for; a step
-        only by who may see that step on its run's page; neither past a patient's directive. Others are told only
-        that there is no such item (an item's title can name a patient and why)."""
+        only by who may see that step on its run's page; neither past a person's directive. Others are told only
+        that there is no such item (an item's title can name a client and why)."""
         item = self.hub.engine.item(iid)
         run = self.hub.engine.run(item["run_id"])
         if not self.may_see_item(me, item, run):
@@ -565,8 +565,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         return self.record_href(found["ref"]) if "ref" in found else f"/items/{found['item']}"
 
     def page_key(self, req, key):
-        """A key's own address (/T1-12): the record or the work it names, for whoever may see it. What follows the
-        address (/T1-12?tab=history, ?edit=1) goes with it to the page."""
+        """A key's own address (/ENG-12): the record or the work it names, for whoever may see it. What follows the
+        address (/ENG-12?tab=history, ?edit=1) goes with it to the page."""
         found = self.hub.find_key(req["me"], key)
         if not found:
             raise NotFound(f"nothing you may open has the key {key.upper()}")
@@ -574,7 +574,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         raise Redirect(self._key_href(found) + (f"?{more}" if more else ""))
 
     def api_key(self, req, key):
-        """``GET /api/keys/T1-12``: what the key names (``ref`` or ``item``), and its page."""
+        """``GET /api/keys/ENG-12``: what the key names (``ref`` or ``item``), and its page."""
         found = self.hub.find_key(req["me"], key)
         if not found:
             raise NotFound(f"nothing you may open has the key {key.upper()}")
@@ -1383,7 +1383,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 f'{e(self._initials(m["name"])[:2])}</span>')
 
     def _key(self, iid: str) -> str:
-        """A work item's key: its record's (T1-12), or the organization's code and its number (``Hub.item_key``)."""
+        """A work item's key: its record's (ENG-12), or the organization's code and its number (``Hub.item_key``)."""
         return self.hub.item_key(iid)
 
     ITEM_STATUS = {"open": ("To do", ""), "claimed": ("In progress", "prog"), "held": ("Waiting for sponsor", "wait"),
@@ -4155,7 +4155,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
     def page_subjects(self, req, sp):
         sc = self._subject_at(sp)
         me, st, label = req["me"], sc["type"], sc["label"].lower()
-        found = self.hub.find_key(me, req["query"].get("q", ""))  # the search box takes a key too: T1-12 opens it
+        found = self.hub.find_key(me, req["query"].get("q", ""))  # the search box takes a key too: ENG-12 opens it
         if found:
             raise Redirect(self._key_href(found))
         if not self.hub.may_read(me, st):
@@ -4291,7 +4291,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                                 f'<td class="muted">{self._at(r["created_at"])}</td></tr>' for r in runs)
             + "</table>" if runs else "<p class='muted'>None.</p>"))
         starts = self.start_buttons(me, st, ref)
-        if starts:  # the work a clinician starts about this patient: one button each, its form in the dialog
+        if starts:  # the work a person starts about this client: one button each, its form in the dialog
             parts.insert(2, f"<div id='start-work' class='starts' role='group' aria-label='Start work'>{starts}</div>")
         extra = [("work", f"About this {word}", len(runs))]
         # below the chart, the full width: the work under way about them, as cards (finished work is in the list above)
@@ -5550,7 +5550,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         return self.hub.is_policy_owner(me) or self.hub.can(me, "reader", f"data_class:{self.hub.message_class}")
 
     def _message_about(self, r) -> str | None:
-        """Whose message it is (a patient's record), for the record of who saw their information."""
+        """Whose message it is (a client's record), for the record of who saw their information."""
         return self.hub.message_about(r)
 
     def _message_kept(self, me, r) -> str | None:

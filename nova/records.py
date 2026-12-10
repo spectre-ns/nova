@@ -5,8 +5,8 @@ Appointment, Composition, MedicationRequest...), so the same records can live in
 backend) or on a FHIR server such as Medplum, without the workflows noticing. Other kinds of organization define their own
 record types, which stay on the local backend (or a back-office system such as ERPNext, later).
 
-Every record type belongs to a *data class* (demographics, clinical, billing...): permissions are granted per data
-class, so a scheduling agent can be given appointments and contact details but never a clinical note.
+Every record type belongs to a *data class* (contact, restricted, billing...): permissions are granted per data
+class, so a scheduling agent can be given appointments and contact details but never a restricted note.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from .natural import COLLATION
 
 
 def subject_of(rec: dict, subject_types=frozenset()) -> str | None:
-    """The record this one is about (``Patient/<id>``, ``Client/<id>``), used to gather a file or chart. The hub
+    """The record this one is about (``Project/<id>``, ``Client/<id>``), used to gather a file or chart. The hub
     passes its own answer (from the record types' ``subject`` flag and ``rel = "subject"`` references) to each store;
     this is the fallback for a store used on its own."""
     if rec.get("resourceType") in subject_types:
@@ -129,7 +129,7 @@ class LocalRecordStore:
         # each reader sees it (``[("_", without any of them), (class, with only that class's)]``) and a stamp of the
         # type's classes; a search by someone who may not read a class looks only in the parts they may read
         self.parts_fn = lambda rec: ([], "")
-        # and this: the key of a type's records (T1), or None for a type whose records have none; the record too, for a
+        # and this: the key of a type's records (ENG), or None for a type whose records have none; the record too, for a
         # type keyed from the record it points at (WEB, the code of its client)
         self.key_fn = lambda rtype, rec=None: None
         # and this: a record's own number, for a type that numbers its records ([number]), and the type whose series
@@ -157,7 +157,7 @@ class LocalRecordStore:
         return n
 
     def create(self, rtype, data, *, key=None, workflow=None, kept=None):
-        """A new record. It is given its key here (T1-12: its type's key and the next number in that type, never
+        """A new record. It is given its key here (ENG-12: its type's key and the next number in that type, never
         reused), in the transaction of the write that makes it: a write undone gives its number back. ``key``: the
         key it keeps instead (a record moved to another type of its family, which shares its key and counter).
         ``workflow``: the workflow it follows, when its type's is chosen by a scope record (``Hub.type_for``).
@@ -246,7 +246,7 @@ class LocalRecordStore:
             last = rows[-1]["_id"]
 
     def by_key(self, key: str) -> dict | None:
-        """The record with this key (T1-12), or None."""
+        """The record with this key (ENG-12), or None."""
         row = self.db.records.find_one({"key": key}, fields=["data"])
         return row["data"] if row else None
 

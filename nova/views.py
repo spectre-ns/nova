@@ -3,18 +3,18 @@
     id = "results-today"
     title = "Results to review"
     nav = true                     # show it in the sidebar
-    roles = ["physician"]          # who sees it and may open it (empty: everyone; a policy owner always may);
+    roles = ["manager"]          # who sees it and may open it (empty: everyone; a policy owner always may);
                                    #   records still need read access
     summary = "What the lab sent today"
 
     [[widget]]
     kind = "count"                 # count | table | list | board | chart | tree (records of a type with a parent) |
                                    # timeline (records as bars over time)
-    title = "Waiting for a physician"
+    title = "Waiting for a manager"
     source = "items"               # items | runs | records
     workflow = "lab-result-review" # items and runs: of this workflow
     status = ["open", "claimed"]   # items: open claimed held done; runs: running completed cancelled
-    role = "physician"             # items: for this role
+    role = "manager"             # items: for this role
 
     [[widget]]
     kind = "table"
@@ -1246,7 +1246,7 @@ def _words_value(hub, member: dict, rtype: str | None, every_kind: bool = False)
         """One value of ``f`` in words."""
         if v in (None, ""):
             return v
-        if f["type"] == "choice":  # a code in words (AMB: "In clinic")
+        if f["type"] == "choice":  # a code in words (AMB: "In office")
             if rt.lifecycle and f["path"] == rt.lifecycle["path"] and hasattr(rt, "state_label"):
                 return rt.state_label(v)  # a state in the lifecycle's words
             words = schema.choice_words(f, v)  # a code without a label as words: new-concern -> New concern
@@ -1482,7 +1482,7 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None) -> tuple[list[
             if w["role"] and it["role"] != w["role"]:
                 continue
             # that an item exists is the audit; what a step wrote is shown as the item's page shows it: only to a
-            # member who may read every class it carries, and never past a patient's directive
+            # member who may read every class it carries, and never past a person's directive
             if it["kind"] == "notice":
                 ok = it.get("assignee") == member.get("id") or it.get("role") in (member.get("roles") or [])
             else:

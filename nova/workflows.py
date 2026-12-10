@@ -809,7 +809,7 @@ def parse(source: str, catalog=None) -> Workflow:
 
 def _on_cancel(raw, ids: set, problems: list) -> list[Step]:
     """``[[on_cancel]]``: what happens when a run is cancelled, in the same transaction (a cancelled renewal tells
-    the patient and the physician). Each is an action with its params, as an automation step's, and an optional
+    the client and the manager). Each is an action with its params, as an automation step's, and an optional
     ``when``; placeholders read the run, the record and ``cancel`` (``cancel.reason``, ``cancel.by``). An action that
     fails refuses the cancel, so nobody is left untold."""
     out: list[Step] = []

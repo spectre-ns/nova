@@ -12,7 +12,7 @@ it, else where the edge goes. ``[start]`` is the edge a new record (or one the w
     to = "sorting"
     [[start.do]]
     id = "check"
-    block = "lab-range-check"
+    block = "range-check"
     [[start.do]]
     id = "urgent"
     when = "check.band == 'critical'"
@@ -23,8 +23,8 @@ it, else where the edge goes. ``[start]`` is the edge a new record (or one the w
     [[state.work]]
     id = "sort"
     kind = "task"
-    role = "clinical-assistant"
-    skill = "lab-triage"
+    role = "team-assistant"
+    skill = "sorting"
 
     [[edge]]
     id = "sorted"

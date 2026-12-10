@@ -54,12 +54,6 @@ PORTAL_CSS = """
 .portal .slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px;margin:6px 0 14px}
 .portal .slots label{display:flex;gap:6px;align-items:center;padding:10px 8px;border:1px solid var(--line,#ccc);
   border-radius:var(--radius-md);min-height:44px}
-.portal .advice{font-size:1.2em;font-weight:600;padding:16px;border-radius:var(--radius);border:2px solid currentColor;
-  margin:16px 0}
-.portal .advice.alarm{color:var(--danger-fg);background:var(--danger-bg)}
-.portal .advice.calm{font-size:1em;font-weight:400;border-width:1px}
-.portal .advice h2{margin:0 0 8px;font-size:1.25em;color:inherit}
-.portal .advice p{margin:6px 0}
 .portal .dev{border:2px dashed var(--warning-fg);color:var(--warning-fg);padding:10px;border-radius:var(--radius-md);margin:12px 0}
 .portal form.inline{display:inline}
 .portal fieldset{border:0;padding:0;margin:0 0 12px;min-width:0}
@@ -178,11 +172,6 @@ def _host(h: str) -> str:
     return h.rsplit(":", 1)[0] if h.count(":") == 1 else h
 
 
-def _and(xs: list[str]) -> str:
-    """'a', 'a and b', 'a, b and c'."""
-    return xs[0] if len(xs) == 1 else f'{", ".join(xs[:-1])} and {xs[-1]}'
-
-
 class PortalApp:
     """The portal's web pages. ``handle`` has the staff app's shape, so ``make_handler`` serves it."""
 
@@ -283,9 +272,8 @@ class PortalApp:
                 return 503, {"Content-Type": "text/html; charset=utf-8", "Retry-After": "60", **sec}, \
                     self.bare("Closed for now", f'<p class="warn">{e(words or "")}</p>').encode()
             title = "Not possible here" if exc.status == 403 else "Not found"
-            safety = f'<p class="safety"><strong>{e(self.say("safety"))}</strong></p>' if exc.status == 403 else ""
             return exc.status, {"Content-Type": "text/html; charset=utf-8", **sec}, self.page(
-                req, title, f'<p class="warn" role="alert">{e(str(exc))}</p>{safety}<p><a href="/">Start again</a></p>'
+                req, title, f'<p class="warn" role="alert">{e(str(exc))}</p><p><a href="/">Start again</a></p>'
             ).encode()
         except Exception:  # a bug: no detail to the person; the traceback goes to stderr
             import traceback
@@ -791,8 +779,7 @@ class PortalApp:
         full = bool(lim) and lim.get("open", 0) >= lim.get("max", 1)
         qs = "".join(self._question(q, values.get(q["name"]), problems) for q in k["questions"])
         desc = f'<p>{e(k["description"])}</p>' if k.get("description") else ""
-        note = (f'<p class="limit" role="status">{e(self.say("at_limit", open=lim["open"]))}</p>'
-                f'<p class="safety"><strong>{e(self.say("safety"))}</strong></p>') if full else ""
+        note = f'<p class="limit" role="status">{e(self.say("at_limit", open=lim["open"]))}</p>' if full else ""
         rule = ""
         if k.get("cancel_before_hours") and not full and k["slot"] != "none":
             rule = (f'<p class="help">You can cancel online up to {int(k["cancel_before_hours"])} hours before. '
@@ -902,7 +889,7 @@ class PortalApp:
 
     def done_page(self, req, done: str) -> str:
         """What a form got, after the redirect: the same page however often it is sent or reloaded. A booking's
-        always says what to do in an emergency, first, and loudly when the screen found something."""
+        says when it is booked, or that it was asked for."""
         data = {"id": done}
         if req["cookies"].get(SESSION):
             data["session"] = req["cookies"][SESSION]
@@ -911,7 +898,6 @@ class PortalApp:
             return self._sent_page(req, done, got)
         if got["state"] != "done":
             return self.page(req, "Sending your request", (
-                f'<div class="advice alarm" role="alert">{e(self.say("emergency"))}</div>'
                 f'<p role="status">{e(self.say("working"))}</p><p><a href="/done/{e(done)}">Refresh</a></p>'),
                 head='<meta http-equiv="refresh" content="2">')
         r = got.get("result") or {}
@@ -925,43 +911,18 @@ class PortalApp:
             a = next((x for x in self.asks() if x["id"] == r.get("ask")), {})
             return self.page(req, "Sent", f'<p class="ok" role="status">{e(a.get("done") or self.say("asked"))}</p>'
                              f'<p><a class="btn" href="/">Back to the start</a></p>')
-        text = r.get("advice") or self.say("emergency")
-        found = [str(x) for x in r.get("found") or []]
         closed = r.get("closed")
-        if r.get("alarm"):
-            # Loud: no green tick anywhere on this page, a heading of its own, what was found in plain words, and
-            # when nobody is at the organization to read it.
-            said = (f'<p>You wrote about {e(_and(found))}. That can be serious.</p>' if found else "")
-            shut = ((f'<p>The organization is closed now. It opens {e(closed.rstrip("."))}. Do not wait for us.</p>'
-                     if closed else "") + f'<p><strong>{e(self.say("safety"))}</strong></p>')
-            sent = ("We have not booked anything. A nurse has what you wrote and will call you."
-                    if r.get("over_limit") or not r.get("when") else "")
-            parts = [f'<div class="advice alarm" role="alert"><h2>What to do now</h2>{said}'
-                     f'<p>{e(text)}</p>{shut}</div>']
-            if sent:
-                parts.append(f'<p>{e(sent)}</p>')
-            if r.get("when"):
-                parts.append(f'<p>{e(self.say("booked", when=r["when"], **{"with": r.get("with") or ""}))}</p>')
-            parts.append(f'<p><a class="btn" href="/me">{e(self.say("home"))}</a></p>')
-            return self.page(req, "Your message needs attention today", "".join(parts))
-        if r.get("when") and not r.get("over_limit"):
+        if r.get("when"):
             hero = (f'<div class="hero" role="status"><p class="big">You are booked</p>'
                     f'<p class="when"><strong>{e(r["when"])}</strong>'
                     f'{" with " + e(r["with"]) if r.get("with") else ""}</p>'
                     f'<p>{e(self.say("visit_next"))}</p></div>')
-            return self.page(req, "Booked", hero + f'<div class="advice calm">{e(text)}</div>'
-                             f'<p><a class="btn primary" href="/me">{e(self.say("home"))}</a></p>')
-        parts = [f'<div class="advice" role="alert">{e(text)}</div>']
-        if closed and not r.get("when"):
+            return self.page(req, "Booked", hero + f'<p><a class="btn primary" href="/me">{e(self.say("home"))}</a></p>')
+        parts = []
+        if closed:
             parts.append(f'<p>The organization is closed now. Someone reads your request after it opens '
                          f'{e(closed.rstrip("."))}.</p>')
-        if r.get("over_limit"):
-            title = "Not booked: sent to the organization"
-            parts.append(f'<p>{e(self.say("over_limit"))}</p>')
-        elif r.get("when"):
-            title = "Booked"
-            parts.append(f'<p class="ok">{e(self.say("booked", when=r["when"], **{"with": r.get("with") or ""}))}</p>')
-        elif r.get("failed"):
+        if r.get("failed"):
             title = "Not booked"
             parts.append(f'<p class="warn">{e(self.say("failed"))}</p>')
         else:

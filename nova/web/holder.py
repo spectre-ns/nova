@@ -40,7 +40,7 @@ class HolderWords:
             return role
 
     def holder_text(self, item: dict) -> str:
-        """Plain words: "Noor Haddad", "Noor Haddad (given to them)", "anyone in Nurse", or "nobody yet"."""
+        """Plain words: "Noor Haddad", "Noor Haddad (given to them)", "anyone in Manager", or "nobody yet"."""
         h = holder(item)
         if h["member"]:
             name = self.member_name(h["member"]) or h["member"]

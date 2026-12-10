@@ -21,7 +21,7 @@ A mapping is TOML or JSON (or the same as a dict)::
                               # among those whose owner is this record's owner
 
 A reference cell without ``by`` names its record as ``Type/id``, as an export words it (``Title (Type/id)``), or by
-the record's key (T1-12). A member cell is a member's id or their name; a list field's cell is its values with
+the record's key (ENG-12). A member cell is a member's id or their name; a list field's cell is its values with
 ``;`` between them; a yes/no cell is yes, no, true, false, 1 or 0; a decimal's unit after it is dropped. A blank
 cell leaves its field as it is: an import fills fields and changes them, and clears none.
 

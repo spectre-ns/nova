@@ -34,7 +34,7 @@ class WorkPanel:
     # ------------------------------------------------------------------------------------------ the panel
     def open_runs(self, me, ref: str) -> list[tuple[dict, object]]:
         """The running work about this record that has a workflow (a mention or an unhandled event has none): the
-        work walking it, or about it, as its subject (a visit's work on the patient's chart) or as what it was
+        work walking it, or about it, as its subject (a visit's work on the client's file) or as what it was
         started with (a review of a lab result). Not work that only read it along the way (a policy in force that
         another record's step looked up): that is the other record's work, on that record's page."""
         from ..engine import refs_in
@@ -54,7 +54,7 @@ class WorkPanel:
     def forward_move(self, lc: dict, st, moves: list[dict]):
         """The one move from ``st`` drawn as the main button; the rest are secondary. Read from the lifecycle's shape,
         not from state names: never a move that undoes or ends the record (cancel, entered in error), one into a
-        state no move leaves (a no-show), or a side move that leads back here (the patient stepping out and back).
+        state no move leaves (a no-show), or a side move that leads back here (the client stepping out and back).
         Ties go to the lifecycle's own order. None when no move goes forward: then every button is secondary."""
         # a workflow starting on the record again (its entry, from any state) leads back to nothing
         trans = [t for t in lc.get("transition", []) if "*" not in t["from"] and not t.get("entry")]
@@ -351,7 +351,7 @@ class WorkPanel:
 
     def _record_state(self, me, run: dict, rt, ref: str) -> str:
         """The state of the record a run walks, in words, when the card is not on that record's own page (a visit's
-        work on the patient's chart): the state is not clinical, so whoever may read the type sees it."""
+        work on the client's file): the state is not restricted, so whoever may read the type sees it."""
         rec_ref = str(run.get("record") or "")
         if rt is None or not rt.lifecycle or rec_ref == ref or "/" not in rec_ref \
                 or not self.hub.may_read(me, rt.id):
@@ -362,7 +362,7 @@ class WorkPanel:
 
     def _hidden_now(self, run: dict, hidden: list) -> list[str]:
         """Where a run is when it is at a step the member may not see: not the step (its title, its branch), but who
-        holds it and when it is due, so the front desk can say "with the nurse, due by 3" without the clinical part."""
+        holds it and when it is due, so the front desk can say "with the assistant, due by 3" without the restricted part."""
         out = []
         for s in hidden:
             sst = run["steps"].get(s.id) or {}

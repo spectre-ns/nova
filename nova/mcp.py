@@ -652,10 +652,10 @@ def _core_tools(member: dict) -> list[dict]:
                              ["item"]),
          "annotations": {**WRITE, "title": "Give an item back"}, "_call": ("release", None)},
         {"name": "find_by_key", "title": "Find by key",
-         "description": "What a key names: a record (T1-12: its type's key and its number; ref, title, state) or a "
+         "description": "What a key names: a record (ENG-12: its type's key and its number; ref, title, state) or a "
                         "work item (the organization's code and the item's number; read it with read_item). Nothing "
                         "found: no such key, or nothing you may read has it.",
-         "inputSchema": _obj({"key": {"type": "string", "maxLength": 20, "description": "a key, like T1-12"}},
+         "inputSchema": _obj({"key": {"type": "string", "maxLength": 20, "description": "a key, like ENG-12"}},
                              ["key"]),
          "annotations": {**READ, "title": "Find by key"}, "_call": ("key", None)},
     ]
@@ -877,7 +877,7 @@ def _run(hub, sid, member, what, target, a, seq, how) -> dict:
         if a.get("state"):
             recs = [r for r in recs if schema.first(r, rt.lifecycle["path"]) == a["state"]][:limit]
         found = [_summary(hub, rt, r) for r in recs]
-        # each patient record listed is on its access report (opening one is a record.viewed of its own)
+        # each client record listed is on its access report (opening one is a record.viewed of its own)
         hub.note_list(member, recs, how="mcp", what=f"records:{target}", text=a.get("text") or None)
         return {"records": found, "_text": f"{len(found)} {rt.plural.lower()}"}
     if what == "read":

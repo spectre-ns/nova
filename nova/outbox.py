@@ -6,7 +6,7 @@ message records the data classes it quotes; a connector, like a person, sees its
 and claims only what it can read. Every change of status is on the track.
 
 A message still undelivered past its channel's deadline is escalated by the clock (``nova tick``); on an
-urgent channel (a page) a person is also given the work of delivering it by hand ("Phone the physician"), as they are
+urgent channel (a page) a person is also given the work of delivering it by hand ("Phone the manager"), as they are
 whenever a connector reports a failure. A person who reads the message may mark it delivered by hand, with a note.
 
 A message says its ``purpose``. A *commercial* one (Canada's anti-spam law, CASL) goes only to a record whose type
@@ -217,7 +217,7 @@ class OutboxMixin:
         return list(row["classes"])
 
     def message_about(self, row: dict) -> str | None:
-        """Whose message it is (a patient's record): the record it is sent to when that is a subject's or in one's
+        """Whose message it is (a client's record): the record it is sent to when that is a subject's or in one's
         file; else the record its run is about (a page to a role or a member, a letter to an outside party such as a
         bank asked to confirm a balance: the work was about the client, whose directives still hold); else the
         record it is sent to."""
@@ -251,7 +251,7 @@ class OutboxMixin:
 
     def message_kept_note(self, row: dict, member: dict | None = None) -> str:
         """What is said in place of a message a directive keeps from the reader (``Information withheld at the
-        patient's request``)."""
+        client's request``)."""
         about = self.message_about(row)
         if member is not None and visibility.kept_by_reach(self, member, about):
             return visibility.reach_note(self, member, about)
@@ -428,7 +428,7 @@ class OutboxMixin:
                 return self.member(r.split(":", 1)[1])["name"]
             except Exception:  # noqa: BLE001
                 return r
-        if "/" in r:  # a record (a patient): not named in a work title
+        if "/" in r:  # a record (a client): not named in a work title
             return f"the {r.split('/', 1)[0].lower()}"
         return r[:120]
 

@@ -134,7 +134,7 @@ def initials(name: str) -> str:
     return "".join(w[0].upper() for w in caps[:3]) or "PH"
 
 
-# a key as someone types it: a type's key (or the organization's code) and a number, T1-12 or hfm-40
+# a key as someone types it: a type's key (or the organization's code) and a number, ENG-12 or ops-40
 KEY_TEXT = re.compile(r"\s*([A-Za-z][A-Za-z0-9]{0,7})-([0-9]{1,9})\s*")
 
 
@@ -1287,7 +1287,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._keys: dict[str, str] = {}  # record ref -> its key, once read: only a type's own, which never changes
 
     def _type_key(self, rtype: str, rec: dict | None = None) -> str | None:
-        """The key of a type's records (T1), for the record store to number them by: the type's own, or for a type
+        """The key of a type's records (ENG), for the record store to number them by: the type's own, or for a type
         keyed from a record (``key = { from = ... }``) the code of the record ``rec`` points at (WEB). None: the type
         keys none, or ``rec`` points at no record that has a code."""
         rt = self.record_type_for_reading(rtype)
@@ -1392,7 +1392,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return following_of(self)
 
     def key_of(self, ref: str | None) -> str | None:
-        """A record's key (T1-12): its type's key and its number among that type's records. None: there is no such
+        """A record's key (ENG-12): its type's key and its number among that type's records. None: there is no such
         record, or its store keeps no keys."""
         if not ref:
             return None
@@ -1414,7 +1414,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return p.get("code") or initials(p.get("name", ""))
 
     def item_key(self, iid: str) -> str:
-        """A work item's key: the key of the record it is about (T1-12, the same for every piece of work on that
+        """A work item's key: the key of the record it is about (ENG-12, the same for every piece of work on that
         return), or, for work on no record, the organization's code and the item's number (HFM-12)."""
         row = self.db.items.find_one({"_id": iid}, fields=["n", "run_id"])
         if not row:
@@ -1432,7 +1432,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return out
 
     def find_key(self, member: dict | None, text: str, *, reach=None) -> dict | None:
-        """What a key names, for a member who may see it: ``{"key", "ref"}`` for a record (T1-12, in any case, with
+        """What a key names, for a member who may see it: ``{"key", "ref"}`` for a record (ENG-12, in any case, with
         or without spaces around it; the key a record had before it was converted into another type, or moved to
         another scope that keys it otherwise, finds the record it became), ``{"key", "ref", "number"}`` for a record by its own number (``[number]``: INV-2026-0012),
         ``{"key", "item"}`` for work on no record by the organization's code and its number (HFM-40). None: the text names
@@ -1524,7 +1524,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 {"$match": flt},
                 {"$project": {"n": n, "len": {"$cond": [{"$eq": [{"$type": n}, "string"]}, {"$strLenCP": n}, 999]}}},
                 {"$sort": {"len": 1, "n": 1}}, {"$limit": limit}]) if isinstance(r.get("n"), str))
-        if keyed:  # a key is written in capitals (T1-12): its index finds those that start so
+        if keyed:  # a key is written in capitals (ENG-12): its index finds those that start so
             shortest({"key": {"$regex": "^" + re.escape(said.upper())}, "type": {"$in": keyed}}, "key")
         if numbered:
             shortest({"number": {"$regex": "^" + start, "$options": "i"}, "type": {"$in": numbered}}, "number")
@@ -1541,7 +1541,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return out
 
     def names_of(self, rt: schema.RecordType, rec: dict) -> list[str]:
-        """What people name a record by, besides its title: its key (T1-12), its own number (``[number]``) and its
+        """What people name a record by, besides its title: its key (ENG-12), its own number (``[number]``) and its
         identifier fields' values (a document's number). ``[[...]]`` with any of them links it."""
         out = [(rec.get("meta") or {}).get("key")]
         nf = rt.field(rt.number["field"]) if rt.number else None
@@ -3505,8 +3505,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def beyond_roles(self, actor: dict) -> set[str]:
         """Roles that reach further than the actor does themselves: reading or writing a restricted data class they
-        may not, or opening what a patient asked to withhold. Giving one to anyone waits for a second policy owner,
-        so a member admin never reaches a patient's file through an account they hand out (a person's included)."""
+        may not, or opening what a person asked to withhold. Giving one to anyone waits for a second policy owner,
+        so a member admin never reaches a client's file through an account they hand out (a person's included)."""
         memo = self._reach_memo
         key = ("beyond", actor.get("id"), actor.get("status"))
         if memo is not None and key in memo:
@@ -4997,7 +4997,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             recs = self._readable_only(member, recs)
         if not self.restrictions.any():
             return recs
-        # what a patient's directive withholds never matches: a record shown masked is matched against what is shown
+        # what a person's directive withholds never matches: a record shown masked is matched against what is shown
         from .records import search_text, words_of
         words = words_of(text)
         return [r for r in recs if not visibility.withheld(r) or all(w in search_text(r) for w in words)]
@@ -5115,7 +5115,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def note_list(self, member: dict | None, recs, *, how: str = "list", what: str = "",
                   text: str | None = None) -> int | None:
         """Write down that a member was shown a list of records (a list page, a search, a dashboard widget, an MCP
-        search): one ``records.listed`` event naming every record shown that is about a subject (a patient's), so
+        search): one ``records.listed`` event naming every record shown that is about a subject (a client's), so
         the access report for each of them names this list. A list is what its rows show (titles, a name and birth
         date); opening one is a ``record.viewed`` of its own, and an export records each record it holds. The same
         member shown the same records again within ``VIEW_WINDOW`` is one listing. Returns the event, if written."""
@@ -5290,7 +5290,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def access_report(self, member: dict, subject: str) -> list[dict]:
         """Everyone (people, agents, services) who saw or changed anything in a subject's file, oldest first: what
-        a custodian gives a patient who asks who looked at their information. A policy owner (the privacy officer)
+        a custodian gives a person who asks who looked at their information. A policy owner (the privacy officer)
         runs it, across every data class: it names records and who touched them, not what they say."""
         self.require(member, "policy_owner", "organization:main", "report who accessed a file")
         if "/" not in (subject or ""):
@@ -5999,7 +5999,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         restriction withholds from them whole. Said the same way whether or not there is such a record, and before
         anything says whether there is, so a write never tells someone what they may not read (a reference to any
         record takes an address typed by hand). What the record had before, and what a workflow writes, are kept. A
-        service (an integration a policy owner set up, such as a lab feed filing results into a patient's file) may
+        service (an integration a policy owner set up, such as a feed filing results into a client's file) may
         write what it may not read: it names records it was given, not ones it types."""
         if member.get("kind") in ("automation", "service") or getattr(self, "_upgrading", False):
             return
@@ -6675,7 +6675,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _unwalked_move_refusal(self, rt, ref: str, rec: dict, run: dict) -> str | None:
         """A run moving a record its type's workflow is not walking (a CAPA opening a document approved before the
         upgrade, a renewal closing the order it replaces): only one about the same subject as the record, when the
-        record is about one (a renewal run never moves another patient's order)."""
+        record is about one (a renewal run never moves another client's order)."""
         about = self.subject_of({**rec, "resourceType": rt.id, "id": ref.split("/", 1)[1]})
         if not about or about == ref:
             return None
@@ -8074,7 +8074,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return {"event": seq, "version": version, "record_sha256": digest}
 
     def attest(self, actor: dict, ref: str, run: dict, step_id: str) -> int:
-        """Record that ``ref``, as filed now, is what a signing gate earlier in the run signed: the physician signed
+        """Record that ``ref``, as filed now, is what a signing gate earlier in the run signed: the manager signed
         the draft, and this is the note filed from it. The signature stays the signer's own event; this links it.
         An agent's decision is not a signature: it counts here only when a person signed their approval of it."""
         got = (run.get("ctx") or {}).get(step_id) or {}
