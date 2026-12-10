@@ -147,7 +147,8 @@
     {
       "meaning": "I approve these documents for release",
       "states": ["review"],
-      "roles": ["document-controller"]
+      "roles": ["document-controller"],
+      "not_by": ["record.editors"]
     }
   ]
 }

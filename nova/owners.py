@@ -208,31 +208,78 @@ class OwnersMixin:
         row = self.db.members.get(str(who).removeprefix("member:")) if who else None
         return (row or {}).get("name") or None
 
-    def package_writers(self, ref: str, since_version: int | None = None, *, since_at: str | None = None) -> list[str]:
+    def writers_of(self, row: dict) -> list[str]:
+        """Who wrote a version (or an event of a change): the members it names as its ``authors`` (several wrote it
+        together, or it was made from what they wrote), else its ``actor``. A change a run's automation wrote, whoever
+        started the run wrote too (the person it was done for): a workflow does not launder who wrote what."""
+        out = list(row.get("authors") or [row.get("actor")])
+        run = self.db.runs.get(row["run_id"]) if row.get("run_id") else None
+        by = (run or {}).get("started_by")
+        if by:
+            who = str(row.get("actor") or "")
+            by_automation = who.startswith("workflow:") or (self.db.members.get(who) or {}).get("kind") == "automation"
+            if by_automation and (self.db.members.get(by) or {}).get("kind") == "person" and by not in out:
+                out.append(by)
+        return [a for a in out if a]
+
+    def record_writers(self, ref: str) -> list[str]:
+        """Everyone who wrote any version of a record (``writers_of``), in the order they first did."""
+        rtype, rid = ref.split("/", 1)
+        out: list[str] = []
+        for v in self.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", ASC)]):
+            out.extend(a for a in self.writers_of(v) if a not in out)
+        return out
+
+    def package_writers(self, ref: str, since_version: int | None = None, *, since_at: str | None = None,
+                        since: dict | None = None) -> list[str]:
         """The members who wrote any record a package governs (made it, or changed anything but where it is in its
         lifecycle) since the package record was at ``since_version``, or since ``since_at`` (a time, as the track and
-        the versions keep them; None for both: ever), in the order they first did. The two-person rule over a whole
-        package reads it (``not_by``: ``record.editors``, since its last signature)."""
+        the versions keep them; None for both: ever), in the order they first did. ``since``: the signature to count
+        from (``Hub._released_at``): exact, by the version each record had in the manifest it signed (what the signing
+        run itself wrote after is its decision, not a writer's), where a time reads only to the second; it also counts
+        whoever moved a record the manifest names out of the package since. The two-person rule over a whole package
+        reads it (``not_by``: ``record.editors``, since its last release signature)."""
         rtype, rid = ref.split("/", 1)
         at = since_at
         if since_version and not at:
             row = self.db.record_versions.find_one({"type": rtype, "id": rid, "version": since_version}, fields=["at"])
             at = (row or {}).get("at")
+        manifest = (since or {}).get("manifest")
+        if since and manifest is None:
+            at = since["at"]
         out: list[str] = []
-        for c in self.package_contents(ref):
+
+        def add(names: list[str]) -> None:
+            out.extend(a for a in names if a not in out)
+        contents = self.package_contents(ref)
+        for c in contents:
             ctype, cid = c.split("/", 1)
             crt = self.record_type_for_reading(ctype)
             lc = crt.lifecycle if crt else None
+            floor = ((manifest or {}).get(c) or {}).get("version", 0)
             prev = None
             for v in self.db.record_versions.find({"type": ctype, "id": cid}, sort=[("version", ASC)]):
                 d = v["data"]
                 strip = lambda x: {k: val for k, val in x.items() if k != "meta" and not (lc and k == lc["path"].split(".")[0])}  # noqa: E731
                 wrote = prev is None or strip(d) != strip(prev)
                 prev = d
-                if wrote and (at is None or v["at"] > at):
-                    for a in (v.get("authors") or [v["actor"]]):
-                        if a not in out:
-                            out.append(a)
+                if not wrote:
+                    continue
+                if manifest is not None:
+                    after = v["version"] > floor and not (since.get("run") and v.get("run_id") == since["run"])
+                else:
+                    after = at is None or v["at"] > at
+                if after:
+                    add(self.writers_of(v))
+        if manifest:  # what was moved out of it since: whoever did, wrote what it holds now
+            held = {ref, *manifest}
+            for gone in (c for c in manifest if c not in contents):
+                rec = self.records.read(*gone.split("/", 1))
+                for e in self.db.events.find({"action": "record.owner_changed",
+                                              "subject": {"$in": [gone, *(self.owner_chain(rec) if rec else [])]},
+                                              "seq": {"$gt": since["seq"]}}, sort=[("seq", ASC)]):
+                    if (e.get("data") or {}).get("from") in held:
+                        add(self.writers_of(e))
         return out
 
     def _owner_workflow_choice(self, rt, rec: dict) -> str | None:
