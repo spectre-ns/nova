@@ -196,7 +196,11 @@ def test_a_tree_types_page_is_its_record_pages_layout_with_the_content_pane_empt
     nav = lambda h: re.search(r'<nav class="subnav"[^>]* id="subnav">.*?</nav>', h, re.S)
     bar = lambda h: re.search(r'<div class="ot-bar">.*?</div>\s*<ul', h, re.S).group(0)
     assert nav(page) and 'class="shell has-subnav"' in page and 'data-col="nav"' in page   # a navigator and its hide button
-    assert bar(page) == bar(record) and "Expand all" in bar(page) and "Collapse all" in bar(page) and "+ New" in bar(page)
+    # the same bar, but an open space's "+ New" offers first what goes in it, then the rest under "Elsewhere"
+    assert f'<li class="nav-head">In {hub.title(space)}</li>' in bar(record) and '<li class="nav-head">Elsewhere</li>' in bar(record)
+    plain = lambda h: re.sub(r'<li class="nav-head">In .*?<li class="nav-head">Elsewhere</li>', "", h, flags=re.S).replace(
+        'aria-label="Add"', 'aria-label="Add a space"')
+    assert plain(bar(record)) == bar(page) and "Expand all" in bar(page) and "Collapse all" in bar(page) and "+ New" in bar(page)
     assert 'href="/records/DocumentSpace/new"' in nav(page).group(0)   # the bar's "+ New" makes a space ...
     assert "New document space</a>" not in page.replace(nav(page).group(0), "")   # ... so no second button in the content
     assert not re.search(r'<details data-id="[^"]*" open', page)   # every space starts folded
