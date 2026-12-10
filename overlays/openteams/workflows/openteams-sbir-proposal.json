@@ -109,7 +109,9 @@
             {
               "name": "comment",
               "label": "Note",
-              "type": "text"
+              "type": "text",
+              "outcomes": ["keep", "redraft", "drop"],
+              "remark": "not asked when it is withdrawn: that asks its own why, and one box is enough"
             }
           ]
         }
@@ -176,7 +178,9 @@
             {
               "name": "comment",
               "label": "Note",
-              "type": "text"
+              "type": "text",
+              "outcomes": ["keep-again", "drop-again"],
+              "remark": "not asked when it is withdrawn: that asks its own why, and one box is enough"
             }
           ]
         }
@@ -211,7 +215,9 @@
             {
               "name": "comment",
               "label": "Note",
-              "type": "text"
+              "type": "text",
+              "outcomes": ["to-management"],
+              "remark": "not asked when it is withdrawn: that asks its own why, and one box is enough"
             }
           ]
         }

@@ -2091,6 +2091,22 @@ def test_a_withdrawal_is_asked_for_its_reason(firm):
     assert refused(lambda: decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "withdraw-mgmt"))
 
 
+def test_a_withdrawal_asks_its_reason_alone_and_the_other_ways_on_keep_their_note(firm, web):
+    """Walk 4: the withdraw dialog asked "Why it is withdrawn *" and a "Note" below it; a person who wrote the reason
+    in the Note was stopped by the empty required box. A withdrawal asks one box, its reason."""
+    proposed(firm)
+    ref = pref(firm, "DEMO-C01-01")
+    tok = token(firm, "ethan")
+    iid = item_for(firm, run_of(firm, ref, "openteams-sbir-proposal", status="running"), "read")
+    page = lambda o: call(web, "GET", f"/items/{iid}/answer?outcome={o}", tok)[1]   # noqa: E731
+    withdraw = page("withdraw-draft")
+    assert 'name="reason"' in withdraw and 'name="comment"' not in withdraw, withdraw
+    assert 'name="comment"' in page("keep") and 'name="comment"' in page("drop")
+    keep_application(firm, "DEMO-C01-01")
+    iid = item_for(firm, run_of(firm, ref, "openteams-sbir-proposal", status="running"), "sme")
+    assert 'name="comment"' not in page("withdraw-sme") and 'name="comment"' in page("to-management")
+
+
 def test_the_due_dates_come_from_the_topic_s_closing_date(firm):
     proposed(firm)
     ref = keep_application(firm, "DEMO-C01-01")
