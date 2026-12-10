@@ -116,7 +116,8 @@ def test_outside_tapas_mode_the_header_is_ignored(hub, app, monkeypatch):
     pfx.forget()
     code, _, page = get(app, hub, "/board")
     assert code == 200
-    assert 'href="/board"' in page.decode() and PREFIX not in page.decode() and b"NovaPrefix" not in page
+    # no prefix and no page script; the column widths' boot script may still look for one (window.NovaPrefix)
+    assert 'href="/board"' in page.decode() and PREFIX not in page.decode() and b"NovaPrefix = Nova" not in page
     assert pfx.prefix_status()["seen"] is False
 
 
