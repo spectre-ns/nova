@@ -1464,6 +1464,7 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None) -> tuple[list[
             rows = keep.framed_all(hub, member, rows)
         return rows, note
     if w["source"] == "items":
+        from .engine import handed_at
         from .visibility import Viewer, kept_by_reach
         statuses = w["status"] or ["open", "claimed"]
         rows, viewer, hidden = [], Viewer(hub, member), 0
@@ -1497,8 +1498,9 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None) -> tuple[list[
                 if it["kind"] == "notice":
                     it["title"], it["step_title"] = "A notice for someone else", None
             from .web.holder import holder  # who holds it, as every page says it
+            # Created: when the work came to the step it is at, as Your work says it (``handed_at``), not its run's start
             row = {**it, "workflow": run["workflow_id"], "run_title": hub.run_title(member, run), "record": run["record"],
-                   "held_by": holder(it)["member"], "work": hub.engine.what(it)}
+                   "held_by": holder(it)["member"], "work": hub.engine.what(it), "created_at": handed_at(it)}
             if w["where"] and not expr.holds(w["where"], {"row": row, "today": hub.engine.now().date().isoformat(),
                                                           **scope(ctx)}):
                 continue

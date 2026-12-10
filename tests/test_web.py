@@ -1906,6 +1906,24 @@ def test_pages_show_times_in_the_organizations_zone(hub, server):
     assert "2026-11-22 20:30" in page and "2026-11-23 00:30" not in page
 
 
+def test_a_task_row_says_when_the_work_came_to_its_step_not_when_its_run_started(hub):
+    """One item walks a run's steps, so its own ``created_at`` is when the run started. A row of work (Your work, a
+    table of work items) says Created for when the work came to the step it is at (``step_started_at``)."""
+    from nova import views as viewmod
+    from nova.engine import handed_at
+    jo = M(hub, "jo")
+    it = next(i for i in hub.engine.inbox(jo) if i["kind"] in ("task", "gate") and not i.get("parent_id"))
+    hub.db.items.set(it["id"], {"created_at": "2026-10-01T12:00:00Z", "step_started_at": "2026-11-23T00:30:00Z"})
+    assert handed_at(hub.engine.item(it["id"])) == "2026-11-23T00:30:00Z"
+    assert handed_at({"created_at": "2026-10-01T12:00:00Z", "step_started_at": None}) == "2026-10-01T12:00:00Z"
+    page = App(hub, dev=False).page_inbox({"me": jo, "query": {}, "path": "/"})
+    assert "2026-11-22 20:30" in page and "2026-10-01" not in page  # Halifax: four hours behind UTC in November
+    w, bad = viewmod.widget({"kind": "table", "source": "items"}, 0)
+    assert not bad
+    rows, _ = viewmod.rows_for(hub, jo, w)
+    assert next(r for r in rows if r["id"] == it["id"])["created_at"] == "2026-11-23T00:30:00Z"
+
+
 def test_a_free_slot_opens_the_booking_form_with_the_member_and_time(hub, server):
     page = call(server, "GET", f"/schedule?date={DAY}", token(hub, "jo"))[1]
     href = f'/schedule/new?with=dr-amara&amp;at={DAY}T09%3A00'

@@ -751,6 +751,13 @@ def _queue_key(item: dict):
             item.get("created_at") or "", item.get("n") or 0)
 
 
+def handed_at(item: dict) -> str | None:
+    """When this piece of work came to whoever does it: when the run's one item moved on to the step it is at
+    (``step_started_at``), else when the item was made (a child item, a notice). What a row of work says it was
+    Created, never when its run started: one item walks a run's steps, so its own ``created_at`` is that."""
+    return item.get("step_started_at") or item.get("created_at")
+
+
 def _same_value(a, b) -> bool:
     """Two values a start form gave for the same thing, the same as sent: equal numbers ("6.6" and 6.6), or the same
     words but for spacing and a trailing unit ("4.0-6.0" and "4.0-6.0 %")."""

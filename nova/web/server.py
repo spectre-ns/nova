@@ -37,6 +37,7 @@ from ..track import SIGNED_IN_THROUGH
 from ..integrations import tapas
 from .. import workflows as wfmod
 from ..backends import engines
+from ..engine import handed_at
 from ..sandbox import ALLOWED_IMPORTS, TIMEOUT as SANDBOX_TIMEOUT
 from ..integrations import tapas
 from ..hub import Denied, Duplicate, HubError, Invalid, NotFound, ProviderMissing, _and, member_ref
@@ -1657,7 +1658,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                         f'<td><a href="{e(self.run_href(it["run_id"]))}">{e(it.get("run_title", ""))}</a></td>'
                         f'<td>{e(self._role_words(it["role"]))}</td><td>{self.holder_html(it) if it["kind"] != "notice" else ""}</td>'
                         f'<td>{self._item_status(me, it, reach) if me else self._item_loz(it)}</td>'
-                        f'<td class="muted" style="white-space:nowrap">{self._at(it["created_at"])}</td></tr>')
+                        f'<td class="muted" style="white-space:nowrap">{self._at(handed_at(it))}</td></tr>')
         return ('<table class="list"><tr><th>Key</th><th>Work</th><th>About</th><th>Role</th><th>Held by</th>'
                 f'<th>Status</th><th>Created</th></tr>{"".join(rows)}</table>')
 
