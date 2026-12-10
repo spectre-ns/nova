@@ -171,6 +171,8 @@ class RecordWork:
                 if visible and item.get("note", "").startswith("Note from "):  # the Note on the move that gave it
                     context.append(f'<div class="card hand-note" role="note">{e(item["note"])}</div>')
                 if visible:
+                    context.append(self._passed_up_html(me, item))  # an agent gave it up: what it said, and what to do
+                if visible:
                     # how the time before ended (which time it is, the status above says)
                     context.append(self._pass_strip(me, run, lead=False))
                 if visible and item["kind"] in ("task", "gate"):
