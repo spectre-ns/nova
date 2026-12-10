@@ -118,6 +118,31 @@ def status_inside(shape: dict, stop: str, statuses, initial: str | None) -> str 
     return next((s for s in reversed(before) if s in statuses), initial)
 
 
+def resting_stops(shape: dict, statuses) -> dict[str, str]:
+    """The ends of a workflow its record's status has no value for, that the record rests at in one of its statuses:
+    a state with no work and no edge out, that is no status, entered only from one status (an outcome its work wrote
+    down: a submitted proposal Selected for award stays Released). ``{stop: the status it rests in}``, in the order the
+    workflow lists them. Each list, board and strip that says where a record is reads its outcome from here."""
+    statuses = set(statuses or ())
+    edges = [e for e in shape.get("edges") or [] if e.get("id")]
+    out: dict[str, str] = {}
+    for st in shape.get("states") or []:
+        sid = st.get("id")
+        if not sid or sid in statuses or st.get("work") or st.get("out"):
+            continue
+        froms = {e.get("from") for e in edges if sid in (e.get("lands") or [e.get("to")])}
+        if len(froms) == 1 and (src := next(iter(froms))) in statuses:
+            out[sid] = src
+    return out
+
+
+def came_along(shape: dict, stop: str) -> str | None:
+    """Where every edge into ``stop`` comes from, when they all come from one state (None for a stop entered from
+    several, or by the start alone): where a run at it came from, when it did not keep that itself (``run.came``)."""
+    froms = {e.get("from") for e in shape.get("edges") or [] if stop in (e.get("lands") or [e.get("to")])}
+    return next(iter(froms)) if len(froms) == 1 and None not in froms else None
+
+
 # what the workflow works out from its states and edges, and no author writes on work or on an automation
 WORKED_OUT = ("state", "route", "needs", "on_edge", "edge_label", "at_state", "outcome_when", "outcome_labels")
 # what a workflow says, and where: a key that is none of these is a slip of the pen, refused rather than ignored

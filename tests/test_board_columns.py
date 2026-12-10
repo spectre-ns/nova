@@ -121,7 +121,7 @@ def test_a_board_without_columns_has_a_column_for_each_state_cards_can_be_in(hub
     _jobs(hub)
     page = _page(hub)
     assert [re.search(r'data-col="([^"]+)"', c).group(1) for c in page.split("<section")[1:]] == [
-        "open", "doing", "done", "approved", "cancelled"]
+        "open", "doing", "done", "filed", "approved", "cancelled"]   # filed: where its work ends, the job still done
     assert 'class="n">0</span>' in _header(_column(page, "open")) and "over-note" not in page
 
 

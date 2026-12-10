@@ -394,10 +394,79 @@ class MovesMixin:
                         **({"does": opened[2].title} if opened and self.step_makes_move(opened[2], t["to"]) else {})})
         return {"state": cur, "state_label": rt.state_label(cur), "may": may, "may_not": may_not}
 
+    def has_stops(self, rt) -> bool:
+        """Whether one of the type's own workflows has a state that is not a state of the type (a stop only the run
+        keeps, or an outcome it ends at)."""
+        if rt is None or not rt.lifecycle:
+            return False
+        for wid in self.own_workflows(rt):
+            try:
+                wf = self.workflow(wid)[0]
+            except Exception:  # noqa: BLE001 - a workflow that cannot be read has no stop to show
+                continue
+            if any(x["id"] not in rt.states() for x in (wf.shape or {}).get("states") or []):
+                return True
+        return False
+
+    def stops_of(self, member: dict, recs) -> dict[str, dict]:
+        """Where each of ``recs`` stands in its own workflow beyond its status, by reference: the stop its own
+        workflow's newest run is at while its state field has no value for it (a decision stop: Draft · To keep or
+        drop; ``ended`` False), or the end that work came to that is no status, while the record is still in the
+        status the edge into it left (an outcome its work wrote down: Released · Selected for award; ``ended`` True,
+        ``states.resting_stops``). ``{ref: {"at", "ended", "status", "run", "wf"}}``; a record at a status of its own
+        is not in it. What ``member`` reaches only; the types with no such stop are worked out once and only their
+        records' runs are read, in one query. The one reading the record page's header, its strip, the lists, the
+        boards and the trees take where a record is from, so none says a stop another has left."""
+        from .states import resting_stops
+        kinds: dict = {}
+        refs: dict[str, tuple[dict, object]] = {}
+        for r in recs:
+            t = r.get("resourceType")
+            if t not in kinds:
+                rt = self.record_type(t) if t else None
+                kinds[t] = rt if rt is not None and self.has_stops(rt) else None
+            if kinds[t] is not None and r.get("id"):
+                rt = self.type_for(kinds[t], r)
+                refs[f"{t}/{r['id']}"] = (r, rt)
+        if not refs:
+            return {}
+        reach = self.reach(member)
+        flows: dict = {}  # each workflow version, read once
+        out: dict[str, dict] = {}
+        told: set[str] = set()  # each record by its newest work of its own workflows (cancelled work: nothing)
+        for run in self.db.runs.find({"record": {"$in": list(refs)}}, sort=[("created_at", -1)]):
+            ref = run.get("record")
+            if ref not in refs or ref in told or (not reach.sees_all and reach.keeps_from(ref)):
+                continue
+            run = dict(run, id=run.get("id") or run.get("_id"))
+            rec, rt = refs[ref]
+            key = (run.get("workflow_id"), run.get("version"))
+            if key not in flows:
+                try:
+                    flows[key] = self.workflow(*key)[0]
+                except Exception:  # noqa: BLE001 - a run whose workflow cannot be read says no stop
+                    flows[key] = None
+            wf = flows[key]
+            if wf is None or wf.id not in self.own_workflows(rt):
+                continue
+            told.add(ref)
+            at, st = run.get("at"), schema.first(rec, rt.lifecycle["path"])
+            if not at or at in rt.states():
+                continue
+            if run.get("status") == "running":
+                out[ref] = {"at": at, "ended": False, "status": st, "run": run, "wf": wf}
+            elif run.get("status") == "completed" and st is not None \
+                    and resting_stops(wf.shape or {}, rt.states()).get(at) == st:
+                out[ref] = {"at": at, "ended": True, "status": st, "run": run, "wf": wf}
+        return out
+
     def came_from(self, viewer: dict, ref: str) -> str | None:
-        """The state a record was in before the one it is in now, from its history: where its latest move into the
-        state it holds came from. None for a record that has never moved, or that sits in a state no move brought it
-        to. Read as the viewer may read the record (a record out of their reach is refused as everywhere)."""
+        """The state a record was in before the one it is in now: while its own work keeps it at a stop its status
+        has no value for (``stops_of``: a decision stop, an outcome), the state or stop that work came to it from
+        (``run.came``, else where every edge into the stop comes from); else, from its history, where its latest move
+        into the state it holds came from. None for a record that has never moved, or that sits in a state no move
+        brought it to. Read as the viewer may read the record (a record out of their reach is refused as everywhere)."""
+        from .states import came_along
         rtype, _, rid = ref.partition("/")
         rt = self._type(rtype)
         if not rt.lifecycle:
@@ -406,6 +475,11 @@ class MovesMixin:
         raw = self.records.read(rtype, rid)
         if raw is None:
             return None
+        stop = self.stops_of(viewer, [raw]).get(ref)
+        if stop is not None:
+            came = stop["run"].get("came") or came_along(stop["wf"].shape or {}, stop["at"])
+            if came and came != stop["at"]:
+                return came
         now = schema.first(raw, rt.lifecycle["path"])
         for ev in self.db.events.find({"subject": {"$in": self.refs_of(ref)}, "action": "record.transitioned"},
                                       sort=[("seq", DESC)], limit=20, fields=["seq", "data.from", "data.to"]):

@@ -865,8 +865,8 @@ def _run_doc(**fields) -> dict:
     """A new run with every field it has: what is not given takes its default."""
     doc = {"id": None, "workflow_id": None, "version": None, "title": "", "record": None, "subject": None,
            "status": "running", "ctx": {}, "steps": {}, "started_by": None, "root_event": None, "item": None,
-           "waits_on": None, "resting": False, "jobs": None, "picks": None, "at": None, "laps": None, "deadline_at": None,
-           "deadline_missed_at": None, "created_at": utcnow(), "updated_at": utcnow()}
+           "waits_on": None, "resting": False, "jobs": None, "picks": None, "at": None, "came": None, "laps": None,
+           "deadline_at": None, "deadline_missed_at": None, "created_at": utcnow(), "updated_at": utcnow()}
     doc.update(fields)
     doc["_id"] = doc["id"]
     doc["refs"] = run_refs(doc)
@@ -1727,8 +1727,13 @@ class Engine:
             # state field): the run keeps where it is, and the record stays as it is; but back round a loop to a stop
             # inside an earlier status (``_go_round``), the record goes back to that status (out of review, a draft
             # again) by this move, so the move is the edge's in the record's own history too
-            run["at"] = step.state
-            hub.db.runs.set(run["id"], {"at": step.state})
+            # ``came``: where it was before (the stop it left, else the record's status), as its strip says it came from
+            came = run.get("at")
+            if came is None and rt.lifecycle:
+                was = hub.records.read(*ref.split("/", 1))
+                came = schema.first(was, rt.lifecycle["path"]) if was is not None else None
+            run["at"], run["came"] = step.state, came
+            hub.db.runs.set(run["id"], {"at": step.state, "came": came})
             wf = hub.workflow(run["workflow_id"], run["version"])[0]
             if rt.lifecycle and self._goes_round(wf, step):
                 from .states import status_inside
@@ -1755,8 +1760,8 @@ class Engine:
             # what an agent wrote from outside words is a draft until a person decides on it: its work moves the record
             # nowhere and copies none of its answer into it (``asks``), whatever the workflow says. The run goes on to
             # where the person decides, as for a stop the record has no value for; their own step moves the record
-            run["at"] = step.state
-            hub.db.runs.set(run["id"], {"at": step.state})
+            run["at"], run["came"] = step.state, run.get("at") or now
+            hub.db.runs.set(run["id"], {"at": step.state, "came": run["came"]})
             hub.track.append(actor, "step.not_moved", f"step:{step.id}", run_id=run["id"], cause=cause,
                              data={"step": step.id, "state": step.state, "record": ref, "was": now,
                                    "why": "an agent that reads outside words did the work: the record waits for a person"})
@@ -1787,8 +1792,8 @@ class Engine:
             # the record is where the step puts it, a state of its own: the run keeps no stop of its own any more. ``at``
             # says where the run is only while the record's state field does not (a stop only the run keeps), so it is
             # cleared here, or it keeps saying the stop the run left
-            run["at"] = None
-            hub.db.runs.set(run["id"], {"at": None})
+            run["at"] = run["came"] = None
+            hub.db.runs.set(run["id"], {"at": None, "came": None})
 
     def _outside_work_behind(self, run: dict, step) -> bool:
         """Whether the move this step makes follows work an agent did from outside words (``_outside_marked``): the step

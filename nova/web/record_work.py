@@ -73,81 +73,43 @@ class RecordWork:
     def ended_loz(self, run: dict, wf, rt, st) -> str | None:
         """The lozenge of the stop a record's own workflow ended at, when that stop is no state of the record (an
         outcome its work wrote down: Selected for award) and the record is still in the state the edge into it left
-        (``Released · Selected for award``), as ``stop_loz`` says a stop. None for work that did not complete there,
-        or a record moved on since."""
+        (``Released · Selected for award``, ``states.resting_stops``), as ``stop_loz`` says a stop. None for work that
+        did not complete there, or a record moved on since."""
+        from ..states import resting_stops
         at = run.get("at")
-        if run.get("status") != "completed" or not at or st is None:
+        if run.get("status") != "completed" or not at or st is None or rt is None or not rt.lifecycle:
             return None
-        if not any(x.get("from") == st and at in (x.get("lands") or ()) for x in wf.shape["edges"]):
+        if resting_stops(wf.shape or {}, rt.states()).get(at) != st:
             return None
         return self.stop_loz(run, wf, rt, st)
 
     def _ended_stop(self, me, ref: str, rt, st) -> str | None:
         """``ended_loz`` of the record's newest work of its own workflows, when that work is done (none runs now)."""
-        viewer = Viewer(self.hub, me)
-        own = self.hub.own_workflows(rt)
-        for run in self.hub.db.runs.find({"record": ref}, sort=[("created_at", -1)], limit=20):
-            run = dict(run, id=run.get("id") or run.get("_id"))
-            wf = viewer.workflow_of_run(run["id"])
-            if wf is None or wf.id not in own:
-                continue
-            return self.ended_loz(run, wf, rt, st)
-        return None
+        rec = self.hub.records.read(*ref.split("/", 1))
+        stop = self.hub.stops_of(me, [rec]).get(ref) if rec else None
+        if stop is None or not stop["ended"]:
+            return None
+        return self.ended_loz(stop["run"], stop["wf"], self.hub.type_for(rt, rec), st)
 
     def stop_lozenges(self, me, recs) -> dict[str, str]:
         """The stop lozenge (``stop_loz``) of each of ``recs`` whose own workflow's run waits at a stop that is not one
-        of its states, by reference, as the record's page says it, for the rows of a tree or a list. What the member
-        sees is what ``own_runs`` gives (the record is in their reach; the run's workflow is one they may see). A
-        record whose own work ended at such a stop (an outcome) says it as its page does (``ended_loz``). Cheap:
-        the types that have such a stop are worked out once; only their records' runs are read, in one query."""
-        hub, kinds = self.hub, {}
-        refs: dict[str, tuple[dict, object]] = {}
-        for r in recs:
-            t = r.get("resourceType")
-            if t not in kinds:
-                rt = hub.record_type(t) if t else None
-                kinds[t] = rt if rt is not None and rt.lifecycle and self._has_outside_stop(rt) else None
-            if kinds[t] is not None and r.get("id"):
-                refs[f"{t}/{r['id']}"] = (r, kinds[t])
-        if not refs:
-            return {}
-        viewer = Viewer(hub, me)
+        of its states, or ended at an outcome that is none (``ended_loz``), by reference, as the record's page says it,
+        for the rows of a tree, a list or the records linked to one: where each stands is ``Hub.stops_of``, the one
+        reading every place that says it takes, so none says a stop another has left."""
         out: dict[str, str] = {}
-        told: set[str] = set()  # each record by its newest work of its own workflows (cancelled work: nothing)
-        for run in self._running_on(list(refs), me, ended=True):
-            ref = run.get("record")
-            if ref not in refs or ref in told:
-                continue
-            wf = viewer.workflow_of_run(run["id"])
-            rec, rt = refs[ref]
-            if wf is None or wf.id not in hub.own_workflows(rt):
-                continue
-            told.add(ref)
-            st = schema.first(rec, rt.lifecycle["path"])
-            loz = self.stop_loz(run, wf, rt, st) if run["status"] == "running" else self.ended_loz(run, wf, rt, st)
+        recs = list(recs)
+        by_ref = {f"{r.get('resourceType')}/{r.get('id')}": r for r in recs}
+        for ref, stop in self.hub.stops_of(me, recs).items():
+            rec = by_ref.get(ref) or {}
+            rt = self.hub.type_for(self.hub.record_type(ref.split("/", 1)[0]), rec)
+            loz = (self.ended_loz if stop["ended"] else self.stop_loz)(stop["run"], stop["wf"], rt, stop["status"])
             if loz:
                 out[ref] = loz
         return out
 
-    def _running_on(self, refs: list[str], me, *, ended: bool = False) -> list[dict]:
-        """The running runs about these records (newest first) that ``me`` reaches, in one read of the store; with
-        ``ended``, those that ended too (whatever ended them)."""
-        reach = self.hub.reach(me)
-        flt = {"record": {"$in": refs}} if ended else {"status": "running", "record": {"$in": refs}}
-        rows = self.hub.db.runs.find(flt, sort=[("created_at", -1)])
-        return [dict(r, id=r.get("id") or r.get("_id")) for r in rows
-                if reach.sees_all or not reach.keeps_from(r["record"])]
-
     def _has_outside_stop(self, rt) -> bool:
         """Whether one of the type's own workflows has a state that is not a state of the type (a stop only the run keeps)."""
-        for wid in self.hub.own_workflows(rt):
-            try:
-                wf = self.hub.workflow(wid)[0]
-            except Exception:  # noqa: BLE001 - a workflow that cannot be read has no stop to show
-                continue
-            if any(x["id"] not in rt.states() for x in wf.shape["states"]):
-                return True
-        return False
+        return self.hub.has_stops(rt)
 
     # ------------------------------------------------------------------------------------------ the header
     def record_work(self, req, ref: str, rt, rec: dict | None, st, url: str, *, editing: bool = False

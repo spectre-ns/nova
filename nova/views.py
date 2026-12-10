@@ -559,14 +559,17 @@ def _board_columns(raw, kind: str, where: str, problems: list[str], wip: bool = 
     return out
 
 
-def card_states(hub, rt, cards, scope: dict | None = None) -> list[str]:
+def card_states(hub, rt, cards, scope: dict | None = None, *, outcomes: bool = False) -> list[str]:
     """The states a board's ``cards`` (records of ``rt``) can be in or be moved to, in the lifecycle's order: those
     of the workflow each card follows (``Hub.type_for``: a type whose workflow its scope record chooses has a card
     on each its own, and a board shows the union), those a person moves a record to by hand, and the ones the cards
     are in; not every value the state field takes (a value only the type lists, which nothing moves a record to). A
     type with no workflow gives every state of its lifecycle. ``scope``: the record the cards are of, when it is the
     one whose choice names their workflow (``workflow.from``): a board of it with no card yet has the states of the
-    workflow its cards will follow, not the type's default. The one place that says it."""
+    workflow its cards will follow, not the type's default. ``outcomes``: a board's columns, where each end of those
+    workflows that is no status, which a record rests at in one (``states.resting_stops``: Selected for award, in
+    Released), comes after the status it rests in, so a card is where its page says it is (``board_key``). The one
+    place that says it."""
     order = rt.states()
     if not getattr(rt, "workflow", None):
         return order
@@ -588,6 +591,7 @@ def card_states(hub, rt, cards, scope: dict | None = None) -> list[str]:
     keep = {str(v) for v in (_value(r, lc["path"]) for r in cards) if v}
     keep |= {s for s in (lc.get("initial"), *(lc.get("starts") or [])) if s}  # where a new card starts
     walked = False
+    rests: dict[str, list[str]] = {}  # status -> the outcomes a record rests at in it, in its workflow's order
     for trt in by_flow.values():
         wf = hub._own_workflow(trt)
         if wf is None:
@@ -596,7 +600,29 @@ def card_states(hub, rt, cards, scope: dict | None = None) -> list[str]:
         keep |= {st["id"] for st in wf.shape["states"]}
         keep |= {t["to"] for t in trt.lifecycle.get("transition") or [] if t.get("by") != "workflow"
                  and not t.get("abandon")}
-    return [s for s in order if s in keep] if walked else order
+        if outcomes:
+            from .states import resting_stops
+            for stop, status in resting_stops(wf.shape, trt.states()).items():
+                if stop not in rests.setdefault(status, []):
+                    rests[status].append(stop)
+    if not walked:
+        return order
+    return [x for s in order if s in keep for x in (s, *rests.get(s, ()))]
+
+
+def board_key(hub, member: dict, w: dict, rows: list):
+    """What puts a record on a board of its type's states in its column: its state, or, when its own work ended at
+    an outcome that is no state (``Hub.stops_of``: Selected for award, while it stays Released), that outcome, so the
+    card is where its page and every list say it is. A board by any other field groups by the field as it is."""
+    def plain(r):
+        return str(_value(r, w["group_by"]) or "none")
+    rt = hub.record_type(w["type"]) if w.get("source") == "records" and w.get("type") else None
+    if not (rt and rt.lifecycle and w["group_by"] in (rt.lifecycle["path"], rt.lifecycle.get("field"))):
+        return plain
+    ended = {ref: s["at"] for ref, s in hub.stops_of(member, rows).items() if s["ended"]}
+    if not ended:
+        return plain
+    return lambda r: ended.get(f"{r.get('resourceType') or w['type']}/{r.get('id')}") or plain(r)
 
 
 def list_states(hub, rt, member) -> list[str]:
@@ -1734,19 +1760,21 @@ def _reach(hub, w: dict, rows: list, ctx: dict | None) -> list[str] | None:
         return None
     scope_field = schema.scope_of(rt) if rt.workflow else None
     scope = (ctx or {}).get("of") if scope_field and w.get("via") == scope_field[0] else None
-    return card_states(hub, rt, rows, scope)
+    return card_states(hub, rt, rows, scope, outcomes=True)
 
 
-def _lanes(d: dict, rows: list, w: dict, hub=None, member: dict | None = None) -> None:
+def _lanes(d: dict, rows: list, w: dict, hub=None, member: dict | None = None, key=None) -> None:
     """A board's lanes: ``d["lanes_of"]`` is each value of the ``lanes`` field (none last) with its own columns, a
     column's rows at most ``limit``, and ``d["lane_counts"]`` how many rows each holds; ``d["groups"]`` is then what
     is shown, a column's rows from every lane, as one column without lanes shows them. ``d["lane_names"]``: each
     lane's title in words, as a card shows the field's value: a member by name, a reference by its record's title
-    (the lanes are ordered by it); the lane of rows with no value is "Unassigned" for a member, else "None"."""
+    (the lanes are ordered by it); the lane of rows with no value is "Unassigned" for a member, else "None".
+    ``key``: the column a row is in (``board_key``), else the ``group_by`` field's value."""
+    key = key or (lambda r: str(_value(r, w["group_by"]) or "none"))
     by: dict = {}
     for r in rows:
         lane = by.setdefault(str(_value(r, w["lanes"]) or "none"), {})
-        lane.setdefault(str(_value(r, w["group_by"]) or "none"), []).append(r)
+        lane.setdefault(key(r), []).append(r)
     names: dict = {}
     rt = hub.record_type(w["type"]) if hub is not None and w.get("type") else None
     f = (rt.field(w["lanes"]) or next((g for g in rt.fields if g["path"] == w["lanes"]), None)) if rt else None
@@ -1865,12 +1893,14 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
             d.update(timeline_of(hub, member, w, rows, value, ctx))
         elif w["kind"] in ("board", "chart"):
             groups: dict = {}
+            key = board_key(hub, member, w, rows) if w["kind"] == "board" else \
+                (lambda r: str(_value(r, w["group_by"]) or "none"))
             for r in rows:
-                groups.setdefault(str(_value(r, w["group_by"]) or "none"), []).append(r)
+                groups.setdefault(key(r), []).append(r)
             d["groups"] = {k: v[: w["limit"]] for k, v in sorted(groups.items())}
             d["counts"] = {k: len(v) for k, v in sorted(groups.items())}
             if w["kind"] == "board" and w.get("lanes"):
-                _lanes(d, rows, w, hub, member)
+                _lanes(d, rows, w, hub, member, key)
             if w["kind"] == "board" and w["source"] == "records":
                 d["reach"] = _reach(hub, w, rows, ctx)
         else:

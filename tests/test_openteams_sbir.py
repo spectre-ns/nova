@@ -2638,6 +2638,41 @@ def test_the_header_says_the_status_with_the_stop_and_the_outcome_and_the_locked
     assert lozenges(call(web, "GET", f"/records/{other}", token(firm, "chloe"))[1])[0] == "Draft · To keep or drop"
 
 
+def test_an_outcome_is_told_alike_on_the_records_linked_to_it_on_the_board_and_as_where_it_came_from(firm, web):
+    """Once the agency's answer is recorded (a stop the status does not take), every place that says where the proposal is
+    says it as its header does: the batch's "Proposals picked from it", the package's "Made for the SBIR proposal", the
+    board's column (one of its own, after Submitted, which a card is dragged to by the answer's dialog), and the strip,
+    which says it came from Submitted, not from the management review before it."""
+    released_proposal_template(firm)
+    proposed(firm, ("DEMO-C01-01", "DEMO-N02-01"), ("ethan", "chloe"))
+    ref = to_management(firm, "DEMO-C01-01")
+    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-1")
+    other = to_management(firm, "DEMO-N02-01", who="chloe")
+    decide(firm, "daniel", other, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-2")
+    cols, moves = _board(web, firm, "chloe", "openteams-sbir-proposals")       # its SME records the answer
+    assert "selected" in moves[other] and "withdrawn-after" in moves[other]   # dragged there: the answer's own dialog
+    assert "outcome=accept" in moves[other]["selected"]["href"]
+    decide(firm, "ethan", ref, "openteams-sbir-proposal", "answer", "accept", result_on="2027-02-01")
+    rec, tok = read(firm, ref), token(firm, "ethan")
+    title = html.escape(firm.title(rec))
+    for linked in (rec["batch"], rec["package"]):
+        page = call(web, "GET", f"/records/{schema.ref_of(linked)}", tok)[1]
+        li = next(r.split("</li>", 1)[0] for r in page.split("<li>")[1:] if f"{title}</a>" in r)
+        assert lozenges(li) == ["Released · Selected for award"], linked
+    cols, moves = _board(web, firm, "ethan", "openteams-sbir-proposals")
+    assert cols.index("released") < cols.index("selected") < cols.index("discarded")
+    page = call(web, "GET", "/views/openteams-sbir-proposals", tok)[1]
+    column = lambda c: page.split(f'data-col="{c}"', 1)[1].split("</section>", 1)[0]          # noqa: E731
+    assert ref in column("selected") and ref not in column("released") and other in column("released")
+    assert firm.came_from(firm.member("ethan"), ref) == "released"
+    got = call(web, "GET", f"/records/{ref}", tok)[1]
+    came = got.split('class="wfs-came"', 1)[1].split("</li>", 1)[0]
+    assert lozenges(came) == ["Released · Submitted"]
+    from nova import views as viewmod
+    assert viewmod.list_states(firm, firm.record_type("SbirProposal"), firm.member("ethan")) == \
+        ["draft", "review", "released", "discarded"]                       # a filter is still by status alone
+
+
 def test_a_decision_s_dialog_tells_what_follows_from_where_the_record_is_and_no_further_back(firm, web):
     """Management review's dialogs say the edge out of it: the note and the move to SME review, then the SME's work there,
     or the submission and the move to Submitted, then the SME's recording the answer. Not the move into management review

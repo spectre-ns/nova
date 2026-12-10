@@ -2406,9 +2406,11 @@ class RecordPages:
             names.append(self._lower(ot.label if ot else t))
         return " or ".join(names)
 
-    def _part_rows(self, rt, recs, *, peek: bool = True) -> str:
-        """Records in a compact table: title (it opens it; a peek reads it here), date, status, flag."""
+    def _part_rows(self, rt, recs, *, peek: bool = True, me=None) -> str:
+        """Records in a compact table: title (it opens it; a peek reads it here), date, status, flag. With ``me``, a
+        record its own work keeps at a stop, or ended at an outcome, says it as its page does (``stop_lozenges``)."""
         lower = self._lower(rt.label)
+        stops = self.stop_lozenges(me, recs) if me is not None and rt.lifecycle else {}
         def row(r):
             ref = f"{rt.id}/{r['id']}"
             if (visibility.withheld(r) or {}).get("whole"):  # a stub: what it is, never what it says
@@ -2420,7 +2422,7 @@ class RecordPages:
             name = self.hub.title(r, seen=True)
             return (f'<tr><td class="t">{self.key_tag_of(r, name, seen=True)}<a href="{e(self.record_href(ref))}">{keep_dates(name)}</a>{look}</td>'
                     f'<td class="muted nowrap">{e(self._day(schema.record_date(rt, r)) if rt.date else "")}</td>'
-                    f'<td>{self._status_of(rt, r)}</td><td>{self._flag_of(rt, r)}</td></tr>')
+                    f'<td>{stops.get(ref) or self._status_of(rt, r)}</td><td>{self._flag_of(rt, r)}</td></tr>')
         return ('<div class="tablewrap"><table class="parts"><tr><th>' + e(rt.label) + '</th><th>Date</th>'
                 '<th>Status</th><th><span class="visually-hidden">Flag</span></th></tr>'
                 + "".join(row(r) for r in recs) + "</table></div>")
@@ -2444,6 +2446,7 @@ class RecordPages:
         for n, (words, refs) in enumerate(groups.items()):
             rows, seen = [], {r: rec for r in refs for rec in [self._seen(me, r)] if rec}
             listed |= set(seen)
+            stops = self.stop_lozenges(me, list(seen.values()))  # an outcome its work wrote down, as its page says it
             for r, rec in seen.items():
                 rt = hub.record_type(r.split("/", 1)[0])
                 up = schema.ref_of(schema.first(rec, rt.field(rt.parent)["path"])) if rt.parent else None
@@ -2457,7 +2460,8 @@ class RecordPages:
                 done = sum(x == "success" for x in counted)
                 progress = (f' <span class="back-progress"><progress max="{len(counted)}" value="{done}" '
                             f'aria-hidden="true"></progress> {done} of {len(counted)} done</span>' if counted else "")
-                rows.append(f'<li>{self._family_link(r, rec)} {self._state_loz(st, rt) if st else ""}{progress}</li>')
+                loz = stops.get(r) or (self._state_loz(st, rt) if st else "")
+                rows.append(f'<li>{self._family_link(r, rec)} {loz}{progress}</li>')
             if rows:
                 out.append(f'<section class="children back-links" aria-labelledby="back-{n}-h"><h2 id="back-{n}-h">'
                            f'{e(words)} <span class="count">{len(rows)}</span></h2><ul class="plain">'
@@ -2485,7 +2489,7 @@ class RecordPages:
             out.append(f'<section class="chart-section{"" if recs else " empty-part"}" id="part-{e(t)}" '
                        f'aria-labelledby="part-{e(t)}-h"><header>'
                        f'<h2 id="part-{e(t)}-h">{e(rt.plural)} <span class="count-badge">{len(recs)}</span></h2>'
-                       f'{none}{add}</header>{self._part_rows(rt, recs[:50]) if recs else ""}'
+                       f'{none}{add}</header>{self._part_rows(rt, recs[:50], me=me) if recs else ""}'
                        # a patient's lab results run to hundreds: the 50 most recent, and every one on a list of its own
                        + (f'<p class="muted body">The 50 most recent of {len(recs)}. <a href="/records/{e(t)}?linked='
                           f'{e(urllib.parse.quote(ref, safe=""))}">Show all {len(recs)}</a></p>' if len(recs) > 50 else "")
@@ -2536,7 +2540,7 @@ class RecordPages:
             (own if about else links).append(
                          f'<section class="chart-section" id="link-{e(t)}" aria-labelledby="link-{e(t)}-h"><header>'
                          f'<{hn} id="link-{e(t)}-h">{e(rt.plural)} <span class="count-badge">{len(recs)}</span>{how}</{hn}>'
-                         f'{new}</header>{self._part_rows(rt, recs[:50])}'
+                         f'{new}</header>{self._part_rows(rt, recs[:50], me=me)}'
                          + (f'<p class="muted body">The 50 most recent of {len(recs)}. <a href="/records/{e(t)}?linked='
                             f'{e(urllib.parse.quote(ref, safe=""))}">Show all {len(recs)}</a></p>' if len(recs) > 50 else "")
                          + '</section>')
@@ -4414,7 +4418,7 @@ class RecordPages:
         opened = hub.open_step(rt, ref) if lc else None
         if not opened:
             return {}
-        run, _, step, item = opened
+        run, wf, step, item = opened
         cur = schema.first(raw, lc["path"])
         if step.at_state != cur or not hub.engine.eligibility(me, item)[0]:
             return {}
@@ -4430,6 +4434,16 @@ class RecordPages:
             q = urllib.parse.urlencode({**({"outcome": t["edge"]} if step.outcomes else {}),
                                         **({"_back": back} if back else {})})
             out[t["to"]] = {"how": "screen", "label": f"{t['label']}…", "href": f"/items/{iid}/{verb}" + (f"?{q}" if q else "")}
+        from ..states import resting_stops
+        rests = resting_stops(wf.shape or {}, rt.states())  # an outcome's column: the record stays, the work ends there
+        for x in (wf.shape or {}).get("edges") or []:
+            if x.get("id") not in edges or x.get("from") != cur or not step.outcomes:
+                continue
+            for to in x.get("lands") or ():
+                if rests.get(to) == cur and to not in out:
+                    q = urllib.parse.urlencode({"outcome": x["id"], **({"_back": back} if back else {})})
+                    out[to] = {"how": "screen", "label": f"{x.get('label') or self._state_words(rt, to)}…",
+                               "href": f"/items/{iid}/{verb}?{q}"}
         return out
 
     def _view_tile(self, w, r, moving=None, back: str = "", me=None) -> str:
