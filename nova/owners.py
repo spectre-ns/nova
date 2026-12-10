@@ -49,10 +49,14 @@ class OwnersMixin:
     def direct_owner(self, rec: dict | None, rt=None) -> str | None:
         """The record that owns ``rec`` (``Type/id``, as the record it names is stored), or None: its type has no owner,
         or it names none that exists. ``rt``: its type, for a record not made yet (it has no ``resourceType``)."""
+        return self._owner_record(rec, rt)[0]
+
+    def _owner_record(self, rec: dict | None, rt=None) -> tuple[str | None, dict | None]:
+        """``direct_owner`` and the owner record itself, read once: ``(ref, record)``, or ``(None, None)``."""
         rt = rt or self.record_type_for_reading((rec or {}).get("resourceType") or "")
         if rt is None or not rt.owner:
-            return None
-        return self.resolve_ref(schema.ref_of(schema.first(rec, rt.owner["path"])))
+            return None, None
+        return self.resolve_record(schema.ref_of(schema.first(rec, rt.owner["path"])))
 
     def owner_follows_parent(self, rt, before: dict | None, data: dict) -> dict:
         """A type that is owned and in a tree, whose owner may be a record of the tree (``owner = ["DocumentSpace",
@@ -82,21 +86,25 @@ class OwnersMixin:
                 return schema.set_in(data, pp.split("."), None)
         return data
 
+    def owners_up(self, rec: dict | None, rt=None):
+        """The owners of ``rec`` with each one's record, as ``owner_chain`` names them: ``(ref, record)``, the owner first
+        and the root last, each record read once and only as far as the caller goes."""
+        seen: set[str] = set()
+        ref, owner = self._owner_record(rec, rt)
+        while ref and ref not in seen and len(seen) < MAX_OWNER_DEPTH:
+            seen.add(ref)
+            yield ref, owner
+            ref, owner = self._owner_record(owner)
+
     def owner_chain(self, rec: dict | None, rt=None) -> list[str]:
         """The records that own ``rec``, its owner first and the root last. It stops where a type has no owner, a record
         names none that exists, or an owner is met twice."""
-        out: list[str] = []
-        ref = self.direct_owner(rec, rt)
-        while ref and ref not in out and len(out) < MAX_OWNER_DEPTH:
-            out.append(ref)
-            ref = self.direct_owner(self.records.read(*ref.split("/", 1)))
-        return out
+        return [ref for ref, _ in self.owners_up(rec, rt)]
 
     def owner_scope(self, rec: dict | None, field: str | None, rt=None) -> tuple[str, dict, dict] | None:
         """(its ref, the record, its type) of the nearest owner up the chain whose type has the field ``field`` (the
         code a key starts with, the choice that lists workflows); the type's ``key_code`` field when ``field`` is None."""
-        for ref in self.owner_chain(rec, rt):
-            owner = self.records.read(*ref.split("/", 1))
+        for ref, owner in self.owners_up(rec, rt):
             ort = self.record_type_for_reading(ref.split("/", 1)[0])
             if owner is not None and ort is not None and (ort.field(field) if field else ort.code_field):
                 return ref, owner, ort
@@ -114,16 +122,30 @@ class OwnersMixin:
         """The records whose owner is ``ref`` (of the types that name an owner), by reference, in no order."""
         rt = self.record_type_for_reading(ref.split("/", 1)[0])
         names = [f"{t}/{ref.split('/', 1)[1]}" for t in dict.fromkeys([ref.split("/", 1)[0], *(rt.ancestors if rt else ())])]
-        out = []
+        candidates: list[str] = []
         for row in self.db.links.find({"to_ref": {"$in": names}}):
             ft = row["from_ref"].split("/", 1)[0]
             frt = self.record_type_for_reading(ft)
             f = frt.field(frt.owner["field"]) if frt is not None and frt.owner else None
-            if f is None or row["rel"] != f["rel"] or row["from_ref"] in out:
+            if f is None or row["rel"] != f["rel"] or row["from_ref"] in candidates:
                 continue
-            rec = self.records.read(*row["from_ref"].split("/", 1))
-            if rec is not None and self.direct_owner(rec) == ref:
-                out.append(row["from_ref"])
+            candidates.append(row["from_ref"])
+        got = self.records.read_many(candidates) if candidates else {}   # all the candidates in one read
+        exists: bool | None = None
+        out = []
+        for cand in candidates:
+            rec = got.get(cand)
+            if rec is None:
+                continue
+            crt = self.record_type_for_reading(rec.get("resourceType") or "")
+            named = schema.ref_of(schema.first(rec, crt.owner["path"])) if crt is not None and crt.owner else None
+            if named == ref:   # it names ``ref`` as it is stored: it owns it when that record is there (read once)
+                if exists is None:
+                    exists = self.records.read(*ref.split("/", 1)) is not None
+                if exists:
+                    out.append(cand)
+            elif self.direct_owner(rec) == ref:
+                out.append(cand)
         return out
 
     def owned_below(self, ref: str) -> list[str]:
@@ -178,8 +200,7 @@ class OwnersMixin:
         rt = rt or self.record_type_for_reading((rec or {}).get("resourceType") or "")
         if rt is None or not rt.owner or (not any_kind and rt.id not in self._package_content_types()):
             return None
-        for ref in self.owner_chain(rec, rt):
-            owner = self.records.read(*ref.split("/", 1))
+        for ref, owner in self.owners_up(rec, rt):
             prt = self.package_types().get((owner or {}).get("resourceType") or "")
             if prt is None:
                 continue

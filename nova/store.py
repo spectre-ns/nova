@@ -21,10 +21,11 @@ transaction and runs it again, a few times with a growing pause, when it was ``T
 that only write to the database (a block that also sends a message or writes a file must not run twice). A commit
 whose result is unknown is committed again, which MongoDB makes safe.
 
-A collection named in ``store.memoized`` (read on every write, written rarely: the hub's definitions) is read once
-in a transaction: a transaction reads one snapshot, so the same read gives the same rows until the transaction
-writes to that collection, which forgets what was read of it (as does an inner block undone). Outside a
-transaction every read goes to the database, where another process may have changed it.
+A collection named in ``store.memoized`` (read on every write, written rarely: the hub's definitions and settings) is read
+once in a transaction: a transaction reads one snapshot, so the same read gives the same rows until the transaction writes
+to that collection, which forgets what was read of it (as does an inner block undone). A collection named in
+``store.memoized_gets`` (the records) has only its reads of one document by its id kept so, since a write's checks read the
+same few again and again. Outside a transaction every read goes to the database, where another process may have changed it.
 """
 
 from __future__ import annotations
@@ -42,7 +43,7 @@ from datetime import datetime, timezone
 import gridfs
 import pymongo
 from pymongo import ReturnDocument
-from pymongo.errors import DuplicateKeyError, PyMongoError
+from pymongo.errors import BulkWriteError, DuplicateKeyError, PyMongoError
 from pymongo.read_concern import ReadConcern
 from pymongo.write_concern import WriteConcern
 
@@ -144,7 +145,14 @@ class Collection:
     @_guarded
     def get(self, _id) -> dict | None:
         with self.store.lock:
-            return self.c.find_one({"_id": _id}, session=self.store.session())
+            memo = self.store._memo_of(self.name, gets=True)
+            key = ("get", _id)
+            if memo is not None and key in memo:
+                return copy.deepcopy(memo[key])
+            row = self.c.find_one({"_id": _id}, session=self.store.session())
+            if memo is not None:
+                memo[key] = copy.deepcopy(row)
+            return row
 
     def exists(self, flt: dict | None = None) -> bool:
         return self.find_one(flt, fields=["_id"]) is not None
@@ -189,6 +197,25 @@ class Collection:
             self.store._dup(lambda: self.c.insert_one(doc, session=self.store.session()))
             self.store._log(self.name, [(doc["_id"], None)])
         return doc
+
+    @_guarded
+    def insert_many(self, docs: list[dict]) -> list[dict]:
+        """``insert`` of several documents in one round trip: one that is a duplicate refuses them all in a transaction, where the
+        block undoes the rest."""
+        if not docs:
+            return docs
+        if any("_id" not in d for d in docs):
+            raise ValueError(f"a document for {self.name} needs an _id")
+        with self.store.lock:
+            self.store._wrote(self.name)
+            try:
+                self.store._dup(lambda: self.c.insert_many(docs, session=self.store.session()))
+            except BulkWriteError as exc:
+                if any(e.get("code") == 11000 for e in (exc.details or {}).get("writeErrors", [])):
+                    raise DuplicateKey(str(exc)) from None
+                raise
+            self.store._log(self.name, [(d["_id"], None) for d in docs])
+        return docs
 
     @_guarded
     def update(self, flt: dict, ops: dict, *, many: bool = False, upsert: bool = False) -> int:
@@ -310,6 +337,7 @@ class Store:
         self._token = f"{_HOST}:{os.getpid()}:{secrets.token_hex(6)}"
         self._lease_ms = None
         self.memoized: set[str] = set()  # collections read once in a transaction (see the module's notes)
+        self.memoized_gets: set[str] = set()  # collections whose reads of one document by its id are memoized, and no others
         self.on_write: list = []  # called with the name of each collection written (or put back by a rollback), in the writing thread
         self._memo: dict[str, dict] | None = None  # the open transaction's reads of them: {collection: {read: rows}}
 
@@ -375,10 +403,12 @@ class Store:
     def logging(self) -> bool:
         return bool(self._undo) and self._owner == threading.get_ident()
 
-    def _memo_of(self, coll: str) -> dict | None:
+    def _memo_of(self, coll: str, gets: bool = False) -> dict | None:
         """What the open transaction has read of ``coll``, when it is memoized and this thread's transaction is open:
-        the reads to give again. None: read the database."""
-        if self._memo is None or coll not in self.memoized or self._owner != threading.get_ident():
+        the reads to give again. ``gets``: for the read of one document by its id, which a collection in ``memoized_gets``
+        has memoized too. None: read the database."""
+        if self._memo is None or self._owner != threading.get_ident() \
+                or not (coll in self.memoized or (gets and coll in self.memoized_gets)):
             return None
         return self._memo.setdefault(coll, {})
 

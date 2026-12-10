@@ -268,7 +268,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.state_dir = Path(state_dir) if state_dir else None
         # the organization's database (NOVA_DATABASE); a hub with no state directory gets a scratch one
         self.db = open_database() if self.state_dir else open_database(database=f"nova_{secrets.token_hex(6)}")
-        self.db.memoized |= {t for t, _ in self.KINDS.values()}  # every write reads them: once in a transaction
+        self.db.memoized |= {t for t, _ in self.KINDS.values()} | {"settings"}  # every write reads them: once in a transaction
+        self.db.memoized_gets |= {"records"}  # a write's checks read the same few records (what owns it, what it sits under) again and again
         self.db.on_write.append(self._definition_written)  # a request that writes one reads them afresh from then on
         self.track = Track(self.db, hub_secret(self.state_dir), anchors_for(self.state_dir))
         self.track.barred = self.web_barred  # the bottom of the isolation of agents with internet access
@@ -1421,13 +1422,19 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def resolve_ref(self, ref: str | None) -> str | None:
         """The record a reference names, as ``Type/id`` of its own type: one naming a type above it (``Party/7f3a``
         for a person) finds the record of that id in the type's family. None: there is none."""
+        return self.resolve_record(ref)[0]
+
+    def resolve_record(self, ref: str | None) -> tuple[str | None, dict | None]:
+        """``resolve_ref`` and the record it found, so a caller that reads it next does not read it twice: ``(ref, record)``,
+        or ``(None, None)`` when there is none."""
         if not isinstance(ref, str) or "/" not in ref:
-            return None
+            return None, None
         t, rid = ref.split("/", 1)
         for k in (t, *(x for x in self.family(t) if x != t)):
-            if self.records.read(k, rid) is not None:
-                return f"{k}/{rid}"
-        return None
+            rec = self.records.read(k, rid)
+            if rec is not None:
+                return f"{k}/{rid}", rec
+        return None, None
 
     @property
     def following(self):
@@ -6912,12 +6919,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         from .records import fold
         ref = f"{rt.id}/{rec['id']}"
         self.db.links.delete({"from_ref": ref, "hand": {"$ne": True}})  # links made by hand are not in the record
-        for rel, to in sorted(set(schema.links(rt, rec)) | set(self.mention_links(rt, rec))):
-            self.db.links.insert({"_id": f"{ref}|{rel}|{to}", "from_ref": ref, "rel": rel, "to_ref": to})
+        self.db.links.insert_many([{"_id": f"{ref}|{rel}|{to}", "from_ref": ref, "rel": rel, "to_ref": to}
+                                   for rel, to in sorted(set(schema.links(rt, rec)) | set(self.mention_links(rt, rec)))])
         self.db.mention_names.delete({"from_ref": ref})
-        for key in sorted({fold(t).strip() for t in self.mention_targets(rt, rec)
-                           if not t.startswith("work:") and not schema.REF_TEXT.fullmatch(t)} - {""}):
-            self.db.mention_names.insert({"_id": f"{ref}|{key}", "from_ref": ref, "type": rt.id, "key": key})
+        self.db.mention_names.insert_many([
+            {"_id": f"{ref}|{key}", "from_ref": ref, "type": rt.id, "key": key}
+            for key in sorted({fold(t).strip() for t in self.mention_targets(rt, rec)
+                               if not t.startswith("work:") and not schema.REF_TEXT.fullmatch(t)} - {""})])
 
     def create_record(self, member: dict, rtype: str, data: dict, *, cause: int | None = None,
                       run_id: str | None = None, overbook: str | None = None, start_workflow: bool = True,

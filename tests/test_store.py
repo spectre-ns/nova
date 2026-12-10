@@ -91,6 +91,44 @@ def test_a_memoized_collection_is_read_once_in_a_transaction_and_again_after_it_
     assert store.defs.find_one({"_id": "a"})["v"] == 5
 
 
+def test_a_memoized_collection_s_documents_read_by_id_are_the_snapshot_s_until_it_is_written_and_a_copy_each_time(store):
+    """A collection in ``memoized_gets`` (the records) keeps only what was read of one document by its id: the same document
+    again in a transaction is the same one, a copy the caller may change, until the transaction writes to that collection
+    (or undoes a block that did). Another collection, and a read outside a transaction, go to the database."""
+    store.memoized_gets.add("defs")
+    store.defs.insert({"_id": "a", "v": {"n": 1}})
+    store.items.insert({"_id": "i", "v": 1})
+    with store:
+        mine = store.defs.get("a")
+        mine["v"]["n"] = 99   # the caller's own copy
+        assert store.defs.get("a") == {"_id": "a", "v": {"n": 1}} and store.defs.get("nope") is None
+        store.defs.update({"_id": "a"}, {"$set": {"v": {"n": 2}}})
+        assert store.defs.get("a")["v"]["n"] == 2
+        with pytest.raises(RuntimeError):
+            with store:
+                store.defs.update({"_id": "a"}, {"$set": {"v": {"n": 3}}})
+                assert store.defs.get("a")["v"]["n"] == 3
+                raise RuntimeError("undone")
+        assert store.defs.get("a")["v"]["n"] == 2
+        store.items.update({"_id": "i"}, {"$set": {"v": 2}})
+        assert store.items.get("i")["v"] == 2   # not a memoized collection: always read
+
+
+def test_insert_many_refuses_a_duplicate_and_is_undone_with_its_block(store):
+    store.recs.insert({"_id": "r0"})
+    with pytest.raises(DuplicateKey):
+        with store:
+            store.recs.insert_many([{"_id": "r1"}, {"_id": "r0"}])
+    assert [d["_id"] for d in store.recs.find()] == ["r0"]
+    assert store.recs.insert_many([]) == []
+    with pytest.raises(RuntimeError):
+        with store:
+            store.recs.insert_many([{"_id": "r2"}, {"_id": "r3"}])
+            assert store.recs.count() == 3
+            raise RuntimeError("undone")
+    assert [d["_id"] for d in store.recs.find()] == ["r0"]
+
+
 def test_queries_sort_page_count_and_compare_and_set(store):
     for i, (t, w) in enumerate([("P", ["helene", "cote"]), ("P", ["ellen"]), ("Q", ["helene"])]):
         store.recs.insert({"_id": f"r{i}", "type": t, "words": w, "v": 1, "at": f"2026-01-0{i + 1}"})

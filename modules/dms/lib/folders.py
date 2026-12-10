@@ -116,10 +116,11 @@ def _may_read(hub, actor: dict, ref: str, rec: dict) -> bool:
 
 
 # ------------------------------------------------------------------------------------------------ the tree to make again
-def _read_use(hub, actor, tpl: str, gaps: list[str]):
+def _read_use(hub, actor, tpl: str, gaps: list[str], released: dict | None = None):
     """The template as it was released: ``(nodes, versions, info)``: each content's data as the release pinned it, the
-    version pinned, and ``released_revision``'s answer; ``None`` for nodes when it cannot be read (the reason is in gaps)."""
-    info, why = released_revision(hub, actor, tpl)
+    version pinned, and ``released_revision``'s answer (``released``: the answer the caller has just got for the same
+    reader, which is not worked out again); ``None`` for nodes when it cannot be read (the reason is in gaps)."""
+    info, why = (released, "") if released is not None else released_revision(hub, actor, tpl)
     if info is None:
         gaps.append(why)
         return None, {}, None
@@ -189,13 +190,15 @@ def _in(container: str) -> dict:
 
 
 def copy_tree(hub, actor, source: str, into: str, *, keeper: str | None = None, mode: str = "use",
-              run_id: str | None = None, comment: bool = True, reader: dict | None = None) -> dict:
+              run_id: str | None = None, comment: bool = True, reader: dict | None = None,
+              released: dict | None = None) -> dict:
     """Make the tree of ``source`` again in ``into``. ``mode``: ``use`` (``source`` is a template: its last released
     revision, as released) or ``from-folder`` (``source`` is a folder: as it stands). ``keeper``: whoever holds what is
     made, who keeps each document. ``run_id``: the run that makes it (the fields it writes belong to a workflow). Returns
     ``{"made": [refs], "found": n already there, "folders": n, "documents": n, "to_fill": [refs], "gaps": [words],
     "revision": the template's revision used, "from": the template's key}``; ``gaps`` is also written on ``into`` as a
-    comment (``comment``) when anyone who writes comments made it."""
+    comment (``comment``) when anyone who writes comments made it. ``released``: what ``released_revision`` has just said of
+    the template for the same ``reader`` (checking a release reads the whole template, so the caller that has done it says so)."""
     if mode not in MODES:
         raise ValueError(f"copy_tree: mode is one of {', '.join(MODES)}, not {mode!r}")
     reader = reader or actor
@@ -203,7 +206,7 @@ def copy_tree(hub, actor, source: str, into: str, *, keeper: str | None = None, 
     result = {"made": [], "found": 0, "folders": 0, "documents": 0, "to_fill": [], "gaps": gaps, "revision": None,
               "from": _name(hub, source)}
     if mode == "use":
-        nodes, versions, info = _read_use(hub, reader, source, gaps)
+        nodes, versions, info = _read_use(hub, reader, source, gaps, released)
         if info:
             result["revision"], result["from"] = info["revision"], info["key"]
     else:
@@ -389,12 +392,13 @@ def _starter(hub, run: dict, actor: dict) -> dict:
         return actor
 
 
-def act_use_template(engine, run, step, params, actor):
+def act_use_template(engine, run, step, params, actor, released: dict | None = None):
     """``dms.use-template``: make a document package in ``where`` (a document space or a folder), titled ``title`` and held
     by ``keeper``, from the released template (the run's record, or ``template``): its folders and documents as it was
     last released, made again as new drafts, each said to be made from it. A template with no released revision, or
     one that cannot be read, makes the package empty and says why in its ``gaps``. Filling Word and Excel fields is a
-    later step: the files made from a ``.dotx`` or ``.xltx`` are marked to be filled."""
+    later step: the files made from a ``.dotx`` or ``.xltx`` are marked to be filled. ``released``: ``released_revision``'s answer
+    for the template and the one who starts the run, when the caller has just got it (``_make_package``)."""
     hub = engine.hub
     tpl = _ref(params.get("template") or run.get("record"))
     where, title = _where(hub, params.get("where")), str(params.get("title") or "").strip()
@@ -408,11 +412,12 @@ def act_use_template(engine, run, step, params, actor):
     reader = _starter(hub, run, actor)
     if not _may_read(hub, reader, tpl, hub.records.read(*tpl.split("/", 1)) or {}):
         raise ValueError(f"{_name(hub, tpl)} cannot be read by the one using it, so nothing is made from it.")
-    info, _why = released_revision(hub, reader, tpl)
+    info = released or released_revision(hub, reader, tpl)[0]
     package, made_now = _make_or_find(hub, actor, "DocumentPackage", where, title, tpl, {
         "keeper": keeper, **({"made_from_revision": info["revision"]} if info and info["revision"] is not None else {})},
         run["id"], "package")
-    result = copy_tree(hub, actor, tpl, package, keeper=keeper, mode="use", run_id=run["id"], reader=reader)
+    result = copy_tree(hub, actor, tpl, package, keeper=keeper, mode="use", run_id=run["id"], reader=reader,
+                       released=info)
     if result["gaps"]:
         rec = hub.records.read(*package.split("/", 1))
         hub.update_record(actor, package, {**rec, "gaps": _gap_text(result["gaps"])}, run_id=run["id"])
@@ -583,7 +588,8 @@ def _make_package(engine, run, step, params, actor, ref: str, rec: dict) -> tupl
     found = _find_package(hub, where, tpl, title, ref, str(params.get("link") or ""))
     if found:
         return found, []
-    made = act_use_template(engine, as_keeper, step, {"template": tpl, "where": where, "title": title, "keeper": keeper}, actor)
+    made = act_use_template(engine, as_keeper, step, {"template": tpl, "where": where, "title": title, "keeper": keeper}, actor,
+                            released=info)   # the release was just checked for this reader: it is not read back again
     return str(made["package"]), list(made.get("gaps") or [])
 
 
