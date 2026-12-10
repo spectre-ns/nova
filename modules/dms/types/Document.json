@@ -82,10 +82,15 @@
       "by": "workflow"
     },
     {
-      "remark": "name: the core Page's text, narrowed to its label here: the document's own words beside its file",
+      "remark": [
+        "name: the core Page's text, narrowed to its label here: the document's own words beside its file",
+        "live: a kind of document laid out as a page (layout = \"page\") is edited together, in the live editor with the @ list;",
+        "a document is not edited while it is in review, released, retiring or superseded (lifecycle.locked), in the editor as anywhere"
+      ],
       "name": "body",
       "label": "Body",
-      "type": "markdown"
+      "type": "markdown",
+      "live": true
     },
     {
       "remark": "office: edited in the office suite (Collabora): each save is a new version of the document",

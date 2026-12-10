@@ -42,3 +42,33 @@ def test_the_upgrade_carries_old_statuses_and_owners_across(dms):
     rec = hub.records.read("Document", old["id"])
     assert (rec["status"], rec.get("keeper"), "owner" in rec) == ("released", "rana", False)
     assert hub.engine.runs(record=ref) and me
+
+
+def test_a_controlled_document_s_body_is_edited_live_while_it_is_a_draft_and_is_locked_in_review_and_released(dms):
+    from nova import ot
+    from nova.hub import Denied
+    from nova.live import live_of
+    hub, live = dms, live_of(dms)
+    rana = M(hub, "rana")
+    assert hub.record_type("Document").field("body")["live"] is True
+
+    def ins(text, words):
+        return [ot.u16len(text), words]
+
+    d = make_doc(hub, rana, {"title": "Handwashing", "keeper": "rana", "body": "Wash."})
+    ref = f"Document/{d['id']}"
+    got = live.join(rana, ref, "body")
+    assert got["mode"] == "edit" and not got.get("why")
+    assert live.submit(rana, ref, "body", "rana-1-aaaa", got["seq"], ins(got["text"], " Twice."))["seq"] == 1
+    hub.update_record(rana, ref, {"status": "review"})        # in review the words are what is being reviewed: not edited
+    seen = live.join(rana, ref, "body")
+    assert seen["mode"] == "watch" and seen["why"]
+    with pytest.raises(Denied):
+        live.submit(rana, ref, "body", "rana-2-bbbb", 1, ins("Wash. Twice.", " More."))
+    from dmstree import decide
+    decide(hub, ref, "approve", "dr-amara", workflow="dms-document", step="approve")
+    assert hub.records.read("Document", d["id"])["status"] == "released"
+    done = live.join(rana, ref, "body")
+    assert done["mode"] == "watch" and "released" in done["why"]
+    with pytest.raises(Denied):
+        live.submit(rana, ref, "body", "rana-3-cccc", 1, ins("Wash. Twice.", " More."))
