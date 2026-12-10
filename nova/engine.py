@@ -1388,7 +1388,10 @@ class Engine:
         """The state the next pass takes its record up in, when that is not where the workflow starts: a record sent
         back to a state in the middle of the lifecycle (an automation's ``on_fail`` naming the state it was moving
         from, so the person who decided is asked again) is walked on from that state with its work, not sent back
-        to the start edge's state. None for a record back at the start, or in a state with no work of its own."""
+        to the start edge's state. Only after an ``on_fail`` (a loop the workflow's own start edge sends on, a send-back,
+        is walked from that edge as ever). None for a record back at the start, or in a state with no work of its own."""
+        if not any((st or {}).get("failed_over") for st in (run.get("steps") or {}).values()):
+            return None
         wf, _ = self.hub.workflow(run["workflow_id"], run["version"])
         shape = wf.shape or {}
         if not rt.lifecycle or not shape.get("states"):
