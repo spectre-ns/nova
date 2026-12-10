@@ -305,18 +305,18 @@ def test_office_buttons_only_when_collabora_is_set_up(docs, mock_cool, monkeypat
     path = "/records/" + ref
     monkeypatch.delenv("NOVA_COLLABORA_URL", raising=False)
     page = _page(App(hub, dev=True), path)[2].decode()
-    assert "Visitors.odt" in page and "Edit together" not in page and "New document" not in page
+    assert "Visitors.odt" in page and ">Edit together<" not in page and "New document" not in page
     assert _page(App(hub, dev=True), f"/wopi/files/{'0' * 40}?access_token=x")[0] == 404
 
     monkeypatch.setenv("NOVA_COLLABORA_URL", "http://127.0.0.1:9")  # set, but unreachable
-    assert "Edit together" not in _page(App(hub, dev=True), path)[2].decode()
+    assert ">Edit together<" not in _page(App(hub, dev=True), path)[2].decode()
 
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
     monkeypatch.setenv("NOVA_WOPI_BASE", "http://172.17.0.1:8204")
     app = App(hub, dev=True)
     page = _page(app, path)[2].decode()
-    assert "Edit together" in page and ">Open<" in page
-    assert "Edit together" not in _page(app, path, "jo")[2].decode()  # a reader only opens it
+    assert ">Edit together<" in page and ">Open<" in page
+    assert ">Edit together<" not in _page(app, path, "jo")[2].decode()  # a reader only opens it
     code, headers, editor = _page(app, f"{path}/office/file/{blob}")
     editor = editor.decode()
     assert code == 200 and f"frame-src {mock_cool}" in headers["Content-Security-Policy"]
