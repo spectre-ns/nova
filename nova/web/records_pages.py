@@ -2827,7 +2827,8 @@ class RecordPages:
                 f'<dt>Last changed</dt><dd>{self._at(m.get("lastUpdated", ""))}</dd></dl></section></div>')
 
     IMAGES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
-    OFFICE_VIEWED = {"docx", "xlsx", "pptx", "odt", "ods", "odp"}  # an office file shown in the page when Collabora is set up
+    OFFICE_VIEWED = {"docx", "xlsx", "pptx", "odt", "ods", "odp",
+                     "dotx", "xltx", "potx", "ott", "ots", "otp"}  # an office file (templates too) shown in the page when Collabora is set up
 
     def files_html(self, me, rt, rec: dict, ref: str, unseen=()) -> str:
         """The record's files, shown in its page: a PDF in a frame (the file's own address, which serves a PDF inline),

@@ -5,6 +5,7 @@ import base64
 import io
 import json
 import random
+import sys
 import threading
 import time
 import urllib.parse
@@ -323,6 +324,26 @@ def test_office_buttons_only_when_collabora_is_set_up(docs, mock_cool, monkeypat
     assert 'name="access_token"' in editor and 'name="access_token_ttl"' in editor
     assert "WOPISrc=http%3A%2F%2F172.17.0.1%3A8204%2Fwopi%2Ffiles%2F" in editor
     assert "permission=readonly" in _page(app, f"{path}/office/file/{blob}?view=1")[2].decode()
+
+
+def test_an_office_template_is_viewed_in_the_page_like_a_document(docs, monkeypatch):
+    """A .dotx (Collabora's discovery offers it a view) shows in the record's page in the embedded office frame, with
+    the Open button; without a view action it is only a download box."""
+    hub, _, _ = docs
+    extra = '<app name="writer-template"><action ext="dotx" name="view" urlsrc="http://collabora.internal:9980/browser/x/cool.html?"/></app>'
+    monkeypatch.setattr(sys.modules[__name__], "DISCOVERY", DISCOVERY.replace("</net-zone>", extra + "</net-zone>"))
+    httpd = _discovery_server()
+    try:
+        monkeypatch.setenv("NOVA_COLLABORA_URL", f"http://127.0.0.1:{httpd.server_port}")
+        rana = M(hub, "rana")
+        from test_dms_templates import brief  # a Word template the document control accepts
+        att = hub.add_file(rana, "Document", brief(), "Letter.dotx", cool.mime_of("dotx"))
+        rec = make_doc(hub, rana, {"title": "Letter template", "keeper": "rana", "file": att, "template": True})
+        page = _page(App(hub, dev=True), f"/records/Document/{rec['id']}")[2].decode()
+        assert 'class="doc-frame doc-office"' in page and f"/office/file/{att['blob']}?view=1&amp;embed=1" in page
+        assert ">Open<" in page and "comes with Collabora" not in page
+    finally:
+        httpd.shutdown()
 
 
 def test_collabora_opens_in_the_theme_nova_shows(docs, mock_cool, monkeypatch):

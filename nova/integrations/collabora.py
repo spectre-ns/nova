@@ -58,7 +58,7 @@ from dataclasses import dataclass, field
 
 # Formats the record page offers to open, when discovery has an action for them.
 OFFICE_EXTENSIONS = {"odt", "ods", "odp", "odg", "docx", "xlsx", "pptx", "doc", "xls", "ppt", "rtf", "csv", "txt",
-                     "dotx", "xltx"}
+                     "dotx", "xltx", "potx", "ott", "ots", "otp"}
 _MIME = {
     "odt": "application/vnd.oasis.opendocument.text",
     "ods": "application/vnd.oasis.opendocument.spreadsheet",
@@ -69,6 +69,10 @@ _MIME = {
     "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     "dotx": "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
     "xltx": "application/vnd.openxmlformats-officedocument.spreadsheetml.template",
+    "potx": "application/vnd.openxmlformats-officedocument.presentationml.template",
+    "ott": "application/vnd.oasis.opendocument.text-template",
+    "ots": "application/vnd.oasis.opendocument.spreadsheet-template",
+    "otp": "application/vnd.oasis.opendocument.presentation-template",
     "csv": "text/csv", "txt": "text/plain",
 }
 _BY_MIME = {v: k for k, v in _MIME.items()}
