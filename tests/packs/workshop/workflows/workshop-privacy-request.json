@@ -1,0 +1,175 @@
+{
+  "id": "workshop-privacy-request",
+  "title": "Customer asks to withhold information",
+  "record": "Consent",
+  "summary": [
+    "One directive, from asked for to in force or refused: the customer's request is this workflow's record (a consent",
+    "directive, about the customer), and its status is where the work is. It stops once, requested, while the privacy",
+    "officer reviews it; the officer puts it in force or refuses it. Nothing is withheld until it is in force.",
+    "",
+    "A customer asks the organization to limit who sees part of their file, or withdraws their consent to its use or disclosure",
+    "(PIPEDA). Whoever hears the request writes it down in the customer's words; the privacy officer (the workshop manager)",
+    "records the consent directive: what is withheld and who is still allowed. From then on the history says \"information",
+    "withheld at the customer's request\" to everyone else, agents included; a technician or assistant can open it in an emergency",
+    "with a reason, which the privacy officer reviews. The customer is told what was recorded and what it can mean for their",
+    "care. To lift or change it later, the privacy officer edits the directive on the customer's page.",
+    ""
+  ],
+  "trigger": {
+    "starters": [
+      "workshop-front-desk",
+      "workshop-assistant",
+      "workshop-technician",
+      "workshop-manager",
+      "workshop-director"
+    ]
+  },
+  "new_record": {
+    "remark": "Started on the customer, the run files the request, in their words: a directive asked for, not yet in force.",
+    "status": "requested",
+    "received": "{{run.today}}",
+    "request": "{{input.request}}"
+  },
+  "input": [
+    {
+      "name": "request",
+      "type": "text",
+      "label": "What the customer asks, in their words",
+      "required": true,
+      "help": "what they want withheld (a result, their confidential notes, everything service) and from whom"
+    }
+  ],
+  "start": {
+    "remark": [
+      "Written as the directive's states (where it stops, and the work done there) and the edges between them (what the",
+      "privacy officer chose, with the automations that run on the way). See nova/states.py."
+    ],
+    "to": "requested",
+    "label": "Asked for"
+  },
+  "state": [
+    {
+      "id": "requested",
+      "label": "Requested",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "directive",
+          "title": "Record the customer's consent directive",
+          "kind": "task",
+          "role": "workshop-manager",
+          "persons_only": true,
+          "due": "2d",
+          "escalate_to": "workshop-director",
+          "context": ["record:workshop-demographics", "record:workshop-privacy", "input.request"],
+          "instructions": [
+            "Check the request is the customer's own (or their substitute decision-maker's). If it is not, or the",
+            "law does not let the organization withhold what is asked, refuse it and say why in what the customer is told. Otherwise",
+            "say what is withheld (by kind of information) and who still sees it, and put it in force. A record that must be",
+            "withheld on its own can be added on the directive afterwards, from the customer's page. Tell the customer that the people",
+            "caring for them may not see it, that an emergency may still open it (and that each such access is reviewed), and that",
+            "they can lift it at any time."
+          ],
+          "fields": [
+            {
+              "name": "withhold",
+              "label": "Withhold these kinds of information",
+              "type": "list",
+              "help": "one a line: service, intake, visits, correspondence, billing (needed to put it in force)"
+            },
+            {
+              "name": "allow_roles",
+              "label": "Still allowed: roles",
+              "type": "list",
+              "help": "one a line, e.g. technician; leave empty for nobody"
+            },
+            {
+              "name": "told",
+              "label": "What the customer was told",
+              "type": "text",
+              "required": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "active",
+      "label": "In force",
+      "tone": "done"
+    },
+    {
+      "id": "refused",
+      "label": "Refused",
+      "tone": "done"
+    }
+  ],
+  "edge": [
+    {
+      "id": "put-in-force",
+      "label": "Put in force",
+      "from": "requested",
+      "to": "active",
+      "do": [
+        {
+          "id": "save",
+          "title": "Put the directive in force",
+          "action": "record.update",
+          "params": {
+            "set": {
+              "withhold_classes": "{{directive.withhold}}",
+              "allow_roles": "{{directive.allow_roles}}",
+              "told": "{{directive.told}}"
+            }
+          }
+        },
+        {
+          "id": "confirm",
+          "title": "Confirm to the customer",
+          "action": "message.send",
+          "params": {
+            "channel": "customer-portal",
+            "to": "{{run.subject}}",
+            "subject": "Your request about your service information",
+            "body": [
+              "We have recorded your request to limit who sees part of your service information. {{directive.told}}",
+              "You can change or lift it at any time by calling the office."
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "refuse",
+      "label": "Refuse",
+      "from": "requested",
+      "to": "refused",
+      "do": [
+        {
+          "id": "refuse",
+          "title": "Refuse the request",
+          "action": "record.update",
+          "params": {
+            "set": {
+              "told": "{{directive.told}}"
+            }
+          }
+        },
+        {
+          "id": "tell-refused",
+          "title": "Tell the customer it was refused",
+          "action": "message.send",
+          "params": {
+            "channel": "customer-portal",
+            "to": "{{run.subject}}",
+            "subject": "Your request about your service information",
+            "body": [
+              "We could not record your request to limit who sees part of your service information. {{directive.told}}",
+              "Please call the office if you have questions."
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

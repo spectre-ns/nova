@@ -225,30 +225,40 @@ class Pack:
         None, and the core shows the type's ``fact = true`` fields. A module answers for the subject types it
         defines and the organization for the rest, so the first answer wins. ``today`` (the organization's date) and
         ``is_a`` (the hub's) go to a ``facts`` that takes them."""
-        for part in [*self.modules, self]:
-            fn = getattr(part.module, "facts", None) if part.module else None
-            if fn:
-                try:
-                    found = fn(rec, **taken(fn, today=today, is_a=is_a))
-                    if found is not None:
-                        return found
-                except Exception:  # cosmetic, like summaries
-                    pass
+        for fn in self._code_fns("facts"):
+            try:
+                found = fn(rec, **taken(fn, today=today, is_a=is_a))
+                if found is not None:
+                    return found
+            except Exception:  # cosmetic, like summaries
+                pass
         return None
 
     def summarize(self, rec: dict, is_a=None) -> str | None:
         """A record's name, when a module's or the organization's code gives one (``summarize``); else None, and the
         core names it from its type's ``title``. ``is_a`` (the hub's) goes to a ``summarize`` that takes it."""
-        for part in [*self.modules, self]:  # a module summarizes its own types; the organization the rest
-            fn = getattr(part.module, "summarize", None) if part.module else None
-            if fn:
-                try:
-                    text = fn(rec, **taken(fn, is_a=is_a))
-                    if text:
-                        return text
-                except Exception:  # a summary is cosmetic; never let it break a page
-                    pass
+        for fn in self._code_fns("summarize"):  # a module summarizes its own types; the organization the rest
+            try:
+                text = fn(rec, **taken(fn, is_a=is_a))
+                if text:
+                    return text
+            except Exception:  # a summary is cosmetic; never let it break a page
+                pass
         return None
+
+    def _code_fns(self, name: str) -> list:
+        """The ``facts`` or ``summarize`` functions of the code, each module's first, then the organization's own: its
+        pack's code, and the scripts of an overlay (a script may define either one)."""
+        fns = []
+        for part in [*self.modules, self]:
+            fn = getattr(part.module, name, None) if part.module else None
+            if fn:
+                fns.append(fn)
+        for script in vars(self.scripts).values() if self.scripts is not None else ():
+            fn = getattr(script, name, None)
+            if callable(fn):
+                fns.append(fn)
+        return fns
 
     def check_workflow(self, wf) -> list[str]:
         """Pack-level checks of a parsed workflow (roles, skills, actions, data classes exist)."""

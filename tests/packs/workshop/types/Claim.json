@@ -1,0 +1,73 @@
+{
+  "remark": "A claim to MSI or an insurer.",
+  "id": "Claim",
+  "key": "CLM",
+  "label": "Claim",
+  "plural": "Claims",
+  "data_class": "workshop-billing",
+  "strict": true,
+  "date": "created",
+  "active": "record.status == 'active'",
+  "part_of": "customer",
+  "order": 125,
+  "summary": "A claim to MSI or an insurer.",
+  "field": [
+    {
+      "name": "status",
+      "type": "choice",
+      "choices": ["active", "cancelled", "draft", "entered-in-error"],
+      "required": true
+    },
+    {
+      "name": "type",
+      "type": "object"
+    },
+    {
+      "name": "use",
+      "type": "choice",
+      "choices": ["claim", "preauthorization", "predetermination"]
+    },
+    {
+      "name": "customer",
+      "type": "reference",
+      "target": ["Customer"],
+      "rel": "subject",
+      "required": true
+    },
+    {
+      "name": "created",
+      "type": "datetime"
+    },
+    {
+      "name": "provider",
+      "type": "reference",
+      "target": ["Practitioner"],
+      "rel": "provider"
+    },
+    {
+      "name": "priority",
+      "type": "object"
+    },
+    {
+      "name": "insurance",
+      "type": "list"
+    },
+    {
+      "name": "fault",
+      "type": "list"
+    },
+    {
+      "name": "item",
+      "label": "Items",
+      "type": "list"
+    },
+    {
+      "name": "total",
+      "type": "object"
+    },
+    {
+      "name": "identifier",
+      "type": "list"
+    }
+  ]
+}

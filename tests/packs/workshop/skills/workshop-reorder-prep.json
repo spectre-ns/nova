@@ -1,0 +1,86 @@
+{
+  "id": "workshop-reorder-prep",
+  "title": "Prepare a parts reorder",
+  "instructions": [
+    "Prepare the reorder request for the technician to decide. From the history, find the part's current (active)",
+    "parts order: give its reference (PartsOrder/<id>) as current_order, and copy its setting and directions, quantity,",
+    "unit, repeats and days' supply exactly as written there; never invent or change them. Say when it was last ordered",
+    "and by whom, and the last visit. If there is no active parts order for it, say so (found_in_history false, no",
+    "current_order). Say whether the customer is due for a visit",
+    "(no visit in the last 12 months, or the parts order says a review is due). List anything the technician should know:",
+    "hazards that mention the part, a recent abnormal result related to it, a setting that does not match the request,",
+    "and any other reorder work on the same part: another reorder request still open (\"Another reorder request for this",
+    "part is open: PartsOrder/<id>\") or an order for it issued today (\"This part was already ordered",
+    "today: PartsOrder/<id>\"). An answer that leaves one of those out is refused.",
+    "Do not recommend reordering or declining; the technician decides.",
+    ""
+  ],
+  "output": [
+    {
+      "name": "part",
+      "type": "string",
+      "required": true,
+      "help": "the part and setting as currently ordered"
+    },
+    {
+      "name": "found_in_history",
+      "type": "boolean",
+      "help": "true when the history has a current parts order for it"
+    },
+    {
+      "name": "current_order",
+      "type": "string",
+      "help": "the active parts order being reordered, as PartsOrder/<id>; empty when there is none"
+    },
+    {
+      "name": "dosage",
+      "type": "string",
+      "help": "directions as on the current order, e.g. 1 piece per service"
+    },
+    {
+      "name": "quantity",
+      "type": "number",
+      "min": 0,
+      "help": "quantity per fill, as on the current order"
+    },
+    {
+      "name": "unit",
+      "type": "string",
+      "help": "the unit of the quantity, e.g. piece"
+    },
+    {
+      "name": "repeats",
+      "type": "number",
+      "min": 0,
+      "help": "number of repeats allowed, as on the current order"
+    },
+    {
+      "name": "days_supply",
+      "type": "number",
+      "min": 0,
+      "help": "days each fill lasts, as on the current order"
+    },
+    {
+      "name": "last_ordered",
+      "type": "date"
+    },
+    {
+      "name": "last_visit",
+      "type": "date"
+    },
+    {
+      "name": "due_for_visit",
+      "type": "boolean"
+    },
+    {
+      "name": "concerns",
+      "type": "list",
+      "help": "what the technician should know, one item each"
+    },
+    {
+      "name": "summary",
+      "type": "text",
+      "required": true
+    }
+  ]
+}

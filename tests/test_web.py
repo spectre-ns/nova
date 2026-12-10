@@ -3348,7 +3348,7 @@ def test_a_records_history_is_fetched_alone_and_answers_304_until_something_chan
     the journey could have (a step of its work, a write of the record; never a view), so a page that keeps asking
     is answered 304. Live (``data-live``, a Refresh link) only while something is going on that no one here is
     doing; busy (``data-busy``) while a job is in the queue or under way. Refused as the page is."""
-    from test_clinic_records import LAB, _pat
+    from workshop_shapes import LAB, _pat
     hub.jobs_async = True  # as under ``nova serve``: the range check is a job
     run = hub.engine.start(M(hub, "lab-feed"), "clinic-lab-result-review", record=_pat(hub), inputs=dict(LAB))
     ref = hub.engine.run(run["id"])["record"]

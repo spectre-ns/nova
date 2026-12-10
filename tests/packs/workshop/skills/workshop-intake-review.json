@@ -1,0 +1,44 @@
+{
+  "id": "workshop-intake-review",
+  "title": "Review new-customer paperwork",
+  "instructions": [
+    "Read the customer's registration and intake form. Check that the paperwork is complete: customer card number,",
+    "date of birth, a phone number or email, an emergency contact, current parts (or \"none\"), hazards (or \"none\"),",
+    "and consent to the organization's privacy notice.",
+    "",
+    "List what is missing in plain words the front desk can send to the customer. Flag anything a person should look at",
+    "before the customer is accepted, quoting the form: a stated urgent problem, a request to transfer from another",
+    "technician mid-repair, or answers that contradict each other. Do not judge the customer's equipment.",
+    ""
+  ],
+  "output": [
+    {
+      "name": "complete",
+      "type": "boolean",
+      "help": "yes when nothing required is missing"
+    },
+    {
+      "name": "missing",
+      "type": "list",
+      "help": "what the customer still needs to provide, one item per entry"
+    },
+    {
+      "name": "flags",
+      "type": "list",
+      "help": "things a person should look at, quoting the form"
+    },
+    {
+      "name": "urgency",
+      "type": "choice",
+      "choices": ["routine", "urgent"],
+      "required": true,
+      "help": "urgent when the customer says they have an urgent problem"
+    },
+    {
+      "name": "summary",
+      "type": "text",
+      "required": true,
+      "help": "two or three sentences for the front desk"
+    }
+  ]
+}

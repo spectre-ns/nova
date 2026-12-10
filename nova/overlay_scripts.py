@@ -21,7 +21,9 @@ so none runs twice, and an overlay installed afresh has none to run). The functi
 the rest of the scripts. ``OUTSIDE`` and ``UNREAD`` (they change what an agent may read unread) may be declared too, but
 only as literal tables, as a module's pack.py declares them: they are read from the bytes that are hashed, without running
 them, so the review (``nova overlay review``) and the checks on the overlay's workflows say what they are before any script
-runs; an ``UNREAD`` may name only an action the scripts give themselves. ``scripts/demo.py`` may define ``demo(hub)``, run by
+runs; an ``UNREAD`` may name only an action the scripts give themselves. A script may define ``summarize(rec)`` (a
+record's name, for a type that has no ``title``) and ``facts(rec)`` (a subject's headline facts), as a module's pack.py
+does. ``scripts/demo.py`` may define ``demo(hub)``, run by
 ``Hub.install(..., demo=True)`` after the base's and the modules' demos, and ``DEMO_REPLACES`` (module ids whose own
 demos it replaces). A script that defines none of these simply has helpers.
 """

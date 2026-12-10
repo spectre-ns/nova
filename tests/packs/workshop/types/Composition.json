@@ -1,0 +1,124 @@
+{
+  "remark": "A signed service note. Notes enter the history only once a technician signs them.",
+  "id": "Composition",
+  "key": "NOTE",
+  "label": "Note",
+  "plural": "Notes",
+  "data_class": "workshop-service",
+  "strict": true,
+  "date": "date",
+  "active": "record.status != 'entered-in-error'",
+  "order": 60,
+  "summary": "A signed service note. Notes enter the history only once a technician signs them.",
+  "part_of": "encounter",
+  "field": [
+    {
+      "name": "status",
+      "type": "choice",
+      "choices": ["preliminary", "final", "amended", "entered-in-error"],
+      "required": true
+    },
+    {
+      "name": "type",
+      "label": "Kind of note (coded)",
+      "type": "object",
+      "advanced": true,
+      "help": "CodeableConcept, e.g. {text: \"Visit note\"}"
+    },
+    {
+      "name": "note_type",
+      "label": "Kind of note",
+      "path": "type.text",
+      "type": "string",
+      "help": "e.g. Visit note, Phone call"
+    },
+    {
+      "name": "title",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "date",
+      "type": "datetime"
+    },
+    {
+      "name": "subject",
+      "label": "Customer",
+      "type": "reference",
+      "target": ["Customer"],
+      "rel": "subject",
+      "required": true
+    },
+    {
+      "name": "encounter",
+      "label": "Visit",
+      "type": "reference",
+      "target": ["Visit"],
+      "rel": "encounter",
+      "required": true
+    },
+    {
+      "name": "author",
+      "label": "Authors (as JSON)",
+      "type": "list",
+      "required": true,
+      "advanced": true
+    },
+    {
+      "name": "authors",
+      "label": "Author",
+      "path": "author.*",
+      "type": "reference",
+      "target": ["Practitioner"],
+      "rel": "author"
+    },
+    {
+      "name": "attester",
+      "label": "Attested by (as JSON)",
+      "type": "list",
+      "advanced": true
+    },
+    {
+      "name": "section",
+      "label": "Sections (as JSON)",
+      "type": "list",
+      "advanced": true,
+      "help": "[{title, text}]: Subjective, Objective, Assessment, Plan, Follow-up"
+    },
+    {
+      "name": "body",
+      "label": "Text",
+      "path": "section.0.text",
+      "type": "text",
+      "help": "the note; a visit note's sections are written by the visit's own workflow (workshop-appointment-request)"
+    }
+  ],
+  "screen": [
+    {
+      "id": "note",
+      "on": ["create"],
+      "fields": ["subject", "title", "note_type", "date", "authors", "encounter", "body"]
+    }
+  ],
+  "lifecycle": {
+    "remark": "locked: a signed note changes only by amending it",
+    "field": "status",
+    "initial": "preliminary",
+    "locked": ["final", "entered-in-error"],
+    "transition": [
+      {
+        "from": ["preliminary"],
+        "to": "final",
+        "by": "workflow"
+      },
+      {
+        "from": ["final", "amended"],
+        "to": "amended"
+      },
+      {
+        "from": ["*"],
+        "to": "entered-in-error"
+      }
+    ]
+  }
+}
