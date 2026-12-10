@@ -21,7 +21,15 @@ NOVA = {"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}  
 
 
 def office(ext: str, words: str = "Hello") -> bytes:
-    """A Word or Excel file (or its template) as a zip of the few parts that matter here: the main part and its content type."""
+    """A Word or Excel file (or its template) as a zip of the few parts that matter here: the main part and its content type.
+    A template is one the ``dms.template-file`` check accepts: a .dotx with a text field, an .xltx with its fill-in names
+    (the builders of the template tests)."""
+    if ext == "dotx":
+        from test_dms_templates import dotx, para, sdt
+        return dotx(para(words.capitalize()), para("Name: ", sdt(1, "name", "Name")))
+    if ext == "xltx":
+        from test_dms_xlsx_fill import book
+        return book(template=True)
     part, ctype = MAIN[ext]
     b = io.BytesIO()
     with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z:

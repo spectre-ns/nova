@@ -24,6 +24,13 @@ def blob_of(h, r: str) -> str:
     return read(h, r)["file"]["blob"]
 
 
+def unreadable(h, monkeypatch, r: str) -> None:
+    """The stored bytes of ``r``'s file read back as no Word or Excel file: a template filed before the
+    ``dms.template-file`` check, or damaged in the store (the check refuses such a file when it is filed)."""
+    blob, real = read(h, r)["file"]["blob"], h.db.get_file
+    monkeypatch.setattr(h.db, "get_file", lambda b, *a, **k: (b"not a zip at all", real(b, *a, **k)[1]) if b == blob else real(b, *a, **k))
+
+
 def released(h) -> dict:
     t = proposal_template(h)
     release(h, t["template"])
@@ -195,8 +202,9 @@ def test_a_missing_file_an_unreadable_file_and_the_limits_are_gaps_in_words_neve
     h = dms
     t = proposal_template(h)
     lost = doc(h, "sam", "Lost file", t["vol2"], ("Lost.pdf", pdf("will be lost")))
-    doc(h, "sam", "Broken template", t["vol2"], ("Broken.dotx", b"not a zip at all"))
+    broken = doc(h, "sam", "Broken template", t["vol2"], ("Broken.dotx", office("dotx", "broken")))
     release(h, t["template"])
+    unreadable(h, monkeypatch, ref(broken))
     h.db.delete_file(read(h, ref(lost))["file"]["blob"])   # the bytes are gone from the store
     run, got = use(h, t["template"])
     said = " ".join(got["gaps"])
@@ -205,8 +213,9 @@ def test_a_missing_file_an_unreadable_file_and_the_limits_are_gaps_in_words_neve
     assert h.engine.run(run["id"])["status"] == "completed"
     made = tree_of(h, got["package"])
     assert "file" not in made[("Volume 2", "Lost file")]
-    assert made[("Volume 2", "Broken template")]["file"]["name"] == "Broken.dotx" and not made[("Volume 2", "Broken template")].get("to_fill")
-    assert got["documents"] == 7
+    # a damaged template is not made as it is either: the dms.template-file check refuses its file, in words
+    assert ("Volume 2", "Broken template") not in made and "The document Broken template was not made" in said
+    assert got["documents"] == 6
     assert read(h, got["package"])["gaps"] == "\n".join(got["gaps"])   # on the package, in words
     # limits: a few documents, one level, a few bytes
     mod = lib(h)
@@ -247,11 +256,12 @@ def test_no_document_number_is_made_and_the_template_s_own_numbers_are_not_carri
     assert read(h, ref(numbered))["number"] == "FRM-7"
 
 
-def test_what_is_made_never_says_copy_in_its_words_comments_or_labels(dms):
+def test_what_is_made_never_says_copy_in_its_words_comments_or_labels(dms, monkeypatch):
     h = dms
     t = proposal_template(h)
-    doc(h, "sam", "Broken", t["vol2"], ("Broken.xltx", b"nope"))
+    broken = doc(h, "sam", "Broken", t["vol2"], ("Broken.xltx", office("xltx", "broken")))
     release(h, t["template"])
+    unreadable(h, monkeypatch, ref(broken))
     _, got = use(h, t["template"])
     texts = list(got["gaps"]) + [got["summary"]] + [r.get("change_summary", "") for r in tree_of(h, got["package"]).values()]
     here = Path(packmod.MODULES_DIR) / "dms"

@@ -23,8 +23,6 @@ again. Nothing here raises for the tree it was given: a file that is not there o
 documents, 8 levels, 200 MB), a template with no released revision. Each comes back in words in the result's ``gaps`` and as a
 comment on what it was made in."""
 
-import io
-import zipfile
 
 from nova import schema
 from nova.hub import Denied, Invalid, NotFound
@@ -34,8 +32,6 @@ from nova.store import DESC
 MAX_FILES = 500                   # documents made in one go
 MAX_DEPTH = 8                     # levels of folders below ``into``
 MAX_BYTES = 200 * 1024 * 1024     # of the files they hold
-MAX_PART = 64 * 1024 * 1024       # the most one unpacked part of a Word or Excel file may be when its type is turned over
-MAX_PARTS = 5000
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -101,36 +97,6 @@ def released_revision(hub, actor, ref: str) -> tuple[dict | None, str]:
                 and (s.get("version") or 0) <= last["version"]:
             return {"revision": last["data"].get("revision"), "version": last["version"], "signature": s, "key": name}, ""
     return None, f"{name}'s release was not signed with what it held, so it cannot be read back as it was released."
-
-
-# ------------------------------------------------------------------------------------------------ files
-def flip_file(data: bytes, ext: str) -> bytes:
-    """A Word or Excel template's bytes as an ordinary Word or Excel file: the content type of its main part (in
-    ``[Content_Types].xml``) is the document's, and nothing else changes, so the guidance in its fields is still there to
-    be filled. Raises ValueError, in words, for a file that is not one."""
-    _, _, old, new = FLIPS[ext]
-    try:
-        z = zipfile.ZipFile(io.BytesIO(data))
-    except zipfile.BadZipFile:
-        raise ValueError("it is not a Word or Excel file (not a zip of parts)") from None
-    with z:
-        infos = z.infolist()
-        if len(infos) > MAX_PARTS or any(i.file_size > MAX_PART for i in infos):
-            raise ValueError("it holds too many parts or a part that is too large")
-        try:
-            types = z.read("[Content_Types].xml").decode("utf-8")
-        except (KeyError, UnicodeDecodeError):
-            raise ValueError("it has no readable [Content_Types].xml") from None
-        if old not in types:
-            raise ValueError("its main part is not a template's")
-        out = io.BytesIO()
-        with zipfile.ZipFile(out, "w") as w:
-            for i in infos:
-                payload = types.replace(old, new).encode("utf-8") if i.filename == "[Content_Types].xml" else z.read(i)
-                zi = zipfile.ZipInfo(i.filename, i.date_time)
-                zi.compress_type, zi.external_attr = i.compress_type, i.external_attr
-                w.writestr(zi, payload)
-        return out.getvalue()
 
 
 # ------------------------------------------------------------------------------------------------ the tree to make again
@@ -294,8 +260,11 @@ def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, resul
                 ext = _ext(att["name"])
                 try:
                     bytes_, _meta = hub.db.get_file(att["blob"])
-                    made_bytes = flip_file(bytes_, ext)
-                    new_ext, ctype = FLIPS[ext][0], FLIPS[ext][1]
+                    flat = lib.office_flip   # noqa: F821 - the module's lib/office_flip.py: bounded, as every reader of a part
+                    made_bytes, new_ext = flat.template_to_document(bytes_, ext)
+                    if made_bytes is bytes_:
+                        raise ValueError("it is not a Word or Excel file that can be read as a template")
+                    ctype = FLIPS[ext][1]
                     att = hub.add_file(actor, "Document", made_bytes, att["name"].rsplit(".", 1)[0] + "." + new_ext, ctype)
                     flip = True
                 except (ValueError, Invalid, Denied) as exc:
