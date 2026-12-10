@@ -74,7 +74,7 @@ color:var(--subtle);background:var(--surface);box-shadow:inset 0 0 0 1px var(--b
 /* ---- the column beside a record: the same tree, narrower (nova/web/records_pages.py navigator) */
 .subnav:has(.otree){padding-top:0}
 .otree.ot-nav{max-width:none;border:0;border-radius:0;background:transparent}
-.ot-nav .ot-bar{position:sticky;top:0;z-index:4;padding:12px 0 6px;border-bottom:0;border-radius:0;background:var(--bg);justify-content:flex-start}
+.ot-nav .ot-bar{position:sticky;top:0;z-index:4;padding:12px 0 6px;border-bottom:0;border-radius:0;background:var(--header);justify-content:flex-start}
 .ot-nav .ot-bar .ot-ctl .btn{padding:0 6px}
 .ot-nav .ot-bar details.nav-new{margin-left:auto;flex:none}
 .ot-nav .ot-bar details.nav-new>summary.btn{height:28px;padding:0 8px;font-size:13px;white-space:nowrap}
