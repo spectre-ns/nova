@@ -133,3 +133,17 @@ def test_an_agent_never_approves_a_controlled_document(notes):
     assert not ok and "person" in why
     with pytest.raises(Denied):
         hub.engine.claim(M(hub, AGENT), i)
+
+
+def test_a_records_work_tab_leaves_out_the_notice_that_tells_someone_they_were_mentioned(notes):
+    """The notice is the mentioned person's own, in their inbox: not work about the page, for them or anyone."""
+    from nova.web.server import App
+    hub, jo = notes, M(notes, "jo")
+    ref, _ = _page(hub, "On-call guide")
+    hub._live.comment(jo, ref, "Thanks @noor")
+    assert _mention_item(hub, "noor")["record"] == ref
+    assert any(r["workflow_id"] == "mention" for r in hub.engine.runs(mentions=ref))
+    app, rtype, rid = App(hub, dev=False), *ref.split("/", 1)
+    for who in ("jo", "noor"):
+        page = str(app.page_record({"me": M(hub, who), "query": {"tab": "work"}, "path": "/records/" + ref}, rtype, rid))
+        assert "You were mentioned" not in page

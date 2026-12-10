@@ -3206,9 +3206,12 @@ class RecordPages:
             panel = parts["recap"] + self._history_panel(me, rt, ref)
         else:
             from ..following import FOLLOW_WORKFLOW
-            # a follower's notice of a change (its run hangs on the record) is the follower's own, in their Your work:
-            # not work about the record, so not listed among its work, whoever reads the tab
-            runs = [r for r in hub.engine.runs(mentions=ref, member=me) if r.get("workflow_id") != FOLLOW_WORKFLOW]
+            from ..mentions import MENTION_WORKFLOW
+            # a follower's notice of a change, or a person's notice that they were mentioned (its run hangs on the
+            # record), is that person's own, in their Your work: not work about the record, so not listed among its
+            # work, whoever reads the tab
+            notices = (FOLLOW_WORKFLOW, MENTION_WORKFLOW)
+            runs = [r for r in hub.engine.runs(mentions=ref, member=me) if r.get("workflow_id") not in notices]
 
             def work_name(r):
                 name = e(self.hub.run_title(req["me"], r))
