@@ -552,7 +552,8 @@
           "title": "Send the proposal's package of documents for review, to be released with it",
           "action": "openteams.sbir-release-package",
           "params": {
-            "package": "{{record.package}}"
+            "package": "{{record.package}}",
+            "by": "{{manage.by}}"
           }
         }
       ],

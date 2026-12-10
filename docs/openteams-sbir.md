@@ -45,6 +45,8 @@ recorded on the proposal in its `result` field while it stays released.
 When a proposal is made it gets a document package (the field `package`) in the `Proposals` folder, held by its SME. The manager's
 approval releases the proposal, and `openteams.sbir-release-package` sends the package to its own review, so a document controller
 who wrote none of it approves it and the package and its documents are released through the document control module's own path.
+A proposal with no package, or whose package is no longer a draft, is still submitted and released, and its documents are not sent. The
+proposal's page then says so in a comment by the manager who submitted it, naming its SME.
 
 The SBIR space is private. Only the lead, the managers, the SMEs and the analyst agent reach it and everything in it (its folders,
 batches and proposals); reading and writing still need the document grants (`documents`), so a person who holds none of the SBIR roles
@@ -139,6 +141,12 @@ batch, or a topic is assigned twice; the batch then goes back to assigning. The 
 approves it for submission (the comment is the agency's confirmation, and the day is the day submitted) or sends it back with a note (added as a
 comment on the proposal); the SME records the agency's answer in `result` (selected, not selected or withdrawn, with the agency's own words in
 `result_note`). The lead and each manager are sent a notice with the answer, and the lead is told of a withdrawal and why.
+
+## Known limits
+
+When the lead accepts a batch and the accept is refused, the lead's signature made with that decision stays on the batch, though the
+batch is not released and goes back to assigning. The lead signs again when the accept goes through, and that is the signature the
+released batch carries.
 
 ## The demo
 

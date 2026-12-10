@@ -1637,6 +1637,8 @@ def told_about(h, ref):
 
 @pytest.mark.parametrize("stage", ["to-keep", "to-keep-again", "sme-review", "management-review", "submitted"])
 def test_the_configured_lead_is_told_which_proposal_was_withdrawn_and_why_at_every_stage(firm, stage):
+    if stage == "submitted":
+        released_proposal_template(firm)   # with its package: submitted with no note (one without has the manager's comment)
     proposed(firm)
     ref = pref(firm, "DEMO-C01-01")
     why = "The topic no longer fits our plan."
@@ -1722,6 +1724,7 @@ def test_a_lead_who_is_not_an_active_person_falls_back_to_the_lead_role_holders(
 
 @pytest.mark.parametrize("outcome,answer,status", [("accept", "Selected for award", "selected"), ("reject", "Not selected", "not-selected")])
 def test_the_agency_s_answer_tells_the_lead_and_every_manager_and_no_agent(firm, outcome, answer, status):
+    released_proposal_template(firm)       # a proposal with its package: submitted with no note (one without has the manager's comment)
     proposed(firm)
     firm.authz.write([("role:sbir-manager", "assignee", member_ref(AGENT)), ("role:sbir-manager", "assignee", member_ref("jacob"))])
     firm.db.members.set("jacob", {"status": "inactive"})        # an inactive manager is not told
@@ -2818,12 +2821,30 @@ def said_by_proposal(h, ref: str, step: str) -> str:
 
 
 def test_a_proposal_with_no_package_is_still_submitted_and_says_nothing_was_sent(firm):
+    """Released at submission all the same, and said on its page: a comment by the manager who submitted it, naming its SME, as a
+    note sent back is (the answer alone was seen by nobody)."""
     proposed(firm, ("DEMO-C01-01",), ("ethan",))
     ref = to_management(firm, "DEMO-C01-01")
-    assert not read(firm, ref).get("package")
+    assert not read(firm, ref).get("package") and not comments_on(firm, ref)
     decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-1")
     assert read(firm, ref)["status"] == "released"
     assert said_by_proposal(firm, ref, "release-package").startswith("The proposal has no package of documents")
+    (c,) = comments_on(firm, ref)
+    assert c["by"] == "daniel" and c["mentions"] == ["ethan"]
+    assert c["body"] == ("Submitted and released without its documents: The proposal has no package of documents: nothing was sent for "
+                         "release with it. @ethan")
+    from nova.live import live_of
+    for who in ("daniel", "ethan"):                                       # both see it on the proposal's page
+        assert [x["id"] for x in live_of(firm).comments(firm.member(who), ref)] == [c["id"]]
+    assert firm.db.events.find_one({"action": "mention.created", "subject": ref, "data.who": "ethan"})   # and the SME is told
+
+
+def test_a_proposal_whose_package_is_sent_has_no_note_on_its_page(firm):
+    released_proposal_template(firm)
+    proposed(firm, ("DEMO-C01-01",), ("ethan",))
+    ref = to_management(firm, "DEMO-C01-01")
+    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-1")
+    assert said_by_proposal(firm, ref, "release-package").startswith("Sent the proposal's package") and not comments_on(firm, ref)
 
 
 # --------------------------------------------------------------------------------- released records are final, withdrawals discard

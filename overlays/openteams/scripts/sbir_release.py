@@ -8,7 +8,8 @@ for review (``openteams.sbir-release-package``, the submit edge of ``openteams-s
 the proposal, and from that moment the documents are with the controllers to approve and release together.
 
 It never stops a proposal from being submitted: a proposal with no package, or a package that is no longer a draft (already in review or
-released, or withdrawn), is left as it is, and the answer says so."""
+released, or withdrawn), is left as it is, and the answer says so. So that this is seen where the work is, it is also written on the
+proposal as a comment by the manager who submitted it (``by``), naming its SME, as a note sent back is."""
 
 
 def _ref(v) -> str:
@@ -16,9 +17,40 @@ def _ref(v) -> str:
     return v if isinstance(v, str) and "/" in v else ""
 
 
+def _member(v) -> str:
+    v = v.get("reference") if isinstance(v, dict) else v
+    return str(v or "").removeprefix("member:").removeprefix("Member/")
+
+
+def _not_sent(engine, run, params, out: dict) -> dict:
+    """The answer when nothing was sent, written on the proposal too: a comment by the manager who submitted it (``by``, else the
+    record's ``manager``), @naming its SME, so both see on its page that it went without its documents. Never raises."""
+    hub = engine.hub
+    ref = str(run.get("record") or "")
+    rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
+    who = _member(params.get("by")) or _member((rec or {}).get("manager"))
+    member = hub.db.members.get(who) if who else None
+    if rec is None or member is None or member.get("kind") not in ("person", "agent"):
+        return out
+    sme = _member(rec.get("sme"))
+    body = (f"Submitted and released without its documents: {out['summary']}"
+            + (f" @{sme}" if sme and sme != who else ""))
+    try:
+        from nova.live import live_of
+        out["comment"] = live_of(hub).comment(member, ref, body)["id"]
+    except Exception:  # noqa: BLE001 - the proposal is submitted whatever happens here; the answer still says it
+        pass
+    return out
+
+
 def act_release_package(engine, run, step, params, actor):
     """``openteams.sbir-release-package``: send the proposal's package (``package``: the record's own) for review, as its keeper does. Said in
-    the answer, never raised: what could not be done."""
+    the answer, never raised: what could not be done, which is also written on the proposal as a comment (``_not_sent``)."""
+    out = _release_package(engine, run, params, actor)
+    return out if out.get("sent") else _not_sent(engine, run, params, out)
+
+
+def _release_package(engine, run, params, actor):
     hub = engine.hub
     ref = _ref(params.get("package"))
     if not ref:
