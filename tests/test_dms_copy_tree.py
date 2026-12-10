@@ -12,6 +12,7 @@ from conftest import M, snapshot_onto
 from dmstree import (NOVA, build_dms, content_type_of, decide, doc, folder, from_folder, lib, link, office, output_of, pdf,
                      proposal_template, read, ref, release, space, status, target, template, tree_of, use)
 from nova import pack as packmod
+from nova.hub import Invalid
 
 
 @pytest.fixture
@@ -173,14 +174,20 @@ def test_a_template_is_not_kept_in_the_folder_it_is_made_from(dms):
     assert "outside it" in " ".join(e.value.problems)
 
 
+def again(h, run: dict, tpl: str, title: str, where: str, keeper: str = "sam") -> dict:
+    """The same run's step run again (a retry of it): what ``dms.use-template`` answers the second time."""
+    return lib(h).act_use_template(h.engine, h.engine.run(run["id"]), None, {
+        "template": tpl, "where": where, "title": title, "keeper": keeper}, NOVA)
+
+
 def test_a_retry_makes_nothing_twice(dms):
     h = dms
     t = released(h)
     where = space(h, "Retried")
-    _, first = use(h, t["template"], "Retried package", where)
+    run, first = use(h, t["template"], "Retried package", where)
     before = h.owned_below(first["package"])
-    _, again = use(h, t["template"], "Retried package", where)      # the same start again finds what is there
-    assert again["package"] == first["package"] and again["made"] == [] and again["found"] == 8 and again["gaps"] == []
+    second = again(h, run, t["template"], "Retried package", ref(where))   # the same run again finds what it made
+    assert second["package"] == first["package"] and second["made"] == [] and second["found"] == 8 and second["gaps"] == []
     assert h.owned_below(first["package"]) == before
     assert len(h.records.search("DocumentPackage", limit=None)) == 1
 
@@ -190,12 +197,107 @@ def test_a_retry_after_part_of_it_was_made_finishes_the_rest(dms, monkeypatch):
     t = released(h)
     where = space(h, "Part way")
     monkeypatch.setattr(lib(h), "MAX_FILES", 2)
-    _, part = use(h, t["template"], "Part way package", where)
+    run, part = use(h, t["template"], "Part way package", where)
     assert part["documents"] == 2 and any("Only 2 documents" in g for g in part["gaps"])
     monkeypatch.setattr(lib(h), "MAX_FILES", 500)
-    _, rest = use(h, t["template"], "Part way package", where)
+    rest = again(h, run, t["template"], "Part way package", ref(where))
     assert rest["package"] == part["package"] and rest["documents"] == 3 and rest["found"] >= 2 and rest["gaps"] == []
     assert len([k for k, v in tree_of(h, rest["package"]).items() if v["resourceType"] == "Document"]) == 5
+
+
+def test_another_persons_run_with_the_same_title_and_place_is_refused_not_given_their_package(dms):
+    h = dms
+    t = released(h)
+    where = space(h, "Shared")
+    _, mine = use(h, t["template"], "Proposal", where, keeper="sam", who="sam")
+    with pytest.raises(Invalid) as e:                                  # refused in words when it is started
+        h.engine.start(M(h, "rana"), "dms-use-template", record=t["template"], inputs={
+            "where": ref(where), "title": "Proposal", "keeper": "rana"})
+    assert "A package called Proposal is already there" in " ".join(e.value.problems)
+    run = h.engine.start(M(h, "rana"), "dms-use-template", record=t["template"], inputs={
+        "where": ref(where), "title": "Proposal 2", "keeper": "rana"})   # another title is hers
+    theirs = output_of(h, run)["package"]
+    assert theirs != mine["package"] and read(h, theirs)["keeper"] == "rana" and read(h, mine["package"])["keeper"] == "sam"
+    # and the action itself refuses it, whatever started it
+    with pytest.raises(ValueError, match="already there"):
+        lib(h).act_use_template(h.engine, h.engine.run(run["id"]), None, {
+            "template": t["template"], "where": ref(where), "title": "Proposal", "keeper": "rana"}, NOVA)
+    assert len(h.records.search("DocumentPackage", limit=None)) == 2
+
+
+def test_from_folder_does_not_reuse_a_template_another_run_made(dms):
+    h = dms
+    work = space(h, "Past proposals")
+    src = folder(h, "rana", "Past proposal", work)
+    doc(h, "rana", "Cover letter", src, ("Cover.docx", office("docx", "cover")))
+    into = space(h, "Templates")
+    _, first = from_folder(h, ref(src), "Shared template", where=into, who="rana")
+    h.update_record(M(h, "rana"), first["template"], {"status": "review"})           # it has moved on: not a draft any more
+    with pytest.raises(Invalid) as e:
+        from_folder(h, ref(src), "Shared template", where=into, who="dr-amara")
+    assert "A template called Shared template is already there" in " ".join(e.value.problems)
+    assert len(h.records.search("Template", limit=None)) == 1
+    _, own = from_folder(h, ref(src), "Another template", where=into, who="dr-amara")
+    assert own["template"] != first["template"] and read(h, own["template"])["status"] == "draft"
+
+
+def test_a_package_made_by_another_run_is_not_found_by_a_retry_that_never_made_it(dms):
+    h = dms
+    t = released(h)
+    where = space(h, "Neighbours")
+    _, mine = use(h, t["template"], "Proposal", where, who="sam")
+    other = h.engine.start(M(h, "rana"), "dms-use-template", record=t["template"], inputs={
+        "where": ref(where), "title": "Other", "keeper": "rana"})
+    with pytest.raises(ValueError, match="already there"):
+        again(h, other, t["template"], "Proposal", ref(where), "rana")
+    assert _made_by(h, mine["package"], other["id"]) is False
+
+
+def _made_by(h, r, run_id):
+    return lib(h)._made_by(h, r, run_id)
+
+
+def test_a_release_signature_of_an_older_release_is_not_used_for_the_newer_one(dms, monkeypatch):
+    h = dms
+    t = released(h)                                                      # revision 1, signed
+    first = lib(h).released_revision(h, M(h, "sam"), t["template"])[0]
+    assert first and first["revision"] == 1
+    h.update_record(M(h, "sam"), t["template"], {"status": "draft"})
+    h.update_record(M(h, "sam"), t["tech"], {"title": "Technical volume, revised"})
+    h.update_record(M(h, "sam"), t["template"], {"status": "review"})
+    decide(h, t["template"], "approve")                                  # revision 2, signed
+    second, why = lib(h).released_revision(h, M(h, "sam"), t["template"])
+    assert second["revision"] == 2 and second["signature"]["seq"] > first["signature"]["seq"] and why == ""
+    real = h._signatures_of
+
+    def newest_not_valid(r, rec):
+        sigs = real(r, rec)
+        return [{**s, "valid": False} if s["seq"] == second["signature"]["seq"] else s for s in sigs]
+    monkeypatch.setattr(h, "_signatures_of", newest_not_valid)
+    none, why = lib(h).released_revision(h, M(h, "sam"), t["template"])   # revision 1's valid signature must not stand in
+    assert none is None and "release signature is not valid" in why
+
+
+def test_what_the_one_using_it_may_not_reach_is_left_out_and_an_unreadable_template_is_refused(dms, monkeypatch):
+    h = dms
+    t = released(h)
+    real = h.redact
+
+    def stub(ref_):
+        def redact(member, rec, **kw):
+            out = real(member, rec, **kw)
+            return {"resourceType": rec.get("resourceType"), "meta": {"withheld": {"scope": "Project/x"}}} \
+                if out and out.get("title") == ref_ else out
+        return redact
+    monkeypatch.setattr(h, "redact", stub("Notes"))
+    info, _ = lib(h).released_revision(h, M(h, "sam"), t["template"])
+    assert t["notes"] not in h.package_as_signed(M(h, "sam"), t["template"], info["signature"])
+    assert t["cost"] in h.package_as_signed(M(h, "sam"), t["template"], info["signature"])
+    _, got = use(h, t["template"], "Without the withheld one")
+    assert ("Volume 2", "Notes") not in tree_of(h, got["package"]) and any("could not be read" in g for g in got["gaps"])
+    monkeypatch.setattr(h, "redact", stub("Proposal pack"))               # the template itself
+    none, why = lib(h).released_revision(h, M(h, "sam"), t["template"])
+    assert none is None and "cannot be read" in why
 
 
 def test_a_missing_file_an_unreadable_file_and_the_limits_are_gaps_in_words_never_errors(dms, monkeypatch):

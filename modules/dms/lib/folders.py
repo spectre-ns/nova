@@ -19,7 +19,8 @@ collides with the source's. Whoever holds the new package keeps what is made in 
 The words never say "copy": a document is *made from* TPL-3 revision 2.
 
 A retry makes nothing twice: what is already there under ``into``, made from the same source record, is found, not made
-again. Nothing here raises for the tree it was given: a file that is not there or cannot be read, a limit reached (500
+again. (The package or template itself is found only by the run that made it: a package of the same title someone else's run
+made is refused in words, never reused.) Nothing here raises for the tree it was given: a file that is not there or cannot be read, a limit reached (500
 documents, 8 levels, 200 MB), a template with no released revision. Each comes back in words in the result's ``gaps`` and as a
 comment on what it was made in."""
 
@@ -71,32 +72,47 @@ def _ext(name: str) -> str:
 def released_revision(hub, actor, ref: str) -> tuple[dict | None, str]:
     """What the template ``ref`` was when it was last released: ``({"revision", "version", "signature", "key"}, "")``, or
     ``(None, why)`` in words. Its last released version is the last of its versions that was in its ``in_use`` state; the
-    release signature is the latest one of the meaning its package is signed with given at or before that version, and
-    pins what was below it."""
+    release signature is the latest valid one of the meaning its package is signed with given at or before that version
+    and after the template last stopped being in use before it (an older release's signature is never used for this
+    one), and pins what was below it. ``actor`` (when given) must be able to read the template itself."""
     rtype, rid = ref.split("/", 1)
     rt = hub.record_type(rtype)
     rec = hub.records.read(rtype, rid)
     name = _name(hub, ref)
     if rt is None or not rt.package or rec is None:
         return None, f"{ref} is not a template."
+    if actor is not None and not _may_read(hub, actor, ref, rec):
+        return None, f"{name} cannot be read by the one using it, so nothing is made from it."
     lc = rt.lifecycle or {}
     state = schema.first(rec, lc["path"]) if lc else None
     if state == "withdrawn":
         return None, f"{name} is withdrawn: nothing is made from it."
     live = lc.get("in_use")
-    last = None
+    last, before = None, None   # the last version in use; the last in use before the release that ended at it
     for v in hub.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", DESC)]):
-        if schema.first(v["data"], lc["path"]) == live:
-            last = v
+        in_use = schema.first(v["data"], lc["path"]) == live
+        if last is None:
+            if in_use:
+                last = v
+        elif not in_use and before is None:
+            before = False   # the release that ended at ``last`` began after this version
+        elif in_use and before is False:
+            before = v["version"]
             break
     if last is None:
         return None, f"{name} has no released revision yet: it is made from once it is released."
+    since = before or 0
     meaning = rt.package["signed"]
     for s in hub._signatures_of(ref, rec):   # newest first
-        if s["meaning"] == meaning and s["valid"] and s.get("manifest") is not None \
-                and (s.get("version") or 0) <= last["version"]:
+        at = s.get("version") or 0
+        if s["meaning"] == meaning and s["valid"] and s.get("manifest") is not None and since < at <= last["version"]:
             return {"revision": last["data"].get("revision"), "version": last["version"], "signature": s, "key": name}, ""
-    return None, f"{name}'s release was not signed with what it held, so it cannot be read back as it was released."
+    return None, f"{name}'s release signature is not valid for what it held, so it cannot be read back as it was released."
+
+
+def _may_read(hub, actor: dict, ref: str, rec: dict) -> bool:
+    """Whether ``actor`` may read the record ``rec`` itself: its type, and not stubbed out of their reach."""
+    return hub.may_read(actor, ref.split("/", 1)[0]) and hub.reachable([hub.redact(actor, rec)]) != []
 
 
 # ------------------------------------------------------------------------------------------------ the tree to make again
@@ -320,13 +336,38 @@ def _words(result: dict, what: str) -> str:
     return f"{what}: {n} document{'' if n == 1 else 's'} in {f} folder{'' if f == 1 else 's'}{found}{gap}."
 
 
-def _make_or_find(hub, actor, rtype: str, where: str, title: str, source: str, data: dict, run_id) -> tuple[str, bool]:
-    """The record of ``rtype`` titled ``title`` made from ``source`` that is in ``where`` (a retry finds it), else a new
-    one: ``(ref, made now)``."""
+def _made_by(hub, ref: str, run_id: str | None) -> bool:
+    """Whether the run ``run_id`` made the record ``ref``: its first version was written by that run."""
+    if not run_id:
+        return False
+    rtype, rid = ref.split("/", 1)
+    first = hub.db.record_versions.find_one({"type": rtype, "id": rid, "version": 1}, fields=["run_id"])
+    return bool(first) and first.get("run_id") == run_id
+
+
+def _same_name(hub, rtype: str, where: str, title: str, source: str) -> list[str]:
+    """The records of ``rtype`` in ``where`` titled ``title`` and made from ``source``: made by any run."""
     owned = hub.owned_directly(where)
-    for ref, rec in (hub.records.read_many(owned) if owned else {}).items():
-        if ref.startswith(rtype + "/") and _ref(rec.get("made_from")) == source and rec.get("title") == title:
+    return [ref for ref, rec in (hub.records.read_many(owned) if owned else {}).items()
+            if ref.startswith(rtype + "/") and _ref(rec.get("made_from")) == source and rec.get("title") == title]
+
+
+def _taken_words(hub, rtype: str, where: str, title: str, source: str, what: str) -> str:
+    """Words when ``where`` already holds a ``what`` called ``title`` made from ``source``, else ``""``. Taken by someone's
+    earlier run: a new run never reuses it (it is theirs, and may be released or frozen by now)."""
+    return (f"A {what} called {title} is already there, made from {_name(hub, source)}: give this one another title or "
+            f"another place.") if _same_name(hub, rtype, where, title, source) else ""
+
+
+def _make_or_find(hub, actor, rtype: str, where: str, title: str, source: str, data: dict, run_id, what: str) -> tuple[str, bool]:
+    """What this run made already in ``where`` as ``title`` from ``source`` (a retry of the run finds it), else a new one:
+    ``(ref, made now)``. A record of that name that another run made is refused in words, never reused."""
+    taken = _same_name(hub, rtype, where, title, source)
+    for ref in taken:
+        if _made_by(hub, ref, run_id):
             return ref, False
+    if taken:
+        raise ValueError(_taken_words(hub, rtype, where, title, source, what))
     made = hub.create_record(actor, rtype, {"title": title, **_in(where), "made_from": _link(source), **data}, run_id=run_id)
     return f"{rtype}/{made['id']}", True
 
@@ -355,12 +396,14 @@ def act_use_template(engine, run, step, params, actor):
         raise ValueError("Give the new package a title.")
     if "/" not in where or not hub.records.read(*where.split("/", 1)):
         raise ValueError("Say where the new package is kept: a document space or a folder.")
-    info, _why = released_revision(hub, actor, tpl)
+    reader = _starter(hub, run, actor)
+    if not _may_read(hub, reader, tpl, hub.records.read(*tpl.split("/", 1)) or {}):
+        raise ValueError(f"{_name(hub, tpl)} cannot be read by the one using it, so nothing is made from it.")
+    info, _why = released_revision(hub, reader, tpl)
     package, made_now = _make_or_find(hub, actor, "DocumentPackage", where, title, tpl, {
         "keeper": keeper, **({"made_from_revision": info["revision"]} if info and info["revision"] is not None else {})},
-        run["id"])
-    result = copy_tree(hub, actor, tpl, package, keeper=keeper, mode="use", run_id=run["id"],
-                       reader=_starter(hub, run, actor))
+        run["id"], "package")
+    result = copy_tree(hub, actor, tpl, package, keeper=keeper, mode="use", run_id=run["id"], reader=reader)
     if result["gaps"]:
         rec = hub.records.read(*package.split("/", 1))
         hub.update_record(actor, package, {**rec, "gaps": _gap_text(result["gaps"])}, run_id=run["id"])
@@ -388,7 +431,7 @@ def act_template_from_folder(engine, run, step, params, actor):
         raise ValueError("Say where the new template is kept: a document space or a folder.")
     if where == folder or folder in hub.owner_chain(hub.records.read(*where.split("/", 1))):
         raise ValueError("The template cannot be kept in the folder it is made from: pick a space or a folder outside it.")
-    template, _ = _make_or_find(hub, actor, "Template", where, title, folder, {"keeper": keeper}, run["id"])
+    template, _ = _make_or_find(hub, actor, "Template", where, title, folder, {"keeper": keeper}, run["id"], "template")
     result = copy_tree(hub, actor, folder, template, keeper=keeper, mode="from-folder", run_id=run["id"],
                        reader=_starter(hub, run, actor))
     return {"reference": template, "template": template, "made": result["made"], "gaps": result["gaps"],
@@ -404,9 +447,15 @@ def start_guard_use(values, ctx, hub=None) -> list[str]:
     if hub is not None:
         ref = str((ctx.get("run") or {}).get("record") or "")
         if "/" in ref:
-            info, why = released_revision(hub, None, ref)
+            by = _starter(hub, ctx.get("run") or {}, None)
+            info, why = released_revision(hub, by, ref)
             if info is None:
                 out.append(why)
+            where = _ref(values.get("where"))
+            title = str(values.get("title") or "").strip()
+            taken = _taken_words(hub, "DocumentPackage", where, title, ref, "package") if where and title else ""
+            if taken:
+                out.append(taken)
     return out
 
 
@@ -421,6 +470,10 @@ def start_guard_from_folder(values, ctx, hub=None) -> list[str]:
         rec = hub.records.read(*where.split("/", 1)) if "/" in where else None
         if rec is not None and (where == folder or folder in hub.owner_chain(rec)):
             out.append("The template cannot be kept in the folder it is made from: pick a space or a folder outside it.")
+    title = str(values.get("title") or "").strip()
+    taken = _taken_words(hub, "Template", where, title, folder, "template") if hub is not None and where and folder and title else ""
+    if taken:
+        out.append(taken)
     return out
 
 
