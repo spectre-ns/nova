@@ -18,7 +18,7 @@
   ],
   "id": "Document",
   "extends": "Page",
-  "owner": ["DocumentSpace", "DocumentFolder"],
+  "owner": ["DocumentSpace", "DocumentFolder", "Template", "DocumentPackage"],
   "key": "DOC",
   "label": "Controlled document",
   "plural": "Controlled documents",
@@ -38,9 +38,9 @@
       "name": "parent",
       "label": "In folder",
       "type": "reference",
-      "target": "DocumentFolder",
+      "target": ["DocumentFolder", "Template", "DocumentPackage"],
       "rel": "parent",
-      "help": "the document folder this document is in (its owner); leave it empty for a document at the top of its space"
+      "help": "the document folder, template or document package this document is in (its owner); leave it empty for a document at the top of its space"
     },
     {
       "remark": "name: the core's reference to the owner: only its words are said here",
@@ -178,6 +178,35 @@
       "label": "Why supersede it",
       "type": "text",
       "by": "move"
+    },
+    {
+      "remark": [
+        "made_from: set when a template's file is made into this document (dms.use-template) or a folder's into a template",
+        "(dms.template-from-folder): a reference, never a pin, so the source's later changes never stop this one being signed",
+        "by: written by the workflow that made it, never typed"
+      ],
+      "name": "made_from",
+      "label": "Made from",
+      "type": "reference",
+      "target": ["Document"],
+      "by": "workflow",
+      "help": "the document this one was made from, when a template or a folder was used to make it"
+    },
+    {
+      "name": "made_from_version",
+      "label": "Version it was made from",
+      "type": "number",
+      "by": "workflow",
+      "show": false,
+      "help": "the version of the document it was made from, as it stood then"
+    },
+    {
+      "remark": "to_fill: made from a Word or Excel template, whose fields are still to be filled (a later step of dms-use-template)",
+      "name": "to_fill",
+      "label": "Fields still to fill",
+      "type": "boolean",
+      "by": "workflow",
+      "note": true
     }
   ],
   "check": [
@@ -222,6 +251,13 @@
           "Superseding a document takes it out of use: whoever works on it proposes it and says why, and a document",
           "controller decides it and signs (the dms-document workflow's retire step). Kept, it goes back to where it was."
         ],
+        "remark": "the document package's own run (dms.release-package) releases each document it holds, in one move",
+        "from": ["draft"],
+        "to": "released",
+        "by": "workflow",
+        "label": "Release with its package"
+      },
+      {
         "from": ["draft", "released"],
         "to": "retiring",
         "label": "Propose superseding it",

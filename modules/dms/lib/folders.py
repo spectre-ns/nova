@@ -1,0 +1,447 @@
+"""Document control, folders: making a new tree of documents from a template, or a template from a folder.
+
+``copy_tree`` is the one engine under both. It reads a tree and makes the same tree again somewhere else:
+
+- ``use``: a template's last released revision, exactly as it was released (read back through the versions its release
+  signature pins, ``Hub.package_as_signed``, never as it stands now, which may be a revision being drafted), into a
+  document package or a folder. A ``.dotx`` is made a ``.docx`` draft and a ``.xltx`` an ``.xlsx`` draft, still to be filled.
+- ``from-folder``: a folder, as it stands now, whatever the status of the documents in it, into a new draft template. The
+  folder is left as it was.
+
+A template revises in place, so there is no mode that makes a new template of an old one.
+
+What is made is new: each subfolder is made again in the same order; each document is a new draft with the same file
+(the bytes are shared: a later edit of one makes a new file, never changes the other's), the same title and words, a
+``made_from`` reference to the one it was made from (a reference, never a pin, so the source's later revisions never stop
+a signature on what was made) and ``made_from_version``. None gets a document number: the key names it, and no number
+collides with the source's. Whoever holds the new package keeps what is made in it (``keeper``, given by the caller).
+
+The words never say "copy": a document is *made from* TPL-3 revision 2.
+
+A retry makes nothing twice: what is already there under ``into``, made from the same source record, is found, not made
+again. Nothing here raises for the tree it was given: a file that is not there or cannot be read, a limit reached (500
+documents, 8 levels, 200 MB), a template with no released revision. Each comes back in words in the result's ``gaps`` and as a
+comment on what it was made in."""
+
+import io
+import zipfile
+
+from nova import schema
+from nova.hub import Denied, Invalid, NotFound
+from nova.natural import natural_key
+from nova.store import DESC
+
+MAX_FILES = 500                   # documents made in one go
+MAX_DEPTH = 8                     # levels of folders below ``into``
+MAX_BYTES = 200 * 1024 * 1024     # of the files they hold
+MAX_PART = 64 * 1024 * 1024       # the most one unpacked part of a Word or Excel file may be when its type is turned over
+MAX_PARTS = 5000
+
+DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+# a template file's extension: the extension and content type it is made as, and the main part's content type it has and gets
+FLIPS = {
+    "dotx": ("docx", DOCX, "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml",
+             "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"),
+    "xltx": ("xlsx", XLSX, "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml",
+             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"),
+}
+MODES = ("use", "from-folder")
+
+
+def _ref(v) -> str:
+    return str(v.get("reference") or "") if isinstance(v, dict) else str(v or "")
+
+
+def _link(ref: str) -> dict:
+    return {"reference": ref}
+
+
+def _name(hub, ref: str) -> str:
+    """What a record is called in words: its key (``TPL-3``), else its title."""
+    rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
+    return hub.key_of(ref) or (hub.title(rec) if rec else "") or ref
+
+
+def _title(data: dict) -> str:
+    return str(data.get("title") or data.get("name") or "").strip() or "Untitled"
+
+
+def _ext(name: str) -> str:
+    return name.rsplit(".", 1)[-1].lower() if "." in (name or "") else ""
+
+
+# ------------------------------------------------------------------------------------------------ a template's release
+def released_revision(hub, actor, ref: str) -> tuple[dict | None, str]:
+    """What the template ``ref`` was when it was last released: ``({"revision", "version", "signature", "key"}, "")``, or
+    ``(None, why)`` in words. Its last released version is the last of its versions that was in its ``in_use`` state; the
+    release signature is the latest one of the meaning its package is signed with given at or before that version, and
+    pins what was below it."""
+    rtype, rid = ref.split("/", 1)
+    rt = hub.record_type(rtype)
+    rec = hub.records.read(rtype, rid)
+    name = _name(hub, ref)
+    if rt is None or not rt.package or rec is None:
+        return None, f"{ref} is not a template."
+    lc = rt.lifecycle or {}
+    state = schema.first(rec, lc["path"]) if lc else None
+    if state == "withdrawn":
+        return None, f"{name} is withdrawn: nothing is made from it."
+    live = lc.get("in_use")
+    last = None
+    for v in hub.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", DESC)]):
+        if schema.first(v["data"], lc["path"]) == live:
+            last = v
+            break
+    if last is None:
+        return None, f"{name} has no released revision yet: it is made from once it is released."
+    meaning = rt.package["signed"]
+    for s in hub._signatures_of(ref, rec):   # newest first
+        if s["meaning"] == meaning and s["valid"] and s.get("manifest") is not None \
+                and (s.get("version") or 0) <= last["version"]:
+            return {"revision": last["data"].get("revision"), "version": last["version"], "signature": s, "key": name}, ""
+    return None, f"{name}'s release was not signed with what it held, so it cannot be read back as it was released."
+
+
+# ------------------------------------------------------------------------------------------------ files
+def flip_file(data: bytes, ext: str) -> bytes:
+    """A Word or Excel template's bytes as an ordinary Word or Excel file: the content type of its main part (in
+    ``[Content_Types].xml``) is the document's, and nothing else changes, so the guidance in its fields is still there to
+    be filled. Raises ValueError, in words, for a file that is not one."""
+    _, _, old, new = FLIPS[ext]
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise ValueError("it is not a Word or Excel file (not a zip of parts)") from None
+    with z:
+        infos = z.infolist()
+        if len(infos) > MAX_PARTS or any(i.file_size > MAX_PART for i in infos):
+            raise ValueError("it holds too many parts or a part that is too large")
+        try:
+            types = z.read("[Content_Types].xml").decode("utf-8")
+        except (KeyError, UnicodeDecodeError):
+            raise ValueError("it has no readable [Content_Types].xml") from None
+        if old not in types:
+            raise ValueError("its main part is not a template's")
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as w:
+            for i in infos:
+                payload = types.replace(old, new).encode("utf-8") if i.filename == "[Content_Types].xml" else z.read(i)
+                zi = zipfile.ZipInfo(i.filename, i.date_time)
+                zi.compress_type, zi.external_attr = i.compress_type, i.external_attr
+                w.writestr(zi, payload)
+        return out.getvalue()
+
+
+# ------------------------------------------------------------------------------------------------ the tree to make again
+def _read_use(hub, actor, tpl: str, gaps: list[str]):
+    """The template as it was released: ``(nodes, versions, info)``: each content's data as the release pinned it, the
+    version pinned, and ``released_revision``'s answer; ``None`` for nodes when it cannot be read (the reason is in gaps)."""
+    info, why = released_revision(hub, actor, tpl)
+    if info is None:
+        gaps.append(why)
+        return None, {}, None
+    sig = info["signature"]
+    nodes = hub.package_as_signed(actor, tpl, sig)
+    versions = {c: m["version"] for c, m in sig["manifest"].items()}
+    unread = [c for c in sig["manifest"] if c not in nodes]
+    if unread:
+        gaps.append(f"{len(unread)} of the {len(sig['manifest'])} things {info['key']} held when it was released could not be "
+                    f"read by the one using it, so they were left out.")
+    return nodes, versions, info
+
+
+def _read_folder(hub, actor, folder: str, gaps: list[str]):
+    """A folder as it stands now: ``(nodes, versions)`` of every record below it the actor may read."""
+    nodes, versions = {}, {}
+    below = hub.owned_below(folder)
+    got = hub.records.read_many(below) if below else {}
+    unread = 0
+    for ref in below:
+        rec = got.get(ref)
+        if rec is None or not hub.may_read(actor, ref.split("/", 1)[0]):
+            unread += 1
+            continue
+        seen = hub.redact(actor, rec)
+        if hub.reachable([seen]) == []:
+            unread += 1
+            continue
+        nodes[ref] = seen
+        versions[ref] = hub.record_version(ref)
+    if unread:
+        gaps.append(f"{unread} thing{'s' if unread != 1 else ''} in {_name(hub, folder)} could not be read by the one making "
+                    f"the template, so {'they were' if unread != 1 else 'it was'} left out.")
+    return nodes, versions
+
+
+def _children(hub, nodes: dict, root: str) -> dict[str, list[str]]:
+    """The nodes by the record that owns them, folders first and each by title, as the outline lists them."""
+    out: dict[str, list[str]] = {}
+    for ref, data in nodes.items():
+        out.setdefault(hub.direct_owner(data) or "", []).append(ref)
+    for owner, kids in out.items():
+        kids.sort(key=lambda r: (not hub.is_a(r.split("/", 1)[0], "Folder"), natural_key(_title(nodes[r])), r))
+    return out
+
+
+def _existing(hub, container: str) -> dict[str, str]:
+    """What is made in ``container`` already, by the record each was made from: ``{source ref: ref}`` (a retry finds these)."""
+    out = {}
+    owned = hub.owned_directly(container)
+    got = hub.records.read_many(owned) if owned else {}
+    for ref, rec in got.items():
+        src = _ref(rec.get("made_from"))
+        if src:
+            out.setdefault(src, ref)
+    return out
+
+
+def _in(container: str) -> dict:
+    """Where a record made in ``container`` is kept: a document space owns it at its top; any other container is both its
+    owner and its parent."""
+    link = _link(container)
+    return {"owned_by": link} if container.startswith("DocumentSpace/") else {"owned_by": link, "parent": link}
+
+
+def copy_tree(hub, actor, source: str, into: str, *, keeper: str | None = None, mode: str = "use",
+              run_id: str | None = None, comment: bool = True) -> dict:
+    """Make the tree of ``source`` again in ``into``. ``mode``: ``use`` (``source`` is a template: its last released
+    revision, as released) or ``from-folder`` (``source`` is a folder: as it stands). ``keeper``: whoever holds what is
+    made, who keeps each document. ``run_id``: the run that makes it (the fields it writes belong to a workflow). Returns
+    ``{"made": [refs], "found": n already there, "folders": n, "documents": n, "to_fill": [refs], "gaps": [words],
+    "revision": the template's revision used, "from": the template's key}``; ``gaps`` is also written on ``into`` as a
+    comment (``comment``) when anyone who writes comments made it."""
+    if mode not in MODES:
+        raise ValueError(f"copy_tree: mode is one of {', '.join(MODES)}, not {mode!r}")
+    gaps: list[str] = []
+    result = {"made": [], "found": 0, "folders": 0, "documents": 0, "to_fill": [], "gaps": gaps, "revision": None,
+              "from": _name(hub, source)}
+    if mode == "use":
+        nodes, versions, info = _read_use(hub, actor, source, gaps)
+        if info:
+            result["revision"], result["from"] = info["revision"], info["key"]
+    else:
+        nodes, versions = _read_folder(hub, actor, source, gaps)
+        info = None
+    if nodes:
+        _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, result, info)
+    if gaps and comment and actor.get("kind") in ("person", "agent"):
+        try:
+            from nova.live import live_of
+            live_of(hub).comment(actor, into, "Left out when it was made: " + " ".join(gaps))
+        except (Invalid, Denied, NotFound):   # a comment is a note, never what stops it
+            pass
+    return result
+
+
+def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, result, info) -> None:
+    gaps = result["gaps"]
+    kids = _children(hub, nodes, source)
+    mapped = {source: into}   # a source record's container, and where what is in it goes
+    made_from_words = (f"{info['key']} revision {info['revision']}" if info and info.get("revision") is not None
+                       else (info or {}).get("key") or _name(hub, source))
+    state = {"documents": 0, "bytes": 0, "left": 0, "deep": 0, "big": 0}
+    existing: dict[str, dict[str, str]] = {}
+
+    def found(container: str) -> dict[str, str]:
+        if container not in existing:
+            existing[container] = _existing(hub, container)
+        return existing[container]
+
+    def walk(src_container: str, depth: int) -> None:
+        for ref in kids.get(src_container, []):
+            data, here = nodes[ref], mapped[src_container]
+            if hub.is_a(ref.split("/", 1)[0], "Folder"):
+                if depth >= MAX_DEPTH:
+                    state["deep"] += 1
+                    continue
+                new = found(here).get(ref)
+                if new:
+                    result["found"] += 1
+                else:
+                    try:
+                        made = hub.create_record(actor, "DocumentFolder", {
+                            "title": _title(data), **_in(here), "made_from": _link(ref)}, run_id=run_id)
+                    except (Invalid, Denied, NotFound) as exc:
+                        gaps.append(f"The folder {_title(data)} was not made: {exc}")
+                        continue
+                    new = f"DocumentFolder/{made['id']}"
+                    result["made"].append(new)
+                    result["folders"] += 1
+                mapped[ref] = new
+                walk(ref, depth + 1)
+            elif hub.is_a(ref.split("/", 1)[0], "Document"):
+                document(ref, data, here)
+
+    def document(ref: str, data: dict, here: str) -> None:
+        if found(here).get(ref):
+            result["found"] += 1
+            return
+        if state["documents"] >= MAX_FILES:
+            state["left"] += 1
+            return
+        att = data.get("file") if isinstance(data.get("file"), dict) else None
+        flip = False
+        if att and att.get("blob"):
+            if state["bytes"] + int(att.get("size") or 0) > MAX_BYTES:
+                state["big"] += 1
+                return
+            if hub.db.file_meta(att["blob"]) is None:
+                gaps.append(f"{_title(data)}: its file is not there, so it was made without one.")
+                att = None
+            elif mode == "use" and _ext(att.get("name") or "") in FLIPS:
+                ext = _ext(att["name"])
+                try:
+                    bytes_, _meta = hub.db.get_file(att["blob"])
+                    made_bytes = flip_file(bytes_, ext)
+                    new_ext, ctype = FLIPS[ext][0], FLIPS[ext][1]
+                    att = hub.add_file(actor, "Document", made_bytes, att["name"].rsplit(".", 1)[0] + "." + new_ext, ctype)
+                    flip = True
+                except (ValueError, Invalid, Denied) as exc:
+                    gaps.append(f"{_title(data)}: its file could not be made a .{FLIPS[ext][0]} ({exc}), so it was made as it is.")
+        body = {"title": _title(data), **_in(here), "made_from": _link(ref), "made_from_version": versions.get(ref),
+                "change_summary": f"Made from {made_from_words if mode == 'use' else _title(data)}."}
+        if data.get("body"):
+            body["body"] = data["body"]
+        if att:
+            body["file"] = att
+        if keeper:
+            body["keeper"] = keeper
+        if flip:
+            body["to_fill"] = True
+        try:
+            made = hub.create_record(actor, "Document", body, run_id=run_id)
+        except (Invalid, Denied, NotFound) as exc:
+            gaps.append(f"The document {_title(data)} was not made: {exc}")
+            return
+        new = f"Document/{made['id']}"
+        state["documents"] += 1
+        state["bytes"] += int((att or {}).get("size") or 0)
+        result["made"].append(new)
+        result["documents"] += 1
+        if flip:
+            result["to_fill"].append(new)
+    walk(source, 0)
+    if state["deep"]:
+        gaps.append(f"Folders nested deeper than {MAX_DEPTH} levels were left out ({state['deep']}), with what they hold.")
+    if state["left"]:
+        gaps.append(f"Only {MAX_FILES} documents are made at a time: {state['left']} more were left out.")
+    if state["big"]:
+        gaps.append(f"The files are over {MAX_BYTES // (1024 * 1024)} MB together: {state['big']} more were left out.")
+
+
+# ------------------------------------------------------------------------------------------------ the actions
+def _where(hub, v) -> str:
+    return _ref(v)
+
+
+def _member(v) -> str:
+    return str(_ref(v) or "").removeprefix("member:")
+
+
+def _gap_text(gaps: list[str]) -> str:
+    return "\n".join(gaps)
+
+
+def _words(result: dict, what: str) -> str:
+    n, f = result["documents"], result["folders"]
+    found = f"; {result['found']} already there" if result["found"] else ""
+    gap = f"; {len(result['gaps'])} thing{'s' if len(result['gaps']) != 1 else ''} left out" if result["gaps"] else ""
+    return f"{what}: {n} document{'' if n == 1 else 's'} in {f} folder{'' if f == 1 else 's'}{found}{gap}."
+
+
+def _make_or_find(hub, actor, rtype: str, where: str, title: str, source: str, data: dict, run_id) -> tuple[str, bool]:
+    """The record of ``rtype`` titled ``title`` made from ``source`` that is in ``where`` (a retry finds it), else a new
+    one: ``(ref, made now)``."""
+    owned = hub.owned_directly(where)
+    for ref, rec in (hub.records.read_many(owned) if owned else {}).items():
+        if ref.startswith(rtype + "/") and _ref(rec.get("made_from")) == source and rec.get("title") == title:
+            return ref, False
+    made = hub.create_record(actor, rtype, {"title": title, **_in(where), "made_from": _link(source), **data}, run_id=run_id)
+    return f"{rtype}/{made['id']}", True
+
+
+def act_use_template(engine, run, step, params, actor):
+    """``dms.use-template``: make a document package in ``where`` (a document space or a folder), titled ``title`` and held
+    by ``keeper``, from the released template (the run's record, or ``template``): its folders and documents as it was
+    last released, made again as new drafts, each said to be made from it. A template with no released revision, or
+    one that cannot be read, makes the package empty and says why in its ``gaps``. Filling Word and Excel fields is a
+    later step: the files made from a ``.dotx`` or ``.xltx`` are marked to be filled."""
+    hub = engine.hub
+    tpl = _ref(params.get("template") or run.get("record"))
+    where, title = _where(hub, params.get("where")), str(params.get("title") or "").strip()
+    keeper = _member(params.get("keeper")) or actor["id"]
+    if "/" not in tpl or not hub.is_a(tpl.split("/", 1)[0], "Template"):
+        raise ValueError("dms.use-template: it is made from a template")
+    if not title:
+        raise ValueError("Give the new package a title.")
+    if "/" not in where or not hub.records.read(*where.split("/", 1)):
+        raise ValueError("Say where the new package is kept: a document space or a folder.")
+    info, _why = released_revision(hub, actor, tpl)
+    package, made_now = _make_or_find(hub, actor, "DocumentPackage", where, title, tpl, {
+        "keeper": keeper, **({"made_from_revision": info["revision"]} if info and info["revision"] is not None else {})},
+        run["id"])
+    result = copy_tree(hub, actor, tpl, package, keeper=keeper, mode="use", run_id=run["id"])
+    if result["gaps"]:
+        rec = hub.records.read(*package.split("/", 1))
+        hub.update_record(actor, package, {**rec, "gaps": _gap_text(result["gaps"])}, run_id=run["id"])
+    said = f"{_name(hub, package)} made from {result['from']}" + (
+        f" revision {result['revision']}" if result["revision"] is not None else "")
+    return {"reference": package, "package": package, "made": result["made"], "to_fill": result["to_fill"],
+            "gaps": result["gaps"], "summary": _words(result, said)}
+
+
+def act_template_from_folder(engine, run, step, params, actor):
+    """``dms.template-from-folder``: a new draft template in ``where``, titled ``title``, made from the folder (the run's
+    record, or ``folder``): its subfolders, and every document in it whatever its status, each a new draft. The folder
+    is left as it was. It is held by ``keeper``, who keeps each document; it is released as any template is,
+    after review, and revised in place."""
+    hub = engine.hub
+    folder = _ref(params.get("folder") or run.get("record"))
+    where, title = _where(hub, params.get("where")), str(params.get("title") or "").strip()
+    keeper = _member(params.get("keeper")) or actor["id"]
+    if "/" not in folder or not hub.is_a(folder.split("/", 1)[0], "DocumentFolder"):
+        raise ValueError("dms.template-from-folder: a template is made from a folder")
+    if not title:
+        raise ValueError("Give the new template a title.")
+    if "/" not in where or not hub.records.read(*where.split("/", 1)):
+        raise ValueError("Say where the new template is kept: a document space or a folder.")
+    if where == folder or folder in hub.owner_chain(hub.records.read(*where.split("/", 1))):
+        raise ValueError("The template cannot be kept in the folder it is made from: pick a space or a folder outside it.")
+    template, _ = _make_or_find(hub, actor, "Template", where, title, folder, {"keeper": keeper}, run["id"])
+    result = copy_tree(hub, actor, folder, template, keeper=keeper, mode="from-folder", run_id=run["id"])
+    return {"reference": template, "template": template, "made": result["made"], "gaps": result["gaps"],
+            "summary": _words(result, f"{_name(hub, template)} made from {_name(hub, folder)}")}
+
+
+def start_guard_use(values, ctx, hub=None) -> list[str]:
+    """``trigger.start_guard`` of dms-use-template: said in words before anything is made."""
+    out = []
+    if not str(values.get("title") or "").strip():
+        out.append("Give the new package a title.")
+    if hub is not None:
+        ref = str((ctx.get("run") or {}).get("record") or "")
+        if "/" in ref:
+            who = hub.actor_for_guard(ctx) if hasattr(hub, "actor_for_guard") else None
+            info, why = released_revision(hub, who or {"id": "nova", "kind": "automation", "status": "active"}, ref)
+            if info is None:
+                out.append(why)
+    return out
+
+
+def start_guard_from_folder(values, ctx, hub=None) -> list[str]:
+    """``trigger.start_guard`` of dms-folder-to-template."""
+    out = []
+    if not str(values.get("title") or "").strip():
+        out.append("Give the new template a title.")
+    where = _ref(values.get("where"))
+    folder = str((ctx.get("run") or {}).get("record") or "")
+    if hub is not None and where and folder:
+        rec = hub.records.read(*where.split("/", 1)) if "/" in where else None
+        if rec is not None and (where == folder or folder in hub.owner_chain(rec)):
+            out.append("The template cannot be kept in the folder it is made from: pick a space or a folder outside it.")
+    return out
+
+
+ACTIONS = {"dms.use-template": act_use_template, "dms.template-from-folder": act_template_from_folder}
+GUARDS = {"dms.use-template-start": start_guard_use, "dms.folder-template-start": start_guard_from_folder}

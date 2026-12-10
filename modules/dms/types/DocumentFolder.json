@@ -11,7 +11,7 @@
   ],
   "id": "DocumentFolder",
   "extends": "Folder",
-  "owner": ["DocumentSpace", "DocumentFolder"],
+  "owner": ["DocumentSpace", "DocumentFolder", "Template", "DocumentPackage"],
   "key": "DFOLD",
   "label": "Document folder",
   "plural": "Document folders",
@@ -35,15 +35,24 @@
       "name": "parent",
       "label": "In folder",
       "type": "reference",
-      "target": "DocumentFolder",
+      "target": ["DocumentFolder", "Template", "DocumentPackage"],
       "rel": "parent",
-      "help": "the folder this one is in (its owner); leave it empty for a folder at the top of its space"
+      "help": "the folder, template or document package this one is in (its owner); leave it empty for a folder at the top of its space"
     },
     {
       "remark": "name: the core's reference to the owner: only its words are said here",
       "name": "owned_by",
       "label": "Kept in",
       "help": "the document space this folder is at the top of; a folder in another folder is kept in it"
+    },
+    {
+      "remark": "made_from: set when the folder was made from a template's folder or a folder's own subfolder was made into a template's; never typed",
+      "name": "made_from",
+      "label": "Made from",
+      "type": "reference",
+      "target": ["DocumentFolder"],
+      "by": "workflow",
+      "help": "the folder this one was made from, when a template or a folder was used to make it"
     }
   ],
   "check": [

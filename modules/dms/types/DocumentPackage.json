@@ -1,0 +1,153 @@
+{
+  "remark": [
+    "A document package: a folder of documents that is worked on together, approved once and released together (a proposal, a",
+    "month's file). It is a kind of the core's Folder with a package: the folders and documents below it are its contents, and",
+    "its status decides whether they are editable (drafting), locked (in review, approved) or let go (released: the documents",
+    "then follow their own workflows, each already released). While it governs, its documents are not walked by their own",
+    "workflow and are moved only by the package's. Whoever holds the package keeps what is made in it: a document in it has no",
+    "keeper of its own to chase, and a document made from a template gets no document number.",
+    "made_from: the template it was made from (dms.use-template) and the revision of it that was used, written when it was",
+    "made; the template's later revisions never change it",
+    "gaps: what the making left out, in words (a file that could not be read, a limit reached); the same words are on its",
+    "comments",
+    "package: editable while drafting, locked in review and once approved, let go once released, frozen once withdrawn; the",
+    "release signature is needed before it is released, and what it covers is every folder and document below",
+    "layout: a record page: what it holds is its owned tabs"
+  ],
+  "id": "DocumentPackage",
+  "extends": "Folder",
+  "owner": ["DocumentSpace", "DocumentFolder"],
+  "key": "DPKG",
+  "label": "Document package",
+  "plural": "Document packages",
+  "data_class": "documents",
+  "title": "{title}",
+  "flag": "status",
+  "order": 13,
+  "layout": "record",
+  "workflow": {
+    "id": "dms-package",
+    "when": "record.status in ['drafting', 'review', 'approved']"
+  },
+  "summary": "A folder of documents worked on together, approved once and released together.",
+  "package": {
+    "contents": ["DocumentFolder", "Document"],
+    "editable": ["drafting"],
+    "locked": ["review", "approved"],
+    "frozen": ["withdrawn"],
+    "let_go": ["released"],
+    "signed": "I approve these documents for release",
+    "sign_before": ["released"]
+  },
+  "field": [
+    {
+      "name": "title",
+      "label": "Name",
+      "required": true,
+      "max_length": 200
+    },
+    {
+      "name": "parent",
+      "label": "In folder",
+      "type": "reference",
+      "target": ["DocumentFolder"],
+      "rel": "parent",
+      "help": "the document folder this package is in (its owner); leave it empty for a package at the top of its space"
+    },
+    {
+      "remark": "name: the core's reference to the owner: only its words are said here",
+      "name": "owned_by",
+      "label": "Kept in",
+      "help": "the document space this package is at the top of; a package in a folder is kept in it"
+    },
+    {
+      "remark": "name: the one who holds the package; what is made in it is kept by them (no keeper of its own to chase)",
+      "name": "keeper",
+      "label": "Keeper",
+      "type": "member",
+      "help": "who holds the package and keeps the documents in it: the one who prepares them and sends them for review"
+    },
+    {
+      "name": "status",
+      "type": "choice",
+      "choices": ["drafting", "review", "approved", "released", "withdrawn"]
+    },
+    {
+      "name": "made_from",
+      "label": "Made from",
+      "type": "reference",
+      "target": ["Template"],
+      "by": "workflow",
+      "help": "the template it was made from"
+    },
+    {
+      "name": "made_from_revision",
+      "label": "Revision of the template",
+      "type": "number",
+      "by": "workflow",
+      "help": "the revision of the template that was used to make it"
+    },
+    {
+      "name": "gaps",
+      "label": "What was left out",
+      "type": "text",
+      "by": "workflow",
+      "help": "what could not be made from the template, in words: a file that could not be read, a limit that was reached"
+    },
+    {
+      "remark": "by: the controller's comment when they returned it, shown to whoever holds the package while they revise it",
+      "name": "returned_because",
+      "label": "Returned because",
+      "type": "text",
+      "by": "workflow"
+    },
+    {
+      "remark": "by: given only in the move that withdraws it: never on the edit form",
+      "name": "withdrawn_because",
+      "label": "Why withdraw it",
+      "type": "text",
+      "by": "move"
+    }
+  ],
+  "check": [
+    {
+      "remark": "code: a package in a folder is owned by it; one at the top of a space is owned by that space; none is below another package",
+      "code": "dms.folder-tree"
+    }
+  ],
+  "lifecycle": {
+    "remark": [
+      "locked: what was reviewed is what gets released",
+      "abandoned: cancelled work hands it back as drafting, to be sent for review again"
+    ],
+    "field": "status",
+    "initial": "drafting",
+    "locked": ["review", "approved", "withdrawn"],
+    "abandoned": {
+      "review": "drafting",
+      "approved": "drafting"
+    },
+    "transition": [
+      {
+        "from": ["drafting"],
+        "to": "review",
+        "label": "Send for review"
+      },
+      {
+        "remark": "Withdrawing a package puts it out of work: it says why, and nothing below it is changed again.",
+        "from": ["drafting", "review", "approved"],
+        "to": "withdrawn",
+        "label": "Withdraw it",
+        "asks": ["withdrawn_because"],
+        "requires": ["withdrawn_because"]
+      }
+    ]
+  },
+  "signature": [
+    {
+      "meaning": "I approve these documents for release",
+      "states": ["review"],
+      "roles": ["document-controller"]
+    }
+  ]
+}

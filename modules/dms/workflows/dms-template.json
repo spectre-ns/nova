@@ -1,0 +1,259 @@
+{
+  "remark": [
+    "The Template type names this workflow: making a template starts it, and the template's status is its position. Written as",
+    "its states and the edges between them (nova/states.py), as dms-document is, and revised the same way: in place. A revision is",
+    "one run: an edge back to an earlier state (returned, revised, kept) ends the run there, and the next one walks the next revision,",
+    "knowing who wrote it; who wrote any of a revision (the template itself, or a folder or a document below it) never releases it.",
+    "While a revision is drafted, reviewed or proposed for withdrawal the last released revision stays in use: what uses a template",
+    "reads it back as it was released, from the versions its release signature pins (Hub.package_as_signed)."
+  ],
+  "id": "dms-template",
+  "title": "Control a template",
+  "summary": [
+    "One revision of a template, from draft to in force: its keeper builds it (folders and documents below it) and sends it for",
+    "review, a document controller who wrote none of it releases it (and signs, over everything below it) or returns it with the",
+    "reason, and it is in force until it is revised again or withdrawn. Revising it keeps the same template: the revision in force",
+    "stays in use until the next is released, and is numbered when it is. Withdrawing it is a document controller's signed decision."
+  ],
+  "record": "Template",
+  "start": {
+    "to": "draft",
+    "label": "Template started",
+    "do": [
+      {
+        "remark": "a revision may start in review, in force, or proposed for withdrawal: it is walked from there",
+        "id": "from-review",
+        "title": "Walk it from review",
+        "when": "record.status == 'review'",
+        "to": "review"
+      },
+      {
+        "id": "from-released",
+        "title": "Walk it from released",
+        "when": "record.status == 'released'",
+        "to": "released"
+      },
+      {
+        "id": "from-retiring",
+        "title": "Walk it from proposed for withdrawal",
+        "when": "record.status == 'retiring'",
+        "to": "retiring"
+      }
+    ]
+  },
+  "state": [
+    {
+      "id": "draft",
+      "label": "Draft",
+      "tone": "active",
+      "work": [
+        {
+          "remark": [
+            "assign_to: the template's keeper builds it; anyone with the role when it has none",
+            "moves: sent for review on its page (that does this task), or proposed for withdrawal"
+          ],
+          "id": "revise",
+          "title": "Build the template and send it for review",
+          "kind": "task",
+          "role": "document-author",
+          "assign_to": "{{record.keeper}}",
+          "when": "record.status == 'draft'",
+          "moves": ["review", "retiring"],
+          "due": "14d",
+          "escalate_to": "document-controller",
+          "context": ["record:documents"],
+          "instructions": [
+            "Add the folders and documents the template holds (New document folder and the files in them, here or on its page), then send",
+            "it for review. If it was returned, the reason is on it: Returned because. Whoever writes any of it cannot release it."
+          ],
+          "fields": [
+            {
+              "name": "note",
+              "label": "What changed",
+              "type": "text",
+              "help": "for the reviewer, optional: sending it for review on its page does this step too"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "review",
+      "label": "In review",
+      "tone": "attention",
+      "work": [
+        {
+          "remark": "not_by: whoever wrote the template, or anything below it, never releases it (record.editors reads Hub.package_writers too)",
+          "id": "approve",
+          "title": "Release the template for use",
+          "kind": "gate",
+          "role": "document-controller",
+          "signer": "person",
+          "not_by": ["record.editors"],
+          "meaning": "I release this template for use",
+          "meanings": {
+            "return": "I return this template to its keeper unreleased"
+          },
+          "context": ["record:documents"],
+          "due": "3d",
+          "escalate_to": "document-controller",
+          "instructions": [
+            "Read what the template holds: your signature covers every folder and document below it, each at the version shown here.",
+            "Release it for use, or return it to its keeper with what to change (your comment is written on it as the reason)."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "released",
+      "label": "Released",
+      "tone": "done",
+      "work": [
+        {
+          "id": "in-force",
+          "title": "In force until revised or withdrawn",
+          "kind": "wait",
+          "until": "record.status != 'released'",
+          "instructions": [
+            "The released revision is in force: documents are made from it exactly as it was released. Revising it starts the next",
+            "revision; the one in force stays in use until that is released."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "retiring",
+      "label": "Proposed for withdrawal",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "retire",
+          "title": "Decide whether to withdraw the template",
+          "kind": "gate",
+          "role": "document-controller",
+          "signer": "person",
+          "meaning": "I withdraw this template",
+          "meanings": {
+            "keep": "I keep this template under control"
+          },
+          "context": ["record:documents"],
+          "due": "5d",
+          "escalate_to": "document-controller",
+          "instructions": [
+            "Someone proposed withdrawing this template; their reason is on it. Withdrawn, nothing is made from it any more. Kept,",
+            "it goes back to where it was."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "withdrawn",
+      "label": "Withdrawn",
+      "tone": "done"
+    }
+  ],
+  "edge": [
+    {
+      "id": "send",
+      "label": "Send for review",
+      "from": "draft",
+      "to": "review"
+    },
+    {
+      "id": "approve",
+      "label": "Release it",
+      "from": "review",
+      "to": "released",
+      "do": [
+        {
+          "remark": [
+            "The revision comes into force and is numbered here: the first release is revision 1, each later one is one more. The",
+            "release signature covers what is below it; this write is the signing run's own, which the signature carries."
+          ],
+          "id": "publish",
+          "title": "Publish the released template",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "increment": ["revision"],
+            "set": {
+              "effective": "{{run.today}}",
+              "returned_because": "",
+              "withdrawn_because": ""
+            }
+          }
+        }
+      ]
+    },
+    {
+      "remark": "to: the next revision is the next run's",
+      "id": "return",
+      "label": "Return to the keeper",
+      "from": "review",
+      "to": "draft",
+      "do": [
+        {
+          "id": "returned",
+          "title": "Write why it was returned on the template",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "returned_because": "{{approve.comment}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "remark": "to: by hand, on its page: the next revision is the next run's, and what was in force stays in use until it is released",
+      "id": "revised",
+      "label": "Revise",
+      "from": "released",
+      "to": "draft",
+      "when": "record.status == 'draft'",
+      "do": [
+        {
+          "id": "next-revision",
+          "title": "Start the next revision",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "change_summary": ""
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "proposed-withdrawal",
+      "label": "Propose withdrawing it",
+      "from": "released",
+      "to": "retiring",
+      "when": "record.status == 'retiring'"
+    },
+    {
+      "id": "withdraw",
+      "label": "Withdraw it",
+      "from": "retiring",
+      "to": "withdrawn"
+    },
+    {
+      "remark": "to: proposed while in force: back in force, and the next run walks it",
+      "id": "keep",
+      "label": "Keep it",
+      "from": "retiring",
+      "to": "released",
+      "do": [
+        {
+          "remark": "Proposed while it was being written, the writing run ended there and this run started here: it goes back to draft.",
+          "id": "keep-draft",
+          "title": "Keep the draft",
+          "when": "run.start_state == 'retiring'",
+          "to": "draft"
+        }
+      ]
+    }
+  ]
+}
