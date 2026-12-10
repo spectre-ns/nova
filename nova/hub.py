@@ -8184,8 +8184,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         word, number = self.version_words(member, pkg.ref) if pkg.rt.version else ("version", "")
         shown = f", {word} {number}" if word != "version" and pec.get(pkg.rt.version) not in (None, "") else ""   # a number it was given
         hold = f" ({pkg.hold.replace('_', ' ')})" if pkg.hold in ("editable", "locked") else ""
-        return (f"Part of {self._package_name(pkg)}, {pkg.rt.state_label(pkg.state).lower()}{shown}{hold}"
-                + (f", held by {holder}" if holder else ""))
+        name, state = self._package_name(pkg), pkg.rt.state_label(pkg.state).lower()
+        kept = f". Kept as it was when {name} was {state}: nothing in it changes" if pkg.hold == "frozen" else ""
+        return (f"Part of {name}, {state}{shown}{hold}" + (f", held by {holder}" if holder else "") + kept)
 
     def _package_picks_up(self, member: dict, ref: str, cause: int | None) -> None:
         """A record its package no longer governs (the package let go, or the record moved out of it) is offered to its

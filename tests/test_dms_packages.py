@@ -11,6 +11,7 @@ from dmstree import (build_dms, decide, doc, folder, link, package, pdf, proposa
                      target, tree_of, use)
 from nova.hub import Denied, Invalid
 from test_module_workflows import open_run, runs, step_state
+from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 
 @pytest.fixture
@@ -159,6 +160,31 @@ def test_withdrawing_a_package_needs_a_reason_and_freezes_it(dms):
         h.update_record(M(h, "sam"), p["two"], {"body": "No"})
     assert "withdrawn (frozen)" in said(e)
     assert [s for s in h.engine.runs(record=p["package"], status="running")] == []
+
+
+def test_under_a_withdrawn_package_its_drafts_stay_drafts_and_offer_no_work_and_no_moves_and_say_why(dms, server):
+    """Walk 4: a withdrawn package's documents stayed drafts and still offered Fill in its fields. Their status stays (the
+    package keeps them as they were when it was withdrawn); what goes is every offer, and their page says why."""
+    h = dms
+    sam = M(h, "sam")
+    p = a_package(h)
+    h.records.update(*p["two"].split("/", 1), {**read(h, p["two"]), "to_fill": True})   # as one made from a Word template is
+    fill = h.workflow("dms-document-fill")[0]
+    assert h.engine.held_refusal(p["two"]) is None and h.engine.where_refusal(fill, p["two"]) is None
+    tok = token(h, "sam")
+    code, page = call(server, "GET", f"/records/{p['two']}", tok)
+    assert code == 200 and "/start/dms-document-fill?" in page   # drafting: offered
+    h.update_record(sam, p["package"], {"status": "withdrawn", "withdrawn_because": "Not needed this month"})
+    key = h.key_of(p["package"])
+    with pytest.raises(Invalid, match=f"kept as it was when {key} was withdrawn: no work is started on it"):
+        h.engine.start(sam, "dms-document-fill", record=p["two"])
+    assert status(h, p["two"]) == "draft"   # its status is not changed: nothing under a frozen package is
+    rt = h.record_type("Document")
+    assert h.move_options(sam, rt, p["two"], read(h, p["two"])) == []   # no way on, not even one refused in words
+    assert h.package_words(sam, p["two"], read(h, p["two"]), rt) == \
+        f"Part of {key}, withdrawn. Kept as it was when {key} was withdrawn: nothing in it changes"
+    code, page = call(server, "GET", f"/records/{p['two']}", tok)
+    assert code == 200 and "/start/dms-document-fill?" not in page and "nothing in it changes" in page
 
 
 def test_dms_withdraw_package_closes_a_package_in_review_and_its_approval_and_leaves_a_released_one_as_it_is(dms):

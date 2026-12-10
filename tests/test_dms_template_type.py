@@ -199,6 +199,6 @@ def test_the_page_says_what_a_record_is_part_of_in_the_words_of_its_package(dms)
     words = lambda r: h.package_words(me, r, read(h, r), h.record_type(r.split("/")[0]))   # noqa: E731
     assert words(t["cover"]).startswith(f"Part of {key}, draft (editable)")
     release(h, t["template"])
-    assert words(t["cover"]) == f"Part of {key}, released, revision 1"
+    assert words(t["cover"]) == f"Part of {key}, released, revision 1. Kept as it was when {key} was released: nothing in it changes"
     assert "copy" not in words(t["cover"]).lower()
     assert words(t["template"]).startswith("Holds ")

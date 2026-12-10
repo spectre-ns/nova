@@ -146,10 +146,14 @@ class MovesMixin:
         person's step of it is open where the record is, is that step's to make: why ``actor`` may not do the step
         (each of ``Engine.bars``: the role, and what they did themselves), or else a check of the move that refuses
         it as the record is now; when nothing does, the step's own form makes it, and it is left out. Where ``abandoned`` sends it is no step's: cancelling its work
-        makes that move. The record page's moves and a board's both read this."""
+        makes that move. None while a package keeps it frozen (``_check_package_lock`` refuses every move). The record
+        page's moves and a board's both read this."""
         rt = self.type_for(rt, raw)  # the moves of the workflow this record follows
         lc = rt.lifecycle
         cur = schema.first(raw, lc["path"])
+        pkg = self.package_of(raw, rt) if self.package_types() and not rt.package else None
+        if pkg is not None and pkg.hold == "frozen":
+            return []   # its package keeps it as it was (withdrawn): by no one moved, so no way on is offered at all
         opened = self.open_step(rt, ref) if opened is None else opened
         exits = [t for t in lc["transition"] if schema.leaves(lc, t, cur) and t["to"] != cur
                  and not t.get("entry")]  # a workflow starting on the record again is no way on from here

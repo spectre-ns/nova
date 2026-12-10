@@ -1131,6 +1131,8 @@ class Engine:
         bad = self._check_references(wf, record or subject, values, None if via_automation else actor)
         if bad:
             raise Invalid("the start form has problems", bad)
+        if not via_automation and make is None and (why := self.held_refusal(record)):
+            raise Invalid(why)  # its package keeps it as it was: said before the workflow's own words on it
         if wf.start_guard:  # the workflow's own words on why it cannot start: said before anything is written
             self._start_guard(wf, actor, record, subject, values)
         run_id = _new_id("run")
@@ -1353,6 +1355,25 @@ class Engine:
                 ref = self.hub.resolve_ref(schema.ref_of(schema.first(rec, rt.key_from["path"])))
                 scope = (self.hub.records.read(*ref.split("/", 1)) if ref else None) or {}
         return {"record": rec, "scope": scope, "run": {"today": self.now().date().isoformat()}}
+
+    def held_refusal(self, record: str | None) -> str | None:
+        """Why no work is started by hand about ``record``, or None: the package it is below freezes it (one withdrawn)
+        while its own state would let it change (a draft), so any work on it would change what the package keeps as it
+        was. A record its own lifecycle locks (one released) is only read by work started on it, which goes on (a
+        released template filled into a new document); a record with no lifecycle (a folder) too."""
+        hub = self.hub
+        if not record or "/" not in record or not hub.package_types():
+            return None
+        rt = hub.record_type(record.split("/", 1)[0])
+        rec = hub.records.read(*record.split("/", 1)) if rt is not None else None
+        rt = hub.type_for(rt, rec) if rec is not None else None
+        if rt is None or not rt.lifecycle or schema.first(rec, rt.lifecycle["path"]) in rt.lifecycle.get("locked", []):
+            return None
+        pkg = hub.package_of(rec, rt)
+        if pkg is None or pkg.hold != "frozen":
+            return None
+        return (f"{hub.short_title(rec)} is kept as it was when {hub._package_name(pkg)} was "
+                f"{pkg.rt.state_label(pkg.state).lower()}: no work is started on it")
 
     def where_refusal(self, wf, record: str | None) -> str | None:
         """Why ``wf`` is not started by hand about ``record``, or None. A workflow its schedule starts for each

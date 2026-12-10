@@ -499,7 +499,8 @@ class RecordPages:
         """The workflows this member may start about a record of this type: one button each, opening its start
         form in the dialog with the record already chosen. Every page that offers work about a record uses these.
         A locked record's own workflow is not offered: it is not started again (``Engine.start_over_refusal``); nor
-        is a scheduled one on a record its ``trigger.where`` leaves out (``Engine.where_refusal``).
+        is a scheduled one on a record its ``trigger.where`` leaves out (``Engine.where_refusal``), nor any on a
+        record its package keeps as it was (``Engine.held_refusal``).
 
         ``walks``: True, only the work that walks this record itself and is not its type's own workflow (that one is
         its moves): offered beside its moves, on the record (filling a template into a new document); False, only
@@ -507,6 +508,8 @@ class RecordPages:
         hub = self.hub
         rt = hub.record_type(rtype)
         own = hub.own_workflows(rt) if rt else set()  # its moves, not work about it: each one its scope may choose
+        if hub.engine.held_refusal(ref):   # its package keeps it as it was (withdrawn): no work is offered on it
+            return ""
 
         def walking(wf) -> bool:
             return bool(wf.record) and not wf.new_record and wf.id not in own
@@ -1231,7 +1234,7 @@ class RecordPages:
     def _folder_tree(self, rt) -> bool:
         """Whether ``rt`` sits in a tree of folders (the core ``Folder`` base) that is one with its owners: owned, its
         parent field naming only kinds of folder, and the owner following the parent (``Hub.owner_follows_parent``: a
-        document's "In folder" and "Kept in"). An issue's project and its epic are two things: not such a tree."""
+        document's "In folder" and "Kept in"). A record whose owner and whose parent are two different things is not in one."""
         if rt is None or not (rt.owner and rt.parent and not rt.part_of) or rt.parent == rt.owner["field"]:
             return False
         kinds = self.hub.concrete((rt.field(rt.parent) or {}).get("target") or [])
