@@ -395,6 +395,18 @@ def test_the_editor_page_hides_every_comment_control_in_collabora(docs, mock_coo
     assert "'Document_Loaded') { post('Host_PostmessageReady'); hideComments();" in js
 
 
+def test_open_now_names_each_person_once_and_reading_only_when_every_view_of_theirs_reads(docs, mock_cool, monkeypatch):
+    """Walk 4: "Open now: Chloe Campbell, Chloe Campbell (reading)", one person editing here and reading in another tab.
+    The views Collabora reports are told by person (its UserId), each named once."""
+    hub, _, _ = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    js = _page(App(hub, dev=True), "/static/office.js")[2].decode()
+    draw = js.split("const draw = () => {")[1].split("};", 1)[0]
+    assert "const k = v.UserId || v.UserName" in draw and "who.set(k," in draw   # one entry for each person
+    assert "was.reads && reads" in draw   # reading only when every view of theirs reads
+    assert "list.map(v => v.UserName" not in draw   # never one name for each view
+
+
 def test_a_new_blank_document(docs, mock_cool, monkeypatch):
     hub, _, _ = docs
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)

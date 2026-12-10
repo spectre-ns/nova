@@ -62,8 +62,14 @@ EDITOR_JS = r"""(() => {
     {MessageId: id, SendTime: Date.now(), Values: values || {}}), origin);
   const draw = () => {
     if (!users) return;
-    const list = [...views.values()];
-    users.textContent = list.length ? 'Open now: ' + list.map(v => v.UserName + ([true, 'true', '1', 1].includes(v.ReadOnly) ? ' (reading)' : '')).join(', ') : '';
+    // each person once, though they have it open twice (editing here, reading in another tab): reading only when
+    // every view of theirs reads
+    const who = new Map();
+    views.forEach(v => {
+      const k = v.UserId || v.UserName, reads = [true, 'true', '1', 1].includes(v.ReadOnly), was = who.get(k);
+      who.set(k, {name: v.UserName, reads: was ? was.reads && reads : reads});
+    });
+    users.textContent = who.size ? 'Open now: ' + [...who.values()].map(w => w.name + (w.reads ? ' (reading)' : '')).join(', ') : '';
   };
   window.addEventListener('message', ev => {
     if (ev.origin !== origin || ev.source !== frame.contentWindow) return;
