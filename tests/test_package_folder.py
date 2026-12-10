@@ -869,6 +869,10 @@ def test_the_space_tree_marks_a_locked_package_and_what_it_governs(yard):
         def _owned_in(rt, rec): return False
         @staticmethod
         def _may_create(me, t): return False
+        @staticmethod
+        def open_to_add(rt, rec): return True
+        @staticmethod
+        def stop_lozenges(me, recs): return {}
 
     def drawn():
         return outline.outline_html(Pages, una, h.outline(una, "Shelf"), "Shelf")
