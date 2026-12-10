@@ -3582,10 +3582,32 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             memo["grants"] = out
         return out
 
+    def scope_override_roles(self, actor: dict | None = None) -> dict[str, set]:
+        """The override roles of scopes (``[members]``) that reach a closed scope record: the root scope type -> its
+        override roles, for each family of scope types with at least one closed record. Such a role reaches every
+        record under that family, closed or not. With ``actor``, only the families they do not reach whole themselves
+        (``Reach.reaches_whole``: an override role of it, or a member of every closed record of it)."""
+        memo = self._reach_memo
+        if memo is not None and "overrides" in memo:
+            fams = memo["overrides"]
+        else:
+            plan = reachmod.plan_of(self)
+            fams = {root: set(plan.scopes[root].override) for root in sorted(set(plan.roots.values()))
+                    if plan.scopes[root].override and self.db.records.find_one(
+                        {"type": {"$in": list(plan.groups.get(root, ()))}, "scope_closed": True}, fields=["_id"])}
+            if memo is not None:
+                memo["overrides"] = fams
+        if actor is None or not fams:
+            return {root: set(roles) for root, roles in fams.items()}
+        reach = self.reach(actor)
+        return {root: set(roles) for root, roles in fams.items() if not reach.reaches_whole(root)}
+
     def beyond_roles(self, actor: dict) -> set[str]:
         """Roles that reach further than the actor does themselves: reading or writing a restricted data class they
-        may not, or opening what a patient asked to withhold. Giving one to anyone waits for a second policy owner,
-        so a member admin never reaches a patient's file through an account they hand out (a person's included)."""
+        may not, opening what a patient asked to withhold, or reaching every record of a closed scope they do not
+        (a scope's override role, ``scope_override_roles``). Giving one to anyone waits for a second policy owner,
+        so a member admin never reaches a patient's file, or a private space, through an account they hand out (a
+        person's included)."""
         memo = self._reach_memo
         key = ("beyond", actor.get("id"), actor.get("status"))
         if memo is not None and key in memo:
@@ -3594,6 +3616,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for (rel, obj), roles in self._role_reach_grants().items():
             if roles - out and not self.can(actor, rel, obj):
                 out |= roles
+        for roles in self.scope_override_roles(actor).values():
+            out |= roles
         if memo is not None:
             memo[key] = set(out)
         return out

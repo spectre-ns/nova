@@ -393,6 +393,22 @@ def test_the_class_sbir_is_the_agencies_and_no_agent_holds_it(firm):
     assert not firm.can(firm.member(AGENT), "writer", "data_class:documents")
 
 
+def test_a_member_admin_with_no_sbir_role_cannot_by_their_own_say_give_one_to_a_person(firm):
+    """Each SBIR role reaches every batch and proposal in the private space (an override role of it): a member admin who holds none
+    of them and is not listed in the space asks, and a second policy owner approves. A director who holds one gives them at once."""
+    firm._create_member(firm.member("priya"), {"id": "olivia", "kind": "person", "name": "Olivia Brown", "roles": ["director"]})
+    olivia = firm.member("olivia")
+    assert firm.can(olivia, "member_admin", "organization:main")
+    sbir = {"sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"}
+    assert sbir <= firm.beyond_roles(olivia)
+    for role in sorted(sbir):
+        got = firm.set_roles(olivia, "jacob", [role])
+        assert role not in got["roles"] and firm.role_request("jacob")["roles"] == [role], role
+    firm.withdraw_roles(olivia, "jacob")
+    assert not {"sbir-manager", "sbir-sme"} & firm.beyond_roles(firm.member("daniel"))   # he holds sbir-manager: the whole space is his
+    assert "sbir-sme" in firm.set_roles(firm.member("daniel"), "jacob", ["sbir-sme"])["roles"]
+
+
 # ------------------------------------------------------------------------------------------------------- the schedule
 def test_the_clock_opens_one_batch_a_month_and_a_start_by_hand_in_the_same_month_is_refused(firm):
     firm.engine._now = NOON

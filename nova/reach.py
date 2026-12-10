@@ -222,6 +222,18 @@ class Reach:
         m = self.plan.scopes.get(root)
         return bool(m and set(m.override) & self._held())
 
+    def reaches_whole(self, root: str) -> bool:
+        """Whether the member reaches every record under the scope types of ``root`` today, as an override role of it
+        does: automation, an override role of it, or a member of every closed scope record of it (one indexed query).
+        Someone with no membership, or not active, is a member of none."""
+        if self.sees_all or self.overrides(root):
+            return True
+        active = bool(self.member) and self.member.get("status", "active") == "active"
+        flt = {"type": {"$in": list(self.plan.groups.get(root, ()))}, "scope_closed": True}
+        if active and self._id:
+            flt["scope_members"] = {"$ne": self._id}
+        return not self.hub.db.records.find_one(flt, fields=["_id"])
+
     def _all_of(self, t: str) -> bool:
         """Whether an override role reaches every scope a record of this type can fall under."""
         return all(self.overrides(r) for r in self.plan.falls.get(t, ()))

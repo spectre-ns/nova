@@ -30,6 +30,7 @@ from .. import listing
 from .. import export as exportmod
 from .. import fields as fieldmod
 from .. import pack as packmod
+from .. import reach as reachmod
 from .. import schema
 from .. import web_access
 from ..track import SIGNED_IN_THROUGH
@@ -4757,7 +4758,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
 
     def _role_reach(self, roles: set[str], actor: dict | None) -> dict[str, str]:
         """What each role reaches that ``actor`` does not, in words ('reads visits and writes intake forms'), or what
-        it reaches at all when ``actor`` is None. Only restricted data classes and emergency access count."""
+        it reaches at all when ``actor`` is None. Only restricted data classes, emergency access and a closed scope's
+        override role (every record of the scope) count."""
         hub, rclasses = self.hub, self.hub.restricted_classes()
         found: dict[str, dict[str, list[str]]] = {}
         for obj, rel, sub in hub.authz.read():
@@ -4771,6 +4773,11 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                     "reads" if rel == "reader" else "writes")
             elif rel == "break_glass" and obj == "organization:main":
                 found.setdefault(role, {}).setdefault("withheld files in an emergency", []).append("opens")
+        labels = reachmod.plan_of(hub).labels
+        for root, held in hub.scope_override_roles(actor).items():  # a closed scope's override role: all of it
+            for role in held & set(roles):
+                found.setdefault(role, {}).setdefault(f"every {labels.get(root) or 'scope'} kept to its members",
+                                                      []).append("reaches")
         out = {}
         for role, classes in found.items():
             parts = [f'{" and ".join(sorted(set(verbs), reverse=True))} {what}' for what, verbs in classes.items()]

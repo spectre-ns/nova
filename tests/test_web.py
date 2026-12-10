@@ -2815,6 +2815,37 @@ def test_role_editors_say_why_a_role_waits_and_lead_with_those_given_at_once(hub
             assert f"which {sp['name']} does not" in page and "its sponsor does not reach this" in page
 
 
+def test_a_closed_scope_s_override_role_waits_unless_the_giver_reaches_the_whole_scope(hub, monkeypatch):
+    """A scope's override role reaches every record of it. Given by a member admin who does not reach all of a closed scope
+    themselves, it waits for a second policy owner, as a role that reads a restricted class does, and the roles page says
+    why; given by one who holds an override role of the scope, at once. A role no closed scope names is given as before.
+    (Every class is open here, so only the scope counts.)"""
+    from test_reach_core import CLIENT, _in_force
+    monkeypatch.setattr(hub, "restricted_classes", lambda: set())
+    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    _in_force(hub, CLIENT.replace('override = ["clinic-nurse"]', 'override = ["clinic-scheduler"]'))
+    before = hub.beyond_roles(rana)               # emergency access, which she does not have
+    assert "clinic-scheduler" not in before       # no client is closed yet: the override role reaches nothing more
+    acme = hub.create_record(amara, "Client", {"name": "Acme", "people": ["dr-amara"], "private": True})
+    with hub.reach_memo():
+        assert hub.beyond_roles(rana) == before | {"clinic-scheduler"} == hub.beyond_roles(rana)
+    sam = hub.set_roles(rana, "sam", [*M(hub, "sam")["roles"], "clinic-scheduler"])
+    assert "clinic-scheduler" not in sam["roles"] and "clinic-scheduler" in hub.role_request("sam")["roles"]
+    assert App(hub, dev=False)._role_reasons(rana)["clinic-scheduler"] == (
+        "a second policy owner approves: it reaches every client kept to its members, which you do not")
+    hub.approve_roles(amara, "sam")
+    assert "clinic-scheduler" in M(hub, "sam")["roles"]
+    hub.update_record(amara, f"Client/{acme['id']}", {"people": ["dr-amara", "rana"]})
+    assert hub.beyond_roles(rana) == before      # listed in every closed client, she reaches all of the scope herself
+    # a role no closed scope names: given at once, as before
+    assert "clinic-front-desk" in hub.set_roles(rana, "noor", [*M(hub, "noor")["roles"], "clinic-front-desk"])["roles"]
+    # a member admin who holds an override role of the scope reaches all of it: its roles are given at once
+    _in_force(hub, CLIENT.replace('override = ["clinic-nurse"]', 'override = ["clinic-scheduler", "clinic-practice-manager"]'))
+    assert hub.beyond_roles(rana) == before
+    assert "clinic-scheduler" in hub.set_roles(rana, "dr-liam", [*M(hub, "dr-liam")["roles"], "clinic-scheduler"])["roles"]
+    assert not hub.role_request("dr-liam")
+
+
 def test_the_sponsor_picker_offers_only_people_who_reach_as_far(hub):
     app = App(hub, dev=False)
     admin = next(m for m in hub.members("person") if hub.can(m, "member_admin", "organization:main"))
