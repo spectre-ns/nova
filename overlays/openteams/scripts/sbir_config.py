@@ -12,6 +12,7 @@ The organization's table, as an overlay sets it::
     max_topics = 30                                   # the most a batch holds
     lead = "priya"                                    # the member who leads each month's review (a person who holds sbir-lead)
     space = "SBIR opportunities"                      # the wiki page (title or key) each month's batch goes under; made, published, when not there
+    batch_template = ""                               # the Template (dms) a month is opened from, as Template/<id>; empty: none (a demo's own is found when this is empty)
 
 Nothing here reads the network or the database beyond ``hub.organization``."""
 
@@ -86,7 +87,8 @@ def settings(hub) -> dict:
         raise ValueError(f"[organization.sbir] max_topics is a whole number from 1 to {MAX_TOPICS}")
     lead = str(raw.get("lead") or "").strip()
     name = " ".join(str(raw.get("name") or NAME).split())[:40] or NAME
-    return {"name": name, "api": api, "stand_in": raw.get("stand_in") is True, "agencies": _words(raw, "agencies"),
+    template = str(raw.get("batch_template") or "").strip() or str((hub.db.get_setting("sbir_templates", {}) or {}).get("batch_template") or "")
+    return {"name": name, "api": api, "batch_template": template, "stand_in": raw.get("stand_in") is True, "agencies": _words(raw, "agencies"),
             "programs": [p.upper() for p in _words(raw, "programs")], "keywords": _words(raw, "keywords"),
             "max_topics": most, "lead": lead, "space": " ".join(str(raw.get("space") or SPACE.format(name=name)).split())}
 
