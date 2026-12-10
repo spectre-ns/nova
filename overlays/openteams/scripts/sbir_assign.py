@@ -14,6 +14,8 @@ import re
 TABLE_HEAD = ("Topic", "Title", "Agency", "Closes", "Fit", "Recommended", "Assignee")
 HEADING = "Assign the topics"
 HOW = "Put an @person in Assignee for each topic to pursue, then accept the batch."
+NOT_ACCEPTED = "Not accepted, the batch is still open."
+FIX = "Correct the table on this page, then accept the batch again."
 TITLE_CELL = 90          # characters of a title in the table: the topic's page and the batch have the whole of it
 INVISIBLE = "​ "
 CELL_BREAK = re.compile(r"\|(?![^\[\]\n]*\]\])")   # a "|" that is not the alias bar of a [[link|words]]: the page's own cut of a row
@@ -222,9 +224,12 @@ def act_accept_batch(engine, run, step, params, actor):
         raise ValueError("openteams.sbir-accept-batch: the run is about a batch")
     flush(hub, batch)
     batch = hub.records.read(*ref.split("/", 1))
+    if current_text(hub, batch) != str(batch.get("body") or ""):   # what is being typed could not be saved: the rules read a page the lead does not see
+        raise ValueError(f"{NOT_ACCEPTED} What you are typing on this page could not be saved just now. Wait a moment, check that the "
+                         f"Assignee cells show what you typed, then accept the batch again.")
     picks, bad = problems(hub, batch, str(batch.get("body") or ""))
     if bad:
-        raise ValueError(" ".join(bad))
+        raise ValueError(f"{NOT_ACCEPTED} {' '.join(bad)} {FIX}")
     origin = {"step": step.id, "edge": getattr(step, "on_edge", None)}
     made, keys = [], {}
     for row, sme, ident in picks:
@@ -233,7 +238,11 @@ def act_accept_batch(engine, run, step, params, actor):
         agency = find_agency(hub, row.get("agency"))
         if agency:
             data["agency_record"] = {"reference": agency}
-        rec = hub.create_record(actor, "SbirProposal", data, run_id=run["id"], origin=origin)
+        try:
+            rec = hub.create_record(actor, "SbirProposal", data, run_id=run["id"], origin=origin)
+        except (Invalid, Denied, NotFound) as exc:   # all of it is undone with the step: no proposal is left half made
+            why = "; ".join(getattr(exc, "problems", None) or [str(exc)])
+            raise ValueError(f"{NOT_ACCEPTED} The proposal for {ident} could not be made ({why}). Nothing was made. {FIX}") from None
         pref = f"SbirProposal/{rec['id']}"
         made.append(pref)
         keys[_name(ident)] = hub.key_of(pref) or rec["id"]

@@ -411,12 +411,14 @@
         {
           "id": "make",
           "title": "Make a proposal for each topic assigned on this page",
-          "action": "openteams.sbir-accept-batch"
+          "action": "openteams.sbir-accept-batch",
+          "on_fail": "under-review"
         },
         {
           "id": "made-said",
           "title": "Say what the batch came to",
           "action": "record.update",
+          "after": ["make"],
           "params": {
             "ref": "{{run.record}}",
             "set": {

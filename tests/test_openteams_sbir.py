@@ -1021,6 +1021,86 @@ def test_typing_an_at_in_the_assignee_cell_tells_the_person_and_accept_reads_wha
     assert item["assignee"] == "ethan" and item["kind"] == "notice" and "mentioned you" in item["title"]
 
 
+def _fails_at_the_action(firm, monkeypatch):
+    """The lead's dialog checks the table first (``guards.decision``); this lets a refusal through it, as a page changed between the
+    dialog and the accept would, so the accept action itself is what refuses."""
+    monkeypatch.setitem(firm.pack.guards, "openteams-sbir-review", lambda values, ctx, hub=None: [])
+
+
+def _comes_back(firm, ref, words):
+    """The accept did not go through: the batch is still where the lead assigns, with its task open for the lead again, nothing was
+    made, and the lead is told in words (the move's History line, and a notice to the lead)."""
+    assert read(firm, ref)["status"] == "under-review" and not proposals(firm)
+    run = run_of(firm, ref, "openteams-sbir-batch", status="running")
+    assert run["steps"]["assign"]["state"] == "active"                          # asked again, from where it is, not from the collecting
+    assert firm.db.items.get(run["steps"]["assign"]["item"])["assignee"] == "priya"
+    moves = firm.record_activity(firm.member("priya"), ref)
+    failed = [r for r in moves[-1]["ran"] if r["state"] == "failed"]
+    assert len(failed) == 1 and words in failed[0]["error"] and failed[0]["error"].startswith("Not accepted")
+    told = [i for i in firm.db.items.find({"kind": "notice", "assignee": "priya"}) if "Make a proposal" in i["title"]]
+    assert len(told) == 1 and words in told[0]["title"] and "After your \"Assign the topics" in told[0]["title"] and ".." not in told[0]["title"]
+
+
+def test_a_table_refused_at_the_accept_comes_back_to_the_lead_in_words_and_a_corrected_one_is_accepted(firm, monkeypatch):
+    ref = kept(firm)
+    assign_on_page(firm, ref, {"DEMO-C01-01": "jacob", "DEMO-N02-01": "chloe"})        # jacob holds no SME role
+    _fails_at_the_action(firm, monkeypatch)
+    accept(firm, ref)                                                                     # not an error out of the dialog: the move is answered
+    _comes_back(firm, ref, "@jacob (for DEMO-C01-01) does not hold the subject-matter expert role: assign someone who does.")
+    assert "Correct the table on this page, then accept the batch again." in firm.record_activity(firm.member("priya"), ref)[-1]["ran"][0]["error"]
+    monkeypatch.undo()                                                                    # the guard is back
+    assign_on_page(firm, ref, {"DEMO-C01-01": "ethan"})
+    accept(firm, ref)
+    assert read(firm, ref)["status"] == "closed" and [p["sme"] for p in proposals(firm)] == ["ethan", "chloe"]
+
+
+def test_each_refused_row_is_named_at_the_accept_too(firm, monkeypatch):
+    ref = kept(firm)
+    assign_on_page(firm, ref, {"DEMO-C01-01": "nobody-here", "DEMO-N02-01": "daniel"})
+    _fails_at_the_action(firm, monkeypatch)
+    accept(firm, ref)
+    assert read(firm, ref)["status"] == "under-review" and not proposals(firm)
+    error = firm.record_activity(firm.member("priya"), ref)[-1]["ran"][0]["error"]
+    assert "@nobody-here (for DEMO-C01-01) is not an active member of the organization: assign a person who is." in error
+    assert "@daniel (for DEMO-N02-01) does not hold the subject-matter expert role" in error
+
+
+def test_a_batch_with_nothing_assigned_comes_back_in_words_at_the_accept(firm, monkeypatch):
+    ref = kept(firm)
+    _fails_at_the_action(firm, monkeypatch)
+    accept(firm, ref)
+    _comes_back(firm, ref, "No topic is assigned yet. On this page, put an @person in Assignee for each topic to pursue")
+
+
+def test_a_proposal_that_cannot_be_made_undoes_the_whole_accept_and_says_which_topic(firm, monkeypatch):
+    from nova.hub import Hub
+    ref = kept(firm)
+    assign_on_page(firm, ref, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
+    made = Hub.create_record
+
+    def second_refused(self, actor, rtype, data, *a, **kw):
+        if rtype == "SbirProposal" and data.get("topic_number") == "DEMO-N02-01":
+            raise Invalid("the proposal has problems", ["Title is too long"])
+        return made(self, actor, rtype, data, *a, **kw)
+    monkeypatch.setattr(Hub, "create_record", second_refused)
+    accept(firm, ref)                                                                     # the first was made, then undone with the step
+    _comes_back(firm, ref, "The proposal for DEMO-N02-01 could not be made (Title is too long). Nothing was made.")
+
+
+def test_typing_that_could_not_be_saved_comes_back_in_words_and_the_batch_stays_open(firm, monkeypatch):
+    from nova import ot
+    from nova.live import live_of
+    ref = kept(firm)
+    live, lee = live_of(firm), firm.member("priya")
+    st = live.join(lee, ref, "body")
+    text = st["text"]
+    row = next(ln for ln in text.splitlines() if ln.startswith("| DEMO-C01-01 |"))
+    live.submit(lee, ref, "body", "lee-type-1", st["seq"], ot.diff(text, text.replace(row, row.rstrip()[:-1].rstrip() + " @ethan |")))
+    monkeypatch.setattr(type(live), "checkpoint", lambda self, *a, **k: None)           # nobody who typed may save it just now
+    accept(firm, ref)
+    _comes_back(firm, ref, "What you are typing on this page could not be saved just now.")
+
+
 def test_reject_all_closes_the_batch_with_the_reason_and_makes_nothing(firm):
     ref = kept(firm)
     assert refused(lambda: decide(firm, "priya", ref, "openteams-sbir-batch", "assign", "reject-all"))      # a reason is asked

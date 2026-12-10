@@ -1378,10 +1378,25 @@ class Engine:
             with hub.db:
                 self.start({"id": f"type:{rt.id}", "kind": "automation", "name": rt.label, "status": "active"},
                            run["workflow_id"], record=ref, inputs=dict((run.get("ctx") or {}).get("input") or {}),
-                           cause=cause, via_automation=True, on_create=True, previous=run["id"])
+                           cause=cause, via_automation=True, on_create=True, previous=run["id"],
+                           at_state=self._pass_enters_at(run, rt, rec))
         except Exception as exc:  # noqa: BLE001 - the run that ended stays ended; the hand-on is noted
             hub.track.append(self.automation_actor(run), "trigger.failed", ref, run_id=run["id"], cause=cause,
                              data={"workflow": run["workflow_id"], "error": f"walking the next pass: {exc}"})
+
+    def _pass_enters_at(self, run: dict, rt, rec: dict) -> str | None:
+        """The state the next pass takes its record up in, when that is not where the workflow starts: a record sent
+        back to a state in the middle of the lifecycle (an automation's ``on_fail`` naming the state it was moving
+        from, so the person who decided is asked again) is walked on from that state with its work, not sent back
+        to the start edge's state. None for a record back at the start, or in a state with no work of its own."""
+        wf, _ = self.hub.workflow(run["workflow_id"], run["version"])
+        shape = wf.shape or {}
+        if not rt.lifecycle or not shape.get("states"):
+            return None
+        state = schema.first(rec, rt.lifecycle["path"])
+        if not state or state == (shape.get("start") or {}).get("to"):
+            return None
+        return state if any(s.at_state == state for s in wf.steps) else None
 
     def _walked_again(self, run: dict, rt, rec: dict) -> bool:
         """Whether the record a run of its type's own workflow ended on is walked on by another run of it
@@ -1899,7 +1914,7 @@ class Engine:
         hub = self.hub
         wf, _ = hub.workflow(run["workflow_id"], run["version"])
         fb = next((s for s in wf.steps if s.id == FAILED.format(step=step.id) and s.on_edge), None)
-        text = f"{step.title} failed{self._why_failed(run, exc)}"
+        text = f"{step.title} failed{self._why_failed(run, exc)}".rstrip(". ")
         if fb is not None:  # on_fail: the record goes on without it, so it is not waited on and not retried
             where = next((x.get("label") for x in (wf.shape or {}).get("states", []) if x.get("id") == fb.state),
                          None) or fb.state
@@ -1911,7 +1926,7 @@ class Engine:
             text += ". Other steps go on. Fix the cause, then retry the step from the run's page."
         self.alert(run, step, text, role=hub.organization.get("escalation_role"), cause=seq, priority="urgent")
         told = set()
-        for sid, out in (run.get("ctx") or {}).items():
+        for sid, out in reversed(list((run.get("ctx") or {}).items())):  # the latest of theirs: what they decided last
             if isinstance(out, dict) and out.get("by_kind") == "person" and out.get("by") not in told:
                 prior = wf.step(sid) if sid in {s.id for s in wf.steps} else None
                 if prior is not None and prior.kind in ("gate", "task"):
