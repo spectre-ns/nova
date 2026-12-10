@@ -324,6 +324,37 @@ def test_office_buttons_only_when_collabora_is_set_up(docs, mock_cool, monkeypat
     assert "permission=readonly" in _page(app, f"{path}/office/file/{blob}?view=1")[2].decode()
 
 
+def test_collabora_opens_in_the_theme_nova_shows(docs, mock_cool, monkeypatch):
+    """A chosen theme goes to Collabora in the address (``ui_defaults=UITheme=``, which this Collabora reads, and
+    ``darkTheme=true`` for the first paint) in the view, the edit and the embedded page; "system" sends nothing from the
+    server and the page's script asks the browser."""
+    hub, ref, blob = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    app = App(hub, dev=True)
+    path = f"/records/{ref}/office/file/{blob}"
+    me = M(hub, "rana")
+
+    def forms(suffix):
+        page = _page(app, path + suffix)[2].decode()
+        action = page.split('<form id="office-form" method="post" target="office-frame" action="')[1].split('"')[0]
+        return page, urllib.parse.unquote(action.replace("&amp;", "&"))
+
+    for suffix in ("", "?view=1", "?embed=1"):
+        hub.set_preferences(me, {"theme": "dark"})
+        page, action = forms(suffix)
+        assert 'lang="en" data-theme="dark"' in page
+        assert "&darkTheme=true" in action and "ui_defaults=UITheme=dark;SavedUIState=false" in action
+        hub.set_preferences(me, {"theme": "light"})
+        page, action = forms(suffix)
+        assert 'lang="en" data-theme="light"' in page
+        assert "darkTheme" not in action and "ui_defaults=UITheme=light;SavedUIState=false" in action
+        hub.set_preferences(me, {"theme": "system"})
+        page, action = forms(suffix)
+        assert "data-theme" not in page.split("<body")[0] and "ui_defaults" not in action and "darkTheme" not in action
+    js = _page(app, "/static/office.js")[2].decode()
+    assert "prefers-color-scheme: dark" in js and "UITheme=" in js and js.index("UITheme=") < js.index("form.submit()")
+
+
 def test_a_new_blank_document(docs, mock_cool, monkeypatch):
     hub, _, _ = docs
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
