@@ -44,6 +44,10 @@ order = 20
 [navigator]
 tops = "Notebooks"
 hide = ["archived"]
+[keep]
+text = "body"
+title = "title"
+by = "keeper"
 [[field]]
 name = "title"
 required = true

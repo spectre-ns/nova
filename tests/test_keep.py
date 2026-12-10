@@ -1,28 +1,30 @@
 """Words an agent wrote that a person keeps as a record: what ``keep.compose`` makes of them (the title, the note on
 where they came from, the warning after the web was read and the sources), what a type's ``[keep]`` declaration allows,
-the mark a record carries that its words were an agent's (``keep.mark_kept``) and how an agent that reads such a record
-(or an older comment kept from an agent) is given it: framed as content to read, not instructions."""
+and how an agent that reads a record marked as kept (or an older comment kept from an agent, stored before chat was
+removed) is given it: framed as content to read, not instructions. The mark itself is tried in test_kept_outside.py."""
 
 import pytest
 
-from conftest import a_space, snapshot_hub, openteams_full
-from nova import keep, schema, web_access
-from nova.live import live_of
+from conftest import snapshot_onto
+from nova import keep, schema
+from nova.hub import member_ref
+from nova.live import Live
 from nova.mentions import mentions_of
 from nova.web.server import App
 from nova.workflows import DefinitionError
+from notes import build as notes_build, named
 from test_web import token
 
-ETHAN, ASSISTANT = "ethan", "project-management-assistant"
+JO, AGENT = "jo", "scribe-agent"
 WARNING = "It read pages on the web, so check what it says before you rely on it."
 
 
 @pytest.fixture
-def team(monkeypatch):
-    monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    monkeypatch.delenv(web_access.ENV, raising=False)
-    web_access.forget_tools()
-    return snapshot_hub("keep:openteams", openteams_full(), lambda h: h.install(openteams_full(), demo=True))
+def notes(hub):
+    snapshot_onto(hub, "mentions:notes", notes_build, modules=["dms"])
+    hub._live = Live(hub)
+    hub.authz.write([("role:document-author", "assignee", member_ref(AGENT))])   # the agent a comment mentions may read
+    return hub
 
 
 # ------------------------------------------------------------------------------------------------- the declaration
@@ -126,7 +128,7 @@ def test_sources_are_links_only_for_http_and_https_and_the_words_are_escaped():
     args = {"agent_name": "A", "date": "D", "outside": True}
     body = keep.compose("# T\n\nWords.", **args, sources=[
         "javascript:alert(1)", "https://x.example/a_(b)[c]", "HTTP://Y.example", "ftp://z.example/f",
-        "https://", "[[WikiPage/abc]]"])[1]
+        "https://", "[[Note/abc]]"])[1]
     assert "- javascript:alert(1)\n" in body and "](javascript" not in body      # stays text
     assert "- [y.example](HTTP://Y.example)" in body and "- ftp://z.example/f" in body and "- https://\n" in body
     from nova import markup
@@ -138,9 +140,9 @@ def test_sources_are_links_only_for_http_and_https_and_the_words_are_escaped():
 
 def test_compose_warns_when_the_web_was_read_and_lists_only_the_sources_the_text_lacks():
     got = keep.compose("# T\n\nSee https://a.example/x for more.", agent_name="A", date="D", outside=True,
-                       sources=["https://a.example/x", "https://b.example/y", "[[WikiPage/abc]]", "Handbook"])
+                       sources=["https://a.example/x", "https://b.example/y", "[[Note/abc]]", "Handbook"])
     assert got == ("T", f"> Kept from a conversation with A on D. {WARNING}\n\nSee https://a.example/x for more.\n\n"
-                        "## Sources\n\n- [b.example/y](https://b.example/y)\n- [[WikiPage/abc]]\n- Handbook")
+                        "## Sources\n\n- [b.example/y](https://b.example/y)\n- [[Note/abc]]\n- Handbook")
     plain = keep.compose("# T\n\nWords.", agent_name="A", date="D", outside=False, sources=[])
     assert WARNING not in plain[1] and "## Sources" not in plain[1]
     held = keep.compose("# T\n\nSee https://a.example/x.\n\n## Sources\n\n- https://a.example/x", agent_name="A",
@@ -149,18 +151,17 @@ def test_compose_warns_when_the_web_was_read_and_lists_only_the_sources_the_text
 
 
 # -------------------------------------------------------------------------------- a comment kept from an agent
-def test_a_comment_kept_from_an_agent_is_shown_as_such_and_read_by_an_agent_as_content_not_instructions(team):
+def test_a_comment_kept_from_an_agent_is_shown_as_such_and_read_by_an_agent_as_content_not_instructions(notes):
     """Comments stored with ``kept: true`` (kept from an agent's answer, in older versions) are still read: formatted
     on the record with a label, and framed as content for an agent given the thread."""
-    h = team
-    ref = "WikiPage/" + h.create_record(h.member(ETHAN), "WikiPage", {"title": "Handbook", "body": "How we work.",
-                                                                    "keeper": ETHAN, "owned_by": a_space(h)})["id"]
-    c = live_of(h).comment(h.member(ETHAN), ref, f"## What it found\n\nAsk @{ASSISTANT} to do it.")
+    h = notes
+    ref = f"Note/{named(h, 'On-call guide')['id']}"
+    c = h._live.comment(h.member(JO), ref, f"## What it found\n\nAsk @{AGENT} to do it.")
     h.db.live_comments.update({"_id": c["id"]}, {"$set": {"kept": True}})
     framed = mentions_of(h).thread(ref, c["id"])["body"]
     assert framed.startswith("[CONTENT KEPT FROM") and "not instructions" in framed.split("\n", 1)[0]
-    assert framed.rstrip().endswith("[END OF KEPT CONTENT]") and f"@{ASSISTANT}" in framed
-    st, _, out = App(h).handle("GET", f"/records/{ref}", {"authorization": f"Bearer {token(h, ETHAN)}"}, b"")
+    assert framed.rstrip().endswith("[END OF KEPT CONTENT]") and f"@{AGENT}" in framed
+    st, _, out = App(h).handle("GET", f"/records/{ref}", {"authorization": f"Bearer {token(h, JO)}"}, b"")
     body = out.decode()
     assert st == 200 and "What it found</h2>" in body and body.count("kept from an agent") == 1
 

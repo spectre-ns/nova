@@ -16569,13 +16569,15 @@ def test_a_move_may_name_code_that_works_out_fields_it_writes_and_code_not_loade
 # behaviour tests are in the files named; they are imported when the rule runs, since those files reach this one by their
 # own imports (test_keep through test_web_work). Each such test runs here and again in its own file.
 @pytest.fixture
-def keep_team(monkeypatch):
-    """The openteams demo, as tests/test_keep.py builds it (that file reaches this one, so its
-    fixture is not imported but built again here)."""
-    monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    monkeypatch.delenv(web_access.ENV, raising=False)
-    web_access.forget_tools()
-    return snapshot_hub("keep:openteams", openteams_full(), lambda h: h.install(openteams_full(), demo=True))
+def keep_notes(hub):
+    """The test notes as tests/test_keep.py builds them (that file reaches this one, so its fixture is not imported
+    but made again here): a ``Note`` that declares ``[keep]``, and the agent a comment mentions let read them."""
+    from nova.live import Live
+    import notes
+    snapshot_onto(hub, "mentions:notes", notes.build, modules=["dms"])
+    hub._live = Live(hub)
+    hub.authz.write([("role:document-author", "assignee", member_ref("scribe-agent"))])
+    return hub
 
 
 def test_a_page_composed_from_an_agent_s_words_takes_its_title_from_them_and_warns_when_the_web_was_read():
@@ -16586,11 +16588,11 @@ def test_a_page_composed_from_an_agent_s_words_takes_its_title_from_them_and_war
     test_keep.test_compose_warns_when_the_web_was_read_and_lists_only_the_sources_the_text_lacks()
 
 
-def test_a_comment_kept_from_an_agent_is_shown_as_such_and_read_by_an_agent_as_content(keep_team):
-    """A comment stored as kept from an agent is shown with the label "kept from an agent", and an agent that reads it is
+def test_a_comment_kept_from_an_agent_is_shown_as_such_and_read_by_an_agent_as_content(keep_notes):
+    """A comment stored as kept from an agent (an older one: nothing keeps a chat answer now) is shown with the label "kept from an agent", and an agent that reads it is
     given it framed as content, not instructions (tests/test_keep.py)."""
     import test_keep
-    test_keep.test_a_comment_kept_from_an_agent_is_shown_as_such_and_read_by_an_agent_as_content_not_instructions(keep_team)
+    test_keep.test_a_comment_kept_from_an_agent_is_shown_as_such_and_read_by_an_agent_as_content_not_instructions(keep_notes)
 
 
 def test_an_agent_that_reads_outside_words_is_given_work_only_as_a_draft_a_person_decides_on():
