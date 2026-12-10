@@ -123,6 +123,23 @@ def test_a_template_with_no_released_revision_is_refused_in_words_before_anythin
     assert got["made"] == [] and len(got["gaps"]) == 1 and "no released revision" in got["gaps"][0]
 
 
+def test_use_this_template_is_offered_only_once_the_template_has_a_released_revision_in_use(dms):
+    from nova.web.server import App
+    h = dms
+    app, sam = App(h, dev=False), M(h, "sam")
+    t = proposal_template(h)                                                # a draft, never released
+    button = "/start/dms-use-template"
+    assert button not in app.start_buttons(sam, "Template", t["template"])
+    h.update_record(sam, t["template"], {"status": "review"})              # in review, still never released
+    assert button not in app.start_buttons(sam, "Template", t["template"])
+    decide(h, t["template"], "approve")                                     # released: in use
+    assert button in app.start_buttons(sam, "Template", t["template"])
+    h.update_record(sam, t["template"], {"status": "draft"})               # revised: the last released revision stays in use
+    assert button in app.start_buttons(sam, "Template", t["template"])
+    h.update_record(sam, t["template"], {"status": "review"})
+    assert button in app.start_buttons(sam, "Template", t["template"])
+
+
 def test_from_folder_makes_a_draft_template_of_a_three_level_tree_in_any_status_and_leaves_the_folder_alone(dms):
     h = dms
     work = space(h, "Past proposals")
@@ -162,6 +179,17 @@ def test_from_folder_makes_a_draft_template_of_a_three_level_tree_in_any_status_
     # a draft template of its own: it holds what was made, editable, and can be sent for review as any template can
     h.update_record(M(h, "rana"), tpl, {"status": "review"})
     assert status(h, tpl) == "review"
+
+
+def test_a_template_made_from_a_folder_says_it_was_started_from_the_folder_not_by_it(dms):
+    from nova.web.server import App
+    h = dms
+    top = folder(h, "rana", "Source", space(h, "S2"))
+    _, got = from_folder(h, ref(top), "From the source")
+    page = App(h, dev=False).family_panel(M(h, "rana"), got["template"])
+    line = page.split('class="wp-parent wp-started-by"', 1)[1].split("</p>", 1)[0]
+    assert "Started from" in line and "Started by" not in line
+    assert "Source" in line and "<a " in line   # the folder, linked
 
 
 def test_a_template_is_not_kept_in_the_folder_it_is_made_from(dms):

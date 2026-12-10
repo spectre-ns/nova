@@ -163,7 +163,7 @@ class WorkPanel:
             out.append(f'<p class="wp-parent"><span class="muted">Made for</span> {self._family_link(parent, me=me)}</p>')
         # the move of another record whose automation started the work walking this one (``workflow.start``,
         # ``record.create``): "Started by “Needs a call” on <the lab result>"; one from before moves were noted on
-        # their spawns names the record only
+        # their spawns (or started by an action with no edge) says "Started from <the record>"
         runs = sorted(hub.db.runs.find({"record": ref}), key=lambda r: str(r.get("created_at") or ""))
         # the latest of its runs that another record's move started: a run a trigger started (its triage), made in
         # the same moment, is not the one that says where the record came from
@@ -172,9 +172,11 @@ class WorkPanel:
         if "/" in src and src != parent and src != ref and hub.may_read(me, src.split("/", 1)[0]) \
                 and not reach.keeps_from(src):
             label = (by or {}).get("label")
-            out.append(f'<p class="wp-parent wp-started-by"><span class="muted">Started by</span> '
-                       + (f"“{e(label)}” <span class=\"muted\">on</span> " if label else "")
-                       + f"{self._family_link(src, me=me)}</p>")
+            # a move named: "Started by “Needs a call” on <the record>"; no move known (the work was started from the
+            # record by an action, not by a person or an agent): "Started from <the record>", never "by" a record
+            lead = (f'<span class="muted">Started by</span> “{e(label)}” <span class="muted">on</span> ' if label
+                    else '<span class="muted">Started from</span> ')
+            out.append(f'<p class="wp-parent wp-started-by">{lead}{self._family_link(src, me=me)}</p>')
         return ('<section class="side-block">' + "".join(out) + "</section>") if block and out else "".join(out)
 
     def started_from(self, me, ref: str, rt=None, skip=frozenset()) -> str:
