@@ -252,3 +252,17 @@ def test_a_type_under_another_follows_as_its_parent_says(desk):
     ref = f"Errand/{rec['id']}"
     hub.update_record(M(hub, "dr-amara"), ref, {"where": "the depot"})
     assert [i["title"] for i in _told(hub, "dr-liam", ref)] == [f"{hub.key_of(ref)}: 1 change"]
+
+
+def test_a_records_work_tab_leaves_out_the_notices_that_tell_its_followers_of_a_change(desk):
+    """The run a follower's notice hangs on is about the record (it names it) but is the follower's own work, in their
+    inbox: the record's Work tab lists no one's, the follower's included."""
+    hub, ref = desk, _request(desk, owner="dr-liam")
+    hub.update_record(M(hub, "dr-amara"), ref, {"summary": "Order masks"})
+    assert len(_told(hub, "dr-liam", ref)) == 1   # the notice, on its run
+    key = hub.key_of(ref)
+    assert any(r["title"] == f"A record you follow: {key}" for r in hub.engine.runs(mentions=ref))
+    app, rtype, rid = App(hub, dev=False), *ref.split("/", 1)
+    for who in ("dr-amara", "dr-liam"):
+        page = str(app.page_record({"me": M(hub, who), "query": {"tab": "work"}, "path": "/records/" + ref}, rtype, rid))
+        assert "A record you follow" not in page and "No work about this record." in page
