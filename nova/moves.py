@@ -64,6 +64,10 @@ class MovesMixin:
         where = rt.state_label(to).lower()
         if actor.get("status") != "active":
             return f"{actor.get('name') or 'this member'} is not active"
+        pkg = self.package_of(rec, rt) if self.package_types() and not rt.package else None
+        if pkg is not None and pkg.governs and actor.get("kind") != "automation":
+            return (f"it is in {self._package_name(pkg)}, which is {pkg.rt.state_label(pkg.state).lower()}: that package's "
+                    f"own workflow moves it, not a person")
         if t["by"] == "workflow":
             return f"only its workflow moves it to {where}"
         if t.get("sign"):
@@ -109,6 +113,10 @@ class MovesMixin:
         why = self._checks_now(actor, rt, ref, rec, t)
         if why:
             return why
+        if rt.package:  # a package waits for the work open below it, and needs its signature before it settles
+            why = self.package_move_refusal(actor, rt, ref, rec, to, signs=t.get("sign"))
+            if why:
+                return why
         return self.state_move_refusal(rt, ref, t, rec, None)
 
     def _checks_now(self, actor: dict, rt, ref: str, rec: dict, t: dict, step=None) -> str | None:
@@ -317,7 +325,7 @@ class MovesMixin:
                 seq = self.track.append(actor, "record.signed", ref, data={"comment": sig.get("comment") or ""},
                                         signed={"record": ref, "version": self.record_version(ref) + 1,
                                                 "record_sha256": self._record_digest(signed_rec),
-                                                "meaning": t["sign"]})
+                                                "meaning": t["sign"], **self._signed_extra(signed_rec)})
             elif sig:
                 raise Invalid(f"moving it to {rt.state_label(to).lower()} is not signed")
             return self.update_record(actor, ref, after, _signature=seq, comment=comment,

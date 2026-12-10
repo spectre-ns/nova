@@ -11,6 +11,34 @@ from __future__ import annotations
 
 from . import schema
 from .natural import natural_key
+from .store import ASC
+
+
+class Package:
+    """The package a record is below: ``ref``, ``rt`` (its type), ``state`` and ``hold`` (``editable``, ``locked``,
+    ``frozen`` or ``let_go``, from its type's ``[package]``). ``holder`` (who holds it: the assignee of the open work of
+    a run about it, else its keeper, as a name) and ``contents`` (the refs below it that it governs) are read when asked."""
+    __slots__ = ("ref", "rt", "state", "hold", "_hub")
+
+    def __init__(self, hub, ref: str, rt, state, hold: str):
+        self._hub, self.ref, self.rt, self.state, self.hold = hub, ref, rt, state, hold
+
+    @property
+    def governs(self) -> bool:
+        """Whether it governs what is below it now (any hold but ``let_go``)."""
+        return self.hold != "let_go"
+
+    @property
+    def holder(self) -> str | None:
+        return self._hub.package_holder(self)
+
+    @property
+    def contents(self) -> list[str]:
+        return self._hub.package_contents(self.ref)
+
+    def __repr__(self) -> str:
+        return f"Package({self.ref}, {self.state}, {self.hold})"
+
 
 MAX_OWNER_DEPTH = 16  # a chain is never so long; a longer one is a loop the data made (an owner moved under itself)
 
@@ -106,6 +134,105 @@ class OwnersMixin:
             layer = nxt
             if not layer:
                 break
+        return out
+
+    # ------------------------------------------------------------------ a package: a folder that governs what is below it
+    def package_types(self) -> dict:
+        """The record types that are packages (``[package]``), by id."""
+        key = ("package types",)
+        if key not in self._defs:
+            self._defs[key] = {t: rt for t, rt in self.record_types().items() if rt.package}
+        return self._defs[key]
+
+    def _package_content_types(self) -> frozenset:
+        """The types of the records some package governs when below it (a type under a contents type is one too)."""
+        key = ("package content types",)
+        if key not in self._defs:
+            held = {c for rt in self.package_types().values() for c in rt.package["contents"]}
+            self._defs[key] = frozenset(t for t, rt in self.record_types().items() if any(rt.is_a(c) for c in held))
+        return self._defs[key]
+
+    @staticmethod
+    def package_hold(prt, state) -> str:
+        """The hold a package type puts what is below it under when it is in ``state`` (none, or one the type does not
+        list: ``editable``)."""
+        if state is None and prt.lifecycle:
+            state = prt.lifecycle.get("initial")
+        return prt.package["hold"].get(state, "editable")
+
+    def package_of(self, rec: dict | None, rt=None, *, any_kind: bool = False) -> Package | None:
+        """The package ``rec`` is below, or None: the nearest record up its owner chain whose type has ``[package]``,
+        when ``rec`` is of one of the types that package governs. ``rec`` need not be stored yet (a record being made or
+        moved is read by the owner it names). A package itself is below none, unless ``any_kind`` (whatever the type, as
+        the check that packages do not nest asks)."""
+        if not self.package_types():
+            return None
+        rt = rt or self.record_type_for_reading((rec or {}).get("resourceType") or "")
+        if rt is None or not rt.owner or (not any_kind and rt.id not in self._package_content_types()):
+            return None
+        for ref in self.owner_chain(rec, rt):
+            owner = self.records.read(*ref.split("/", 1))
+            prt = self.package_types().get((owner or {}).get("resourceType") or "")
+            if prt is None:
+                continue
+            if not any_kind and not any(rt.is_a(c) for c in prt.package["contents"]):
+                return None   # what it does not govern
+            state = schema.first(owner, prt.lifecycle["path"]) if prt.lifecycle else None
+            return Package(self, ref, prt, state, self.package_hold(prt, state))
+        return None
+
+    def package_contents(self, ref: str) -> list[str]:
+        """The records a package governs: those of its ``contents`` types below it, at any depth, nearest first."""
+        prt = self.package_types().get(ref.split("/", 1)[0])
+        if prt is None:
+            return []
+        out = []
+        for below in self.owned_below(ref):
+            crt = self.record_type_for_reading(below.split("/", 1)[0])
+            if crt is not None and any(crt.is_a(c) for c in prt.package["contents"]):
+                out.append(below)
+        return out
+
+    def package_holder(self, pkg: Package) -> str | None:
+        """Who holds a package, by name: the assignee of the open work of a run about it, else its keeper."""
+        for run in self.db.runs.find({"record": pkg.ref, "status": "running"}, fields=["id"]):
+            for item in self.db.items.find({"run_id": run["id"], "kind": {"$ne": "notice"},
+                                            "status": {"$in": ["open", "claimed"]}}):
+                who = item.get("claimed_by") if item.get("status") == "claimed" else item.get("assignee")
+                row = self.db.members.get(who) if who else None
+                if row:
+                    return row.get("name") or None
+        rec = self.records.read(*pkg.ref.split("/", 1))
+        f = pkg.rt.field("keeper")
+        who = schema.first(rec, f["path"]) if rec and f and f["type"] == "member" else None
+        row = self.db.members.get(str(who).removeprefix("member:")) if who else None
+        return (row or {}).get("name") or None
+
+    def package_writers(self, ref: str, since_version: int | None = None, *, since_at: str | None = None) -> list[str]:
+        """The members who wrote any record a package governs (made it, or changed anything but where it is in its
+        lifecycle) since the package record was at ``since_version``, or since ``since_at`` (a time, as the track and
+        the versions keep them; None for both: ever), in the order they first did. The two-person rule over a whole
+        package reads it (``not_by``: ``record.editors``, since its last signature)."""
+        rtype, rid = ref.split("/", 1)
+        at = since_at
+        if since_version and not at:
+            row = self.db.record_versions.find_one({"type": rtype, "id": rid, "version": since_version}, fields=["at"])
+            at = (row or {}).get("at")
+        out: list[str] = []
+        for c in self.package_contents(ref):
+            ctype, cid = c.split("/", 1)
+            crt = self.record_type_for_reading(ctype)
+            lc = crt.lifecycle if crt else None
+            prev = None
+            for v in self.db.record_versions.find({"type": ctype, "id": cid}, sort=[("version", ASC)]):
+                d = v["data"]
+                strip = lambda x: {k: val for k, val in x.items() if k != "meta" and not (lc and k == lc["path"].split(".")[0])}  # noqa: E731
+                wrote = prev is None or strip(d) != strip(prev)
+                prev = d
+                if wrote and (at is None or v["at"] > at):
+                    for a in (v.get("authors") or [v["actor"]]):
+                        if a not in out:
+                            out.append(a)
         return out
 
     def _owner_workflow_choice(self, rt, rec: dict) -> str | None:

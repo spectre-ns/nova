@@ -798,7 +798,7 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   gets a last tab, named by its label, of the fields it adds, so its own fields are on every form). Its id, label,
   plural, slug and `abstract` are its own.
 - **It never changes what is its parent's.** Its data class, `base`, lifecycle, `number`, `reverses`,
-  `covers`, `period`, `closing`, `members`, `access`, `part_of`, `hidden`, `parent`, `consent`, `booking`, `standard`, `strict`,
+  `covers`, `package`, `period`, `closing`, `members`, `access`, `part_of`, `hidden`, `parent`, `consent`, `booking`, `standard`, `strict`,
   `subject`, `active`, `date`, `flag` and `version` are the parent's; saying another is refused. A signature or link meaning what
   one of the parent's means is refused.
 - **Its owner is inherited and may be narrowed.** `"owner": "..."` (a type or a list) is its parent's unless it names some of
@@ -1108,6 +1108,55 @@ the last day it closes; `states` are the states it closes while in; `scope` name
 While a close is in one of its closing states, nothing dated on or before its `through` is written, moved into the
 period or out of it, by anyone. A closing state is locked, nothing changes a close in it, and every transition out
 of one carries `sign`: only a signed move reopens a period.
+
+### A package: a folder that governs what is below it
+
+A type under the core `Folder` that says `package` governs the records below it (its owned records, at any depth, of the
+`contents` types). Its state decides what may be done there; each state of its lifecycle is in exactly one of four holds:
+
+```json
+{
+  "package": {
+    "contents": ["Section", "Page"],
+    "editable": ["drafting"],
+    "locked": ["review"],
+    "frozen": ["closed"],
+    "let_go": ["released"],
+    "signed": "approved",
+    "sign_before": ["released", "closed"]
+  }
+}
+```
+
+The state names are the type's own; any lifecycle works, and the check is that every state has one hold.
+
+| Hold | What may be written below it |
+|---|---|
+| `editable` | the usual grants |
+| `locked` | only a run about the package itself (its own workflow: a release step), and a pack upgrade |
+| `frozen` | no one, but a pack upgrade |
+| `let_go` | the package no longer governs: what is below follows its own workflows again |
+
+Adding, changing, moving in, moving out (of the package) are all writes below it, and are refused in words that name the package,
+its state and who holds it (the assignee of the open work of a run about it, else its keeper). While a package governs
+(any hold but `let_go`), the workflows of the records below it are suspended (none starts or is picked up), their own state is
+moved only by the package's run (never by hand), and a record with work open of its own does not move into it. When the
+package is let go each of them is picked up again where it stands; when it goes back to a state that governs (a revision of a
+released package: `released` back to `drafting`), the work open on them is stopped and the holds apply again. A package may not
+move into a locked, frozen or let-go state while work is open below it (a run about a record below it that is not that record's own
+workflow); the refusal names each.
+
+One signature (`signed`, a meaning the type carries) covers a manifest of everything below: each record with the version it had
+and its hash, without where it is in its lifecycle. A change, an addition or a removal below it leaves the signature not current,
+and the signature's words say which (`Signed version 3, before Budget changed and Notes was added`). A package moves into a
+`sign_before` state (frozen or let-go) only with a current signature. The contents as signed are read back from the versions the
+manifest pins (`Hub.package_as_signed`), however much they are revised after. What a signing run itself writes below it afterwards
+(a release that dates what it holds) is part of the decision. `Hub.package_writers` gives whoever wrote below it since its last
+signature; the two-person rule (`not_by: ["record.editors"]`) reads it, so the signer of a package wrote none of it.
+
+The package's page says what it holds and whether its signature is current; a record below it says where its package is and who
+holds it; the space tree marks a locked or frozen package and what it holds; and a record below a locked or frozen package opens
+read-only in the office. A package is never below another: a package type is not owned by another, and no write makes one below another.
 
 ### Exact numbers
 

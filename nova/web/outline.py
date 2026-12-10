@@ -53,6 +53,16 @@ def _lozenge(pages, rec: dict, rt) -> str:
     return pages._state_loz(st, rt)
 
 
+def _hold_mark(gov) -> str:
+    """A short mark on a package's node and on the nodes it governs, where the package limits what may be done there:
+    ``locked`` or ``frozen`` (``gov``: ``(the package's title, its hold, whether this node is the package)``). Where it
+    has let go, or is editable, nothing is said: the node is as any other."""
+    if not gov or gov[1] not in ("locked", "frozen"):
+        return ""
+    title = f"{gov[0]} is {gov[1]}" if gov[2] else f"In {gov[0]}, which is {gov[1]}"
+    return f'<span class="loz moved" title="{e(title)}">{e(gov[1])}</span>'
+
+
 def outline_html(pages, me, nodes: list[dict], space_type: str, *, current: str | None = None) -> str:
     """The tree of ``nodes`` (``Hub.outline``). ``current``: a record's reference, drawn as the one the reader is on,
     with the nodes above it open. The links are the page's own absolute paths (``record_href``), so an app's prefix
@@ -70,7 +80,17 @@ def outline_html(pages, me, nodes: list[dict], space_type: str, *, current: str 
     if current:
         any(above(n, ()) for n in nodes)
 
-    def row(node: dict, tag: str) -> str:
+    held = hub._package_content_types() if hub.package_types() else frozenset()
+
+    def governs(node: dict, above):
+        """The package that holds the node, for its mark and for what is below it: ``(title, hold, is the node itself)``."""
+        rt = hub.record_type(node["rec"]["resourceType"])
+        if rt is not None and rt.package:
+            st = schema.first(node["rec"], rt.lifecycle["path"]) if rt.lifecycle else None
+            return hub.title(node["rec"]), hub.package_hold(rt, st), True
+        return (above[0], above[1], False) if above and node["rec"]["resourceType"] in held else None
+
+    def row(node: dict, tag: str, gov=None) -> str:
         rec = node["rec"]
         rt = hub.record_type(rec["resourceType"])
         kind = _kind(pages, spaces, rec["resourceType"], kinds)
@@ -81,7 +101,7 @@ def outline_html(pages, me, nodes: list[dict], space_type: str, *, current: str 
                 f'<a class="ot-name ot-{kind}" href="{e(pages.record_href(node["ref"]))}"{pages._tree_tip(rec)}'
                 f'{" aria-current=page" if here else ""}><svg class="ot-ico" viewBox="0 0 24 24" aria-hidden="true">'
                 f'{ICON[kind]}</svg>{key}<span class="ot-title">{e(hub.title(rec))}</span></a>'
-                f'{_lozenge(pages, rec, rt)}{count}</{tag}>')
+                f'{_lozenge(pages, rec, rt)}{_hold_mark(gov)}{count}</{tag}>')
 
     makers: dict[str, bool] = {}   # whether the member may make a record of a type, asked once
 
@@ -101,14 +121,15 @@ def outline_html(pages, me, nodes: list[dict], space_type: str, *, current: str 
                            f'{e(hub.title(node["rec"]))}">+ New {e(pages._lower(rt.label))}</a>')
         return f'<li class="ot-add">{"".join(out)}</li>' if out else ""
 
-    def draw(node: dict) -> str:
+    def draw(node: dict, above=None) -> str:
         kind = _kind(pages, spaces, node["rec"]["resourceType"], kinds)
+        gov = governs(node, above) if held else None
         if not node["kids"] and kind not in ("space", "folder"):   # a page with nothing under it: no toggle
-            return f'<li class="ot-node ot-leaf">{row(node, "div")}</li>'
-        inner = ("".join(draw(k) for k in node["kids"]) or '<li class="ot-empty">Nothing here yet</li>') + adds(node)
+            return f'<li class="ot-node ot-leaf">{row(node, "div", gov)}</li>'
+        inner = ("".join(draw(k, gov or above) for k in node["kids"]) or '<li class="ot-empty">Nothing here yet</li>') + adds(node)
         opened = " open" if node["ref"] in keep else ""
         return (f'<li class="ot-node ot-{kind}"><details data-id="{e(node["ref"])}"{opened}>'
-                f'{row(node, "summary")}<ul class="ot-list">{inner}</ul></details></li>')
+                f'{row(node, "summary", gov)}<ul class="ot-list">{inner}</ul></details></li>')
     if not nodes:
         return f'<p class="muted">No {e(pages._lower(label))} yet.</p>'
     some = any(n["kids"] or _kind(pages, spaces, n["rec"]["resourceType"], kinds) in ("space", "folder") for n in nodes)

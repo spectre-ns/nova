@@ -3011,6 +3011,9 @@ class RecordPages:
             how = schema.reopened_words(rt, st)
             notes.append(f'<div class="flash info"><p>{e(a_an(rt.label)[0].upper() + a_an(rt.label)[1:])} that is '
                          f'<b>{e(rt.state_label(st))}</b> is not edited. {e(how)}</p></div>')
+        said = hub.package_words(me, ref, hub.records.read(rtype, rid) or rec, rt) if not editing else None  # the package it is in, or what it holds
+        if said:
+            notes.append(f'<div class="flash info"><p>{e(said)}</p></div>')
         read_only = "" if may_write or locked or editing else "<p class='muted'>You may read this record but not change it.</p>"
         attach = ""
         files = [f for f in rt.fields if f["type"] == "attachment" and SIMPLE.fullmatch(f["path"])
