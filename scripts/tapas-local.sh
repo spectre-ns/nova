@@ -5,6 +5,7 @@
 #
 #   scripts/tapas-local.sh up [staging|nova|all] [--replace-secrets] [--owner <alice|Tapas name>] [--image <ref@digest>] [--no-build]
 #   scripts/tapas-local.sh probe        a stand-in app (scripts/tapas-probe) that logs what it reaches on the laptop's data
+#   scripts/tapas-local.sh prune        delete Nova images no app names: local registry, the cluster's node (also after up)
 #   scripts/tapas-local.sh status | logs <app> [--tail N] | card <app> | stop <app> | start <app> | restart <app> | delete <app>
 #
 #   nova-staging  the demo and the picker, mongod in its pod (emptied at each start)
@@ -25,14 +26,18 @@ case "$cmd" in
     for a in "$@"; do [ "$a" = --no-build ] && build=0 || args+=("$a"); done
     if [ "$build" = 1 ] && ! printf '%s\n' "${args[@]}" | grep -qx -- --image; then
       [ -f "$root/Dockerfile" ] || { echo "no Dockerfile in $root yet (Phase 3D); use --image with a stand-in" >&2; exit 1; }
+      old=$(docker images -q localhost:5001/nova:dev)
       docker build -q -t localhost:5001/nova:dev "$root" >/dev/null
       docker push -q localhost:5001/nova:dev >/dev/null
+      # the previous build, now untagged, goes (the registry's and the node's old copies go after the apps move)
+      new=$(docker images -q localhost:5001/nova:dev)
+      [ -n "$old" ] && [ "$old" != "$new" ] && docker rmi "$old" >/dev/null 2>&1 || true
     fi
     exec "$PY" "$here/tapas_local.py" "${args[@]}" ;;
   probe)
     docker build -q -t localhost:5001/nova-probe:dev "$here/tapas-probe" >/dev/null
     docker push -q localhost:5001/nova-probe:dev >/dev/null
     exec "$PY" "$here/tapas_local.py" "$@" ;;
-  status | logs | card | stop | start | restart | delete) exec "$PY" "$here/tapas_local.py" "$@" ;;
-  *) sed -n '2,13p' "$0" >&2; exit 2 ;;
+  prune | status | logs | card | stop | start | restart | delete) exec "$PY" "$here/tapas_local.py" "$@" ;;
+  *) sed -n '2,14p' "$0" >&2; exit 2 ;;
 esac

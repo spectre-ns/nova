@@ -15,6 +15,7 @@ import json
 import os
 import re
 import socket
+import subprocess
 import sys
 import time
 import urllib.error
@@ -361,6 +362,82 @@ def cmd_up(tw, a):
         secrets_.update({k: pod[k] for k in SECRET_DATA})
         with_anthropic(secret_env, secrets_)
         deploy(tw, "nova", "Nova", ref, 8200, env, secret_env, secrets_)
+    prune_images(tw)
+
+
+REGISTRY_CONTAINER = "javo-registry"
+K3S_CONTAINER = "javo-tapas-twin-k3s-1"
+PRUNED_REPOS = ("nova", "nova-probe")
+MANIFEST_TYPES = ("application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, "
+                  "application/vnd.docker.distribution.manifest.list.v2+json, "
+                  "application/vnd.docker.distribution.manifest.v2+json")
+
+
+def _sh(*cmd):
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+
+def _kept_digests(tw):
+    """Every digest an app on the twin names, with the platform manifests of any index among them."""
+    kept = set()
+    for item in tw.api("GET", "/api/workspaces")[1].get("items") or []:
+        image = item.get("image") or ""
+        if "@" in image:
+            repo, digest = image.split("@", 1)
+            kept.add(digest)
+            req = urllib.request.Request(f"http://{REGISTRY}/v2/{repo.split('/', 1)[1]}/manifests/{digest}",
+                                         headers={"Accept": MANIFEST_TYPES})
+            try:
+                with urllib.request.urlopen(req, timeout=15) as r:
+                    kept.update(m["digest"] for m in json.load(r).get("manifests") or [])
+            except (OSError, ValueError):
+                pass
+    return kept
+
+
+def prune_images(tw):
+    """Delete the Nova images no app on the twin names (owner, 2026-12-10: old images go when a new one is built):
+    their manifests in the local registry (then its garbage collection), and their copies in the cluster's node.
+    Images of other repositories, and any image a container uses, are left alone."""
+    kept = _kept_digests(tw)
+    if not kept:
+        print("prune: no app names an image by digest; nothing deleted")
+        return
+    gone = 0
+    for repo in PRUNED_REPOS:
+        out = _sh("docker", "exec", REGISTRY_CONTAINER, "ls",
+                  f"/var/lib/registry/docker/registry/v2/repositories/{repo}/_manifests/revisions/sha256")
+        for h in out.stdout.split():
+            digest = f"sha256:{h}"
+            if digest in kept:
+                continue
+            req = urllib.request.Request(f"http://{REGISTRY}/v2/{repo}/manifests/{digest}", method="DELETE")
+            try:
+                urllib.request.urlopen(req, timeout=15).close()
+                gone += 1
+            except OSError:
+                pass
+    if gone:
+        _sh("docker", "exec", REGISTRY_CONTAINER, "registry", "garbage-collect", "/etc/distribution/config.yml")
+    # the node's copies: Nova's images that no container (running or stopped) uses
+    ps = _sh("docker", "exec", K3S_CONTAINER, "crictl", "ps", "-a", "-o", "json")
+    used = {c.get("imageRef") for c in json.loads(ps.stdout or "{}").get("containers") or []}
+    imgs = _sh("docker", "exec", K3S_CONTAINER, "crictl", "images", "-o", "json")
+    node = 0
+    for img in json.loads(imgs.stdout or "{}").get("images") or []:
+        names = (img.get("repoDigests") or []) + (img.get("repoTags") or [])
+        if img.get("id") in used or not any(n.split("@")[0].split(":5001/")[-1].split(":")[0] in PRUNED_REPOS
+                                            for n in names if n.startswith(REGISTRY)):
+            continue
+        if any(n.split("@")[-1] in kept for n in names if "@" in n):
+            continue
+        if _sh("docker", "exec", K3S_CONTAINER, "crictl", "rmi", img["id"]).returncode == 0:
+            node += 1
+    print(f"prune: {gone} old manifests deleted from the local registry, {node} old images from the cluster's node")
+
+
+def cmd_prune(tw, a):
+    prune_images(tw)
 
 
 def cmd_status(tw, a):
@@ -411,6 +488,7 @@ def main():
     s = sub.add_parser("probe")
     s.add_argument("--image")
     s.set_defaults(fn=cmd_probe)
+    sub.add_parser("prune").set_defaults(fn=cmd_prune)
     sub.add_parser("status").set_defaults(fn=cmd_status)
     s = sub.add_parser("logs")
     s.add_argument("name")
