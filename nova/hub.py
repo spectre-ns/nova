@@ -7876,13 +7876,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def package_as_signed(self, member: dict, ref: str, sig: dict) -> dict[str, dict]:
         """The records a package governed when it was signed (``sig``: one of ``signatures``), each as it stood then (the
         version the manifest pins), as ``member`` may read them: ``{ref: record}``. A record they may not read, or one that
-        has no such version, is left out."""
+        has no such version, or is withheld from them (``reachable``), is left out."""
         out = {}
         for c, m in (sig.get("manifest") or {}).items():
             ctype, cid = c.split("/", 1)
             row = self.db.record_versions.find_one({"type": ctype, "id": cid, "version": m["version"]}, fields=["data"])
             if row and self.may_read(member, ctype):
-                out[c] = self.redact(member, row["data"])
+                seen = self.redact(member, row["data"])
+                if self.reachable([seen]):   # one withheld from the member's reach is left out, as in any list
+                    out[c] = seen
         return out
 
     def _carried_by(self, ref: str, version: int, run: str | None) -> bool:
