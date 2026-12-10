@@ -12,7 +12,6 @@ The organization's table, as an overlay sets it::
     max_topics = 30                                   # the most a batch holds
     lead = "priya"                                    # the member who leads each month's review (a person who holds sbir-lead)
     space = "SBIR opportunities"                      # the wiki page (title or key) each month's batch goes under; made, published, when not there
-    company_pages = ["Capability statement", "Past performance: ..."]   # the published wiki pages (titles or keys) the review measures against
 
 Nothing here reads the network or the database beyond ``hub.organization``."""
 
@@ -89,8 +88,7 @@ def settings(hub) -> dict:
     name = " ".join(str(raw.get("name") or NAME).split())[:40] or NAME
     return {"name": name, "api": api, "stand_in": raw.get("stand_in") is True, "agencies": _words(raw, "agencies"),
             "programs": [p.upper() for p in _words(raw, "programs")], "keywords": _words(raw, "keywords"),
-            "max_topics": most, "lead": lead, "space": " ".join(str(raw.get("space") or SPACE.format(name=name)).split()),
-            "company_pages": _words(raw, "company_pages")}
+            "max_topics": most, "lead": lead, "space": " ".join(str(raw.get("space") or SPACE.format(name=name)).split())}
 
 
 def month_of(hub) -> str:

@@ -126,7 +126,7 @@
           "type": "choice",
           "choices": ["strong", "possible", "weak"],
           "by": "workflow",
-          "help": "the analyst's assessment of the topic against the company's capability and past performance, once its review is kept"
+          "help": "the analyst's assessment of the topic against what the company's controlled documents show it has done, once its review is kept"
         },
         {
           "name": "reason",

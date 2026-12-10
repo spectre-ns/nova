@@ -1,5 +1,4 @@
-"""The pages of the module. The company's own wiki pages (read, to measure a topic against), the SBIR space they and the month's
-batches sit under, and what a person keeps: the month's review, written as the batch's own body, and a proposal's application,
+"""The pages of the module. The SBIR space the month's batches sit under, and what a person keeps: the month's review, written as the batch's own body, and a proposal's application,
 written as the proposal's own body. Both are written only by an edge a person chose after reading the agent's draft, through the
 hub's own calls (validated, versioned, in the History). A body made of an agent's words that read a stranger's is marked as such
 (``keep.mark_kept``), so any agent that reads it later is given it framed as content, not instructions."""
@@ -33,19 +32,6 @@ def find_page(hub, text: str, *, published: bool = False) -> dict | None:
     if rec is None or (published and rec.get("status") != "published"):
         return None
     return rec
-
-
-def company_pages(hub, cfg: dict) -> tuple[list[dict], list[str]]:
-    """``(pages, missing)``: the organization's named pages that exist and are published (the evidence a review measures against),
-    and the names of those that are not there or are not published, so the review says so and does not guess."""
-    pages, missing = [], []
-    for name in cfg["company_pages"]:
-        rec = find_page(hub, name, published=True)
-        if rec is None:
-            missing.append(name)
-        elif rec["id"] not in {p["id"] for p in pages}:
-            pages.append(rec)
-    return pages, missing
 
 
 # ---------------------------------------------------------------------------------------------------- the space
@@ -112,14 +98,17 @@ def _note(agent: str, date: str, person: str, mark) -> str:
 
 
 def readable(hub, text: str) -> str:
-    """A reason as plain words for a table cell, which shows no links: each ``[[WIKI-11]]`` the analyst cited becomes
-    ``WIKI-11 (the page's title)`` (or the title alone, when it cited the title), ``[[WIKI-11|words]]`` its words, and a page
-    that is not found its own text without the brackets. The page itself keeps the links."""
+    """A reason as plain words for a table cell, which shows no links: each ``[[DOC-12]]`` (a controlled document the analyst drew
+    on) or ``[[WIKI-11]]`` it cited becomes ``DOC-12 (the title)`` (or the title alone, when it cited the title),
+    ``[[DOC-12|words]]`` its words, and a target that is not found its own text without the brackets. The page itself keeps the
+    links."""
     def one(m):
         target, words = " ".join(m.group(1).split()), " ".join((m.group(2) or "").split())
         if words:
             return words
-        page = find_page(hub, target)
+        found = hub.find_key(None, target)
+        ref = str((found or {}).get("ref") or "")
+        page = hub.records.read(*ref.split("/", 1)) if ref.startswith("Document/") else find_page(hub, target)
         title = " ".join(str((page or {}).get("title") or "").split())
         if not title or title.casefold() == target.casefold():
             return target

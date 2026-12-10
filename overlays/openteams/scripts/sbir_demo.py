@@ -1,74 +1,10 @@
-"""The SBIR demo: the SBIR space page and the company's own sample pages under it (a capability statement and three
-past-performance pages, general terms and invented projects for invented clients, no real agency, contract or award number).
+"""The SBIR demo: the SBIR space and the agencies, and the roles in a demo that holds none. It makes no company material: the
+analyst draws on the company's own controlled documents, which a person loads, and a fresh demo has none (the analyst says so).
 No batch is made: the lead starts the month's from the SBIR space (the monthly workflow), and it runs as a real month does,
 collected from the stand-in. Made only where the organization says ``stand_in = true`` in ``[organization.sbir]`` (nothing
 is read from SBIR.gov then), and only for what an organization has: it reaches its people by role and returns when it cannot."""
 
 from nova.hub import member_ref
-
-# the pages' sample text; {who} is the organization's own name (``pages_as``)
-SAMPLE_PAGES = {
-    "Capability statement": """
-{who} builds and maintains open-source software and the cloud infrastructure it runs on. This page is sample text for a
-demo: the clients and projects named here are invented.
-
-## What we do
-
-- **Open-source software engineering in Python.** Libraries, command-line tools and services that other teams can read, run and
-  improve, released under open licences, with tests and documentation written alongside the code.
-- **Scientific computing.** Reproducible analysis workflows: each step recorded with its inputs and the versions of the tools
-  used, so a result can be rerun a year later on a laptop or a cluster.
-- **Data and machine learning engineering.** Data pipelines, cleaning of noisy sensor and imaging data, and machine learning
-  models that are tested on public data and released with their code.
-- **Cloud infrastructure.** Storage, scheduling and monitoring on shared cloud infrastructure, with an audit trail of what changed.
-
-## How we work
-
-Small teams of senior engineers, a named lead for each project, and a written plan and status report each month. We release
-early and in the open, and we say what a result does not show.
-""",
-    "Past performance: Open-source data platform": """
-Sample text for a demo: the client and the project are invented.
-
-**Client:** a research consortium of university laboratories (invented). **Length:** eighteen months.
-
-We built an open-source data platform in Python that gathers instrument data from several laboratories, checks it, catalogues it
-and makes it searchable on shared cloud infrastructure. Every dataset has an audit trail of who changed what. The platform moves
-data between instruments, storage and analysis automatically, and its pipelines run on a schedule with alerts when a step fails.
-
-**Results:** laboratories stopped moving files by hand, a new dataset was catalogued within minutes of arriving, and the code was
-released under an open licence. The work was finished on time.
-""",
-    "Past performance: Scientific workflow engine": """
-Sample text for a demo: the client and the project are invented.
-
-**Client:** a materials science laboratory (invented). **Length:** twelve months.
-
-We wrote an open-source scientific workflow engine in Python. It records each step of an analysis, its inputs and the versions of
-the tools used, and reruns a whole workflow reproducibly on a laptop or on a cluster. Researchers describe a workflow in a short
-file; the engine caches finished steps and explains why a step reran.
-
-**Results:** an analysis that had taken a week of manual steps ran from one command, a result from a year earlier was rerun and
-matched, and three other laboratories adopted the engine. The code and its documentation are public.
-""",
-    "Past performance: Machine learning for sensor and image data": """
-Sample text for a demo: the client and the project are invented.
-
-**Client:** a regional environmental monitoring network (invented). **Length:** nine months.
-
-We applied machine learning in Python to noisy sensor readings and to archives of images. The sensor work cleaned missing and
-noisy readings and flagged faults early; the imaging work searched an archive for faint changes between years and explained each
-one it found. Models were tested on public data and released with their code, with a report saying where they fail.
-
-**Results:** faults were found days earlier than by the network's own checks, and the archive became searchable by what it shows.
-""",
-}
-
-
-def pages_as(who: str) -> dict:
-    """The sample pages as ``who`` (the organization's name; "We" when it has none) would write them."""
-    return {title: body.replace("{who}", who) for title, body in SAMPLE_PAGES.items()}
-
 
 # the agencies a demo knows by their codes (the names the stand-in's solicitations give them); any other code is its own name
 AGENCY_NAMES = {"DOE": "Department of Energy", "NSF": "National Science Foundation", "NASA": "National Aeronautics and Space Administration",
@@ -112,17 +48,4 @@ def make(hub) -> None:
     lead = next((m for m in _holders(hub, "sbir-lead") if m["id"] == cfg["lead"]), None) or _holders(hub, "sbir-lead")[0]
     me = {"id": "pack:openteams-sbir", "kind": "automation", "name": "Demo", "status": "active"}
     _agencies(hub, me, cfg, lead)
-    pages = {p["title"]: p for p in hub.records.search("WikiPage", limit=None)}
-
-    def page(title, body, parent):
-        if title in pages:
-            return pages[title]
-        data = {"title": title, "body": body.strip(), "status": "published", "keeper": lead["id"], **lb.sbir_pages.under(parent)}
-        pages[title] = hub.create_record(me, "WikiPage", data)
-        return pages[title]
-
-    home = lb.sbir_pages.ensure_space(hub, me, cfg, lead["id"])   # the organization's SBIR space: each month's batch goes in it
-    who = " ".join(str((hub.organization or {}).get("name") or "").split()) or "We"
-    for title, body in pages_as(who).items():
-        if title in cfg["company_pages"]:
-            page(title, body, home)
+    lb.sbir_pages.ensure_space(hub, me, cfg, lead["id"])   # the organization's SBIR space: each month's batch goes in it

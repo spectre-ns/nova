@@ -27,8 +27,8 @@
     "   github connector posts; it also has internet access and so writes nothing in Nova.",
     "",
     "SBIR opportunities (its own workflows, on the wiki): once a month the hub checks SBIR.gov's open solicitations for new topics (the demo's connection is a",
-    "stand-in with invented ones), and the SBIR analyst, an agent that only drafts, measures them against the company's capability",
-    "statement and past-performance pages. The lead keeps its review as a wiki page, ticks the topics worth pursuing and picks an",
+    "stand-in with invented ones), and the SBIR analyst, an agent that only drafts, measures them against the company's own controlled",
+    "documents (searched through its steps' sources). The lead keeps its review as a wiki page, ticks the topics worth pursuing and picks an",
     "SME for each; every pick becomes a proposal whose application the analyst drafts and the SME keeps, which then goes through SME",
     "review, management review and submission to the agency's answer (or is withdrawn). The analyst reads a topic's words (written",
     "by strangers) only through the overlay's own provider, reads no batch or proposal record and writes nothing: a person decides on",
@@ -140,8 +140,7 @@
         "",
         "agencies: the agencies asked of the API (and kept from an export); programs: SBIR and/or STTR; keywords: a topic must name one;",
         "max_topics: the most a batch holds; lead: who keeps each month's review and picks the topics; space: the wiki page each month's batch",
-        "goes under (its proposals go under the batch; the company's pages go under it too); company_pages: the published wiki pages (by title or key) the analyst measures a topic against.",
-        "The pages named here are made by the demo (scripts/sbir_demo.py), in general terms about invented projects for invented clients.",
+        "goes under (its proposals go under the batch).",
         "name: begins each batch's title: \"SBIR topics: December 2026\""
       ],
       "name": "SBIR",
@@ -161,13 +160,7 @@
       ],
       "max_topics": 30,
       "lead": "priya",
-      "space": "SBIR opportunities",
-      "company_pages": [
-        "Capability statement",
-        "Past performance: Open-source data platform",
-        "Past performance: Scientific workflow engine",
-        "Past performance: Machine learning for sensor and image data"
-      ]
+      "space": "SBIR opportunities"
     }
   },
   "subjects": [
@@ -414,7 +407,7 @@
       "write": ["sbir"]
     },
     "sbir-analyst": {
-      "remark": "the company's own pages and its controlled documents: what it was told of the company, never a batch or a proposal",
+      "remark": "the company's own controlled documents (what it draws on for what the company has done) and the wiki: never a batch or a proposal",
       "read": ["wiki", "documents"]
     }
   },
@@ -625,7 +618,7 @@
     },
     {
       "remark": [
-        "The SBIR analyst: drafts a month's review of new SBIR topics against the company's capability and past-performance pages, and",
+        "The SBIR analyst: drafts a month's review of new SBIR topics against the company's own controlled documents, and",
         "an application for each topic picked (role sbir-analyst, skills openteams-sbir-review and openteams-sbir-application). It",
         "reads words strangers wrote (the topics), so it is one of the organization's web agents and only drafts: its role reads the wiki and",
         "nothing of a batch or a proposal, and a person reads each draft and keeps it, asks for another, or drops it. Thinking high."

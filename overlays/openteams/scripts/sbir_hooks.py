@@ -1,10 +1,10 @@
 """SBIR opportunities: a monthly batch of new SBIR and STTR topics (collected by the clock from SBIR.gov's public API, or read
-from an export a person attaches), an analyst agent's review of them against the company's own wiki pages, and the proposals a
+from an export a person attaches), an analyst agent's review of them against the company's own controlled documents (read through the step's sources), and the proposals a
 person picks from it, taken through SME and management review to the agency's answer. Which agencies, programs and words, who
-leads, and which pages are the company's are the overlay's settings (``[organization.sbir]``).
+leads, and the space the batches sit in are the overlay's settings (``[organization.sbir]``).
 
 What it holds: ``ACTIONS`` (open the month's batch, read an export, keep a review or an application as the record's own body, accept a batch (one proposal for each topic the lead assigned on its page), tell the lead and the managers of a withdrawal or the agency's answer),
-``PROVIDERS`` (what the analyst is shown: the topics, framed as words from outside, and the company's pages), ``GUARDS`` (the hard
+``PROVIDERS`` (what the analyst is shown: the topics, framed as words from outside, and a proposal's kept review), ``GUARDS`` (the hard
 rules on its drafts and on a person's decisions on them, and the monthly start's own words), ``STANDINS`` (the model-free analyst),
 ``TICKS`` (the collection, every 60 seconds, one page at a time), ``OUTSIDE`` and ``UNREAD``. The other ``sbir_*.py`` scripts
 hold what these call; ``sbir_demo.py`` is the demo.
@@ -36,18 +36,18 @@ def _provide_topic(engine, run, step, member):
     return scripts.sbir_providers.provide_topic(engine, run, step, member)   # noqa: F821
 
 
-def _provide_pages(engine, run, step, member):
-    return scripts.sbir_providers.provide_pages(engine, run, step, member)   # noqa: F821
+def _provide_kept_review(engine, run, step, member):
+    return scripts.sbir_providers.provide_kept_review(engine, run, step, member)   # noqa: F821
 
 
-PROVIDERS = {"openteams-sbir-batch": _provide_batch, "openteams-sbir-topic": _provide_topic, "openteams-sbir-pages": _provide_pages}
+PROVIDERS = {"openteams-sbir-batch": _provide_batch, "openteams-sbir-topic": _provide_topic, "openteams-sbir-kept-review": _provide_kept_review}
 
 # What the core's check of outside work reads (nova/web_access.py): the providers whose words strangers wrote. A step an agent
-# does that reads one is outside work, so its answer is only a draft a person decides on. openteams-sbir-pages is listed too: it carries
+# does that reads one is outside work, so its answer is only a draft a person decides on. openteams-sbir-kept-review is listed too: it carries
 # the kept review, itself made of words from outside. Written as a literal table: it is read with ast, never run.
 OUTSIDE = {"openteams-sbir-batch": "the titles and descriptions of solicitation topics (SBIR and STTR ones, for instance), written by the agencies and whoever republished them",
            "openteams-sbir-topic": "the title and description of one solicitation topic (an SBIR or STTR one, for instance) and its solicitation, written by the agency",
-           "openteams-sbir-pages": "the company's own wiki pages and the batch's kept review of a month's topics, made of words from outside"}
+           "openteams-sbir-kept-review": "the batch's kept review of a month's topics, made of words from outside"}
 
 
 # ------------------------------------------------------------------------------------------------------------ guards

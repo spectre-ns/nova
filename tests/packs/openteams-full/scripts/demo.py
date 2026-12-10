@@ -6,8 +6,7 @@ work with no model and no network: a researcher's kept answer and a plan made wi
 from the plan, an epic whose stories are followed by pull requests in every state (GitHub is the connector's stand-in),
 and an epic one story from closing.
 
-The SBIR opportunities have their demo in sbir_demo.py (the company's capability and past-performance pages and two
-batches), made last.
+The SBIR opportunities have their demo in sbir_demo.py (the agencies and the SBIR space), made last.
 
 It names no member: the demo reaches the people by their roles, and makes only what the modules and connectors the
 overlay requires and attaches can hold."""
