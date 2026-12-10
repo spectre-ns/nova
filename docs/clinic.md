@@ -9,7 +9,7 @@ It requires `correspondence` (the shared `Communication` and the data class `cor
 
 ## What it brings
 
-- **Types**: FHIR R4 resources, so they can move to Medplum unchanged: `Patient` (a core `Subject`), `RelatedPerson`,
+- **Types**: FHIR R4-shaped resources: `Patient` (a core `Subject`), `RelatedPerson`,
   `Coverage`, `Encounter` (a visit, a `Booking` from booked to finished), `Composition` (the visit note),
   `Observation` (a lab result), `Condition`, `AllergyIntolerance`, `Immunization`, `MedicationRequest`,
   `MedicationStatement`, `ServiceRequest` (a referral or a lab order), `DiagnosticReport`, `Task` (a follow-up),

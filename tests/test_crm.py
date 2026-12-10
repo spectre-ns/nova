@@ -1,6 +1,7 @@
 """The relationships module (CRM), installed in an organization that is not a clinic: the accounting firm of
 tests/packs/accounting. Organisations and contacts, their interactions, enquiries, follow-ups and consent (CASL)."""
 
+import json
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -70,22 +71,15 @@ def drafter(h):
     return h.member("rel-agent")
 
 
-def test_its_types_and_which_are_fhir(firm):
+def test_its_types(firm):
     rts = firm.record_types()
     assert {"Organization", "Person", "Interaction", "Enquiry"} <= set(rts)
-    assert rts["Organization"].standard == "fhir-r4" and rts["Person"].standard == "fhir-r4"
-    assert rts["Interaction"].standard is None and rts["Enquiry"].standard is None  # no FHIR resource fits
     assert rts["Organization"].label == "Organisation" and rts["Person"].label == "Contact"
     lee = firm.member("lee")
     org = make(firm, lee, "Organization", {"name": "Harbour Credit Union", "kind": "partner", "crm_status": "active",
                                            "phone": "902-555-0140", "account_owner": "lee"})
-    res = export.fhir_resource(firm, rts["Organization"], firm.read_record(lee, org))
-    assert res["type"] == [{"text": "partner"}] and res["telecom"] == [{"value": "902-555-0140", "system": "phone"}]
-    ext = {x["url"].rsplit(":", 1)[1]: x for x in res["extension"]}
-    assert ext["account_owner"] == {"url": "urn:nova:Organization:account_owner",
-                                    "valueReference": {"reference": f"{firm.member_ref_type()}/lee"}}
-    assert ext["crm_status"]["valueString"] == "active"
-    assert all(schema.FHIR_ELEMENT.fullmatch(k) for k in res if k not in ("resourceType", "id", "meta"))
+    res = json.loads(export.record(firm, lee, org, "json").body)
+    assert res["resourceType"] == "Organization" and res["crm_status"] == "active" and res["account_owner"] == "lee"
 
 
 def test_an_interaction_is_part_of_its_contact_or_organisation(firm):

@@ -5,7 +5,6 @@
   "label": "Report",
   "plural": "Reports",
   "data_class": "clinic-clinical",
-  "standard": "fhir-r4",
   "strict": true,
   "date": "effectiveDateTime",
   "active": "not record.status in ['cancelled', 'entered-in-error']",

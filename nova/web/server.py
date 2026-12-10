@@ -180,7 +180,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         R("GET", r"/api/events", self.api_track)
         R("GET", r"/api/events/(?P<seq>\d+)/chain", self.api_chain)
         R("GET", r"/api/track/verify", self.api_verify)
-        # FHIR-style operations: a subject's whole file (Patient/<id>/$everything) and a bulk export (Type/$export)
+        # a subject's whole file (Type/<id>/$everything) and a bulk export (Type/$export)
         R("GET", r"/api/records/(?P<rtype>[A-Za-z]+)/(?P<rid>[\w.-]+)/(?:\$|%24)everything", self.api_everything)
         R("GET", r"/api/records/(?P<rtype>[A-Za-z]+)/(?:\$|%24)export", self.api_export_list)
         R("GET", r"/api/records/(?P<rtype>[A-Za-z]+)/(?P<rid>[\w.-]+)", self.api_record)
@@ -726,7 +726,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         return self.hub.verify(full=(req.get("query") or {}).get("full") in ("1", "true", "yes"))
 
     def api_record(self, req, rtype, rid):
-        """A record as the hub keeps it; ``?format=fhir`` (or json, odt, print) exports it (a read with how=export)."""
+        """A record as the hub keeps it; ``?format=`` json, odt or print exports it (a read with how=export)."""
         fmt = (req["query"].get("format") or "").lower()
         if fmt:
             x = exportmod.record(self.hub, req["me"], f"{rtype}/{rid}", fmt)
@@ -735,18 +735,17 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         return keep.framed_for(self.hub, req["me"], self.hub.read_record(req["me"], f"{rtype}/{rid}"))
 
     def api_everything(self, req, rtype, rid):
-        """A subject's whole file, as FHIR's ``$everything``: a Bundle (type collection) of what the caller may read;
-        the records left out are counted in the X-Left-Out header. ``?format=`` json, odt or print instead."""
-        x = exportmod.subject_file(self.hub, req["me"], f"{rtype}/{rid}", (req["query"].get("format") or "fhir").lower())
+        """A subject's whole file: JSON of what the caller may read; the records left out are counted in the
+        X-Left-Out header. ``?format=`` json (the default), odt or print."""
+        x = exportmod.subject_file(self.hub, req["me"], f"{rtype}/{rid}", (req["query"].get("format") or "json").lower())
         return Download((x.headers(), x.body))
 
     def api_export_list(self, req, rtype):
-        """A type's records: ``?format=`` ndjson (FHIR Bulk Data, the default for a FHIR type), csv or ods; ``_text``
+        """A type's records: ``?format=`` csv (the default) or ods; ``_text``
         searches; ``all=1`` is every record, a bulk export a policy owner may make."""
         q = req["query"]
-        rt = self.hub.record_type(rtype)
-        fmt = (q.get("format") or q.get("_outputFormat") or ("ndjson" if exportmod.is_fhir(rt) else "csv")).lower()
-        fmt = {"application/fhir+ndjson": "ndjson", "text/csv": "csv"}.get(fmt, fmt)
+        fmt = (q.get("format") or q.get("_outputFormat") or "csv").lower()
+        fmt = {"text/csv": "csv"}.get(fmt, fmt)
         x = exportmod.records_list(self.hub, req["me"], rtype, fmt, text=q.get("_text") or None, limit=SHOWN,
                                    every=q.get("all") in ("1", "true", "yes"))
         return Download((x.headers(), x.body))

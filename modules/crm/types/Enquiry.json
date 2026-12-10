@@ -6,7 +6,7 @@
     "it first: what kind of enquiry it is, which of the organization's services it is about, how urgent, whether it looks like",
     "spam, whom on file it matches, and a reply. A person owns it, sends the reply and marks it won or lost. A won enquiry",
     "points at the record it became, whatever type the organization keeps for that (a generic reference): picked by hand, or",
-    "opened by its workflow as the organization says (``[organization.crm] won``). Not a FHIR resource.",
+    "opened by its workflow as the organization says (``[organization.crm] won``).",
     "Business data only: what they asked about, never health information about anyone.",
     "contact: a reply to an enquiry goes to the address they gave",
     "a new enquiry is walked from where it comes in; one already won or lost is over"

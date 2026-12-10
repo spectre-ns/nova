@@ -7368,64 +7368,25 @@ def _export_reads(hub, fmt=None):
             if (x.get("data") or {}).get("how") == "export" and (fmt is None or x["data"].get("format") == fmt)]
 
 
-def test_a_type_says_it_is_a_fhir_resource_and_the_hub_checks_it_can_be():
-    from nova import schema
-    from nova.workflows import DefinitionError
-    head = 'id = "Thing"\nlabel = "Thing"\ndata_class = "clinic-clinical"\nstrict = true\n'
-    field = '[[field]]\nname = "status"\nlabel = "Status"\ntype = "string"\n'
-    assert schema.parse(head + 'standard = "fhir-r4"\n' + field).standard == "fhir-r4"
-    assert schema.parse(head + field).standard is None
-    for bad in (head + 'standard = "hl7v2"\n' + field,                                      # not a standard we export
-                head.replace("Thing", "my-thing", 1) + 'standard = "fhir-r4"\n' + field,    # not a resource name
-                head.replace("strict = true", "strict = false") + 'standard = "fhir-r4"\n' + field):  # any key
-        with pytest.raises(DefinitionError, match="standard"):
-            schema.parse(bad)
-    # a field of the organization's own is allowed: it goes out as an extension
-    assert schema.parse(head + 'standard = "fhir-r4"\n' + field.replace('"status"', '"plan_code"')).standard
-
-
-def test_the_clinic_packs_types_are_fhir_resources(hub):
-    from nova import export
-    fhir = {t for t, rt in hub.record_types().items() if export.is_fhir(rt)}
-    assert hub.subject_types() and set(hub.subject_types()) <= fhir
-    assert {"MedicationRequest", "Observation", "AllergyIntolerance", "Condition", "Immunization"} <= fhir
-
-
-def test_a_record_exports_as_fhir_json_that_round_trips(hub):
-    from nova import export
-    amara = M(hub, "dr-amara")
-    rec = next(r for r in hub.records.search("MedicationRequest") if not hub.restrictions.restricted(r))  # no directive
-    x = export.record(hub, amara, f"MedicationRequest/{rec['id']}", "fhir")
-    assert x.content_type == "application/fhir+json" and x.filename == f"MedicationRequest-{rec['id']}.json"
-    res = json.loads(x.body)
-    assert res["resourceType"] == "MedicationRequest" and res["id"] == rec["id"]
-    assert set(res["meta"]) == {"versionId", "lastUpdated"} and res["meta"]["versionId"] == rec["meta"]["versionId"]
-    assert res["subject"] == {"reference": rec["subject"]} if isinstance(rec["subject"], str) else rec["subject"]
-    assert "/" in res["subject"]["reference"]
-    assert not any(k.startswith("_") for k in res)
-    assert len(_export_reads(hub, "fhir")) == 1
-
-
-def test_a_subjects_file_is_a_bundle_of_its_parts_and_links_and_counts_what_is_left_out(hub):
+def test_a_subjects_file_is_json_of_its_parts_and_links_and_counts_what_is_left_out(hub):
     from nova import export
     ref = _file_of_ellen(hub)
     about = {f"{r['resourceType']}/{r['id']}" for r in hub.records.search(subject=ref, limit=None)}
-    x = export.subject_file(hub, M(hub, "dr-amara"), ref, "fhir")
+    x = export.subject_file(hub, M(hub, "dr-amara"), ref, "json")
     b = json.loads(x.body)
-    assert b["resourceType"] == "Bundle" and b["type"] == "collection"
-    got = [e["resource"] for e in b["entry"]]
+    assert b["subject"] == ref
+    got = b["records"]
     assert f"{got[0]['resourceType']}/{got[0]['id']}" == ref, "the subject comes first"
-    fhir = {r for r in about if export.is_fhir(hub.record_type(r.split("/")[0]))}
-    assert {f"{r['resourceType']}/{r['id']}" for r in got} == fhir
-    assert x.other == len(about - fhir) and x.left_out == 0
+    assert {f"{r['resourceType']}/{r['id']}" for r in got} >= about
+    assert x.left_out == 0
     linked = {e["from_ref"] for e in hub.db.links.find({"to_ref": ref})}
-    assert linked & fhir, "records that link to the subject are in the file"
+    assert linked & {f"{r['resourceType']}/{r['id']}" for r in got}, "records that link to the subject are in the file"
     # parts of the subject (a part_of type) are in it
-    assert any(hub.record_type(r.split("/")[0]).part_of for r in fhir)
+    assert any(hub.record_type(r["resourceType"]).part_of for r in got)
     # the front desk may not read clinical records: they are left out, and counted, never named
     jo = M(hub, "jo")
-    y = export.subject_file(hub, jo, ref, "fhir")
-    kept = [e["resource"]["resourceType"] for e in json.loads(y.body)["entry"]]
+    y = export.subject_file(hub, jo, ref, "json")
+    kept = [r["resourceType"] for r in json.loads(y.body)["records"]]
     assert all(hub.may_read(jo, t) for t in kept)
     hidden = sum(1 for r in about if r != ref and not hub.may_read(jo, r.split("/")[0]))
     assert hidden and y.left_out == hidden
@@ -7457,6 +7418,8 @@ def test_every_export_logs_each_record_as_a_read_and_the_export_itself(hub):
 
 
 def test_only_a_policy_owner_makes_a_bulk_export(hub):
+    import csv
+    import io
     from nova import export
     jo = M(hub, "jo")
     with pytest.raises(Denied):
@@ -7464,10 +7427,9 @@ def test_only_a_policy_owner_makes_a_bulk_export(hub):
     with pytest.raises(Denied):
         export.everything(hub, jo)
     assert not hub.db.events.find({"action": "records.exported"})
-    x = export.records_list(hub, M(hub, "rana"), "Patient", "ndjson", every=True)
-    lines = x.body.decode().splitlines()
-    assert len(lines) == len(hub.records.search("Patient", limit=None)) == x.count
-    assert all(json.loads(line)["resourceType"] == "Patient" for line in lines)
+    x = export.records_list(hub, M(hub, "rana"), "Patient", "csv", every=True)
+    assert len(list(csv.reader(io.StringIO(x.body.decode())))) == len(hub.records.search("Patient", limit=None)) + 1
+    assert x.count == len(hub.records.search("Patient", limit=None))
     files, manifest = export.everything(hub, M(hub, "rana"))
     assert "manifest.json" in files and manifest["output"]
     # the owner reads no clinical records: those are counted, not exported
@@ -7512,19 +7474,19 @@ def test_a_bulk_export_records_every_read_in_batches_each_its_own_transaction(hu
     assert hub.track.verify()["ok"]
 
 
-def test_a_type_that_is_not_a_fhir_resource_offers_no_fhir_format(quality):
+def test_a_record_exports_as_json_csv_a_spreadsheet_a_document_or_a_print_view_and_no_other(quality):
     from nova import export
     hub = quality
-    rt = hub.record_type("Document")
-    assert not export.is_fhir(rt)
-    assert "fhir" not in export.offered(hub, "Document", "record") and "json" in export.offered(hub, "Document", "record")
-    assert "ndjson" not in export.offered(hub, "Document", "list")
+    assert export.offered(hub, "Document", "record") == ["json", "odt", "print"]
+    assert export.offered(hub, "Document", "list") == ["csv", "ods", "print"]
+    assert export.offered(hub, "Document", "file") == ["json", "odt", "print"]
     reader = next(m for m in hub.members("person") if hub.may_read(m, "Document"))
     rec = hub.records.search("Document")[0]
-    with pytest.raises(Invalid):
-        export.record(hub, reader, f"Document/{rec['id']}", "fhir")
-    with pytest.raises(Invalid):
-        export.records_list(hub, reader, "Document", "ndjson")
+    for fmt in ("fhir", "ndjson"):
+        with pytest.raises(Invalid):
+            export.record(hub, reader, f"Document/{rec['id']}", fmt)
+        with pytest.raises(Invalid):
+            export.records_list(hub, reader, "Document", fmt)
     plain = json.loads(export.record(hub, reader, f"Document/{rec['id']}", "json").body)
     assert plain["resourceType"] == "Document" and plain["id"] == rec["id"]
     odt = export.record(hub, reader, f"Document/{rec['id']}", "odt")  # a document works for any type
@@ -7649,13 +7611,13 @@ def test_a_field_of_a_class_a_member_may_not_read_is_never_shown_nor_written(hub
     assert all("Zebrafinch" not in json.dumps(row) for row in hub.record_history(jo, ref))
     assert any("Zebrafinch" in json.dumps(row) for row in hub.record_history(amara, ref))
     # exports: one record, a list, a subject's file
-    for fmt in ("fhir", "print"):  # a visit is a FHIR resource (an .odt is zipped: its words are not in its bytes)
+    for fmt in ("json", "print"):  # (an .odt is zipped: its words are not in its bytes)
         assert b"Zebrafinch" not in export.record(hub, jo, ref, fmt).body
-    assert b"Zebrafinch" in export.record(hub, amara, ref, "fhir").body
+    assert b"Zebrafinch" in export.record(hub, amara, ref, "json").body
     for fmt in ("csv", "print"):
         assert b"Zebrafinch" not in export.records_list(hub, jo, "Encounter", fmt).body
     assert b"Zebrafinch" not in export.records_list(hub, jo, "Encounter", "csv", text="zebrafinch").body
-    for fmt in ("fhir", "print"):  # a subject's whole file (the visit is in it)
+    for fmt in ("json", "print"):  # a subject's whole file (the visit is in it)
         assert b"Zebrafinch" not in export.subject_file(hub, jo, v["subject"]["reference"], fmt).body
     assert b"Zebrafinch" in export.subject_file(hub, amara, v["subject"]["reference"], "print").body
     # MCP: read, search, and the tools it is given
@@ -13265,8 +13227,7 @@ def test_an_exact_number_compares_exactly_and_the_same_one_written_again_changes
 
 
 def test_an_exact_number_reaches_every_surface_as_its_exact_text(hub):
-    """Search finds a decimal by its exact text; JSON, CSV and MCP give it as that text (12.30); FHIR, whose decimal
-    is a JSON number, gets a number."""
+    """Search finds a decimal by its exact text; JSON, CSV and MCP give it as that text (12.30)."""
     from nova import decimals, export, mcp
     amara = _bills(hub)
     rec = hub.create_record(amara, "Bill", {"memo": "visit", "amount": "12.30",
@@ -13282,8 +13243,6 @@ def test_an_exact_number_reaches_every_surface_as_its_exact_text(hub):
     out = mcp.call_tool(hub, "organization", amara, "read_bill", {"id": rec["id"]})
     assert not out["isError"], out
     assert json.loads(json.dumps(out["structuredContent"], default=decimals.jsonable))["record"]["amount"] == "12.30"
-    fhir = export.fhir_resource(hub, hub.record_type("ChargeItem"), {"id": "c1", "priceOverride": {"value": Decimal("12.30")}})
-    assert fhir["priceOverride"]["value"] == 12.3 and type(fhir["priceOverride"]["value"]) is float
 
 
 def test_a_decimal_is_asked_of_a_model_as_a_number_and_kept_exact_at_its_places():

@@ -9,7 +9,6 @@
   "label": "Charge",
   "plural": "Charges",
   "data_class": "clinic-billing",
-  "standard": "fhir-r4",
   "strict": true,
   "date": "occurrenceDateTime",
   "active": "record.status in ['planned', 'coded', 'on-hold', 'billable']",

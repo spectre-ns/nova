@@ -304,7 +304,7 @@ def _tell(hub, person: dict, got: dict, ref: str, how: str, rtype: str) -> dict:
 def mark_kept(hub, ref: str, *, by: str, outside: bool) -> bool:
     """Mark the record ``ref`` as made of an agent's kept words: ``meta.kept = {by, at, outside}``. Called by the core
     only, with what Nova worked out (``outside``: the agent read outside words first), never from a form, a tool, a
-    model's words or a write's data: ``meta`` is no one's to write. A store that keeps no mark (a FHIR server) is
+    model's words or a write's data: ``meta`` is no one's to write. A store that keeps no mark is
     left as it is. No new version: the words are the same."""
     store = getattr(hub.records, "mark_kept", None)
     if store is None:

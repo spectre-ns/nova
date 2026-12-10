@@ -171,7 +171,7 @@ def _memo(hub, member, reach) -> KeptMemo:
 
 def refs_named(hub, value) -> list[str]:
     """Every record of a type that falls under a scope named anywhere in ``value`` (a string, or lists and objects of
-    them, their keys too): a whole reference (``Type/e8e5``, or a FHIR ``{"reference": ...}``) or one inside a
+    them, their keys too): a whole reference (``Type/e8e5``, or a ``{"reference": ...}``) or one inside a
     sentence ("Made it Type/e8e5."). A type that falls under no scope is never out of anyone's reach, so it is not
     looked for (no lookup of types is made per word). In the order first named."""
     from .reach import plan_of
