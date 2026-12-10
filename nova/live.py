@@ -158,11 +158,9 @@ class Live:
                     "to read: a person edits it")
         if not self.hub.may_write(member, rt.id):
             return f"you may read {rt.plural.lower()} but not change them"
-        st = self._locked_state(rt, rec)
-        if st:
-            rt = self.hub.type_for(rt, rec)  # what reopens it is the workflow it follows's
-            return f"{schema.a_an(schema.mid_sentence(rt.label))} that is {st} is not edited. {schema.reopened_words(rt, st)}"
-        return None
+        # refused whenever the save would refuse it for a lock (its own locked state, a package that holds it), in the
+        # save's own words: what reopens it is the workflow it follows's
+        return self.hub.edit_lock_refusal(member, rt, rec)
 
     def _members(self, s: dict) -> list[dict]:
         return [{"id": mid, "name": p.get("name", mid), "color": color_of(mid), "caret": p.get("caret"),

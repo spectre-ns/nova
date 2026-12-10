@@ -82,7 +82,7 @@
       " draft's file with the filled one (a new version of the same record), clears to_fill once no fill-in field is left empty, and",
       " refuses a document that is not a draft, a template, or not a Word file, in words. New: the workflow, the skill, the actions",
       " dms.document-fields and dms.fill-document, the guard dms.fill-document-start. No stored data changes.",
-      "21: Document.body is live: a kind of document that is laid out as a page (layout = \"page\") is edited in the shared page editor, with the @ list, as every page is. A document laid out as a record, and a document in review, released, retiring or superseded, are not edited live. No stored data changes."
+      "21: Document.body is live, for every kind of document: a kind laid out as a page (layout = \"page\") shows the shared page editor, with the @ list, on its page, as every page does; a kind laid out as a record shows and saves its body in its form as before, and the live editing endpoints accept its body too. A document is not edited live while the save would refuse the edit for a lock: while it is in review, released, retiring or superseded, or while a package it is below holds it. No stored data changes."
     ],
     "requires_core": "1.22",
     "id": "dms",
@@ -90,7 +90,7 @@
     "version": "21",
     "replaces": ["dms-review"],
     "changes": [
-      "21: a controlled document's text (its body) can be edited together, live, with the @ list: a kind of document laid out as a page (layout = \"page\") has the shared editor, as any page has, and a document laid out as a record is shown and saved as before. A document in review, released, being retired or superseded is not edited live, in the editor or anywhere. Nothing else changes; no stored data changes.",
+      "21: a controlled document's text (its body) can be edited together, live, with the @ list, whatever its layout: a kind of document laid out as a page (layout = \"page\") shows the shared editor on its page, as any page does, and a kind laid out as a record keeps its form, and its body is still edited live through the live editing endpoints (an agent, a script). A document in review, released, being retired or superseded, or below a package that holds it (in review, approved or withdrawn), is not edited live, in the editor or anywhere, and the editor says why in the save's own words. Nothing else changes; no stored data changes.",
       "20: a draft made from a Word template can have its fields filled in where it stands: Fill in its fields (dms-document-fill) is offered on a draft that is marked to be filled, a person or an agent that holds document-author gives each field's value, and the draft's own file is replaced by the filled one (the document is not copied, and it stays a draft). The action dms.fill-document does the same for any workflow's edge. The mark \"Fields still to fill\" clears once no field is left empty. Nothing else changes; no stored data changes.",
       "19: Use this template is offered, and started, only on a template that has a released revision in use (a released one, or one being revised while its last released revision stays in use): a draft or a template in review that was never released no longer shows the button. No stored data changes.",
       "18: the wiki module is gone, and the words that named it are out of this module (wording only): a document is linked by [[SOP-014]] in any formatted text, and its parent is a folder, never another kind of page. No stored data changes.",

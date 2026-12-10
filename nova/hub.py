@@ -7258,8 +7258,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                             r = schema.put(r, path, None)
                         return {k: v for k, v in r.items() if k != "meta"}
                     if strip(before) != strip(after):  # say what reopens it, not a move that only moves it on
-                        raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} that is {old} is not edited. "
-                                      f"{schema.reopened_words(rt, old)}")
+                        raise Invalid(self._not_edited_words(rt, old))
                 if old != new:
                     t = rt.transition(old, new)
                     # a workflow's entry (where a run starting on the record again puts it) is no move of a person's
@@ -8019,6 +8018,26 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _package_said(self, pkg) -> str:
         """``PKG-12 is in review (locked)``: where a package is and what that holds, in words."""
         return f"{self._package_name(pkg)} is {pkg.rt.state_label(pkg.state).lower()} ({pkg.hold.replace('_', ' ')})"
+
+    @staticmethod
+    def _not_edited_words(rt, st: str) -> str:
+        """``A document that is released is not edited.`` and what reopens it (``rt``: the type the record follows)."""
+        return f"{schema.a_an(schema.mid_sentence(rt.label))} that is {st} is not edited. {schema.reopened_words(rt, st)}"
+
+    def edit_lock_refusal(self, member: dict, rt, rec: dict, *, run_id: str | None = None) -> str | None:
+        """Why an edit to ``rec`` (a change to its words, not a move) would be refused now for a lock, in words, or None.
+        These are the save's own checks (``update_record``): the record's own state, when it is locked, unless by a
+        workflow; and the package it is below, or the record a part is covered by, while that holds it
+        (``_check_package_lock``, asked about the record with a change). A live editor asks before anyone types."""
+        rt = self.type_for(rt, rec)
+        st = schema.first(rec, rt.lifecycle["path"]) if rt.lifecycle else None
+        if rt.lifecycle and st in rt.lifecycle.get("locked", []) and not self._by_workflow(member, run_id):
+            return self._not_edited_words(rt, st)
+        try:
+            self._check_package_lock(rt, rec, {**rec, "\x00edit": True}, member, run_id)  # any change at all
+        except Invalid as ex:
+            return str(ex)
+        return None
 
     def _check_package_lock(self, rt, before: dict | None, after: dict, member: dict, run_id: str | None) -> None:
         """A record the package it is below governs (``[package]``) is not added, changed, moved in or moved out while the

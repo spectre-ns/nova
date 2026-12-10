@@ -72,3 +72,31 @@ def test_a_controlled_document_s_body_is_edited_live_while_it_is_a_draft_and_is_
     assert done["mode"] == "watch" and "released" in done["why"]
     with pytest.raises(Denied):
         live.submit(rana, ref, "body", "rana-3-cccc", 1, ins("Wash. Twice.", " More."))
+
+
+def test_a_draft_in_a_package_under_review_is_not_edited_live_and_says_why_in_the_save_s_own_words(dms):
+    """The live editor refuses whenever the save would refuse the text for a lock: the document's own locked state (above),
+    and a package that holds it. A draft below a package in review is watched, not edited, with the words the save gives."""
+    from nova.hub import Denied, Invalid
+    from nova.live import live_of
+    from conftest import a_document_space
+    hub, live = dms, live_of(dms)
+    rana = M(hub, "rana")
+    pkg = hub.create_record(rana, "DocumentPackage", {"title": "Spring review", "keeper": "rana",
+                                                      "owned_by": {"reference": a_document_space(hub)}})
+    pref = f"DocumentPackage/{pkg['id']}"
+    d = make_doc(hub, rana, {"title": "Visitor log", "keeper": "rana", "body": "Sign in.",
+                             "owned_by": {"reference": pref}, "parent": {"reference": pref}})
+    ref = f"Document/{d['id']}"
+    got = live.join(rana, ref, "body")
+    assert got["mode"] == "edit" and not got.get("why")        # drafting: the package lets its documents be edited
+    live.leave(rana, ref, "body")
+    hub.update_record(rana, pref, {"status": "review"})
+    assert hub.records.read("Document", d["id"])["status"] == "draft"   # its own state is not locked
+    with pytest.raises(Invalid) as saved:
+        hub.update_record(rana, ref, {"body": "Sign in and out."})
+    seen = live.join(rana, ref, "body")
+    assert seen["mode"] == "watch" and seen["why"] == str(saved.value) and "in review (locked)" in seen["why"]
+    with pytest.raises(Denied):
+        live.submit(rana, ref, "body", "rana-1-dddd", seen["seq"], [len("Sign in."), " And out."])
+    assert hub.records.read("Document", d["id"])["body"] == "Sign in."
