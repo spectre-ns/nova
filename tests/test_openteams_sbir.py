@@ -2107,6 +2107,19 @@ def test_a_withdrawal_asks_its_reason_alone_and_the_other_ways_on_keep_their_not
     assert 'name="comment"' not in page("withdraw-sme") and 'name="comment"' in page("to-management")
 
 
+def test_work_given_and_not_yet_taken_offers_no_give_it_back_until_it_is_taken(firm, web):
+    """Walk 4: under the analyst agent's draft, the SME's step given to them ("given, not yet taken") offered "Give it
+    back", which only a taken step can be (``Engine.release``): pressing it failed. It is offered once they take it."""
+    proposed(firm)
+    ref = pref(firm, "DEMO-C01-01")
+    iid = item_for(firm, run_of(firm, ref, "openteams-sbir-proposal", status="running"), "read")
+    tok = token(firm, "ethan")
+    assert firm.engine.item(iid)["status"] == "open"
+    assert f'action="/items/{iid}/release"' not in call(web, "GET", f"/records/{ref}", tok)[1]
+    firm.engine.claim(firm.member("ethan"), iid)
+    assert f'action="/items/{iid}/release"' in call(web, "GET", f"/records/{ref}", tok)[1]
+
+
 def test_the_due_dates_come_from_the_topic_s_closing_date(firm):
     proposed(firm)
     ref = keep_application(firm, "DEMO-C01-01")

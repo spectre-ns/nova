@@ -2523,10 +2523,10 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                        f'aria-describedby="claim-hint-{iid}">Assign to me</button> <span class="muted" '
                        f'id="claim-hint-{iid}">Optional: tells the others you are on it. Finishing it assigns it to you '
                        f'anyway.</span></form>')
-        elif ok:
+        elif ok:  # theirs: given back once taken (``Engine.release``); work given to them and not taken is done or left
             actions = (f'<form method="post" action="/items/{iid}/release" class="inline">{hidden}<label>Why you give it '
                        f'back <span class="muted">(optional)</span> <input name="note"></label> '
-                       f'<button class="secondary">Give it back</button></form>')
+                       f'<button class="secondary">Give it back</button></form>' if item["status"] == "claimed" else "")
         elif eng.may_reassign(me, item):
             held = self.member_name(eng.holder(item))
             people = "".join(f'<option value="{e(m["id"])}">{e(m["name"])}</option>'
