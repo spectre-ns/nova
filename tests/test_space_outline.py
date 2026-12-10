@@ -167,6 +167,9 @@ def test_a_folder_in_a_space_does_not_list_its_children_in_its_body_and_the_two_
     assert "Supplier controls" not in body and "Under this" not in body and "Linked here" not in body   # the column draws them
     assert f'href="/records/DocumentFolder/new?owned_by={ref_of(procedures)}" data-modal' in html   # and its "+" makes them
     assert "Supplier controls" in re.search(r'<nav class="subnav".*?</nav>', html, re.S).group(0)
+    tabs = lambda h: re.search(r'<nav class="tabs".*?</nav>', h, re.S).group(0)
+    assert all(w in tabs(html) for w in ("Details", "Signatures", "Linked", "History", "Work"))
+    assert not any(w in tabs(html) for w in ("Controlled documents", "Document folders", "Document packages", "Templates"))  # the tree draws them
     assert "Linked here" not in re.sub(r'<nav class="subnav".*?</nav>', "", _page(server, hub, "rana", f"/records/{ref_of(space)}"), flags=re.S)
     # one indent for a level, for the outline and the column alike (no rule of the column's own), and a wider column
     assert len(re.findall(r"ul\.ot-list\{[^}]*margin:0 0 0 8px;padding:0 0 0 4px", OUTLINE_CSS)) == 1

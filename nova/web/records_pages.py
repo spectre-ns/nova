@@ -2916,7 +2916,13 @@ class RecordPages:
         st = schema.first(rec, lc["path"]) if lc else None
         may_write = hub.may_write(me, rtype)
         gone_whole = bool((visibility.withheld(rec) or {}).get("whole"))
-        of_views = {f"view-{v.id}": v for v in hub.record_views(me, rtype)} if not gone_whole else {}
+        navdata = hub.navigator(me, rtype, ref)   # the column beside it (drawn below), read once
+        # a record the column draws in a tree of spaces: its children are under it there, each row with a "+" to add
+        drawn = tuple(hub.tree_types(navdata["type"])) if navdata and navdata.get("spaces") else ()
+        of_views = {f"view-{v.id}": v for v in hub.record_views(me, rtype)
+                    # the tab a type's default makes for what it owns repeats the tree for the types the column draws
+                    if not (drawn and v.generated and v.widgets and all(w.get("type") in drawn for w in v.widgets))
+                    } if not gone_whole else {}
         lead = next((t for t, v in of_views.items() if v.lead), None)  # a view that leads: it is the page's content
         tab = req["query"].get("tab") or "details"
         if tab == lead or tab not in ("details", "signatures", "links", "history", "work", *of_views):
@@ -3037,9 +3043,6 @@ class RecordPages:
         # what belongs to it: what is part of it, what is under it, what points at it, what it started
         belongs: list[str] = []
         backs, listed = "", set()  # the records that name it by a link that reads back (``back_sections``)
-        navdata = hub.navigator(me, rtype, ref)   # the column beside it (drawn below), read once
-        # a record the column draws in a tree of spaces: its children are under it there, each row with a "+" to add
-        drawn = tuple(hub.tree_types(navdata["type"])) if navdata and navdata.get("spaces") else ()
         if not editing:
             if rt.parent and not drawn:
                 kids = hub.children(me, ref)

@@ -37,7 +37,7 @@ def test_a_folder_is_a_page_that_holds_pages_and_shows_no_text_of_its_own(wiki):
     hub = wiki
     rt = hub.record_type("DocumentFolder")
     assert hub.is_a("DocumentFolder", "Folder") and hub.is_a("DocumentFolder", "Page") and rt.abstract is False
-    assert hub.record_type("Document").owner["target"] == ["DocumentSpace", "DocumentFolder"]
+    assert {"DocumentSpace", "DocumentFolder"} <= set(hub.record_type("Document").owner["target"])   # and the others it may be kept in
     body = rt.field("body")
     assert body is not None and body["type"] == "markdown" and body["show"] is False   # kept, as a Page has it, never shown
     assert rt.layout == "record"
@@ -202,7 +202,8 @@ def test_the_sidebar_has_one_entry_document_spaces_and_the_documents_board_stays
     assert call(server, "GET", "/records/DocumentFolder", tok)[0] == 200    # still open by its address
     space = hub.records.search("DocumentSpace", limit=1)[0]
     page = call(server, "GET", f"/records/DocumentSpace/{space['id']}", tok)
-    assert page[0] == 200 and "Document folders" in page[1] and "Controlled documents" in page[1]    # what it holds: its tabs
+    tabs = re.search(r'<nav class="tabs".*?</nav>', page[1], re.S)
+    assert page[0] == 200 and not (tabs and "Controlled documents" in tabs.group(0))   # what it holds is in the tree beside it
     form = call(server, "GET", "/records/DocumentFolder/new", tok)[1]
     assert 'name="title"' in form
     # a folder has no text of its own: its form has no body box (the chat's is the only one), as a document's has
