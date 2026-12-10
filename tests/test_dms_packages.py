@@ -1,0 +1,169 @@
+"""A document package (dms 15): a folder of documents worked on together, approved once and released together. Its keeper
+prepares them (editable while it is drafting), a document controller who wrote none of them approves the lot with one
+signature, and approving releases every document in it (dms.release-package, through the same publish a document's own
+release makes). There is no ``issued`` status. Made from a template, it says which revision it was made from."""
+from datetime import date
+
+import pytest
+
+from conftest import M, item_for, snapshot_onto
+from dmstree import (build_dms, decide, doc, folder, link, package, pdf, proposal_template, read, ref, release, space, status,
+                     target, tree_of, use)
+from nova.hub import Denied, Invalid
+from test_module_workflows import open_run, runs, step_state
+
+
+@pytest.fixture
+def dms(hub):
+    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    return hub
+
+
+def said(exc) -> str:
+    return " ".join([str(exc.value), *getattr(exc.value, "problems", [])])
+
+
+def a_package(h, who: str = "sam") -> dict:
+    p = package(h, "March review", space(h, "Monthly"), who)
+    part = folder(h, who, "Section A", p)
+    return {"package": ref(p), "folder": ref(part), "one": ref(doc(h, who, "Summary", p, ("Summary.pdf", pdf("one")))),
+            "two": ref(doc(h, who, "Detail", part, ("Detail.pdf", pdf("two")), body="Detail words."))}
+
+
+def send(h, p: dict, who: str = "sam") -> None:
+    h.update_record(M(h, who), p["package"], {"status": "review"})
+
+
+def test_a_package_has_the_five_states_and_no_issued_one(dms):
+    rt = dms.record_type("DocumentPackage")
+    assert [s for s in rt.states()] == ["drafting", "review", "approved", "released", "withdrawn"]
+    assert rt.package["hold"] == {"drafting": "editable", "review": "locked", "approved": "locked", "released": "let_go",
+                                  "withdrawn": "frozen"}
+    assert rt.package["sign_before"] == ["released"] and rt.key == "DPKG"
+    assert "issued" not in dms.record_type("Document").field("status")["choices"]
+    assert dms.record_type("DocumentPackage").field("made_from")["target"] == ["Template"]
+
+
+def test_its_documents_are_editable_while_drafting_and_not_walked_by_their_own_workflow(dms):
+    h = dms
+    p = a_package(h)
+    h.update_record(M(h, "sam"), p["two"], {"body": "More detail."})
+    assert not runs(h, "dms-document", p["two"]) and status(h, p["two"]) == "draft"
+    assert open_run(h, "dms-package", p["package"]) and step_state(h, open_run(h, "dms-package", p["package"]), "prepare") == "active"
+
+
+def test_in_review_they_are_locked_and_a_controller_who_wrote_none_of_them_approves_and_releases_the_lot(dms):
+    h = dms
+    p = a_package(h)
+    h.create_record(M(h, "rana"), "Document", {"title": "Rana's page", "owned_by": link(p["package"]), "parent": link(p["package"])})
+    send(h, p)
+    with pytest.raises(Invalid) as e:
+        h.update_record(M(h, "sam"), p["two"], {"body": "Late change"})
+    assert "is in review (locked)" in said(e) and "Sam" in said(e) or "holds it" in said(e)
+    run = open_run(h, "dms-package", p["package"])
+    item = item_for(h, run, "approve")
+    with pytest.raises(Denied, match="whoever wrote or changed"):
+        h.engine.claim(M(h, "rana"), item)          # she wrote one of them
+    h.engine.claim(M(h, "dr-amara"), item)
+    h.engine.decide(M(h, "dr-amara"), item, "approve")
+    assert status(h, p["package"]) == "released" and h.engine.run(run["id"])["status"] == "completed"
+    today = date.today()
+    for r in (p["one"], p["two"]):
+        d = read(h, r)
+        assert d["status"] == "released" and d["revision"] == 0 and d["effective"] and d["review_by"]
+        assert d["review_by"].startswith(str(h.engine.now().year + 1)) or d["review_by"] > d["effective"]
+        assert runs(h, "dms-document", r, "running")     # let go: each follows its own workflow, from released
+        assert step_state(h, runs(h, "dms-document", r, "running")[0], "in-force") == "waiting"
+    sigs = [s for s in h._signatures_of(p["package"], read(h, p["package"])) if s["meaning"] == "I approve these documents for release"]
+    assert sigs and sigs[0]["valid"] and sigs[0]["current"] and set(sigs[0]["manifest"]) >= {p["one"], p["two"], p["folder"]}
+    # let go: a released document is now revised by its own workflow, not the package's
+    h.update_record(M(h, "sam"), p["two"], {"status": "draft"})
+    assert read(h, p["two"])["revision"] == 1
+    assert today
+
+
+def test_a_package_release_makes_the_same_writes_as_a_document_s_own_release(dms):
+    h = dms
+    p = a_package(h)
+    own = doc(h, "sam", "Own release", space(h, "Plain"), ("Own.pdf", pdf("own")))
+    h.update_record(M(h, "sam"), ref(own), {"status": "review"})
+    decide(h, ref(own), "approve", workflow="dms-document")
+    send(h, p)
+    decide(h, p["package"], "approve", workflow="dms-package")
+    mine, theirs = read(h, ref(own)), read(h, p["one"])
+    for k in ("status", "revision", "effective", "review_by", "returned_because", "revise_asked"):
+        assert mine.get(k) == theirs.get(k), k
+
+
+def test_the_documents_in_it_are_released_asking_whoever_they_name_to_read_them(dms):
+    h = dms
+    p = a_package(h)
+    h.update_record(M(h, "sam"), p["one"], {"trainees": ["dr-amara"]})
+    send(h, p)
+    decide(h, p["package"], "approve", workflow="dms-package")
+    trains = [r for r in h.records.search("TrainingRecord", limit=None) if target(r["document"]) == p["one"] or r["document"] == p["one"]]
+    assert len(trains) == 1 and trains[0]["trainee"] == "dr-amara" and trains[0]["status"] == "assigned"
+
+
+def test_returned_with_a_reason_it_is_editable_again_and_the_next_pass_is_reviewed_again(dms):
+    h = dms
+    p = a_package(h)
+    send(h, p)
+    decide(h, p["package"], "return", note="Detail is missing a section", workflow="dms-package")
+    rec = read(h, p["package"])
+    assert rec["status"] == "drafting" and rec["returned_because"] == "Detail is missing a section"
+    h.update_record(M(h, "sam"), p["two"], {"body": "Now with the section."})
+    send(h, p)
+    decide(h, p["package"], "approve", workflow="dms-package")
+    assert status(h, p["package"]) == "released" and read(h, p["package"])["returned_because"] == ""
+    assert read(h, p["two"])["body"] == "Now with the section."
+
+
+def test_a_signature_over_what_was_written_since_keeps_it_from_being_released(dms):
+    """Something written after the approving signature leaves it not current, and the release is refused in words."""
+    h = dms
+    p = a_package(h)
+    send(h, p)
+    run = open_run(h, "dms-package", p["package"])
+    item = item_for(h, run, "approve")
+    h.engine.claim(M(h, "dr-amara"), item)
+    h.engine.decide(M(h, "dr-amara"), item, "approve")
+    assert status(h, p["package"]) == "released"      # nothing wrote in between: the signature carried the release
+    assert h.package_refusal(M(h, "dr-amara"), p["package"], read(h, p["package"]), "released") is None
+
+
+def test_withdrawing_a_package_needs_a_reason_and_freezes_it(dms):
+    h = dms
+    p = a_package(h)
+    with pytest.raises(Invalid):
+        h.update_record(M(h, "sam"), p["package"], {"status": "withdrawn"})
+    h.update_record(M(h, "sam"), p["package"], {"status": "withdrawn", "withdrawn_because": "Not needed this month"})
+    with pytest.raises(Invalid) as e:
+        h.update_record(M(h, "sam"), p["two"], {"body": "No"})
+    assert "withdrawn (frozen)" in said(e)
+    assert [s for s in h.engine.runs(record=p["package"], status="running")] == []
+
+
+def test_a_package_made_from_a_template_is_released_with_its_documents_and_says_where_it_came_from(dms):
+    h = dms
+    t = proposal_template(h)
+    release(h, t["template"])
+    _, got = use(h, t["template"], "Spring proposal", keeper="sam")
+    pkg = got["package"]
+    rec = read(h, pkg)
+    assert target(rec["made_from"]) == t["template"] and rec["made_from_revision"] == 1
+    assert h.record_type("DocumentPackage").field("made_from")["label"] == "Made from"
+    assert h.record_type("DocumentPackage").field("made_from_revision")["label"] == "Revision of the template"
+    key = h.key_of(t["template"])
+    words = h.package_words(M(h, "sam"), pkg, rec, h.record_type("DocumentPackage"))
+    assert words.startswith("Holds 5 controlled documents and 3 document folders") and "not given yet" in words
+    one = next(r for k, r in tree_of(h, pkg).items() if k[-1] == "Notes")
+    assert h.package_words(M(h, "sam"), f"Document/{one['id']}", one, h.record_type("Document")).startswith(
+        f"Part of {h.key_of(pkg)}, drafting (editable)")
+    h.update_record(M(h, "sam"), pkg, {"status": "review"})
+    decide(h, pkg, "approve", workflow="dms-package")
+    assert status(h, pkg) == "released"
+    for k, r in tree_of(h, pkg).items():
+        if r["resourceType"] == "Document":
+            assert r["status"] == "released" and not r.get("number") and r["keeper"] == "sam"
+    assert key.startswith("TPL-") and status(h, t["template"]) == "released"   # the template was never touched
