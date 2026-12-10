@@ -214,6 +214,8 @@
                 "role": {},
                 "signer": {},
                 "skill": {},
+                "sources": {},
+                "sources_for": {},
                 "timeout": {},
                 "title": {},
                 "until": {},
