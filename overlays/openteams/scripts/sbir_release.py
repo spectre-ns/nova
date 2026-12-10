@@ -24,7 +24,7 @@ def _member(v) -> str:
 
 def _not_sent(engine, run, params, out: dict) -> dict:
     """The answer when nothing was sent, written on the proposal too: a comment by the manager who submitted it (``by``, else the
-    record's ``manager``), @naming its SME, so both see on its page that it went without its documents. Never raises."""
+    record's ``manager``), @naming its SME, so both see on the proposal that it went without its documents. Never raises."""
     hub = engine.hub
     ref = str(run.get("record") or "")
     rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None

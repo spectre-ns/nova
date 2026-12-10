@@ -4,13 +4,16 @@
   "summary": [
     "A month's batch of new topics, from collected to released. The clock collects the topics (or, when SBIR.gov does not",
     "answer, the lead attaches the month's export and loads it); the analyst agent drafts a review of them against what the company",
-    "has done (its own controlled documents); the lead reads it and keeps it (written on the batch's own page), has it redrafted once, or drops it; then the lead assigns the topics to pursue",
-    "on that page (an @person in each topic's Assignee, in the page's table) and accepts the batch, which makes a proposal for each assigned",
-    "topic; or rejects the whole batch. Every way the batch ends releases it, signed by the lead (accepted, rejected, or closed without",
-    "topics), or by the workflow when a month found no new topics, and writes the month's summary as the first part of its page. The batch is",
+    "has done (its own controlled documents), and its review is written into the batch's Word document at once, under a note that no",
+    "person has checked it; the lead reads it there and keeps it (what they changed in it stays), has it redrafted once (the new draft",
+    "replaces it; the first stays in the History), or drops it; then the lead picks an SME in the Assignee of each topic to pursue, in",
+    "the topics table, and accepts the batch, which makes a proposal for each assigned topic; or rejects the whole batch. Every way the",
+    "batch ends releases it, signed by the lead (accepted, rejected, or closed without topics), or by the workflow when a month found no",
+    "new topics, and puts the month's summary into its Word document, right after the note. The batch is",
     "a controlled document: it is a draft while the analyst and the lead work and released when it closes, and where the work is now is the",
     "step or task that is open (the states between draft and released are stops of this workflow, not statuses). The agent only drafts: its",
-    "words are text a stranger wrote, so nothing is written, made or moved before the lead decides."
+    "words are text a stranger wrote, so they go only into the draft batch's own Word document, marked so, and nothing is made or moved",
+    "before the lead decides."
   ],
   "record": "SbirBatch",
   "start": {
@@ -82,8 +85,8 @@
           "instructions": [
             "Measure each topic against what the company's own controlled documents say it has done (its capability statements, past",
             "performance, past proposals): search them for each topic, cite each document you rely on, and say plainly when they hold",
-            "nothing that fits. Then say which topics are worth a proposal. You only draft: the lead reads your review and keeps it,",
-            "asks for another, or drops it."
+            "nothing that fits. Then say which topics are worth a proposal. You only draft: your review goes into the batch's Word",
+            "document as you wrote it, and the lead reads it there and keeps it, asks for another, or drops it."
           ]
         }
       ]
@@ -102,12 +105,14 @@
           "assign_to": "{{record.keeper}}",
           "skill": "openteams-sbir-review",
           "context": ["review"],
+          "context_note": "The analyst agent's review is in this batch's Word document, under a note that no person has checked it.",
           "due": "3d",
           "escalate_to": "sbir-manager",
           "instructions": [
-            "Read the review: an agent wrote it after reading the agencies' words, and no person has checked it. Keep it to",
-            "write it on this page (its table, \"Assign the topics\", lists every topic with the analyst's fit and recommendation, and you",
-            "assign the topics in it next), or ask for another draft (once) and say what to change, or drop it to go on with the table alone."
+            "Read the review in the batch's Word document: an agent wrote it after reading the agencies' words, and no person has",
+            "checked it. You may correct it there before you decide. Keep it (the topics table then shows the analyst's fit and",
+            "recommendation for each topic, and you assign the topics next), or ask for another draft (once) and say what to change,",
+            "or drop it to go on with the topics alone."
           ],
           "fields": [
             {
@@ -166,9 +171,10 @@
           "assign_to": "{{record.keeper}}",
           "skill": "openteams-sbir-review",
           "context": ["redo"],
+          "context_note": "The analyst agent's second review is in this batch's Word document, under a note that no person has checked it; the first is in its History.",
           "due": "3d",
           "escalate_to": "sbir-manager",
-          "instructions": "The second draft: keep it to write it on this page, or drop it to go on with the table alone. There is no third.",
+          "instructions": "The second draft, in the batch's Word document: keep it (you may correct it there first), or drop it to go on with the topics alone. There is no third.",
           "fields": [
             {
               "name": "comment",
@@ -186,7 +192,7 @@
       "work": [
         {
           "id": "assign",
-          "title": "Assign the topics on this page, then accept the batch",
+          "title": "Assign the topics in the topics table, then accept the batch",
           "kind": "gate",
           "role": "sbir-lead",
           "assign_to": "{{record.keeper}}",
@@ -194,12 +200,12 @@
           "due": "7d",
           "escalate_to": "sbir-manager",
           "instructions": [
-            "In the table at the end of this page (\"Assign the topics\"), type an @person in Assignee for each topic worth a proposal (an SME). Then",
-            "accept the batch: each assigned topic becomes a proposal of its own, with that person as its SME, and the analyst drafts its",
-            "application. Or reject the whole batch, and say why in your comment. Either way your decision signs the batch's release."
+            "In the topics table, pick a person (an SME) in Assignee for each topic worth a proposal, and save. Then accept the batch:",
+            "each assigned topic becomes a proposal of its own, with that person as its SME, and the analyst drafts its application. Or",
+            "reject the whole batch, and say why in your comment. Either way your decision signs the batch's release."
           ],
           "signer": "person",
-          "meaning": "I release this month's batch: the topics assigned on its page are the ones to pursue",
+          "meaning": "I release this month's batch: the topics assigned in its topics table are the ones to pursue",
           "meanings": {
             "reject-all": "I release this month's batch with no topic pursued"
           },
@@ -250,7 +256,7 @@
         },
         {
           "id": "none-summary",
-          "title": "Write the month's summary at the top of the batch's page",
+          "title": "Write the month's summary as the batch's Word document",
           "action": "openteams.sbir-write-summary",
           "after": ["none-said"],
           "params": {
@@ -301,7 +307,7 @@
         },
         {
           "id": "close-summary",
-          "title": "Write the month's summary at the top of the batch's page",
+          "title": "Write the month's summary as the batch's Word document",
           "action": "openteams.sbir-write-summary",
           "after": ["close-said"],
           "params": {
@@ -316,7 +322,24 @@
       "id": "drafted",
       "label": "Reviewed",
       "from": "drafting",
-      "to": "to-keep"
+      "to": "to-keep",
+      "do": [
+        {
+          "id": "write-draft",
+          "title": "Write the analyst agent's review into the batch's Word document",
+          "action": "openteams.sbir-write-draft",
+          "unread": true,
+          "params": {
+            "title": "{{review.title}}",
+            "body": "{{review.body}}",
+            "assessments": "{{review.assessments}}",
+            "gaps": "{{review.gaps}}",
+            "agent": "{{review.by_name}}",
+            "outside": "{{review.outside}}"
+          },
+          "on_fail": "to-keep"
+        }
+      ]
     },
     {
       "id": "keep",
@@ -326,7 +349,7 @@
       "do": [
         {
           "id": "file",
-          "title": "Write the review on this page, with the topics table",
+          "title": "Say in the Word document who kept the review, and give each topic the analyst's fit and reason",
           "action": "openteams.sbir-keep-review",
           "params": {
             "title": "{{review.title}}",
@@ -335,9 +358,7 @@
             "gaps": "{{review.gaps}}",
             "agent": "{{review.by_name}}",
             "person": "{{look.by_name}}",
-            "by": "{{look.by}}",
-            "outside": "{{review.outside}}",
-            "date": "{{run.today}}"
+            "outside": "{{review.outside}}"
           }
         }
       ]
@@ -356,10 +377,11 @@
       "do": [
         {
           "id": "table",
-          "title": "Write the topics table on this page, to assign from",
+          "title": "Make the batch's Word document the month's topics, in place of the review",
           "action": "openteams.sbir-keep-review",
           "params": {
-            "blank": true
+            "blank": true,
+            "person": "{{look.by_name}}"
           }
         }
       ]
@@ -368,7 +390,24 @@
       "id": "redrafted",
       "label": "Reviewed again",
       "from": "redrafting",
-      "to": "to-keep-again"
+      "to": "to-keep-again",
+      "do": [
+        {
+          "id": "write-draft-again",
+          "title": "Write the analyst agent's second review into the batch's Word document, in place of the first",
+          "action": "openteams.sbir-write-draft",
+          "unread": true,
+          "params": {
+            "title": "{{redo.title}}",
+            "body": "{{redo.body}}",
+            "assessments": "{{redo.assessments}}",
+            "gaps": "{{redo.gaps}}",
+            "agent": "{{redo.by_name}}",
+            "outside": "{{redo.outside}}"
+          },
+          "on_fail": "to-keep-again"
+        }
+      ]
     },
     {
       "id": "keep-again",
@@ -378,7 +417,7 @@
       "do": [
         {
           "id": "file-again",
-          "title": "Write the review on this page, with the topics table",
+          "title": "Say in the Word document who kept the review, and give each topic the analyst's fit and reason",
           "action": "openteams.sbir-keep-review",
           "params": {
             "title": "{{redo.title}}",
@@ -387,9 +426,7 @@
             "gaps": "{{redo.gaps}}",
             "agent": "{{redo.by_name}}",
             "person": "{{look-again.by_name}}",
-            "by": "{{look-again.by}}",
-            "outside": "{{redo.outside}}",
-            "date": "{{run.today}}"
+            "outside": "{{redo.outside}}"
           }
         }
       ]
@@ -402,10 +439,11 @@
       "do": [
         {
           "id": "table-again",
-          "title": "Write the topics table on this page, to assign from",
+          "title": "Make the batch's Word document the month's topics, in place of the review",
           "action": "openteams.sbir-keep-review",
           "params": {
-            "blank": true
+            "blank": true,
+            "person": "{{look-again.by_name}}"
           }
         }
       ]
@@ -418,7 +456,7 @@
       "do": [
         {
           "id": "make",
-          "title": "Make a proposal for each topic assigned on this page, each with a copy of the released proposal template's documents, given to its assignee",
+          "title": "Make a proposal for each topic assigned in the topics table, each with a copy of the released proposal template's documents, given to its assignee",
           "action": "openteams.sbir-accept-batch",
           "on_fail": "under-review"
         },
@@ -430,14 +468,14 @@
           "params": {
             "ref": "{{run.record}}",
             "set": {
-              "outcome": "Proposals made for the topics assigned on this page.",
+              "outcome": "Proposals made for the topics assigned in the topics table.",
               "effective": "{{run.today}}"
             }
           }
         },
         {
           "id": "accept-summary",
-          "title": "Write the month's summary at the top of the batch's page: what the analyst recommended, what the lead kept, and who was given which topic",
+          "title": "Put the month's summary into the batch's Word document: what the analyst recommended, what the lead kept, and who was given which topic",
           "action": "openteams.sbir-write-summary",
           "after": ["make"],
           "params": {
@@ -467,7 +505,7 @@
         },
         {
           "id": "reject-summary",
-          "title": "Write the month's summary at the top of the batch's page, with who rejected it and why",
+          "title": "Put the month's summary into the batch's Word document, with who rejected it and why",
           "action": "openteams.sbir-write-summary",
           "after": ["rejected-said"],
           "params": {

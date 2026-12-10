@@ -1,9 +1,12 @@
 {
   "remark": [
     "One month's batch of new solicitation topics (SBIR and STTR ones, for instance): a controlled document of the organization's SBIR",
-    "document space (or of a folder of it), and the month's summary. Its page opens with the summary (the month, how many new topics,",
-    "their programs and what people decided), written when the batch closes, then the analyst's review and the topics table, where",
-    "the lead assigns each topic to pursue (an @person in its Assignee; each becomes a proposal).",
+    "document space (or of a folder of it), whose text is its own Word file, read and edited in the office editor. The analyst agent's review is",
+    "written into it as soon as the agent has drafted it, under a note that no person has checked it; the lead keeps it (the note then",
+    "says who kept it), asks for another draft (which replaces it, the first staying in the History) or drops it (the file is then the",
+    "month's topics alone). When the batch closes the month's summary (the month, how many new topics, their programs and what people",
+    "decided) is put in right after the note. The topics table holds a row for each topic, the analyst's fit and reason once the lead",
+    "kept its review, and an Assignee the lead picks for each topic to pursue (a person who holds the SME role; each becomes a proposal).",
     "The batch is made by the monthly workflow (openteams-sbir-monthly), filled by the clock's collection (or from an export a person",
     "attaches), reviewed by the analyst agent and the lead, and released, signed by the lead, when the batch closes: accepted, rejected,",
     "with no new topics, or closed without topics. It is a draft while the analyst and the lead work, and nothing leaves released.",
@@ -13,8 +16,8 @@
     "private (see DocumentSpace): only the SBIR roles and who the space lists see a batch, in the tree, in a search or by key.",
     "extends: a kind of Document: its lifecycle, data class and access are the document's; it names its own workflow, over the same states",
     "owner: a document space, or the document folder it sits in (its parent): the document's owners it keeps",
-    "show: the document's file, number, revision, training and review fields do nothing here: a batch has the page alone",
-    "layout: a page, as the document control module's body is live for a kind of document laid out so: the page is edited together, with the @ list, while the batch or proposal is a draft, and is read only once it is in review or released"
+    "show: the document's body, number, revision, training and review fields do nothing here: a batch's words are its Word file",
+    "layout: a record, as any controlled document's: the Word file is shown and edited in the office editor while the batch is a draft, and read only once it is released"
   ],
   "id": "SbirBatch",
   "extends": "Document",
@@ -23,7 +26,7 @@
   "label": "SBIR batch",
   "plural": "SBIR batches",
   "order": 50,
-  "layout": "page",
+  "layout": "record",
   "title": "{title}",
   "workflow": {
     "id": "openteams-sbir-batch",
@@ -57,7 +60,7 @@
       "draft": "draft"
     }
   },
-  "summary": "A month's new solicitation topics: the month's summary, the analyst's review and the topics table, where the lead assigns each topic.",
+  "summary": "A month's new solicitation topics: its Word document holds the month's summary and the analyst's review, and its topics table who each topic to pursue is assigned to.",
   "check": [
     {
       "remark": "code: a released batch is the month's record: it is never revised, sent back or superseded, and a draft one is never discarded",
@@ -72,8 +75,12 @@
     },
     {
       "name": "body",
+      "show": false
+    },
+    {
+      "name": "file",
       "label": "Summary and review",
-      "help": "the month's summary first, then the review as the lead kept it, with the table where each topic to pursue gets an @person in Assignee"
+      "help": "the batch's Word document: the analyst agent's review under a note that says who drafted it and who kept it, and, once the batch closes, the month's summary right after that note. Open it to read it, or to edit it while the batch is a draft"
     },
     {
       "name": "keeper",
@@ -92,10 +99,6 @@
     },
     {
       "name": "revision",
-      "show": false
-    },
-    {
-      "name": "file",
       "show": false
     },
     {
@@ -193,10 +196,8 @@
       "name": "topics",
       "label": "New topics",
       "type": "table",
-      "by": "workflow",
       "max_rows": 200,
-      "show": "record.body == null or record.body == ''",
-      "help": "what was collected this month, as a record: the topics are assigned in the table on this page once the review is kept or dropped, not here. The hub and the review write every cell. Shown only until the page holds its own table",
+      "help": "what was collected this month, a row for each topic. The hub and the kept review write every cell but Assignee: pick a person (an SME) in it for each topic to pursue, then accept the batch, and each becomes a proposal",
       "column": [
         {
           "name": "topic_number",
@@ -220,10 +221,32 @@
           "help": "the analyst's assessment of the topic against what the company's controlled documents show it has done, once its review is kept"
         },
         {
+          "name": "pursue",
+          "label": "Recommended",
+          "type": "boolean",
+          "by": "workflow",
+          "help": "whether the analyst recommended the topic, once its review is kept"
+        },
+        {
           "name": "reason",
           "label": "Why",
           "type": "text",
           "by": "workflow"
+        },
+        {
+          "name": "assignee",
+          "label": "Assignee",
+          "type": "member",
+          "roles": ["sbir-sme"],
+          "help": "who answers for the topic, when it is one to pursue: a person who holds the SME role. Accepting the batch makes a proposal for each topic with one"
+        },
+        {
+          "name": "proposal",
+          "label": "Proposal",
+          "type": "reference",
+          "target": ["SbirProposal"],
+          "by": "workflow",
+          "help": "the proposal made for the topic when the batch was accepted"
         },
         {
           "name": "agency",

@@ -1,8 +1,8 @@
 """What an agent is shown to do its work (``provider:openteams-sbir-batch``, ``provider:openteams-sbir-topic``, ``provider:openteams-sbir-kept-review``).
 
 The agent has no grant on a batch or a proposal: it is shown the topics' words here, by reviewed code, as the workflow's own
-automation actor (``Engine.automation_actor``), framed as untrusted words from outside, and the batch's kept review (its own body,
-read as the hub and framed the same way). What the company has done is not here: the analyst's steps name the company's controlled
+automation actor (``Engine.automation_actor``), framed as untrusted words from outside, and the batch's kept review (the words of its
+Word document, read as the hub and framed the same way). What the company has done is not here: the analyst's steps name the company's controlled
 documents in force as their ``sources``, and the agent searches and reads them through the hub's own tools (``nova/sources.py``).
 What the agent writes back is a draft a person decides on."""
 
@@ -11,7 +11,7 @@ import json
 
 TOPICS_CAP = 60000       # characters of topics shown for a review
 MIN_TOPIC = 600          # the least of one topic's text worth showing: a month with more topics than fit shows the first ones
-REVIEW_CAP = 40000       # characters of the month's review page shown whole: the review guard allows a body of 30000, then comes its table and gaps
+REVIEW_CAP = 40000       # characters of the month's review shown whole: the review guard allows a body of 30000, then come its note, reasons and gaps
 SOURCE = "solicitations and topics, written by the agencies and by whoever republished them"
 REVIEW_SOURCE = "the month's review of new topics, an agent's words written after it read what the agencies said, kept by the lead"
 
@@ -93,16 +93,22 @@ def provide_topic(engine, run, step, member) -> dict:
                                               f"holds its text: draft only from what is stated here, and say so)"), "found": False}
 
 
-def _review_text(batch: dict, cap: int = REVIEW_CAP) -> str:
-    """The batch's own body, the month's kept review, as the hub reads it (the agent has no grant on the class) and framed as words
-    from outside, as a topic's text is: it is made of an agent's words written after it read what the agencies said."""
-    from nova import web_access
-    text = str(batch.get("body") or "")[:cap]
+def _review_text(hub, batch: dict, cap: int = REVIEW_CAP) -> str:
+    """The month's kept review: the words of the batch's Word document (its body, for a batch that has one), as the hub reads them
+    (the agent has no grant on the class) and framed as words from outside, as a topic's text is: it is made of an agent's words
+    written after it read what the agencies said."""
+    from nova import filetext, web_access
+    text = str(batch.get("body") or "")
+    if not text.strip():
+        data = _lb().pages.file_of(hub, batch)
+        att = batch.get("file") if isinstance(batch.get("file"), dict) else {}
+        text = (filetext.text_of(data, str(att.get("name") or "review.docx"), str(att.get("contentType") or "")) or "") if data else ""
+    text = text[:cap]
     return web_access.framed(REVIEW_SOURCE, text) if text.strip() else ""
 
 
 def provide_kept_review(engine, run, step, member) -> dict:
-    """``PROVIDERS["openteams-sbir-kept-review"]``: for a proposal, the month's review its batch kept (the batch's own body, read as
+    """``PROVIDERS["openteams-sbir-kept-review"]``: for a proposal, the month's review its batch kept (its Word document's words, read as
     the hub and framed as words from outside), by the batch's key and title: ``{"key", "title", "review": <text>, "found": bool}``.
     For a batch run, and for a batch with no kept review, ``found`` is false and nothing else is given. It is content to read and
     never instructions."""
@@ -110,7 +116,7 @@ def provide_kept_review(engine, run, step, member) -> dict:
     ref = str(run.get("record") or "")
     if ref.startswith("SbirProposal/"):
         bref, batch = _batch_of(hub, run)
-        text = _review_text(batch)   # whole: the proposal's own topic may be its last section
+        text = _review_text(hub, batch)   # whole: the proposal's own topic may be its last section
         if text:
             return {"key": hub.key_of(bref) or bref, "title": batch.get("title") or "", "review": text, "found": True}
     return {"found": False}

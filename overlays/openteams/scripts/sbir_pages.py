@@ -1,7 +1,15 @@
-"""The pages of the module. The SBIR document space the month's batches sit in, and what a person keeps: the month's review, written as the batch's own body, and a proposal's application,
-written as the proposal's own body. Both are written only by an edge a person chose after reading the agent's draft, through the
-hub's own calls (validated, versioned, in the History). A body made of an agent's words that read a stranger's is marked as such
-(``keep.mark_kept``), so any agent that reads it later is given it framed as content, not instructions."""
+"""The SBIR document space the month's batches sit in, and the Word document that is each batch's and each proposal's text.
+
+A batch and a proposal are controlled documents whose text is their own Word file (the document's ``file``, read and edited in
+the office editor). The analyst agent's draft is written into that file as soon as its work finishes, while the record is a draft
+(``openteams.sbir-write-draft``, ``openteams.sbir-write-application-draft``: the automations the overlay lists in ``UNREAD``, the one
+unread automation on the edge out of each of the agent's steps), under a note saying the analyst agent drafted it from words written
+outside the organization and that no person has checked it. The record is marked as made of an agent's words written after it read
+outside ones (``keep.mark_kept``), so an agent that reads it later is given it framed as content, never instructions. The person then
+keeps it (the note is stamped with who kept it, and what they changed in the file meanwhile stays), asks for another draft (the new
+draft replaces the file; the earlier one stays in the record's history) or drops it (the file becomes a short document of the month's
+topics, or an outline of the application to write in). Each write goes through the hub's own calls: validated, versioned, in the
+History. What people are writing in the file in the office editor at that moment is saved first, as theirs."""
 
 import types
 import re
@@ -55,33 +63,204 @@ def under(space: dict) -> dict:
     return {"owned_by": {"reference": f"DocumentSpace/{space['id']}"}}
 
 
-# ---------------------------------------------------------------------------------------------------- what is kept
-def _compose(engine, text: str, params: dict, how: str) -> str:
-    """The page's text, headed by ``how`` (the note on who drafted it and what to check): the keep code's own warning that an
-    agent read the web is not added, for what was read here is the agencies' words, which ``how`` says."""
+# ---------------------------------------------------------------------------------------------------- the Word document
+CHECK_WORDS = "An agent wrote it after reading words written outside the organization: check what it says before you rely on it."
+DRAFTED_ON = re.compile(r"\bon (\d{4}-\d{2}-\d{2})\b")
+OUTLINE = ("## Technical objectives\n\n## Approach and work plan\n\n## Relevant capability and past performance\n\n"
+           "## Team\n\n## Compliance checklist\n\n## Open questions\n")
+FILE_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]+')
+
+
+def _word(hub):
+    """The document control module's Word writer (``modules/dms/lib/word_write.py``)."""
+    return next(m.module for m in hub.pack.modules if m.id == "dms").lib.word_write
+
+
+def _link(hub):
+    """What makes a ``[[DOC-12]]`` the text cites a link to that record's page in Nova, in the Word file; None when Nova has no
+    address of its own to give (``NOVA_PUBLIC_URL``): the key is then written as words."""
+    from nova.integrations.tapas import public_url
+    base = public_url().rstrip("/")
+    if not base:
+        return None
+
+    def link(key: str):
+        ref = str((hub.find_key(None, key) or {}).get("ref") or "")
+        return f"{base}/records/{ref}" if "/" in ref else None
+    return link
+
+
+def _today(engine) -> str:
+    """The organization's date now."""
+    from nova import clock
+    return clock.local(engine.instant(), engine.zone()).date().isoformat()
+
+
+def _one(text, default: str = "") -> str:
+    return " ".join(str(text or "").split()) or default
+
+
+def _outside(mark) -> bool:
+    """Whether the hub marked the draft as written after its agent read words from outside (``{kind: web or words, web: calls}``)."""
+    return isinstance(mark, dict) and mark.get("kind") in ("web", "words")
+
+
+def _from_where(mark) -> str:
+    return "the agencies' own words" + (" and from pages on the web" if isinstance(mark, dict) and mark.get("web") else "")
+
+
+def _read(hub, run, rtype: str, action: str) -> tuple[str, dict]:
+    ref = str(run.get("record") or "")
+    rec = hub.records.read(*ref.split("/", 1)) if ref.startswith(rtype + "/") else None
+    if not rec:
+        raise ValueError(f"{action}: the run is about {'a batch' if rtype == 'SbirBatch' else 'a proposal'}")
+    return ref, rec
+
+
+def file_name(title: str) -> str:
+    """The Word file's name: the record's title, without the marks a file name may not hold."""
+    return (_one(FILE_NAME.sub(" ", str(title or "")))[:150] or "document") + ".docx"
+
+
+def file_of(hub, rec: dict) -> bytes | None:
+    """The bytes of the record's own Word file, or None when it has none (or it is gone)."""
+    att = rec.get("file")
+    blob = att.get("blob") if isinstance(att, dict) else None
+    got = hub.db.get_file(blob) if isinstance(blob, str) and blob else None
+    return got[0] if got else None
+
+
+def save_open_edits(hub, ref: str) -> None:
+    """What people are writing in the record's Word file in the office editor, saved as a version now (as the last of them to change it,
+    as the editor's own save would be), so the write that follows starts from it and none of their words are lost. It never
+    fails: a copy that cannot be saved here stays for the editor to save (which then finds the file changed, and asks)."""
+    from nova.hub import HubError
+    from nova.integrations import wopi
+    w = None
+    for sess in list(hub.db[wopi.DRAFTS].find({"ref": ref, "working": {"$ne": None}})):
+        who = sess.get("editors") or sess.get("joined") or []
+        try:
+            m = hub.member(who[-1]) if who else None
+            if m and m.get("status") == "active":
+                w = w or wopi.Wopi(hub, None)
+                w.commit(m, sess, reason="before the workflow's write")
+        except HubError:
+            pass
+
+
+def _put(engine, run, actor, ref: str, data: bytes, title: str, comment: str, extra: dict | None = None) -> dict:
+    """The record's ``file`` is now ``data`` (its earlier file stays in the History), through the hub's own write."""
+    hub = engine.hub
+    att = hub.add_file(actor, ref.split("/", 1)[0], data, file_name(title), _word(hub).DOCX)
+    return hub.update_record(actor, ref, {**(extra or {}), "file": att}, run_id=run.get("id"), comment=comment)
+
+
+def _draft_note(agent: str, date: str, mark, keeper: str) -> list[str]:
+    """The note at the top of an agent's draft no person has checked yet."""
+    lines = [f"Drafted by {agent} on {date} from {_from_where(mark)}. No person has checked it yet: {keeper} keeps it, asks for "
+             f"another draft, or drops it."]
+    return lines + ([CHECK_WORDS] if _outside(mark) else [])
+
+
+def _drafted(hub, data: bytes | None, agent: str, mark, today: str) -> str:
+    """"Drafted by <agent> on <date> from <what>": the first part of the note, its date read from the note the draft was written
+    with (today when it has none)."""
+    said = _word(hub).note_text(data) if data else ""
+    m = DRAFTED_ON.search(said or "")
+    return f"Drafted by {agent} on {m.group(1) if m else today} from {_from_where(mark)}"
+
+
+def _restamp(engine, run, actor, ref: str, data: bytes, lines: list[str], title: str, comment: str) -> None:
+    """The note of the record's Word file (``data``, as it is now) says ``lines``; the rest of the file, what people wrote in it, is
+    as it was."""
+    _put(engine, run, actor, ref, _word(engine.hub).put_note(data, lines), title, comment)
+
+
+def _now_file(hub, ref: str, rec: dict) -> tuple[dict, bytes | None]:
+    """The record and its Word file as they are now, with what people are writing in it in the office editor saved first."""
+    save_open_edits(hub, ref)
+    rec = hub.records.read(*ref.split("/", 1)) or rec
+    return rec, file_of(hub, rec)
+
+
+def _review_text(batch: dict, params: dict, notes: list[dict], ids: list[str]) -> str:
+    """The analyst's review of the month as the batch's Word document: its headline, its text, why each topic, the topics it did
+    not assess and what it could not establish."""
+    headline = _one(params.get("title"))
+    text = f"# {_one(batch.get('title'), 'SBIR batch')}\n\n" + (f"**{headline}**\n\n" if headline else "") + str(params.get("body") or "").strip()
+    if notes:
+        text += "\n\n## Why, topic by topic\n\n" + "\n".join(
+            f"- **{n['topic']}** ({n['fit']}, {'recommended' if n['pursue'] else 'not recommended'}): {_one(n['reason'])}" for n in notes)
+    assessed = {n["topic"].casefold() for n in notes}
+    missed = [i for i in ids if i.casefold() not in assessed]   # not shown to the analyst, or not assessed: no fit is written for them
+    if missed and notes:
+        text += ("\n\n## Not assessed\n\nThe analyst did not assess these topics (their text was too long to fit what it was shown): "
+                 + ", ".join(missed) + ". Read them yourself before you decide.")
+    gaps = str(params.get("gaps") or "").strip()
+    if gaps:
+        text += f"\n\n## What it could not establish\n\n{gaps}"
+    return text
+
+
+def _application_text(prop: dict, params: dict) -> str:
+    gaps = str(params.get("gaps") or "").strip()
+    return (f"# {_title_of(prop)}\n\n{str(params.get('body') or '').strip()}"
+            + (f"\n\n## What it could not establish\n\n{gaps}" if gaps else ""))
+
+
+def _title_of(prop: dict) -> str:
+    return f"{prop.get('topic_number', '')} {prop.get('title', '')}".strip()[:MAX_TITLE] or "SBIR proposal"
+
+
+def _write_draft(engine, run, actor, ref: str, text: str, title: str, params: dict, keeper: str, what: str) -> dict:
+    """The agent's draft, as it wrote it, as the record's Word file, under the note that no person has checked it; the record marked
+    as an agent's words written after it read outside ones, when the hub marked the draft so. What people were writing in the file
+    is saved first, so a second draft replaces a version the History keeps, whole."""
     from nova import keep
-    agent = " ".join(str(params.get("agent") or "an agent").split())
-    date = str(params.get("date") or engine.now().date().isoformat())
-    _, body = keep.compose(text, agent_name=agent, date=date, outside=False, sources=[], how=how)
-    return body
+    hub = engine.hub
+    agent = _one(params.get("agent"), "the analyst agent")
+    mark = params.get("outside")
+    save_open_edits(hub, ref)
+    data = _word(hub).document(text, title=title, note=_draft_note(agent, _today(engine), mark, keeper), link=_link(hub))
+    _put(engine, run, actor, ref, data, title, f"The analyst agent's {what}, as it wrote it: no person has checked it yet.")
+    if _outside(mark):
+        keep.mark_kept(hub, ref, by=agent, outside=True)
+    return {"summary": f"Wrote the analyst agent's {what} into the record's Word document, under a note that no person has checked it."}
 
 
-def _note(agent: str, date: str, person: str, mark) -> str:
-    """Who drafted the page, when, from what, and who kept it; for a draft made of outside words, a warning that no person
-    had checked it when it was kept. ``mark``: the hub's mark on the draft (``{web: calls made, kind}``), or None."""
-    kept = f", and kept by {person}" if person else ""
-    if not isinstance(mark, dict):
-        return f"Drafted by {agent} on {date}{kept}."
-    web = " and from pages on the web" if mark.get("web") else ""
-    return (f"Drafted by {agent} on {date} from the agencies' own words{web}{kept}. An agent wrote it after reading words written "
-            f"outside the organization: check what it says before you rely on it.")
+def act_write_draft(engine, run, step, params, actor):
+    """``openteams.sbir-write-draft``: the unread automation of the edges out of the analyst's review (``drafted``, ``redrafted``;
+    ``UNREAD`` in ``sbir_hooks.py``). The review (its headline, text, why each topic, the topics it did not assess and what it could
+    not establish) becomes the batch's Word document while the batch is a draft, under a note that the analyst agent drafted it
+    from words written outside the organization and that no person has checked it. The lead then keeps it, asks for another (which
+    replaces it) or drops it."""
+    hub = engine.hub
+    ref, batch = _read(hub, run, "SbirBatch", "openteams.sbir-write-draft")
+    if not str(params.get("body") or "").strip():
+        raise ValueError("the analyst's draft has no text to write")
+    ids = _lb().source.row_ids(batch.get("topics") or [])
+    text = _review_text(batch, params, _assessments(params.get("assessments")), ids)
+    return _write_draft(engine, run, actor, ref, text, _one(batch.get("title"), "SBIR batch"), params, "the lead", "review")
+
+
+def act_write_application_draft(engine, run, step, params, actor):
+    """``openteams.sbir-write-application-draft``: the unread automation of the edges out of the analyst's application (``drafted``,
+    ``redrafted``; ``UNREAD`` in ``sbir_hooks.py``): its draft becomes the proposal's Word document while the proposal is a draft,
+    under a note that no person has checked it. The SME then keeps it, asks for another (which replaces it), drops it or withdraws
+    the proposal."""
+    hub = engine.hub
+    ref, prop = _read(hub, run, "SbirProposal", "openteams.sbir-write-application-draft")
+    if not str(params.get("body") or "").strip():
+        raise ValueError("the analyst's draft has no text to write")
+    return _write_draft(engine, run, actor, ref, _application_text(prop, params), _title_of(prop), params, "the SME",
+                        "draft application")
 
 
 def readable(hub, text: str) -> str:
     """A reason as plain words for a table cell, which shows no links: each ``[[DOC-12]]`` (a controlled document the analyst drew
     on) it cited becomes ``DOC-12 (the title)`` (or the title alone, when it cited the title),
-    ``[[DOC-12|words]]`` its words, and a target that is not found its own text without the brackets. The page itself keeps the
-    links."""
+    ``[[DOC-12|words]]`` its words, and a target that is not found its own text without the brackets. The Word document itself keeps
+    the links."""
     def one(m):
         target, words = " ".join(m.group(1).split()), " ".join((m.group(2) or "").split())
         if words:
@@ -108,153 +287,118 @@ def _assessments(lines) -> list[dict]:
     return out
 
 
+def _kept_note(hub, data, params: dict, today: str) -> list[str]:
+    agent = _one(params.get("agent"), "the analyst agent")
+    mark = params.get("outside")
+    person = _one(params.get("person"), "a person")
+    return [f"{_drafted(hub, data, agent, mark, today)}, and kept by {person} on {today}."] + ([CHECK_WORDS] if _outside(mark) else [])
 
 
-def _body_is_kept(hub, ref: str, rec: dict) -> bool:
-    """Whether the record's body already holds words: what was saved, or what is being typed in the editor now (saved first)."""
-    from nova.live import live_of
-    live = live_of(hub)
-    sess = live.session(ref, "body")
-    if sess and not sess.get("ended"):
-        live.checkpoint(sess, None, "the draft was kept")
-        rec = hub.records.read(*ref.split("/", 1)) or rec
-    return bool(str(rec.get("body") or "").strip())
+def _keep(engine, run, actor, ref: str, rec: dict, text: str, title: str, params: dict, what: str) -> None:
+    """Keeping the draft: the note of the Word file says who kept it, and what people wrote in the file since it was drafted stays.
+    A record with no file (the draft's write failed) gets the draft now, under that note."""
+    from nova import keep
+    hub, today = engine.hub, _today(engine)
+    rec, data = _now_file(hub, ref, rec)
+    lines = _kept_note(hub, data, params, today)
+    person = _one(params.get("person"), "a person")
+    if data is not None:
+        _restamp(engine, run, actor, ref, data, lines, title, f"{person} kept the analyst agent's {what}.")
+        return
+    if not str(params.get("body") or "").strip():
+        raise ValueError("the analyst's draft has no text to keep")
+    _put(engine, run, actor, ref, _word(hub).document(text, title=title, note=lines, link=_link(hub)), title,
+         f"{person} kept the analyst agent's {what}.")
+    if _outside(params.get("outside")):
+        keep.mark_kept(hub, ref, by=_one(params.get("agent"), "the analyst agent"), outside=True)
+
+
+def _dropped_batch(engine, run, actor, ref: str, batch: dict, params: dict) -> dict:
+    """The lead dropped the review: the batch's Word document is the month's topics alone (the review stays in its History)."""
+    hub, today = engine.hub, _today(engine)
+    person = _one(params.get("person"), "The lead")
+    rows = batch.get("topics") or []
+    ids = _lb().source.row_ids(rows)
+    cell = lambda v: _one(v).replace("|", "/") or "-"   # noqa: E731
+    table = "\n".join(["| Topic | Title | Agency | Closes |", "|---|---|---|---|"]
+                      + [f"| {cell(i)} | {cell(r.get('title'))[:120]} | {cell(r.get('agency'))} | {cell(r.get('close_date'))} |"
+                         for r, i in zip(rows, ids)])
+    title = _one(batch.get("title"), "SBIR batch")
+    text = f"# {title}\n\n{person} dropped the analyst agent's review on {today}. The month's topics:\n\n" + (table if rows else "None.")
+    note = [f"Written by Nova on {today} when {person} dropped the analyst agent's review; the review is in this document's History."]
+    save_open_edits(hub, ref)
+    _put(engine, run, actor, ref, _word(hub).document(text, title=title, note=note, link=_link(hub)), title,
+         f"{person} dropped the analyst agent's review.")
+    return {"summary": "Wrote the month's topics as the batch's Word document, in place of the review that was dropped."}
 
 
 def act_keep_review(engine, run, step, params, actor):
-    """``openteams.sbir-keep-review``: the keep edges (and, with ``blank``, the drop edge) of the batch. The analyst's draft (its headline, text,
-    assessments and what it could not establish) is written as the batch's own body, with "Assign the topics" last: a table with a
-    row for each topic of the batch, the analyst's fit and recommendation, and an empty Assignee for the lead to fill
-    (``openteams.sbir-accept-batch`` reads it). The body is marked as made of an agent's words when the hub marked the draft
-    (``params["outside"]``). Each topic's row on the batch gets the analyst's fit and reason. A dropped review writes the table
-    alone. Nothing is written once the body holds words."""
-    from nova import keep
-    hub, lb = engine.hub, _lb()
-    ref = str(run.get("record") or "")
-    batch = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirBatch/") else None
-    if not batch:
-        raise ValueError("openteams.sbir-keep-review: the run is about a batch")
-    blank = params.get("blank") is True
-    if _body_is_kept(hub, ref, batch):
-        if blank:   # a dropped draft leaves words already on the page as they are
-            return {"summary": "The batch's page already holds words, so they were left as they are."}
-        raise ValueError("the batch's page already holds its review")
-    batch = hub.records.read(*ref.split("/", 1))
+    """``openteams.sbir-keep-review``: the keep edges (and, with ``blank``, the drop edges) of the batch. Keeping stamps the note of
+    the batch's Word document (the analyst's review, written there when it was drafted) with who kept it; what the lead changed in
+    it meanwhile stays. Each topic's row gets the analyst's fit, its reason and whether it recommends the topic. Dropping makes the
+    document the month's topics alone. The analyst's words stay marked as an agent's words written after it read outside ones."""
+    hub = engine.hub
+    ref, batch = _read(hub, run, "SbirBatch", "openteams.sbir-keep-review")
+    if params.get("blank") is True:
+        return _dropped_batch(engine, run, actor, ref, batch, params)
     rows = batch.get("topics") or []
-    ids = lb.source.row_ids(rows)
-    if blank:
-        by_topic: dict = {}
-        notes: list[dict] = []
-        text = lb.assign.section(rows, ids, by_topic) if rows else ""
-        kept, outside, mark = text, False, None
-    else:
-        headline = " ".join(str(params.get("title") or "").split())
-        body = str(params.get("body") or "").strip()
-        if not body:
-            raise ValueError("the analyst's draft has no text to keep")
-        notes = _assessments(params.get("assessments"))
-        by_topic = {n["topic"].casefold(): n for n in notes}
-        missed = [i for i in ids if i.casefold() not in by_topic]   # not shown to the analyst, or not assessed: no fit is written for them
-        title = str(batch.get("title") or "")
-        text = f"# {title}\n\n" + (f"**{headline}**\n\n" if headline else "") + body
-        if notes:
-            text += "\n\n## Why, topic by topic\n\n" + "\n".join(
-                f"- **{n['topic']}** ({n['fit']}, {'recommended' if n['pursue'] else 'not recommended'}): {' '.join(n['reason'].split())}"
-                for n in notes)
-        if missed and notes:
-            text += ("\n\n## Not assessed\n\nThe analyst did not assess these topics (their text was too long to fit what it was shown): "
-                     + ", ".join(missed) + ". Read them yourself before you decide.")
-        gaps = str(params.get("gaps") or "").strip()
-        if gaps:
-            text += f"\n\n## What it could not establish\n\n{gaps}"
-        if rows:
-            text += "\n\n" + lb.assign.section(rows, ids, by_topic)
-        mark = params.get("outside")
-        outside = isinstance(mark, dict) and mark.get("kind") in ("web", "words")
-        agent = " ".join(str(params.get("agent") or "an agent").split())
-        person = " ".join(str(params.get("person") or "").split())
-        date = str(params.get("date") or engine.now().date().isoformat())
-        kept = _compose(engine, text, {"agent": agent, "date": date}, _note(agent, date, person, mark if outside else None))
+    ids = _lb().source.row_ids(rows)
+    notes = _assessments(params.get("assessments"))
+    title = _one(batch.get("title"), "SBIR batch")
+    _keep(engine, run, actor, ref, batch, _review_text(batch, params, notes, ids), title, params, "review")
+    by_topic = {n["topic"].casefold(): n for n in notes}
+    batch = hub.records.read(*ref.split("/", 1))
     filled = []
-    for r, ident in zip(rows, ids):
+    for r, ident in zip(batch.get("topics") or [], ids):
         n = by_topic.get(ident.casefold())
-        filled.append({**r, **({"fit": n["fit"], "reason": readable(hub, n["reason"])[:2000]} if n else {})})
-    hub.update_record(actor, ref, {**batch, "topics": filled, "body": kept}, run_id=run.get("id"))
-    if outside:
-        keep.mark_kept(hub, ref, by=agent, outside=True)
-    if blank:
-        return {"summary": "Wrote the topics table on the batch's page, to assign the topics from."}
-    return {"summary": f"Kept the review on the batch's page: {len(notes)} topic(s) assessed, {sum(1 for n in notes if n['pursue'])} recommended."}
-
-
-def _withdrawn_page(engine, run, hub, actor, ref, prop, title, body, params):
-    """A proposal withdrawn while its draft waited to be kept: the draft goes on the page, headed as a draft that was never kept (and,
-    when the hub marked it as made of outside words, framed and marked like a kept one), so the sealed page shows what was there. With
-    no draft, one plain line says it was withdrawn before an application was written."""
-    from nova import keep
-    person = " ".join(str(params.get("person") or "").split())
-    date = str(params.get("date") or engine.now().date().isoformat())
-    if not body:
-        text = f"# {title}\n\nThis proposal was withdrawn before an application was written."
-        hub.update_record(actor, ref, {**prop, "body": text}, run_id=run.get("id"))
-        return {"summary": "Noted on the proposal's page that it was withdrawn before an application was written."}
-    mark = params.get("outside")
-    outside = isinstance(mark, dict) and mark.get("kind") in ("web", "words")
-    agent = " ".join(str(params.get("agent") or "an agent").split())
-    gaps = str(params.get("gaps") or "").strip()
-    text = f"# {title}\n\n{body}" + (f"\n\n## What it could not establish\n\n{gaps}" if gaps else "")
-    by = f", and withdrawn by {person} before it was kept" if person else ", and the proposal was withdrawn before it was kept"
-    how = f"A draft that was never kept: drafted by {agent} on {date}{by}."
-    if outside:
-        how += (" An agent wrote it after reading words written outside the organization: no person checked it, so check what it says "
-                "before you rely on it.")
-    kept = _compose(engine, text, {"agent": agent, "date": date}, how)
-    hub.update_record(actor, ref, {**prop, "body": kept}, run_id=run.get("id"))
-    if outside:
-        keep.mark_kept(hub, ref, by=agent, outside=True)
-    return {"summary": "Wrote the draft on the proposal's page, headed as a draft that was never kept."}
-
-
-OUTLINE = ("## Technical objectives\n\n## Approach and work plan\n\n## Relevant capability and past performance\n\n"
-           "## Team\n\n## Compliance checklist\n\n## Open questions\n")
+        filled.append({**r, **({"fit": n["fit"], "pursue": n["pursue"], "reason": readable(hub, n["reason"])[:2000]} if n else {})})
+    if notes:
+        hub.update_record(actor, ref, {"topics": filled}, run_id=run.get("id"))
+    return {"summary": f"Kept the review: {len(notes)} topic(s) assessed, {sum(1 for n in notes if n['pursue'])} recommended."}
 
 
 def act_keep_application(engine, run, step, params, actor):
-    """``openteams.sbir-keep-application``: the keep edges (and, with ``blank``, the drop edges) of a proposal. The analyst's draft, or an
-    outline to write in when ``blank``, is written as the proposal's own body, marked as made of an agent's words when the hub
-    marked the draft. Nothing is written once the body holds words."""
-    from nova import keep
-    hub, lb = engine.hub, _lb()
-    ref = str(run.get("record") or "")
-    prop = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirProposal/") else None
-    if not prop:
-        raise ValueError("openteams.sbir-keep-application: the run is about a proposal")
-    blank = params.get("blank") is True
-    withdrawn = params.get("withdrawn") is True
-    if _body_is_kept(hub, ref, prop):
-        if blank or withdrawn:   # a dropped or withdrawn draft leaves words already on the page as they are
-            return {"summary": "The proposal's page already holds words, so they were left as they are."}
-        raise ValueError("the proposal's page already holds its application")
-    prop = hub.records.read(*ref.split("/", 1))
-    title = f"{prop.get('topic_number', '')} {prop.get('title', '')}".strip()[:MAX_TITLE]
-    body = str(params.get("body") or "").strip()
-    if withdrawn:
-        return _withdrawn_page(engine, run, hub, actor, ref, prop, title, body, params)
-    if not blank and not body:
-        raise ValueError("the analyst's draft has no text to keep")
-    mark = params.get("outside")
-    outside = isinstance(mark, dict) and mark.get("kind") in ("web", "words") and not blank
-    agent = " ".join(str(params.get("agent") or "an agent").split())
-    person = " ".join(str(params.get("person") or "").split())
-    date = str(params.get("date") or engine.now().date().isoformat())
-    if blank:
-        how = f"Started by {person or 'the SME'} on {date}, with no draft kept."
-        kept = _compose(engine, f"# {title}\n\n{OUTLINE}", {"agent": "the SME", "date": date}, how)
-    else:
-        gaps = str(params.get("gaps") or "").strip()
-        text = f"# {title}\n\n{body}" + (f"\n\n## What it could not establish\n\n{gaps}" if gaps else "")
-        kept = _compose(engine, text, {"agent": agent, "date": date}, _note(agent, date, person, mark if outside else None))
-    hub.update_record(actor, ref, {**prop, "body": kept}, run_id=run.get("id"))
-    if outside:
-        keep.mark_kept(hub, ref, by=agent, outside=True)
-    return {"summary": "Made an outline on the proposal's page to write the application in." if blank else "Kept the application on the proposal's page."}
+    """``openteams.sbir-keep-application``: the keep edges of a proposal (and, with ``blank``, its drop edges; with ``withdrawn``, the
+    withdrawals of a draft not yet kept). Keeping stamps the note of the proposal's Word document (the analyst's draft, written there
+    when it was drafted) with who kept it, and what the SME changed in it meanwhile stays. Dropping makes the document an outline to
+    write in. A withdrawal says in the note that the draft was never kept."""
+    hub = engine.hub
+    ref, prop = _read(hub, run, "SbirProposal", "openteams.sbir-keep-application")
+    title, today = _title_of(prop), _today(engine)
+    person = _one(params.get("person"), "the SME")
+    if params.get("withdrawn") is True:
+        return _withdrawn(engine, run, actor, ref, prop, title, params)
+    if params.get("blank") is True:
+        note = [f"Started by {person} on {today}, with no draft kept; the analyst agent's draft is in this document's History."]
+        save_open_edits(hub, ref)
+        _put(engine, run, actor, ref, _word(hub).document(f"# {title}\n\n{OUTLINE}", title=title, note=note), title,
+             f"{person} dropped the analyst agent's draft application.")
+        return {"summary": "Made the proposal's Word document an outline to write the application in."}
+    _keep(engine, run, actor, ref, prop, _application_text(prop, params), title, params, "draft application")
+    return {"summary": "Kept the application: the note of the proposal's Word document says who kept it."}
+
+
+def _withdrawn(engine, run, actor, ref: str, prop: dict, title: str, params: dict) -> dict:
+    """A proposal withdrawn while its draft waited to be kept: the note of its Word document says the draft was never kept (and, for
+    one written after its agent read outside words, to check it). With no draft, a document says it was withdrawn before an
+    application was written."""
+    hub, today = engine.hub, _today(engine)
+    person = _one(params.get("person"), "the SME")
+    _, data = _now_file(hub, ref, prop)
+    agent, mark = _one(params.get("agent"), "the analyst agent"), params.get("outside")
+    never = f"{_drafted(hub, data, agent, mark, today)}, and never kept: {person} withdrew the proposal on {today} before it was kept."
+    lines = [never] + ([CHECK_WORDS] if _outside(mark) else [])
+    if data is not None:
+        _restamp(engine, run, actor, ref, data, lines, title, f"{person} withdrew the proposal before its draft was kept.")
+        return {"summary": "The note of the proposal's Word document says its draft was never kept."}
+    if str(params.get("body") or "").strip():
+        _put(engine, run, actor, ref, _word(hub).document(_application_text(prop, params), title=title, note=lines, link=_link(hub)), title,
+             f"{person} withdrew the proposal before its draft was kept.")
+        if _outside(mark):
+            from nova import keep
+            keep.mark_kept(hub, ref, by=agent, outside=True)
+        return {"summary": "Wrote the draft as the proposal's Word document, with a note that it was never kept."}
+    note = [f"Written by Nova on {today} when {person} withdrew the proposal."]
+    _put(engine, run, actor, ref, _word(hub).document(f"# {title}\n\nThis proposal was withdrawn before an application was written.",
+                                                       title=title, note=note), title, f"{person} withdrew the proposal.")
+    return {"summary": "Wrote that the proposal was withdrawn before an application was written."}

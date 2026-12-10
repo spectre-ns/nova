@@ -91,7 +91,7 @@ def from_export(hub, batch: dict) -> dict:
     lead can act on: nothing attached, not readable, or nothing new in it."""
     att = batch.get("export") if isinstance(batch.get("export"), dict) else None
     if not att or not att.get("blob"):
-        raise ValueError("Attach the month's export to this batch first (the Export field on its page), then choose Load the "
+        raise ValueError("Attach the month's export to this batch first (its Export field), then choose Load the "
                          "export.")
     got = hub.db.get_file(att["blob"])
     if got is None:

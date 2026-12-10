@@ -5,7 +5,7 @@ given every answer of every step that names the skill, so they tell the steps ap
 import types
 import re
 
-MAX_BODY = 30000         # characters of a drafted page
+MAX_BODY = 30000         # characters of a draft
 MAX_HEADLINE = 200
 MAX_GAPS = 4000
 MAX_REASON = 600
@@ -17,9 +17,8 @@ IMAGE = re.compile(r"!\[")
 
 # the steps of the workflows that name the skills (their ids are the module's own)
 AGENT_REVIEW = ("review", "redo")
-DECISIONS = {"look": "keep", "look-again": "keep-again", "load": "loaded", "assign": "accept"}
+DECISIONS = {"load": "loaded", "assign": "accept"}
 AGENT_APPLICATION = ("draft", "redo")
-KEEPS = {"read": "keep", "read-again": "keep-again"}
 
 
 def _lb():
@@ -183,18 +182,10 @@ def application_draft(values, ctx, hub) -> list[str]:
 
 
 # ----------------------------------------------------------------------------------------- a person's decision
-def _kept(hub, rec: dict) -> bool:
-    """Whether the record's own body already holds words (kept, or being typed in the editor now)."""
-    from nova.live import live_of
-    s = live_of(hub).session(f"{rec['resourceType']}/{rec['id']}", "body")
-    typed = s["text"] if s and not s.get("ended") and isinstance(s.get("text"), str) else ""
-    return bool((typed or str(rec.get("body") or "")).strip())
-
-
 def decision(values, ctx, hub) -> list[str]:
-    """The person's answer on a draft or a batch: what must hold before it is taken, in words (the edge they chose is
-    ``outcome``): the export is readable and holds new topics (``loaded``), a review is kept once (``keep``), and accepting
-    the batch has the topics assigned on its page (``scripts/sbir_assign.py``: at least one, each to an SME, none twice)."""
+    """The person's answer on a batch: what must hold before it is taken, in words (the edge they chose is ``outcome``): the export
+    is readable and holds new topics (``loaded``), and accepting the batch has the topics assigned in its topics table
+    (``scripts/sbir_assign.py``: at least one, each to an active person who holds the SME role)."""
     step, outcome = _step(ctx), str(values.get("outcome") or "")
     if hub is None or DECISIONS.get(step) != outcome:
         return []
@@ -207,17 +198,7 @@ def decision(values, ctx, hub) -> list[str]:
         except ValueError as exc:
             return [str(exc)]
         return []
-    if outcome in ("keep", "keep-again"):
-        return ["The review is already kept on this page: choose Drop it."] if _kept(hub, batch) else []
-    return _lb().assign.problems(hub, batch)[1]   # accept: a topic assigned on the review page, each to a subject-matter expert
-
-
-def keep_application(values, ctx, hub) -> list[str]:
-    """Keeping the application is refused once the proposal's body is kept."""
-    if hub is None or KEEPS.get(_step(ctx)) != values.get("outcome"):
-        return []
-    _, prop = _record(hub, ctx, "SbirProposal")
-    return ["The application is already kept on this page: choose Drop it."] if prop and _kept(hub, prop) else []
+    return _lb().assign.problems(hub, batch)[1]   # accept: a topic assigned in the topics table, each to a subject-matter expert
 
 
 def guard_review(values, ctx, hub=None):
@@ -228,10 +209,11 @@ def guard_review(values, ctx, hub=None):
 
 
 def guard_application(values, ctx, hub=None):
-    """``GUARDS["openteams-sbir-application"]``: the agent's application (steps ``draft`` and ``redo``), or the SME's decision on it."""
+    """``GUARDS["openteams-sbir-application"]``: the agent's application (steps ``draft`` and ``redo``); the SME's decision on it
+    has no rule of its own."""
     if _step(ctx) in AGENT_APPLICATION and "outcome" not in values and hub is not None:
         return application_draft(values, ctx, hub)
-    return keep_application(values, ctx, hub)
+    return []
 
 
 # --------------------------------------------------------------------------------------------------------- the start

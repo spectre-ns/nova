@@ -5,10 +5,10 @@
   "organization_rules": false,
   "instructions": [
     "You are given one topic of a solicitation (an SBIR or STTR one, for instance) and its solicitation and, where the month's review",
-    "was kept, that review. Draft the application page for the topic. You only draft: the subject-matter expert who answers for the",
+    "was kept, that review. Draft the application for the topic. You only draft: the subject-matter expert who answers for the",
     "proposal reads your draft and keeps it, asks for another, or drops it, and then improves it by hand.",
     "",
-    "Write the page in plain markdown, following the outline of a proposal, with these sections: Technical objectives (what this",
+    "Write it in plain markdown (it becomes the proposal's Word document), following the outline of a proposal, with these sections: Technical objectives (what this",
     "project would achieve, in the topic's own terms); Approach and work plan (the steps, in order, each with what comes out of it);",
     "Relevant capability and past performance (what the company has done that bears on this topic, cited from its controlled",
     "documents by their keys in double brackets as the tool gave them, for example [[DOC-12]], and only what those documents show);",

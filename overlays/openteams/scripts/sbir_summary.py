@@ -1,19 +1,20 @@
-"""The batch's summary of the month: when a batch closes, the first part of its own page is the month's summary.
+"""The batch's summary of the month: when a batch closes, its Word document opens with the month's summary.
 
-The batch is a controlled document, and its page opens with a section, "Monthly summary", written at each edge of its workflow that
-closes it (accepted, rejected, no new topics found, closed without topics; ``openteams.sbir-write-summary``): the month, how many new
-topics there are, their programs, and two or three plain sentences about what people decided. The analyst's review and the topics
-table follow it on the page, as the lead kept them. The month's programs are also written on the batch's Programs field.
+The batch is a controlled document whose text is its own Word file. At each edge of its workflow that closes it (accepted, rejected,
+no new topics found, closed without topics; ``openteams.sbir-write-summary``), a section, "Monthly summary", is put into that file
+right after its note: the month, how many new topics there are, their programs, and two or three plain sentences about what people
+decided. The analyst's review, as the lead kept it (or the month's topics, when the lead dropped it), follows as it was. A batch with
+no Word file (no topics were found, so there was nothing to review) gets one that holds the summary alone. The month's programs are
+also written on the batch's Programs field.
 
 The words of the summary are made only of what people decided on the batch (who kept or dropped the review and what they wrote
-when they did, who assigned which topic, who rejected the batch and why) and of counts and keys the hub wrote. The analyst
+when they did, who was given which topic, who rejected the batch and why) and of counts and keys the hub wrote. The analyst
 agent's prose is never copied into it: those words are text from outside the organization. Its recommendations reach the summary
-as a number only, counted from the Recommended column of the batch's page.
+as numbers only, counted from the Recommended column of the topics table.
 
 Writing the summary never stops a batch from closing: anything it is refused for is said in the action's answer (the run's note) and
-the batch closes as it would have. Writing it again replaces the section, so a retried step leaves one."""
-
-import re
+the batch closes as it would have. It is written once: a step tried again finds the batch's Programs written and leaves the file as
+it is."""
 
 CAP = 300   # characters of a person's own note or reason quoted in the summary
 
@@ -56,24 +57,11 @@ def programs_of(rows: list[dict]) -> str:
     return ", ".join(seen.values())
 
 
-def recommended(body: str) -> tuple[int, int] | None:
-    """``(recommended, assessed)``: how many rows of the page's topics table the analyst marked ``yes`` in Recommended, of the rows it
-    marked yes or no; None when the page has no such column or the analyst marked none (a review dropped leaves ``-``)."""
-    lb = _lb()
-    found = lb.assign.find_table(body)
-    if found is None:
-        return None
-    lines, head, first, last = found
-    if "recommended" not in head:
-        return None
-    k, yes, marked = head.index("recommended"), 0, 0
-    for i in range(first + 2, last):
-        cells = lb.assign._cells(lines[i])
-        say = cells[k].strip().casefold() if k < len(cells) else ""
-        if say in ("yes", "no"):
-            marked += 1
-            yes += say == "yes"
-    return (yes, marked) if marked else None
+def recommended(rows: list[dict]) -> tuple[int, int] | None:
+    """``(recommended, assessed)``: how many topics of the batch the analyst recommended, of those it assessed (a row with a fit);
+    None when it assessed none (a review dropped, or never kept)."""
+    assessed = [r for r in rows if r.get("fit")]
+    return (sum(1 for r in assessed if r.get("pursue") is True), len(assessed)) if assessed else None
 
 
 def _review_sentence(batch: dict, ctx: dict, count: int) -> str:
@@ -86,12 +74,12 @@ def _review_sentence(batch: dict, ctx: dict, count: int) -> str:
     kept = outcome.startswith("keep") if outcome else any(r.get("fit") for r in batch.get("topics") or [])
     who = " ".join(str(got.get("by_name") or "").split()) or "The lead"
     note = _words(got.get("comment"))
-    seen = recommended(str(batch.get("body") or "")) if kept else None
+    seen = recommended(batch.get("topics") or []) if kept else None
     if kept:
         head = (f"The analyst recommended {seen[0]} of the {seen[1]} topics it assessed" if seen
                 else f"The analyst reviewed the {count} new topics")
         return f"{head}, and {who} kept the review" + (f", noting: “{note}”" if note else "") + "."
-    return f"{who} dropped the analyst's review and went on with the topics table alone" + (f", noting: “{note}”" if note else "") + "."
+    return f"{who} dropped the analyst's review and went on with the topics alone" + (f", noting: “{note}”" if note else "") + "."
 
 
 def _assigned(hub, ref: str) -> list[str]:
@@ -143,38 +131,40 @@ HEADING = "# Monthly summary"
 
 
 def section(values: dict) -> str:
-    """The summary's section of the page: its heading, the month, the number of new topics and the programs, then the sentences."""
+    """The summary's section: its heading, the month, the number of new topics and the programs, then the sentences."""
     return (f"{HEADING}\n\n- Month: {values['month']}\n- New topics: {values['topic_count']}\n- Programs: {values['programs']}\n\n"
             f"{values['summary']}")
 
 
-def put_first(body: str, text: str) -> str:
-    """The page's words with the summary section first: a summary already there (a step tried again) is replaced, and the rest of the
-    page, the analyst's review and the topics table, follows as it was."""
-    rest = str(body or "")
-    if rest.lstrip().startswith(HEADING):   # the section is three paragraphs: the heading, the three facts, the sentences
-        parts = rest.lstrip().split("\n\n", 3)
-        rest = parts[3] if len(parts) > 3 else ""
-    rest = rest.lstrip("\n")
-    return text + ("\n\n" + rest if rest else "\n")
-
-
 def act_write_summary(engine, run, step, params, actor):
-    """``openteams.sbir-write-summary``: on each edge that closes the batch, write the month's summary as the first part of its page.
-    ``how`` says which edge: ``accepted``, ``rejected``, ``nothing`` (no topics found) or ``closed`` (closed without topics); ``by`` is
-    the name of the person who decided it, ``reason`` the reason they gave. It never fails: what stopped it is said in the answer."""
-    hub, lb = engine.hub, _lb()
+    """``openteams.sbir-write-summary``: on each edge that closes the batch, put the month's summary into its Word document, right after
+    the note (or, for a batch with no Word document, make one that holds the summary alone). ``how`` says which edge: ``accepted``,
+    ``rejected``, ``nothing`` (no topics found) or ``closed`` (closed without topics); ``by`` is the name of the person who decided it,
+    ``reason`` the reason they gave. It never fails: what stopped it is said in the answer."""
+    hub, pages = engine.hub, _lb().pages
     ref = str(run.get("record") or "")
     batch = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirBatch/") else None
     if batch is None:
         return {"written": False, "summary": "No summary was written: the run is not about a batch."}
+    if str(batch.get("programs") or "").strip():   # the summary alone writes it: a step tried again
+        return {"written": False, "summary": "The month's summary is already in the batch's Word document."}
     try:
         values = values_for(hub, batch, str(params.get("how") or "accepted"), params, run.get("ctx") or {})
-        text = put_first(str(batch.get("body") or ""), section(values))
+        text = section(values)
+        word = pages._word(hub)
+        batch, data = pages._now_file(hub, ref, batch)
+        title = " ".join(str(batch.get("title") or "").split()) or "SBIR batch"
+        if data is not None:
+            data = word.insert_after_note(data, text, link=pages._link(hub))
+        else:
+            note = [f"Written by Nova on {pages._today(engine)} when the batch closed."]
+            data = word.document(f"# {title}\n\n{text}", title=title, note=note)
+        att = hub.add_file(actor, "SbirBatch", data, pages.file_name(title), word.DOCX)
         with hub.db:   # a write refused halfway leaves nothing behind
-            hub.update_record(actor, ref, {"body": text, "programs": values["programs"][:120]}, run_id=run.get("id"))
-        return {"written": True, "summary": f"Wrote the month's summary at the top of the batch's page: {values['topic_count']} new topics, "
-                                            f"programs {values['programs']}."}
+            hub.update_record(actor, ref, {"file": att, "programs": values["programs"][:120]}, run_id=run.get("id"),
+                              comment="The month's summary, written when the batch closed.")
+        return {"written": True, "summary": f"Wrote the month's summary into the batch's Word document: {values['topic_count']} new "
+                                            f"topics, programs {values['programs']}."}
     except Exception as exc:  # noqa: BLE001 - the batch closes whatever happens here
         why = " ".join(" ".join(getattr(exc, "problems", None) or [str(exc)]).split())
         return {"written": False, "summary": f"The month's summary was not written: {why[:300]}"}

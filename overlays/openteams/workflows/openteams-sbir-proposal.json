@@ -3,13 +3,16 @@
   "title": "Take an SBIR proposal to the agency's answer",
   "summary": [
     "A proposal for one solicitation topic, from picked to the agency's answer. The analyst agent drafts the application from the topic,",
-    "the month's review and the company's own controlled documents; the SME reads it and keeps it (written on the proposal's own page; or has it redrafted once, or drops",
-    "it for an outline to write in); the SME reviews and improves it and sends it to management; a manager (picked when it is sent)",
+    "the month's review and the company's own controlled documents, and its draft is written into the proposal's Word document at once,",
+    "under a note that no person has checked it; the SME reads it there and keeps it (what they changed in it stays), has it redrafted once",
+    "(the new draft replaces it; the first stays in the History), or drops it for an outline to write in; the SME reviews and improves it",
+    "in that Word document and sends it to management; a manager (picked when it is sent)",
     "submits it, which releases it and signs it, or sends it back to the SME with a note (a comment on the proposal, one for each time it is sent back); the SME records the agency's answer, selected for award or not selected, on the",
     "released proposal. It may be withdrawn, with a reason, at any of those stages: before it was submitted it is discarded, after, it stays",
     "released and says it was withdrawn. The proposal is a controlled document: a draft while the SME writes, in review for management, released",
     "when submitted. Where the work is now is the step or task that is open (the states other than draft, review, released and discarded are",
-    "stops of this workflow, not statuses). The agent only drafts: its words are text a stranger wrote, so nothing is written or moved before the SME decides."
+    "stops of this workflow, not statuses). The agent only drafts: its words are text a stranger wrote, so they go only into the draft",
+    "proposal's own Word document, marked so, and nothing is moved before the SME decides."
   ],
   "record": "SbirProposal",
   "start": {
@@ -59,7 +62,8 @@
           "instructions": [
             "Draft the application for the topic, from the topic, the month's review and the company's own controlled documents",
             "(search them for what bears on the topic, and cite each one you rely on; say plainly when they hold nothing that fits).",
-            "You only draft: the proposal's SME reads your draft and keeps it, asks for another, or drops it."
+            "You only draft: your draft goes into the proposal's Word document as you wrote it, and the proposal's SME reads it there",
+            "and keeps it, asks for another, or drops it."
           ]
         }
       ]
@@ -78,11 +82,12 @@
           "assign_to": "{{record.sme}}",
           "skill": "openteams-sbir-application",
           "context": ["draft"],
+          "context_note": "The analyst agent's draft application is in this proposal's Word document, under a note that no person has checked it.",
           "due": "3d",
           "escalate_to": "sbir-manager",
           "instructions": [
-            "Read the draft: an agent wrote it after reading the agency's words, and no person has checked it. Keep it to",
-            "write it on this page (you edit it there, with others, as any page), or ask for another draft (once) and say what to change,",
+            "Read the draft in the proposal's Word document: an agent wrote it after reading the agency's words, and no person has",
+            "checked it. You may correct it there before you decide. Keep it, or ask for another draft (once) and say what to change,",
             "or drop it to get an outline to write in yourself. Or withdraw the proposal."
           ],
           "fields": [
@@ -153,11 +158,12 @@
           "assign_to": "{{record.sme}}",
           "skill": "openteams-sbir-application",
           "context": ["redo"],
+          "context_note": "The analyst agent's second draft is in this proposal's Word document, under a note that no person has checked it; the first is in its History.",
           "due": "3d",
           "escalate_to": "sbir-manager",
           "instructions": [
-            "The second draft: keep it to write it on this page, or drop it to get an outline to write in. There is no",
-            "third. Or withdraw the proposal."
+            "The second draft, in the proposal's Word document: keep it (you may correct it there first), or drop it to get an outline",
+            "to write in. There is no third. Or withdraw the proposal."
           ],
           "fields": [
             {
@@ -191,7 +197,7 @@
           "due": "{{record.close_date}} - 10d",
           "escalate_to": "sbir-manager",
           "instructions": [
-            "Improve the application on this page until you would put your name to it, then send it to management: you pick the",
+            "Improve the application in the proposal's Word document until you would put your name to it, then send it to management: you pick the",
             "manager. If management sent it back, their note is at the top of this task and in the comments on the proposal (the latest is the last). Or withdraw the proposal, with a reason."
           ],
           "fields": [
@@ -224,7 +230,7 @@
           "due": "{{record.close_date}} - 3d",
           "escalate_to": "sbir-lead",
           "instructions": [
-            "Read the application on this page. Submit it to the agency and say the confirmation the agency's portal gave in your comment: your decision",
+            "Read the application in the proposal's Word document. Submit it to the agency and say the confirmation the agency's portal gave in your comment: your decision",
             "signs it, and the proposal is released (the day you decide is the day it is submitted). Or send it back to the SME and say what to change in",
             "your comment (shown on the SME's task, and added as a comment on the proposal), or withdraw the proposal and say why in your comment."
           ],
@@ -305,7 +311,22 @@
       "id": "drafted",
       "label": "Drafted",
       "from": "open",
-      "to": "to-keep"
+      "to": "to-keep",
+      "do": [
+        {
+          "id": "write-draft",
+          "title": "Write the analyst agent's draft into the proposal's Word document",
+          "action": "openteams.sbir-write-application-draft",
+          "unread": true,
+          "params": {
+            "body": "{{draft.body}}",
+            "gaps": "{{draft.gaps}}",
+            "agent": "{{draft.by_name}}",
+            "outside": "{{draft.outside}}"
+          },
+          "on_fail": "to-keep"
+        }
+      ]
     },
     {
       "id": "keep",
@@ -315,7 +336,7 @@
       "do": [
         {
           "id": "file",
-          "title": "Write the application on this page",
+          "title": "Say in the Word document who kept the draft",
           "action": "openteams.sbir-keep-application",
           "params": {
             "title": "{{draft.title}}",
@@ -323,9 +344,7 @@
             "gaps": "{{draft.gaps}}",
             "agent": "{{draft.by_name}}",
             "person": "{{read.by_name}}",
-            "by": "{{read.by}}",
-            "outside": "{{draft.outside}}",
-            "date": "{{run.today}}"
+            "outside": "{{draft.outside}}"
           }
         }
       ]
@@ -344,13 +363,11 @@
       "do": [
         {
           "id": "outline",
-          "title": "Write an outline on this page to write in",
+          "title": "Make the proposal's Word document an outline to write in, in place of the draft",
           "action": "openteams.sbir-keep-application",
           "params": {
             "blank": true,
-            "person": "{{read.by_name}}",
-            "by": "{{read.by}}",
-            "date": "{{run.today}}"
+            "person": "{{read.by_name}}"
           }
         }
       ]
@@ -363,7 +380,7 @@
       "do": [
         {
           "id": "unkept-draft",
-          "title": "Put the unkept draft on this page",
+          "title": "Say in the Word document that the draft was never kept",
           "action": "openteams.sbir-keep-application",
           "params": {
             "withdrawn": true,
@@ -372,9 +389,7 @@
             "gaps": "{{draft.gaps}}",
             "agent": "{{draft.by_name}}",
             "person": "{{read.by_name}}",
-            "by": "{{read.by}}",
-            "outside": "{{draft.outside}}",
-            "date": "{{run.today}}"
+            "outside": "{{draft.outside}}"
           }
         },
         {
@@ -404,7 +419,22 @@
       "id": "redrafted",
       "label": "Drafted again",
       "from": "redrafting",
-      "to": "to-keep-again"
+      "to": "to-keep-again",
+      "do": [
+        {
+          "id": "write-draft-again",
+          "title": "Write the analyst agent's second draft into the proposal's Word document, in place of the first",
+          "action": "openteams.sbir-write-application-draft",
+          "unread": true,
+          "params": {
+            "body": "{{redo.body}}",
+            "gaps": "{{redo.gaps}}",
+            "agent": "{{redo.by_name}}",
+            "outside": "{{redo.outside}}"
+          },
+          "on_fail": "to-keep-again"
+        }
+      ]
     },
     {
       "id": "keep-again",
@@ -414,7 +444,7 @@
       "do": [
         {
           "id": "file-again",
-          "title": "Write the application on this page",
+          "title": "Say in the Word document who kept the draft",
           "action": "openteams.sbir-keep-application",
           "params": {
             "title": "{{redo.title}}",
@@ -422,9 +452,7 @@
             "gaps": "{{redo.gaps}}",
             "agent": "{{redo.by_name}}",
             "person": "{{read-again.by_name}}",
-            "by": "{{read-again.by}}",
-            "outside": "{{redo.outside}}",
-            "date": "{{run.today}}"
+            "outside": "{{redo.outside}}"
           }
         }
       ]
@@ -437,13 +465,11 @@
       "do": [
         {
           "id": "outline-again",
-          "title": "Write an outline on this page to write in",
+          "title": "Make the proposal's Word document an outline to write in, in place of the draft",
           "action": "openteams.sbir-keep-application",
           "params": {
             "blank": true,
-            "person": "{{read-again.by_name}}",
-            "by": "{{read-again.by}}",
-            "date": "{{run.today}}"
+            "person": "{{read-again.by_name}}"
           }
         }
       ]
@@ -456,7 +482,7 @@
       "do": [
         {
           "id": "unkept-draft-again",
-          "title": "Put the unkept draft on this page",
+          "title": "Say in the Word document that the draft was never kept",
           "action": "openteams.sbir-keep-application",
           "params": {
             "withdrawn": true,
@@ -465,9 +491,7 @@
             "gaps": "{{redo.gaps}}",
             "agent": "{{redo.by_name}}",
             "person": "{{read-again.by_name}}",
-            "by": "{{read-again.by}}",
-            "outside": "{{redo.outside}}",
-            "date": "{{run.today}}"
+            "outside": "{{redo.outside}}"
           }
         },
         {

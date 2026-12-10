@@ -3,14 +3,19 @@ from an export a person attaches), an analyst agent's review of them against the
 person picks from it, taken through SME and management review to the agency's answer. Which agencies, programs and words, who
 leads, and the space the batches sit in are the overlay's settings (``[organization.sbir]``).
 
-What it holds: ``ACTIONS`` (open the month's batch, read an export, keep a review or an application as the record's own body, accept a batch (one proposal for each topic the lead assigned on its page), write the closed batch's summary at the top of its page, send a submitted proposal's package for release, tell the lead and the managers of a withdrawal or the agency's answer),
+What it holds: ``ACTIONS`` (open the month's batch, read an export, write the analyst's draft review or application into the record's own
+Word document, keep it or drop it, accept a batch (one proposal for each topic the lead assigned in its topics table), write the closed
+batch's summary into its Word document, send a submitted proposal's package for release, tell the lead and the managers of a withdrawal
+or the agency's answer),
 ``PROVIDERS`` (what the analyst is shown: the topics, framed as words from outside, and a proposal's kept review), ``GUARDS`` (the hard
 rules on its drafts and on a person's decisions on them, and the monthly start's own words), ``STANDINS`` (the model-free analyst),
 ``TICKS`` (the collection, every 60 seconds, one page at a time), ``OUTSIDE`` and ``UNREAD``. The other ``sbir_*.py`` scripts
 hold what these call; ``sbir_demo.py`` is the demo.
 
 The agent only drafts. What it reads of a stranger's words reaches it through ``OUTSIDE`` (below), so the core checks that every
-step of it leads to a person's own decision (``nova/web_access.py``), and nothing is written, made or moved before that."""
+step of it leads to a person's own decision (``nova/web_access.py``), and nothing is made or moved before that. The one write before
+it is ``UNREAD``'s: the draft, as the agent wrote it, into the draft record's own Word document, under a note that no person has
+checked it, for the person to read there and keep, send back or drop."""
 
 
 # ----------------------------------------------------------------------------------------------------------- actions
@@ -23,6 +28,8 @@ def _act(part, name):
 
 ACTIONS = {"openteams.sbir-open-batch": _act("collect", "act_open_batch"), "openteams.sbir-load-export": _act("collect", "act_load_export"),
            "openteams.sbir-stop-collecting": _act("collect", "act_stop_collecting"),
+           "openteams.sbir-write-draft": _act("pages", "act_write_draft"),
+           "openteams.sbir-write-application-draft": _act("pages", "act_write_application_draft"),
            "openteams.sbir-keep-review": _act("pages", "act_keep_review"), "openteams.sbir-keep-application": _act("pages", "act_keep_application"),
            "openteams.sbir-accept-batch": _act("assign", "act_accept_batch"), "openteams.sbir-tell": _act("tell", "act_tell"),
            "openteams.sbir-write-summary": _act("summary", "act_write_summary"),
@@ -50,6 +57,19 @@ PROVIDERS = {"openteams-sbir-batch": _provide_batch, "openteams-sbir-topic": _pr
 OUTSIDE = {"openteams-sbir-batch": "the titles and descriptions of solicitation topics (SBIR and STTR ones, for instance), written by the agencies and whoever republished them",
            "openteams-sbir-topic": "the title and description of one solicitation topic (an SBIR or STTR one, for instance) and its solicitation, written by the agency",
            "openteams-sbir-kept-review": "the batch's kept review of a month's topics, made of words from outside"}
+
+# The automations that may carry an outside-work step's answer before a person has read it (nova/web_access.py): the one unread
+# automation on the edge out of each of the analyst's steps. Each writes the draft, as the agent wrote it, into the draft record's own
+# Word document, under a note that no person has checked it; the person's next step reads it there and keeps it, asks for another
+# draft or drops it, and nothing is made, moved or released before. A literal table, read with ast, never run.
+UNREAD = {"openteams.sbir-write-draft": {
+              "params": ["title", "body", "assessments", "gaps", "agent", "outside"],
+              "words": "writes the analyst agent's review, as it wrote it, into the batch's own Word document while the batch is a draft, "
+                       "under a note that no person has checked it, for the lead to keep, send back or drop"},
+          "openteams.sbir-write-application-draft": {
+              "params": ["body", "gaps", "agent", "outside"],
+              "words": "writes the analyst agent's draft application, as it wrote it, into the proposal's own Word document while the "
+                       "proposal is a draft, under a note that no person has checked it, for the SME to keep, send back or drop"}}
 
 
 # ------------------------------------------------------------------------------------------------------------ guards
