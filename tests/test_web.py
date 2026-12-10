@@ -2378,8 +2378,8 @@ def _odf_ok(body, mimetype):
 def test_a_record_exports_from_the_api_and_its_page(server, hub):
     tok = token(hub, "dr-amara")
     rec = next(r for r in hub.records.search("MedicationRequest") if not hub.restrictions.restricted(r))  # no directive
-    st, h, body = fetch(server, f"/api/records/MedicationRequest/{rec['id']}?format=fhir", tok)
-    assert st == 200 and h["content-type"] == "application/fhir+json"
+    st, h, body = fetch(server, f"/api/records/MedicationRequest/{rec['id']}?format=json", tok)
+    assert st == 200 and h["content-type"] == "application/json"
     assert f'filename="MedicationRequest-{rec["id"]}.json"' in h["content-disposition"]
     res = json.loads(body)
     assert res["resourceType"] == "MedicationRequest" and res["id"] == rec["id"]
@@ -2395,11 +2395,11 @@ def test_a_record_exports_from_the_api_and_its_page(server, hub):
     assert f'href="{addr(hub, "MedicationRequest/" + rec["id"])}/export" data-modal>Export</a>' in page
     st, dlg = call(server, "GET", f"/records/MedicationRequest/{rec['id']}/export", tok)
     assert st == 200 and "data-modal-body" in dlg and 'type="radio"' not in dlg
-    for words in ("FHIR (for another system that reads it)", "Document (.odt)", "Print / save as PDF"):
+    for words in ("JSON (for another system)", "Document (.odt)", "Print / save as PDF"):
         assert words in dlg
     reads = [x for x in hub.db.events.find({"action": "record.viewed", "subject": f"MedicationRequest/{rec['id']}"})
              if (x.get("data") or {}).get("how") == "export"]
-    assert [x["data"]["format"] for x in reads] == ["fhir", "odt", "print"]
+    assert [x["data"]["format"] for x in reads] == ["json", "odt", "print"]
 
 
 def test_a_list_exports_as_csv_with_formulas_guarded_and_as_a_spreadsheet(server, hub):
@@ -2424,11 +2424,9 @@ def test_a_list_exports_as_csv_with_formulas_guarded_and_as_a_spreadsheet(server
     assert st == 200 and h["content-type"] == "application/vnd.oasis.opendocument.spreadsheet"
     content = _odf_ok(body, "application/vnd.oasis.opendocument.spreadsheet")
     assert "of:=" not in content and "table:formula" not in content
-    st, h, body = fetch(server, "/records/Patient/export?format=ndjson", tok)
-    assert h["content-type"] == "application/fhir+ndjson"
-    assert all(json.loads(line)["resourceType"] == "Patient" for line in body.decode().splitlines())
+    assert fetch(server, "/records/Patient/export?format=ndjson", tok)[0] == 422
     ev = hub.db.events.find({"action": "records.exported", "subject": "records:Patient"})
-    assert [x["data"]["format"] for x in ev] == ["csv", "ods", "ndjson"] and ev[0]["actor"] == "jo"
+    assert [x["data"]["format"] for x in ev] == ["csv", "ods"] and ev[0]["actor"] == "jo"
     # a bulk export of every record is a policy owner's: the front desk is refused, on the page and the API
     st, dlg = call(server, "GET", "/records/Patient/export", tok)
     assert "all=1" not in dlg and "A bulk export" not in dlg
@@ -2437,10 +2435,10 @@ def test_a_list_exports_as_csv_with_formulas_guarded_and_as_a_spreadsheet(server
     st, dlg = call(server, "GET", "/records/Patient/export", token(hub, "rana"))
     assert "all=1&amp;format=csv" in dlg
     st, h, body = fetch(server, "/api/records/Patient/$export?all=1", token(hub, "rana"))
-    assert st == 200 and h["content-type"] == "application/fhir+ndjson"
+    assert st == 200 and h["content-type"] == "text/csv; charset=utf-8"
 
 
-def test_a_subjects_file_exports_as_a_bundle_leaving_out_what_the_member_may_not_read(server, hub):
+def test_a_subjects_file_exports_as_json_leaving_out_what_the_member_may_not_read(server, hub):
     sub = hub.pack.subject
     ref = max((f"{sub['type']}/{p['id']}" for p in hub.records.search(sub["type"])),
               key=lambda r: len(hub.records.search(subject=r, limit=None)))
@@ -2452,17 +2450,16 @@ def test_a_subjects_file_exports_as_a_bundle_leaving_out_what_the_member_may_not
     st, dlg = call(server, "GET", f"/{sub['path']}/{pid}/export", tok)
     assert st == 200 and "records you may not read were left out" in dlg
     st, h, body = fetch(server, f"/api/records/{ref}/$everything", tok)
-    assert st == 200 and h["content-type"] == "application/fhir+json" and int(h["x-left-out"]) > 0
+    assert st == 200 and h["content-type"] == "application/json" and int(h["x-left-out"]) > 0
     b = json.loads(body)
-    assert b["resourceType"] == "Bundle" and b["type"] == "collection"
-    assert b["entry"][0]["resource"]["id"] == pid
-    st, h, body = fetch(server, f"/{sub['path']}/{pid}/export?format=fhir", token(hub, "dr-amara"))
+    assert b["subject"] == ref and b["records"][0]["id"] == pid
+    st, h, body = fetch(server, f"/{sub['path']}/{pid}/export?format=json", token(hub, "dr-amara"))
     full = json.loads(body)
-    assert len(full["entry"]) > len(b["entry"]) and h["x-left-out"] == "0"
+    assert len(full["records"]) > len(b["records"]) and h["x-left-out"] == "0"
     st, h, body = fetch(server, f"/{sub['path']}/{pid}/export?format=odt", token(hub, "dr-amara"))
     _odf_ok(body, "application/vnd.oasis.opendocument.text")
     ev = hub.db.events.find({"action": "records.exported", "subject": ref})
-    assert [(x["actor"], x["data"]["format"]) for x in ev] == [("jo", "fhir"), ("dr-amara", "fhir"),
+    assert [(x["actor"], x["data"]["format"]) for x in ev] == [("jo", "json"), ("dr-amara", "json"),
                                                                ("dr-amara", "odt")]
     assert ev[0]["data"]["left_out"] > 0 and ev[1]["data"]["left_out"] == 0
 
@@ -2481,16 +2478,13 @@ def test_a_subjects_page_links_its_own_record_where_its_fields_moves_and_history
     assert code == 200 and 'href="?tab=details#tabs" aria-current=page>Details</a>' in rec and 'href="?tab=history#tabs"' in rec
 
 
-def test_a_type_that_is_not_a_fhir_resource_has_no_fhir_export_on_the_web(server, hub):
-    from nova import export
-    t = next((t for t, rt in hub.record_types().items() if not rt.abstract and not export.is_fhir(rt)
+def test_a_record_has_no_fhir_export_on_the_web(server, hub):
+    t = next((t for t, rt in hub.record_types().items() if not rt.abstract
               and t not in hub.member_types() and hub.records.search(t)), None)
-    if t is None:
-        pytest.skip("every type with records here is a FHIR resource")
     rid = hub.records.search(t)[0]["id"]
     tok = token(hub, "dr-amara")
     st, dlg = call(server, "GET", f"/records/{t}/{rid}/export", tok)
-    assert st == 200 and "format=fhir" not in dlg and "FHIR (for another" not in dlg and "JSON" in dlg
+    assert st == 200 and "format=fhir" not in dlg and "FHIR" not in dlg and "JSON" in dlg
     assert fetch(server, f"/records/{t}/{rid}/export?format=fhir", tok)[0] == 422
     st, h, body = fetch(server, f"/api/records/{t}/{rid}?format=json", tok)
     assert st == 200 and h["content-type"] == "application/json" and json.loads(body)["id"] == rid
@@ -2732,9 +2726,11 @@ def test_a_withheld_export_says_it_is_incomplete(hub, server):
     got = export.subject_file(hub, M(hub, "noor"), f"Patient/{pid}", "print")
     body = got.body.decode() if isinstance(got.body, bytes) else got.body
     assert "Incomplete: information withheld at the patient" in html.unescape(body) and "Depressive" not in body
-    fhir = json.loads(export.subject_file(hub, M(hub, "noor"), f"Patient/{pid}", "fhir").body)
-    stub = next(e["resource"] for e in fhir["entry"] if e["resource"]["resourceType"] == "Condition")
-    assert stub["meta"]["security"][0]["code"] == "REDACTED" and "code" not in stub
+    plain = json.loads(export.subject_file(hub, M(hub, "noor"), f"Patient/{pid}", "json").body)
+    stub = next(r for r in plain["records"] if r["resourceType"] == "Condition")
+    assert stub["meta"]["withheld"]["note"] and "code" not in stub
+
+
 def test_the_track_page_shows_one_page_at_a_time_and_verifies_only_what_is_new(hub, server):
     """The Track page lists the newest events a page at a time, with a link to older ones (read by index, not the
     whole track), and its check of the chain reads nothing more when no event was added since the last."""

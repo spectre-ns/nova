@@ -58,19 +58,17 @@
       "14: Client (who the work is for: a client, an internal team, a community), the general client a trade adds to, and its",
       " set-up workflow (crm-client-setup), came from the project-management pack. A client is under the data class",
       " crm-clients (was clients); who answers for them is Subject's responsible (was account_manager). A relationship",
-      " manager sets one up."
+      " manager sets one up.",
+      "15: Person and Organization no longer say they are FHIR R4 resources (the standard key and the FHIR export are gone):",
+      " their records, fields and workflows are as they were."
     ],
     "requires_core": "1.1",
     "id": "crm",
     "name": "Relationships",
-    "version": "14",
+    "version": "15",
     "changes": [
-      "Clients: a client (a core Subject: name, client number, kind, main contact, email, phone, address, who answers",
-      "for them, notes) and its set-up workflow (crm-client-setup, a relationship manager's), which an organization's trade adds to.",
-      "A follow-up's \"Find the owner and whom to write to\" says what it found on the interaction's page and in",
-      "its History (\"Anne Saulnier, CPA follows it up with Ines Arsenault.\"), where it showed the interaction's own summary",
-      "as if that were what it did; the drafting agent reads that summary as interaction_summary (a follow-up found before",
-      "this version is drafted from its summary, as it was)."
+      "Person and Organization are no longer exported as FHIR resources: the standard key is gone from both. Their records",
+      "are as they were; each still exports as JSON, CSV, a spreadsheet, a document or a print view."
     ],
     "summary": "Organisations, contacts, their interactions and enquiries, with consent to commercial messages (CASL).",
     "requires": [],

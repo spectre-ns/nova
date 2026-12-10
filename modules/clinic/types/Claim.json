@@ -5,7 +5,6 @@
   "label": "Claim",
   "plural": "Claims",
   "data_class": "clinic-billing",
-  "standard": "fhir-r4",
   "strict": true,
   "date": "created",
   "active": "record.status == 'active'",

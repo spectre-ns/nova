@@ -375,7 +375,7 @@ A workflow is about a record (`"record": "<Type>"`). The states form moves that 
   (`nova/catalog.py`, `_with_workflow_moves`), each from the state it leaves to every state it can land in,
   so nobody makes those moves by hand while the workflow walks the record. The workflow's state labels and tones
   are the type's. See "What the type says, and what its workflow says" below.
-- **Where the state field is a fixed standard vocabulary** (a FHIR status) that cannot say every stop, the type
+- **Where the state field is a fixed standard vocabulary** (a standard's status) that cannot say every stop, the type
   gets a separate stage field as its lifecycle field (Observation's `review`, Task's `stage`), and edge automations
   set the standard status with `record.update`.
 - **A type with no lifecycle** (no `lifecycle`, a patient, say) may still be walked: the run keeps where the

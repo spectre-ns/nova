@@ -1,9 +1,7 @@
 """The organization's records, behind one small interface.
 
-Records are JSON documents with a ``resourceType`` and an ``id``. A general practice uses FHIR R4 resources (Patient,
-Appointment, Composition, MedicationRequest...), so the same records can live in the hub's own database (the local
-backend) or on a FHIR server such as Medplum, without the workflows noticing. Other kinds of organization define their own
-record types, which stay on the local backend (or a back-office system such as ERPNext, later).
+Records are JSON documents with a ``resourceType`` and an ``id``. Every organization defines its own record types,
+which live in the hub's own database (the local backend).
 
 Every record type belongs to a *data class* (demographics, clinical, billing...): permissions are granted per data
 class, so a scheduling agent can be given appointments and contact details but never a clinical note.
@@ -15,9 +13,6 @@ import json
 import re
 import secrets
 import unicodedata
-import urllib.error
-import urllib.parse
-import urllib.request
 from typing import Protocol
 
 from .db import Database, utcnow
@@ -375,127 +370,6 @@ class LocalRecordStore:
         if reach:
             flt = {"$and": [flt, reach]} if flt else dict(reach)
         return self.db.records.count(flt)
-
-
-class MedplumRecordStore:
-    """FHIR R4 records on a Medplum server, reached with the hub's own client credentials.
-
-    Medplum's access policies are a second line of defence; the hub checks data-class permissions before any call.
-    """
-
-    SUBJECT_PARAM = {"Patient": None, "Appointment": "patient", "AllergyIntolerance": "patient",
-                     "MedicationRequest": "subject", "MedicationStatement": "subject"}
-
-    def __init__(self, base_url: str, client_id: str, client_secret: str):
-        self.base = base_url.rstrip("/")
-        self.client_id, self.client_secret = client_id, client_secret
-        self._token = None
-
-    def _auth(self) -> str:
-        if not self._token:
-            body = urllib.parse.urlencode({"grant_type": "client_credentials", "client_id": self.client_id,
-                                           "client_secret": self.client_secret}).encode()
-            req = urllib.request.Request(self.base + "/oauth2/token", data=body, method="POST",
-                                         headers={"Content-Type": "application/x-www-form-urlencoded"})
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                self._token = json.loads(resp.read())["access_token"]
-        return self._token
-
-    def _call(self, method: str, path: str, body: dict | None = None, retry: bool = True) -> dict | None:
-        req = urllib.request.Request(self.base + "/fhir/R4/" + path, method=method,
-                                     data=decimals.number_json(body).encode() if body is not None else None,
-                                     headers={"Content-Type": "application/fhir+json",
-                                              "Authorization": f"Bearer {self._auth()}"})
-        try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                return json.loads(resp.read() or b"null")
-        except urllib.error.HTTPError as exc:
-            if exc.code == 401 and retry:
-                self._token = None
-                return self._call(method, path, body, retry=False)
-            if exc.code == 404:
-                return None
-            raise
-
-    def create(self, rtype, data, *, key=None):  # a FHIR server keys no records: there is no key to keep
-        rec = {k: v for k, v in data.items() if k not in ("id", "meta")}
-        return self._call("POST", rtype, {**rec, "resourceType": rtype})
-
-    def read(self, rtype, rid):
-        return self._call("GET", f"{rtype}/{urllib.parse.quote(rid)}")
-
-    def read_many(self, refs):
-        out = {}
-        for ref in sorted(set(refs)):
-            rec = self.read(*ref.split("/", 1))
-            if rec is not None:
-                out[ref] = rec
-        return out
-
-    def update(self, rtype, rid, data):
-        rec = {k: v for k, v in data.items() if k != "meta"}
-        return self._call("PUT", f"{rtype}/{urllib.parse.quote(rid)}", {**rec, "resourceType": rtype, "id": rid})
-
-    def search(self, rtype=None, *, subject=None, limit=200, text=None, field=None, since=None, until=None,
-               offset=0, reach=None, **_):
-        """FHIR search; the text and time filters are applied here, over pages of results, so none is cut short.
-        Several types (a type and those under it) are searched one by one, newest first together."""
-        if rtype is not None and not isinstance(rtype, str):
-            if len(rtype) != 1:
-                out = [r for t in rtype for r in self.search(t, subject=subject, limit=None if limit is None else
-                                                             limit + offset, text=text, field=field, since=since,
-                                                             until=until)]
-                out.sort(key=lambda r: (r.get("meta") or {}).get("lastUpdated") or "", reverse=True)
-                return out[offset:][:limit] if limit is not None else out[offset:]
-            rtype = rtype[0]
-        if offset:
-            got = self.search(rtype, subject=subject, limit=None if limit is None else limit + offset, text=text,
-                              field=field, since=since, until=until)
-            return got[offset:]
-        if text or field:
-            out, want = [], limit
-            words = words_of(text)
-            # every page, matched here: FHIR's name search is by prefix, and not every server ignores accents
-            for rec in self._search(rtype, subject=subject, limit=None):
-                if words and not all(w in search_text(rec) for w in words):
-                    continue
-                if field and not _in_range(rec.get(field), since, until):
-                    continue
-                out.append(rec)
-                if want is not None and len(out) >= want:
-                    break
-            return out
-        return self._search(rtype, subject=subject, limit=limit)
-
-    def _search(self, rtype=None, *, subject=None, limit=200, name=None):
-        if limit is None:  # every page
-            if not rtype:
-                return self._page(None, subject=subject, limit=100000)
-            out, page = [], 0
-            while True:
-                batch = self._page(rtype, subject=subject, limit=1000, name=name, _offset=page * 1000)
-                out += batch
-                if len(batch) < 1000:
-                    return out
-                page += 1
-        return self._page(rtype, subject=subject, limit=limit, name=name)
-
-    def _page(self, rtype=None, *, subject=None, limit=200, name=None, _offset=0):
-        if rtype is None:
-            if not subject:
-                return []
-            pid = subject.split("/", 1)[1]
-            bundle = self._call("GET", f"Patient/{urllib.parse.quote(pid)}/$everything?_count={limit}") or {}
-            return [e["resource"] for e in bundle.get("entry", []) if e["resource"].get("resourceType") != "Patient"]
-        params = {"_count": str(limit), "_sort": "-_lastUpdated", **({"_offset": str(_offset)} if _offset else {}),
-                  **({"name": name} if name else {})}
-        if subject:
-            if rtype == "Patient":
-                params["_id"] = subject.split("/", 1)[1]
-            else:
-                params[self.SUBJECT_PARAM.get(rtype) or "subject"] = subject
-        bundle = self._call("GET", f"{rtype}?{urllib.parse.urlencode(params)}") or {}
-        return [e["resource"] for e in bundle.get("entry", [])]
 
 
 FIELD = re.compile(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*")

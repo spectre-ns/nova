@@ -18,7 +18,7 @@ hub:
   # one Nova process per database: it serializes its own writes
   port: 8200
   resources: {}
-  env: {}                 # more NOVA_* settings (MEDPLUM_URL, KESTRA_URL...); secrets via envFrom below
+  env: {}                 # more NOVA_* settings (KESTRA_URL...); secrets via envFrom below
   envFrom: []             # e.g. [{secretRef: {name: nova-integrations}}]
   stateSize: 1Gi          # the state directory (keys, local settings)
   anchorsSize: 128Mi      # the track's anchors: put them on other storage than the database

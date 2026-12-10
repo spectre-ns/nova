@@ -40,11 +40,6 @@ verification = "a state any work may be in; the work's list reads it as open"
 
 # A deliberate integration: the file speaks a standard, in the standard's words.
 [[allow]]
-file = "records.py"
-words = ["Patient", "patient", "Appointment", "appointment", "AllergyIntolerance", "MedicationRequest", "MedicationStatement"]
-reason = "the Medplum record store is a FHIR adapter: it names FHIR's resources and search parameters"
-
-[[allow]]
 file = "filetext.py"
 words = ["Relationship", "relationships"]
 reason = "Office Open XML names its package parts' links Relationship, in the relationships namespace"

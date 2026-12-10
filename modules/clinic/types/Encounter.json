@@ -22,7 +22,6 @@
   "label": "Visit",
   "plural": "Visits",
   "data_class": "clinic-visits",
-  "standard": "fhir-r4",
   "extends": "Booking",
   "strict": true,
   "date": "plannedStartDate",

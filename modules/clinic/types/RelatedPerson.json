@@ -8,7 +8,6 @@
   "label": "Related person",
   "plural": "Related people",
   "data_class": "clinic-demographics",
-  "standard": "fhir-r4",
   "strict": true,
   "date": "period",
   "active": "record.active != false",

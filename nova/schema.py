@@ -5,7 +5,7 @@ or module ships the first versions in ``types/*.json``; an organization changes 
 record the hub writes is checked against its type, whoever writes it: a person's form, an automation, an agent's
 answer that becomes a record, an engine calling the API.
 
-    id = "Observation"            # the record type (FHIR resource names, or a module's own: Document, CAPA, Part)
+    id = "Observation"            # the record type (a module's own: Document, CAPA, Part)
     label = "Result"
     plural = "Results"
     key = "LAB"                   # its records' keys, counted per type: LAB-1, LAB-2... (one to eight capital letters
@@ -120,7 +120,6 @@ answer that becomes a record, an engine calling the API.
     [navigator]                   # with a tree: a second navigation column, its tops (spaces) and the open one's tree
     tops = "Spaces"               #   what the records at the top of the tree are called
     hide = ["archived"]           #   lifecycle states left out of it (a record in one still shows when it is open)
-    standard = "fhir-r4"          # its records are resources of a standard (FHIR R4): exported as such (nova/export.py)
     [consent]                     # a commercial message (Canada's CASL) goes to a record of it only while its recorded
     kind = "consent"              #   consent holds (``Hub.consent_problem``): a choice field, the kind of consent;
     date = "consent_date"         #   the date field it was given on (none, or later than today: it does not hold);
@@ -242,7 +241,7 @@ answer that becomes a record, an engine calling the API.
     type = "decimal"              # an exact number (money, a quantity, a rate): kept to ``scale`` places, rounded half
     scale = 2                     #   up as it is written (12.345 is 12.35), never a float: 0.10 + 0.20 is 0.30. At most
     # unit = "%"                  #   15 digits. ``unit``: a few characters shown beside it (also on a number). min and
-    min = 0                       #   max are exact too. JSON gives it as its text ("12.30"); FHIR as a number
+    min = 0                       #   max are exact too. JSON gives it as its text ("12.30")
 
     [[field]]
     name = "lines"
@@ -385,7 +384,7 @@ definition is its parent's as in force, with what it says itself merged in.
     required = true
 
 - Fixed, the parent's: data_class, [base], lifecycle, [number], reverses, covers, [package], [period], [closing],
-  part_of, hidden, parent, consent, booking, standard, strict, subject, active, date, flag, [members] and [access]. A type under it that says one
+  part_of, hidden, parent, consent, booking, strict, subject, active, date, flag, [members] and [access]. A type under it that says one
   otherwise is refused. (``object_references`` is its own when it says it, else its parent's.)
 - Added to: its fields, checks, signatures (each a meaning of its own), links (each a rel of its own) and unique keys
   come after its parent's.
@@ -564,7 +563,6 @@ class RecordType:
     slug: str = ""  # a part's segment in its address under its owner (/patients/7f3a/lab-results/b147); else its plural
     navigator: dict | None = None  # {"tops": words, "hide": [states]}: a second navigation column for the tree
     layout: str = "record"   # "page": its formatted text is the page, with its fields and controls in a bar above
-    standard: str | None = None  # "fhir-r4": its records are FHIR R4 resources (exported as FHIR); None: its own shape
     consent: dict | None = None  # {"kind", "date", "source", "withdrawn": paths, "lasts": {kind: "2y" or ""}}
     contact: dict = field(default_factory=dict)  # {channel or "*": path}: where a message to a record of it goes
     followers: list[str] = field(default_factory=list)  # paths of the member fields whose people follow its records
@@ -718,7 +716,7 @@ KEYS = {
          "order",
          "field", "lifecycle", "summary", "signature", "abstract", "extends", "base", "title", "short_title", "screen", "parent",
          "part_of", "owner", "hidden", "slug", "link", "links", "key",
-         "navigator", "layout", "standard", "consent", "booking", "workflow", "unique", "number", "reverses", "covers",
+         "navigator", "layout", "consent", "booking", "workflow", "unique", "number", "reverses", "covers",
          "package", "period", "closing", "check", "contact", "followers", "keep", "adds", "adds_when", "members", "access", "also"},
     "field": {"name", "path", "type", "label", "required", "help", "target", "rel", "choices", "choices_from", "labels",
               "tones", "max_length", "min",
@@ -1230,7 +1228,7 @@ def revising_states(states: list, trans: list, in_use, final=()) -> list:
 
 # The type-level keys a module's ``extends/types/<Type>.json`` may give a type that leaves them unset (``[also]``): what
 # a type says about itself as a whole, which a list of tables cannot carry. Never a key the type already has.
-ALSO_KEYS = ("standard", "active", "date", "workflow", "lifecycle", "flag", "flag_tones", "number", "unique", "abstract")
+ALSO_KEYS = ("active", "date", "workflow", "lifecycle", "flag", "flag_tones", "number", "unique", "abstract")
 
 
 def _with_also(doc: dict, problems: list) -> dict:
@@ -1241,7 +1239,7 @@ def _with_also(doc: dict, problems: list) -> dict:
     if also is None:
         return doc
     if not (isinstance(also, dict) and all(isinstance(v, dict) for v in also.values())):
-        problems.append("also: a module's additions to the type's own keys: [also] standard = ..., [also.lifecycle] ...")
+        problems.append("also: a module's additions to the type's own keys: [also] active = ..., [also.lifecycle] ...")
         return doc
     doc = dict(doc)
     for mid, keys in also.items():
@@ -1797,11 +1795,6 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
             problems += more
     if doc.get("keep") is not None:  # after the checks: whether only a workflow makes it reads them
         problems += _check_keep(rt, doc["keep"])
-    std = doc.get("standard")
-    if std is not None:
-        problems += _check_standard(rt, std)
-        if std in STANDARDS:
-            rt.standard = std
     if catalog is not None:
         try:
             problems += [p for p in catalog.check_type(rt) if p not in problems]
@@ -2780,24 +2773,6 @@ def _check_field_classes(rt: RecordType) -> list[str]:
     return problems
 
 
-STANDARDS = {"fhir-r4": "FHIR R4"}   # what ``standard`` may say: the standard its records are resources of
-FHIR_NAME = re.compile(r"[A-Z][A-Za-z]+")       # a FHIR resource type: letters, capital first
-FHIR_ELEMENT = re.compile(r"[a-z][A-Za-z0-9]*")  # a FHIR element: camelCase, small first
-
-
-def _check_standard(rt: RecordType, std) -> list[str]:
-    """A type that says its records are FHIR resources must be able to be one: a resource name, and no keys beyond
-    its fields (strict). A field whose key is not a FHIR element name is exported as an extension."""
-    if std not in STANDARDS:
-        return [f"standard: {std!r} is not a standard Nova exports ({', '.join(sorted(STANDARDS))})"]
-    out = []
-    if not FHIR_NAME.fullmatch(rt.id):
-        out.append(f"standard: {rt.id!r} is not a FHIR resource name (letters only, a capital first)")
-    if not rt.strict:
-        out.append("standard: a FHIR resource holds only FHIR's elements; say strict = true")
-    return out  # a field of the organization's own (plan_code) goes out as a FHIR extension
-
-
 def _screens(doc: dict, fields: list[dict], base_map: dict, lc: dict | None, problems: list) -> dict:
     """``[[screen]]``: which fields a form shows, in what tabs and order, for an operation (``on = ["create"]``) or a
     lifecycle move (``screen = "<id>"`` on the transition). The field's own settings (required, help, choices) stay
@@ -3093,7 +3068,7 @@ def _inherit(base: RecordType, fields: list[dict], spec: dict) -> tuple[list[dic
 MAX_CHAIN = 8  # the most types a chain runs through, counting from Record (its depth: ``RecordType.depth``)
 # What a type under another says of its own: each of these is its parent's, and it may not say it otherwise.
 FIXED_KEYS = ("data_class", "base", "lifecycle", "number", "reverses", "covers", "package", "period", "closing",
-              "part_of", "hidden", "parent", "consent", "booking", "standard", "strict", "subject", "active", "date", "flag", "flag_tones",
+              "part_of", "hidden", "parent", "consent", "booking", "strict", "subject", "active", "date", "flag", "flag_tones",
               "version", "members", "access")
 NEVER_INHERITED = ("id", "label", "plural", "slug", "abstract")
 ADDED_KEYS = ("field", "check", "signature", "link", "unique", "screen")  # the parent's, then its own

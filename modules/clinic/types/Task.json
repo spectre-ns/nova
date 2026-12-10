@@ -11,7 +11,6 @@
   "label": "Follow-up",
   "plural": "Follow-ups",
   "data_class": "clinic-clinical",
-  "standard": "fhir-r4",
   "strict": true,
   "date": "authoredOn",
   "active": "record.stage != 'done'",

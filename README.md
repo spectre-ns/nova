@@ -251,12 +251,11 @@ knowing a file's hash is never a way to read it, and the hash is shown on the tr
 the file was added for.
 
 Each part of the target stack is an adapter you switch on with
-environment variables. The Medplum, OpenFGA and Keycloak adapters are written against those projects' APIs but have
+environment variables. The OpenFGA and Keycloak adapters are written against those projects' APIs but have
 not yet been run against live servers:
 
 | Concern | Built in | In production |
 |---|---|---|
-| Records | MongoDB | An external record server, **Medplum** (`MEDPLUM_URL`); Nova checks data-class permissions before every call |
 | Back office | The organization's own records | **ERPNext/Frappe** through an engine block (a webhook); no flow on the ERPNext side ships yet. Nova stays the system of record for work, not for accounts |
 | Permissions | Local tuples, OpenFGA-shaped | **OpenFGA** (`nova openfga init`). The model has `agent → sponsor`, roles as usersets, data classes |
 | Identity | Passphrases for people (scrypt; sessions and setup codes kept as hashes); API tokens (hashed) for agents, services and API clients | **Keycloak**: `nova keycloak realm` exports every member. Each agent is a confidential client with a service account, and tokens are exchanged (RFC 8693) for Nova's audience |
@@ -300,8 +299,7 @@ restore, `verify` reports the anchored events the backup does not have. A policy
 secret, records that loss with `track restored`: the track gets a signed `track.restored` event and the anchors a
 sealed marker, and from then on verify holds the track to the anchors again. Nothing is dropped silently.
 
-Searches ignore accents and case: "cote" and "helene" find "Hélène Côté". Records are stored as written, with a folded copy for searching. On
-Medplum, Nova matches every page of results itself.
+Searches ignore accents and case: "cote" and "helene" find "Hélène Côté". Records are stored as written, with a folded copy for searching.
 
 ### Office documents
 

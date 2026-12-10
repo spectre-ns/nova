@@ -949,10 +949,10 @@ class CatalogMixin:
         problems += self._package_problems(rt, known)
         problems += self._link_reach_problems(rt)
         if rt.number and not hasattr(self.records, "number_fn"):
-            problems.append("number: this organization keeps its records in a store of their own (a FHIR server), which "
+            problems.append("number: this organization keeps its records in a store of their own, which "
                             "numbers nothing: a type numbers its records ([number]) only in Nova's own store")
         if rt.key_from and not hasattr(self.records, "key_fn"):
-            problems.append("key: this organization keeps its records in a store of their own (a FHIR server), which keys "
+            problems.append("key: this organization keeps its records in a store of their own, which keys "
                             "nothing from another record: a type is keyed from one (key = { from = ... }) only in "
                             "Nova's own store")
         if rt.extends and rt.extends not in schema.bases():
@@ -992,14 +992,13 @@ class CatalogMixin:
 
     def _reach_problems(self, rt: schema.RecordType) -> list[str]:
         """What is wrong with a type's ``[members]`` and ``[access]`` in this organization: they work in Nova's own store
-        only (a FHIR server cannot be filtered in the query); an override role is a role there is; a scope field
+        only (a store of another kind cannot be filtered in the query); an override role is a role there is; a scope field
         points at scope types (types with ``[members]``) and at nothing else, none of them under a scope itself (one
         hop only); and no portal kind is about a record in a scope (a person on the portal is no member)."""
         out = []
         if (rt.members or rt.access) and not hasattr(self.records, "give_scopes"):
-            out.append("a scope ([members], [access]): this organization keeps its records in a store of their own (a FHIR "
-                       "server), which cannot be filtered by who is in a record: a type is scoped only in Nova's own "
-                       "store")
+            out.append("a scope ([members], [access]): this organization keeps its records in a store of their own, "
+                       "which cannot be filtered by who is in a record: a type is scoped only in Nova's own store")
         if rt.members:
             roles = self.role_ids()
             out += [f"members.override: there is no role {r!r}" for r in rt.members.override if r not in roles]
@@ -1123,7 +1122,7 @@ class CatalogMixin:
         if not schema.scope_of(rt):
             return []
         if not hasattr(self.records, "number_fn"):
-            return ["workflow.from: a scope record chooses the workflow only in Nova's own store, not in a FHIR server"]
+            return ["workflow.from: a scope record chooses the workflow only in Nova's own store, not in a store of another kind"]
         ids, problems = self._scope_choices(rt, scopes or {})
         default = rt.workflow["id"]
         lc = rt.lifecycle or {}
@@ -1208,7 +1207,7 @@ class CatalogMixin:
         a family's records at once."""
         out = []
         if not hasattr(self.records, "number_fn"):
-            out.append(f"extends: this organization keeps its records in a store of their own (a FHIR server), where a "
+            out.append(f"extends: this organization keeps its records in a store of their own, where a "
                        f"type extends only the core's base types ({', '.join(sorted(schema.bases()))}), "
                        f"not {rt.extends}")
         mine, theirs = self._owner_of("type", rt.id), self._owner_of("type", rt.extends)

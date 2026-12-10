@@ -4990,7 +4990,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             recs = self.records.search(kin, subject=subject, limit=limit, text=text, field=field, since=since,
                                        until=until, offset=offset, visible=visible, plain=plain, **(listed or {}))
             return self.redact_all(member, recs)
-        if guarded:  # a store that cannot look in parts (a FHIR server): match what the member sees, here
+        if guarded:  # a store that cannot look in parts: match what the member sees, here
             from .records import search_text, words_of
             words = words_of(text)
             recs = self.redact_all(member, self.records.search(kin, subject=subject, limit=None, text=text,

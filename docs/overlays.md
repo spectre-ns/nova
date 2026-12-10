@@ -280,7 +280,7 @@ the organization stays unchanged.
 Two shared modules: `correspondence` brings `Communication` (a message to or from the subject it is about, owned by
 it: `"owner": "Subject"`) and the data class `correspondence`, so an organization names the class once whatever its trade; a
 trade adds fields to it in `extends/types/Communication.json`, and what a type says about itself as a whole when the
-type leaves it unset: under `also` a module may add `standard`, `active`, `date`, `workflow`, `lifecycle`, `flag`, `flag_tones`, `number`, `unique` or
+type leaves it unset: under `also` a module may add `active`, `date`, `workflow`, `lifecycle`, `flag`, `flag_tones`, `number`, `unique` or
 `abstract` (never one the type already has; two modules never open the same table: the hub files each module's
 `also` as `also.<module id>`). The clinic does this: it gives `Communication` a status, a handling lifecycle and
 the `clinic-patient-question` workflow, and nothing replaces the module's type (a clinic message is not a FHIR
@@ -661,8 +661,8 @@ given it later. A code may change only while no record is keyed by it (`WEB-1`);
 moved to another client is keyed anew in that write (`OPS-2`; `record.rekeyed` on the track names both), and its old
 key still finds it. The types under such a type share its key (they set none of their own), so an audit and a review of
 one client are `WEB-1` and `WEB-2`; a record converted within the family keeps its key unless it also moves to another
-client. A type with no `from` is keyed exactly as above. A store of its own (a FHIR
-server) keys nothing from a record.
+client. A type with no `from` is keyed exactly as above. A store of another kind
+keys nothing from a record.
 
 A type whose records need a number of their own, in a series with no gaps (a document number), says so:
 
@@ -856,7 +856,7 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   gets a last tab, named by its label, of the fields it adds, so its own fields are on every form). Its id, label,
   plural, slug and `abstract` are its own.
 - **It never changes what is its parent's.** Its data class, `base`, lifecycle, `number`, `reverses`,
-  `covers`, `package`, `period`, `closing`, `members`, `access`, `part_of`, `hidden`, `parent`, `consent`, `booking`, `standard`, `strict`,
+  `covers`, `package`, `period`, `closing`, `members`, `access`, `part_of`, `hidden`, `parent`, `consent`, `booking`, `strict`,
   `subject`, `active`, `date`, `flag` and `version` are the parent's; saying another is refused. A signature or link meaning what
   one of the parent's means is refused.
 - **Its lifecycle's moves may be narrowed.** A kind whose records never make one of the parent's moves says so in a
@@ -902,8 +902,8 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
 - **A parent's change holds for its family.** A new version is checked with every type under it read again under it,
   and refused if one would no longer hold ("Person would no longer hold: ..."). A type with types under it is not
   retired. A chain has no loops.
-- A module's type extends only the core's types, its own and those of the modules it `requires`. A Nova install on the Medplum
-  store reads a type under a core base only.
+- A module's type extends only the core's types, its own and those of the modules it `requires`. A Nova install on a store of another
+  kind reads a type under a core base only.
 
 **Naming a type takes in its family**, the type and every type under it, wherever it is named:
 
@@ -993,7 +993,7 @@ workflow are two fields of one record, and a record moved to another client take
   record in a scope that asks for it (`scope.<flag> == true`) is withdrawn when the record moves to a scope that does not;
   once its work is begun it is left to the people on it.
 - **A workflow a scope lists, or a record follows, is not retired.**
-- It is for the hub's own store; a FHIR server keeps no scope's choice.
+- It is for the hub's own store; a store of another kind keeps no scope's choice.
 
 ### Access scoped to a record's members
 
@@ -1059,7 +1059,7 @@ reference to one scope record.
   is built for one request (nothing is kept between requests, so a removal takes effect on the next one), and
   `.filter()` is the database condition for a query. `verify` fails if a column disagrees with its record
   (`LocalRecordStore.give_scopes` writes them anew).
-- **Refused in words.** Both only in Nova's own store (a FHIR server cannot be filtered in the query); `field` is a
+- **Refused in words.** Both only in Nova's own store (a store of another kind cannot be filtered in the query); `field` is a
   member field that holds a list; `override` names real roles; `access.scope` is a required reference of one value that
   points at scope types and nothing else; one hop only (a scope is never under a scope, an owned record has no `access`); and no
   portal kind, upload or checklist is about a record in a scope (a person on the portal is no member).
@@ -1244,8 +1244,7 @@ A value is rounded half up (away from zero) to its places when it is written, wh
 -2.345 is -2.35, "1,234.5" is 1234.50, and -0.00 is 0.00. True or false, NaN, infinity, words and more than 15
 digits are refused, saying how to write one. It is stored exact (MongoDB's Decimal128), so it reads back with its
 places, 12.30 and not 12.3; writing the same number again (12.3 over 12.30) changes nothing, so a signature over it
-stays current. JSON (the API, MCP, exports, a backup) carries it as its exact text, `"12.30"`; FHIR, whose decimal is
-a JSON number, gets a number. A condition compares it as a number (a stored 0.10 is 0.1), and Python block code is
+stays current. JSON (the API, MCP, exports, a backup) carries it as its exact text, `"12.30"`. A condition compares it as a number (a stored 0.10 is 0.1), and Python block code is
 given it as a `Decimal`. There is no currency key: a module that keeps one says so with a field and a check.
 
 ### Tables

@@ -653,7 +653,7 @@ def test_a_referral_not_sent_or_declined_by_the_specialist_is_cancelled(hub):
 
 
 def test_a_referral_whose_work_is_cancelled_before_it_is_sent_is_cancelled_and_a_sent_one_stays_sent(hub):
-    """Its stage is where the work is; its FHIR status follows: cancelled unsent, it is revoked (the workflow's
+    """Its stage is where the work is; its status follows: cancelled unsent, it is revoked (the workflow's
     on_cancel); cancelled once sent, the specialist has it, so it stays sent (active)."""
     amara = M(hub, "dr-amara")
     run = hub.engine.run(hub.engine.start(amara, "clinic-referral", record=_pat(hub), inputs=REFERRAL)["id"])

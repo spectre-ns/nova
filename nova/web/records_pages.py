@@ -271,7 +271,7 @@ class RecordPages:
         n = len(hub.search_records(me, rtype, limit=SHOWN, text=text))
         qs = f"q={urllib.parse.quote(text)}&" if text else ""
         fmts = exportmod.offered(hub, rtype, "list")
-        hints = {"ndjson": "One FHIR resource a line, for another system (FHIR Bulk Data)"}
+        hints: dict = {}
         what = (f'the {n} {e(self._lower(rt.plural if n != 1 else rt.label))} matching “{e(text)}”' if text
                 else f'the {n} {e(self._lower(rt.plural if n != 1 else rt.label))} this list shows')
         picks = self._export_pick([(f"/records/{rtype}/export?{qs}format={f}", f, hints.get(f, "")) for f in fmts])
@@ -407,11 +407,7 @@ class RecordPages:
         recs, hidden = exportmod.gather(hub, me, ref)
         word = sc["label"].lower()
         base = f"/{sc['path']}/{urllib.parse.quote(pid)}/export?format="
-        others = sum(1 for r in recs if not exportmod.is_fhir(hub.record_type(r["resourceType"])))
-        hints = {"fhir": f"A FHIR Bundle of the whole file, for whoever takes it over"
-                         + (f" ({others} record{'s' if others != 1 else ''} of other kinds go in the document only)"
-                            if others else ""),
-                 "odt": "Every record's fields as a labelled table, to give to the person who asked",
+        hints = {"odt": "Every record's fields as a labelled table, to give to the person who asked",
                  "json": "The whole file as JSON, for another system"}
         picks = self._export_pick([(base + f, f, hints.get(f, "")) for f in exportmod.offered(hub, st, "file")])
         name = hub.title(recs[0])

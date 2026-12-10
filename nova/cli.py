@@ -33,7 +33,6 @@ Configuration is by environment, so secrets never sit in files the hub writes:
     NOVA_ANCHORS     the track's anchors: a file (default: state/track.anchors), or a mongodb:// address of an anchors
                      database written by a user that may only insert and find (required as a Tapas app)
     OPENFGA_URL, OPENFGA_TOKEN                      use OpenFGA (after ``openfga init``)
-    MEDPLUM_URL, MEDPLUM_CLIENT_ID, MEDPLUM_CLIENT_SECRET   keep records in Medplum
     KEYCLOAK_URL, KEYCLOAK_REALM, KEYCLOAK_CLIENT_SECRET    accept Keycloak tokens (client ``nova``)
     NOVA_COLLABORA_URL, NOVA_WOPI_BASE, NOVA_COLLABORA_DISCOVERY_URL   office documents (Collabora)
     NOVA_COLLABORA_CONVERT_URL   Collabora as the hub reaches it, to read office files for agents (no editing buttons)
@@ -99,10 +98,6 @@ def build_hub(args, pack: str | None = None) -> Hub:
             raise SystemExit("OPENFGA_URL is set but this database has no OpenFGA store; run `nova openfga init`")
         authorizer = OpenFGAAuthorizer(os.environ["OPENFGA_URL"], cfg["store_id"], cfg["model_id"],
                                        os.environ.get("OPENFGA_TOKEN"))
-    if os.environ.get("MEDPLUM_URL"):
-        from .records import MedplumRecordStore
-        records = MedplumRecordStore(os.environ["MEDPLUM_URL"], os.environ.get("MEDPLUM_CLIENT_ID", ""),
-                                     os.environ.get("MEDPLUM_CLIENT_SECRET", ""))
     hub = Hub(sd, pack=pack, authorizer=authorizer, records=records)
     for what, why in ([("the organization pack", hub.pack_problem)] if hub.pack_problem else []) + \
             [(f"the {m} module", w) for m, w in hub.module_problems.items()]:
@@ -855,9 +850,8 @@ def cmd_export(args):
         print(f"exported {n} records of {len(manifest['output'])} types into {out}/ (manifest.json lists them)"
               + (f"; {left} records you may not read were left out" if left else ""))
         return
-    rt = hub.record_type(args.type)
-    ext = out.suffix.lstrip(".").lower()  # the format the file's name says, else FHIR's for a FHIR type
-    fmt = args.format or (ext if ext in ("ndjson", "csv", "ods") else "ndjson" if export.is_fhir(rt) else "csv")
+    ext = out.suffix.lstrip(".").lower()  # the format the file's name says, else CSV
+    fmt = args.format or (ext if ext in ("csv", "ods") else "csv")
     x = export.records_list(hub, me, args.type, fmt, every=True)
     if out.is_dir():
         out = out / x.filename
@@ -1311,8 +1305,8 @@ def main(argv=None):
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("--type", help="every record of this type")
     g.add_argument("--all", action="store_true", help="every record of every type, one file per type")
-    p.add_argument("--format", choices=["ndjson", "csv", "ods"], help="ndjson (FHIR Bulk Data; the default "
-                   "for a FHIR type), csv (the default otherwise), ods; --all takes ndjson or csv")
+    p.add_argument("--format", choices=["ndjson", "csv", "ods"], help="csv (the default), ods; --all takes "
+                   "ndjson (JSON lines, its default) or csv")
     p.add_argument("--out", required=True, help="the file to write (a directory with --all)")
     p.set_defaults(fn=cmd_export)
     p = sub.add_parser("import", help="records from a CSV or NDJSON file, as a mapping says (nothing is written if "

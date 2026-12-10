@@ -14,7 +14,6 @@
   "label": "Prescription",
   "plural": "Prescriptions",
   "data_class": "clinic-clinical",
-  "standard": "fhir-r4",
   "strict": true,
   "date": "authoredOn",
   "active": "record.status == 'active'",
