@@ -1,0 +1,52 @@
+{
+  "remark": [
+    "Started by hand on a document folder (its page offers it to a document controller): it makes a new draft template in the place",
+    "chosen from the folder's subfolders and every document in it, whatever status each has. The folder is not changed. The template",
+    "is built on from there and released as any template is, after review by someone who wrote none of it."
+  ],
+  "id": "dms-folder-to-template",
+  "title": "Make a template from this folder",
+  "summary": [
+    "A document controller makes a new draft template from a folder: its subfolders and every document in it (each as it stands now,",
+    "whatever its status) become new drafts in the template, each saying what it was made from. The folder itself is left as it was."
+  ],
+  "record": "DocumentFolder",
+  "trigger": {
+    "starters": ["document-controller"],
+    "start_guard": "dms.folder-template-start"
+  },
+  "input": [
+    {
+      "name": "where",
+      "label": "Where to keep the template",
+      "type": "reference",
+      "target": ["DocumentSpace", "DocumentFolder"],
+      "of_record": false,
+      "required": true,
+      "help": "the document space or folder (outside this one) the new template is kept in"
+    },
+    {
+      "name": "title",
+      "label": "Name of the template",
+      "type": "string",
+      "required": true,
+      "help": "the template is made with this name"
+    }
+  ],
+  "start": {
+    "label": "Folder chosen",
+    "do": [
+      {
+        "id": "make",
+        "title": "Make the template from the folder",
+        "action": "dms.template-from-folder",
+        "params": {
+          "folder": "{{run.record}}",
+          "where": "{{input.where}}",
+          "title": "{{input.title}}",
+          "keeper": "{{run.started_by}}"
+        }
+      }
+    ]
+  }
+}

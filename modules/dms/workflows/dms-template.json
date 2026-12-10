@@ -247,6 +247,18 @@
       "to": "released",
       "do": [
         {
+          "remark": "the reason it was proposed for is cleared: it is part of what the release signature covers, which is current again once it is",
+          "id": "clear-reason",
+          "title": "Clear the reason it was proposed for withdrawal",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "withdrawn_because": ""
+            }
+          }
+        },
+        {
           "remark": "Proposed while it was being written, the writing run ended there and this run started here: it goes back to draft.",
           "id": "keep-draft",
           "title": "Keep the draft",

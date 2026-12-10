@@ -195,6 +195,55 @@ def act_withdraw_training(engine, run, step, params, actor):
     return {"withdrawn": done, "summary": f"Withdrew {done} training record{'' if done == 1 else 's'}."}
 
 
+def _a_year_on(day: date) -> date:
+    try:
+        return day.replace(year=day.year + 1)
+    except ValueError:   # 29 February
+        return day.replace(year=day.year + 1, day=28)
+
+
+def publish(hub, engine, run, actor, ref: str, days: int = DAYS) -> dict:
+    """Release one draft document, as dms-document's approve edge does for the one it walks: its status is released, its
+    first issue is revision 0 (a revision it has keeps its number), it is in force from today and due for review a year
+    on, what it was returned for is cleared, and whoever it names is asked to read it (``ask``, unless the organization
+    runs no training). A document already released is left as it is. It is written as the run that releases the package it
+    is in: the one write that package's lock lets through. Returns ``{"reference", "released", "asked"}``."""
+    doc = hub.records.read(*ref.split("/", 1))
+    if doc is None:
+        raise ValueError(f"dms.release-package: there is no document {ref}")
+    if doc.get("status") == "released":
+        return {"reference": ref, "released": False, "asked": []}
+    today = _today(engine)
+    new = {**doc, "status": "released", "revision": _revision(doc), "effective": today.isoformat(),
+           "review_by": _a_year_on(today).isoformat(), "returned_because": "", "revise_asked": False}
+    hub.update_record(actor, ref, new, run_id=run["id"])
+    asked = ask(hub, engine, run, actor, ref, hub.records.read(*ref.split("/", 1)), days)["asked"] if _training_run(hub) else []
+    return {"reference": ref, "released": True, "asked": asked}
+
+
+def act_release_package(engine, run, step, params, actor):
+    """dms.release-package: release each document a package holds (``package``: the run's record), each through
+    ``publish``, as the package's own run. The package is let go when it moves to released, and each document is then walked
+    by its own workflow from where it stands."""
+    hub = engine.hub
+    pkg = _ref(params.get("package")) or str(run.get("record") or "")
+    if "/" not in pkg or hub.records.read(*pkg.split("/", 1)) is None:
+        raise ValueError(f"dms.release-package: there is no package {pkg}")
+    try:
+        days = int(params.get("days") or DAYS)
+    except (TypeError, ValueError):
+        raise ValueError(f"dms.release-package: days is a whole number of days, not {params.get('days')!r}") from None
+    done, asked = [], []
+    for ref in hub.package_contents(pkg):
+        if hub.is_a(ref.split("/", 1)[0], "Document"):
+            got = publish(hub, engine, run, actor, ref, days)
+            if got["released"]:
+                done.append(ref)
+                asked += got["asked"]
+    return {"released": done, "asked": asked,
+            "summary": f"Released {len(done)} document{'' if len(done) == 1 else 's'} in {hub.key_of(pkg) or pkg}."}
+
+
 def act_training_overdue(engine, run, step, params, actor):
     """dms.training-overdue: a training record not read by its due date is overdue (the run's record, chosen by the
     morning's clock). The document's owner is told, or, when they are the one late or are not on duty, a document
@@ -290,18 +339,47 @@ def upgrade_documents_to_pages(hub, actor):
 
 
 def check_folder_tree(record: dict, hub, before=None) -> list[str]:
-    """dms.folder-tree, a rule of every write of a document or a document folder: one in a folder is owned by it, and one at the
-    top of the tree is owned by a space. The write already fills one from the other (``Hub.owner_follows_parent``), so only a
-    disagreement reaches here, such as an owner given by hand that is not the folder it sits in."""
+    """dms.folder-tree, a rule of every write of a document, a document folder, a template or a document package: one in a
+    folder is owned by it, and one at the top of the tree is owned by a space. The write already fills one from the other
+    (``Hub.owner_follows_parent``), so only a disagreement reaches here, such as an owner given by hand that is not the
+    folder it sits in. A template or a document package is kept in a space or a folder that is not below another one, and a
+    folder that is moved below one holds none: a package holds documents and folders, never another package."""
     owner, up = _ref(record.get("owned_by")), _ref(record.get("parent"))
+    out = []
     if up:
-        return [] if owner == up else ["A document or folder in a folder is kept in it: change its folder, not only where it is kept."]
-    if owner and not owner.startswith("DocumentSpace/"):
-        return ["A document or folder at the top is kept in a document space: pick the space, or the folder it goes in."]
+        if owner != up:
+            out.append("A document or folder in a folder is kept in it: change its folder, not only where it is kept.")
+    elif owner and not owner.startswith("DocumentSpace/"):
+        out.append("A document or folder at the top is kept in a document space: pick the space, or the folder it goes in.")
+    if out or not owner or "/" not in owner:
+        return out
+    rt = hub.record_type_for_reading(record.get("resourceType") or "")
+    if rt is None:
+        return out
+    inside = hub.package_of(record, rt, any_kind=True)
+    if inside is None:
+        return out
+    if rt.package:
+        return [f"{(rt.label or rt.id)} is not kept below {hub._package_name(inside)}: a package holds documents and folders, "
+                f"never another template or document package. Keep it in a space or a folder outside it."]
+    if rt.id == "DocumentFolder" and record.get("id"):   # a folder moved below a package that holds one
+        for r in hub.owned_below(f"{rt.id}/{record['id']}"):
+            below = hub.record_type_for_reading(r.split("/", 1)[0])
+            if below is not None and below.package:
+                return [f"This folder holds {hub.key_of(r) or r}, so it is not moved into {hub._package_name(inside)}: a "
+                        f"package holds documents and folders, never another package."]
+    return out
+
+
+def check_template_ready(record: dict, hub, before=None) -> list[str]:
+    """dms.template-ready, on the move that sends a template for review: it holds something."""
+    ref = f"Template/{record['id']}" if record.get("id") else ""
+    if ref and not hub.package_contents(ref):
+        return ["It holds nothing yet: add the folders and documents it is made of, then send it for review."]
     return []
 
 
-CHECKS = {"dms.folder-tree": check_folder_tree}
+CHECKS = {"dms.folder-tree": check_folder_tree, "dms.template-ready": check_template_ready}
 
 SPACE_NAME = "Controlled documents"  # the space an upgrade finds or makes for documents that had no space
 
@@ -378,9 +456,12 @@ def upgrade_spaces(hub, actor):
 UPGRADES = {"dms-documents-are-pages": upgrade_documents_to_pages, "dms-13-spaces": upgrade_spaces}
 
 ACTIONS = {"dms.ask-trainees": act_ask_trainees, "dms.withdraw-training": act_withdraw_training,
-           "dms.training-overdue": act_training_overdue, "dms.open-training": act_open_training}
+           "dms.training-overdue": act_training_overdue, "dms.open-training": act_open_training,
+           "dms.release-package": act_release_package}
 ACTIONS.update(lib.templates.ACTIONS)   # noqa: F821 - templates: filling a released Word template (lib/templates.py, run first)
+ACTIONS.update(lib.folders.ACTIONS)   # noqa: F821 - folders: a template used, a template made from a folder (lib/folders.py)
 GUARDS = dict(lib.templates.GUARDS)   # noqa: F821
+GUARDS.update(lib.folders.GUARDS)   # noqa: F821
 STANDINS = dict(lib.templates.STANDINS)   # noqa: F821
 
 

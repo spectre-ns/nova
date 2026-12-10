@@ -1,0 +1,131 @@
+"""What the document-package tests share (dms 15: templates, document packages, making a tree again). Everything is invented
+and built in code: Word, Excel and PDF files are a few bytes of zip or text, never a binary kept in the repository."""
+import io
+import zipfile
+
+from conftest import M, item_for, snapshot_onto
+from test_module_workflows import install, open_run
+
+MAIN = {
+    "docx": ("word/document.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"),
+    "dotx": ("word/document.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml"),
+    "xlsx": ("xl/workbook.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"),
+    "xltx": ("xl/workbook.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml"),
+}
+MIME = {"docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "dotx": "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+        "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "xltx": "application/vnd.openxmlformats-officedocument.spreadsheetml.template",
+        "pdf": "application/pdf"}
+NOVA = {"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}   # what a retry or an upgrade runs as
+
+
+def office(ext: str, words: str = "Hello") -> bytes:
+    """A Word or Excel file (or its template) as a zip of the few parts that matter here: the main part and its content type."""
+    part, ctype = MAIN[ext]
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/'
+                   'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.'
+                   f'relationships+xml"/><Override PartName="/{part}" ContentType="{ctype}"/></Types>')
+        z.writestr("_rels/.rels", '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/'
+                   f'relationships"><Relationship Id="rId1" Type="officeDocument" Target="{part}"/></Relationships>')
+        z.writestr(part, f"<root>{words}</root>")
+    return b.getvalue()
+
+
+def content_type_of(data: bytes) -> str:
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        return z.read("[Content_Types].xml").decode()
+
+
+def pdf(words: str = "Instructions") -> bytes:
+    return f"%PDF-1.4\n1 0 obj<</Title({words})>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n".encode()
+
+
+def ref(r: dict) -> str:
+    return f"{r['resourceType']}/{r['id']}"
+
+
+def link(r) -> dict:
+    return {"reference": r if isinstance(r, str) else ref(r)}
+
+
+def target(r):
+    """A reference as stored: its text."""
+    return r.get("reference") if isinstance(r, dict) else r
+
+
+def build_dms(h) -> None:
+    install(h, "dms")
+    for m in h.pack.modules:
+        m.module.demo(h)
+    h.set_roles(M(h, "rana"), "sam", ["document-author"])   # an author who is no controller: sam builds, the controllers release
+
+
+def space(h, name="Templates") -> dict:
+    return h.create_record(M(h, "rana"), "DocumentSpace", {"name": name})
+
+
+def folder(h, who: str, title: str, owner) -> dict:
+    return h.create_record(M(h, who), "DocumentFolder", {"title": title, "owned_by": link(owner), "parent": link(owner)}
+                           if not str(owner if isinstance(owner, str) else ref(owner)).startswith("DocumentSpace/")
+                           else {"title": title, "owned_by": link(owner)})
+
+
+def doc(h, who: str, title: str, owner, file: tuple[str, bytes] | None = None, **more) -> dict:
+    actor = M(h, who)
+    holder = owner if isinstance(owner, str) else ref(owner)
+    data = {"title": title, "owned_by": link(holder), **more}
+    if not holder.startswith("DocumentSpace/"):
+        data["parent"] = link(holder)
+    if file:
+        name, raw = file
+        data["file"] = h.add_file(actor, "Document", raw, name, MIME.get(name.rsplit(".", 1)[-1], "application/octet-stream"))
+    return h.create_record(actor, "Document", data)
+
+
+def template(h, who: str, title: str, owner, keeper: str | None = None, **more) -> dict:
+    holder = owner if isinstance(owner, str) else ref(owner)
+    data = {"title": title, "owned_by": link(holder), "keeper": keeper or who, **more}
+    if not holder.startswith("DocumentSpace/"):
+        data["parent"] = link(holder)
+    return h.create_record(M(h, who), "Template", data)
+
+
+def proposal_template(h, who: str = "sam", where=None) -> dict:
+    """A template of three levels with a Word template, a Word file, an Excel template and a PDF. Returns its refs by name."""
+    where = where or space(h)
+    t = template(h, who, "Proposal pack", where)
+    vol1 = folder(h, who, "Volume 1", t)
+    deep = folder(h, who, "Annexes", vol1)
+    vol2 = folder(h, who, "Volume 2", t)
+    out = {"where": ref(where), "template": ref(t), "vol1": ref(vol1), "deep": ref(deep), "vol2": ref(vol2)}
+    out["cover"] = ref(doc(h, who, "Cover letter", t, ("Cover letter.dotx", office("dotx", "cover"))))
+    out["tech"] = ref(doc(h, who, "Technical volume", vol1, ("Technical.docx", office("docx", "tech"))))
+    out["annex"] = ref(doc(h, who, "Annex A", deep, ("Annex.pdf", pdf("annex"))))
+    out["cost"] = ref(doc(h, who, "Cost volume", vol2, ("Cost.xltx", office("xltx", "cost"))))
+    out["notes"] = ref(doc(h, who, "Notes", vol2, body="Only words, no file."))
+    return out
+
+
+def decide(h, tpl_ref: str, outcome: str, who: str = "dr-amara", note: str | None = None, workflow: str = "dms-template",
+           step: str = "approve") -> None:
+    run = open_run(h, workflow, tpl_ref)
+    i = item_for(h, run, step)
+    h.engine.claim(M(h, who), i)
+    h.engine.decide(M(h, who), i, outcome, note)
+
+
+def release(h, tpl_ref: str, who: str = "sam", controller: str = "dr-amara") -> None:
+    """Send it for review (by whoever holds it) and have a controller release it."""
+    h.update_record(M(h, who), tpl_ref, {"status": "review"})
+    decide(h, tpl_ref, "approve", controller)
+
+
+def status(h, r) -> str:
+    return h.records.read(*(r if isinstance(r, str) else ref(r)).split("/", 1))["status"]
+
+
+def read(h, r) -> dict:
+    return h.records.read(*(r if isinstance(r, str) else ref(r)).split("/", 1))

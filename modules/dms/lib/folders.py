@@ -422,8 +422,7 @@ def start_guard_use(values, ctx, hub=None) -> list[str]:
     if hub is not None:
         ref = str((ctx.get("run") or {}).get("record") or "")
         if "/" in ref:
-            who = hub.actor_for_guard(ctx) if hasattr(hub, "actor_for_guard") else None
-            info, why = released_revision(hub, who or {"id": "nova", "kind": "automation", "status": "active"}, ref)
+            info, why = released_revision(hub, None, ref)
             if info is None:
                 out.append(why)
     return out

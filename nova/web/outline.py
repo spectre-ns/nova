@@ -60,7 +60,7 @@ def _hold_mark(gov) -> str:
     has let go, or is editable, nothing is said: the node is as any other."""
     if not gov or gov[1] not in ("locked", "frozen"):
         return ""
-    title = f"{gov[0]} is {gov[1]}" if gov[2] else f"In {gov[0]}, which is {gov[1]}"
+    title = f"{gov[0]} is {gov[1]}" if gov[2] else f"Part of {gov[0]}, which is {gov[1]}"
     return f'<span class="loz moved" title="{e(title)}">{e(gov[1])}</span>'
 
 

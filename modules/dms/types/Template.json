@@ -113,13 +113,12 @@
     {
       "remark": [
         "by: given only in the move that proposes withdrawing it: never on the edit form",
-        "note: the reason is a note on the template, not what was released, so keeping it after the proposal leaves its release signature on it"
+        "kept: the reason is part of what the release signature covers, so keeping the template clears it (dms-template's keep edge) and the signature is current again"
       ],
       "name": "withdrawn_because",
       "label": "Why withdraw it",
       "type": "text",
-      "by": "move",
-      "note": true
+      "by": "move"
     },
     {
       "remark": "made_from: set when it was made from a folder (dms.template-from-folder): a reference, never a pin; the folder is left as it was",

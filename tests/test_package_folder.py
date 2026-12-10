@@ -791,7 +791,7 @@ def test_a_record_page_says_where_its_package_stands_and_a_package_says_what_it_
     leaf(h, b, "Second")
     key = h.key_of(ref(b))
     assert h.package_words(una, ref(a), h.records.read("Leaf", a["id"]), h.record_type("Leaf")) == \
-        f"In {key}: drafting (editable), held by {M(h, 'finn')['name']}"
+        f"Part of {key}, drafting (editable), held by {M(h, 'finn')['name']}"
     rb = h.records.read("Binder", b["id"])
     assert h.package_words(una, ref(b), rb, h.record_type("Binder")) == \
         "Holds 2 leaves and 1 section; signature 'approved': not given yet"
@@ -801,7 +801,7 @@ def test_a_record_page_says_where_its_package_stands_and_a_package_says_what_it_
     assert "before Hull plan B changed" in h.package_words(una, ref(b), rb, h.record_type("Binder"))
     move(h, b, "review")
     assert h.package_words(una, ref(a), h.records.read("Leaf", a["id"]), h.record_type("Leaf")).startswith(
-        f"In {key}: review (locked)")
+        f"Part of {key}, review (locked)")
     shelf = make(h, "Shelf", {"name": "Plain"})
     assert h.package_words(una, ref(shelf), h.records.read("Shelf", shelf["id"]), h.record_type("Shelf")) is None
 
@@ -852,7 +852,7 @@ def test_the_space_tree_marks_a_locked_package_and_what_it_governs(yard):
     move(h, b, "review")
     html = drawn()
     assert html.count('class="loz moved"') == 3   # the binder, the section and the leaf
-    assert 'title="Annual file is locked"' in html and 'title="In Annual file, which is locked"' in html
+    assert 'title="Annual file is locked"' in html and 'title="Part of Annual file, which is locked"' in html
     move(h, b, "drafting")
     sign(h, b)
     move(h, b, "released")

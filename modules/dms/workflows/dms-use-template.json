@@ -1,0 +1,63 @@
+{
+  "remark": [
+    "Started by hand on a released template (its page offers it to a document author): it makes a document package in the place",
+    "chosen, with the template's folders and documents as the last released revision had them, each a new draft, held by the person",
+    "picked. Nothing is changed in the template. A template that has no released revision is refused in words (the start guard).",
+    "Filling the Word and Excel fields of what was made comes in a later step; the files made from a .dotx or .xltx are marked."
+  ],
+  "id": "dms-use-template",
+  "title": "Use this template",
+  "summary": [
+    "A document author makes a new document package from a released template: the folders and documents as the template's last",
+    "released revision had them, each a new draft kept by the person picked to hold the package. Every document says what it was",
+    "made from, and the package says which revision of the template it was made from."
+  ],
+  "record": "Template",
+  "trigger": {
+    "remark": "Started by hand on a template; refused in words (the start guard) when it has no released revision to use. While a revision is drafted, the last released one is what is used.",
+    "starters": ["document-author"],
+    "start_guard": "dms.use-template-start"
+  },
+  "input": [
+    {
+      "name": "where",
+      "label": "Where to keep the new package",
+      "type": "reference",
+      "target": ["DocumentSpace", "DocumentFolder"],
+      "of_record": false,
+      "required": true,
+      "help": "the document space or folder the new package is made in"
+    },
+    {
+      "name": "title",
+      "label": "Name of the new package",
+      "type": "string",
+      "required": true,
+      "help": "the package is made with this name"
+    },
+    {
+      "name": "keeper",
+      "label": "Who holds it",
+      "type": "member",
+      "required": true,
+      "roles": ["document-author"],
+      "help": "whoever prepares the package and keeps what is made in it"
+    }
+  ],
+  "start": {
+    "label": "Template chosen",
+    "do": [
+      {
+        "id": "make",
+        "title": "Make the package from the template",
+        "action": "dms.use-template",
+        "params": {
+          "template": "{{run.record}}",
+          "where": "{{input.where}}",
+          "title": "{{input.title}}",
+          "keeper": "{{input.keeper}}"
+        }
+      }
+    ]
+  }
+}

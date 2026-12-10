@@ -1,0 +1,189 @@
+"""A template in document control (dms 15): a folder of documents and subfolders drafted, reviewed, released and used as one.
+It revises in place like a controlled document (dms-document): Revise takes a released template back to draft on the same
+record, the next revision is numbered when it is released, and while it is revised people keep using its last released
+revision, read back as it was released. A document controller who wrote none of it releases it, with one signature over
+everything below. Everything here is invented; the files are built in code."""
+import pytest
+
+from conftest import M, item_for, snapshot_onto
+from dmstree import NOVA, build_dms, decide, doc, folder, link, office, proposal_template, read, ref, release, space, status, template
+from nova.hub import Denied, Invalid
+from test_module_workflows import open_run, runs
+
+
+@pytest.fixture
+def dms(hub):
+    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    return hub
+
+
+def sig_of(h, tref):
+    return next(s for s in h._signatures_of(tref, read(h, tref)) if s["meaning"] == "I release this template for use")
+
+
+def test_a_template_is_a_folder_with_a_package_and_revises_in_place_like_a_document(dms):
+    rt = dms.record_type("Template")
+    assert dms.is_a("Template", "Folder") and rt.key == "TPL" and rt.data_class == "documents"
+    assert rt.package["contents"] == ["DocumentFolder", "Document"]
+    assert rt.package["hold"] == {"draft": "editable", "review": "locked", "retiring": "locked", "released": "frozen",
+                                  "withdrawn": "frozen"}
+    assert rt.package["sign_before"] == ["released"] and rt.lifecycle["in_use"] == "released"
+    assert rt.field("revision")["by"] == "workflow" and rt.workflow["id"] == "dms-template"
+    assert dms.record_type("DocumentPackage").package["hold"]["released"] == "let_go"
+    assert "issued" not in dms.record_type("DocumentPackage").package["hold"]
+
+
+def test_a_template_is_released_by_a_controller_who_wrote_none_of_it(dms):
+    h = dms
+    t = proposal_template(h, "sam")
+    h.create_record(M(h, "rana"), "Document", {"title": "Added by Rana", "owned_by": link(t["vol2"]), "parent": link(t["vol2"])})
+    h.update_record(M(h, "sam"), t["template"], {"status": "review"})
+    run = open_run(h, "dms-template", t["template"])
+    item = item_for(h, run, "approve")
+    with pytest.raises(Denied, match="whoever wrote or changed"):   # she wrote something below it
+        h.engine.claim(M(h, "rana"), item)
+    with pytest.raises(Denied):                                     # sam is no controller
+        h.engine.claim(M(h, "sam"), item)
+    h.engine.claim(M(h, "dr-amara"), item)
+    h.engine.decide(M(h, "dr-amara"), item, "approve")
+    rec = read(h, t["template"])
+    assert rec["status"] == "released" and rec["revision"] == 1 and rec["effective"]
+    sig = sig_of(h, t["template"])
+    assert sig["valid"] and sig["current"] and sig["by"] == "dr-amara"   # the gate went through the signing run's tolerance
+    assert set(sig["manifest"]) >= {t["vol1"], t["deep"], t["cover"], t["tech"], t["annex"], t["cost"], t["notes"]}
+    assert all(m["version"] and m["digest"] for m in sig["manifest"].values())
+
+
+def test_what_it_holds_is_locked_in_review_and_frozen_once_released_in_words(dms):
+    h = dms
+    t = proposal_template(h)
+    h.update_record(M(h, "sam"), t["template"], {"status": "review"})
+    with pytest.raises(Invalid, match="is in review .locked.*not changed"):
+        h.update_record(M(h, "sam"), t["cover"], {"title": "Cover"})
+    decide(h, t["template"], "approve")
+    with pytest.raises(Invalid, match="is released .frozen.*not changed"):
+        h.update_record(M(h, "sam"), t["cover"], {"title": "Cover"})
+    with pytest.raises(Invalid, match="not added"):
+        doc(h, "sam", "Late", t["vol1"])
+    # its contents stay drafts, never in force on their own
+    assert status(h, t["cover"]) == "draft"
+    assert not runs(h, "dms-document", t["cover"])
+
+
+def test_revise_takes_it_back_to_draft_on_the_same_record_and_the_next_revision_is_numbered_at_release(dms):
+    h = dms
+    t = proposal_template(h)
+    release(h, t["template"])
+    first = h.record_version(t["template"])
+    first_run = open_run(h, "dms-template", t["template"])
+    h.update_record(M(h, "sam"), t["template"], {"status": "draft"})   # Revise
+    rec = read(h, t["template"])
+    assert rec["status"] == "draft" and rec["revision"] == 1           # the record is the same; 1 is still the one in use
+    assert h.engine.run(first_run["id"])["status"] == "completed"      # a revision is a run
+    nxt = open_run(h, "dms-template", t["template"])
+    assert nxt["ctx"]["run"]["previous"] == first_run["id"]
+    h.update_record(M(h, "sam"), t["tech"], {"title": "Technical volume, revised"})   # editable again
+    release(h, t["template"])
+    assert read(h, t["template"])["revision"] == 2 and h.record_version(t["template"]) > first
+    sig = sig_of(h, t["template"])
+    assert sig["current"] and sig["manifest"][t["tech"]]["version"] == h.record_version(t["tech"])
+
+
+def test_a_released_template_is_not_changed_by_a_controller_who_wrote_the_revision(dms):
+    h = dms
+    t = proposal_template(h)
+    release(h, t["template"])
+    h.update_record(M(h, "sam"), t["template"], {"status": "draft"})
+    h.update_record(M(h, "dr-amara"), t["tech"], {"title": "Technical volume, by Amara"})   # the controller writes the revision
+    h.update_record(M(h, "sam"), t["template"], {"status": "review"})
+    run = open_run(h, "dms-template", t["template"])
+    with pytest.raises(Denied, match="whoever wrote or changed"):
+        h.engine.claim(M(h, "dr-amara"), item_for(h, run, "approve"))
+    decide(h, t["template"], "approve", "rana")
+    assert read(h, t["template"])["revision"] == 2
+
+
+def test_returned_with_a_reason_it_goes_back_to_draft_and_the_next_pass_is_reviewed_again(dms):
+    h = dms
+    t = proposal_template(h)
+    h.update_record(M(h, "sam"), t["template"], {"status": "review"})
+    decide(h, t["template"], "return", note="The cost volume needs its guidance")
+    rec = read(h, t["template"])
+    assert rec["status"] == "draft" and rec["returned_because"] == "The cost volume needs its guidance"
+    assert not rec.get("revision")                                    # never released: no revision yet
+    h.update_record(M(h, "sam"), t["cost"], {"title": "Cost volume with guidance"})   # editable again
+    release(h, t["template"])
+    rec = read(h, t["template"])
+    assert rec["revision"] == 1 and rec["returned_because"] == ""
+
+
+def test_an_empty_template_is_not_sent_for_review(dms):
+    h = dms
+    t = template(h, "sam", "Nothing yet", space(h))
+    with pytest.raises(Invalid, match="holds nothing yet"):
+        h.update_record(M(h, "sam"), ref(t), {"status": "review"})
+    doc(h, "sam", "A page", t)
+    h.update_record(M(h, "sam"), ref(t), {"status": "review"})
+
+
+def test_withdrawing_it_needs_a_reason_and_a_controller_and_keeping_it_leaves_the_release_current(dms):
+    h = dms
+    t = proposal_template(h)
+    release(h, t["template"])
+    with pytest.raises(Invalid):   # a reason is asked
+        h.update_record(M(h, "sam"), t["template"], {"status": "retiring"})
+    h.update_record(M(h, "sam"), t["template"], {"status": "retiring", "withdrawn_because": "Replaced by a new form"})
+    assert status(h, t["template"]) == "retiring"
+    with pytest.raises(Invalid, match="not changed"):   # locked while it is decided
+        h.update_record(M(h, "sam"), t["cover"], {"title": "Cover"})
+    decide(h, t["template"], "keep", step="retire")   # kept: back in force, signature still current
+    assert status(h, t["template"]) == "released" and read(h, t["template"])["withdrawn_because"] == ""
+    assert sig_of(h, t["template"])["current"]
+    h.update_record(M(h, "sam"), t["template"], {"status": "retiring", "withdrawn_because": "Replaced again"})
+    decide(h, t["template"], "withdraw", step="retire")
+    assert status(h, t["template"]) == "withdrawn"
+    with pytest.raises(Invalid, match="is withdrawn .frozen."):
+        h.update_record(M(h, "sam"), t["cover"], {"title": "Cover"})
+
+
+def said(exc) -> str:
+    """What a refusal says: its message and each problem."""
+    return " ".join([str(exc.value), *getattr(exc.value, "problems", [])])
+
+
+def test_a_package_is_never_made_below_a_template_or_a_package_and_a_folder_with_one_is_not_moved_in(dms):
+    h = dms
+    t = proposal_template(h)
+    with pytest.raises(Invalid) as e:
+        template(h, "sam", "Inside", t["vol1"])
+    assert "never another template or document package" in said(e)
+    with pytest.raises(Invalid) as e:
+        h.create_record(M(h, "sam"), "DocumentPackage", {"title": "Inside", "owned_by": link(t["vol1"]), "parent": link(t["vol1"])})
+    assert "never another template or document package" in said(e)
+    plain = folder(h, "sam", "Plain", space(h, "Elsewhere"))
+    inner = template(h, "sam", "Held in a plain folder", plain)
+    with pytest.raises(Invalid) as e:
+        h.update_record(M(h, "sam"), ref(plain), {"owned_by": link(t["vol1"]), "parent": link(t["vol1"])})
+    assert "holds TPL-" in said(e) and "never another package" in said(e)
+    assert read(h, ref(inner))["owned_by"]
+
+
+def test_a_document_or_folder_may_be_kept_in_a_template_and_a_package_but_not_a_wiki_page(dms):
+    h = dms
+    t = proposal_template(h)
+    assert h.owner_chain(read(h, t["annex"]))[-1].startswith("DocumentSpace/")
+    assert h.package_of(read(h, t["annex"])).ref == t["template"]
+    assert h.record_type("Document").owner["target"] == ["DocumentSpace", "DocumentFolder", "Template", "DocumentPackage"]
+
+
+def test_the_page_says_what_a_record_is_part_of_in_the_words_of_its_package(dms):
+    h = dms
+    t = proposal_template(h)
+    key = h.key_of(t["template"])
+    me = M(h, "sam")
+    words = lambda r: h.package_words(me, r, read(h, r), h.record_type(r.split("/")[0]))   # noqa: E731
+    assert words(t["cover"]).startswith(f"Part of {key}, draft (editable)")
+    release(h, t["template"])
+    assert words(t["cover"]) == f"Part of {key}, released, revision 1"
+    assert "copy" not in words(t["cover"]).lower()
+    assert words(t["template"]).startswith("Holds ")

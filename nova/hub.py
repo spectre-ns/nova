@@ -8230,8 +8230,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         pkg = self.package_of(rec, rt)
         if pkg is None:
             return None
-        holder = pkg.holder
-        return (f"In {self._package_name(pkg)}: {pkg.rt.state_label(pkg.state).lower()} ({pkg.hold.replace('_', ' ')})"
+        holder = pkg.holder if pkg.hold in ("editable", "locked") else None   # nobody works on what is frozen or let go
+        pec = self.records.read(*pkg.ref.split("/", 1)) or {}
+        word, number = self.version_words(member, pkg.ref) if pkg.rt.version else ("version", "")
+        shown = f", {word} {number}" if word != "version" and pec.get(pkg.rt.version) not in (None, "") else ""   # a number it was given
+        hold = f" ({pkg.hold.replace('_', ' ')})" if pkg.hold in ("editable", "locked") else ""
+        return (f"Part of {self._package_name(pkg)}, {pkg.rt.state_label(pkg.state).lower()}{shown}{hold}"
                 + (f", held by {holder}" if holder else ""))
 
     def _package_picks_up(self, member: dict, ref: str, cause: int | None) -> None:
