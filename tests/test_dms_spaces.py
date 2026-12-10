@@ -264,10 +264,12 @@ def test_a_documents_navigator_lists_document_spaces_and_a_wiki_pages_lists_wiki
         assert f'href="/records/{sref}"' in nav and f'href="/records/DocumentSpace/{other["id"]}"' in nav
         assert fref in nav and f"Document/{doc['id']}" in nav and f"Document/{top['id']}" in nav   # the open space's folders and documents
         assert "WikiSpace" not in nav and "WikiPage" not in nav and "Sbir" not in nav and wiki_page["title"] not in nav
-        menu = nav.split('<ul class="nav-menu">', 1)[1].split("</ul>", 1)[0]   # the ways to make one: one menu, no row of buttons
-        news = sorted(re.findall(r">(New [^<]+)</a>", menu))
-        assert news == ["New controlled document", "New document folder", "New space"], news   # a folder or a document; no other kind
-        assert "In Quality manual" in menu and nav.count("data-modal") == 3 and "pagetree" not in nav and "+ Add under" not in nav
+        menu = nav.split('<ul class="nav-menu">', 1)[1].split("</ul>", 1)[0]   # the top menu makes a space and nothing else
+        assert re.findall(r">(New [^<]+)</a>", menu) == ["New space"], menu
+        mine = nav.split(f'aria-label="Add to Quality manual"', 1)[1].split("</ul>", 1)[0]   # what a space takes is its own "+"
+        assert sorted(re.findall(r">(New [^<]+)</a>", mine)) == ["New controlled document", "New document folder",
+                                                                 "New document package", "New template"], mine
+        assert f'href="/records/Document/new?owned_by={sref}"' in mine and "pagetree" not in nav and "+ Add under" not in nav
     nav = column(f"/records/WikiPage/{wiki_page['id']}")      # and a wiki page's lists wiki spaces and pages only
     assert f"WikiSpace/{wspace['id']}" in nav and wiki_page["title"] in nav
     assert "DocumentSpace" not in nav and "DocumentFolder" not in nav and "Document/" not in nav
@@ -294,23 +296,23 @@ def test_the_navigator_beside_a_record_draws_the_same_tree_as_the_outline_with_t
     assert code == 200
     nav = _nav(html)
     assert 'class="subnav"' in nav and "pagetree" not in nav and 'class="branch"' not in nav
-    assert nav.count("<script") == 0 and nav.count("<details") >= 5   # a toggle for the spaces list, the space, two folders, one more
+    assert nav.count("<script") == 0 and nav.count("<details") >= 5   # a toggle for each space and folder, and the "+" menus
     # the way to the open record is open, the record is the one marked, and a folder beside the path stays folded
     for ref in (sref, aref, bref):
         assert f'<details data-id="{ref}" open>' in nav, ref
     assert f'<details data-id="DocumentFolder/{other["id"]}">' in nav
     marked = re.findall(r'<div class="ot-row on">.*?</div>', nav, re.S)
-    assert len(marked) == 2 and "ot-space" in marked[0]   # the open space in the list of spaces, then the record in the tree
-    here = marked[1]
+    assert len(marked) == 1 and nav.count("aria-current=page") == 1   # the record in the tree
+    here = marked[0]
     assert f'href="/records/Document/{doc["id"]}"' in here and "aria-current=page" in here and "Hand hygiene policy" in here
-    assert nav.count("aria-current=page") == 2   # in the tree, and in the list of spaces (the open space)
-    # the title is first; the key follows it (shown on hover), and the tooltip has the whole title with the key and state
+    # a row reads as the outline's: the key first and always there, then the title, whose whole words and state are in the tooltip
     key = hub.key_shown(hub.records.read("Document", doc["id"]))
-    assert f'<span class="ot-title">Hand hygiene policy' in nav and f'<span class="key ot-key">{key}</span>' in nav
-    assert f'title="{key} · ' in nav and "Hand hygiene policy and the long title of it that a narrow column must cut" in nav
-    assert nav.index("ot-title") < nav.index("ot-key")
-    # a draft is a dot that says draft; no kind badge on a row of another type, no count
-    assert re.search(r'<span title="Draft" class="loz [a-z]+">Draft</span>', nav) and "badge" not in nav and 'class="ot-n"' not in nav
+    assert f'<span class="key">{key}</span> <span class="ot-title">Hand hygiene policy' in nav and "ot-key" not in nav
+    assert f'title="Hand hygiene policy and the long title of it that a narrow column must cut (Draft) · ' in nav
+    # a draft is the same lozenge as the outline's, with its words; no kind badge on a row of another type
+    assert re.search(r'<span class="loz [a-z]+">Draft</span>', nav) and "badge" not in nav
+    # a folder holds one below it, and says so on the right as the outline does
+    assert '<span class="ot-n" title="1 below">1</span>' in nav
     # the same pieces as the outline: its icons and row classes, so one stylesheet draws both
     assert 'class="ot-name ot-document"' in nav and 'class="ot-name ot-folder"' in nav and 'class="ot-name ot-space"' in nav
     # folders before documents in a folder, as the outline has them
@@ -318,6 +320,6 @@ def test_the_navigator_beside_a_record_draws_the_same_tree_as_the_outline_with_t
     code, html = call(server, "GET", f"/records/Document/{doc['id']}", tok)
     inside = _nav(html).split(f'data-id="{aref}"', 1)[1]
     assert inside.index("Infection control") < inside.index("Aardvark policy")
-    # the "+ New" menu is the one control to make a record; links go through record_href (the app's prefix)
-    assert nav.count('class="menu-pop nav-new"') == 1 and nav.count("<summary class=\"btn subtle\"") == 1
-    assert f'href="/records/Document/new?owned_by={sref}"' in nav
+    # the top "+ New" menu makes a space; each row that takes something has its own "+"; links go through record_href (the prefix)
+    assert nav.count('class="menu-pop nav-new"') == 1 and f'href="/records/Document/new?owned_by={sref}"' in nav
+    assert f'href="/records/DocumentFolder/new?owned_by={bref}" data-modal' in nav

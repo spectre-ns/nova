@@ -11,11 +11,14 @@ Folder base, a page that holds a file, a page) and its words from the record.
 
 from __future__ import annotations
 
-import re
 import urllib.parse
 from html import escape as e
 
 from .. import schema
+
+# Expand all and Collapse all, over any tree (the script wires them: ``outline_assets.OUTLINE_JS``)
+CONTROLS = ('<span class="ot-ctl"><button type="button" class="btn subtle" data-ot="expand">Expand all</button>'
+            '<button type="button" class="btn subtle" data-ot="collapse">Collapse all</button></span>')
 
 # One 16px outline icon per kind, drawn in the current colour (the stylesheet colours each kind).
 ICON = {
@@ -66,24 +69,23 @@ def _hold_mark(gov) -> str:
 
 class Tree:
     """One drawing of nodes (``Hub.outline``'s shape: ``ref``, ``rec``, ``kids``, ``n``) as the folded tree. The outline of
-    spaces and a record page's navigator column draw with this one class, so the two look and behave the same:
-    ``current``: a record's reference, drawn as the one the reader is on, with the nodes above it open; ``nav``: the
-    narrow column beside a record (the key shows quietly, on hover, after the title, and no count), ``flat``: no
-    folding, one row for each node (the list of spaces to switch to); ``adds``: what draws the add links inside a node;
-    ``opened``: references open whether or not the current one is under them; ``primary``: the column's own type, so a
-    record of another type says its type in the tooltip (the icon is by what it is, not which type)."""
+    spaces and a record page's navigator column draw with this one class, so the two look and behave the same: a row is
+    a chevron, the kind's icon, the key, the title (cut with an ellipsis in a narrow column, whole in its tooltip), the
+    state's lozenge and the count below it. ``current``: a record's reference, drawn as the one the reader is on, with
+    the nodes above it open (and it too, when it holds some); ``adds``: given a node, the ways to make a record in it
+    (``(words, address)``), drawn as one "+" menu on the row that has any; ``opened``: references open whether or not the
+    current one is under them."""
 
-    def __init__(self, pages, nodes: list[dict], *, current: str | None = None, nav: bool = False, flat: bool = False,
-                 adds=None, opened: tuple = (), primary: str | None = None):
+    def __init__(self, pages, nodes: list[dict], *, current: str | None = None, adds=None, opened: tuple = ()):
         self.pages, self.hub = pages, pages.hub
         self.spaces, self.kinds = set(self.hub.space_types()), {}
-        self.current, self.nav, self.flat, self.adds, self.primary = current, nav, flat, adds, primary
-        self.keep: set[str] = set(opened)   # the nodes above the current one
+        self.current, self.adds = current, adds
+        self.keep: set[str] = set(opened)   # the nodes above the current one, and the current one
         self.held = self.hub._package_content_types() if self.hub.package_types() else frozenset()   # what a package governs
 
         def above(node: dict, path: tuple) -> bool:
             if node["ref"] == current:
-                self.keep.update(path)
+                self.keep.update(path + ((node["ref"],) if node["kids"] else ()))
                 return True
             return any(above(k, path + (node["ref"],)) for k in node["kids"])
         if current:
@@ -108,34 +110,66 @@ class Tree:
         kind = self.kind(rec)
         title = hub.title(rec)
         key = "" if kind == "space" else pages.key_tag_of(rec, title)   # a space is named, not keyed
-        tip = pages._tree_tip(rec)
-        if self.nav:   # the key follows the title and shows on hover; it is in the tooltip too
-            tip = pages._tree_tip(rec, keyed=bool(key), kind=rec["resourceType"] != self.primary if self.primary else False)
-            key = key.replace('<span class="key">', '<span class="key ot-key">').rstrip() if key else ""
-            before, after = "", key
-        else:
-            before, after = key, ""
+        tip = pages._tree_tip(rec, kind=True)   # a narrow column cuts the title: the whole of it, its state and its kind are here
         here = node["ref"] == self.current
-        count = (f'<span class="ot-n" title="{node["n"]} below">{node["n"]}</span>' if node["n"] and not self.nav else "")
-        loz = _lozenge(pages, rec, rt)
-        if self.nav and loz:   # a dot in the narrow column: say the state on it too
-            loz = loz.replace('<span class="loz', f'<span title="{re.sub(r"<[^>]+>", "", loz)}" class="loz', 1)
+        count = f'<span class="ot-n" title="{node["n"]} below">{node["n"]}</span>' if node["n"] else ""
         return (f'<{tag} class="ot-row{" on" if here else ""}"><span class="ot-chev" aria-hidden="true"></span>'
                 f'<a class="ot-name ot-{kind}" href="{e(pages.record_href(node["ref"]))}"{tip}'
                 f'{" aria-current=page" if here else ""}><svg class="ot-ico" viewBox="0 0 24 24" aria-hidden="true">'
-                f'{ICON[kind]}</svg>{before}<span class="ot-title">{e(title)}</span>{after}</a>'
-                f'{loz}{_hold_mark(gov)}{count}</{tag}>')
+                f'{ICON[kind]}</svg>{key}<span class="ot-title">{e(title)}</span></a>'
+                f'{_lozenge(pages, rec, rt)}{_hold_mark(gov)}{count}</{tag}>')
+
+    def plus(self, node: dict) -> str:
+        """The row's "+": one small menu of what may be made in this node, beside (not inside) the row, so the row's own
+        click only folds it. Shown on hover and focus (always where there is no hover); a ``<details>``, so it works
+        without the script. Nothing for a node that takes nothing."""
+        entries = self.adds(node) if self.adds else []
+        if not entries:
+            return ""
+        name = e(self.hub.title(node["rec"]))
+        return (f'<details class="menu-pop ot-add"><summary class="ot-plus" title="Add to {name}" aria-label="Add to {name}">'
+                f'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary><ul class="ot-menu">'
+                + "".join(f'<li><a href="{e(href)}" data-modal>{e(words)}</a></li>' for words, href in entries)
+                + '</ul></details>')
 
     def draw(self, node: dict, above=None) -> str:
         kind = self.kind(node["rec"])
         gov = self.governs(node, above) if self.held else None
-        if self.flat or (not node["kids"] and kind not in ("space", "folder")):   # nothing under it: no toggle
-            return f'<li class="ot-node ot-leaf">{self.row(node, "div", gov)}</li>'
-        inner = ("".join(self.draw(k, gov or above) for k in node["kids"]) or '<li class="ot-empty">Nothing here yet</li>') \
-            + (self.adds(node) if self.adds else "")
+        if not node["kids"] and kind not in ("space", "folder"):   # nothing under it: no toggle
+            return f'<li class="ot-node ot-leaf">{self.row(node, "div", gov)}{self.plus(node)}</li>'
+        inner = "".join(self.draw(k, gov or above) for k in node["kids"]) or '<li class="ot-empty">Nothing here yet</li>'
         opened = " open" if node["ref"] in self.keep else ""
         return (f'<li class="ot-node ot-{kind}"><details data-id="{e(node["ref"])}"{opened}>'
-                f'{self.row(node, "summary", gov)}<ul class="ot-list">{inner}</ul></details></li>')
+                f'{self.row(node, "summary", gov)}<ul class="ot-list">{inner}</ul></details>{self.plus(node)}</li>')
+
+
+def adder(pages, me, kinds: list[str], *, by_owner: bool = True):
+    """What ``Tree`` offers on a row: ``adds(node)`` gives ``(words, address)`` for each of ``kinds`` the member may make
+    in that node, so the new record lands there: owned by it (``?<owner field>=<ref>``, in a tree of spaces) or under
+    it (``?parent=<ref>``, in a tree of pages). The same links the record page's own buttons make."""
+    hub = pages.hub
+    makers: dict[str, bool] = {}   # whether the member may make a record of a type, asked once
+
+    def adds(node: dict) -> list[tuple[str, str]]:
+        out = []
+        for t in kinds:
+            rt = hub.record_type(t)
+            if rt is None or not (pages._owned_in(rt, node["rec"]) if by_owner else pages._sits_under(rt, node["rec"])):
+                continue
+            if t not in makers:
+                makers[t] = pages._may_create(me, t)
+            if makers[t]:
+                field = rt.owner["field"] if by_owner else "parent"
+                out.append((f"New {pages._lower(rt.label)}", f"/records/{t}/new?{field}={urllib.parse.quote(node['ref'])}"))
+        return out
+    return adds
+
+
+def counted(nodes: list[dict]) -> list[dict]:
+    """The nodes with ``n`` set to how many records are below each, to the bottom (``Hub.outline`` does it for its own)."""
+    for n in nodes:
+        n["n"] = sum(1 + k["n"] for k in counted(n["kids"]))
+    return nodes
 
 
 def nodes_of_rows(pages, rows: list[tuple[int, dict]]) -> list[dict]:
@@ -165,31 +199,12 @@ def outline_html(pages, me, nodes: list[dict], space_type: str, *, current: str 
     is put on them as on every other page."""
     hub = pages.hub
     label = hub.record_type(space_type).plural or space_type
-    makers: dict[str, bool] = {}   # whether the member may make a record of a type, asked once
-
-    def adds(node: dict) -> str:
-        """What a person may make in this space, folder or page: the add links the navigator has (``?owned_by=<ref>``),
-        so the new one lands here."""
-        out = []
-        for t in hub.outline_kinds(space_type):
-            rt = hub.record_type(t)
-            if not pages._owned_in(rt, node["rec"]):
-                continue
-            if t not in makers:
-                makers[t] = pages._may_create(me, t)
-            if makers[t]:
-                out.append(f'<a class="btn subtle" href="/records/{e(t)}/new?{e(rt.owner["field"])}='
-                           f'{e(urllib.parse.quote(node["ref"]))}" data-modal aria-label="New {e(pages._lower(rt.label))} in '
-                           f'{e(hub.title(node["rec"]))}">+ New {e(pages._lower(rt.label))}</a>')
-        return f'<li class="ot-add">{"".join(out)}</li>' if out else ""
     if not nodes:
         return f'<p class="muted">No {e(pages._lower(label))} yet.</p>'
-    tree = Tree(pages, nodes, current=current, adds=adds)
+    tree = Tree(pages, nodes, current=current, adds=adder(pages, me, hub.outline_kinds(space_type)))
     some = any(n["kids"] or tree.kind(n["rec"]) in ("space", "folder") for n in nodes)
     bar = ('<div class="ot-bar"><span class="ot-sum">'
            f'{len(nodes)} {e(pages._lower(label if len(nodes) != 1 else (hub.record_type(space_type).label or label)))}'
-           '</span><span class="ot-ctl">'
-           '<button type="button" class="btn subtle" data-ot="expand">Expand all</button>'
-           '<button type="button" class="btn subtle" data-ot="collapse">Collapse all</button></span></div>') if some else ""
+           f'</span>{CONTROLS}</div>') if some else ""
     return (f'<div class="otree ot-still" data-tree="{e(space_type)}">{bar}'
             f'<ul class="ot-list ot-top" aria-label="{e(label)}">{"".join(tree.draw(n) for n in nodes)}</ul></div>')

@@ -5878,7 +5878,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 inside = refof(r) == top
             if inside and d > 0:
                 tree.append((d - 1, r))
-        return {"label": rt.navigator["tops"], "type": rtype, "tops": tops, "top": top, "tree": tree, "open": keep}
+        return {"label": rt.navigator["tops"], "type": rtype, "tops": tops, "top": top, "tree": tree, "open": keep,
+                "rows": rows}
 
     def _navigator_host(self, rt: schema.RecordType, hosts: list):
         """Which of the types that give a tree's tops gives them for a page of ``rt``. A tree may hold several families of
@@ -5908,7 +5909,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _space_navigator(self, member: dict, rt, rtype: str, ref: str | None, rows: list, above: list[dict],
                          space_types: list[str], keep: set) -> dict:
         """The navigator of a tree whose pages are owned by spaces: the spaces the member may read, then the pages of
-        the open space (a page's space is its top page's owner, up its owner chain)."""
+        the open space (a page's space is its top page's owner, up its owner chain), and in ``branches`` the pages of
+        every space the member may read."""
         refof = lambda r: f"{r['resourceType']}/{r['id']}"
         tops = [self.redact(member, r) for t in space_types if self.may_read(member, t)
                 for r in self.records.search(t, limit=None, **self._reach_arg(member, [t]))]
@@ -5920,14 +5922,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         elif ref:
             root = refof(above[0]) if above else ref
             top = next((o for o in self.owner_chain(self.records.read(*root.split("/", 1))) if o in known), None)
-        tree, mine = [], False
+        branches: dict[str, list] = {}   # each space's pages, as the rows of the tree give them: the whole tree is drawn
+        mine = None
         for d, r in rows:
             if d == 0:
-                mine = self.direct_owner(r) == top if top else False
-            if mine:
-                tree.append((d, r))
-        return {"label": rt.navigator["tops"], "type": rtype, "tops": tops, "top": top, "tree": tree, "open": keep,
-                "spaces": True}
+                mine = self.direct_owner(r)
+            if mine in known:
+                branches.setdefault(mine, []).append((d, r))
+        return {"label": rt.navigator["tops"], "type": rtype, "tops": tops, "top": top, "tree": branches.get(top, []),
+                "branches": branches, "open": keep, "spaces": True}
 
     def _member_ids(self) -> set[str]:
         return set(self.db.members.distinct("_id"))
