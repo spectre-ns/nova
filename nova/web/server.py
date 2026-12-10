@@ -3297,13 +3297,9 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                         f'<td>{len(wf.steps)}</td><td>{agents}</td><td>{e(", ".join(wf.starters))}'
                         f'{"<div class=muted>on " + e(wf.event) + "</div>" if wf.event else ""}</td>'
                         f'<td><a href="/workflows/{e(wf.id)}/edit">Edit</a></td></tr>')
-        skills = "".join(f'<details class="card"><summary><b>{e(s.title)}</b> <code>{e(s.id)}</code></summary>'
-                         f'<pre class="wrap">{e(s.instructions)}</pre>{self._values({f["name"]: f["type"] for f in s.output})}'
-                         f'</details>' for s in (self.hub.pack.all_skills().values() if self.hub.pack else []))
         body = (f'<p class="muted">How this organization works, written down. Anyone may propose a change; a policy owner who '
                 f'did not write it approves it, and every approval is signed.</p><table class="list"><tr><th>Workflow</th>'
-                f'<th>Version</th><th>Steps</th><th>Agent steps</th><th>Started by</th><th></th></tr>{"".join(rows)}</table>'
-                f'<h2>Skills agents can be given</h2>{skills}')
+                f'<th>Version</th><th>Steps</th><th>Agent steps</th><th>Started by</th><th></th></tr>{"".join(rows)}</table>')
         return self.layout(req, "Workflows", body, crumbs=[("/", "Organization"), ("", "Workflows")],
                            actions='<a class="btn" href="/workflows/new">Create workflow</a>' + self.bpmn_import_form())
 
