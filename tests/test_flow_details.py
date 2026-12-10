@@ -17,12 +17,12 @@ from nova.hub import Invalid
 from nova.web.server import App
 from test_projects import INSTALLER
 
-PACK = str(Path(__file__).parent / "packs" / "accounting")
+PACK = str(Path(__file__).parent / "packs" / "office")
 
 
 @pytest.fixture
 def firm(monkeypatch):
-    """The accounting firm with projects, github and the documents module, and a project assistant (an agent that holds
+    """The consulting office with projects, github and the documents module, and a project assistant (an agent that holds
     project-management-assistant and has the skill that drafts a breakdown) beside Lee, the lead."""
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
 

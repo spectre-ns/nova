@@ -1,4 +1,4 @@
-"""The core is organization-agnostic: an accounting organization runs on it with no medical code."""
+"""The core is organization-agnostic: a consulting office runs on it with no medical code."""
 
 from pathlib import Path
 
@@ -9,37 +9,37 @@ from conftest import quiet, snapshot_hub
 from nova.agents.runner import run_all_local
 from nova.hub import Denied
 
-PACK = str(Path(__file__).parent / "packs" / "accounting")
+PACK = str(Path(__file__).parent / "packs" / "office")
 
 
 @pytest.fixture
 def firm(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    return snapshot_hub("accounting", PACK, lambda h: h.install(PACK))
+    return snapshot_hub("office", PACK, lambda h: h.install(PACK))
 
 
-def test_an_accounting_organization_files_a_return(firm):
+def test_a_consulting_office_issues_a_report(firm):
     lee, kim = firm.member("lee"), firm.member("kim")
     client = firm.create_record(kim, "Client", {"name": [{"text": "Avery Boudreau"}]})
-    for kind, amount in (("T4", 52000), ("T5", 310.5)):
-        firm.create_record(lee, "TaxSlip", {"client": {"reference": f"Client/{client['id']}"}, "kind": kind,
+    for kind, amount in (("design", 120), ("review", 30.5)):
+        firm.create_record(lee, "TimeEntry", {"client": {"reference": f"Client/{client['id']}"}, "kind": kind,
                                             "amount": amount})
-    run = firm.engine.start(kim, "personal-return", record=f"Client/{client['id']}", inputs={"year": 2026})
+    run = firm.engine.start(kim, "client-report", record=f"Client/{client['id']}", inputs={"year": 2026})
     run_all_local(firm, log=quiet)
     r = firm.engine.run(run["id"])
-    assert r["steps"]["prepare"]["by"] == "prep-agent" and r["ctx"]["prepare"]["income"] == 52310.5
+    assert r["steps"]["prepare"]["by"] == "report-agent" and r["ctx"]["prepare"]["hours"] == 150.5
     # the agent's sponsor was told about its medium-risk work
     assert any(i["kind"] == "notice" for i in firm.engine.inbox(lee))
-    # reception may not read tax data, so it neither sees the chart's slips nor the agent's draft
+    # reception may not read work records, so it neither sees the chart's time entries nor the agent's draft
     with pytest.raises(Denied):
-        firm.read_record(kim, f"TaxSlip/{firm.records.search('TaxSlip')[0]['id']}")
+        firm.read_record(kim, f"TimeEntry/{firm.records.search('TimeEntry')[0]['id']}")
     review = firm.db.items.find_one({"run_id": run["id"], "step_id": "review"}, sort="n")["id"]
-    firm.engine.complete(lee, review, {"income": 52310.5, "summary": "checked"})
+    firm.engine.complete(lee, review, {"hours": 150.5, "summary": "checked"})
     sign = firm.db.items.find_one({"run_id": run["id"], "step_id": "sign"}, sort="n")["id"]
-    assert not firm.engine.eligibility(firm.member("prep-agent"), firm.engine.item(sign))[0]
-    firm.engine.decide(lee, sign, "file", "")
+    assert not firm.engine.eligibility(firm.member("report-agent"), firm.engine.item(sign))[0]
+    firm.engine.decide(lee, sign, "issue", "")
     assert firm.records.search("Invoice")[0]["subject"]["reference"] == f"Client/{client['id']}"
-    assert firm.file_of(lee, f"Client/{client['id']}")["classes"].keys() >= {"tax", "billing"}
+    assert firm.file_of(lee, f"Client/{client['id']}")["classes"].keys() >= {"work", "billing"}
     assert firm.track.verify()["ok"]
 
 
@@ -58,8 +58,8 @@ def test_its_web_pages_say_clients(firm):
 
 
 # --------------------------------------------------------------------------------- the core's base types
-def test_a_firm_books_a_meeting_through_the_core(firm):
-    """Meeting extends the core's Booking: the core's calendar and booking.book keep it, knowing nothing of firms."""
+def test_an_office_books_a_meeting_through_the_core(firm):
+    """Meeting extends the core's Booking: the core's calendar and booking.book keep it, knowing nothing of offices."""
     from nova.engine import act_booking_book, bookings
     kim = firm.member("kim")
     client = firm.create_record(kim, "Client", {"name": [{"text": "Avery Boudreau"}], "email": "a@example.com"})
@@ -67,9 +67,9 @@ def test_a_firm_books_a_meeting_through_the_core(firm):
     assert firm.title(client) == "Avery Boudreau · a@example.com" and firm.subject_types() == {"Client"}
     assert firm.project(client) == {"name": "Avery Boudreau", "identifier": None, "contact": "a@example.com"}
     run = {"id": None, "record": ref}
-    made = act_booking_book(firm.engine, run, None, {"slot": "2027-04-06T10:00|lee", "reason": "T1 review"}, kim)
+    made = act_booking_book(firm.engine, run, None, {"slot": "2027-04-06T10:00|lee", "reason": "Kickoff meeting"}, kim)
     meeting = firm.records.read(*made["reference"].split("/", 1))
-    assert meeting["client"] == {"reference": ref} and meeting["staff"] == ["lee"] and meeting["reason"] == "T1 review"
+    assert meeting["client"] == {"reference": ref} and meeting["staff"] == ["lee"] and meeting["reason"] == "Kickoff meeting"
     [b] = bookings(firm, since="2027-04-06")
     assert b["type"] == "Meeting" and b["with"] == ["lee"] and b["subject"] == ref and not b["cancelled"]
     with pytest.raises(ValueError, match="taken in the meantime"):
@@ -114,15 +114,15 @@ def test_a_module_reference_to_subject_takes_the_organizations_subjects(firm):
                         'target = ["Subject"]\n', catalog=firm)
     kim = firm.member("kim")
     client = firm.create_record(kim, "Client", {"name": [{"text": "Avery Boudreau"}]})
-    slip = firm.create_record(firm.member("lee"), "TaxSlip", {"kind": "T4", "amount": 1})
+    entry = firm.create_record(firm.member("lee"), "TimeEntry", {"kind": "design", "amount": 1})
     ok = {"about": {"reference": f"Client/{client['id']}"}}
     assert schema.validate(capa, ok, is_a=firm.is_a) == []
-    assert schema.validate(capa, {"about": {"reference": f"TaxSlip/{slip['id']}"}}, is_a=firm.is_a)
-    assert firm.concrete(["Subject", "TaxSlip"]) == ["Client", "TaxSlip"]
+    assert schema.validate(capa, {"about": {"reference": f"TimeEntry/{entry['id']}"}}, is_a=firm.is_a)
+    assert firm.concrete(["Subject", "TimeEntry"]) == ["Client", "TimeEntry"]
 
 
 def test_an_organization_without_a_portal_has_none(firm):
-    """``[portal]`` is a pack's choice: a firm that sets none loads, and has no portal to serve."""
+    """``[portal]`` is a pack's choice: an office that sets none loads, and has no portal to serve."""
     from nova.portal import Portal, check_config
     assert firm.pack.portal == {} and check_config(firm.pack) == []
     with pytest.raises(ValueError, match="no \\[portal\\]"):
@@ -133,7 +133,7 @@ def test_an_organization_without_a_portal_has_none(firm):
 
 
 def test_every_record_the_core_reads_keeps_the_contract(firm, hub):
-    """What the core reads of a pack's record (its projection) fits the base type's Avro schema, in both packs."""
+    """What the core reads of a pack's record (its projection) fits the base type's Avro schema, in both organizations."""
     from nova import contract
     from nova.engine import act_booking_book
     kim = firm.member("kim")
@@ -178,7 +178,7 @@ def test_a_pack_for_another_contract_is_refused(tmp_path):
 
 
 def test_a_reference_to_subject_is_picked_by_the_clients_title(firm):
-    """A field written against the core's Subject offers the firm's clients, and takes one typed as shown."""
+    """A field written against the core's Subject offers the office's clients, and takes one typed as shown."""
     from nova import schema
     from nova.web.server import App
     app = App(firm, dev=True)

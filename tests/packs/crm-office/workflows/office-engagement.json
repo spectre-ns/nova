@@ -1,0 +1,49 @@
+{
+  "id": "office-engagement",
+  "title": "Accept an engagement",
+  "record": "Engagement",
+  "summary": "A partner decides whether the office takes the engagement on.",
+  "trigger": {
+    "starters": ["partner"]
+  },
+  "start": {
+    "to": "acceptance"
+  },
+  "state": [
+    {
+      "id": "acceptance",
+      "label": "To accept",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "accept",
+          "title": "Accept the engagement",
+          "kind": "task",
+          "role": "partner",
+          "persons_only": true,
+          "fields": [
+            {
+              "name": "decision_note",
+              "label": "Why the office takes it on",
+              "type": "text",
+              "required": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "accepted",
+      "label": "Accepted",
+      "tone": "done"
+    }
+  ],
+  "edge": [
+    {
+      "id": "accepted",
+      "label": "Accept",
+      "from": "acceptance",
+      "to": "accepted"
+    }
+  ]
+}

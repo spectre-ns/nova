@@ -1,4 +1,4 @@
-"""The github module, installed on the accounting firm with projects: pull requests of two repositories (openteams/web, on
+"""The github module, installed on the consulting office with projects: pull requests of two repositories (openteams/web, on
 the project WEB whose issues walk a review; openteams/ops, on OPS whose issues walk the simple flow) read through a fake of
 GitHub's API, linked to stories by their keys, and followed: a story moves only by its own project's workflow. The fake
 (tests/fake_github.py) takes the place of the hub's outside client; the module's own code runs as it does at an organization."""
@@ -17,7 +17,7 @@ from nova.hub import Invalid, member_ref
 from test_projects import INSTALLER, issue, project, do
 
 ROOT = Path(__file__).parent.parent
-ACCOUNTING = str(Path(__file__).parent / "packs" / "accounting")
+OFFICE = str(Path(__file__).parent / "packs" / "office")
 T0 = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
 WEB, OPS = "openteams/web", "openteams/ops"
 TOKENS = {"GITHUB_READ_TOKEN": "ghp_readtokenvalue", "GITHUB_WRITE_TOKEN": "ghp_writetokenvalue",
@@ -26,7 +26,7 @@ SETTINGS = {"github": {"read_env": "GITHUB_READ_TOKEN", "write_env": "GITHUB_WRI
                        "repo": [{"name": WEB, "project": "WEB"}, {"name": OPS, "project": "OPS"}],
                        "logins": {"ethan-b": "kim", "dana-r": "ana", "lee-l": "lee"}}}
 # the firm runs the wiki and projects, and its overlay attaches GitHub with these settings
-PACK = overlay_on(ACCOUNTING, ["wiki", "project-management"], SETTINGS)
+PACK = overlay_on(OFFICE, ["wiki", "project-management"], SETTINGS)
 
 
 def built(monkeypatch):

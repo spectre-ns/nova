@@ -156,11 +156,11 @@ def test_a_files_hash_is_on_the_track_only_for_those_who_read_what_it_was_added_
 # ------------------------------------------------------------------------------------------- a guard fails closed
 GUARD = '''
 
-def guard_income(values, ctx):
-    return ["income may not be over 1000"] if float(values.get("income") or 0) > 1000 else []
+def guard_hours(values, ctx):
+    return ["hours may not be over 1000"] if float(values.get("hours") or 0) > 1000 else []
 
 
-GUARDS = {"accounting-return-prep": guard_income}
+GUARDS = {"office-report-prep": guard_hours}
 '''
 
 
@@ -171,39 +171,39 @@ def test_an_answer_is_not_taken_unchecked_while_the_code_that_checks_it_waits_fo
     import shutil
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    copy = tmp_path / "overlays" / "accounting"
-    shutil.copytree(ROOT / "tests" / "packs" / "accounting", copy, ignore=shutil.ignore_patterns("__pycache__"))
+    copy = tmp_path / "overlays" / "office"
+    shutil.copytree(ROOT / "tests" / "packs" / "office", copy, ignore=shutil.ignore_patterns("__pycache__"))
     code = copy / "scripts" / "standins.py"
     code.write_text(code.read_text() + GUARD)
     state = tmp_path / "state"
     Hub(state, pack=str(copy)).install(str(copy))
 
-    def a_return(hub, name):
+    def a_report(hub, name):
         client = hub.create_record(M(hub, "kim"), "Client", {"name": [{"text": name}]})
-        run = hub.engine.start(M(hub, "kim"), "personal-return", record=f"Client/{client['id']}", inputs={"year": 2026})
+        run = hub.engine.start(M(hub, "kim"), "client-report", record=f"Client/{client['id']}", inputs={"year": 2026})
         return run, hub.db.items.find_one({"run_id": run["id"], "step_id": "prepare"})["id"]
 
     hub = Hub(state)
-    agent = M(hub, "prep-agent")
-    assert hub.pack_problem is None and "accounting-return-prep" in hub.pack.guards
-    first, item = a_return(hub, "Avery")
+    agent = M(hub, "report-agent")
+    assert hub.pack_problem is None and "office-report-prep" in hub.pack.guards
+    first, item = a_report(hub, "Avery")
     with pytest.raises(Invalid, match="does not pass"):
-        hub.engine.complete(agent, item, {"income": 52000, "summary": "over the line"})
-    hub.engine.complete(agent, item, {"income": 900, "summary": "within the line"})  # on to the partner's review
-    waiting, item = a_return(hub, "Blake")
+        hub.engine.complete(agent, item, {"hours": 52000, "summary": "over the line"})
+    hub.engine.complete(agent, item, {"hours": 900, "summary": "within the line"})  # on to the partner's review
+    waiting, item = a_report(hub, "Blake")
 
     code.write_text(code.read_text() + "\n# a newer image ships a newer script\n")
     hub = Hub(state)
-    agent = M(hub, "prep-agent")
-    assert hub.pack_problem and hub.pack.guards == {}  # the changed code is not run
+    agent = M(hub, "report-agent")
+    assert hub.pack_problem and "office-report-prep" not in hub.pack.guards  # the changed code is not run (the crm module's own, unchanged, still is)
     with pytest.raises(Invalid, match="cannot be checked"):
-        hub.engine.complete(agent, item, {"income": 52000, "summary": "over the line"})
+        hub.engine.complete(agent, item, {"hours": 52000, "summary": "over the line"})
     with pytest.raises(Invalid, match="cannot be checked"):
-        hub.engine.complete(agent, item, {"income": 900, "summary": "nothing checks this either"})
+        hub.engine.complete(agent, item, {"hours": 900, "summary": "nothing checks this either"})
     assert hub.engine.run(waiting["id"])["steps"]["prepare"]["state"] != "done"
     # the partner's review has no skill, so no guard: it never depended on that code
     review = hub.db.items.find_one({"run_id": first["id"], "step_id": "review", "kind": "task"})
-    hub.engine.complete(M(hub, "lee"), review["id"], {"income": 900, "summary": "agreed"})
+    hub.engine.complete(M(hub, "lee"), review["id"], {"hours": 900, "summary": "agreed"})
     assert hub.engine.run(first["id"])["steps"]["review"]["state"] == "done"
 
 
