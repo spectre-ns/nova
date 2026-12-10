@@ -38,7 +38,7 @@ from .store import ASC
 _STEP_ACTIONS = ["run.started", "run.completed", "run.cancelled", "run.stopped", "step.activated", "step.done",
                  "step.skipped", "step.waiting", "step.failed", "step.withdrawn", "step.timed_out", "step.retried",
                  "step.queued", "step.started", "item.claimed", "item.completed", "item.held", "item.released",
-                 "item.escalated", "gate.decided", "action.ran", "item.answer_refused"]
+                 "item.escalated", "item.asked_again", "gate.decided", "action.ran", "item.answer_refused"]
 _OWN_ACTIONS = ["record.created", "record.updated", "record.transitioned", "record.signed"]
 _GOING = ("queued", "running")
 LIVE_FOR = 600  # seconds an agent's open work, or a message waiting to be sent, keeps the page asking for news
@@ -80,6 +80,8 @@ class JourneyMixin:
                      "error", "thoughts"}
                   | {"kind": "edit", "at", "by", "changed", "unread", "comment", "placed" (drags in a row: how many)}
                   | {"kind": "signature", "at", "by", "meaning"}
+                  | {"kind": "handover", "what": "passed" | "asked-again", "title", "at", "by", "note"}
+                    (an agent passed the work up to people, or a person sent it back to the agent: in their place in time)
                   | {"kind": "note", "what": "began" | "finished" | "cancelled" | "stopped", "title", "by", "why",
                      "at", "again"}
                   | {"kind": "fold", "what": "step" | "change" | "not-needed", "count", "classes", "titles"}
@@ -641,6 +643,14 @@ class _Journey:
                                           "classes": " and ".join(missing), "titles": []}))
             return
         withheld = bool(self.view.run_withheld(run)) or self.view.run_names_kept(run)  # (a run naming what is kept)
+        for ev in evs:  # work passed up to people, and sent back to the agent: said where it happened
+            if ev["action"] in ("item.escalated", "item.asked_again"):
+                note = (ev.get("data") or {}).get("note")
+                where_said = self.stage_at(stages, ev["seq"])
+                where_said["_lines"].append((ev["seq"], {
+                    "kind": "handover", "what": "passed" if ev["action"] == "item.escalated" else "asked-again",
+                    "title": step.title or sid, "at": ev["at"], "by": self.who(ev["actor"], ev.get("actor_kind")),
+                    "note": note if isinstance(note, str) and note and not withheld else None}))
         thoughts = [] if withheld else self.thought_lines(self.thoughts.get((run["id"], sid)) or [])
         opened = next((e for e in evs if e["action"] in ("step.activated", "step.waiting", "step.queued")), first)
         claimed = next((e for e in reversed(evs) if e["action"] == "item.claimed"), None)

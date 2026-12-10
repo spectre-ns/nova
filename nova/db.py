@@ -154,7 +154,7 @@ SHAPES = {
                     "asked_again"),
     "events": ("seq", "seq at actor actor_kind action subject run_id cause data prev hash signature mac"),
     # what an agent's model thought before it answered a step, one attempt each (Engine.think): beside the track
-    "thoughts": ('"item:attempt"', "item run_id step_id member attempt model text cut started_at at end tick"),
+    "thoughts": ('"item:attempt"', "item run_id step_id member attempt claim model text cut started_at at end tick"),
     "outbox": ("id", "id at channel recipient subject body run_id sent_by status classes purpose claimed_by "
                      "claimed_at done_at done_by note escalated address files"),
     # the portal

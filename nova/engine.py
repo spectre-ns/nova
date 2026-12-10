@@ -4049,6 +4049,14 @@ class Engine:
         if model is not None and (not isinstance(model, str) or len(model) > 200):
             raise Invalid("model names the model, in at most 200 characters")
         text, cut = kept(text)
+        # a runner counts its attempts from 1 each time it takes the item, and an item may be taken again (passed up to
+        # people, then asked again): this take's attempts follow the ones already kept, beside them, not over them
+        taken = next(iter(self.hub.db.events.find({"subject": f"item:{item_id}", "action": "item.claimed"},
+                                                  sort=[("seq", -1)], limit=1)), None)
+        claim = (taken or {}).get("seq") or 0
+        before = max([t["attempt"] for t in self.hub.db.thoughts.find({"item": item_id}) if t.get("claim") != claim],
+                     default=0)
+        attempt += before
         tid, now = f"{item_id}:{attempt}", utcnow()
         fields = {"text": text, "cut": cut, "at": now, "end": end, "tick": time.time_ns()}
         if model:
@@ -4056,7 +4064,8 @@ class Engine:
         n = self.hub.db.thoughts.update(
             {"_id": tid, "end": None},
             {"$set": fields, "$setOnInsert": {"item": item_id, "run_id": item["run_id"], "step_id": item["step_id"],
-                                              "member": member["id"], "attempt": attempt, "started_at": now}},
+                                              "member": member["id"], "attempt": attempt, "claim": claim,
+                                              "started_at": now}},
             upsert=self.hub.db.thoughts.get(tid) is None)
         if not n:
             raise Invalid("that attempt's thinking has ended")
