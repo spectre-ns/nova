@@ -1,0 +1,277 @@
+"""Making a tree again (dms lib/folders.py ``copy_tree``, reached through Use this template and Make a template from this
+folder): a template's last released revision into a document package, or a folder into a new draft template. What is made is
+new (a draft with the same file, its own key, no document number) and says what it was made from; a retry makes nothing
+twice; nothing it is given raises, its gaps come back in words. Every file here is a few bytes built in code."""
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from conftest import M, snapshot_onto
+from dmstree import (NOVA, build_dms, content_type_of, decide, doc, folder, from_folder, lib, link, office, output_of, pdf,
+                     proposal_template, read, ref, release, space, status, target, template, tree_of, use)
+from nova import pack as packmod
+
+
+@pytest.fixture
+def dms(hub):
+    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    return hub
+
+
+def blob_of(h, r: str) -> str:
+    return read(h, r)["file"]["blob"]
+
+
+def released(h) -> dict:
+    t = proposal_template(h)
+    release(h, t["template"])
+    return t
+
+
+def test_use_makes_the_tree_again_in_the_same_order_as_new_drafts_with_the_same_files(dms):
+    h = dms
+    t = released(h)
+    run, got = use(h, t["template"])
+    pkg = got["package"]
+    assert got["gaps"] == [] and got["folders"] == 3 and got["documents"] == 5 and got["revision"] == 1
+    assert h.engine.run(run["id"])["status"] == "completed"
+    made = tree_of(h, pkg)
+    assert set(made) == {("Volume 1",), ("Volume 1", "Annexes"), ("Volume 2",), ("Cover letter",), ("Volume 1", "Technical volume"),
+                         ("Volume 1", "Annexes", "Annex A"), ("Volume 2", "Cost volume"), ("Volume 2", "Notes")}
+    annex, tech = made[("Volume 1", "Annexes", "Annex A")], made[("Volume 1", "Technical volume")]
+    assert annex["file"]["blob"] == blob_of(h, t["annex"]) and annex["file"]["name"] == "Annex.pdf"   # shared bytes, as filed
+    assert tech["file"]["blob"] == blob_of(h, t["tech"])
+    assert made[("Volume 2", "Notes")]["body"] == "Only words, no file." and "file" not in made[("Volume 2", "Notes")]
+    for rec in made.values():
+        if rec["resourceType"] == "Document":
+            assert rec["status"] == "draft" and rec["keeper"] == "sam" and not rec.get("number")
+    # each says what it was made from: a reference, never a pin
+    assert target(tech["made_from"]) == t["tech"] and "version" not in tech["made_from"]
+    assert tech["made_from_version"] == h.record_version(t["tech"])
+    assert target(made[("Volume 1", "Annexes")]["made_from"]) == t["deep"]
+    assert "TPL-" in tech["change_summary"] and "revision 1" in tech["change_summary"]
+    # the package knows which revision it was made from; the template is untouched; its documents are not walked on their own
+    rec = read(h, pkg)
+    assert target(rec["made_from"]) == t["template"] and rec["made_from_revision"] == 1 and rec["keeper"] == "sam"
+    assert status(h, t["template"]) == "released" and status(h, pkg) == "drafting"
+    assert h.package_of(annex).ref == pkg
+
+
+def test_a_dotx_becomes_a_docx_draft_and_an_xltx_an_xlsx_draft_still_to_fill_and_the_rest_as_it_is(dms):
+    h = dms
+    t = released(h)
+    _, got = use(h, t["template"])
+    made = tree_of(h, got["package"])
+    cover, cost = made[("Cover letter",)], made[("Volume 2", "Cost volume")]
+    assert cover["file"]["name"] == "Cover letter.docx" and cover["file"]["contentType"].endswith("wordprocessingml.document")
+    assert cost["file"]["name"] == "Cost.xlsx" and cost["file"]["contentType"].endswith("spreadsheetml.sheet")
+    assert cover["to_fill"] is True and cost["to_fill"] is True
+    assert sorted(got["to_fill"]) == sorted(f"Document/{r['id']}" for r in (cover, cost))
+    flipped = h.db.get_file(cover["file"]["blob"])[0]
+    assert "wordprocessingml.document.main+xml" in content_type_of(flipped)
+    assert "template.main+xml" not in content_type_of(flipped)
+    assert "template.main+xml" in content_type_of(h.db.get_file(blob_of(h, t["cover"]))[0])   # the template's own file is as it was
+    assert "spreadsheetml.sheet.main+xml" in content_type_of(h.db.get_file(cost["file"]["blob"])[0])
+    assert not made[("Volume 1", "Technical volume")].get("to_fill") and not made[("Volume 1", "Annexes", "Annex A")].get("to_fill")
+    # the same template used twice flips to the same bytes
+    _, again = use(h, t["template"], "Twice")
+    assert tree_of(h, again["package"])[("Cover letter",)]["file"]["blob"] == cover["file"]["blob"]
+
+
+def test_use_reads_the_last_released_revision_even_while_a_new_one_is_drafted_or_in_review(dms):
+    h = dms
+    t = released(h)
+    h.update_record(M(h, "sam"), t["template"], {"status": "draft"})                       # Revise
+    h.update_record(M(h, "sam"), t["tech"], {"title": "Technical volume, next revision"})   # the next revision's work
+    h.update_record(M(h, "sam"), t["vol2"], {"title": "Volume Two"})
+    extra = doc(h, "sam", "Added in the draft", t["vol1"], ("Added.pdf", pdf("added")))
+    _, got = use(h, t["template"], "While it is a draft")                                   # the revision released is what is used
+    made = tree_of(h, got["package"])
+    assert ("Volume 1", "Technical volume") in made and ("Volume 2",) in made and got["revision"] == 1
+    assert not any("Added" in k[-1] or "next revision" in k[-1] for k in made)
+    h.update_record(M(h, "sam"), t["template"], {"status": "review"})
+    _, in_review = use(h, t["template"], "While it is in review")
+    assert ("Volume 1", "Technical volume") in tree_of(h, in_review["package"]) and in_review["revision"] == 1
+    decide(h, t["template"], "approve")
+    _, after = use(h, t["template"], "After the second release")
+    made3 = tree_of(h, after["package"])
+    assert after["revision"] == 2 and ("Volume 1", "Technical volume, next revision") in made3 and ("Volume Two",) in made3
+    assert ("Volume 1", read(h, ref(extra))["title"]) in made3
+
+
+def test_a_template_with_no_released_revision_is_refused_in_words_before_anything_is_made(dms):
+    h = dms
+    t = proposal_template(h)                                 # still a draft
+    from nova.hub import Invalid
+    with pytest.raises(Invalid) as e:
+        use(h, t["template"])
+    assert "no released revision" in " ".join(e.value.problems)
+    assert h.records.search("DocumentPackage", limit=None) == []
+    # the action itself never raises for it: the package is made empty and the gap is named
+    got = lib(h).copy_tree(h, M(h, "sam"), t["template"], ref(h.create_record(M(h, "sam"), "DocumentPackage", {
+        "title": "Empty", "owned_by": link(space(h, "W")), "keeper": "sam"})), keeper="sam", mode="use")
+    assert got["made"] == [] and len(got["gaps"]) == 1 and "no released revision" in got["gaps"][0]
+
+
+def test_from_folder_makes_a_draft_template_of_a_three_level_tree_in_any_status_and_leaves_the_folder_alone(dms):
+    h = dms
+    work = space(h, "Past proposals")
+    top = folder(h, "rana", "Past proposal", work)
+    a = folder(h, "rana", "Technical", top)
+    b = folder(h, "rana", "Annexes", a)
+    docs = {
+        "cover": doc(h, "rana", "Cover letter", top, ("Cover.docx", office("docx", "cover")), number="PR-1"),
+        "tech": doc(h, "rana", "Technical volume", a, ("Technical.docx", office("docx", "tech"))),
+        "pdf": doc(h, "rana", "Instructions", b, ("Instructions.pdf", pdf("rules"))),
+        "cost": doc(h, "rana", "Cost volume", a, ("Cost.xlsx", office("xlsx", "cost"))),
+    }
+    h.create_record(NOVA, "Document", {"title": "A released one", "owned_by": link(b), "parent": link(b), "status": "released",
+                                       "revision": 3, "number": "SOP-14", "keeper": "rana", "body": "Words.",
+                                       "file": h.add_file(NOVA, "Document", pdf("released"), "Released.pdf", "application/pdf")})
+    h.update_record(M(h, "rana"), ref(docs["tech"]), {"status": "review"})                 # one in review
+    before = {r: (read(h, r), h.record_version(r)) for r in h.owned_below(ref(top))}
+    run, got = from_folder(h, ref(top), "From the past proposal")
+    assert got["gaps"] == [] and got["folders"] == 2 and got["documents"] == 5
+    tpl = got["template"]
+    made = tree_of(h, tpl)
+    assert set(made) == {("Technical",), ("Technical", "Annexes"), ("Cover letter",), ("Technical", "Technical volume"),
+                         ("Technical", "Annexes", "Instructions"), ("Technical", "Cost volume"),
+                         ("Technical", "Annexes", "A released one")}
+    for rec in made.values():
+        if rec["resourceType"] == "Document":
+            assert rec["status"] == "draft" and not rec.get("number") and not rec.get("revision") and rec["keeper"] == "rana"
+            assert not rec.get("effective")
+    rel = made[("Technical", "Annexes", "A released one")]
+    assert rel["body"] == "Words." and rel["file"]["blob"] and target(rel["made_from"]).startswith("Document/")
+    assert made[("Technical", "Technical volume")]["status"] == "draft"                      # one in review is made a draft
+    assert made[("Cover letter",)]["file"]["name"] == "Cover.docx"                          # a .docx is as it is
+    assert {r: (read(h, r), h.record_version(r)) for r in h.owned_below(ref(top))} == before   # the source is as it was
+    assert read(h, ref(docs["cover"]))["number"] == "PR-1"
+    new = read(h, tpl)
+    assert new["status"] == "draft" and target(new["made_from"]) == ref(top) and new["keeper"] == "rana"
+    # a draft template of its own: it holds what was made, editable, and can be sent for review as any template can
+    h.update_record(M(h, "rana"), tpl, {"status": "review"})
+    assert status(h, tpl) == "review"
+
+
+def test_a_template_is_not_kept_in_the_folder_it_is_made_from(dms):
+    h = dms
+    from nova.hub import Invalid
+    top = folder(h, "rana", "Source", space(h, "S"))
+    inner = folder(h, "rana", "Inside", top)
+    with pytest.raises(Invalid) as e:
+        from_folder(h, ref(top), "Inside itself", where=inner)
+    assert "outside it" in " ".join(e.value.problems)
+
+
+def test_a_retry_makes_nothing_twice(dms):
+    h = dms
+    t = released(h)
+    where = space(h, "Retried")
+    _, first = use(h, t["template"], "Retried package", where)
+    before = h.owned_below(first["package"])
+    _, again = use(h, t["template"], "Retried package", where)      # the same start again finds what is there
+    assert again["package"] == first["package"] and again["made"] == [] and again["found"] == 8 and again["gaps"] == []
+    assert h.owned_below(first["package"]) == before
+    assert len(h.records.search("DocumentPackage", limit=None)) == 1
+
+
+def test_a_retry_after_part_of_it_was_made_finishes_the_rest(dms, monkeypatch):
+    h = dms
+    t = released(h)
+    where = space(h, "Part way")
+    monkeypatch.setattr(lib(h), "MAX_FILES", 2)
+    _, part = use(h, t["template"], "Part way package", where)
+    assert part["documents"] == 2 and any("Only 2 documents" in g for g in part["gaps"])
+    monkeypatch.setattr(lib(h), "MAX_FILES", 500)
+    _, rest = use(h, t["template"], "Part way package", where)
+    assert rest["package"] == part["package"] and rest["documents"] == 3 and rest["found"] >= 2 and rest["gaps"] == []
+    assert len([k for k, v in tree_of(h, rest["package"]).items() if v["resourceType"] == "Document"]) == 5
+
+
+def test_a_missing_file_an_unreadable_file_and_the_limits_are_gaps_in_words_never_errors(dms, monkeypatch):
+    h = dms
+    t = proposal_template(h)
+    lost = doc(h, "sam", "Lost file", t["vol2"], ("Lost.pdf", pdf("will be lost")))
+    doc(h, "sam", "Broken template", t["vol2"], ("Broken.dotx", b"not a zip at all"))
+    release(h, t["template"])
+    h.db.delete_file(read(h, ref(lost))["file"]["blob"])   # the bytes are gone from the store
+    run, got = use(h, t["template"])
+    said = " ".join(got["gaps"])
+    assert "Lost file: its file is not there" in said and "made without one" in said
+    assert "Broken template: its file could not be made a .docx" in said and "not a Word or Excel file" in said
+    assert h.engine.run(run["id"])["status"] == "completed"
+    made = tree_of(h, got["package"])
+    assert "file" not in made[("Volume 2", "Lost file")]
+    assert made[("Volume 2", "Broken template")]["file"]["name"] == "Broken.dotx" and not made[("Volume 2", "Broken template")].get("to_fill")
+    assert got["documents"] == 7
+    assert read(h, got["package"])["gaps"] == "\n".join(got["gaps"])   # on the package, in words
+    # limits: a few documents, one level, a few bytes
+    mod = lib(h)
+    monkeypatch.setattr(mod, "MAX_FILES", 3)
+    _, g2 = use(h, t["template"], "Few")
+    assert g2["documents"] == 3 and any("Only 3 documents are made at a time" in g for g in g2["gaps"])
+    monkeypatch.setattr(mod, "MAX_FILES", 500)
+    monkeypatch.setattr(mod, "MAX_DEPTH", 1)
+    _, g3 = use(h, t["template"], "Shallow")
+    assert any("deeper than 1 levels" in g for g in g3["gaps"]) and ("Volume 1", "Annexes") not in tree_of(h, g3["package"])
+    monkeypatch.setattr(mod, "MAX_DEPTH", 8)
+    monkeypatch.setattr(mod, "MAX_BYTES", 600)
+    _, g4 = use(h, t["template"], "Small")
+    assert any("MB together" in g for g in g4["gaps"]) and g4["documents"] < 7
+
+
+def test_the_gaps_are_also_a_comment_on_what_it_was_made_in(dms):
+    from nova.live import live_of
+    h = dms
+    t = proposal_template(h)
+    lost = doc(h, "sam", "Lost file", t["vol2"], ("Lost.pdf", pdf("gone")))
+    release(h, t["template"])
+    h.db.delete_file(read(h, ref(lost))["file"]["blob"])
+    _, got = use(h, t["template"])
+    said = [c["body"] if "body" in c else str(c) for c in live_of(h).comments(M(h, "sam"), got["package"])]
+    assert said and "Left out when it was made" in said[0] and "Lost file: its file is not there" in said[0]
+    assert not re.search(r"\bcop(y|ies)\b", said[0], re.I)
+
+
+def test_no_document_number_is_made_and_the_template_s_own_numbers_are_not_carried(dms):
+    h = dms
+    t = proposal_template(h)
+    numbered = doc(h, "sam", "Numbered", t["vol1"], number="FRM-7")
+    release(h, t["template"])
+    _, got = use(h, t["template"])
+    made = tree_of(h, got["package"])
+    assert made[("Volume 1", "Numbered")] and all(not r.get("number") for r in made.values())
+    assert read(h, ref(numbered))["number"] == "FRM-7"
+
+
+def test_what_is_made_never_says_copy_in_its_words_comments_or_labels(dms):
+    h = dms
+    t = proposal_template(h)
+    doc(h, "sam", "Broken", t["vol2"], ("Broken.xltx", b"nope"))
+    release(h, t["template"])
+    _, got = use(h, t["template"])
+    texts = list(got["gaps"]) + [got["summary"]] + [r.get("change_summary", "") for r in tree_of(h, got["package"]).values()]
+    here = Path(packmod.MODULES_DIR) / "dms"
+
+    def strings(node):
+        if isinstance(node, dict):
+            for k, v in node.items():
+                if k != "remark":
+                    yield from strings(v)
+        elif isinstance(node, list):
+            for v in node:
+                yield from strings(v)
+        elif isinstance(node, str):
+            yield node
+    for name in ("types/Template.json", "types/DocumentPackage.json", "workflows/dms-template.json", "workflows/dms-package.json",
+                 "workflows/dms-use-template.json", "workflows/dms-folder-to-template.json"):
+        texts += list(strings(json.loads((here / name).read_text())))
+    for name in ("types/Document.json", "types/DocumentFolder.json"):
+        data = json.loads((here / name).read_text())
+        texts += [f.get(k, "") for f in data["field"] if f["name"].startswith("made_from") or f["name"] == "to_fill"
+                  for k in ("label", "help")]
+    texts.append(h.package_words(M(h, "sam"), t["cover"], read(h, t["cover"]), h.record_type("Document")) or "")
+    assert len(texts) > 40 and not [x for x in texts if re.search(r"\bcop(y|ies|ied|ying)\b", x, re.I)]

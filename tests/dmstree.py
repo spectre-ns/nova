@@ -129,3 +129,53 @@ def status(h, r) -> str:
 
 def read(h, r) -> dict:
     return h.records.read(*(r if isinstance(r, str) else ref(r)).split("/", 1))
+
+
+def lib(h):
+    """The dms module's lib/folders.py as it runs in this hub."""
+    return next(m for m in h.pack.modules if m.id == "dms").module.lib.folders
+
+
+def package(h, title: str, owner, who: str = "sam") -> dict:
+    holder = owner if isinstance(owner, str) else ref(owner)
+    data = {"title": title, "owned_by": link(holder), "keeper": who}
+    if not holder.startswith("DocumentSpace/"):
+        data["parent"] = link(holder)
+    return h.create_record(M(h, who), "DocumentPackage", data)
+
+
+def tree_of(h, root: str) -> dict:
+    """What is below ``root``, by its path of titles: {path: record}."""
+    out = {}
+
+    def walk(ref_, path):
+        for c in h.owned_directly(ref_):
+            rec = h.records.read(*c.split("/", 1))
+            out[path + (rec["title"],)] = rec
+            walk(c, path + (rec["title"],))
+    walk(root, ())
+    return out
+
+
+def output_of(h, run: dict, step: str = "make") -> dict:
+    """What a run's automation step answered (the action's own output), or the failure's words."""
+    for e in h.db.events.find({"run_id": run["id"], "action": "action.ran"}, sort=[("seq", 1)]):
+        if e["data"].get("step") == step:
+            return e["data"]["output"]
+    state = h.engine.run(run["id"])["steps"].get(step) or {}
+    raise AssertionError(f"{step} did not run: {state}")
+
+
+def use(h, tpl_ref: str, title: str = "Made from the template", where=None, keeper: str = "sam", who: str = "sam"):
+    """Start Use this template as ``who``: ``(the run, what dms.use-template answered)``."""
+    where = where or space(h, f"Work for {title}")
+    run = h.engine.start(M(h, who), "dms-use-template", record=tpl_ref, inputs={
+        "where": where if isinstance(where, str) else ref(where), "title": title, "keeper": keeper})
+    return run, output_of(h, run)
+
+
+def from_folder(h, folder_ref: str, title: str = "A new template", where=None, who: str = "rana"):
+    where = where or space(h, f"Templates for {title}")
+    run = h.engine.start(M(h, who), "dms-folder-to-template", record=folder_ref, inputs={
+        "where": where if isinstance(where, str) else ref(where), "title": title})
+    return run, output_of(h, run)

@@ -204,7 +204,7 @@ def _in(container: str) -> dict:
 
 
 def copy_tree(hub, actor, source: str, into: str, *, keeper: str | None = None, mode: str = "use",
-              run_id: str | None = None, comment: bool = True) -> dict:
+              run_id: str | None = None, comment: bool = True, reader: dict | None = None) -> dict:
     """Make the tree of ``source`` again in ``into``. ``mode``: ``use`` (``source`` is a template: its last released
     revision, as released) or ``from-folder`` (``source`` is a folder: as it stands). ``keeper``: whoever holds what is
     made, who keeps each document. ``run_id``: the run that makes it (the fields it writes belong to a workflow). Returns
@@ -213,22 +213,23 @@ def copy_tree(hub, actor, source: str, into: str, *, keeper: str | None = None, 
     comment (``comment``) when anyone who writes comments made it."""
     if mode not in MODES:
         raise ValueError(f"copy_tree: mode is one of {', '.join(MODES)}, not {mode!r}")
+    reader = reader or actor
     gaps: list[str] = []
     result = {"made": [], "found": 0, "folders": 0, "documents": 0, "to_fill": [], "gaps": gaps, "revision": None,
               "from": _name(hub, source)}
     if mode == "use":
-        nodes, versions, info = _read_use(hub, actor, source, gaps)
+        nodes, versions, info = _read_use(hub, reader, source, gaps)
         if info:
             result["revision"], result["from"] = info["revision"], info["key"]
     else:
-        nodes, versions = _read_folder(hub, actor, source, gaps)
+        nodes, versions = _read_folder(hub, reader, source, gaps)
         info = None
     if nodes:
         _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, result, info)
-    if gaps and comment and actor.get("kind") in ("person", "agent"):
+    if gaps and comment and reader.get("kind") in ("person", "agent"):
         try:
             from nova.live import live_of
-            live_of(hub).comment(actor, into, "Left out when it was made: " + " ".join(gaps))
+            live_of(hub).comment(reader, into, "Left out when it was made: " + " ".join(gaps))
         except (Invalid, Denied, NotFound):   # a comment is a note, never what stops it
             pass
     return result
@@ -361,6 +362,14 @@ def _make_or_find(hub, actor, rtype: str, where: str, title: str, source: str, d
     return f"{rtype}/{made['id']}", True
 
 
+def _starter(hub, run: dict, actor: dict) -> dict:
+    """The person who started the run: what a tree is read as, and who comments on it (a workflow's own automation reads nothing)."""
+    try:
+        return hub.member(run["started_by"]) if run.get("started_by") else actor
+    except (Invalid, Denied, NotFound, KeyError):
+        return actor
+
+
 def act_use_template(engine, run, step, params, actor):
     """``dms.use-template``: make a document package in ``where`` (a document space or a folder), titled ``title`` and held
     by ``keeper``, from the released template (the run's record, or ``template``): its folders and documents as it was
@@ -381,14 +390,16 @@ def act_use_template(engine, run, step, params, actor):
     package, made_now = _make_or_find(hub, actor, "DocumentPackage", where, title, tpl, {
         "keeper": keeper, **({"made_from_revision": info["revision"]} if info and info["revision"] is not None else {})},
         run["id"])
-    result = copy_tree(hub, actor, tpl, package, keeper=keeper, mode="use", run_id=run["id"])
+    result = copy_tree(hub, actor, tpl, package, keeper=keeper, mode="use", run_id=run["id"],
+                       reader=_starter(hub, run, actor))
     if result["gaps"]:
         rec = hub.records.read(*package.split("/", 1))
         hub.update_record(actor, package, {**rec, "gaps": _gap_text(result["gaps"])}, run_id=run["id"])
     said = f"{_name(hub, package)} made from {result['from']}" + (
         f" revision {result['revision']}" if result["revision"] is not None else "")
     return {"reference": package, "package": package, "made": result["made"], "to_fill": result["to_fill"],
-            "gaps": result["gaps"], "summary": _words(result, said)}
+            "gaps": result["gaps"], "folders": result["folders"], "documents": result["documents"], "found": result["found"],
+            "revision": result["revision"], "summary": _words(result, said)}
 
 
 def act_template_from_folder(engine, run, step, params, actor):
@@ -409,8 +420,10 @@ def act_template_from_folder(engine, run, step, params, actor):
     if where == folder or folder in hub.owner_chain(hub.records.read(*where.split("/", 1))):
         raise ValueError("The template cannot be kept in the folder it is made from: pick a space or a folder outside it.")
     template, _ = _make_or_find(hub, actor, "Template", where, title, folder, {"keeper": keeper}, run["id"])
-    result = copy_tree(hub, actor, folder, template, keeper=keeper, mode="from-folder", run_id=run["id"])
+    result = copy_tree(hub, actor, folder, template, keeper=keeper, mode="from-folder", run_id=run["id"],
+                       reader=_starter(hub, run, actor))
     return {"reference": template, "template": template, "made": result["made"], "gaps": result["gaps"],
+            "folders": result["folders"], "documents": result["documents"], "found": result["found"],
             "summary": _words(result, f"{_name(hub, template)} made from {_name(hub, folder)}")}
 
 
