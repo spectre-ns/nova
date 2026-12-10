@@ -858,3 +858,39 @@ def test_the_space_tree_marks_a_locked_package_and_what_it_governs(yard):
     move(h, b, "released")
     assert "locked" not in drawn() and "frozen" not in drawn()   # let go: as any other
     assert a
+
+
+# ------------------------------------------------------------------------------------------------ reach: a scoped shelf
+SCOPED_SHELF = SHELF + """[[field]]
+name = "crew"
+type = "member"
+list = true
+[[field]]
+name = "private"
+type = "boolean"
+[members]
+field = "crew"
+restricted = "private"
+"""
+
+
+def _build_scoped(h):
+    h.install(NEUTRAL)
+    una, finn = h.member("una"), h.member("finn")
+    for src in (SCOPED_SHELF, BINDER, SECTION, CRATE, LEAF):
+        h.approve(finn, "type", tomllib.loads(src)["id"], h.propose("type", una, src, "binders")["version"])
+
+
+def test_a_folder_that_moves_to_another_shelf_takes_what_is_below_it_into_that_shelf_s_reach(monkeypatch):
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    h = snapshot_hub("package-folder-scoped", NEUTRAL, _build_scoped)
+    una = M(h, "una")
+    a = make(h, "Shelf", {"name": "A", "crew": [una["id"]], "private": True})
+    c = make(h, "Shelf", {"name": "C", "crew": [una["id"]], "private": True})
+    b = make(h, "Binder", {"title": "File", **under(a)})
+    sec = make(h, "Section", {"title": "Hulls", **under(b)})
+    inner = leaf(h, sec, "Hull plan")
+    scope = lambda r: h.db.records.get(ref(r)).get("scope")  # noqa: E731
+    assert [scope(x) for x in (b, sec, inner)] == [ref(a)] * 3
+    edit(h, b, under(c))   # the whole folder to another shelf, in one write
+    assert [scope(x) for x in (b, sec, inner)] == [ref(c)] * 3
