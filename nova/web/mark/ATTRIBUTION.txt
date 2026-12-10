@@ -1,9 +1,0 @@
-Nova's mark (andromeda.jpg, and deploy/tapas/nova-card.jpg)
-
-"Andromeda Galaxy (with h-alpha)" by Adam Evans
-https://commons.wikimedia.org/wiki/File:Andromeda_Galaxy_(with_h-alpha).jpg
-Licensed under the Creative Commons Attribution 2.0 Generic licence (CC BY 2.0):
-https://creativecommons.org/licenses/by/2.0/
-
-Changes: cropped (a square around the galaxy's disk for the mark, 16:9 around the galaxy and its two companions for
-the card) and resized (128x128 and 960x540).

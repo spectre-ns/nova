@@ -9,7 +9,6 @@ anything: the editor only builds TOML text, and the server checks it.
 
 from __future__ import annotations
 
-import base64
 from pathlib import Path
 
 FONT_DIR = Path(__file__).parent / "fonts"
@@ -1132,15 +1131,12 @@ fieldset.overbook{border:1px solid var(--border);border-radius:var(--radius);pad
 }
 """)
 
-# Nova's mark, the browser tab's icon: a photograph of the Andromeda galaxy (M31) by Adam Evans, CC BY 2.0, cropped to
-# its disk and made 128px (nova/web/mark, with its attribution). The SVG carries it inline, in the rounded square the tab and
-# the sign-in page show, so the icon stays one file at /static/nova.svg. deploy/tapas/nova-card.jpg is the same photo,
-# wider, for the app's card in Tapas.
+# Nova's mark, the browser tab's icon: a nova drawn as a cartoon (a pink shock ring round blue layers and a white core,
+# tilted, on a starry sky), in the rounded square the tab and the sign-in page show. It is one file, nova/web/mark/nova.svg,
+# served at /static/nova.svg. deploy/tapas/nova-card.svg is the same nova drawn wider for the app's card in Tapas, and
+# nova-card.jpg its picture.
 MARK_DIR = Path(__file__).parent / "mark"
-ICON_SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Nova</title><defs><clipPath id="c">'
-            '<rect width="64" height="64" rx="14"/></clipPath></defs><rect width="64" height="64" rx="14" fill="#06040f"/>'
-            '<image width="64" height="64" clip-path="url(#c)" preserveAspectRatio="xMidYMid slice" href="data:image/jpeg;base64,'
-            + base64.b64encode((MARK_DIR / "andromeda.jpg").read_bytes()).decode() + '"/></svg>')
+ICON_SVG = (MARK_DIR / "nova.svg").read_text()
 
 ICONS = {
     "inbox": '<path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5 5h14l2 8v6H3v-6z"/>',
