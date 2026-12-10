@@ -81,6 +81,7 @@ color:var(--subtle);background:var(--surface);box-shadow:inset 0 0 0 1px var(--b
 .subnav .nav-menu{right:0;left:auto;width:220px;min-width:0;padding:4px}
 .subnav .nav-menu li{list-style:none}
 .subnav .nav-menu a{white-space:nowrap}
+.subnav .nav-menu .nav-head{padding:4px 8px 2px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
 .ot-nav .ot-top{padding:0}
 .ot-nav .ot-top>.ot-node+.ot-node{margin-top:0}
 .subnav .ot-nav a.ot-name{color:var(--fg);padding:3px 4px}
