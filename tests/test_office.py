@@ -356,6 +356,24 @@ def test_collabora_opens_in_the_theme_nova_shows(docs, mock_cool, monkeypatch):
     assert "prefers-color-scheme: dark" in js and "UITheme=" in js and js.index("UITheme=") < js.index("form.submit()")
 
 
+def test_the_editor_page_hides_every_comment_control_in_collabora(docs, mock_cool, monkeypatch):
+    """Comments are on the record, not in the file: the page's script tells Collabora (PostMessage API) to hide its comment
+    commands and buttons once the frame is ready and the document loaded; the server's restriction stays as the backstop."""
+    hub, _, _ = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    js = _page(App(hub, dev=True), "/static/office.js")[2].decode()
+    hidden = js.split("const HIDDEN = {")[1].split("};")[0]
+    for msg in ("Hide_Command", "Remove_Button", "Hide_Menu_Item", "Remove_Statusbar_Element"):
+        assert f"{msg}:" in hidden
+    for comment in (".uno:InsertAnnotation", ".uno:InsertThreadedComment", "insertannotation",
+                    "insert-insertannotation-break", ".uno:ReplyComment", ".uno:ResolveComment", ".uno:DeleteComment",
+                    ".uno:ShowAnnotations"):
+        assert f"'{comment}'" in hidden
+    assert "post(msg, {id})" in js
+    assert "'Frame_Ready') { post('Host_PostmessageReady'); hideComments();" in js
+    assert "'Document_Loaded') { post('Host_PostmessageReady'); hideComments();" in js
+
+
 def test_a_new_blank_document(docs, mock_cool, monkeypatch):
     hub, _, _ = docs
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)

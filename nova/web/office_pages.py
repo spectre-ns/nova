@@ -32,6 +32,32 @@ EDITOR_JS = r"""(() => {
   const origin = document.body.dataset.origin, back = document.body.dataset.back;
   const users = document.getElementById('office-users');  // none in a page that frames only the document
   const views = new Map();
+  // No comment control in Collabora: a comment is Nova's own, on the record (the server also restricts the commands,
+  // ``wopi.py`` and ``scripts/tapas_cool_setup.py``; this takes the controls off the screen). Collabora's PostMessage API
+  // (https://sdk.collaboraonline.com/docs/postmessage_api.html), message ids and ``Values: {id}`` as that page lists them
+  // and as this Collabora's own handler reads them (checked in CODE 26.04's bundle, ``Map.WOPI``):
+  //   Hide_Command            id = a UNO command (".uno:InsertAnnotation"), hides it wherever it is: menu, notebookbar, toolbar
+  //   Remove_Button           id = a toolbar or notebookbar item id ("insert-insertannotation-break" is the Insert tab's Comment)
+  //   Hide_Menu_Item          id = a menubar item id, without "menu-" ("insertcomment")
+  //   Remove_Statusbar_Element  id = a status bar item id ("showcomments-container")
+  // Collabora logs an id its UI does not have in this document type, which is harmless. This is the one list.
+  const HIDDEN = {
+    Hide_Command: ['.uno:InsertAnnotation', '.uno:InsertThreadedComment', '.uno:EditAnnotation', '.uno:ReplyComment',
+      '.uno:ReplyToAnnotation', '.uno:ResolveComment', '.uno:ResolveCommentThread', '.uno:DeleteAnnotation',
+      '.uno:DeleteComment', '.uno:DeleteCommentThread', '.uno:DeleteAllAnnotation', '.uno:PromoteComment',
+      '.uno:CommentChange', '.uno:ShowAnnotations', '.uno:ShowResolvedAnnotations', '.uno:NextAnnotation',
+      '.uno:PreviousAnnotation', 'insertannotation', 'insertcomment', 'insertthreadedcomment', 'showannotations',
+      'showcommentsnavigator'],
+    Remove_Button: ['insertannotation', 'insert-insert-annotation', 'insert-insertannotation-break',
+      'insert-insert-threaded-comment', 'home-insert-annotation', 'home-insertannotation-break', 'review-insert-annotation',
+      'review-insert-threaded-comment:CalcAnnotationMenu', 'review-comment-break', 'review-comments', 'review-comments-break',
+      'review-reply-comment', 'review-delete-comment', 'review-deletecomment-break', 'review-delete-all-annotations',
+      'review-show-resolved-annotations', 'review-comment-change', 'comment_wizard', 'insert_comment', 'showannotations',
+      'showcomments'],
+    Hide_Menu_Item: ['insertcomment', 'insertthreadedcomment', 'showannotations', 'showcommentsnavigator', 'savecomments'],
+    Remove_Statusbar_Element: ['showcomments', 'showcomments-container'],
+  };
+  const hideComments = () => Object.entries(HIDDEN).forEach(([msg, ids]) => ids.forEach(id => post(msg, {id})));
   const post = (id, values) => frame.contentWindow.postMessage(JSON.stringify(
     {MessageId: id, SendTime: Date.now(), Values: values || {}}), origin);
   const draw = () => {
@@ -43,8 +69,8 @@ EDITOR_JS = r"""(() => {
     if (ev.origin !== origin || ev.source !== frame.contentWindow) return;
     let msg; try { msg = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data; } catch (_) { return; }
     const v = msg.Values || {};
-    if (msg.MessageId === 'App_LoadingStatus' && v.Status === 'Frame_Ready') post('Host_PostmessageReady');
-    if (msg.MessageId === 'App_LoadingStatus' && v.Status === 'Document_Loaded') { post('Host_PostmessageReady'); post('Get_Views'); }
+    if (msg.MessageId === 'App_LoadingStatus' && v.Status === 'Frame_Ready') { post('Host_PostmessageReady'); hideComments(); }
+    if (msg.MessageId === 'App_LoadingStatus' && v.Status === 'Document_Loaded') { post('Host_PostmessageReady'); hideComments(); post('Get_Views'); }
     if (msg.MessageId === 'Get_Views_Resp' && Array.isArray(v)) { views.clear(); v.forEach(x => views.set(x.ViewId, x)); draw(); }
     if (msg.MessageId === 'View_Added') { views.set(v.ViewId, v); draw(); }
     if (msg.MessageId === 'View_Removed') { views.delete(v.ViewId); draw(); }
