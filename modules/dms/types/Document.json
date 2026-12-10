@@ -184,6 +184,10 @@
     {
       "remark": "code: a document in a folder is owned by it; a document at the top of a space is owned by that space",
       "code": "dms.folder-tree"
+    },
+    {
+      "remark": "code: when the file of a .dotx or .xltx changes, each problem that would make the template misfill or be unsafe to read refuses the save (lib/template_check.py)",
+      "code": "dms.template-file"
     }
   ],
   "lifecycle": {

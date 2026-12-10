@@ -6,8 +6,10 @@ that fills the file and files the draft, and the stand-in answer.
 Collabora is the core's (``nova.integrations.collabora``); what a template is, who may fill one and where the result
 goes is this module's."""
 
+import io
 import json
 import re
+import zipfile
 
 from nova import filetext
 
@@ -42,12 +44,15 @@ def template_problems(hub, doc: dict | None) -> list[str]:
     att = doc.get("file") if isinstance(doc.get("file"), dict) else None
     if not att or not att.get("blob"):
         return [f"{name} has no file: a template is a Word file (.docx) with fill-in fields."]
-    ext = filetext.extension(att.get("name") or "") or _cool().extension("", att.get("contentType") or "")
-    if ext != "docx":
-        return [f"{name}'s file is not a Word document (.docx): only a .docx template is filled."]
+    if _ext(att) not in ("docx", "dotx"):
+        return [f"{name}'s file is not a Word document (.docx or .dotx): only a Word template is filled."]
     if not _cool().convert_url():
         return [_cool().NOT_CONFIGURED]
     return []
+
+
+def _ext(att: dict) -> str:
+    return filetext.extension(att.get("name") or "") or _cool().extension("", att.get("contentType") or "")
 
 
 def start_guard(values, ctx, hub=None) -> list[str]:
@@ -61,8 +66,8 @@ def start_guard(values, ctx, hub=None) -> list[str]:
     return template_problems(hub, doc)
 
 
-def _template(hub, ref: str) -> tuple[dict, bytes]:
-    """The released template and its file's bytes, or a ValueError in words."""
+def _template(hub, ref: str) -> tuple[dict, bytes, str]:
+    """The released template, its file's bytes and the file's extension (``docx`` or ``dotx``), or a ValueError in words."""
     ref = _ref(ref)
     doc = hub.records.read(*ref.split("/", 1)) if ref.startswith("Document/") else None
     problems = template_problems(hub, doc)
@@ -71,42 +76,123 @@ def _template(hub, ref: str) -> tuple[dict, bytes]:
     got = hub.db.get_file(doc["file"]["blob"])
     if got is None:
         raise ValueError(f"{hub.short_title(doc)}'s file is not there.")
-    return doc, got[0]
+    return doc, got[0], _ext(doc["file"])
 
 
-def read_fields(data: bytes) -> dict:
-    """What a doer is told of a template: ``fields`` (one per tag: ``tag``, ``alias``, ``kind``, ``times`` it appears,
-    ``around``: the template's own words by it), ``skipped`` (what is left alone, in words) and ``text``: the
-    template's words, cut at :data:`MAX_TEXT`. Raises the Collabora error, in words."""
+def _paragraph_tags(xml_data: bytes) -> dict[str, bool]:
+    """The tags of the rich-text fields that sit on a line of their own (block level): a new line in their value starts a
+    new paragraph. {} when the document part cannot be read."""
+    try:
+        flat = lib.office_flip   # noqa: F821
+        with zipfile.ZipFile(io.BytesIO(xml_data)) as zf:
+            text = flat.xml_text(zf, flat.main_part(zf, "word/document.xml"))
+    except (flat.OfficeError, zipfile.BadZipFile, OSError, ValueError):
+        return {}
+    return {c.tag: True for c in lib.word_controls.scan(text or "") if c.block and c.tag}   # noqa: F821
+
+
+def read_fields(data: bytes, ext: str = "docx") -> dict:
+    """What a doer is told of a template (a ``.docx``, or a ``.dotx``, read as the document it makes): ``fields`` (one per
+    tag: ``tag``, ``alias``, ``kind``, ``times`` it appears, ``guidance``: the placeholder text the template shows in it,
+    ``around``: the template's own words by it), ``skipped`` (what is left alone, in words) and ``text``: the template's
+    words, cut at :data:`MAX_TEXT`. A new line in a value is a line break; in a field that sits on a line of its own it
+    starts a new paragraph (its ``kind`` says so). Raises the Collabora error, in words."""
     cool = _cool()
+    data, _ = lib.office_flip.template_to_document(data, ext)   # noqa: F821 - Collabora is never asked about a template type
     controls = cool.structure(data, "docx")
     around: dict[str, list[str]] = {}
+    guidance: dict[str, str] = {}
     for c in filetext.docx_controls(data):
         lines = around.setdefault(c["tag"], [])
         if c["around"] not in lines and len(lines) < 3:
             lines.append(c["around"])
+        if c["placeholder"] and not guidance.get(c["tag"]):
+            guidance[c["tag"]] = c["placeholder"]
+    blocks = _paragraph_tags(data)
     fields, skipped = {}, []
     for c in controls:
         who = c["alias"] or c["tag"] or f"field {c['index'] + 1}"
         if not c["tag"]:
             skipped.append(f"{who} has no tag, so it cannot be filled: its author gives it one in Word.")
         elif c["type"] in cool.FILLABLE:
-            f = fields.setdefault(c["tag"], {"tag": c["tag"], "alias": c["alias"], "kind": KINDS.get(c["type"], c["type"]),
-                                             "times": 0, "around": around.get(c["tag"], [])})
+            kind = KINDS.get(c["type"], c["type"])
+            if blocks.get(c["tag"]):  # (Collabora lists such a field as plain text: the part says what it is)
+                kind = "text (a new line starts a new paragraph)"
+            elif c["type"] in ("plain-text", "rich-text"):
+                kind += "; a new line is a line break"
+            f = fields.setdefault(c["tag"], {"tag": c["tag"], "alias": c["alias"], "kind": kind, "times": 0,
+                                             "guidance": guidance.get(c["tag"], ""), "around": around.get(c["tag"], [])})
             f["times"] += 1
         else:
             what = cool.SKIPPED.get(c["type"]) or f"a field of a kind ({c['type'] or 'unknown'}) that is not filled"
             skipped.append(f"{who} is {what}: it stays as the template has it.")
     text = cool.convert(data, "docx", "txt")
-    words = text.decode("utf-8", "replace").lstrip("﻿").strip() if text else ""
+    words = text.decode("utf-8", "replace").lstrip("\ufeff").strip() if text else ""
     return {"fields": list(fields.values()), "skipped": list(dict.fromkeys(skipped)),
             "text": words[:MAX_TEXT] + (" ..." if len(words) > MAX_TEXT else "")}
 
 
+def fill_template(data: bytes, ext: str, values: dict) -> bytes:
+    """The ``.docx`` a Word template makes once filled: ``values`` is ``{tag: text}`` (a tag that is not the template's, or
+    a template with nothing to write, is a ValueError in words; a blank text leaves its field as it is). ``ext``: ``docx``
+    or ``dotx``; a template type has its main part's content type changed first (``template_to_document``), and Collabora is
+    only asked about the document. A new line in a text is a line break (Collabora's own way); in a rich-text field that sits
+    on a line of its own, Nova writes one paragraph for each line into the document part itself, after Collabora has
+    filled the fields (Collabora hands such a field back as a plain-text one, with line breaks), so it is a rich-text field
+    again in its place and its paragraph style."""
+    cool = _cool()
+    doc, _ = lib.office_flip.template_to_document(data, ext)   # noqa: F821
+    controls = cool.structure(doc, "docx")
+    have = {c["tag"] for c in controls if c["tag"] and c["type"] in cool.FILLABLE}
+    unknown = [t for t in values if t not in have]
+    if unknown:
+        raise ValueError(f"These are not fields of the template: {', '.join(map(str, unknown))} "
+                         f"(its fields are {', '.join(sorted(have))}).")
+    return _fill_controls(doc, controls, {k: str(v) for k, v in values.items()})
+
+
+def _fill_controls(doc: bytes, controls: list[dict], values: dict) -> bytes:
+    """``doc`` (a ``.docx``) with its controls filled from ``values`` (by tag); ``controls``: what Collabora's structure
+    said of ``doc``."""
+    cool, wc, flat = _cool(), lib.word_controls, lib.office_flip   # noqa: F821
+    todo = {c["index"]: values[c["tag"]] for c in controls
+            if c["tag"] in values and c["type"] in cool.FILLABLE and str(values[c["tag"]]).strip()}
+    if not todo:
+        raise cool.CollaboraError("There is nothing to put in the template: every field was left empty.")
+    zf = flat.open_zip(doc)
+    xml = flat.xml_text(zf, flat.main_part(zf, "word/document.xml")) or ""
+    by_tag: dict[str, list] = {}
+    for c in wc.scan(xml):
+        by_tag.setdefault(c.tag, []).append(c)
+    counted = {t: sum(1 for c in controls if c["tag"] == t) for t in {c["tag"] for c in controls}}
+    seen: dict[str, int] = {}   # the nth control Collabora lists with a tag is the nth the part holds with it
+    lines = []                  # (tag, nth, text): a block-level rich-text field is given its paragraphs afterwards
+    for c in controls:
+        k = seen.get(c["tag"], 0)
+        seen[c["tag"]] = k + 1
+        mine = by_tag.get(c["tag"], [])
+        if c["index"] in todo and k < len(mine) and mine[k].block and len(mine) == counted[c["tag"]]:
+            lines.append((c["tag"], k, todo[c["index"]]))
+    # Collabora writes every field (a new line becomes a line break): a rich-text field on a line of its own comes back
+    # as a plain-text one, and loses its paragraphs. So Nova gives it one paragraph for each line after Collabora has
+    # written, in the document part itself, and the field is a rich-text field again.
+    out = cool.fill(doc, "docx", todo)
+    if lines:
+        zf = flat.open_zip(out)
+        main = flat.main_part(zf, "word/document.xml")
+        xml = flat.xml_text(zf, main) or ""
+        for tag, k, text in lines:
+            mine = [c for c in wc.scan(xml) if c.tag == tag]
+            if k < len(mine):
+                xml = wc.fill_one(xml, mine[k], text) or xml
+        out = flat.rewrite(out, {main: xml.encode("utf-8")})
+    return out
+
+
 def act_fields(engine, run, step, params, actor):
     """``dms.template-fields``: the released template's fields and its words, for whoever supplies the values."""
-    doc, data = _template(engine.hub, params.get("template") or run.get("record"))
-    got = read_fields(data)
+    doc, data, ext = _template(engine.hub, params.get("template") or run.get("record"))
+    got = read_fields(data, ext)
     got["summary"] = (f"{engine.hub.short_title(doc)} has {len(got['fields'])} field(s) to fill"
                       + (f" and {len(got['skipped'])} it leaves alone." if got["skipped"] else "."))
     return got
@@ -162,17 +248,17 @@ def act_fill(engine, run, step, params, actor):
     ``record``, what it is for). Returns the new document's reference."""
     hub = engine.hub
     cool = _cool()
-    doc, data = _template(hub, params.get("template") or run.get("record"))
+    doc, data, ext = _template(hub, params.get("template") or run.get("record"))
     title = str(params.get("title") or "").strip()
     if not title:
         raise ValueError("Give the new document a title.")
-    controls = cool.structure(data, "docx")
+    flipped, _ = lib.office_flip.template_to_document(data, ext)   # noqa: F821
+    controls = cool.structure(flipped, "docx")
     tags = [c["tag"] for c in controls if c["tag"] and c["type"] in cool.FILLABLE]
     values, problems = parse_values(params.get("values"), list(dict.fromkeys(tags)))
     if problems:
         raise ValueError(" ".join(problems))
-    by_index = {c["index"]: values[c["tag"]] for c in controls if c["tag"] in values and c["type"] in cool.FILLABLE}
-    made = cool.fill(data, "docx", by_index)
+    made = _fill_controls(flipped, controls, values)
     att = hub.add_file(actor, "Document", made, f"{title}.docx", DOCX)
     about = _ref(params.get("record"))
     target = hub.records.read(*about.split("/", 1)) if "/" in about else None

@@ -301,7 +301,8 @@ def check_folder_tree(record: dict, hub, before=None) -> list[str]:
     return []
 
 
-CHECKS = {"dms.folder-tree": check_folder_tree}
+CHECKS = {"dms.folder-tree": check_folder_tree,
+          "dms.template-file": lib.template_check.check_template_file}   # noqa: F821 - lib/template_check.py: a .dotx or .xltx upload
 
 SPACE_NAME = "Controlled documents"  # the space an upgrade finds or makes for documents that had no space
 
