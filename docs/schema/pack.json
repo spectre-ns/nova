@@ -12,6 +12,7 @@
     "events": {},
     "grants": {},
     "internet": {},
+    "leave_out": {},
     "members": {
       "type": "array"
     },

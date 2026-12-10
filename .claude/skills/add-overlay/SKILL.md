@@ -24,7 +24,7 @@ repository holds examples and demos only. Read these before writing anything:
   may be a list of lines, read joined with a newline. TOML is still read for one release, with a deprecation notice;
   `nova overlay convert <dir>` (`--dry-run`, `--report`) converts an overlay written in TOML, comments becoming remarks.
 - `docs/overlays.md`: the `pack.json` reference (`requires`, `organization`, `subjects`, roles, data classes, grants,
-  members, `types`, `role_words`, `connectors`, `scripts/`, `replaces_types`)
+  members, `types`, `role_words`, `leave_out`, `connectors`, `scripts/`, `replaces_types`)
 - `nova/pack.py`: the module docstring, `_layers` (what is refused) and `_overlaid` (how the files merge);
   `nova/overlay_scripts.py` (what `scripts/` may declare); `nova/connectors.py`; `nova/defaults.py` (what the base
   organization generates)
@@ -137,6 +137,15 @@ An overlay says its own words without replacing a module's type or role:
 Each type takes `key`, `label`, `plural`, `summary` and `number`, nothing else. A `key` gives records SBIR-1, SBIR-2...:
 one to eight capitals and digits, the first a letter. A `number` is the pattern of the module's number series (the
 module's own is CL-0001). The roles' words are `role_words`, not `roles`, which is the overlay's own list of roles.
+
+**Leaving out part of a module.** To not run some of what a module ships (a workflow, and the type and view that exist only
+for it), say it in the overlay's `pack.json`, not by editing the module:
+`"leave_out": {"workflows": ["dms-training"], "types": ["TrainingRecord"], "views": ["dms-training"]}`, with
+`requires_core` 1.21. It is never installed, offered or started. The overlay is refused in words if something that stays still
+needs what is left out (a type walked by a left-out workflow, a `workflow.start` step without `"optional": true`, a view that
+shows one); the id must be one a module brings and not one the overlay defines. On an organization already running it, the
+reviewed overlay upgrade retires it and keeps runs, records and history (`nova overlay status` says what it would retire).
+`docs/overlays.md`, "Leaving out what a module brings".
 
 Say keys and number patterns before the first record: a type keeps the key its records were given. `overlays/openteams`
 (SBIR words for the contracts module's `ContractBatch` and `ContractProposal`, which are kinds of the core's `Page`

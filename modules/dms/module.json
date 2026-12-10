@@ -60,9 +60,10 @@
     "requires_core": "1.20",
     "id": "dms",
     "name": "Document control",
-    "version": "13",
+    "version": "14",
     "replaces": ["dms-review"],
     "changes": [
+      "14: an organization may leave out the training, the read-and-sign, the periodic review and the template workflows (leave_out in its pack.json). Releasing or superseding a document then asks nobody to read it and withdraws nothing, said in the step's words, and what training records it holds are left as they were.",
       "13: controlled documents are kept in document spaces and document folders, never under a wiki page and never loose. A document controller makes and renames a space; whoever may write controlled documents makes folders, which nest. The sidebar has one entry, Document spaces; the Documents board stays under Views. Each document that was under a wiki page is now in a folder named after that page, and any other document is in the space Controlled documents.",
       "12: A document can now be a template: a Word file (.docx) with fill-in fields. Its author marks it Template; once it is",
       "released, a document author starts Fill a document template on it. A person, or an agent that holds the role, gives the",

@@ -10,7 +10,7 @@
   "trigger": {
     "remark": [
       "A sweep about no record (see nova/states.py): the clock starts it, and its one automation makes the month's batch. The batch",
-      "makes its own run. Same pattern as the accounting office's month-open and dms-training-ask."
+      "makes its own run."
     ],
     "starters": ["sbir-lead"],
     "schedule": "monthly 1 09:00",

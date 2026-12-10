@@ -976,6 +976,8 @@ def cmd_pack_status(args):
     if not hub._digest_ok(force.get("digest"), p):
         print("  reviewed by " + ", ".join(reviewers) if reviewers else "  not reviewed yet")
         _say_unread(web_access.unread_declared(p))  # what the files on disk name, for whoever reviews or upgrades
+        for r in hub.leave_out_plan(p):  # what the upgrade would retire: left out of the modules, still in force here
+            print(f"  would {r['words']}")
 
 
 def cmd_pack_review(args):
@@ -1000,6 +1002,10 @@ def cmd_pack_upgrade(args):
     for d in out.get("proposed", []):
         print(f"  proposed: {d['kind']} {d['id']} version {d['version']} (a policy owner other than you approves it; "
               f"if the organization had changed it, compare before approving)")
+    for label in out.get("retired", []):
+        print(f"  retired: {label} (the organization leaves it out)")
+    for r in out.get("in_flight", []):
+        print(f"  still under way: {r['words'].removeprefix('retire ')}")
 
 
 def cmd_module_plan(args):

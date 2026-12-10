@@ -157,6 +157,7 @@ class Pack:
     type_numbers: dict = field(default_factory=dict)   # the overlay's [types.<TypeId>] number: the pattern of the type's number series, by type id
     role_words: dict = field(default_factory=dict)     # the overlay's [role_words.<role id>]: name, description it sets on a module's role
     replaces_types: dict = field(default_factory=dict)  # a module's or connector's [module] replaces_types: new type id -> the id it had
+    left_out: dict = field(default_factory=dict)       # the overlay's ``leave_out``: "workflows" / "types" / "views" -> the ids of its modules' it never installs
 
     @property
     def name(self) -> str:
@@ -625,12 +626,13 @@ def digest_is(recorded: str, now: str, now_bytes: str, aliases: dict | None = No
 
 
 def load_module(name_or_path: str, expect_sha256: str | None = None, *, run_code: bool = True,
-                expect_digest: str | None = None, aliases: dict | None = None) -> Pack:
+                expect_digest: str | None = None, aliases: dict | None = None, leave_out: dict | None = None) -> Pack:
     """An overlay module (document control, quality, product lifecycle...): a pack with ``[module]`` instead of
     ``[organization]``. ``expect_sha256``: the pack.py that was installed; other code is refused before it runs.
     ``expect_digest``: every file as it was reviewed and installed (code and definitions); a module whose files differ
     is refused before its code runs. ``run_code=False`` reads its definitions only (to list or plan it), without
-    running its pack.py."""
+    running its pack.py. ``leave_out``: what the organization leaves out of its modules (``Pack.left_out``): the module is
+    returned without those definitions, as it is installed and upgraded here."""
     if expect_digest:
         pack_dir = find(name_or_path, "module")
         now = digest(pack_dir)
@@ -643,6 +645,8 @@ def load_module(name_or_path: str, expect_sha256: str | None = None, *, run_code
     if expect_digest and not digest_is(expect_digest, m.digest, m.byte_digest, aliases):  # changed between the check and the read
         raise ModuleChanged(f"the files of the {m.id} module changed while it was being loaded: it is not run until "
                             f"a policy owner reviews and upgrades it")
+    if leave_out:
+        left_out_of(m, leave_out)
     return m
 
 
@@ -996,6 +1000,7 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
     if kind == "organization":  # what the overlay attaches from outside: checked against the modules it required
         from .connectors import attach
         attach(pack, doc.get("connectors"), run_code=run_code if run_modules is None else run_modules and run_code)
+        _apply_leave_out(pack, doc.get("leave_out"), f"the organization {pack_dir.name}")
         _apply_role_words(pack, doc.get("role_words"), f"the organization {pack_dir.name}")
     if kind == "organization" and pack.subjects:  # [[subjects]] (one or none) name types: each is defined by the organization or a module it requires or names
         defined = {t for part in pack.all_parts() for t in part.type_sources}
@@ -1066,6 +1071,128 @@ def _replaces_types(table, kind: str, name: str, types: dict) -> dict:
             raise ValueError(f"{at}: {new} = {old!r}: the old id is a type id the {kind} no longer ships, and only one "
                              f"type takes it")
     return dict(table)
+
+
+LEAVE_OUT = {"workflows": ("workflow", "workflow_sources"), "types": ("type", "type_sources"),
+             "views": ("view", "view_sources")}   # what an organization may leave out of its modules: [leave_out] key -> (kind, the part's sources)
+
+
+def _leave_out_table(table, where: str) -> dict:
+    """``"leave_out": {"workflows": [...], "types": [...], "views": [...]}`` of an overlay's pack.json, read: each a list of
+    ids, sorted, empty ones dropped. A key other than those three is refused in words."""
+    if table is None:
+        return {}
+    if not isinstance(table, dict):
+        raise ValueError(f"{where}: leave_out is a table of what the organization leaves out of the modules it uses: "
+                         f"\"leave_out\": {{\"workflows\": [\"<workflow id>\"]}}")
+    out = {}
+    for key, ids in table.items():
+        if key not in LEAVE_OUT:
+            raise ValueError(f"{where}: leave_out says {key!r}; it may name {', '.join(LEAVE_OUT)} (lists of ids)")
+        if not isinstance(ids, list) or not all(isinstance(i, str) and i.strip() for i in ids):
+            raise ValueError(f"{where}: leave_out.{key} is a list of ids, e.g. \"{key}\": [\"an-id\"]")
+        if ids:
+            out[key] = sorted({i.strip() for i in ids})
+    return out
+
+
+def left_out_of(part: Pack, left_out: dict) -> list[str]:
+    """Take what an organization leaves out (``Pack.left_out``) from one module or connector as it was read: its workflows,
+    types and views by id, what it adds to them (``extensions``), a type in its data classes and shortcuts. Returns the
+    ids it did have, as ``"workflow dms-training"``. The module's files and its digest are as they were."""
+    gone = []
+    for key, ids in left_out.items():
+        kind, attr = LEAVE_OUT[key]
+        sources = getattr(part, attr)
+        for did in ids:
+            if did in sources:
+                del sources[did]
+                gone.append(f"{kind} {did}")
+    part.extensions = {k: v for k, v in part.extensions.items()
+                       if k[1] not in left_out.get({"workflow": "workflows", "type": "types",
+                                                    "view": "views"}.get(k[0], ""), ())}
+    types = set(left_out.get("types", ()))
+    if types:
+        for dc in part.data_classes:
+            if dc.get("record_types"):
+                dc["record_types"] = [t for t in dc["record_types"] if t not in types]
+        if isinstance(part.organization.get("shortcuts"), list):
+            part.organization["shortcuts"] = [t for t in part.organization["shortcuts"] if t not in types]
+    return gone
+
+
+def _walk(node):
+    """Every table (dict) inside a definition's data, however deep."""
+    if isinstance(node, dict):
+        yield node
+        for v in node.values():
+            yield from _walk(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _walk(v)
+
+
+def _left_out_uses(pack: Pack, left_out: dict) -> list[str]:
+    """What still names something left out, in words, among the definitions that stay: a record type that is walked by a
+    workflow left out, a workflow that starts one (``workflow.start``; one that says ``"optional": true`` is skipped when the
+    workflow is not in force, and is no problem), a view that lists one, and a type, workflow or view that names a type left
+    out. Code (a module's actions) is not read here: it asks the hub whether a workflow is in force."""
+    flows, types = set(left_out.get("workflows", ())), set(left_out.get("types", ()))
+    out = []
+    for part in pack.all_parts():
+        for kind, attr in (("type", "type_sources"), ("workflow", "workflow_sources"), ("view", "view_sources")):
+            for did, src in getattr(part, attr).items():
+                doc = remarks.loads(src)
+                at = f"the {kind} {did} ({part.id if part is not pack else 'the overlay'})"
+                wf = doc.get("workflow")
+                if kind == "type" and isinstance(wf, dict) and wf.get("id") in flows:
+                    out.append(f"{at} is walked by the workflow {wf['id']}: leave the type out too, or keep the workflow")
+                for node in _walk(doc):
+                    if node.get("action") == "workflow.start" and isinstance(node.get("params"), dict):
+                        w = node["params"].get("workflow")
+                        if w in flows and node["params"].get("optional") is not True:
+                            out.append(f"{at} starts the workflow {w} (step {node.get('id', '?')}): leave that out too, "
+                                       f"keep {w}, or say \"optional\": true in the step's params")
+                    if kind == "view" and isinstance(node.get("workflow"), str) and node["workflow"] in flows:
+                        out.append(f"{at} shows the workflow {node['workflow']}")
+                    if types:
+                        named = [t for key in ("type", "record", "extends", "of", "parent")
+                                 for t in [node.get(key)] if isinstance(t, str) and t in types]
+                        tg = node.get("target")
+                        named += [t for t in ([tg] if isinstance(tg, str) else tg if isinstance(tg, list) else [])
+                                  if isinstance(t, str) and t in types]
+                        out += [f"{at} names the type {t}" for t in dict.fromkeys(named)]
+    return list(dict.fromkeys(out))
+
+
+def _apply_leave_out(pack: Pack, table, where: str) -> None:
+    """``leave_out`` in an overlay's pack.json: workflows, types and views of the modules (and connectors) it uses that this
+    organization never installs: not active, not offered, started by nothing. Each id must be one a module or connector
+    brings (a misspelt one is refused with the nearest) and not one the overlay (or the base organization) defines
+    itself; what the definitions that stay still name of them is refused in words. An older core reads no such key, so an
+    overlay that uses it says ``requires_core`` 1.21."""
+    left = _leave_out_table(table, where)
+    pack.left_out = left
+    if not left:
+        return
+    parts = [p for p in pack.all_parts() if p is not pack]
+    for key, ids in left.items():
+        kind, attr = LEAVE_OUT[key]
+        brought = {d for p in parts for d in getattr(p, attr)}
+        for did in ids:
+            if did in getattr(pack, attr):
+                raise ValueError(f"{where}: leave_out.{key}: the organization defines the {kind} {did} itself: "
+                                 f"leave it out of the overlay's files, not here")
+            if did not in brought:
+                import difflib
+                near = difflib.get_close_matches(did, sorted(brought), 1)
+                raise ValueError(f"{where}: leave_out.{key}: no module or connector the organization uses brings a "
+                                 f"{kind} {did!r}" + (f" (did you mean {near[0]!r}?)" if near else ""))
+    for p in parts:
+        left_out_of(p, left)
+    problems = _left_out_uses(pack, left)
+    if problems:
+        raise ValueError(f"{where}: leave_out: " + "; ".join(problems))
 
 
 ROLE_WORDS = ("name", "description")   # what an organization may say of a role a module brings: [role_words.<role id>]
