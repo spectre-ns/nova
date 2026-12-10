@@ -2263,17 +2263,18 @@ def test_the_sidebar_s_views_are_the_modules_and_the_overlay_s_and_no_generated_
     assert "dms" in firm.installed_modules()      # the overlay brings document control beside the wiki
     app = App(firm, dev=False)
     lee = firm.member("priya")
-    assert [v.title for v in app._sidebar_views(lee)] == ["Documents", "Training", "SBIR batches", "SBIR proposals"]
+    assert [v.title for v in app._sidebar_views(lee)] == ["Documents", "SBIR batches", "SBIR proposals"]
     listed = {v.id for v in firm.views_for(lee)}      # the views a person has, before the sidebar leaves any out
     shown = {v.id for v in app._sidebar_views(lee)}
-    for left_out in ("base-trainingrecord-list", "base-sbirbatch-list", "base-sbirproposal-list", "base-page-tree",
-                     "base-wikipage-list"):      # wiki pages hang under their space: its page browses them
+    for left_out in ("base-sbirbatch-list", "base-sbirproposal-list", "base-page-tree", "base-wikipage-list"):      # wiki pages hang under their space: its page browses them
         assert left_out in listed and left_out not in shown and firm.view(left_out).generated
     assert firm.view("wiki-home") is None
     tok = token(firm, "priya")
-    assert call(web, "GET", "/views/base-page-tree", tok)[0] == 200 and call(web, "GET", "/views/base-trainingrecord-list", tok)[0] == 200
+    assert call(web, "GET", "/views/base-page-tree", tok)[0] == 200
     side = call(web, "GET", "/", tok)[1]
-    assert 'href="/views/dms-training"' in side and 'href="/views/base-page-tree"' not in side
-    assert 'href="/views/base-trainingrecord-list"' not in side
+    assert 'href="/views/dms-documents"' in side and 'href="/views/base-page-tree"' not in side
+    # this organization leaves training out of document control: no Training view, and no list of training records either
+    assert "dms-training" not in side and "trainingrecord" not in side.lower() and "Training" not in side
+    assert firm.view("dms-training") is None and firm.view("base-trainingrecord-list") is None
     assert 'href="/records/WikiSpace"' in side and 'href="/records/WikiPage"' not in side    # one wiki entry: its spaces
     assert call(web, "GET", "/records/WikiPage", tok)[0] == 200 and call(web, "GET", "/views/base-wikipage-list", tok)[0] == 200

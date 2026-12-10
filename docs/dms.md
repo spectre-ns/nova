@@ -44,6 +44,13 @@ document or a draft, decided by a document controller who signs; kept, it goes b
 `dms-periodic-review` is a separate workflow started by the clock: a released document past its *Review by* date goes to
 its keeper to confirm it is still right, or to ask for a revision, which `dms-document` opens.
 
+An organization that does not run some of this leaves it out in its overlay (`leave_out`, `docs/overlays.md`): the training
+workflows (`dms-training`, `dms-training-ask`, `dms-training-due`, `dms-read-signed`, with the `TrainingRecord` type and the
+Training view), `dms-periodic-review` and `dms-template-fill` can each go, and `dms-document` goes on releasing and
+superseding documents (version 14: releasing then asks nobody to read it, and says so in the step). The document's own
+*Who must read it* fields and the read-and-understood signature stay on the document and do nothing without them. The
+openteams overlay leaves all six out.
+
 ## Templates: fill a Word document through Collabora (version 12)
 
 A document can be a **template**: a Word file (`.docx`) with fill-in fields, which Word calls content controls (Developer tab,

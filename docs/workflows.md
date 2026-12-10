@@ -314,7 +314,9 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
 In this example `checking` is automated: the range check runs, then the record goes out by the first edge whose `when`
 holds (`critical`, which pages the physicians on the way), and `to-sort` is the otherwise, with no `when`. `file-normal`
 is a button only while its `when` holds. `call-patient` makes the call a follow-up of its own (`workflow.start`), so the
-result closes.
+result closes. A `workflow.start` that says `"optional": true` in its params starts nothing, and says so in its output, when
+that workflow is not in force (an organization may leave it out of the modules it uses: `docs/overlays.md`, `leave_out`); one
+that does not is refused when such an organization is read.
 
 ### Reading a workflow's page
 

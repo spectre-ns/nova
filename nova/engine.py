@@ -327,6 +327,11 @@ def _move_by_signature(engine, run, ref: str, rec: dict, params: dict) -> dict:
 
 
 def act_workflow_start(engine, run, step, params, actor):
+    """workflow.start: start ``workflow`` on the run's record (or ``record``) as a child of this run. ``optional``: when that
+    workflow is not in force (an organization leaves it out of its modules: ``Pack.left_out``), nothing is started and the
+    step says so, rather than failing."""
+    if params.get("optional") is True and engine.hub._active_workflow(params["workflow"]) is None:
+        return {"started": False, "summary": f"{params['workflow']} is not run in this organization: nothing was started."}
     child = engine.start(actor, params["workflow"], record=params.get("record") or run["record"],
                          inputs=params.get("input") or {}, via_automation=True, parent=run["id"],
                          origin=_origin(step))

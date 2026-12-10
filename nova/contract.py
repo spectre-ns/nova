@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.20"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.21"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -68,6 +68,7 @@ CORE_CONTRACT = "1.20"  # 1.1: a decimal field (exact text) and a table field (a
 # an organization's words for what a module brings: ``[types.<Id>]`` (key, label, plural, summary, and the pattern of a number series) and ``[role_words.<id>]`` (name, description); and a module's or connector's ``replaces_types``
 # (an upgrade turns the records of a type it renamed into the new one in place, ``record.retyped``)
 # 1.20: a core base type Folder, under Page: a page that holds pages and shows no text of its own (a core base may extend another core base; a field's ``show = false`` keeps a narrowed field out of its forms and pages)
+# 1.21: an overlay's ``leave_out`` (``{"workflows": [...], "types": [...], "views": [...]}`` of its pack.json: definitions of the modules it uses that it never installs; an upgrade that adds one retires it), and ``"optional": true`` in the params of a ``workflow.start`` step (skipped when that workflow is not in force)
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

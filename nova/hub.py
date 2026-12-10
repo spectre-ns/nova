@@ -376,7 +376,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     # ------------------------------------------------------------------ the organization pack, under change control
     PACK_CONFIG = ("organization", "subjects", "calendar", "events", "record_labels", "roles", "data_classes", "grants",
-                   "portal", "models", "internet", "connector_settings", "role_words", "type_numbers")
+                   "portal", "models", "internet", "connector_settings", "role_words", "type_numbers", "left_out")
 
     # A setting an older hub pinned under another name or shape, carried over when the new one is first pinned: the
     # setting, the one it was, and how the old value is read as the new. Only what a policy owner already put into
@@ -711,6 +711,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         {self.KINDS[kind][1]: did, "status": "proposed", "source": src}):
                     proposed.append({"kind": kind, "id": did, **self._propose(
                         kind, actor, did, src, f"The organization pack {p.version} changes this", module=None)})
+            retired = self._retire_left_out(actor, p, root)
             self._defs_reset()
             self._scopes_ready()
             reach = self.reach_sweep(actor, f"the organization pack {p.version} changed what roles reach")
@@ -718,9 +719,51 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         # upgrade stands whether or not they finish here, and what they did not finish goes on at the next start
         self._upgrades_after(actor)
         return {"pack": p.id, "version": p.version, "restart": True, "added": added_defs, "proposed": proposed,
-                "remarked": remarked,
+                "remarked": remarked, "retired": [f"{r['kind']} {r['id']}" for r in retired], "in_flight": [
+                    r for r in retired if r["runs"] or r["records"]],
                 "unread": web_access.unread_list(self.pack),
                 **reach}
+
+    LEFT_OUT_ORDER = ("workflows", "views", "types")   # a type is retired once the workflows about it are
+
+    def leave_out_plan(self, p: packmod.Pack) -> list[dict]:
+        """What putting the organization pack ``p`` into force retires because it leaves it out of the modules it uses
+        (``leave_out``): each definition of its list that is in force here (a workflow, then views, then types), as
+        ``{"kind", "id", "words", "runs", "records"}``. ``runs`` and ``records``: the runs of a workflow under way and the records
+        walked by it, which go on as they are (finishing on the version they started on); nothing is deleted."""
+        out = []
+        for key in self.LEFT_OUT_ORDER:
+            kind, _ = packmod.LEAVE_OUT[key]
+            for did in (p.left_out or {}).get(key, ()):
+                if self._active_row(kind, did) is None:
+                    continue
+                runs = self.db.runs.count({"workflow_id": did, "status": "running"}) if kind == "workflow" else 0
+                held = self.db.records.count({"workflow": did}) if kind == "workflow" else \
+                    (self.db.records.count({"type": did}) if kind == "type" else 0)
+                said = []
+                if runs:
+                    said.append(f"{runs} run{'' if runs == 1 else 's'} under way")
+                if held:
+                    said.append(f"{held} record{'' if held == 1 else 's'} " + ("following it" if kind == "workflow" else "of it"))
+                words = f"retire {kind} {did}" + (f" ({' and '.join(said)}: kept as they are)" if said else "")
+                out.append({"kind": kind, "id": did, "words": words, "runs": runs, "records": held})
+        return out
+
+    def _retire_left_out(self, actor: dict, p: packmod.Pack, root: int) -> list[dict]:
+        """The upgrade's retirements (``leave_out_plan``): the active version of each definition the organization now
+        leaves out, retired at once (the upgrade was reviewed by another policy owner, and it is on the track with the
+        reason). Runs under way finish on the version they started on; records and history are kept."""
+        plan = self.leave_out_plan(p)
+        if plan:  # the modules' code must be as new as the overlay says (what a module's actions do when a workflow is not in force)
+            held = {m.id: (self._module_in_force(m.id) or {}).get("version") for m in p.modules}
+            old = packmod.too_old(p, {k: v for k, v in held.items() if v})
+            if old:
+                raise Invalid(f"the organization pack {p.version} leaves out what the modules it builds on must know about "
+                              f"({', '.join(r['kind'] + ' ' + r['id'] for r in plan)}), and {', '.join(old)}: upgrade "
+                              f"{'it' if len(old) == 1 else 'them'} first, then the organization pack")
+        for r in plan:
+            self._retire_now(actor, r["kind"], r["id"], f"The organization pack {p.version} leaves it out", in_flight=True)
+        return plan
 
     UPGRADE_BATCH = 200       # records a pack upgrade converts in one transaction
     upgrade_state: dict = {}  # the running upgrade's own place, kept with each batch (run_pack_upgrades)
@@ -1020,7 +1063,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if sha is None:
                 raise ValueError(f"the module {mid} has no signed install on the track: it is not run")
             m = packmod.load_module(mid, expect_sha256=sha, expect_digest=self._module_digest(mid) or None,
-                                    aliases=self._digest_aliases())
+                                    aliases=self._digest_aliases(), leave_out=pack.left_out)
             if listed is not None:  # a module the pack lists was read without its code: run it now it is checked
                 pack.modules[listed] = m
             try:
@@ -1973,10 +2016,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                          f"them reviews it first (Review on its modules page, or module review {m.id})")
 
     @staticmethod
-    def _load_reviewed(name: str, read: packmod.Pack) -> packmod.Pack:
+    def _load_reviewed(name: str, read: packmod.Pack, leave_out: dict | None = None) -> packmod.Pack:
         """Run the module's code, only if the files are still the ones whose review was just checked."""
         try:
-            m = packmod.load_module(name, expect_sha256=read.module_sha256)
+            m = packmod.load_module(name, expect_sha256=read.module_sha256, leave_out=leave_out)
         except (FileNotFoundError, ValueError) as exc:
             raise Invalid(str(exc)) from None
         if m.digest != read.digest:
@@ -1996,7 +2039,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if name in self.installed_modules():
             raise Invalid(f"the module {name} is already installed: upgrade it instead")
         try:  # read it, check the review, and only then run the code that was reviewed
-            m = packmod.load_module(name, run_code=False)
+            m = packmod.load_module(name, run_code=False, leave_out=self.pack.left_out)
         except (FileNotFoundError, ValueError) as exc:
             raise Invalid(str(exc)) from None
         if any(x.id == m.id for x in self.pack.modules):
@@ -2019,7 +2062,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                           + "; ".join(f"{r}: {', '.join(w)}" for r, w in waiting.items())
                           + f"): approve them first, then install {m.id}")
         self._require_code_review(actor, m, None)
-        m = self._load_reviewed(name, m)
+        m = self._load_reviewed(name, m, self.pack.left_out)
         try:
             packmod.add_module(self.pack, m)
         except ValueError as exc:
@@ -2254,7 +2297,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def module_plan(self, name: str) -> dict:
         """How the module on disk differs from what the organization runs: new definitions, changed ones (proposed on
         upgrade, for a second policy owner), ones the organization changed itself, and whether its code changed."""
-        m = packmod.load_module(name, run_code=False)
+        m = packmod.load_module(name, run_code=False, leave_out=self.pack.left_out if self.pack else None)
         plan = {"module": m.id, "version": m.version, "new": [], "changed": [], "kept": [], "same": [],
                 "pending": [], "removed": [], "clashes": [], "overridden": [], "overridden_newer": [], "remarked": [],
                 "code_changed": m.module_sha256 != (self._module_code_sha(m.id) or ""), "roles": [],
@@ -2383,7 +2426,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if name not in self.installed_modules():
             raise Invalid(f"the module {name} is not installed")
         try:  # read it, check the review, and only then run the code that was reviewed
-            new = packmod.load_module(name, run_code=False)
+            new = packmod.load_module(name, run_code=False, leave_out=self.pack.left_out)
         except (FileNotFoundError, ValueError) as exc:
             raise Invalid(str(exc)) from None
         old = next((x for x in self.pack.modules if x.id == new.id), None)
@@ -2397,7 +2440,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._check_builds_on(new, "upgrade")
         self._check_upgrade_keeps(new, plan)
         self._require_code_review(actor, new, self._module_digest(new.id))
-        new = self._load_reviewed(name, new)
+        new = self._load_reviewed(name, new, self.pack.left_out)
         if old is not None:
             packmod.remove_module(self.pack, old)
         try:
