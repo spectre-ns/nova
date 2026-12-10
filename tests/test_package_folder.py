@@ -571,6 +571,30 @@ def test_a_leaf_with_work_of_its_own_open_does_not_move_into_a_package(yard):
     assert h.package_of(h.records.read("Leaf", out["id"])).ref == ref(b)
 
 
+def test_a_folder_with_work_of_its_own_open_below_it_does_not_move_into_a_package(yard):
+    h = yard
+    old, new = binder(h, "Released file"), binder(h, "Open file")
+    sec = make(h, "Section", {"title": "Hulls", **under(old)})
+    inner = make(h, "Section", {"title": "Wooden", **under(sec)})
+    a, b = leaf(h, inner, "Hull plan"), leaf(h, inner, "Keel plan")
+    release(h, old)   # let go: each leaf is walked by its own workflow again
+    assert len(runs_of(h, a)) == 1 and len(runs_of(h, b)) == 1
+    with pytest.raises(Invalid, match=r"Hulls has 2 records below it with work of its own open: .*“Write a leaf” "
+                                      r"\(run \S+\).*\. It joins .* when that is done"):
+        edit(h, sec, under(new))   # whichever way it is moved: its owner ...
+    target = make(h, "Section", {"title": "Target", **under(new)})
+    with pytest.raises(Invalid, match="has 2 records below it"):
+        edit(h, sec, {"parent": {"reference": ref(target)}, **under(target)})   # ... and under a folder of it
+    assert h.package_of(h.records.read("Section", sec["id"])).ref == ref(old) and h.package_contents(ref(new)) == [ref(target)]
+    h.engine.stop(M(h, "una"), runs_of(h, a)[0]["id"], "set aside", None)
+    with pytest.raises(Invalid, match=r"Hulls has 1 record below it with work of its own open: Keel plan is still"):
+        edit(h, sec, under(new))
+    h.engine.stop(M(h, "una"), runs_of(h, b)[0]["id"], "set aside", None)
+    edit(h, sec, under(new))   # nothing walks them now
+    assert h.package_of(h.records.read("Leaf", a["id"])).ref == ref(new)
+    assert sorted(h.package_contents(ref(new))) == sorted([ref(target), ref(sec), ref(inner), ref(a), ref(b)])
+
+
 def test_a_leaf_moved_out_of_a_package_is_picked_up_by_its_own_workflow(yard):
     h = yard
     b = binder(h)

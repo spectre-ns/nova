@@ -168,6 +168,21 @@ def test_a_package_is_never_made_below_a_template_or_a_package_and_a_folder_with
     assert read(h, ref(inner))["owned_by"]
 
 
+def test_a_folder_whose_document_has_its_own_work_open_is_not_moved_into_a_template_until_it_is_done(dms):
+    h = dms
+    t = proposal_template(h)
+    outside = folder(h, "sam", "Outside", space(h, "Other"))
+    d = doc(h, "sam", "Has its own work", outside)
+    assert runs(h, "dms-document", ref(d), "running")
+    with pytest.raises(Invalid) as e:
+        h.update_record(M(h, "sam"), ref(outside), {"owned_by": link(t["vol1"]), "parent": link(t["vol1"])})
+    assert "Outside has 1 record below it with work of its own open: Has its own work is still in the work" in said(e)
+    assert h.package_of(read(h, ref(d))) is None
+    h.engine.stop(M(h, "sam"), runs(h, "dms-document", ref(d), "running")[0]["id"], "set aside", None)
+    h.update_record(M(h, "sam"), ref(outside), {"owned_by": link(t["vol1"]), "parent": link(t["vol1"])})
+    assert h.package_of(read(h, ref(d))).ref == t["template"]
+
+
 def test_a_document_or_folder_may_be_kept_in_a_template_and_a_package_but_not_a_wiki_page(dms):
     h = dms
     t = proposal_template(h)

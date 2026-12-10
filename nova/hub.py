@@ -8158,6 +8158,29 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if run:
                 raise Invalid(f"{self.title(before)} is still in the work “{run['title']}” (run {run['id']}): it joins "
                               f"{self._package_name(now)} when that is done")
+            self._check_below_not_running(ref, before, now)
+
+    def _check_below_not_running(self, ref: str, rec: dict, pkg) -> None:
+        """A record that moves into a package that governs takes what it owns with it: none of those of the types the
+        package holds may have a run open of its own workflow (the package suspends it, and it would later try to change
+        a record under the package's hold). Refused in words: how many, and which record each is."""
+        held = {}
+        for below in self.owned_below(ref):
+            crt = self.record_type_for_reading(below.split("/", 1)[0])
+            if crt is not None and any(crt.is_a(c) for c in pkg.rt.package["contents"]):
+                held[below] = crt
+        if not held:
+            return
+        busy = []
+        for run in self.db.runs.find({"record": {"$in": list(held)}, "status": "running"},
+                                     fields=["id", "title", "record", "workflow_id"]):
+            if run["workflow_id"] in self.own_workflows(held[run["record"]]):
+                name = self.title(self.records.read(*run["record"].split("/", 1))) or run["record"]
+                busy.append(f"{name} is still in the work “{run['title']}” (run {run['id']})")
+        if busy:
+            raise Invalid(f"{self.title(rec)} has {len(busy)} record{'s' if len(busy) != 1 else ''} below it with work of "
+                          f"its own open: " + "; ".join(busy[:3]) + (f"; and {len(busy) - 3} more" if len(busy) > 3 else "")
+                          + f". It joins {self._package_name(pkg)} when that is done")
 
     def package_move_refusal(self, member: dict, rt, ref: str, rec: dict, to: str, *, signature: int | None = None,
                              signs: str | None = None) -> str | None:
