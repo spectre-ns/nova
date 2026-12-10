@@ -90,6 +90,24 @@ def check_spec(spec: dict) -> list[str]:
     return problems
 
 
+MAX_FROM_RUN = 200  # the fields a task asks from what its run holds (``fields_from``), at most
+
+
+def from_run(value) -> list[dict]:
+    """The fields a task asks that its run holds (a step's ``fields_from``: what an earlier step or action wrote, such as
+    a document's own fill-in fields): each spec :func:`check_spec` takes, normalized, the first of each name, at most
+    :data:`MAX_FROM_RUN`; one that is not a field (or is named ``outcome``, the way a task ended) is left out. [] when the
+    run holds no list of them, and the task asks what it is written to."""
+    if not isinstance(value, list):
+        return []
+    out, seen = [], {"outcome"}
+    for spec in value[:MAX_FROM_RUN]:
+        if isinstance(spec, dict) and not check_spec(spec) and spec["name"] not in seen:
+            seen.add(spec["name"])
+            out.append(normalize(spec))
+    return out
+
+
 def choices_for(field: dict, ctx: dict) -> list | None:
     if field.get("choices"):
         return list(field["choices"])

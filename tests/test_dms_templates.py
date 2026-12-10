@@ -499,7 +499,7 @@ def test_a_released_dotx_template_is_filled_into_a_new_docx_draft(dms, fake):
     assert [(x["tag"], x["guidance"]) for x in fields["fields"]][:2] == [("theme", "Click to enter"), ("owner", "Name the owner")]
     i = item_for(hub, run, "supply")
     hub.engine.claim(rana, i)
-    hub.engine.complete(rana, i, {"values": json.dumps({"theme": "Moving", "owner": "Rana", "scope": "One.\nTwo."})})
+    hub.engine.complete(rana, i, {"theme": "Moving", "owner": "Rana", "scope": "One.\nTwo."})
     (made,) = new_documents(hub, before)
     assert made["file"]["name"] == "Brief for the move.docx"
     data, _ = hub.read_file(rana, f"Document/{made['id']}", made["file"]["blob"])
@@ -557,8 +557,7 @@ def test_a_released_template_is_filled_by_the_values_given_and_filed_as_a_new_dr
     assert "Project brief" in fields["text"] and fields["summary"]
     i = item_for(hub, run, "supply")
     hub.engine.claim(rana, i)
-    values = {"theme": "Moving the clinic", "owner": "Rana", "due": "2026-12-31"}
-    hub.engine.complete(rana, i, {"values": json.dumps(values)})
+    hub.engine.complete(rana, i, {"theme": "Moving the clinic", "owner": "Rana", "due": "2026-12-31"})  # each field on its own
     assert hub.engine.run(run["id"])["status"] == "completed"
     (made,) = new_documents(hub, before)
     mref = f"Document/{made['id']}"
@@ -588,26 +587,51 @@ def test_the_values_are_held_to_the_templates_fields_and_a_wrong_answer_is_named
     hub.engine.claim(rana, i)
     before = ids(hub)
 
-    def refused(values) -> str:
+    def refused(answer: dict) -> str:
         with pytest.raises(Invalid) as e:
-            hub.engine.complete(rana, i, {"values": values if isinstance(values, str) else json.dumps(values)})
+            hub.engine.complete(rana, i, answer)
         return " ".join([str(e.value), *map(str, getattr(e.value, "problems", None) or [])])
 
-    said = refused({"theme": "T", "owner": "O", "due": "D", "colour": "red", "logo": "x"})
-    assert "not fields of the template: colour, logo" in said and "its fields are theme, owner, due" in said
-    said = refused({"theme": "T"})
-    assert "No value for: owner, due" in said and '""' in said
-    assert "not text" in refused({"theme": ["a"], "owner": "O", "due": "D"})
-    assert "JSON object" in refused("theme is Moving")
-    assert "JSON object keyed" in refused("[1, 2]")
     assert "Every value is empty" in refused({"theme": " ", "owner": "", "due": ""})
+    assert "Every value is empty" in refused({"colour": "red", "logo": "x"})  # what is not one of its fields is not asked
+    assert "Every value is empty" in refused({"values": json.dumps({"theme": "T"})})  # nor is one JSON object of them
+    assert "longer than 500" in refused({"theme": "T", "due": "D" * 501})  # a date is a line
     assert hub.engine.run(run["id"])["status"] == "running" and new_documents(hub, before) == []  # nothing was filed
     long = "Words. " * 5000  # a long value is allowed, and a blank one leaves its field as it was
-    hub.engine.complete(rana, i, {"values": "```json\n" + json.dumps({"theme": long, "owner": "", "due": "D"}) + "\n```"})
+    hub.engine.complete(rana, i, {"theme": long, "owner": "", "due": "D"})
     (made,) = new_documents(hub, before)
     data, _ = hub.read_file(rana, f"Document/{made['id']}", made["file"]["blob"])
     xml = document_xml(data)
-    assert xml.count("Words. ") == 2 * 5000 and "Name the owner" in xml  # the owner stayed as the template had it
+    assert xml.count("Words.") == 2 * 5000 and "Name the owner" in xml  # the owner stayed as the template had it
+
+
+def test_the_skills_own_answer_is_still_one_json_object_held_to_the_templates_tags(dms, fake):
+    """A workflow that asks the skill's own answer (no fields_from) is held to the tags as before: every tag, no other."""
+    hub = dms
+    fake()
+    lib = next(m for m in hub.pack.modules if m.id == "dms").module.lib
+    fields = {"context": {"fields": {"fields": [{"tag": "theme"}, {"tag": "owner"}, {"tag": "due"}]}}}
+
+    def said(values) -> str:
+        return " ".join(lib.templates.guard_values({"values": values if isinstance(values, str) else json.dumps(values)}, fields))
+
+    got = said({"theme": "T", "owner": "O", "due": "D", "colour": "red", "logo": "x"})
+    assert "not fields of the template: colour, logo" in got and "its fields are theme, owner, due" in got
+    assert "No value for: owner, due" in said({"theme": "T"}) and '""' in said({"theme": "T"})
+    assert "not text" in said({"theme": ["a"], "owner": "O", "due": "D"})
+    assert "JSON object" in said("theme is Moving") and "JSON object keyed" in said("[1, 2]")
+    assert "Every value is empty" in said({"theme": " ", "owner": "", "due": ""})
+    assert said("```json\n" + json.dumps({"theme": "T", "owner": "", "due": "D"}) + "\n```") == ""
+    assert lib.templates.guard_values({"theme": "T", "owner": None, "due": "", "by": "rana"}, fields) == []  # field by field
+
+
+def test_each_tag_is_asked_under_a_name_of_its_own_that_finds_its_tag_again(lib):
+    names = lib.templates.form_names(["Project title", "project-title", "2nd", "", "values", "outcome", "theme", "Ünïcode"])
+    assert names == ["project_title", "project_title_2", "field_2nd", "field", "field_values", "field_outcome", "theme",
+                     "n_code"]
+    got, problems = lib.templates.answer_values({"project_title": "A", "project_title_2": None, "theme": "T", "by": "x"},
+                                                ["Project title", "project-title", "theme"])
+    assert problems == [] and got == {"Project title": "A", "project-title": "", "theme": "T"}
 
 
 def test_a_start_is_refused_in_words_unless_it_is_a_released_docx_template_and_collabora_is_there(dms, fake, monkeypatch):
@@ -659,7 +683,7 @@ def test_a_template_whose_collabora_has_gone_when_it_is_filled_holds_the_run_wit
     hub.engine.claim(rana, i)
     f.status = 500
     before = ids(hub)
-    hub.engine.complete(rana, i, {"values": json.dumps({"theme": "T", "owner": "O", "due": "D"})})
+    hub.engine.complete(rana, i, {"theme": "T", "owner": "O", "due": "D"})
     assert hub.engine.run(run["id"])["status"] != "completed" and new_documents(hub, before) == []
     failed = hub.engine.run(run["id"])["steps"]["file"]
     assert failed["state"] == "failed" and "refused the file (HTTP 500)" in json.dumps(failed)
@@ -803,7 +827,7 @@ def test_a_package_copy_marked_to_fill_has_its_own_fields_filled_in_place_by_its
     assert [x["tag"] for x in shown["fields"]] == ["theme", "owner", "scope"]   # its own fields, read from its own file
     i = item_for(hub, run, "supply")
     hub.engine.claim(sam, i)
-    hub.engine.complete(sam, i, {"values": json.dumps({"theme": "Moving the clinic", "owner": "Rana", "scope": "One.\nTwo."})})
+    hub.engine.complete(sam, i, {"theme": "Moving the clinic", "owner": "Rana", "scope": "One.\nTwo."})  # each field on its own
     assert hub.engine.run(run["id"])["status"] == "completed"
     after = hub.records.read(*ref.split("/", 1))
     assert after["id"] == before["id"] and after["status"] == "draft" and after["to_fill"] is False   # the same draft, not a copy
@@ -825,7 +849,7 @@ def test_a_field_left_blank_keeps_the_mark_until_it_is_filled_and_a_filled_draft
         run = hub.engine.start(sam, "dms-document-fill", record=ref)
         i = item_for(hub, run, "supply")
         hub.engine.claim(sam, i)
-        hub.engine.complete(sam, i, {"values": json.dumps(values)})
+        hub.engine.complete(sam, i, values)
 
     fill({"theme": "Moving", "owner": "", "scope": ""})
     got = hub.records.read(*ref.split("/", 1))
@@ -865,3 +889,39 @@ def test_the_fill_in_is_refused_in_words_on_a_released_document_a_template_and_a
     bare = doc(hub, "sam", "Nothing attached", where)
     assert "has no file" in lib.templates.document_problems(hub, hub.records.read("Document", bare["id"]))[0]
     assert lib.templates.document_problems(hub, None) == ["There is no such document."]
+
+
+def test_the_fill_in_asks_each_field_by_its_title_with_its_tag_below_and_no_json(tree, fake):
+    from nova.web.server import App
+    from test_web import token
+    hub = tree
+    fake()
+    sam = M(hub, "sam")
+    ref = made_from_template(hub)
+    run = hub.engine.start(sam, "dms-document-fill", record=ref)
+    form = hub.engine.run(run["id"])["ctx"]["fields"]["form"]
+    assert [(f["name"], f["label"], f["type"]) for f in form] == [("theme", "Theme", "text"), ("owner", "Owner", "text"),
+                                                                  ("scope", "Scope", "text")]
+    i = item_for(hub, run, "supply")
+    hub.engine.claim(sam, i)
+    page = App(hub, dev=False).handle("GET", f"/items/{i}/answer", {"authorization": f"Bearer {token(hub, 'sam')}"},
+                                      b"")[2].decode()
+    form_html = page.split("<form", 1)[1]
+    for name, label in (("theme", "Theme"), ("owner", "Owner"), ("scope", "Scope")):
+        assert f'name="{name}"' in form_html and f">{label}" in form_html  # one box for each, by its title
+    assert "Tag owner." in form_html and "It says now: Name the owner" in form_html  # its tag and its guidance below it
+    assert 'name="values"' not in form_html and "JSON" not in form_html and "month" not in page.lower()
+    step = hub.workflow("dms-document-fill")[0].step("supply")
+    assert [f["name"] for f in hub.engine.fields_for(step, hub.engine.run(run["id"]))] == ["theme", "owner", "scope"]
+
+
+def test_a_draft_with_no_fill_in_fields_is_refused_in_words_before_it_starts(tree, fake):
+    from dmstree import doc, space
+    hub = tree
+    fake()
+    sam = M(hub, "sam")
+    made = doc(hub, "sam", "Plain letter", space(hub, "Letters"), ("Letter.docx", docx(para("Dear reader,"), para("Words."))))
+    hub.records.update("Document", made["id"], {**hub.records.read("Document", made["id"]), "to_fill": True})
+    with pytest.raises(Invalid, match=r"Plain letter has no fill-in fields \(content controls with a tag\).*Edit in Collabora"):
+        hub.engine.start(sam, "dms-document-fill", record=f"Document/{made['id']}")
+    assert runs(hub, "dms-document-fill", f"Document/{made['id']}") == []

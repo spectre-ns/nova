@@ -244,6 +244,40 @@ def act_release_package(engine, run, step, params, actor):
             "summary": f"Released {len(done)} document{'' if len(done) == 1 else 's'} in {hub.key_of(pkg) or pkg}."}
 
 
+def provide_still_to_fill(engine, run, step, member) -> list[str]:
+    """The ``warn`` of an approval (``dms-still-to-fill``): the documents it would release whose fields are still to fill
+    (``to_fill``: made from a template, with the template's guidance still in some of its fields). For a package, a line that
+    says how many of its documents are, then each of them by its key and title; for one document, a line. [] when none is.
+    Named as this member may see them; a warning only, it refuses nothing."""
+    hub = engine.hub
+    ref = str(run.get("record") or "")
+    if "/" not in ref:
+        return []
+    one = hub.is_a(ref.split("/", 1)[0], "Document")
+    refs = [ref] if one else [r for r in hub.package_contents(ref) if hub.is_a(r.split("/", 1)[0], "Document")]
+    docs = {r: d for r in refs if (d := hub.records.read(*r.split("/", 1))) is not None}
+    left = [r for r, d in docs.items() if d.get("to_fill") and d.get("status") != "released"]
+    if not left:
+        return []
+    shown = dict(zip(left, hub.redact_all(member, [docs[r] for r in left])))
+
+    def name(r: str) -> str:
+        key, title = hub.key_of(r), hub.short_title(shown[r])
+        return f"{key} {title}" if key and key not in title else title
+    if one:
+        return [f"{name(ref)} still has fields to fill: approving it releases it with the template's guidance still in "
+                f"those fields. Fill them in first (Fill in its fields, on its page), or approve it as it is."]
+    pkg = hub.key_of(ref) or hub.short_title(hub.records.read(*ref.split("/", 1)))
+    it, has = ("them", "have") if len(left) > 1 else ("it", "has")
+    return [f"{len(left)} of the {len(docs)} documents in {pkg} still {has} fields to fill: approving releases {it} with "
+            f"the template's guidance still in those fields. Fill {it} in first (Fill in its fields, on each document's "
+            f"page), or approve {it} as {'they are' if len(left) > 1 else 'it is'}.",
+            *sorted(name(r) for r in left)]
+
+
+PROVIDERS = {"dms-still-to-fill": provide_still_to_fill}
+
+
 def act_training_overdue(engine, run, step, params, actor):
     """dms.training-overdue: a training record not read by its due date is overdue (the run's record, chosen by the
     morning's clock). The document's owner is told, or, when they are the one late or are not on duty, a document
@@ -504,8 +538,10 @@ ACTION_PARAMS = {
     "dms.fill-document": [
         {"name": "document", "label": "Document", "type": "string",
          "help": "the draft whose own Word file is filled: Document/<id>, or {{run.record}} (the run's record when not given)"},
-        {"name": "values", "label": "Values", "type": "text", "required": True,
-         "help": "a JSON object keyed by each fill-in field's tag, with the words to write (a tag left out, or \"\", stays as it is); or {{step.values}} of a step that supplied them"},
+        {"name": "values", "label": "Values", "type": "text",
+         "help": "a JSON object keyed by each fill-in field's tag, with the words to write (a tag left out, or \"\", stays as it is); or {{step.values}} of a step that supplied them so"},
+        {"name": "answer", "label": "Answer", "type": "string",
+         "help": "instead of values: {{step}}, the answer of a task that asked each of the document's fields on its own (fields_from: fields.form of dms.document-fields)"},
     ],
 }
 

@@ -75,10 +75,12 @@ if Collabora is not set up: the start is refused in a sentence.
    and check boxes are left as the template has them, and so is a field of any kind Nova has not tried against Collabora
    (the run says so).
 2. **The values are supplied.** A document author, or an agent that holds `document-author` and the skill
-   `dms-template-values`, answers with one JSON object keyed by each field's tag, for example
-   `{"theme": "Hand hygiene audit", "owner": "Rana Haddad"}`. A value may be long; `""` leaves that field as the template
-   has it. The answer is held to the template: a tag it does not have, a tag left out, or a value that is not text is
-   named back and nothing is filled.
+   `dms-template-values`, gives the words for each field, each asked on its own (version 22): one box for each fill-in
+   field, labelled by its Title in Word (its tag when it has none), with its tag, what it shows now and the words it takes
+   below it (the step's `fields_from`, the form `dms.template-fields` reads). A value may be long; a field left empty stays as
+   the template has it, and at least one must have words. The answer is held to the template: a value that is not text is
+   named back and nothing is filled. (A workflow that asks the skill's own answer instead gives one JSON object keyed by each
+   field's tag, a value for every one of them.)
 3. **The template is filled and filed.** Collabora fills each field by its index
    (`/cool/transform-document-structure`), so a tag that appears twice (a worksheet and a layout page) gets its value in
    both places; Nova then takes the placeholder look (`showingPlcHdr`, the placeholder run style) off every field it
@@ -105,15 +107,21 @@ set up: the start is refused in a sentence.
 1. **Its fields are read** (`dms.document-fields`): the same tag, name, kind, count and surrounding words as for a template,
    from the draft's own file.
 2. **The values are supplied**: a document author, or an agent that holds `document-author` and the skill
-   `dms-document-values`, answers with one JSON object keyed by each field's tag, held to the same check as a template's
-   values (`""` leaves a field as it is).
+   `dms-document-values`, gives the words for each field, each asked on its own by its Title with its tag below it, as for
+   a template (a field left empty stays as it is). A draft with no fill-in field (no content control with a tag) is refused
+   before anything starts: it is written in on its page.
 3. **The draft is filled in place** (`dms.fill-document`): Collabora writes each field, the draft's file is replaced by the
    filled one (a new version of the same record, as a saved edit is; nothing is copied and it stays a draft) and the mark clears
    once no field is left showing its guidance. A field given `""` keeps its guidance, and the mark stays.
 
 `dms.fill-document` may also be called from any workflow's edge, with `document` (the draft; the run's record when not given)
-and `values` (a JSON object keyed by tag; a tag left out stays as it is). It refuses a document that is not a draft, in words.
-Only Word files are filled so far: an Excel copy keeps its mark.
+and `values` (a JSON object keyed by tag; a tag left out stays as it is), or `answer` (`{{<task>}}`, the answer of a task
+that asked each field on its own). It refuses a document that is not a draft, in words. Only Word files are filled so far:
+an Excel copy keeps its mark.
+
+**Approving what is still to fill (version 22).** A document still marked to fill can be approved: nothing stops it, and the
+approval releases it with the template's guidance in those fields. Its approval says so above the decision, and a package's
+approval lists the documents in it still to fill, by key and title (the gate's `warn`, the provider `dms-still-to-fill`).
 
 ## Version 11 (from 10)
 

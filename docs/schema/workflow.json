@@ -181,6 +181,7 @@
                 "fields": {
                   "type": "array"
                 },
+                "fields_from": {},
                 "for": {},
                 "for_each": {},
                 "id": {},
@@ -221,6 +222,7 @@
                 "timeout": {},
                 "title": {},
                 "until": {},
+                "warn": {},
                 "when": {},
                 "where": {},
                 "remark": {

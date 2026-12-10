@@ -87,7 +87,10 @@
       "tone": "attention",
       "work": [
         {
-          "remark": "not_by: an author never approves their own document",
+          "remark": [
+            "not_by: an author never approves their own document. warn: a document whose fields are still to fill (made from a",
+            "template) says so above the decision; it does not stop it."
+          ],
           "id": "approve",
           "title": "Approve the document for use",
           "kind": "gate",
@@ -99,6 +102,7 @@
             "return": "I return this document to its author unapproved"
           },
           "context": ["record:documents"],
+          "warn": "dms-still-to-fill",
           "due": "3d",
           "escalate_to": "document-controller",
           "instructions": [

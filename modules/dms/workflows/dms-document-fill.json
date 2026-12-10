@@ -49,7 +49,12 @@
       "tone": "active",
       "work": [
         {
-          "remark": "role: a document author; an agent that holds it and the skill may take it. The answer is held to the document's fields (dms-document-values guard).",
+          "remark": [
+            "role: a document author; an agent that holds it and the skill may take it. fields_from: the form asks each of the",
+            "document's own fill-in fields on its own, labelled by its title in Word with its tag below (read by the start's",
+            "fields action); a document whose fields could not be listed is asked as the skill's one JSON object. The answer is",
+            "held to the document's fields (dms-document-values guard)."
+          ],
           "id": "supply",
           "title": "Supply the values for the document's fields",
           "kind": "task",
@@ -60,10 +65,11 @@
           "escalate_to": "document-controller",
           "people_role": "document-author",
           "context": ["record:documents", "fields"],
+          "fields_from": "fields.form",
           "instructions": [
-            "Give the words for each field of the document as one JSON object keyed by the field's tag (listed under the document's",
-            "fields, with its own words by each): {\"month\": \"...\"}. A field that appears more than once gets the same words",
-            "each time; \"\" leaves a field as it is, still to fill. Pictures and check boxes are not filled."
+            "Write the words for each of the document's fill-in fields: each is asked on its own, by its title in the document, with",
+            "its tag and what it shows now below it. A field that appears more than once gets the same words each time; a field left",
+            "empty stays as it is, still to fill. Pictures and check boxes are not filled."
           ]
         }
       ]
@@ -87,7 +93,7 @@
           "action": "dms.fill-document",
           "params": {
             "document": "{{run.record}}",
-            "values": "{{supply.values}}"
+            "answer": "{{supply}}"
           }
         }
       ]

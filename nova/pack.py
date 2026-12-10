@@ -307,6 +307,8 @@ class Pack:
                     name = c[9:]
                     if name not in CORE_PROVIDERS and name not in self.providers:
                         problems.append(f"step {s.id}: context {c!r}: there is no provider {name!r}")
+            if s.warn and s.warn not in CORE_PROVIDERS and s.warn not in self.providers:
+                problems.append(f"step {s.id}: warn {s.warn!r}: there is no provider {s.warn!r}")
         return problems
 
 

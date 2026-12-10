@@ -1550,6 +1550,21 @@ own, so a draft, and an earlier step's answer where a later step reads it, read 
 answer, which names no fields, is said by the record's own fields it shares. A choice that decides where the record
 goes is better written as edges out of the state.
 
+**Fields the run holds (`fields_from`).** A task may ask fields that only its run knows: `"fields_from": "<work>.<field>"`
+names a list of field specs an earlier step or action wrote (dms's `"fields_from": "fields.form"`: one field for each fill-in
+field of the document being filled, labelled by its title in Word). Each spec is held to the rules above; one that breaks
+them, or is named `outcome`, is left out, and at most 200 are asked. Its dialog, the agent's schema, the answer's check and
+the words its answer is said in all use them. Where the run holds none, the task asks its own `fields`, else its skill's
+output, as it would without it. The task's whole answer is then `{{<work>}}`: an edge hands it on as one value. Only a task
+says it, never a decision, a block or an automation.
+
+**A warning before the work (`warn`).** A task or a decision may name a data provider (`"warn": "dms-still-to-fill"`, a
+module's `PROVIDERS` entry, called as a `provider:` context entry is). What it returns, a line or a list of lines, is shown
+above the step's form in its dialog and on the record's page: its first line says what it is, any more are what it is
+about, one each (a package's documents still to fill). It refuses nothing and is not part of what a decision signs; a
+provider that is not running, or fails, is said as what could not be checked. A step whose provider returns nothing shows
+nothing.
+
 ## Risk
 
 An agent may take work only if its `risk` is within the agent's `max_risk`.

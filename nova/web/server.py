@@ -2644,6 +2644,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         if asked:  # what the person wrote, in their own words, before anything about it
             parts.append(f'<div class="section"><h2>The request</h2><div class="card request">'
                          f'{self._context(asked, wf, me)}</div></div>')
+        parts.append(self.step_warning(me, run, step))  # what to know before doing it (``warn``): it refuses nothing
         rest = {k: v for k, v in ctx["context"].items() if k not in asked}
         # what an agent wrote after reading outside words is read BEFORE it is decided on: its note, then the text
         # (open, on the record's page too), then the buttons
@@ -2702,6 +2703,16 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                  "href": f'/items/{e(iid)}/answer?{tail_q[5:]}'}]
         return {"buttons": buttons, "kind": "gate" if st["kind"] == "gate" else "task", "outcomes": any(b["outcome"] for b in buttons),
                 "about": st.get("instructions") or "", "up": up, "head": "".join(head), "tail": "".join(tail)}
+
+    def step_warning(self, me, run, step) -> str:
+        """What a step warns whoever does it of (``Engine.warnings``, its ``warn``), as a note above its form: its first line
+        says what it is, any more are what it is about, one each (the documents still to fill). It refuses nothing."""
+        lines = self.hub.engine.warnings(me, run, step) if step is not None and getattr(step, "warn", None) else []
+        if not lines:
+            return ""
+        more = "".join(f"<li>{e(x)}</li>" for x in lines[1:])
+        return (f'<div class="flash warning step-warning" role="note"><p>{e(lines[0])}</p>'
+                + (f'<ul>{more}</ul>' if more else "") + '</div>')
 
     def outcome_word(self, step, outcome: str) -> str:
         """An outcome in words: on a workflow written as states and edges, its edge's label."""
@@ -2767,6 +2778,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         err = (f'<div class="flash error" role="alert">{self.refusal_html(error, "That did not go through: ")}'
                f'<p>Nothing was decided. What you typed is kept below.</p></div>' if error is not None else "")
         body = (f'<div data-modal-body>{err}<p><b>{e(step.title)}</b> <span class="muted">·</span> {e(about)}</p>'
+                + self.step_warning(me, run, step)
                 + (f'<div class="card"><p class="muted">What follows</p><ul class="plain then">{then}</ul></div>'
                    if then else '<p class="muted">Nothing else follows from it in this workflow.</p>')
                 + f'<form method="post" action="/items/{e(iid)}/decide" class="card stack">{hidden}'
@@ -2823,7 +2835,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             err = (f'<div class="flash error" role="alert">{self.refusal_html(error, "That did not go through: ")}'
                    '<p>Nothing was saved. What you typed is kept below.</p></div>')
         body = (f'<div data-modal-body>{err}<p><b>{e(step.title)}</b> <span class="muted">·</span> {e(about)}</p>'
-                f'{then}<form method="post" action="/items/{e(iid)}/complete" class="card stack">{hidden}'
+                f'{self.step_warning(me, run, step)}{then}<form method="post" action="/items/{e(iid)}/complete" class="card stack">{hidden}'
                 f'<input type="hidden" name="_dialog" value="1">{fields}{self._assign_fields(run, step, outcome, kept, me)}'
                 f'<div class="filters"><button class="primary">{e(label)}</button>'
                 f'<a class="btn secondary" href="{e(cancel)}" data-modal-close>Cancel</a></div></form></div>')

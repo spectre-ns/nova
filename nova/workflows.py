@@ -133,6 +133,7 @@ from .fields import check_spec, normalize
 RISKS = ("low", "medium", "high")
 KINDS = ("task", "gate", "automation", "wait")
 ID = re.compile(r"[a-z][a-z0-9\-]*")
+FIELDS_FROM = re.compile(r"[a-z][a-z0-9\-]*(\.[A-Za-z_][A-Za-z0-9_\-]*)+")  # <work>.<field>: field specs the run holds
 RESERVED_IDS = {"new"}
 DURATION = re.compile(r"(\d+)([mhdw])")
 _HM = r"([01]\d|2[0-3]):([0-5]\d)"
@@ -336,6 +337,12 @@ class Step:
     # ``{kind, ref | type, in_use?}``), and whom it searches for (``sources_for``: a member, a template as ``assign_to``)
     sources: list = field(default_factory=list)
     sources_for: str | None = None
+    # a task whose answer is asked field by field from a list of field specs the run holds (``fields_from``:
+    # ``<work>.<field>``, what an earlier step or action wrote: a document's own fill-in fields), else as written
+    fields_from: str | None = None
+    # what a person is warned of before doing a task or deciding (``warn``: a data provider's name; its words are
+    # shown in the step's dialog and never refuse it)
+    warn: str | None = None
 
     @property
     def agents_may(self) -> bool:
@@ -555,6 +562,23 @@ def parse(source: str, catalog=None) -> Workflow:
             unread=raw.get("unread") is True)
         step.sources, more = _step_sources(raw, kind, step, where)
         problems += more
+        if "fields_from" in raw:
+            ff = raw["fields_from"]
+            if not (isinstance(ff, str) and FIELDS_FROM.fullmatch(ff.strip())):
+                problems.append(f"{where}: fields_from names where the run holds the task's field specs, as "
+                                f"<work>.<field> (\"fields.form\"), not a template")
+            elif kind != "task" or raw.get("block"):
+                problems.append(f"{where}: fields_from is for a task a person or an agent answers, not a decision, "
+                                f"a block or an automation")
+            else:
+                step.fields_from = ff.strip()
+        if "warn" in raw:
+            if not (isinstance(raw["warn"], str) and re.fullmatch(r"[a-z][a-z0-9_.\-]*", raw["warn"].strip())):
+                problems.append(f"{where}: warn names a data provider whose words warn whoever does the step")
+            elif kind not in ("task", "gate"):
+                problems.append(f"{where}: warn is for a person's step (a task or a decision)")
+            else:
+                step.warn = raw["warn"].strip()
         step.sources_for = str(raw["sources_for"]).strip() or None if isinstance(raw.get("sources_for"), str) else None
         if "sources_for" in raw and (not step.sources_for or not step.sources):
             problems.append(f"{where}: sources_for is the member the sources are searched for, as a template "
@@ -710,7 +734,8 @@ def parse(source: str, catalog=None) -> Workflow:
             problems.append(f"{where}: route is an automated state's choice of edge, worked out from its edges")
         if kind == "automation" and not step.action and not step.block and not step.state and not step.route:
             problems.append(f"{where}: an automation names its action or block")
-        if kind == "task" and not step.fields and not step.skill and not step.block and not step.outcomes:
+        if kind == "task" and not step.fields and not step.fields_from and not step.skill and not step.block \
+                and not step.outcomes:
             problems.append(f"{where}: a task needs fields (what it produces), outcomes, a skill, or a prompt block")
         if kind == "task" and step.outcomes:
             if len(step.outcomes) < 2 or len(set(step.outcomes)) != len(step.outcomes):

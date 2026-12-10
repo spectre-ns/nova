@@ -42,7 +42,7 @@ from .states import ARRIVE, FAILED
 from .db import utcnow
 from .store import DuplicateKey
 from .backends import backend_for, _timeout as engine_timeout
-from .fields import FieldError, coerce, json_schema
+from .fields import FieldError, coerce, from_run, json_schema
 from .pack import taken
 from . import decimals
 
@@ -4474,7 +4474,31 @@ class Engine:
         none (send-back -> Send back). A refusal names the move by this, never by its edge's id."""
         return (step.outcome_labels or {}).get(outcome) or schema.state_words(outcome)
 
+    MAX_WARNINGS = 50  # the lines a step's warning says at most
+
+    def warnings(self, member: dict, run: dict, step) -> list[str]:
+        """What whoever does ``step`` is warned of before they do it (its ``warn``: a data provider, as a context's
+        ``provider:`` is, whose words are a line or a list of lines): shown in its dialog, never refusing it, and not part
+        of what a decision signs. [] when it names none or its provider says nothing; a provider that is not running, or
+        fails, is said in words, as what could not be checked."""
+        if not step.warn:
+            return []
+        hub = self.hub
+        fn = CORE_PROVIDERS.get(step.warn) or (hub.pack.providers.get(step.warn) if hub.pack else None)
+        if fn is None:
+            return [f"This could not be checked: {hub.provider_missing(step.warn)}."]
+        try:
+            got = fn(self, run, step, member)
+        except Exception as exc:  # noqa: BLE001 - a warning that cannot be worked out says so, and refuses nothing
+            return [f"This could not be checked: {exc}."]
+        lines = [got] if isinstance(got, str) else got if isinstance(got, list) else []
+        return [str(x).strip() for x in lines if str(x or "").strip()][:self.MAX_WARNINGS]
+
     def _answer_fields(self, step, run: dict | None = None) -> list[dict]:
+        if step.fields_from and run is not None:  # the fields the run holds (a document's own), when it holds any
+            held = from_run(expr.lookup(run.get("ctx") or {}, step.fields_from))
+            if held:
+                return held
         if step.fields:
             return step.fields
         if step.block and run is not None:

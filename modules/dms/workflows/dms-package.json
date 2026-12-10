@@ -73,7 +73,10 @@
       "tone": "attention",
       "work": [
         {
-          "remark": "not_by: whoever wrote a document in the package never approves it (record.editors reads Hub.package_writers too)",
+          "remark": [
+            "not_by: whoever wrote a document in the package never approves it (record.editors reads Hub.package_writers too).",
+            "warn: the documents it holds whose fields are still to fill are listed above the decision; they do not stop it."
+          ],
           "id": "approve",
           "title": "Approve the documents for release",
           "kind": "gate",
@@ -85,6 +88,7 @@
             "return": "I return these documents to their keeper unapproved"
           },
           "context": ["record:documents"],
+          "warn": "dms-still-to-fill",
           "due": "3d",
           "escalate_to": "document-controller",
           "instructions": [

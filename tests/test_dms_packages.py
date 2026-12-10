@@ -167,3 +167,39 @@ def test_a_package_made_from_a_template_is_released_with_its_documents_and_says_
         if r["resourceType"] == "Document":
             assert r["status"] == "released" and not r.get("number") and r["keeper"] == "sam"
     assert key.startswith("TPL-") and status(h, t["template"]) == "released"   # the template was never touched
+
+
+def test_approving_says_which_documents_still_have_fields_to_fill_and_stops_nothing(dms):
+    """A package whose documents still show a template's guidance is approved as any other, but its approval lists them first,
+    by key and title; a single document's approval says so of it. Neither is refused."""
+    from nova.web.server import App
+    from test_web import token
+    h = dms
+    p = a_package(h)
+    for r in (p["one"], p["two"]):
+        h.records.update(*r.split("/", 1), {**read(h, r), "to_fill": True})
+    send(h, p)
+    run = open_run(h, "dms-package", p["package"])
+    item = item_for(h, run, "approve")
+    h.engine.claim(M(h, "dr-amara"), item)
+    app, amara = App(h, dev=False), {"authorization": f"Bearer {token(h, 'dr-amara')}"}
+    page = app.handle("GET", f"/items/{item}/decide?outcome=approve", amara, b"")[2].decode()
+    warned = page.split('step-warning', 1)[1].split("</div>", 1)[0]
+    assert "2 of the 2 documents in DPKG-" in warned and "still have fields to fill" in warned
+    assert f"{h.key_of(p['one'])} Summary" in warned and f"{h.key_of(p['two'])} Detail" in warned
+    assert page.index("step-warning") < page.rindex("<button")  # read before the decision
+    record = app.handle("GET", f"/records/{p['package']}", amara, b"")[2].decode()
+    assert "step-warning" in record and "Detail" in record.split("step-warning", 1)[1]
+    h.engine.decide(M(h, "dr-amara"), item, "approve")  # a warning: the approval goes ahead
+    assert status(h, p["package"]) == "released"
+
+    own = doc(h, "sam", "Own brief", space(h, "Plain"), ("Own.pdf", pdf("own")))
+    h.records.update("Document", own["id"], {**read(h, ref(own)), "to_fill": True})
+    h.update_record(M(h, "sam"), ref(own), {"status": "review"})
+    i = item_for(h, open_run(h, "dms-document", ref(own)), "approve")
+    h.engine.claim(M(h, "dr-amara"), i)
+    page = app.handle("GET", f"/items/{i}/decide?outcome=approve", amara, b"")[2].decode()
+    assert "Own brief still has fields to fill" in page.split("step-warning", 1)[1].split("</div>", 1)[0]
+    h.records.update("Document", own["id"], {**read(h, ref(own)), "to_fill": False})
+    page = app.handle("GET", f"/items/{i}/decide?outcome=approve", amara, b"")[2].decode()
+    assert "step-warning" not in page  # nothing to say: nothing is shown

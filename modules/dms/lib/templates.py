@@ -22,6 +22,11 @@ KINDS = {"plain-text": "text", "rich-text": "text (its words only, no formatting
          "combo-box": "one of its choices, or other words", "date": "a date as it should read in the document"}
 MAX_TEXT = 6000  # characters of the template's words handed to whoever fills it
 MAX_VALUES = 200000  # characters of an answer (the skill's field says the same)
+MAX_FIELD = 100000  # characters of one field's words, asked on its own (a section of a proposal may be long)
+# the names a field of the form is never given (a field's name is the answer's key: these are the way a task ended, the
+# one JSON object of all the values, and what Nova keeps beside an answer)
+_KEPT = frozenset({"values", "outcome", "comment", "by", "by_kind", "by_name", "event", "approved_by", "signature",
+                   "meaning", "each", "person"})
 
 
 def _cool():
@@ -95,12 +100,50 @@ def _paragraph_tags(xml_data: bytes) -> dict[str, bool]:
     return {c.tag: True for c in lib.word_controls.scan(text or "") if c.block and c.tag}   # noqa: F821
 
 
+def form_names(tags: list[str]) -> list[str]:
+    """The name each tag is asked under, in order: a form's field is named in lower-case letters, digits and ``_`` (a tag
+    is free words), so ``Project title`` is ``project_title``; one that would start with a digit, be empty or be a name the
+    answer keeps for itself (:data:`_KEPT`) starts ``field_``, and a second tag that comes out the same gets ``_2``. The same
+    tags in the same order always give the same names: they are how an answer's words find their tag again."""
+    out, seen = [], set()
+    for t in tags:
+        base = re.sub(r"[^a-z0-9]+", "_", str(t).lower()).strip("_")[:48]
+        if not base or not base[0].isalpha() or base in _KEPT:
+            base = f"field_{base}".rstrip("_")
+        name, n = base, 2
+        while name in seen:
+            name, n = f"{base}_{n}", n + 1
+        seen.add(name)
+        out.append(name)
+    return out
+
+
+def _form(fields: list[dict], controls: dict[str, str]) -> list[dict]:
+    """The form a person fills (``fields_from`` of the step that asks): a field for each fill-in field, labelled by its
+    title in Word (its tag when it has none), the tag and what the template shows in it as the field's help. Words for
+    a text field (a line break or a new paragraph kept), a line for a choice or a date; none is required (left empty, a
+    field stays as it is, still to fill)."""
+    out = []
+    for f in fields:
+        multi = controls.get(f["tag"]) in ("plain-text", "rich-text")
+        said = [f"Tag {f['tag']}."]
+        if f.get("guidance"):
+            said.append(f"It says now: {f['guidance']}")
+        if f.get("times", 1) > 1:
+            said.append(f"It appears {f['times']} times; each gets these words.")
+        said.append(f"It takes {f['kind']}.")
+        out.append({"name": f["name"], "label": (f.get("alias") or f["tag"])[:200], "type": "text" if multi else "string",
+                    "help": " ".join(said), "max_length": MAX_FIELD if multi else 500})
+    return out
+
+
 def read_fields(data: bytes, ext: str = "docx") -> dict:
     """What a doer is told of a template (a ``.docx``, or a ``.dotx``, read as the document it makes): ``fields`` (one per
-    tag: ``tag``, ``alias``, ``kind``, ``times`` it appears, ``guidance``: the placeholder text the template shows in it,
-    ``around``: the template's own words by it), ``skipped`` (what is left alone, in words) and ``text``: the template's
-    words, cut at :data:`MAX_TEXT`. A new line in a value is a line break; in a field that sits on a line of its own it
-    starts a new paragraph (its ``kind`` says so). Raises the Collabora error, in words."""
+    tag: ``tag``, ``name``: what the form asks it as (:func:`form_names`), ``alias``, ``kind``, ``times`` it appears,
+    ``guidance``: the placeholder text the template shows in it, ``around``: the template's own words by it), ``form``:
+    the field specs a person fills, one for each (:func:`_form`), ``skipped`` (what is left alone, in words) and ``text``:
+    the template's words, cut at :data:`MAX_TEXT`. A new line in a value is a line break; in a field that sits on a line
+    of its own it starts a new paragraph (its ``kind`` says so). Raises the Collabora error, in words."""
     cool = _cool()
     data, _ = lib.office_flip.template_to_document(data, ext)   # noqa: F821 - Collabora is never asked about a template type
     controls = cool.structure(data, "docx")
@@ -113,7 +156,7 @@ def read_fields(data: bytes, ext: str = "docx") -> dict:
         if c["placeholder"] and not guidance.get(c["tag"]):
             guidance[c["tag"]] = c["placeholder"]
     blocks = _paragraph_tags(data)
-    fields, skipped = {}, []
+    fields, skipped, kinds = {}, [], {}
     for c in controls:
         who = c["alias"] or c["tag"] or f"field {c['index'] + 1}"
         if not c["tag"]:
@@ -127,12 +170,16 @@ def read_fields(data: bytes, ext: str = "docx") -> dict:
             f = fields.setdefault(c["tag"], {"tag": c["tag"], "alias": c["alias"], "kind": kind, "times": 0,
                                              "guidance": guidance.get(c["tag"], ""), "around": around.get(c["tag"], [])})
             f["times"] += 1
+            kinds.setdefault(c["tag"], c["type"])
         else:
             what = cool.SKIPPED.get(c["type"]) or f"a field of a kind ({c['type'] or 'unknown'}) that is not filled"
             skipped.append(f"{who} is {what}: it stays as the template has it.")
     text = cool.convert(data, "docx", "txt")
     words = text.decode("utf-8", "replace").lstrip("\ufeff").strip() if text else ""
-    return {"fields": list(fields.values()), "skipped": list(dict.fromkeys(skipped)),
+    found = list(fields.values())
+    for f, name in zip(found, form_names([f["tag"] for f in found])):
+        f["name"] = name
+    return {"fields": found, "form": _form(found, kinds), "skipped": list(dict.fromkeys(skipped)),
             "text": words[:MAX_TEXT] + (" ..." if len(words) > MAX_TEXT else "")}
 
 
@@ -234,23 +281,46 @@ def parse_values(raw, tags: list[str], partial: bool = False) -> tuple[dict | No
     return {k: str(v) for k, v in got.items()}, []
 
 
+def answer_values(answer: dict, tags: list[str], partial: bool = False) -> tuple[dict | None, list[str]]:
+    """The values a task's answer gives, keyed by tag: ``(values, problems)``. Asked field by field (the step's
+    ``fields_from``), each field's words are its tag's (:func:`form_names`), a field left empty is ``""`` and what else the
+    answer holds (who gave it, when) is not a value; asked as one JSON object (``values``, the skill's own answer), it is
+    that object (:func:`parse_values`, ``partial`` as there)."""
+    if isinstance(answer.get("values"), (str, dict)):
+        return parse_values(answer["values"], tags, partial)
+    names = dict(zip(form_names(tags), tags))
+    return parse_values({names[k]: "" if v is None else v for k, v in answer.items() if k in names}, tags, partial=True)
+
+
 def guard_values(values, ctx, hub=None) -> list[str]:
-    """The hard rule on the values someone gives for a template: a text for every field the template has (named by
-    its tag, pictures left out) and for no other."""
+    """The hard rule on the values someone gives for a template: words for the fields the template has (named by
+    their tag, pictures left out) and for no other; given as one JSON object, a text for every one of them; and words
+    for at least one."""
     shown = ((ctx.get("context") or {}).get("fields") or {})
     fields = shown.get("fields") if isinstance(shown, dict) else None
     if fields is None:
         return ["The template's fields were not read, so the values cannot be checked."]
-    got, problems = parse_values(values.get("values"), [f["tag"] for f in fields])
+    got, problems = answer_values(values, [f["tag"] for f in fields])
     if got is not None and not any(v.strip() for v in got.values()):
         problems.append("Every value is empty, so nothing would be filled: give words for at least one field.")
     return problems
 
 
+def _given(params: dict, tags: list[str], partial: bool) -> tuple[dict | None, list[str]]:
+    """The values a fill action is given, keyed by tag: ``answer`` (a task's whole answer, ``{{supply}}``: field by
+    field, :func:`answer_values`) or ``values`` (one JSON object keyed by tag, as text or already one)."""
+    if params.get("answer") is not None:
+        if not isinstance(params["answer"], dict):
+            return None, ["answer is a task's answer ({{<step>}}), whose fields are the document's own."]
+        return answer_values(params["answer"], tags, partial)
+    return parse_values(params.get("values"), tags, partial)
+
+
 def act_fill(engine, run, step, params, actor):
-    """``dms.fill-template``: fill the released template with ``values`` (a JSON object keyed by tag) through
-    Collabora and file the result as a new draft Document, ``title``, kept by ``keeper``, that names the template (and
-    ``record``, what it is for). Returns the new document's reference."""
+    """``dms.fill-template``: fill the released template with ``values`` (a JSON object keyed by tag), or ``answer`` (a
+    task's answer that asked each field on its own), through Collabora and file the result as a new draft Document,
+    ``title``, kept by ``keeper``, that names the template (and ``record``, what it is for). Returns the new document's
+    reference."""
     hub = engine.hub
     cool = _cool()
     doc, data, ext = _template(hub, params.get("template") or run.get("record"))
@@ -259,8 +329,8 @@ def act_fill(engine, run, step, params, actor):
         raise ValueError("Give the new document a title.")
     flipped, _ = lib.office_flip.template_to_document(data, ext)   # noqa: F821
     controls = cool.structure(flipped, "docx")
-    tags = [c["tag"] for c in controls if c["tag"] and c["type"] in cool.FILLABLE]
-    values, problems = parse_values(params.get("values"), list(dict.fromkeys(tags)))
+    tags = list(dict.fromkeys(c["tag"] for c in controls if c["tag"] and c["type"] in cool.FILLABLE))
+    values, problems = _given(params, tags, partial=False)
     if problems:
         raise ValueError(" ".join(problems))
     made = _fill_controls(flipped, controls, values)
@@ -344,6 +414,10 @@ def fill_start_guard(values, ctx, hub=None) -> list[str]:
     name = hub.short_title(doc)
     if not doc.get("to_fill"):
         return [f"{name} has no fields still to fill."]
+    if not _has_fields(hub, doc):
+        return [f"{name} has no fill-in fields (content controls with a tag) in its Word file, so there is nothing to fill "
+                f"in: write in it on its page (Edit in Collabora). Its author gives a template's fields a tag in Word "
+                f"(Developer, Properties)."]
     who = str((ctx.get("by") or {}).get("id") or "")
     try:
         member = hub.member(who)
@@ -352,6 +426,22 @@ def fill_start_guard(values, ctx, hub=None) -> list[str]:
     if member is None or not (doc.get("keeper") == who or hub.may_write(member, "Document")):
         return [f"Only the keeper of {name}, or someone who may write documents, fills in its fields."]
     return []
+
+
+def _has_fields(hub, doc: dict) -> bool:
+    """Whether the draft's Word file has a fill-in field with a tag, read from the document part itself (no call is made to
+    Collabora). A file that cannot be read is taken as having some: the fill-in then says what is wrong with it."""
+    got = hub.db.get_file(doc["file"]["blob"])
+    if got is None:
+        return True
+    try:
+        flat = lib.office_flip   # noqa: F821
+        zf = flat.open_zip(got[0])
+        xml = flat.xml_text(zf, flat.main_part(zf, "word/document.xml")) or ""
+    except (lib.office_flip.OfficeError, zipfile.BadZipFile, OSError, ValueError):   # noqa: F821
+        return True
+    wc = lib.word_controls   # noqa: F821
+    return any(c.tag and c.kind in wc.FILL_IN for c in wc.scan(xml))
 
 
 def act_document_fields(engine, run, step, params, actor):
@@ -365,7 +455,8 @@ def act_document_fields(engine, run, step, params, actor):
 
 def act_fill_document(engine, run, step, params, actor):
     """``dms.fill-document``: fill the fields of a draft Document's own file (``document``, the run's record when not given) with
-    ``values`` (a JSON object keyed by tag; a tag left out, or given as ``""``, stays as it is) through Collabora, replace
+    ``values`` (a JSON object keyed by tag; a tag left out, or given as ``""``, stays as it is), or ``answer`` (a task's answer
+    that asked each field on its own, ``{{supply}}``), through Collabora, replace
     the draft's file with the filled one (a new version of the document, as a saved edit is) and clear ``to_fill`` once no
     fill-in field is left showing its placeholder. A document that is not a draft is refused in words."""
     hub = engine.hub
@@ -373,7 +464,7 @@ def act_fill_document(engine, run, step, params, actor):
     doc, data = _own(hub, params.get("document") or run.get("record"))
     controls = cool.structure(data, "docx")
     tags = list(dict.fromkeys(c["tag"] for c in controls if c["tag"] and c["type"] in cool.FILLABLE))
-    values, problems = parse_values(params.get("values"), tags, partial=True)
+    values, problems = _given(params, tags, partial=True)
     if problems:
         raise ValueError(" ".join(problems))
     made = _fill_controls(data, controls, values)
@@ -389,11 +480,16 @@ def act_fill_document(engine, run, step, params, actor):
 
 
 def standin_values(ctx) -> dict:
-    """The stand-in model's values: a short line for each field, from its name. A person or a model writes the real ones."""
+    """The stand-in model's values: a short line for each field, from its name, field by field when the step asks each on
+    its own, else as one JSON object. A person or a model writes the real ones."""
     shown = ((ctx.get("context") or {}).get("fields") or {})
     fields = shown.get("fields") if isinstance(shown, dict) else None
     if not fields:
         return {"answer": {}, "escalate": True, "reason": "the template's fields were not read"}
+    asked = {f.get("name") for f in ctx.get("fields") or []}
+    if "values" not in asked and asked:
+        return {"answer": {f["name"]: f"{f.get('alias') or f['tag']} (to be written)" for f in fields if f.get("name") in asked},
+                "reason": "a line for each field of the template"}
     values = {f["tag"]: f"{f.get('alias') or f['tag']} (to be written)" for f in fields}
     return {"answer": {"values": json.dumps(values, ensure_ascii=False)}, "reason": "a line for each field of the template"}
 
