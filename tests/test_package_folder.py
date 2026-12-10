@@ -858,7 +858,7 @@ def test_the_space_tree_marks_a_locked_package_and_what_it_governs(yard):
         @staticmethod
         def key_tag_of(rec, title): return ""
         @staticmethod
-        def _tree_tip(rec): return ""
+        def _tree_tip(rec, **_): return ""
         @staticmethod
         def _state_tone(st, rt): return "success"
         @staticmethod
