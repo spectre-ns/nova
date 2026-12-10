@@ -387,3 +387,39 @@ def test_a_new_folders_in_folder_choices_are_its_owner_and_what_is_inside_it_nev
     got = choices(f"owned_by=DocumentFolder/{here['id']}")   # made in a folder: that folder and what is inside it
     assert got == {f"DocumentFolder/{here['id']}", f"DocumentFolder/{deeper['id']}"}
     assert {f"DocumentFolder/{away['id']}", f"DocumentFolder/{inner['id']}", f"Template/{tpl['id']}"} <= choices("")   # no owner given: every one, as before
+
+
+def test_a_package_in_a_folder_says_its_folder_once_in_its_details(dms, server):
+    hub = dms
+    rana = M(hub, "rana")
+    tok = token(hub, "rana")
+    space = _space(hub, "SBIR documents")
+    sref = f"DocumentSpace/{space['id']}"
+    folder = _folder(hub, rana, "Proposals", sref)
+    fref = f"DocumentFolder/{folder['id']}"
+    inside = hub.create_record(rana, "DocumentPackage", {"title": "In a folder", "parent": {"reference": fref}, "owned_by": {"reference": fref}})
+    top = hub.create_record(rana, "DocumentPackage", {"title": "At the top", "owned_by": {"reference": sref}})
+
+    def details(rec):
+        code, html = call(server, "GET", f"/records/DocumentPackage/{rec['id']}", tok)
+        assert code == 200
+        return html.split("<table class='kv'>", 1)[1].split("</table>", 1)[0]
+    page = details(inside)
+    assert "<th>In folder</th>" in page and "<th>Kept in</th>" not in page and page.count("Proposals") == 1, page
+    page = details(top)   # no folder: only the space it is at the top of, still said
+    assert "<th>Kept in</th>" in page and "<th>In folder</th>" not in page and page.count("SBIR documents") == 1, page
+
+
+def test_the_new_space_dialog_has_cancel_alone_and_a_way_back_only_from_the_create_list(dms, server):
+    hub = dms
+    tok = token(hub, "rana")
+    code, html = call(server, "GET", "/records/DocumentSpace/new", tok)   # from the document tree's "+ New": Cancel is the way out
+    assert code == 200 and ">Cancel</a>" in html and "← Back" not in html and 'name="_from"' not in html
+    code, html = call(server, "GET", "/records/DocumentSpace/new?from=start", tok)   # from the Create list: back to it, too
+    assert code == 200 and ">Cancel</a>" in html and 'href="/start" data-modal>← Back</a>' in html and 'name="_from" value="start"' in html
+    code, html = call(server, "POST", "/records/DocumentSpace", tok, form={"_from": "start", "name": ""})   # a refusal keeps it
+    assert code == 422 and 'href="/start" data-modal>← Back</a>' in html
+    code, html = call(server, "POST", "/records/DocumentSpace", tok, form={"name": ""})
+    assert code == 422 and "← Back" not in html
+    code, html = call(server, "GET", "/start", tok)
+    assert 'href="/records/DocumentSpace/new?from=start" data-modal' in html

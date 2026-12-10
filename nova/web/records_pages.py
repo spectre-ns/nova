@@ -1972,7 +1972,8 @@ class RecordPages:
             one = a_an(self._lower(rt.label))
             raise Denied(f"{one[0].upper()}{one[1:]} is made by a workflow, not by hand: {why}")
         under = q.get("parent", "") or (kept or {}).get("_parent", "")
-        seed = {k: v for k, v in (kept or {}).items() if k not in ("_parent", "_owner", "_files")} or None
+        picked = q.get("from") == "start" or bool((kept or {}).get("_from"))  # opened from the Create list: it has a way back
+        seed = {k: v for k, v in (kept or {}).items() if k not in ("_parent", "_owner", "_files", "_from")} or None
         if rt.parent and under.split("/", 1)[0] in hub.concrete(rt.field(rt.parent)["target"]):
             seed = {"resourceType": rtype, **(seed or {}), **schema.put({}, rt.parent, {"reference": under})}
         for f in rt.fields:  # a link named in the address (New visit, from a patient's page): filled in
@@ -1984,7 +1985,9 @@ class RecordPages:
             seed = hub.owner_follows_parent(rt, None, seed)
         err = f'<div class="flash error" role="alert">{self.refusal_html(error, doing="create")}</div>' if error else ""
         crumbs = [("/records", "Records"), (f"/records/{rtype}", rt.plural), (None, "Create")]
-        skip, own, cancel, back = (), "", f"/records/{e(rtype)}", '<a class="btn subtle back" href="/start" data-modal>← Back</a>'
+        skip, own, cancel = (), "", f"/records/{e(rtype)}"
+        back = '<a class="btn subtle back" href="/start" data-modal>← Back</a>' if picked else ""  # else Cancel is the one way out
+        own = '<input type="hidden" name="_from" value="start">' if picked else ""
         if rt.part_of:  # a part is added to its owner: which one, first
             of = self._owner_field(rt)
             typed = q.get(of["name"]) or q.get(of["path"]) or (kept or {}).get("_owner") or ""
@@ -2138,7 +2141,7 @@ class RecordPages:
                 f'id="owner-pick"><p class="muted">Each {e(self._lower(rt.label))} is part of {e(a_an(ol))}. '
                 f'Choose the {e(ol)} first; the form opens next.</p>{ctl}<div class="filters">'
                 f'<button class="primary">Next</button><a class="btn secondary" href="/records/{e(rt.id)}" '
-                f'data-modal-close>Cancel</a><a class="btn subtle back" href="/start" data-modal>← Back</a></div>'
+                f'data-modal-close>Cancel</a></div>'
                 f'</form></div>')
         return self.layout(req, f"Add {a_an(self._lower(rt.label))}", body,
                            crumbs=[("/records", "Records"), (f"/records/{rt.id}", rt.plural), (None, "Add")])
@@ -2152,7 +2155,7 @@ class RecordPages:
                 and not rt.part_of and self._may_create(me, t)]
 
         def li(t, rt):
-            return (f'<li><a href="/records/{e(t)}/new" data-modal><b>{e(rt.label)}</b>'
+            return (f'<li><a href="/records/{e(t)}/new?from=start" data-modal><b>{e(rt.label)}</b>'
                     f'<span class="muted">{e(rt.summary)}</span></a></li>')
         read = {t: hub.record_type(t) for t in short}  # each read once
         short = [t for t in short if read[t] is not None and self._may_create(me, t) and not read[t].part_of]
@@ -2245,6 +2248,8 @@ class RecordPages:
                 kept["_parent"] = f["_parent"]
             if of and isinstance(f.get(of["path"]), str):
                 kept["_owner"] = f[of["path"]]
+            if f.get("_from") == "start":
+                kept["_from"] = "start"
             if any(isinstance(v, tuple) and v[2] for v in f.values()):
                 kept["_files"] = True
             raise Rendered(409 if isinstance(exc, Conflict) else 422,
@@ -2953,8 +2958,17 @@ class RecordPages:
                  and f not in unseen]
         empty: list = []  # read, a field with nothing in it is not a row: they are named once, below
 
+        def same_place(f):  # the owner's row, when the parent's row beside it names that very record: said once
+            pf = rt.parent and rt.field(rt.parent)
+            if not (pf and rt.owner and rt.owner["path"] == f["path"] and pf is not f):
+                return False
+            held = lambda g: next((schema.ref_of(v) for v in schema.get(rec, g["path"]) if schema.ref_of(v)), None)
+            return held(f) is not None and held(f) == held(pf)
+
         def row(f):
             if f in prose or f in unseen or (not req["query"].get("edit") and not schema.shows(rt, f, rec)):
+                return ""
+            if not req["query"].get("edit") and same_place(f):
                 return ""
             if not self._has_value(f, rec) and not req["query"].get("edit"):
                 if f.get("empty"):  # left empty on purpose: what that means, as the form said it

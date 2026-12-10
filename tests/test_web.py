@@ -1459,7 +1459,7 @@ def test_start_work_picks_a_record_type_and_settings_live_in_the_organization_me
     organization's settings are in its menu, top left, and on /settings; the sidebar keeps to the work."""
     rana = _modules(hub, server)
     code, page = call(server, "GET", "/start", rana)
-    assert code == 200 and "Create a record" in page and 'href="/records/Document/new" data-modal' in page
+    assert code == 200 and "Create a record" in page and 'href="/records/Document/new?from=start" data-modal' in page
     assert "Or start a workflow" in page and 'href="/start/' in page
     assert call(server, "GET", "/create", rana)[1].count("Create a record") >= 1
     code, form = call(server, "GET", "/records/Document/new", rana)
@@ -1484,7 +1484,7 @@ def test_a_refused_create_or_edit_keeps_everything_typed(hub, server):
     jo = token(hub, "jo")
     typed = {"name.0.given.0": "Marguerite", "name.0.family": "Thibodeau", "telecom.0.value": "902-555-0142",
              "address.0.city": "Wolfville", "address.0.line.0": "12 Main St", "identifier.0.value": "1234 567 890",
-             "birthDate": ""}  # the date of birth is required: refused
+             "birthDate": "", "_from": "start"}  # the date of birth is required: refused; the Create list opened it
     code, page = call(server, "POST", "/records/Patient", jo, form=typed)
     assert code == 422 and 'role="alert"' in page
     for v in ("Marguerite", "Thibodeau", "902-555-0142", "Wolfville", "12 Main St", "1234 567 890"):
