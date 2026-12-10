@@ -423,3 +423,35 @@ def test_the_new_space_dialog_has_cancel_alone_and_a_way_back_only_from_the_crea
     assert code == 422 and "← Back" not in html
     code, html = call(server, "GET", "/start", tok)
     assert 'href="/records/DocumentSpace/new?from=start" data-modal' in html
+
+
+def test_a_spaces_and_a_folders_page_lists_what_it_holds_with_the_new_choices_and_no_more_than_the_cap(dms, server):
+    """The page of a record the tree's column draws as holding others lists its direct children (key, title, kind), each a
+    link, with the "+ New" choices the column offers on that node; a long list stops at the cap and links to the tree; a
+    reader who may not read a child is not shown it (the column's own rule); a document that holds nothing has no list."""
+    hub = dms
+    rana = M(hub, "rana")
+    tok = token(hub, "rana")
+    sref = f"DocumentSpace/{_space(hub, 'Quality manual')['id']}"
+    a = _folder(hub, rana, "Procedures", sref)
+    aref = f"DocumentFolder/{a['id']}"
+    _folder(hub, rana, "Infection control", aref, aref)
+    doc = make_doc(hub, rana, {"title": "Hand hygiene policy", "parent": aref})
+    code, html = call(server, "GET", f"/records/{sref}", tok)
+    assert code == 200
+    held = html.split("<h2>Contents", 1)[1].split("</section>", 1)[0]
+    assert "Procedures" in held and f'href="/records/{aref}"' in held and "Folder" in held
+    assert "Hand hygiene policy" not in held   # direct children only: the folder's own are on its page
+    assert f'href="/records/DocumentFolder/new?owned_by={sref}" data-modal' in held   # the column's own "+" choices
+    code, html = call(server, "GET", f"/records/{aref}", tok)
+    held = html.split("<h2>Contents", 1)[1].split("</section>", 1)[0]
+    assert "Infection control" in held and "Hand hygiene policy" in held and f'href="/records/Document/{doc["id"]}"' in held
+    assert held.index("Infection control") < held.index("Hand hygiene policy")   # folders first, as the tree has them
+    assert f'href="/records/DocumentFolder/new?owned_by={aref}' in held
+    code, html = call(server, "GET", f"/records/Document/{doc['id']}", tok)
+    assert "<h2>Contents" not in html   # a document holds nothing
+    for n in range(14):
+        _folder(hub, rana, f"Extra {n:02d}", aref, aref)
+    code, html = call(server, "GET", f"/records/{aref}", tok)
+    held = html.split("<h2>Contents", 1)[1].split("</section>", 1)[0]
+    assert held.count("<li>") == 12 and "4 more in the tree" in held   # 16 children, 12 shown
