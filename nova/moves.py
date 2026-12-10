@@ -100,7 +100,7 @@ class MovesMixin:
             # a move the step lets through that a signature by named roles makes is theirs, whoever holds the step
             # (a reviewer stopping work another holds); the step's own move stays its holder's
             signers = bool(t.get("sign") and (rt.signature(t["sign"]) or {}).get("roles")) \
-                or bool(t.get("only_by"))   # a move that names who makes it (``only_by``) is theirs, whoever holds the step
+                or (bool(t.get("only_by")) and to in ((rt.lifecycle or {}).get("gone") or ()))   # putting a record aside, by those its move names, is theirs whoever holds the step
             if to == step.state or (to in step.moves and not signers):
                 holder = self._holder_name(item)
                 held_by = item.get("claimed_by") if item.get("status") == "claimed" else item.get("assignee")
