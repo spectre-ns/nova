@@ -262,7 +262,7 @@ def test_a_documents_navigator_lists_document_spaces_and_a_wiki_pages_lists_wiki
         assert f'href="/records/{sref}"' in nav and f'href="/records/DocumentSpace/{other["id"]}"' in nav
         assert fref in nav and f"Document/{doc['id']}" in nav and f"Document/{top['id']}" in nav   # the open space's folders and documents
         assert "WikiSpace" not in nav and "WikiPage" not in nav and "Sbir" not in nav and wiki_page["title"] not in nav
-        news = sorted(n.split("<")[0] for n in nav.split("+ New ")[1:])
+        news = sorted(n.split("<")[0] for n in nav.split("+ New ")[1:] if not n.startswith("space<"))   # + New space is the spaces' own
         assert news == ["Controlled document"] and "+ Add under Quality manual" in nav, news   # a folder is the add; no other kind
     nav = column(f"/records/WikiPage/{wiki_page['id']}")      # and a wiki page's lists wiki spaces and pages only
     assert f"WikiSpace/{wspace['id']}" in nav and wiki_page["title"] in nav

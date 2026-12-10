@@ -8176,3 +8176,8 @@ CSS = CSS + AUTH_CSS
 # first in the script: what the page says about the app's prefix (``prefix.py``), or addresses as they are
 from .prefix import JS_SHIM  # noqa: E402
 JS = JS_SHIM + JS
+
+# the outline of spaces (``outline.py``)
+from .outline_assets import OUTLINE_CSS, OUTLINE_JS  # noqa: E402
+CSS = CSS + OUTLINE_CSS
+JS = JS + OUTLINE_JS

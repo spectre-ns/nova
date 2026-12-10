@@ -20,6 +20,7 @@ from .. import defaults, keep, listing, schema, visibility
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
 from ..hub import Conflict, HubError, Denied, Invalid, NotFound
 from .. import clock, decimals
+from .outline import outline_html
 
 e = html.escape
 log = logging.getLogger(__name__)
@@ -1635,10 +1636,15 @@ class RecordPages:
             lst = listing.Listing(problems=["This organization keeps its records elsewhere, so a list cannot be filtered "
                                             "or sorted here."])
         listed = {"match": lst.match, "order": lst.order}
+        outline = None   # a space type's list is its spaces as a folded tree, unless searched, filtered or asked as a list
+        if not (q or lst.active or linked or req["query"].get("as") == "list"):
+            outline = hub.outline(me, rtype)
         # a booked thing (a visit): in time order, and Today, the day's in the order they come
         timed = bool(rt.date and "start" in (rt.base_map or {}))
         today = timed and req["query"].get("when") == "today"
-        if linked:  # every one linked to a record ("Show all" under its links): the record's page shows 50
+        if outline is not None:
+            recs, more = [], False
+        elif linked:  # every one linked to a record ("Show all" under its links): the record's page shows 50
             recs, more = self._linked_records(me, rtype, rt, linked), False
         elif today:
             day = hub.engine.now().date().isoformat()
@@ -1657,6 +1663,8 @@ class RecordPages:
                 recs.sort(key=lambda r: schema.record_date(rt, r), reverse=True)
         hub.note_list(me, recs, how="search" if q else "list", what=f"records:{rtype}", text=q or None)
         lc = rt.lifecycle
+        if outline is not None:
+            return self._outline_page(req, rt, outline)
         heads = visibility.shown(hub, me, rt, schema.list_columns(rt))  # a part: which record it is part of, first; the export has the same
         keyed = any((r.get("meta") or {}).get("key") for r in recs)  # a store that keeps keys: a Key column
         kinds = len(hub.family(rtype)) > 1 or any(r.get("resourceType") not in (None, rtype) for r in recs)  # a type with kinds under it lists theirs too: a Type column says which
@@ -1728,6 +1736,18 @@ class RecordPages:
         return self.layout(req, rt.plural, search + table + note,
                            crumbs=[("/records", "Records"), (None, rt.plural)], subnav=self.navigator(me, rtype),
                            actions=export + create)
+
+    def _outline_page(self, req, rt, nodes: list[dict]) -> str:
+        """A space type's page: its spaces as a folded tree (``outline.py``), each opening to what it holds. The button
+        at the top makes a space, in the type's own words (New wiki space), for whoever may. ``?at=Type/id`` opens
+        the tree to a record and marks it."""
+        me = req["me"]
+        at = req["query"].get("at") or None
+        make = (f'<a class="btn primary" href="/records/{e(rt.id)}/new" data-modal>New {e(self._lower(rt.label))}</a>'
+                if self._may_create(me, rt.id) else "")
+        as_list = (f'<a class="btn secondary" href="/records/{e(rt.id)}?as=list">As a list</a>')
+        return self.layout(req, rt.plural, outline_html(self, me, nodes, rt.id, current=at),
+                           crumbs=[("/records", "Records"), (None, rt.plural)], actions=as_list + make)
 
     # ---------------------------------------------------------------- a list's filters and sort, and saved filters
     @staticmethod
@@ -3332,7 +3352,11 @@ class RecordPages:
                            and (self._owned_in(hub.record_type(t), top) if nav.get("spaces") else self._sits_under(hub.record_type(t), top)))
             pages = (f'<div class="sec">{e(hub.title(top))}</div>{add}'
                      + (f'<ul class="pagetree">{inner}</ul>' if inner else '<p class="muted">No pages under it yet.</p>'))
-        return (f'<nav class="subnav" aria-label="{e(label)} and pages"><details class="spaces" '
+        make = "".join(f'<a class="btn subtle add" href="/records/{e(t)}/new" data-modal title="New {e(self._lower(hub.record_type(t).label))}"'
+                       f' aria-label="New {e(self._lower(hub.record_type(t).label))}">+ New space</a>'
+                       for t in (hub._navigator_spaces(hub.record_type(rtype), rtype) if nav.get("spaces") else ())
+                       if self._may_create(me, t))
+        return (f'<nav class="subnav" aria-label="{e(label)} and pages">{make}<details class="spaces" '
                 f'{"" if top is not None else "open"}><summary class="sec">{e(label)}</summary><ul class="tops">{tops}'
                 f'</ul></details>{pages}</nav>')
 
