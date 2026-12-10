@@ -9,7 +9,7 @@ import urllib.parse
 
 import pytest
 
-from conftest import a_space, snapshot_hub, openteams_full, make_doc
+from conftest import snapshot_hub, openteams_full, make_doc
 from nova import filetext, sources
 from pdfs import make_pdf
 from test_web import token
@@ -26,7 +26,8 @@ def team(monkeypatch):
 
 
 def page(hub, title, body, by=SOPHIE):
-    return f"WikiPage/{hub.create_record(hub.member(by), 'WikiPage', {'title': title, 'body': body, 'owned_by': a_space(hub)})['id']}"
+    """A draft document (controlled, kept in the first document space) whose text is its body."""
+    return f"Document/{make_doc(hub, hub.member(by), {'title': title, 'body': body})['id']}"
 
 
 def handbook(hub, pages=None, by=SOPHIE):

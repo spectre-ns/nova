@@ -4,7 +4,7 @@
     "parent, keeper; [[Title]] links). Only a signed review releases it; anyone who works on it may sign that they have read",
     "it. Its text is its file: an OpenDocument file (.odt, .ods, .odp) is written in the browser, together, with Collabora",
     "Online while the document is a draft (read only once it is sent for review), each save a new version; a PDF is kept as",
-    "it was filed (a wiki page made a controlled document, with the wiki-sop module, is a PDF of that page).",
+    "it was filed (a PDF a person uploads, or one a workflow files, stays as it is).",
     "version: a record that pins a document says which revision it keeps (\"revision 4\")",
     "Every revision is worked from draft to released by one workflow: written by its keeper, sent for review, released",
     "(approved and signed) by a controller who did not write it, or returned with the reason; in force until revised or",
@@ -13,7 +13,7 @@
     "the status, it only asks for a revision (revise_asked), and the document's own workflow opens it.",
     "layout: a controlled document is its file, its review and its signatures: a record page, not a text page",
     "owner: every document is in a document space (at its top) or in a document folder, and never loose; its owner and its",
-    "parent are one record, as a wiki page's are, and it is never under a wiki page: its parent is a document folder.",
+    "parent are one record, as a folder's are, and it is never under another kind of page: its parent is a document folder.",
     "owner: not hidden: a document is listed and searched as any record is"
   ],
   "id": "Document",

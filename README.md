@@ -109,7 +109,7 @@ An overlay is a few lines:
 {
   "remark": "northside/pack.json, in your own repository (overlays/ here holds examples)",
   "base": "base",
-  "requires": ["clinic>=1", "correspondence>=1", "wiki>=14"],
+  "requires": ["clinic>=1", "correspondence>=1", "dms>=15"],
   "organization": {
     "id": "northside",
     "name": "Northside",
@@ -438,12 +438,12 @@ most 20,000 runs of the period and says so when there were more.
 ## Modules
 
 A module adds record types, views, workflows and roles to any organization, without the core knowing what it is for. One
-policy owner reviews a module's code and another installs it (`nova module review --as rana wiki`, then
-`nova module install --as <another policy owner> wiki`, or from the Modules page). These ship in `modules/`:
+policy owner reviews a module's code and another installs it (`nova module review --as rana dms`, then
+`nova module install --as <another policy owner> dms`, or from the Modules page). These ship in `modules/`:
 
 - **dms**, document control: every controlled document (policies, SOPs, forms).
   - **A page in the page tree:** a `Document` extends the core's `Page` (title, body, parent, keeper), so it sits in the
-    one tree with wiki pages and is linked by `[[Title]]`. dms needs only the core.
+    one tree with every other kind of page and is linked by `[[Title]]`. dms needs only the core.
   - **Its text is its file:** an OpenDocument file (.odt, .ods, .odp) in its `file` field (`office = true`) is written
     together in Collabora Online while the document is a draft, each save a new version, and opens read-only once it is
     sent for review (see Office documents). A PDF is kept as filed.
@@ -513,21 +513,6 @@ policy owner reviews a module's code and another installs it (`nova module revie
     has records, or a workflow with work under way, is refused.
   - **From version 7:** requirements and verifications are added. An upgrade from 6 keeps its change orders and their
     work as they are.
-- **wiki**: pages of formatted text in a tree. A space is a record of its own that owns the pages at the top of its tree; every page is owned by a space or by the page it sits under.
-  - **Links:** a page links another by its title (`[[On-call guide]]`), any record as `[[Type/id]]`, and a piece of
-    work as `[[work:<id>]]`. The record shows the page on its Linked tab, so a controlled document or a CAPA lists the
-    pages that explain it.
-  - **Spaces:** beside each page, a second column lists the spaces and the open space's page tree. Archived pages are
-    left out of it, unless one is the page open.
-  - **Who:** everyone reads the wiki; the wiki-editor role writes in it.
-  - **Checks:** a page anyone flags as out of date waits for a wiki owner, who signs that it is current or archives
-    it. The page's "Last checked" date is written by that signed check alone: no form offers it.
-  - **Not controlled:** nothing in the wiki is approved or released. A page that must be becomes a controlled document
-    through wiki-sop.
-- **wiki-sop**: makes a wiki page a controlled document. A document author starts **Make a controlled document** on
-  the page and gives it a number. A PDF of the page as it is then (standard library, base-14 fonts: Latin-1 text) is
-  filed in document control as a new draft that links back to the page, and `dms-document` walks it from there. The
-  page is not changed. It needs dms and wiki.
 - **github** (a connector, `connectors/github`, attached by an overlay with `connectors = ["github"]`): the pull requests of a project's repositories, read from GitHub by polling with tokens held in the server's
   environment. Each is linked to the stories it names, and a story follows its review and merge: it is finished when no pull
   request for it is open and at least one is merged. A member can send a comment to a pull request, and a repository may opt
@@ -551,9 +536,7 @@ policy owner reviews a module's code and another installs it (`nova module revie
     organization that sets nothing up picks Became by hand.
 
 - **project-management**: issue tracking, as in Jira: projects, and issues that go from To do to Done on their own page. It
-  needs the wiki, and no clinic, firm or trade is assumed. It also plans an epic from a published wiki page ("Plan an epic from this page":
-  the epic names its page and is in Drafting stories, its stories drafted from the page for the lead to review) and researches an empty
-  draft page (an agent with internet access drafts it with its sources; the person who asked keeps or drops it). See [docs/project-management.md](docs/project-management.md).
+  needs only the core, and no clinic, firm or trade is assumed. An epic may name what it was planned from (a page, a released document, any record) and starts in Drafting stories, its stories drafted from that record for the lead to review. See [docs/project-management.md](docs/project-management.md).
   - **Keys:** a project's code starts its issues' keys (`WEB-12`; the project coded `OPS` has `OPS-1`), counted for
     each project. `/WEB-12`, the search box, `[[WEB-12]]` and the API find it. An issue moved to another project is
     keyed anew and its old key still finds it.
@@ -683,7 +666,7 @@ Assemblies brought these, for any module. A bill of materials, a build's lots an
   (a lab feed filing results) files the records it was given. A reference to a member must name a member Nova
   has, or one of Nova's own actors (a workflow that asked for a follow-up).
 
-The wiki rests on three core features that any module can use:
+Document control and the other trees of pages rest on three core features that any module can use:
 
 - **Formatted text** (`type = "markdown"`): a safe subset of Markdown. Raw HTML is shown as text, and only http(s),
   mailto and links within Nova are followed.
@@ -697,9 +680,9 @@ The wiki rests on three core features that any module can use:
   - **Documents:** the dms module's Documents use it.
 - **Trees** (`parent = "<field>"` on a record type): breadcrumbs, the records under one, and the `tree` widget for
   views. A record never sits under itself. With `[navigator]` (`tops`, and lifecycle states to `hide`), a tree type
-  gets a second navigation column: the wiki's spaces and inventory's locations both use it.
+  gets a second navigation column: document control's spaces and inventory's locations both use it.
 - **Parts and links**: a record either is part of another or links to it.
-  - **Owner** (`owner = "Project"` or `owner = ["WikiSpace", "WikiPage"]`, its own kind allowed for a tree): each record
+  - **Owner** (`owner = "Project"` or `owner = ["DocumentSpace", "DocumentFolder"]`, its own kind allowed for a tree): each record
     has exactly one owner, of a type the type names. The core adds the required reference field `owned_by`, refuses a
     record with no owner or with one of another type, and keeps the owner's records in the lists and the search as any
     others. The owner is the default source of `key = { from = "owner" }` (the code of the root of the chain: NOVA-42
@@ -754,7 +737,7 @@ field. The server keeps the order and transforms each change past those made sin
 
 Write `@` in a page or a comment and pick a member: people first, then agents (marked *agent*). The mention is kept as
 that member's reference with the record, the passage and the thread (`nova/mentions.py`; it knows nothing of
-wikis, so any record with text can use it). The member gets a notice in their inbox; an agent finds it in
+documents, so any record with text can use it). The member gets a notice in their inbox; an agent finds it in
 `/api/inbox`, reads what it was asked with `GET /api/items/<item>/context` (the record, the passage and the thread,
 asked again as that agent: only what its grants let it read), and answers with its own token:
 `POST /api/mentions/<id>/reply {"body"}`, or `POST /api/mentions/<id>/suggest {"field", "find", "text", "body"}` to
@@ -762,8 +745,8 @@ propose a change. Its words show in the thread marked as an agent's; a suggestio
 may change the record accepts it (saved as their change, "Accepted a suggestion from …") or rejects it. An agent that
 may not read the record is not offered in the list as one to pick, and a comment naming it is refused with why. A
 comment box says an agent answers there only where an active one may read the record, and names them
-(`Mentions.answerers`); elsewhere it offers people alone. Give an agent the wiki's `wiki-reader` role to let it answer
-there (the Ironbound overlay's wiki agent holds it and nothing else). The track has `mention.created`, `mention.refused`,
+(`Mentions.answerers`); elsewhere it offers people alone. Give an agent a role that reads the record's data class to let it answer
+there. The track has `mention.created`, `mention.refused`,
 `mention.answered` and `suggestion.proposed`/`accepted`/`rejected`. An agent never releases a SOP (the release is a
 person's signature) and never signs.
 
@@ -782,8 +765,8 @@ calls, and only at addresses it has already seen. The one exception is an automa
 words unread, which the approving owners are told of (on the module's page and in `nova module review` before they
 sign, and again at install and upgrade).
 
-The shipped `openteams` overlay is that SBIR work and nothing else for now: it runs SBIR opportunities of its own on the wiki, with the agencies they come from (a kind of subject): once a month a batch of the new topics of SBIR.gov's open
-solicitations, an analyst agent that only drafts a review against the company's own pages, and the proposals the lead picks, through
+The shipped `openteams` overlay is that SBIR work and nothing else for now: it runs SBIR opportunities of its own in a document space, with the agencies they come from (a kind of subject): once a month a batch of the new topics of SBIR.gov's open
+solicitations, an analyst agent that only drafts a review against the company's own controlled documents, and the proposals the lead picks, through
 SME and management review to the agency's answer. They are the overlay's own types, workflows and code (`overlays/openteams`), not a
 module's. See [docs/openteams-sbir.md](docs/openteams-sbir.md).
 
@@ -844,7 +827,7 @@ nova/          the core: hub, engine, workflows, blocks, sandbox, backends, trac
   agents/runner.py    an agent's loop: inbox → context → model → answer (or escalate)
   integrations/       Keycloak; Collabora (discovery, proof keys, blank documents) and its WOPI host
 base/                 the base organization: settings, roles, views and skills every overlay starts from
-modules/              dms (document control), qms (quality), plm (changes, requirements), wiki, wiki-sop,
+modules/              dms (document control), qms (quality), plm (changes, requirements),
                       inventory, crm, correspondence, accounting, clinic, project-management
 overlays/             examples and demos of overlays on the base (harbourview, openteams, tidewater);
                       a client's own overlay normally lives in its own repository

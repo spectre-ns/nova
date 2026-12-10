@@ -128,14 +128,14 @@ The Envoy filter runs before the route to the registry, so a request over the li
   4. Turn shadow mode off.
   5. How to roll back: shadow mode back on, or remove the filter.
 - **Needs:** Stages 2 to 4.
-- **Checked:** someone other than the author follows the steps on a clean environment and the Stage 2 and 3 checks pass there. This fills the unticked item on the release checklist [[WIKI-4]].
+- **Checked:** someone other than the author follows the steps on a clean environment and the Stage 2 and 3 checks pass there. This fills the unticked item on the release checklist [[DOC-4]].
 
 ### Stage 6: Enforce the limit
 - **Built:**
   - `SHADOW_MODE` turned off.
   - `enable_retry_after_header` turned on, if the Envoy version we run supports it.
   - Release notes for authors describing the 429, `x-envoy-ratelimited`, `Retry-After` and the limits.
-- **Needs:** Stage 5. The release notes are read by the project lead, per [[WIKI-4]].
+- **Needs:** Stage 5. The release notes are read by the project lead, per [[DOC-4]].
 - **Checked:**
   - A token over its limit gets 429 with the headers, and the registry does not receive the request.
   - Other tokens are not affected.
@@ -143,7 +143,7 @@ The Envoy filter runs before the route to the registry, so a request over the li
   - The first release after enforcement is watched for `over_limit` and support reports.
 
 ### Stage 7: Hook into the release checklist
-- **Built:** every story from this plan names the release, so the release cannot go out until they are done or closed as won't do, per [[WIKI-4]].
+- **Built:** every story from this plan names the release, so the release cannot go out until they are done or closed as won't do, per [[DOC-4]].
 - **Needs:** the stories made from this plan.
 - **Checked:** every checklist item is ticked for this release. Signing the release is the project lead's call.
 
@@ -184,7 +184,7 @@ The Envoy filter runs before the route to the registry, so a request over the li
 - Do today's Envoy access logs or statistics show the token, so Stage 1 can measure traffic per token?
 - Why now: what prompted this work, and is there a release date it must meet?
 - Does "Command line tool 4.0" (COMM-12) need to handle 429 and `Retry-After`? Only its title has been checked.
-- Release checklist [[WIKI-4]] is in state *needs-check*. Is it the agreed checklist, and is the saved copy (with ticks) the template?
+- Release checklist [[DOC-4]] is in state *needs-check*. Is it the agreed checklist, and is the saved copy (with ticks) the template?
 
 ## Verification
 
@@ -202,8 +202,8 @@ The Envoy filter runs before the route to the registry, so a request over the li
 
 ## Sources
 
-- [[WIKI-4]]
-- [[WIKI-1]]
+- [[DOC-4]]
+- [[DOC-1]]
 - [[COMM-22]]
 - [[COMM-12]]
 - https://github.com/envoyproxy/ratelimit

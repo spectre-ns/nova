@@ -484,7 +484,7 @@ SUBJECT_ICONS = ("people", "records", "list", "board", "team", "module")
 def _subjects(doc: dict, kind: str = "organization") -> list[dict]:
     """Who and what the organization's work is about. The pack says so (``[[subjects]]``, each with ``type = "Patient"``,
     ``"Client"``, ``"Product"``): the core assumes no profession, and not that there is only one, or any: an organization
-    whose work is not about a person or a thing names none (the wiki's, for one), and its records are found at
+    whose work is not about a person or a thing names none (a team that only keeps documents, for one), and its records are found at
     ``/records``."""
     import difflib
     if "subject" in doc:

@@ -4109,7 +4109,7 @@ const SLASH = [
   { label: "Warning panel", keys: "panel callout warning caution", md: "> [!warning]\n> ", act: "warning" },
   { label: "Quote", keys: "quote blockquote", md: "> ", act: "quote" },
   { label: "Mention a person or agent", keys: "mention @ person agent", md: "@", act: "at" },
-  { label: "Link a page or record", keys: "link page record wiki key number", md: "[[]]", back: 2, act: "page" },
+  { label: "Link a page or record", keys: "link page record key number", md: "[[]]", back: 2, act: "page" },
   { label: "Link", keys: "link address url web", md: "[words](https://)", back: 1, act: "link" },
   { label: "Divider", keys: "divider rule line", md: "---\n", act: "hr" },
 ];

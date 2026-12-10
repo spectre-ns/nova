@@ -337,7 +337,7 @@ def test_the_openteams_overlay_installs_without_the_six_and_keeps_the_review_and
     assert firm.pack.left_out["workflows"] == sorted(LEFT_OUT)
     for wid in LEFT_OUT:
         assert not firm.db.workflow_versions.exists({"workflow_id": wid}), wid
-    assert {"dms-document", "wiki-check", "openteams-sbir-monthly"} <= ids(firm, "workflow")
+    assert {"dms-document", "openteams-sbir-monthly"} <= ids(firm, "workflow")
     assert "TrainingRecord" not in ids(firm, "type") and "dms-training" not in ids(firm, "view")
     assert {"Document", "DocumentSpace", "DocumentFolder"} <= ids(firm, "type") and "dms-documents" in ids(firm, "view")
     assert firm.view("base-trainingrecord-list") is None and firm.record_type("TrainingRecord") is None

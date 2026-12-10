@@ -10,7 +10,7 @@ from bson import json_util
 
 import defs
 
-from conftest import M, a_space, acct, claim_run, clinic_overlay, item_for, quiet, run_of, snapshot_onto, visit_run, openteams_full, make_doc, a_document_space
+from conftest import M, acct, claim_run, clinic_overlay, item_for, quiet, run_of, snapshot_onto, visit_run, openteams_full, make_doc, a_document_space
 from test_accounting_office import firm  # noqa: F401 - firm is a fixture: the accounting firm's hub
 from device_maker import company  # noqa: F401 - company is a fixture: the device maker's hub (tests/device_maker.py)
 from nova.agents.runner import AgentRunner, LocalClient, Refused, run_all_local
@@ -27,8 +27,6 @@ from test_outside import fake, other, reach  # noqa: F401 - fixtures: a fake out
 from test_projects import firm as projects_firm  # noqa: F401 - fixture: the firm with projects
 from test_ticks import pollers  # noqa: F401 - fixture
 from test_web import server  # noqa: F401 - fixture
-from test_wiki_epic import plan, web  # noqa: F401 - fixtures
-from test_wiki_research import firm as research_firm, internet, pack_dir  # noqa: F401 - fixtures
 from test_github import gh  # noqa: F401 - fixture: the firm with projects and github, a fake GitHub in place of the outside client
 from test_github_review import gh as review_gh  # noqa: F401 - fixture: the same with the review agent, a web agent, and opted in
 from test_github_review import review_pack_dir  # noqa: F401 - fixture the review one stands on (its own pack, with that agent)
@@ -3098,8 +3096,7 @@ def test_a_custom_overlay_is_the_base_organization_with_its_own_modules_and_chan
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     hv = packmod.load("harbourview", run_modules=False)
-    assert [m.id for m in hv.modules] == ["clinic", "correspondence", "dms", "qms", "wiki", "wiki-sop", "inventory",
-                                          "project-management"]
+    assert [m.id for m in hv.modules] == ["clinic", "correspondence", "dms", "qms", "inventory", "project-management"]
     assert hv.id == "harbourview" and hv.base == "base" and hv.subject_type == "Patient"
     assert hv.organization["timezone"] == "America/Halifax"
 
@@ -4335,19 +4332,25 @@ def test_each_channels_deadline_and_hand_delivery_are_the_organizations_settings
     assert hub.channel_settings("fax")["deadline_minutes"] == 30 and hub.channel_settings("fax")["urgent"] is True
 
 
-# ------------------------------------------------------------------------------------------- the wiki module
+# ------------------------------------------------------------------------------------------- pages that link each other
 @pytest.fixture
-def wiki(hub):
-    """The demo organization with document control and the wiki installed, and their demo pages."""
-    for name in ("dms", "wiki"):
-        install(hub, name)
+def docs(hub):
+    """The demo organization with document control installed, and its demo document."""
+    install(hub, "dms")
     for m in hub.pack.modules:
         m.module.demo(hub)
     return hub
 
 
-def _page(hub, title):
-    return next(p for p in hub.records.search("WikiPage", limit=None) if p["title"] == title)
+def _procedures(hub):
+    """The reference of the demo's folder of procedures."""
+    folder = next(f for f in hub.records.search("DocumentFolder", limit=None) if f["title"] == "Procedures")
+    return f"DocumentFolder/{folder['id']}"
+
+
+def _draft(hub, title, folder, **more):
+    """A draft document kept in ``folder``, made by the hub itself."""
+    return make_doc(hub, HUB_ITSELF, {"title": title, "status": "draft", "keeper": "dr-amara", "parent": folder, **more})
 
 
 def test_formatted_text_never_passes_html_or_a_script_link_through():
@@ -4371,32 +4374,33 @@ def test_lists_nest_in_formatted_text_and_a_list_item_holds_what_is_indented_und
     assert markup.render("\n".join("  " * k + "- x" for k in range(500))).count("x") == 500  # deep text is cut, not lost
 
 
-def test_wiki_pages_form_a_tree_and_link_each_other_by_title_even_before_the_page_exists(wiki):
-    hub, amara = wiki, M(wiki, "dr-amara")
-    tree = [(d, r["title"]) for d, r in hub.tree(amara, "WikiPage")]
-    assert tree[:4] == [(0, "Clinic handbook"), (1, "Booking rules"), (1, "How we work"),
-                        (2, "Cleaning the treatment rooms")]
-    home, oncall = _page(hub, "Clinic handbook"), _page(hub, "On-call guide")
-    # the home page named the on-call guide before it existed; the link was made when the guide was created
-    assert ("mentions", f"WikiPage/{oncall['id']}") in hub.mention_links(hub.record_type("WikiPage"), home)
-    assert {"rel": "mentions", "ref": f"WikiPage/{home['id']}"} in hub.linked(amara, f"WikiPage/{oncall['id']}")
-    # a page links a controlled document; the document links back to the page
+def test_documents_form_a_tree_and_link_each_other_by_title_even_before_the_document_exists(docs):
+    hub, amara = docs, M(docs, "dr-amara")
+    folder = _procedures(hub)
+    home = _draft(hub, "Clinic handbook", folder, body="Start with the [[On-call guide]] and [[SOP-014]].")
+    tree = [(d, r["title"]) for d, r in hub.tree(amara, "DocumentFolder")]
+    assert (0, "Procedures") in tree and (1, "Clinic handbook") in tree
+    # the handbook named the on-call guide before it existed; the link is made when the guide is created
     sop = next(r for r in hub.records.search("Document") if r.get("number") == "SOP-014")
-    assert {"rel": "mentions", "ref": f"WikiPage/{oncall['id']}"} in hub.linked(amara, f"Document/{sop['id']}")
-    # a page knows the pages above it and below it
-    assert [a["title"] for a in hub.ancestors(amara, f"WikiPage/{oncall['id']}")] == ["Clinic handbook"]
-    assert [k["title"] for k in hub.children(amara, f"WikiPage/{home['id']}")] == [
-        "Booking rules", "How we work", "On-call guide", "Onboarding"]
+    assert hub.mention_links(hub.record_type("Document"), home) == [("mentions", f"Document/{sop['id']}")]
+    oncall = _draft(hub, "On-call guide", folder, body="Who is on call this week.")
+    assert ("mentions", f"Document/{oncall['id']}") in hub.mention_links(hub.record_type("Document"), home)
+    assert {"rel": "mentions", "ref": f"Document/{home['id']}"} in hub.linked(amara, f"Document/{oncall['id']}")
+    # a document links another; the other names it on its Linked tab
+    assert {"rel": "mentions", "ref": f"Document/{home['id']}"} in hub.linked(amara, f"Document/{sop['id']}")
+    # a folder knows what is above it and below it
+    assert [a["title"] for a in hub.ancestors(amara, f"Document/{oncall['id']}")][-1] == "Procedures"
+    assert [k["title"] for k in hub.children(amara, folder)] == ["Clinic handbook", "On-call guide", "Handling a critical lab result"]
 
 
-def test_a_page_links_a_record_by_its_key_or_the_number_people_call_it_and_only_its_readers_are_told_which(wiki):
+def test_a_page_links_a_record_by_its_key_or_the_number_people_call_it_and_only_its_readers_are_told_which(docs):
     """[[DOC-7]] or [[SOP-014]] in a page's text links the record people name so, in any case: its key, or the value of
     a field marked ``identifier`` (a document's number); the record names the page on its Linked tab. A page naming a
     number no record has yet links the record given it, and no longer one that gives it up. Which record a number
     names is told (the search box, the link box) only to who may read its type."""
     from nova.workflows import DefinitionError
     from nova import schema
-    hub, sam, amara = wiki, M(wiki, "sam"), M(wiki, "dr-amara")
+    hub, amara = docs, M(docs, "dr-amara")
     sop = next(r for r in hub.records.search("Document") if r.get("number") == "SOP-014")
     sref = f"Document/{sop['id']}"
     key = hub.key_of(sref)
@@ -4404,10 +4408,10 @@ def test_a_page_links_a_record_by_its_key_or_the_number_people_call_it_and_only_
     outsider = M(hub, "scribe-agent")
     assert not hub.may_read(outsider, "Document")
     assert hub.find_key(outsider, "SOP-014") is None
-    page = hub.create_record(sam, "WikiPage", {"title": "Critical results", "owned_by": a_space(hub), "body":
-                             f"Follow [[sop-014]] (or [[{key.lower()}|the procedure]]); the form is [[FRM-900]]."})
-    pref = f"WikiPage/{page['id']}"
-    assert hub.mention_links(hub.record_type("WikiPage"), page) == [("mentions", sref)]
+    page = _draft(hub, "Critical results", _procedures(hub),
+                  body=f"Follow [[sop-014]] (or [[{key.lower()}|the procedure]]); the form is [[FRM-900]].")
+    pref = f"Document/{page['id']}"
+    assert hub.mention_links(hub.record_type("Document"), page) == [("mentions", sref)]
     assert {"rel": "mentions", "ref": pref} in hub.linked(amara, sref)
     form = make_doc(hub, HUB_ITSELF, {"title": "Critical result form", "number": "FRM-900",
                                                       "status": "draft", "keeper": "dr-amara"})
@@ -4415,18 +4419,18 @@ def test_a_page_links_a_record_by_its_key_or_the_number_people_call_it_and_only_
     assert {"rel": "mentions", "ref": pref} in hub.linked(amara, fref)  # named before it had the number
     hub.update_record(HUB_ITSELF, fref, {"number": "FRM-901"})
     assert {"rel": "mentions", "ref": pref} not in hub.linked(amara, fref)
-    assert hub.mention_links(hub.record_type("WikiPage"), hub.records.read("WikiPage", page["id"])) == \
+    assert hub.mention_links(hub.record_type("Document"), hub.records.read("Document", page["id"])) == \
         [("mentions", sref)]
     for bad in ('type = "number"\nidentifier = true\n', 'type = "list"\nidentifier = true\n'):
         with pytest.raises(DefinitionError, match="identifier is for a string field of one value"):
-            schema.parse('id = "X"\ndata_class = "wiki"\n[[field]]\nname = "n"\n' + bad)
+            schema.parse('id = "X"\ndata_class = "documents"\n[[field]]\nname = "n"\n' + bad)
 
 
-def test_a_key_or_number_begun_offers_the_records_whose_names_start_so_shortest_first_and_only_to_their_readers(wiki):
+def test_a_key_or_number_begun_offers_the_records_whose_names_start_so_shortest_first_and_only_to_their_readers(docs):
     """What a key, a number or an identifier being typed starts (SOP-11: SOP-110 and SOP-115; WI-2: WI-21 before WI-210),
     in any case, the shortest name first, then in their order: each as ``find_key`` names it, so the link box offers
     the record ``[[name]]`` links. Only to who may be told what it names; words start no name (they are searched)."""
-    hub, amara = wiki, M(wiki, "dr-amara")
+    hub, amara = docs, M(docs, "dr-amara")
     made = {}
     for n in ("SOP-240", "SOP-115", "SOP-110", "WI-210", "WI-21"):
         doc = make_doc(hub, HUB_ITSELF, {"title": n, "number": n, "status": "draft", "keeper": "dr-amara"})
@@ -4446,78 +4450,19 @@ def test_a_key_or_number_begun_offers_the_records_whose_names_start_so_shortest_
     assert not hub.may_read(outsider, "Document") and hub.names_starting(outsider, "SOP-11") == []
 
 
-def test_a_wiki_page_never_sits_under_itself(wiki):
-    hub, sam = wiki, M(wiki, "sam")
-    home, oncall = _page(hub, "Clinic handbook"), _page(hub, "On-call guide")
-    for under in (oncall, home):  # under a page below it, or under itself
+def test_a_folder_never_sits_under_itself(docs):
+    hub, amara = docs, M(docs, "dr-amara")
+    home = _procedures(hub)
+    inner = hub.create_record(HUB_ITSELF, "DocumentFolder", {"title": "Inner", "owned_by": {"reference": home}, "parent": {"reference": home}})
+    for under in (f"DocumentFolder/{inner['id']}", home):  # under a folder below it, or under itself
         with pytest.raises(Invalid) as exc:
-            hub.update_record(sam, f"WikiPage/{home['id']}", {"parent": {"reference": f"WikiPage/{under['id']}"}})
+            hub.update_record(HUB_ITSELF, home, {"parent": {"reference": under}})
         assert any("cannot sit under itself" in p for p in exc.value.problems)
     from nova.workflows import DefinitionError
     from nova import schema
     with pytest.raises(DefinitionError, match="parent"):
-        schema.parse('id = "X"\ndata_class = "wiki"\nparent = "up"\n[[field]]\nname = "up"\ntype = "reference"\n'
+        schema.parse('id = "X"\ndata_class = "documents"\nparent = "up"\n[[field]]\nname = "up"\ntype = "reference"\n'
                      'target = ["Y"]\n')
-
-
-def test_everyone_reads_the_wiki_and_only_wiki_editors_write_in_it(wiki):
-    hub = wiki
-    from nova.hub import member_ref
-    hub.authz.delete([("role:wiki-editor", "assignee", member_ref("noor"))])
-    noor = M(hub, "noor")
-    assert hub.may_read(noor, "WikiPage") and not hub.may_write(noor, "WikiPage")
-    with pytest.raises(Denied):
-        hub.create_record(noor, "WikiPage", {"title": "Notes", "owned_by": a_space(hub)})
-    assert not hub.may_read(M(hub, "scribe-agent"), "WikiPage")  # an agent is not given the wiki unless a role says
-    page = hub.create_record(M(hub, "sam"), "WikiPage", {"title": "Notes", "owned_by": a_space(hub), "body": "See [[On-call guide]]."})
-    assert page["status"] == "draft"
-
-
-def test_a_page_flagged_out_of_date_is_checked_and_signed_by_a_wiki_owner(wiki):
-    hub, rana = wiki, M(wiki, "rana")
-    booking = _page(hub, "Booking rules")
-    assert booking["status"] == "needs-check"
-    run = next(r for r in hub.engine.runs() if r["workflow_id"] == "wiki-check")
-    assert run["record"] == f"WikiPage/{booking['id']}"
-    i = item_for(hub, run, "check")
-    with pytest.raises(Denied):  # someone who does not own the wiki does not confirm a page
-        hub.engine.claim(M(hub, "sam"), i)
-    hub.engine.claim(rana, i)
-    hub.engine.decide(rana, i, "confirm")
-    after = hub.records.read("WikiPage", booking["id"])
-    assert after["status"] == "published" and after["checked"]
-    ref = f"WikiPage/{booking['id']}"
-    hub.update_record(M(hub, "sam"), ref, {"status": "needs-check"})
-    with pytest.raises(Denied):  # a flagged page is put back only by a check
-        hub.update_record(M(hub, "sam"), ref, {"status": "published"})
-
-
-def test_only_a_pages_check_says_when_it_was_last_checked(wiki):
-    """A page's "Last checked" is the date its check's confirm wrote, beside the wiki owner's signature
-    (``by = "workflow"``): no form offers it, and a wiki editor who gives it, editing a page or writing a new one, is
-    refused. So a page never claims a check nobody signed."""
-    from nova import schema
-    hub, sam, rana = wiki, M(wiki, "sam"), M(wiki, "rana")
-    rt = hub.record_type("WikiPage")
-    assert "checked" not in [f["name"] for f in schema.form_fields(rt, moves=True)]
-    page = _page(hub, "Onboarding")
-    ref = f"WikiPage/{page['id']}"
-    assert page["status"] == "published" and not page.get("checked")
-    with pytest.raises(Denied, match="Last checked changes only through a workflow"):
-        hub.update_record(sam, ref, {"checked": "2026-01-01"})
-    with pytest.raises(Denied, match="Last checked changes only through a workflow"):
-        hub.create_record(sam, "WikiPage", {"title": "Notes", "owned_by": a_space(hub), "checked": "2026-01-01"})
-    assert not hub.records.read("WikiPage", page["id"]).get("checked")
-
-    hub.update_record(sam, ref, {"status": "needs-check"})
-    run = next(r for r in hub.engine.runs() if r["workflow_id"] == "wiki-check" and r["record"] == ref)
-    i = item_for(hub, run, "check")
-    hub.engine.claim(rana, i)
-    hub.engine._now = _utc(2026, 11, 20, 15, 0)
-    hub.engine.decide(rana, i, "confirm")
-    assert hub.records.read("WikiPage", page["id"])["checked"] == "2026-11-20"   # the check's own date
-    with pytest.raises(Denied, match="Last checked changes only through a workflow"):
-        hub.update_record(sam, ref, {"checked": "2026-12-31"})
 
 
 @pytest.fixture
@@ -7210,87 +7155,18 @@ def test_the_visit_a_note_is_for_is_one_of_this_patients_active_visits(hub):
     assert done["id"] not in page and theirs["id"] not in page and "Dr. Liam Fraser" in page
 
 
-# ------------------------------------------------------------------------------------------- live co-editing and SOPs
-def test_two_people_editing_a_page_live_keep_both_changes_and_the_version_names_both(wiki):
-    from nova.live import Live
-    hub = wiki
-    lv = hub._live = Live(hub)
-    jo, noor = M(hub, "jo"), M(hub, "noor")
-    p = _page(hub, "Onboarding")
-    ref = f"WikiPage/{p['id']}"
-    text = lv.join(jo, ref, "body")["text"]
-    lv.join(noor, ref, "body")
-    n = len(text.encode("utf-16-le")) // 2
-    lv.submit(jo, ref, "body", "jo-r-000001", 0, ["Hello. ", n])
-    lv.submit(noor, ref, "body", "noor-r-00001", 0, [n, " Bye."])  # made on the same text, at once
-    lv.leave(jo, ref, "body")
-    lv.leave(noor, ref, "body")
-    assert hub.records.read("WikiPage", p["id"])["body"] == "Hello. " + text + " Bye."
-    v = hub.record_history(jo, ref)[0]
-    assert v["comment"] == f"Edited by {jo['name']} and {noor['name']}" and set(v["authors"]) == {"jo", "noor"}
+# ------------------------------------------------------------------------------------------- a file a workflow step attaches
 
 
-def test_the_wiki_holds_no_controlled_documents_and_a_page_becomes_one_only_as_a_pdf_filed_in_document_control(wiki):
-    """Rule: a wiki page is never controlled. A document author makes one a controlled document with the wiki-sop
-    module: a PDF of the page at its version then, filed as a new draft Document (the page is not changed), which
-    document control's own workflow walks. A number in use is not given twice; an archived page is not filed."""
-    hub = wiki
-    rana, sam = M(hub, "rana"), M(hub, "sam")
-    assert hub.record_type("Procedure") is None
-    assert not [w for w in hub.workflows() if w["workflow"].record == "WikiPage" and w["workflow"].id != "wiki-check"]
-    install(hub, "wiki-sop")
-    page = _page(hub, "Cleaning the treatment rooms")
-    pref = f"WikiPage/{page['id']}"
-    with pytest.raises(Denied):  # a wiki editor who does not author documents does not make one
-        hub.engine.start(sam, "wiki-sop-file", record=pref, inputs={"keep_in": a_document_space(hub), "number": "SOP-030"})
-    run = hub.engine.start(rana, "wiki-sop-file", record=pref, inputs={"keep_in": a_document_space(hub), "number": "SOP-030", "title": "Cleaning"})
-    assert hub.engine.run(run["id"])["status"] == "completed"
-    doc = next(d for d in hub.records.search("Document", limit=None) if d.get("number") == "SOP-030")
-    assert doc["status"] == "draft" and doc["title"] == "Cleaning" and doc["keeper"] == "rana"
-    assert hub.records.read("WikiPage", page["id"])["body"] == page["body"]  # the page itself is not changed
-    data, meta = hub.read_file(rana, f"Document/{doc['id']}", doc["file"]["blob"])
-    assert data.startswith(b"%PDF-") and b"Between patients" in data and b"SOP-030 Cleaning" in data
-    again = hub.engine.start(rana, "wiki-sop-file", record=pref, inputs={"keep_in": a_document_space(hub), "number": "SOP-030"})  # the number is taken
-    assert hub.engine.run(again["id"])["status"] != "completed"
-    assert sum(1 for d in hub.records.search("Document", limit=None) if d.get("number") == "SOP-030") == 1
-    hub.engine.cancel(rana, again["id"], "number taken")
-    hub.update_record(rana, pref, {"status": "archived"})
-    gone = hub.engine.start(rana, "wiki-sop-file", record=pref, inputs={"keep_in": a_document_space(hub), "number": "SOP-031"})
-    assert hub.engine.run(gone["id"])["status"] != "completed"
-    assert not any(d.get("number") == "SOP-031" for d in hub.records.search("Document", limit=None))
-
-
-def test_a_workflow_step_attaches_a_file_as_it_makes_the_record_and_nobody_else_gets_past_the_writer_check(wiki):
+def test_a_workflow_step_attaches_a_file_as_it_makes_the_record_and_nobody_else_gets_past_the_writer_check(docs):
     """Rule: ``add_file`` needs a writer of the type's data class, except for an automation (a workflow step), which
     may add a file as it may make the record."""
-    hub = wiki
+    hub = docs
     step = {"id": "workflow:x", "kind": "automation", "name": "A step"}
     assert hub.add_file(step, "Document", b"x", "x.txt", "text/plain")["blob"]
-    hub.authz.delete([("role:wiki-editor", "assignee", member_ref("sam"))])
+    assert not hub.may_write(M(hub, "sam"), "Document")
     with pytest.raises(Denied):
         hub.add_file(M(hub, "sam"), "Document", b"x", "x.txt", "text/plain")
-
-
-def test_an_agent_is_mentioned_only_where_it_may_read_and_never_changes_the_text_itself(wiki):
-    """Rule: a mention hands an agent only what its grants let it read; what it proposes is a suggestion a person
-    accepts or rejects (tests/test_mentions.py has the whole of it)."""
-    hub = wiki
-    from nova.hub import member_ref
-    from nova.live import Live
-    lv = hub._live = Live(hub)
-    p = next(r for r in hub.records.search("WikiPage", limit=None) if r["title"] == "Backups")
-    ref, jo = f"WikiPage/{p['id']}", M(hub, "jo")
-    from nova.mentions import mentions_of
-    assert "scribe-agent" not in [m["id"] for m in mentions_of(hub).answerers(ref)]  # the box offers people alone
-    with pytest.raises(Invalid):
-        lv.comment(jo, ref, "@scribe-agent please look")
-    hub.authz.write([("role:wiki-reader", "assignee", member_ref("scribe-agent"))])
-    assert "scribe-agent" in [m["id"] for m in mentions_of(hub).answerers(ref)]  # an agent that answers: said so
-    c = lv.comment(jo, ref, "@scribe-agent please look", quote="IT only")
-    s = lv.suggest(M(hub, "scribe-agent"), ref, c["id"], "body", "IT only", "nobody")["replies"][-1]
-    assert hub.records.read("WikiPage", p["id"])["body"] == p["body"]
-    with pytest.raises(Denied):
-        lv.decide_suggestion(M(hub, "scribe-agent"), ref, c["id"], s["id"], True)
 
 
 def test_a_suggestion_on_a_file_is_never_applied_by_the_hub(quality):
@@ -7703,11 +7579,11 @@ def test_a_running_hub_runs_only_module_code_the_track_sealed(tmp_path, monkeypa
     cli.approve_module_code(M(cli, "dr-amara"), "dms")
     cli.install_module(M(cli, "rana"), "dms")
     # someone writes the install into the settings without a sealed install event: the served hub does not run it
-    cli.db.set_setting("modules", ["dms", "wiki"])
+    cli.db.set_setting("modules", ["dms", "qms"])
     cli.db.set_setting("modules_rev", "forged")
-    st = served.module_status("wiki")
+    st = served.module_status("qms")
     assert st["state"] == "not_running" and "signed install" in st["why"] and st["next"]
-    assert "wiki" not in {m.id for m in served.pack.modules}
+    assert "qms" not in {m.id for m in served.pack.modules}
     assert served.module_status("dms")["state"] == "running"
 
 
@@ -10940,7 +10816,7 @@ def test_agents_is_for_a_member_field_only():
 
 
 # A workflow about a job that is not the one its type names: sending the sheet ends at a stop of its own run's (the
-# job is still open, as a wiki page filed in document control is still published).
+# job is still open).
 JOB_SHEET = """id = "job-sheet"
 title = "Send the job sheet"
 record = "Job"
@@ -16889,11 +16765,6 @@ def test_record_advance_says_why_it_did_not_advance_in_a_code_a_caller_tests_and
     t.test_a_signed_move_has_its_code_too(chores, monkeypatch)
 
 
-def test_record_advance_joins_the_real_outside_draft_rule_on_a_real_outside_work_workflow(research_firm, internet):
-    import test_advance as t
-    t.test_the_work_that_decides_on_an_outside_draft_is_not_taken_by_the_real_predicate(research_firm, internet)
-
-
 def test_record_advance_moves_only_the_run_s_own_record_one_it_names_or_one_above_it_and_says_nothing_of_the_rest(chores):
     """The target is the run's record, a record one of its reference fields names, or one above it by its type's own tree
     field at any level; any other, there or not, is refused in the same words (tests/test_advance.py)."""
@@ -17169,55 +17040,6 @@ def test_nothing_in_a_planning_source_can_imitate_the_frame_it_is_read_in(projec
     our end mark closes the frame (tests/test_projects.py)."""
     import test_projects as t
     t.test_the_frame_around_a_planning_source_cannot_be_imitated_by_its_title_or_its_text(projects_firm)
-
-
-def test_an_epic_is_planned_from_a_page_which_it_names_as_its_source(plan):
-    import test_wiki_epic as t
-    t.test_a_lead_makes_an_epic_from_a_page_which_names_it_as_its_source_and_the_lead_as_reporter(plan)
-
-
-def test_a_wiki_page_is_written_only_when_the_person_who_asked_keeps_the_agent_s_draft(research_firm, internet):
-    """The research agent's step is outside work that leads to the asker's own decision; the page is unchanged until
-    they keep it, and a source the agent never read is refused (tests/test_wiki_research.py)."""
-    import test_wiki_research as t
-    t.test_the_page_is_unchanged_until_the_person_keeps_the_draft(research_firm, internet)
-
-
-def test_a_page_kept_from_an_agent_s_research_is_marked_and_a_person_s_own_draft_is_not(research_firm, internet):
-    """The kept page carries ``meta.kept`` with ``outside`` true, through a person's edit; and with the server's internet
-    access off asking for research is refused in words (tests/test_wiki_research.py)."""
-    import test_wiki_research as t
-    t.test_a_kept_research_page_is_marked_as_an_agent_s_words_read_outside_and_a_person_s_own_draft_is_not(research_firm, internet)
-
-
-def test_with_internet_off_on_the_server_the_research_says_so_in_words_and_asks_nothing_of_the_web(research_firm, internet,
-                                                                                                    monkeypatch):
-    """Asking is refused by the workflow's start guard, in words, and no run is made (tests/test_wiki_research.py)."""
-    import test_wiki_research as t
-    t.test_with_internet_off_on_the_server_asking_is_refused_in_words_and_no_run_is_made(research_firm, internet,
-                                                                                         monkeypatch)
-
-
-def test_with_internet_off_a_web_step_is_people_s_work_in_its_people_role(research_firm, internet, monkeypatch):
-    """A step that reads the web, while the server's internet access is off, is routed to its ``people_role`` for people
-    only (``Engine._route``); one routed to the agent's role before access was turned off may be taken by the
-    people_role's holders, and is listed to them (``Engine._refusals``, ``Engine.inbox``) (tests/test_wiki_research.py)."""
-    import test_wiki_research as t
-    t.test_with_internet_off_the_web_step_is_routed_to_its_people_role_for_people_only(research_firm, internet,
-                                                                                       monkeypatch)
-
-
-def test_keeping_a_draft_is_refused_when_the_person_answers_once_the_page_has_text(research_firm, internet):
-    """The refusal is a guard on the approval step, in words that say what to do, and not a failed step afterwards
-    (tests/test_wiki_research.py)."""
-    import test_wiki_research as t
-    t.test_a_page_written_while_the_draft_waited_is_not_overwritten(research_firm, internet)
-
-
-def test_the_research_guard_refuses_a_source_the_step_never_read(research_firm):
-    import test_wiki_research as t
-    t.test_the_guard_refuses_a_source_the_step_never_saw_in_words_the_model_can_act_on(research_firm)
-    t.test_the_agent_s_step_is_outside_work_that_leads_to_a_person_s_own_decision()
 
 
 def test_a_story_is_finished_when_none_of_its_pull_requests_is_open_and_one_is_merged(gh):
@@ -17516,31 +17338,6 @@ def test_an_agent_s_thinking_level_in_automation_comes_only_from_its_reviewed_pr
     hub.approve_agent_profile(amara, agent, out["version"])
     book(2)
     assert asked == [None, None, "high"]
-    member = {"id": agent, "kind": "agent", "profile": {"thinking": "extreme"}}
-    with pytest.raises(ValueError, match="low, medium, high or max"):
-        _check_thinking(SimpleNamespace(dir=SimpleNamespace(name="gp"),
-                                        all_parts=lambda: [SimpleNamespace(members=[member])]))
-
-
-def test_a_link_that_reads_back_lists_only_what_the_reader_may_read_and_a_start_opens_what_it_made(plan):
-    """A reference field's ``back`` lists, on the record it names, the records naming it that the reader may read, with
-    their progress, and the naming record shows it beside its title; ``back`` is for a reference field only; a
-    ``[start] open`` names a ``record.create`` of its own and lands its starter there; a start input's default read
-    from the record is read as the starter may read it, and is nothing with no record (tests/test_wiki_epic.py)."""
-    import threading
-    from http.server import ThreadingHTTPServer
-    from nova.web.server import App, make_handler
-    import test_wiki_epic as t
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(plan, dev=False)))
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    try:
-        base = f"http://127.0.0.1:{httpd.server_port}"
-        t.test_page_to_plan_to_approval_the_epic_shows_its_stories_and_the_page_its_epics_to_who_may_read_them(plan, base)
-    finally:
-        httpd.shutdown()
-    t.test_a_field_s_back_is_a_few_words_on_a_reference_field()
-    t.test_a_start_s_open_names_an_automation_that_makes_a_record()
-    t.test_a_start_input_read_from_the_record_reads_it_as_the_starter_and_is_empty_with_no_record(plan)
 
 
 def test_a_module_s_own_page_is_not_found_where_the_module_says_it_is_not_there_and_refused_to_who_may_not_use_it(gh, monkeypatch):
@@ -17571,17 +17368,6 @@ def test_the_stand_in_keeps_its_pull_requests_apart_from_the_poll_s_state_so_nei
 
 
 # ------------------------------------------------------------------------------------------- what is out of reach is not said
-def test_a_record_out_of_reach_is_named_by_nothing_that_shows_a_run_or_the_track(plan, web):
-    """AGENTS.md: ``names_kept`` / ``without_kept`` leave out whatever names a record out of the viewer's reach, and an
-    event of a run that names one keeps only its structure (a private project's epic, planned from a public page)."""
-    import test_wiki_epic as t
-    t.test_a_non_member_sees_no_trace_of_a_private_epic_on_the_page_it_was_planned_from(plan, web)
-
-
-def test_an_event_of_a_run_that_names_a_record_out_of_reach_keeps_only_its_structure_on_the_track(plan, web):
-    """AGENTS.md: the same, on the track's API (``Viewer.event``)."""
-    import test_wiki_epic as t
-    t.test_the_track_api_gives_a_non_member_no_title_project_or_id_of_a_private_epic_in_the_run_that_made_it(plan, web)
 
 
 def test_a_cookie_session_changes_nothing_that_did_not_come_from_the_servers_own_pages(hub, server):

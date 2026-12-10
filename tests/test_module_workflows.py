@@ -10,7 +10,7 @@ import shutil
 import defs
 import pytest
 
-from conftest import M, item_for, snapshot_onto, make_doc, a_document_space
+from conftest import M, item_for, snapshot_onto, make_doc
 from nova.hub import Denied, Invalid
 from test_web import call, server, token  # noqa: F401 - server is a fixture: the pages a signer reads
 
@@ -680,76 +680,10 @@ def test_a_change_order_under_review_moves_only_by_its_workflow_and_cancelled_wo
     assert not runs(hub, "plm-change", ref, "running")
 
 
-# ------------------------------------------------------------------------------------------- wiki: WikiPage; wiki-sop
-@pytest.fixture
-def wiki(hub):
-    def build(h):
-        for name in ("dms", "wiki", "wiki-sop"):
-            install(h, name)
-        for m in h.pack.modules:
-            m.module.demo(h)
-    snapshot_onto(hub, "modwf:wiki", build, modules=["dms", "wiki", "wiki-sop"])
-    return hub
-
-
-def _named(hub, rtype, title):
-    return next(p for p in hub.records.search(rtype, limit=None) if p["title"] == title)
-
-
-def test_a_flagged_page_is_walked_by_its_check_and_each_flag_is_one_pass(wiki):
-    hub = wiki
-    rana, sam = M(hub, "rana"), M(hub, "sam")
-    page = _named(hub, "WikiPage", "Booking rules")
-    ref = f"WikiPage/{page['id']}"
-    first = open_run(hub, "wiki-check", ref)
-    _board(hub, first, "check", rana, "confirm")
-    assert hub.records.read("WikiPage", page["id"])["status"] == "published"
-    assert not runs(hub, "wiki-check", ref, "running")  # a page in use is no one's work
-    hub.update_record(sam, ref, {"status": "needs-check"})  # flagged again: the next pass
-    second = open_run(hub, "wiki-check", ref)
-    assert second["ctx"]["run"]["previous"] == first["id"]
-    for who in (sam, rana):  # while it is flagged, only its check archives it (or puts it back), even for an owner
-        with pytest.raises(Denied):
-            hub.update_record(who, ref, {"status": "archived"})
-    _board(hub, second, "check", rana, "archive")
-    assert hub.records.read("WikiPage", page["id"])["status"] == "archived"
-    hub.update_record(sam, ref, {"status": "draft"})  # Restore: being written again is no one else's work
-    assert not runs(hub, "wiki-check", ref, "running")
-
-
-def test_a_wiki_page_made_a_controlled_document_is_a_pdf_of_the_page_filed_as_a_draft(wiki):
-    hub = wiki
-    rana, amara, sam = M(hub, "rana"), M(hub, "dr-amara"), M(hub, "sam")
-    page = _named(hub, "WikiPage", "Hand hygiene")
-    pref = f"WikiPage/{page['id']}"
-    made = runs(hub, "wiki-sop-file", pref)  # the demo made it SOP-021
-    assert len(made) == 1 and made[0]["status"] == "completed"
-    doc = next(d for d in hub.records.search("Document", limit=None) if d.get("number") == "SOP-021")
-    dref = f"Document/{doc['id']}"
-    assert doc["status"] == "draft" and doc["title"] == "Hand hygiene"
-    assert doc["file"]["contentType"] == "application/pdf"
-    data, _ = hub.read_file(amara, dref, doc["file"]["blob"])
-    assert data.startswith(b"%PDF-") and b"Hand hygiene" in data and b"Clean your hands" in data
-    assert {"rel": "mentions", "ref": dref} in hub.linked(amara, pref)  # the page names the document made from it
-    assert hub.records.read("WikiPage", page["id"])["status"] == "published"  # the page is not changed
-    # document control's own workflow walks it from there: sent for review, approved by a controller
-    first = open_run(hub, "dms-document", dref)
-    hub.update_record(M(hub, doc["keeper"]), dref, {"status": "review"})
-    approver = amara if doc["keeper"] != "dr-amara" else rana
-    _board(hub, first, "approve", approver, "approve")
-    assert hub.records.read("Document", doc["id"])["status"] == "released"
-    # a number in use is not given twice; only a document author makes one
-    run = hub.engine.start(rana, "wiki-sop-file", record=pref, inputs={"keep_in": a_document_space(hub), "number": "sop-021"})
-    assert hub.engine.run(run["id"])["status"] != "completed"
-    assert sum(1 for d in hub.records.search("Document", limit=None) if d.get("number") == "SOP-021") == 1
-    hub.engine.cancel(rana, run["id"], "wrong number")
-    with pytest.raises(Denied):
-        hub.engine.start(sam, "wiki-sop-file", record=pref, inputs={"keep_in": a_document_space(hub), "number": "SOP-099"})
-
-
-def test_a_controlled_documents_periodic_review_confirms_it_or_asks_for_a_revision_and_never_moves_it(wiki, server):
+# ------------------------------------------------------------------------------------------- dms: periodic review
+def test_a_controlled_documents_periodic_review_confirms_it_or_asks_for_a_revision_and_never_moves_it(docs, server):
     from datetime import datetime, timedelta
-    hub = wiki
+    hub = docs
     rana, amara = M(hub, "rana"), M(hub, "dr-amara")
     d = make_doc(hub, rana, {"title": "Sharps", "number": "SOP-090", "keeper": "rana",
                                              "body": "Use the yellow bin."})
@@ -788,12 +722,12 @@ def test_a_controlled_documents_periodic_review_confirms_it_or_asks_for_a_revisi
     assert second["ctx"]["run"]["previous"] == first["id"]
 
 
-def test_a_controlled_documents_periodic_review_ends_with_the_document_made_obsolete(wiki):
+def test_a_controlled_documents_periodic_review_ends_with_the_document_made_obsolete(docs):
     """A periodic review still open when its document is made obsolete is withdrawn (``step.withdrawn``, caused by
     the move) and its run ends: nobody is asked whether an obsolete document is still right. While a proposal to
     make it obsolete is decided the document is in force, and a proposal kept leaves the review open."""
     from datetime import datetime, timedelta
-    hub = wiki
+    hub = docs
     rana, amara = M(hub, "rana"), M(hub, "dr-amara")
     d = make_doc(hub, rana, {"title": "Sharps", "number": "SOP-091", "keeper": "rana",
                                              "body": "Use the yellow bin."})
@@ -1073,28 +1007,6 @@ def test_a_module_s_upgrades_run_when_it_is_installed_and_again_when_it_is_insta
     install(hub, "dms")
     assert hub.db.get_setting("test_carried") == ["dms-carry", "dms-carry"]
 
-
-WIKI_HOME = '{"id": "wiki-home", "title": "Wiki", "widget": [{"kind": "tree", "title": "Pages", "type": "WikiPage"}]}'
-
-
-def test_upgrading_the_wiki_module_retires_the_wiki_view_it_no_longer_ships(hub, tmp_path, monkeypatch):
-    """Rule: a view a module stops shipping is retired by its upgrade (the Wiki view went in wiki 15)."""
-    from nova import pack as packmod
-    mods = tmp_path / "modules"
-    for name in ("dms", "wiki"):
-        shutil.copytree(packmod.MODULES_DIR / name, mods / name, ignore=shutil.ignore_patterns("__pycache__"))
-    monkeypatch.setattr(packmod, "MODULES_DIR", mods)
-    (mods / "wiki" / "views").mkdir(exist_ok=True)
-    (mods / "wiki" / "views" / "wiki-home.json").write_text(WIKI_HOME)   # the version before: it shipped the view
-    install(hub, "dms")
-    install(hub, "wiki")
-    assert hub.view("wiki-home") is not None and "wiki-home" in {v.id for v in hub.views_for(M(hub, "rana"))}
-    (mods / "wiki" / "views" / "wiki-home.json").unlink()                # today's wiki does not
-    assert "view wiki-home" in hub.module_plan("wiki")["removed"]
-    hub.approve_module_code(M(hub, "dr-amara"), "wiki")
-    out = hub.upgrade_module(M(hub, "rana"), "wiki")
-    assert not out["proposed"] and hub.view("wiki-home") is None
-    assert "wiki-home" not in {v.id for v in hub.views_for(M(hub, "rana"))}
 
 
 def test_an_upgrade_whose_new_types_need_a_changed_type_puts_that_change_in_force_with_them(hub, tmp_path, monkeypatch):

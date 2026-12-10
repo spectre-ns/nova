@@ -48,7 +48,7 @@ def _text(data: bytes) -> str:
 
 
 def test_a_page_renders_as_a_well_formed_pdf_whose_cross_reference_table_finds_every_object():
-    data = pdf.render("SOP-021 Hand hygiene", PAGE, "SOP-021: made from the wiki page")
+    data = pdf.render("SOP-021 Hand hygiene", PAGE, "SOP-021: made from the document")
     assert data.startswith(b"%PDF-1.") and data.rstrip().endswith(b"%%EOF")
     start = int(re.search(rb"startxref\s+(\d+)", data).group(1))
     assert data[start:start + 4] == b"xref"

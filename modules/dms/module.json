@@ -1,7 +1,6 @@
 {
   "remark": [
-    "Document control: controlled documents (policies, procedures, forms) that are reviewed, approved and published. The",
-    "wiki keeps what the organization knows; what it controls is here.",
+    "Document control: controlled documents (policies, procedures, forms) that are reviewed, approved and published.",
     "An overlay module: it adds to whatever organization it is installed in. It knows nothing about any one organization.",
     "3: Returned documents say why: the controller's comment is written on the document (Returned because) and shown on",
     " the next revision. Writing a revision is a task for the document's owner, due in 14 days and escalated to a",
@@ -21,7 +20,7 @@
       " their own signature, on that record or on the document; due in 30 days unless the document says, then overdue and",
       " its owner told. A role given later asks the next morning; a revision replaced or superseded before it was read",
       " withdraws what was waiting. A new Training view. Documents that name nobody stay as they were.",
-      "7: a document is named by its number as well as its key: [[SOP-014]] in a wiki page or any formatted text links the",
+      "7: a document is named by its number as well as its key: [[SOP-014]] in any formatted text links the",
       " document (shown on its Linked tab), the link box offers it, and the search box opens it.",
       "8: The Training view's list of every record no longer shows a due date for one read or withdrawn, as if it were",
       " still owed: it says when each was read, or why it was withdrawn; when one is due stays on the boards of what is",
@@ -52,7 +51,7 @@
       " document-spaces, which everyone reads and only a document controller writes) and a DocumentFolder (DFOLD...: a kind of the",
       " core's Folder, a page that holds pages and has no text of its own; it nests, and is in the documents data class, so whoever",
       " writes documents makes and moves one). A Document is owned by a space (at its top) or a folder, required, and its parent is",
-      " a folder: never a wiki page; its navigator column lists document spaces and the open space's folders and documents only. The shortcut is Document spaces alone: a space's page lists its folders and documents, and the",
+      " a folder: never another kind of page; its navigator column lists document spaces and the open space's folders and documents only. The shortcut is Document spaces alone: a space's page lists its folders and documents, and the",
       " Documents board (dms-documents) stays under Views. The upgrade dms-13-spaces moves each document not yet in a space or",
       " folder: one that sat under another page goes into a folder named after that page, in the space Controlled documents (made",
       " only if needed); one under nothing goes to the top of that space. It needs a core that has Folder (1.20).",

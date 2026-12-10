@@ -454,7 +454,7 @@ class LivePages:
     LINK_SUGGESTIONS = 10
 
     def api_link_suggest(self, req):
-        """``GET /api/links/suggest?type=WikiPage&q=...``: the records a ``[[...]]`` being written in a record of
+        """``GET /api/links/suggest?type=Document&q=...``: the records a ``[[...]]`` being written in a record of
         ``type`` may link, for the link box, besides its own kind's pages (which the page offers by title): first the
         record the words name exactly (its key, its own number or its identifier: DOC-7, SOP-014), then those whose
         key, number or identifier starts with them (SOP-11 offers SOP-110, WI-2 offers WI-210: ``Hub.names_starting``),

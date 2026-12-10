@@ -1,5 +1,5 @@
 """Nested lists in formatted text: read the same by the server (``markup.render``) and by the editor's script
-(``MD.toHtml``), and written back by the editor (``MD.toMd``) as they were, so that keeping a plan with sub-points
+(``MD.toHtml``), and written back by the editor (``MD.toMd``) as they were, so that a plan with sub-points
 does not flatten it.
 
 The browser tests run the real script in a headless Chrome and are skipped without one. ``data/opus_plan_rate_limit.md``
@@ -15,11 +15,11 @@ import tempfile
 
 import pytest
 
-from conftest import a_space
 from nova import markup
-from test_keep import ETHAN, team  # noqa: F401 - the fixture
 from nova.web import assets
-from test_wiki_editor import _chrome, _run_in_chrome
+from notes import notes  # noqa: F401 - a fixture: dms and a few notes
+from test_web import server  # noqa: F401 - a fixture the notes use
+from test_page_editor import _chrome, _run_in_chrome
 
 PLAN = open(os.path.join(os.path.dirname(__file__), "data", "opus_plan_rate_limit.md"), encoding="utf-8").read()
 
@@ -208,7 +208,9 @@ def _run_in_page(page: str) -> str:
 
 
 # ------------------------------------------------------------------------------------------------ storing a plan
-def test_a_json_post_of_the_markdown_is_stored_verbatim_and_read_nested(team):  # noqa: F811
-    h = team
-    rec = h.create_record(h.member(ETHAN), "WikiPage", {"title": "Nested", "body": NESTED[0], "owned_by": a_space(h)})
-    assert h.records.read("WikiPage", rec["id"])["body"] == NESTED[0]
+def test_a_json_post_of_the_markdown_is_stored_verbatim_and_read_nested(notes):  # noqa: F811
+    h, _ = notes
+    book = h.records.search("Notebook", limit=1)[0]
+    rec = h.create_record(h.member("jo"), "Note", {"title": "Nested", "body": NESTED[0],
+                                                   "owned_by": {"reference": f"Notebook/{book['id']}"}})
+    assert h.records.read("Note", rec["id"])["body"] == NESTED[0]

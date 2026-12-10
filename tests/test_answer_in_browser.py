@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from nova.web import assets
-from test_wiki_editor import _chrome
+from test_page_editor import _chrome
 
 HEAD = "<!doctype html><meta charset=utf-8><style>" + assets.CSS + "</style>"
 JS = "<script>" + assets.JS.replace("</script", "<\\/script") + "</script>"

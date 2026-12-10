@@ -163,7 +163,7 @@ def test_an_epic_with_no_stories_says_so_in_its_own_words_and_still_offers_to_ad
     epic = issue(firm, lee, proj, "Empty", kind="Epic")
     code, page = call(web, "GET", f"/records/{epic}?tab=view-project-management-epic", token(firm, "lee"))
     tree = _section(page, "Its issues")
-    assert code == 200 and "No stories yet. Plan them from a page, or add one." in tree and "Add a story" in tree
+    assert code == 200 and "No stories yet. Draft them from the epic, or add one." in tree and "Add a story" in tree
     assert "Nothing under it yet." in _section(page, "Progress")
     assert "No story points yet." in _section(page, "Progress in story points")
 

@@ -21,7 +21,7 @@ from nova.web import assets
 from nova.web.server import App
 from test_manual_order import (_order, _parcels, _reader, _types, _versions, _view, _writes)  # noqa: F401
 from test_web import call, server, token  # noqa: F401 - server is a fixture
-from test_wiki_editor import _chrome
+from test_page_editor import _chrome
 
 JOB = '''id = "Job"
 key = "JOB"

@@ -112,16 +112,16 @@ def _flow(extra, kind="task"):
 
 def test_a_workflow_that_asks_for_records_in_force_of_a_type_with_no_such_state_is_refused_when_loaded(firm):
     h = firm
-    src = json.dumps({"id": "x-look", "title": "Look", "summary": "x", "start": {"to": "open"}, "record": "WikiPage",
+    src = json.dumps({"id": "x-look", "title": "Look", "summary": "x", "start": {"to": "open"}, "record": "Agency",
                       "state": [{"id": "open", "label": "Open", "work": [{
                           "id": "look", "title": "Look", "kind": "task", "role": "sbir-analyst", "skill": "openteams-sbir-review",
-                          "sources": ["type:WikiPage@in_use", "type:Nothing"],
+                          "sources": ["type:Agency@in_use", "type:Nothing"],
                           "fields": [{"name": "s", "type": "text"}]}]}, {"id": "closed", "label": "Closed"}],
                       "edge": [{"id": "done", "from": "open", "to": "closed"}]})
     with pytest.raises(wfmod.DefinitionError) as err:
         h.check_workflow(src)
     said = " ".join(err.value.problems)
-    assert "type:WikiPage@in_use asks for the records in force" in said and "type:Nothing names no record type" in said
+    assert "type:Agency@in_use asks for the records in force" in said and "type:Nothing names no record type" in said
 
 
 # ------------------------------------------------------------------------------------------- the overlay's analyst

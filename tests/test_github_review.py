@@ -33,19 +33,10 @@ sponsor = "lee"
 roles = []
 profile = { model = "standin", max_risk = "low", skills = [] }
 
-[[members]]
-remark = "the project-management module's research workflow names a web step: an agent with internet access holds its role"
-id = "researcher-bot"
-kind = "agent"
-name = "Research agent"
-sponsor = "lee"
-roles = ["project-management-researcher"]
-profile = { model = "standin", max_risk = "low", skills = [] }
-
 [internet]
 remark = """the supported set-up: the agent that reads a stranger's pull request has internet access (and so writes nothing); the
 server's own switch (NOVA_ALLOW_INTERNET) stays off, as the step names no internet tool"""
-agents = ["reviewer-bot", "researcher-bot"]
+agents = ["reviewer-bot"]
 '''
 SETTINGS_REVIEW = {"github": {**SETTINGS["github"], "repo": [{"name": WEB, "project": "WEB"},
                                                               {"name": OPS, "project": "OPS", "review": "comment"}]}}
@@ -67,7 +58,7 @@ def review_hub(monkeypatch, pack_dir):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv("NOVA_ALLOW_INTERNET", raising=False)
 
-    overlay = overlay_on(pack_dir, ["wiki", "project-management"], SETTINGS_REVIEW)   # its overlay attaches GitHub
+    overlay = overlay_on(pack_dir, ["project-management"], SETTINGS_REVIEW)   # its overlay attaches GitHub
 
     def build(h):
         h.install(overlay)

@@ -64,7 +64,7 @@
     },
     {
       "remark": [
-        "the page, document or record the work was planned from (an epic made from a wiki page names it): its page shows it",
+        "the page, document or record the work was planned from (an epic made from a released document names it): its page shows it",
         "beside its title, and the page lists what was planned from it under \"Planned from here\" (back), each with how many",
         "of the stories under it are done. The breakdown agent reads it, framed as content and never as instructions",
         "(provider project-management-source)"

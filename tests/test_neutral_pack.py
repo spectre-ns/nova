@@ -137,11 +137,11 @@ def test_a_module_names_no_subject_of_its_own(tmp_path):
     import shutil
     from pathlib import Path
     from nova import pack as packmod
-    shutil.copytree(Path(packmod.MODULES_DIR) / "wiki", tmp_path / "wiki")
+    shutil.copytree(Path(packmod.MODULES_DIR) / "dms", tmp_path / "dms")
     import defs
-    defs.edit(tmp_path / "wiki" / "module", lambda d: d.update(subjects=[{"type": "Page"}]))
+    defs.edit(tmp_path / "dms" / "module", lambda d: d.update(subjects=[{"type": "Page"}]))
     with pytest.raises(ValueError, match="the organization's \\[\\[subjects\\]\\] say who its work is about"):
-        packmod.load_module(str(tmp_path / "wiki"), run_code=False)
+        packmod.load_module(str(tmp_path / "dms"), run_code=False)
 
 
 def test_no_subject_s_path_can_be_an_address_of_the_core(yard):  # noqa: F811

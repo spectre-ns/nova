@@ -25,8 +25,8 @@ TOKENS = {"GITHUB_READ_TOKEN": "ghp_readtokenvalue", "GITHUB_WRITE_TOKEN": "ghp_
 SETTINGS = {"github": {"read_env": "GITHUB_READ_TOKEN", "write_env": "GITHUB_WRITE_TOKEN", "poll_seconds": 60,
                        "repo": [{"name": WEB, "project": "WEB"}, {"name": OPS, "project": "OPS"}],
                        "logins": {"ethan-b": "kim", "dana-r": "ana", "lee-l": "lee"}}}
-# the firm runs the wiki and projects, and its overlay attaches GitHub with these settings
-PACK = overlay_on(ACCOUNTING, ["wiki", "project-management"], SETTINGS)
+# the firm runs projects, and its overlay attaches GitHub with these settings
+PACK = overlay_on(ACCOUNTING, ["project-management"], SETTINGS)
 
 
 def built(monkeypatch):

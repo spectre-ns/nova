@@ -26,7 +26,7 @@ def firm(monkeypatch):
     project-management-assistant and has the skill that drafts a breakdown) beside Lee, the lead."""
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
 
-    overlay = overlay_on(PACK, ["wiki", "project-management", "dms"], {"github": {}})
+    overlay = overlay_on(PACK, ["project-management", "dms"], {"github": {}})
 
     def build(h):
         h.install(overlay)

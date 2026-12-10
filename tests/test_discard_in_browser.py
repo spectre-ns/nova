@@ -13,7 +13,7 @@ import pytest
 
 from conftest import UNTIL_JS
 from nova.web import assets
-from test_wiki_editor import _chrome
+from test_page_editor import _chrome
 
 FORM = ('<main><h1>Move</h1><div data-modal-body><form method="post" action="/move">{alert}'
         '<textarea name="note">{note}</textarea></form></div></main>')

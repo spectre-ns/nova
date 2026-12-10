@@ -1,5 +1,4 @@
-"""The OpenTeams overlay, which stands on the base organization: the project-management (which carries work from a page to finished work: it plans an epic
-from a page and researches a draft), wiki, document control and relationships modules, the github connector
+"""The OpenTeams overlay, which stands on the base organization: the project-management, document control and relationships modules, the github connector
 it attaches, its people and its agents (the project-management module's two, a researcher that plans and a
 pull request reviewer), and a demo of a client engagement (private to the people on it), an internal platform and a
 community release. The path from a plan to closed work is tested in test_openteams_path.py.
@@ -50,21 +49,21 @@ def _project(h, code):
 # ------------------------------------------------------------------------------------------------ the overlay
 def test_the_overlay_stands_on_the_base_organization_with_the_modules_it_requires_and_github_attached():
     p = packmod.load(str(Path(openteams_full())))
-    assert p.base == "base" and p.requires == ["wiki", "project-management", "dms", "crm"]
-    assert [m.id for m in p.modules] == ["wiki", "project-management", "dms", "crm"]
+    assert p.base == "base" and p.requires == ["project-management", "dms", "crm"]
+    assert [m.id for m in p.modules] == ["project-management", "dms", "crm"]
     assert [c.id for c in p.connectors] == ["github"] and set(p.connector_settings) == {"github"}  # from outside, not a module
-    assert p.requires_version == {"wiki": "14", "project-management": "15", "dms": "11", "crm": "14"}
+    assert p.requires_version == {"project-management": "15", "dms": "11", "crm": "14"}
     assert p.id == OVERLAY and p.organization["name"] == "OpenTeams" and p.organization["timezone"] == "America/Toronto"
     assert p.subject["type"] == "Client" and p.organization["escalation_role"] == "director"
-    # the company's own roles and grants, with two more, each read-only: the researcher's (the work,
-    # the wiki and the client directory; it plans too) and the pull request reviewer's (the work and the pull requests)
+    # the company's own roles and grants, with two more, each read-only: the researcher's (the work
+    # and the client directory; it plans too) and the pull request reviewer's (the work and the pull requests)
     added = ["projects-researcher", "pr-reviewer", "sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"]
     assert [r["id"] for r in p.roles] == ["director", "account-manager", "team-member", *added]
     assert p.grants["director"]["policy_owner"] and p.grants["team-member"] == {"read": ["crm-clients"]}
     assert not p.grants["projects-researcher"].get("write") and not p.grants["pr-reviewer"].get("write")
     assert p.internet["agents"] == ["pr-reviewer", "projects-researcher", "sbir-analyst"]
-    # the researcher reads the work, the wiki and the client directory and writes nothing: it has internet access
-    assert p.grants["projects-researcher"] == {"read": ["project-management", "project-management-work", "wiki", "directory", "relationships"]}
+    # the researcher reads the work and the client directory and writes nothing: it has internet access
+    assert p.grants["projects-researcher"] == {"read": ["project-management", "project-management-work", "directory", "relationships"]}
     # its people replace the base's whole: two directors who are policy owners, one owner, every agent sponsored
     people = [m for m in p.members if m.get("kind", "person") == "person"]
     assert sum(1 for m in people if "director" in m["roles"]) == 2 and sum(1 for m in p.members if m.get("owner")) == 1
@@ -152,8 +151,7 @@ def test_its_demo_makes_three_projects_one_of_them_private_with_epics_stories_bu
                   if r["owned_by"]["reference"] == _project(team, "COMM")[0]) == ["released", "unreleased"]
     # a client engagement, an internal platform and a community release: each for one of its clients
     assert sorted(c["kind"] for c in team.records.search("Client", limit=None)) == ["client", "community", "internal"]
-    # the modules it runs have their own records (a handbook, a statement of work, the client's organisation)
-    assert {p["title"] for p in team.records.search("WikiPage", limit=None)} >= {"Delivery handbook", "Onboarding"}
+    # the modules it runs have their own records (a statement of work, the client's organisation)
     assert "Statement of work" in {d["title"] for d in team.records.search("Document", limit=None)}
     assert "Lakeshore Credit Union" in {o["name"] for o in team.records.search("Organization", limit=None)}
     assert team.track.verify()["ok"]

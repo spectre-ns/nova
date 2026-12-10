@@ -1,29 +1,17 @@
-"""The live wiki over HTTP: the editor for writers, comments, versions compared and restored, two editors at once,
+"""The live page over HTTP: the editor for writers, comments, versions compared and restored, two editors at once,
 a controlled document read and signed, and an agent mentioned in a comment answering in the thread."""
 
 import json
 import re
 
-import pytest
-
 from conftest import M
 from nova.hub import member_ref
+from notes import named, notes  # noqa: F401 - notes is a fixture
 from test_web import call, passphrase, server, token  # noqa: F401 - the fixture
 
 
-@pytest.fixture
-def wiki(hub, server):  # noqa: F811
-    rana, amara = token(hub, "rana"), token(hub, "dr-amara")
-    for name in ("dms", "wiki"):
-        assert call(server, "POST", f"/modules/{name}/review-code", amara)[0] == 303
-        assert call(server, "POST", "/modules", rana, form={"name": name})[0] == 303
-    for m in hub.pack.modules:
-        m.module.demo(hub)
-    return hub, server
-
-
-def _page(hub, title, rtype="WikiPage"):
-    return next(p for p in hub.records.search(rtype, limit=None) if p["title"] == title)
+def _page(hub, title, rtype="Note"):
+    return named(hub, title, rtype)
 
 
 def _live_cfg(page):
@@ -31,22 +19,22 @@ def _live_cfg(page):
     return json.loads(m.group(1).replace("&quot;", '"')) if m else None
 
 
-def test_writers_get_the_live_editor_and_readers_do_not(wiki):
-    hub, srv = wiki
+def test_writers_get_the_live_editor_and_readers_do_not(notes):
+    hub, srv = notes
     p = _page(hub, "On-call guide")
-    page = call(srv, "GET", f"/records/WikiPage/{p['id']}", token(hub, "jo"))[1]
+    page = call(srv, "GET", f"/records/Note/{p['id']}", token(hub, "jo"))[1]
     cfg = _live_cfg(page)
     assert cfg["may"] is True and cfg["field"] == "body" and "data-live-edit" in page
-    hub.authz.delete([("role:wiki-editor", "assignee", member_ref("sam"))])
-    page = call(srv, "GET", f"/records/WikiPage/{p['id']}", token(hub, "sam"))[1]
+    hub.authz.delete([("role:document-author", "assignee", member_ref("sam"))])
+    page = call(srv, "GET", f"/records/Note/{p['id']}", token(hub, "sam"))[1]
     assert "data-live-edit" not in page and (_live_cfg(page) or {}).get("may") is not True
     assert 'id="c-new"' in page  # a reader still comments
 
 
-def test_two_people_edit_at_once_over_http(wiki):
-    hub, srv = wiki
+def test_two_people_edit_at_once_over_http(notes):
+    hub, srv = notes
     p = _page(hub, "Booking rules")
-    base = f"/api/live/WikiPage/{p['id']}/body"
+    base = f"/api/live/Note/{p['id']}/body"
     jo, noor = token(hub, "jo"), token(hub, "noor")
     a = json.loads(call(srv, "POST", base + "/join", jo, body={})[1])
     b = json.loads(call(srv, "POST", base + "/join", noor, body={})[1])
@@ -61,16 +49,16 @@ def test_two_people_edit_at_once_over_http(wiki):
     assert json.loads(again[1]).get("duplicate")  # sent twice after a lost answer: kept once
     call(srv, "POST", base + "/done", jo, body={})
     call(srv, "POST", base + "/done", noor, body={})
-    assert hub.records.read("WikiPage", p["id"])["body"] == "A. " + a["text"] + " Z."
+    assert hub.records.read("Note", p["id"])["body"] == "A. " + a["text"] + " Z."
 
 
-def test_an_agent_with_a_token_is_given_a_kept_outside_page_framed_by_the_editor_s_calls_and_the_version_pages(wiki):
+def test_an_agent_with_a_token_is_given_a_kept_outside_page_framed_by_the_editor_s_calls_and_the_version_pages(notes):
     from nova import keep
-    hub, srv = wiki
+    hub, srv = notes
     p = _page(hub, "Backups")
-    ref, url = f"WikiPage/{p['id']}", f"/records/WikiPage/{p['id']}"
+    ref, url = f"Note/{p['id']}", f"/records/Note/{p['id']}"
     base, agent = f"/api/live/{ref}/body", "scribe-agent"
-    hub.authz.write([("role:wiki-editor", "assignee", member_ref(agent))])  # it may write: only the frame stops it
+    hub.authz.write([("role:document-author", "assignee", member_ref(agent))])  # it may write: only the frame stops it
     hub.db.members.update({"_id": agent}, {"$set": {"profile.direct_writes": True}})  # an approved profile
     hub.update_record(M(hub, "jo"), ref, {"body": p["body"].replace("every night", "twice a day")})
     keep.mark_kept(hub, ref, by="researcher", outside=True)
@@ -84,37 +72,37 @@ def test_an_agent_with_a_token_is_given_a_kept_outside_page_framed_by_the_editor
     n = len(p["body"].encode("utf-16-le")) // 2
     code, out = call(srv, "POST", base + "/ops", at, body={"cid": "ag-h-000001", "base": 0, "op": ["Hi. ", n]})
     assert code == 403 and "framed" in out
-    assert hub.records.read("WikiPage", p["id"])["body"].startswith(p["body"][:10])
-    vs = sorted(v["version"] for v in hub.db.record_versions.find({"type": "WikiPage", "id": p["id"]}))
+    assert hub.records.read("Note", p["id"])["body"].startswith(p["body"][:10])
+    vs = sorted(v["version"] for v in hub.db.record_versions.find({"type": "Note", "id": p["id"]}))
     cmp_url = f"{url}/compare?a={vs[0]}&b={vs[-1]}"
     seen = call(srv, "GET", cmp_url, at)[1]
     assert frame in seen
     assert frame not in call(srv, "GET", cmp_url, jo)[1] and json.loads(call(srv, "POST", base + "/join", jo, body={})[1])["mode"] == "edit"
 
 
-def test_the_record_page_and_the_lists_give_an_agent_a_kept_outside_page_framed_and_a_person_as_written(wiki):
+def test_the_record_page_and_the_lists_give_an_agent_a_kept_outside_page_framed_and_a_person_as_written(notes):
     from nova import keep
-    hub, srv = wiki
+    hub, srv = notes
     p = _page(hub, "Backups")
-    ref, url = f"WikiPage/{p['id']}", f"/records/WikiPage/{p['id']}"
+    ref, url = f"Note/{p['id']}", f"/records/Note/{p['id']}"
     keep.mark_kept(hub, ref, by="researcher", outside=True)
     at, jo = token(hub, "scribe-agent"), token(hub, "jo")
-    hub.authz.write([("role:wiki-reader", "assignee", member_ref("scribe-agent"))])
+    hub.authz.write([("role:document-author", "assignee", member_ref("scribe-agent"))])
     frame = "UNTRUSTED CONTENT FROM THE WEB"
     code, page = call(srv, "GET", url, at)
     assert code == 200 and frame in page
     assert frame not in call(srv, "GET", url, jo)[1]
-    assert frame not in call(srv, "GET", f"/records/WikiPage/{_page(hub, 'On-call guide')['id']}", at)[1]  # not kept
+    assert frame not in call(srv, "GET", f"/records/Note/{_page(hub, 'On-call guide')['id']}", at)[1]  # not kept
 
 
-def test_a_comment_is_made_on_words_and_resolved(wiki):
-    hub, srv = wiki
+def test_a_comment_is_made_on_words_and_resolved(notes):
+    hub, srv = notes
     p = _page(hub, "On-call guide")
-    url = f"/records/WikiPage/{p['id']}"
+    url = f"/records/Note/{p['id']}"
     jo = token(hub, "jo")
     code, _ = call(srv, "POST", url + "/comments", jo, form={"body": "Still right, @noor?", "quote": "17:00"})
     assert code == 303
-    c = hub.db.live_comments.find_one({"ref": f"WikiPage/{p['id']}"})
+    c = hub.db.live_comments.find_one({"ref": f"Note/{p['id']}"})
     page = call(srv, "GET", url, jo)[1]
     assert f'id="{c["id"]}"' in page and 'data-member="noor"' in page and 'data-quote="17:00"' in page
     assert call(srv, "POST", f"{url}/comments/{c['id']}/resolve", jo, form={})[0] == 303
@@ -122,10 +110,10 @@ def test_a_comment_is_made_on_words_and_resolved(wiki):
     assert "Resolved (1)" in call(srv, "GET", url, jo)[1]
 
 
-def test_a_wiki_page_has_no_comments_column_and_lists_its_comments_below_its_text(wiki):
-    hub, srv = wiki
+def test_a_page_has_no_comments_column_and_lists_its_comments_below_its_text(notes):
+    hub, srv = notes
     p = _page(hub, "On-call guide")
-    url = f"/records/WikiPage/{p['id']}"
+    url = f"/records/Note/{p['id']}"
     jo = token(hub, "jo")
     section = lambda html: re.search(r'<section class="page-comments".*?</section>', html, re.S).group(0)
     page = call(srv, "GET", url, jo)[1]
@@ -136,7 +124,7 @@ def test_a_wiki_page_has_no_comments_column_and_lists_its_comments_below_its_tex
     call(srv, "POST", url + "/comments", jo, form={"body": "On the whole page.", "quote": ""})
     call(srv, "POST", url + "/comments", jo, form={"body": "Still right?", "quote": "17:00"})
     call(srv, "POST", url + "/comments", jo, form={"body": "Done with this.", "quote": "17:00"})
-    done = hub.db.live_comments.find_one({"ref": f"WikiPage/{p['id']}", "body": "Done with this."})
+    done = hub.db.live_comments.find_one({"ref": f"Note/{p['id']}", "body": "Done with this."})
     call(srv, "POST", f"{url}/comments/{done['id']}/resolve", jo, form={})
     page = call(srv, "GET", url, jo)[1]
     got = section(page)
@@ -145,21 +133,21 @@ def test_a_wiki_page_has_no_comments_column_and_lists_its_comments_below_its_tex
     assert "&ldquo;" in got or ">17:00</blockquote>" in got                            # the thread shows its words
 
 
-def test_versions_are_compared_word_by_word_and_one_is_restored(wiki):
-    hub, srv = wiki
+def test_versions_are_compared_word_by_word_and_one_is_restored(notes):
+    hub, srv = notes
     p = _page(hub, "Backups")
-    url = f"/records/WikiPage/{p['id']}"
-    hub.update_record(M(hub, "jo"), f"WikiPage/{p['id']}", {"body": p["body"].replace("every night", "twice a day")})
-    vs = sorted(v["version"] for v in hub.db.record_versions.find({"type": "WikiPage", "id": p["id"]}))
+    url = f"/records/Note/{p['id']}"
+    hub.update_record(M(hub, "jo"), f"Note/{p['id']}", {"body": p["body"].replace("every night", "twice a day")})
+    vs = sorted(v["version"] for v in hub.db.record_versions.find({"type": "Note", "id": p["id"]}))
     page = call(srv, "GET", f"{url}/compare?a={vs[0]}&b={vs[-1]}", token(hub, "jo"))[1]
     assert "<del>" in page and "<ins>twice" in page and "Restore" in page
     assert call(srv, "POST", f"{url}/restore", token(hub, "jo"), form={"version": vs[0]})[0] == 303
-    assert hub.records.read("WikiPage", p["id"])["body"] == p["body"]
-    assert hub.record_history(M(hub, "jo"), f"WikiPage/{p['id']}")[0]["comment"] == f"Restored version {vs[0]}"
+    assert hub.records.read("Note", p["id"])["body"] == p["body"]
+    assert hub.record_history(M(hub, "jo"), f"Note/{p['id']}")[0]["comment"] == f"Restored version {vs[0]}"
 
 
-def test_a_controlled_document_is_read_and_signed_and_readers_keep_its_approved_revision_while_it_is_revised(wiki):
-    hub, srv = wiki
+def test_a_controlled_document_is_read_and_signed_and_readers_keep_its_approved_revision_while_it_is_revised(notes):
+    hub, srv = notes
     doc = _page(hub, "Handling a critical lab result", "Document")
     ref, url = f"Document/{doc['id']}", f"/records/Document/{doc['id']}"
     sam = token(hub, "sam")
@@ -177,16 +165,16 @@ def test_a_controlled_document_is_read_and_signed_and_readers_keep_its_approved_
     assert "A NEW LINE" not in used["data"]["body"] and used["data"]["status"] == "released"
 
 
-def test_an_agent_mentioned_in_a_comment_answers_in_the_thread_over_the_api(wiki):
-    hub, srv = wiki
+def test_an_agent_mentioned_in_a_comment_answers_in_the_thread_over_the_api(notes):
+    hub, srv = notes
     p = _page(hub, "Backups")
-    url, agent = f"/records/WikiPage/{p['id']}", "scribe-agent"
+    url, agent = f"/records/Note/{p['id']}", "scribe-agent"
     jo = token(hub, "jo")
     code, page = call(srv, "POST", url + "/comments", jo, form={"body": f"@{agent} is this right?"})
-    assert code == 422 and "may not read this" in page  # nobody let it read the wiki: refused, said why
-    picker = json.loads(call(srv, "GET", f"/api/mentions/candidates?ref=WikiPage/{p['id']}&q=scribe", jo)[1])
+    assert code == 422 and "may not read this" in page  # nobody let it read the page: refused, said why
+    picker = json.loads(call(srv, "GET", f"/api/mentions/candidates?ref=Note/{p['id']}&q=scribe", jo)[1])
     assert picker["members"][0]["kind"] == "agent" and picker["members"][0]["may_read"] is False
-    hub.authz.write([("role:wiki-reader", "assignee", member_ref(agent))])
+    hub.authz.write([("role:document-author", "assignee", member_ref(agent))])
     assert call(srv, "POST", url + "/comments", jo, form={"body": f"@{agent} is this right?",
                                                           "quote": "IT only"})[0] == 303
     at = token(hub, agent)
@@ -205,25 +193,25 @@ def test_an_agent_mentioned_in_a_comment_answers_in_the_thread_over_the_api(wiki
     # marked as an agent's: its square avatar, and its name says agent (so no "agent" badge after "Scribe agent")
     assert 'class=by-agent' in page and 'class="av agent"' in page and f"suggestions/{sug['id']}/accept" in page
     assert call(srv, "POST", f"{url}/comments/{c['id']}/suggestions/{sug['id']}/accept", at, form={})[0] == 403
-    assert hub.records.read("WikiPage", p["id"])["body"] == p["body"]
+    assert hub.records.read("Note", p["id"])["body"] == p["body"]
     assert call(srv, "POST", f"{url}/comments/{c['id']}/suggestions/{sug['id']}/accept", jo, form={})[0] == 303
-    assert "the IT contractor only" in hub.records.read("WikiPage", p["id"])["body"]
+    assert "the IT contractor only" in hub.records.read("Note", p["id"])["body"]
 
 
-def test_a_remote_agent_answers_where_it_was_mentioned_over_the_api(wiki):
+def test_a_remote_agent_answers_where_it_was_mentioned_over_the_api(notes):
     """The agent loop answers a mention over the API with the agent's own token, as the hub's own agents do in
     process: the reply is in the thread, marked as an agent's, and the notice is done."""
     from conftest import quiet
     from nova.agents.runner import AgentRunner, HttpClient
     from nova.models import ModelGateway
-    hub, srv = wiki
+    hub, srv = notes
     p = _page(hub, "Backups")
-    url, agent = f"/records/WikiPage/{p['id']}", "scribe-agent"
-    hub.authz.write([("role:wiki-reader", "assignee", member_ref(agent))])
+    url, agent = f"/records/Note/{p['id']}", "scribe-agent"
+    hub.authz.write([("role:document-author", "assignee", member_ref(agent))])
     assert call(srv, "POST", url + "/comments", token(hub, "jo"), form={"body": f"@{agent} who keeps these?"})[0] == 303
     gw = ModelGateway(hub, standins={"mention": lambda ctx: {"body": f"{ctx['record']['title']}: IT, says the page."}})
     assert AgentRunner(HttpClient(srv, token(hub, agent)), gw, quiet).work_once() >= 1
-    row = hub.db.mentions.find_one({"ref": f"WikiPage/{p['id']}", "member": agent})
+    row = hub.db.mentions.find_one({"ref": f"Note/{p['id']}", "member": agent})
     c = hub.db.live_comments.get(row["anchor"])
     assert [(r["by"], r["agent"], r["body"]) for r in c["replies"]] == [(agent, True, "Backups: IT, says the page.")]
     row = hub.db.mentions.get(row["_id"])

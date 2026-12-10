@@ -7,7 +7,7 @@ description: Add a new Nova module (modules/<id>/): a domain (accounting, a clin
 
 A module adds record types, workflows, views, skills, blocks and roles to whatever organization installs it. It knows
 nothing about any one organization: a module carries a domain (the accounting module, the clinic module) or a capability
-(document control, a wiki), and an organization is an overlay that requires the modules it runs. There are no packs. Read these
+(document control, quality), and an organization is an overlay that requires the modules it runs. There are no packs. Read these
 before writing anything:
 
 - `docs/customizing.md` §5 (modules), §4 (types, workflows, views), §8 (upgrades)
@@ -15,8 +15,7 @@ before writing anything:
   tables, checks, stamps, types under types, owners, permitted links), views, skills, a module's `pack.py`
 - `docs/workflows.md`: states and edges, work, automations, "A module adding to another module's workflow"
 - `nova/schema.py` docstring: the whole type language
-- The closest shipped module: `modules/wiki-sop` (smallest: one workflow, one action), `modules/wiki` (a type, a
-  workflow, a view), `modules/crm` (a skill, an agent, stand-ins), `modules/project-management` (types under an abstract type,
+- The closest shipped module: `modules/dms` (types in a tree, workflows, actions, a view), `modules/crm` (a skill, an agent, stand-ins), `modules/project-management` (types under an abstract type,
   a key from a scope record, a workflow each project picks, members and private scopes; `docs/project-management.md`),
   `modules/inventory` and `modules/plm` (full ones: `plm` builds on `inventory`, `dms` and `qms`;
   `docs/inventory.md`)
@@ -25,7 +24,7 @@ before writing anything:
 
 | The capability | Write |
 |---|---|
-| A capability any kind of organization could use (documents, quality, stock, a wiki, a CRM, project management) | a module |
+| A capability any kind of organization could use (documents, quality, stock, a CRM, project management) | a module |
 | A kind of business (anything clinical, a T1 return, a law firm's matters) | a module of its own (`modules/clinic`, `modules/accounting`) that carries the trade; the organization that runs it is an overlay |
 | One client's choices of modules, people, agents and words | an overlay (the `add-overlay` skill; `"base": "base"`, e.g. `overlays/harbourview`) |
 | GitHub, mail, chat, an outside MCP server: it comes from outside Nova | a connector (`connectors/<id>/connector.json`, `nova/connectors.py`), not a module: it `needs` modules, an overlay attaches it |
@@ -68,7 +67,7 @@ Hard rules the loader enforces (`load`, `add_module` in `nova/pack.py`):
 - `"requires"` in `"module"` names the modules this one builds on (id, and `"inventory>=7"` for the least version);
   they are installed first and never removed under it. A module's types extend only the core's (`Record`, `Page`,
   `Subject`...), its own and those of the modules it requires, and its links point only at those too. A module a
-  organization wants without it knowing the trade (a wiki under project-management) is required, never copied.
+  organization wants without it knowing the trade (document control under quality) is required, never copied.
 - `requires_core` is the least core contract the module needs, at most `CORE_CONTRACT` in `nova/contract.py`
   and of its major version (1.0 base, 1.1 decimals and tables, 1.2 types under types and abstract types, 1.3 a key from
   a scope record and a workflow it chooses, 1.4 a move that names code to write (`WRITES`), a trigger's `where` and `ends_when_not`, 1.5 access scoped
@@ -156,8 +155,8 @@ that let it do its job. A role an agent may hold reads only what its work needs 
   under another inherits everything and only adds or narrows. What is fixed by the parent (data class, lifecycle, number
   series, period, members, access) a child may not say otherwise; fields, checks, signatures, links and unique keys are
   added to; a field may be narrowed (required, fewer choices, tighter limits); workflow, key, title, layout and screens
-  are its own, else the parent's. `"abstract": true` types cannot be made. A type that belongs in the wiki's tree extends
-  `Page` (the core's abstract tree of pages) and keeps its own class, states and workflow, as contracts' `ContractBatch`
+  are its own, else the parent's. `"abstract": true` types cannot be made. A type that belongs in the page tree extends
+  `Page` (the core's abstract tree of pages) and keeps its own class, states and workflow, as dms's `Document`
   and `ContractProposal` do.
 - A record belonging to another says so with `"owner": "<Type>"` (a type or a list): each owned record has exactly one
   owner of a type its type names, the core refuses an orphan, and the key can come from the owner (`"key": {"from": "owner"}`)
@@ -180,7 +179,7 @@ that let it do its job. A role an agent may hold reads only what its work needs 
 ## 5. Workflows: states and edges only
 
 The old `steps` form is abandoned. Write every workflow as the record's states and the edges between them, with
-`modules/wiki/workflows/wiki-check.json` as the pattern:
+`modules/dms/workflows/dms-periodic-review.json` as the pattern:
 
 - `start` is the edge in. Each object of `state` holds the work done while the record waits there (its `work` list: a
   person's `task` or `gate`, or an `automation` or `wait`, never both on one state). Each object of `edge` is a way out,
@@ -218,7 +217,7 @@ The old `steps` form is abandoned. Write every workflow as the record's states a
   actions that may send an agent's words unread. Write both as literal dicts in pack.py (a table built in code is
   refused), and say in `words` plainly what goes out: owners are shown them before they sign (`module plan`, `module
   review`, the module's page) and at install and upgrade.
-- Name actions `"<id>.<verb>"` (`wiki-sop.file-page`). An action raises `ValueError` with a sentence a person can act
+- Name actions `"<id>.<verb>"` (`dms.release-package`). An action raises `ValueError` with a sentence a person can act
   on; it writes through `hub.create_record` / `hub.update_record` as its actor, with `run_id`.
 - A guard holds a hard rule on an answer, whoever gives it, and reads only. A move's rule that is code is a `CHECKS`
   entry (`"code": "<id>"` on a transition's `check`), and what a move writes as code a `WRITES` entry.
@@ -286,7 +285,7 @@ export NOVA_DATABASE='mongodb://127.0.0.1:27118/?replicaSet=rs0&directConnection
 export NOVA_DATABASE_NAME=<id>_check
 S=$(mktemp -d)
 .venv/bin/python -m nova.cli --state $S init --overlay harbourview --demo --force
-# a module it requires that harbourview lacks (harbourview runs dms, qms, wiki, wiki-sop, inventory and project-management): plan,
+# a module it requires that harbourview lacks (harbourview runs dms, qms, inventory and project-management): plan,
 # review and install that one first, the same way. A module harbourview already names was installed by `init`:
 # for a change to one of those, use `module plan`, `module review` and `module upgrade` (docs/customizing.md §8)
 .venv/bin/python -m nova.cli --state $S module plan <id>

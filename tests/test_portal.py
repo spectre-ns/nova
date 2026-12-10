@@ -1148,7 +1148,7 @@ def _laid_out(page: str, width: int) -> dict:
     import tempfile
     from nova.web.assets import CSS
     from nova.web.portal_app import PORTAL_CSS
-    from test_wiki_editor import _chrome
+    from test_page_editor import _chrome
     exe = _chrome()
     if not exe:
         pytest.skip("no headless Chrome here")

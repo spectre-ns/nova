@@ -1,4 +1,4 @@
-"""An organization may name no subject: ``[[subjects]]`` is one or none, and the openteams overlay (a wiki, its SBIR work and the
+"""An organization may name no subject: ``[[subjects]]`` is one or none, and the openteams overlay (its SBIR work and the
 agencies the solicitations come from) installs with none.
 
 What they rely on: the overlay's pack has no subjects (and its Agency is a plain type with a sidebar entry of its own, through
@@ -29,18 +29,16 @@ NAME = "openteams"
 OVERLAY = packmod.load(str(packmod.find(NAME)), run_code=False)
 MEMBERS = list({(tuple(m["roles"]), m.get("kind", "person")): m["id"] for m in OVERLAY.members}.values())
 DEFINED = {"types": "Agency", "views": "openteams-sbir-proposals", "skills": "openteams-sbir-review"}
-TYPES = ("Agency", "WikiSpace", "WikiPage")
+TYPES = ("Agency",)
 
 
 def _demo(h):
     h.install(NAME, demo=True)
     me = h.member("sophie")
     agency = h.records.search("Agency", limit=1)[0]
-    space = h.records.search("WikiSpace", limit=1)[0]
-    page = h.records.search("WikiPage", limit=1)[0]
     items = [i["id"] for i in h.db.items.find({"status": {"$in": ["open", "claimed"]}}, limit=2)]
     run = h.db.runs.find_one({})
-    return {"Agency": agency["id"], "WikiSpace": space["id"], "WikiPage": page["id"], "Job": page["id"],
+    return {"Agency": agency["id"], "Job": agency["id"],
             "run": run["id"] if run else "", "items": items or ["i-none"], "key": (agency.get("meta") or {}).get("key", "AGY-1"),
             "seq": h.track.list(limit=1)[0]["seq"], "me": me["id"]}
 

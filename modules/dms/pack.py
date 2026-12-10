@@ -405,7 +405,7 @@ SPACE_NAME = "Controlled documents"  # the space an upgrade finds or makes for d
 def upgrade_spaces(hub, actor):
     """dms-13-spaces: every document is kept in a document space or a folder of one. A document not owned by one moves into the
     space named Controlled documents (made only when one is needed, or found by that name): one that sat under another page (a
-    wiki page, say) goes into a folder of that space named after the page, one folder for each such page (found by its name and
+    page of some other module, say) goes into a folder of that space named after the page, one folder for each such page (found by its name and
     kept in the space's top, so a second run makes none again); one that sat under nothing goes to the top of the space. A
     document already in a space or a folder is left alone. Written straight to the record, by Nova, to each document's History
     (a document in review is locked to people, not to this). None until the spaces and folders and the owner of a document are in

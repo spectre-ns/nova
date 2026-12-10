@@ -80,7 +80,6 @@ def test_a_type_under_another_narrows_a_link_to_some_of_its_targets():
 
 def test_a_type_under_another_that_narrows_a_link_to_more_is_refused_by_the_hub(hub, mods):
     install(hub, "dms")
-    install(hub, "wiki")
     install(hub, "project-management")
 
     def child(links):
@@ -119,7 +118,7 @@ def mods(tmp_path, monkeypatch):
     import shutil
     from nova import pack as packmod
     d = tmp_path / "modules"
-    for name in ("dms", "qms", "wiki", "project-management"):
+    for name in ("dms", "qms", "project-management"):
         shutil.copytree(packmod.MODULES_DIR / name, d / name)
     monkeypatch.setattr(packmod, "MODULES_DIR", d)
     return d
@@ -187,7 +186,6 @@ def test_an_organizations_own_type_may_point_anywhere_and_a_child_of_a_modules_t
 
 
 def test_the_project_management_issue_links_name_the_types_they_reach(hub):
-    install(hub, "wiki")
     install(hub, "project-management")
     issue = hub.record_type("Issue")
     assert rels(issue)["blocks"]["to"] == ["Issue"] and "*" not in rels(issue)["relates-to"]["to"]
@@ -196,7 +194,6 @@ def test_the_project_management_issue_links_name_the_types_they_reach(hub):
 
 # --------------------------------------------------------------------------------------------- the core checks
 def _issue_pair(hub, mods):
-    install(hub, "wiki")
     install(hub, "project-management")
     rana = M(hub, "rana")
     proj = hub.create_record(rana, "Project", {"name": "Web", "code": "WEB"})

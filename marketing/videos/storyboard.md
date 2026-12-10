@@ -1,8 +1,8 @@
 # Nova videos: storyboard
 
-Eight narrated videos. The first follows one piece of work through the hub from start to finish. The second shows
-the medical device pack as a whole. The other six each go into one module. Every video is recorded on a real
-Nova running the script's pack (the medical device pack, Ironbound's overlay on it for the wiki, or
+Seven narrated videos. The first follows one piece of work through the hub from start to finish. The second shows
+the medical device pack as a whole. The other five each go into one module. Every video is recorded on a real
+Nova running the script's pack (the medical device pack, or
 Tidewater's CRM overlay on the accounting office pack), in its own scratch database, and is driven in a browser. The narration
 is paced to what is on screen, and callouts are drawn on the page during the recording only.
 
@@ -26,7 +26,6 @@ and person in them is made up.
 | 4 | One module, three levels (inventory) | scripts/inventory.md | 118 s | the complaint agent triaged the complaint that puts a lot on hold (4); scene 2 says the supplier work is people's |
 | 5 | Quality, signed by the right people (QMS) | scripts/qms.md | 108 s | none, on purpose: scene 1 says so ("no step here is open to an agent") |
 | 6 | Document control (DMS) | scripts/dms.md | 130 s | none, on purpose: scene 2 says so ("No step here is open to an agent") |
-| 7 | The company wiki, and a page that becomes an SOP | scripts/wiki.md | 105 s | the wiki agent answers Ken from the page, and reads nothing else; Ken flags the page stale and a person checks it (3, 4) |
 | 8 | From a first question to a client (CRM) | scripts/crm.md | 120 s | the enquiry agent reads the enquiry and drafts a reply (2); the relationship agent drafts a follow-up that Anne edits and sends (6) |
 
 Scene numbers are in brackets. The lengths are the scripts' targets. Each video's timeline.json gives its narration
@@ -79,9 +78,6 @@ Each module video opens on its own record type and ends on the rule it is about.
 - **DMS.** A procedure is revised, not edited. Someone other than its writer approves it and signs, and everyone who
   must read it signs that they did. Unread copies go overdue, and a document doesn't go stale. No agent appears, and
   scene 2 says so.
-- **Wiki.** The company wiki. A page that has gone stale is checked and signed by a wiki owner. A page is filed into
-  document control as a controlled document and approved like any other. An overlay (Ironbound Medical Devices)
-  adds the wiki to the pack, shown in its pack.toml.
 - **CRM.** On Tidewater's accounting office (the tidewater-crm overlay). Sam asks about the firm's services on its
   portal. The enquiry agent reads it first and drafts a reply; Anne owns it, edits the reply and sends it, qualifies
   it and marks it won, and Won opens the client and its engagement. Follow-ups come round on their date with a draft

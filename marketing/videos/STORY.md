@@ -274,15 +274,6 @@ visible. The script's author walks it on a scratch hub first and writes what the
   and asks everyone who must read it, each with a record and a due date of their own; an unread copy of the old
   revision is withdrawn; overdue reading is chased each morning; a year on, the review comes round to the owner.
 
-### 7. wiki: from how we do it to how we must do it
-- **For:** operations and quality leads who keep how-tos in a wiki and procedures in document control.
-- **Problem:** what people really do is written in a wiki that goes stale, and the day a how-to has to become a
-  controlled procedure, someone retypes it into a template and the two drift apart.
-- **Walk:** a page checked (wiki-check) from flagged to Published; a page made a controlled document (wiki-sop-file),
-  then through document control (dms-review) to Approved, and read by someone who must.
-- **Automation to show:** the wiki agent answers from the page; a flagged page goes to a wiki owner with a due date;
-  one move files a fixed copy of the page in document control; approval publishes it and asks its readers.
-
 ### 8. crm: from a first question to a client
 - **For:** partners and office managers at a small accounting firm.
 - **Problem:** an enquiry sits in a shared inbox until a partner has time to read it, work out what it is and write

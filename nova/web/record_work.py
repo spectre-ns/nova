@@ -241,7 +241,7 @@ class RecordWork:
         recap = ""
         if rt is not None:  # what the latest move set going, from work of any status (a closed one's open follow-up)
             recap = self._activity_html(me, ref, url)
-        # the work that walks it that the member may start (making a wiki page a controlled document)
+        # the work that walks it that the member may start (filling a template into a new document)
         starts = (self.start_buttons(me, ref.partition("/")[0], ref, walks=True, kind="secondary")
                   if rt is not None and rec is not None and not editing else "")
         body = (f'<section id="work" class="rec-work" aria-label="Open work">{"".join(parts)}</section>'

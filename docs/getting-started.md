@@ -101,14 +101,14 @@ The same core runs other kinds of organization. Each is an overlay on the base o
 second one both:
 
 ```sh
-# a clinic with document control, quality, a wiki and stock (an overlay, in overlays/: see the customization guide)
+# a clinic with document control, quality and stock (an overlay, in overlays/: see the customization guide)
 NOVA_DATABASE_NAME=harbourview nova --state state-harbourview init --overlay harbourview --demo
 
 # an accounting office: personal tax, bookkeeping, corporate year-end, GST/HST, payroll, and compilation, review and
 # audit engagements
 NOVA_DATABASE_NAME=accounting nova --state state-accounting init --overlay tidewater --demo
 
-# an organisation whose work is SBIR opportunities: openteams is an overlay on the base organization with the wiki, SBIR opportunities
+# an organisation whose work is SBIR opportunities: openteams is an overlay on the base organization with SBIR opportunities
 # of its own (a month's batch of topics, an analyst agent that drafts, proposals) and the agencies they come from
 NOVA_DATABASE_NAME=projects nova --state state-projects init --overlay openteams --demo
 ```

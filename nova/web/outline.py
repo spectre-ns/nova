@@ -1,6 +1,6 @@
 """The outline: every space of a type as a folded tree, each opening to the folders and pages it holds, and theirs.
 
-The page of a space type's list (the wiki's spaces, document control's) draws this instead of a table of spaces
+The page of a space type's list (document control's spaces) draws this instead of a table of spaces
 (``RecordPages.page_records``). The nodes are ``Hub.outline``'s: what the member may read, one read of the store for each
 type. The server draws all of it, folded (``<details>``, so it works without the script); the script
 (``outline_assets.OUTLINE_JS``) remembers what was open, adds Expand all and Collapse all and the arrow keys.

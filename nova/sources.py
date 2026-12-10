@@ -2,9 +2,9 @@
 
 **Sources** (a step's ``sources``) are refs, never copies, resolved when asked:
 
-    ``record:Type/id``   one record: its text fields (markdown, text) and the files it holds (a wiki page, a document)
+    ``record:Type/id``   one record: its text fields (markdown, text) and the files it holds (a page, a document)
     ``files:Type/id``    the files a record holds, and not its fields
-    ``tree:Type/id``     the record and every record under it (a wiki page and its tree)
+    ``tree:Type/id``     the record and every record under it (a folder and its tree)
     ``type:Type``        every record of a type
 
 Any of them may end ``@in_use`` (``type:Document@in_use``, or ``"in_use": true`` in the dict form): only the records that

@@ -404,7 +404,7 @@ _FULL: list = []
 def openteams_full() -> str:
     """The OpenTeams overlay as it was with everything on (project management, document control, relationships, the GitHub connector,
     the researcher and the reviewer), for the tests of those modules that reach them through an organization like it. The shipped
-    overlay is the wiki, its SBIR work and its agencies only; this is built once per process in a temporary directory named
+    overlay is its SBIR work and its agencies only; this is built once per process in a temporary directory named
     ``openteams`` (its scripts name themselves by it) from the shipped files with the delta in tests/packs/openteams-full laid
     over them, so the SBIR files are the shipped ones."""
     if not _FULL:
@@ -547,15 +547,6 @@ def run_served_page(doc: str, width: int, height: int, path: str = "/") -> dict:
 
 def M(hub, mid):
     return hub.member(mid)
-
-
-def a_space(hub) -> str:
-    """The reference (``WikiSpace/<id>``) of a wiki space for a page to be owned by: the first one there is, or one made."""
-    found = hub.records.search("WikiSpace", limit=1)
-    if found:
-        return f"WikiSpace/{found[0]['id']}"
-    made = hub.create_record({"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}, "WikiSpace", {"name": "Notes"})
-    return f"WikiSpace/{made['id']}"
 
 
 def a_document_space(hub) -> str:

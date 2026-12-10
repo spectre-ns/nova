@@ -112,7 +112,7 @@ def arm(hub, mid):
     """Force every write power onto a member the way a pack never would: the roles that write and administer, and
     direct writes in its profile. A web agent is refused anyway, because the refusal is in the core."""
     hub.authz.write([(f"role:{r}", "assignee", member_ref(mid)) for r in
-                     ("project-management-member", "project-management-lead", "wiki-editor", "relationship-manager", "director")])
+                     ("project-management-member", "project-management-lead", "document-author", "relationship-manager", "director")])
     hub.db.members.set(mid, {"profile": {**hub.member(mid)["profile"], "direct_writes": True}})
     return hub.member(mid)
 
@@ -144,12 +144,10 @@ def test_the_pack_pins_its_internet_table_and_an_overlay_may_set_it():
     assert code["url"] == gh["url"] and not set(code["tools"]) & set(gh["tools"])
     assert packmod.load("harbourview", run_code=False, run_modules=False).internet == {}  # only an overlay that says so names web agents
     sch = [r for r in p.roles if r["id"] == RESEARCHER]
-    assert sch and p.grants[RESEARCHER] == {"read": ["project-management", "project-management-work", "wiki", "directory", "relationships"]}
+    assert sch and p.grants[RESEARCHER] == {"read": ["project-management", "project-management-work", "directory", "relationships"]}
     (agent,) = [m for m in p.members if m["id"] == RESEARCHER]
     assert agent["profile"]["model"] == "anthropic/claude-opus-5-5"
-    # it also drafts a wiki page for an editor's question (project-management's research role and skill)
-    assert sorted(agent["roles"]) == sorted([RESEARCHER, "project-management-researcher"])
-    assert agent["profile"]["skills"] == ["projects-researcher", "project-management-research"]
+    assert agent["roles"] == [RESEARCHER] and agent["profile"]["skills"] == ["projects-researcher"]
 
 
 def test_the_table_is_read_strictly_and_each_refusal_says_why():
@@ -320,12 +318,12 @@ def an_open_task(h):
 
 def test_a_web_agent_is_given_no_write_role_by_the_team_page_nor_when_it_is_made(team):
     h = team
-    held = list(M(h, RESEARCHER)["roles"])    # the overlay gives it its own reading roles (the projects and the wiki ones)
+    held = list(M(h, RESEARCHER)["roles"])    # the overlay gives it its own reading roles (the projects ones)
     for owner in ("daniel", "sophie"):
         with pytest.raises(Denied, match="has internet access, so it cannot hold a role that writes project-management-work"):
             h.set_roles(M(h, owner), RESEARCHER, [RESEARCHER, "project-management-member"])
     assert M(h, RESEARCHER)["roles"] == held and "project-management-member" not in held
-    h.set_roles(M(h, "sophie"), RESEARCHER, [*held, "wiki-reader"])  # a read-only role: fine
+    h.set_roles(M(h, "sophie"), RESEARCHER, [*held, "enquiry-reader"])  # a read-only role: fine
     with pytest.raises(Invalid, match="write directly"):
         h.propose_agent_profile(M(h, "daniel"), RESEARCHER, {"direct_writes": True})
     assert h.is_web_agent(M(h, RESEARCHER)) and not h.is_web_agent(M(h, "projects-agent"))
@@ -642,7 +640,7 @@ def test_a_web_agent_reads_what_its_role_reads_and_no_more(team):
     h = team
     R = M(h, RESEARCHER)
     assert not h.may_read(R, "Document") if h.record_type("Document") else True  # document control is not its to read
-    assert h.may_read(R, "Story") and h.may_read(R, "WikiPage") and not h.may_write(R, "Story")
+    assert h.may_read(R, "Story") and not h.may_write(R, "Story")
 
 
 # ------------------------------------------------------------------------------------------------ the address rules

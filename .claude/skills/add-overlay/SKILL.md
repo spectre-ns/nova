@@ -10,9 +10,9 @@ organization (`base/`) and an overlay. There are no packs. An overlay is one org
 `requires`, and its own members, agents, settings, subjects, portal and scripts. A kind of business is a module (the
 accounting module, the clinic module, project-management); an organization is the overlay that requires it.
 
-`overlays/harbourview` (a family clinic on `clinic`, `correspondence`, `dms`, `qms`, `wiki`, `wiki-sop`, `inventory`,
+`overlays/harbourview` (a family clinic on `clinic`, `correspondence`, `dms`, `qms`, `inventory`,
 `project-management`), `overlays/tidewater` (an accounting firm on `accounting`, `crm`, `correspondence`) and
-`overlays/openteams` (a software company on `wiki` alone, with its own SBIR work in its types, workflows and scripts; the organization it was, on `project-management`, `dms`, `crm` and the `github` connector, is `tests/packs/openteams-full`) are the shipped examples. A client's overlay normally lives in its own repository; `overlays/` in this
+`overlays/openteams` (a software company with its own SBIR work in its types, workflows and scripts; the organization it was, on `project-management`, `dms`, `crm` and the `github` connector, is `tests/packs/openteams-full`) are the shipped examples. A client's overlay normally lives in its own repository; `overlays/` in this
 repository holds examples and demos only. Read these before writing anything:
 
 - `docs/customizing.md` §2 (overlays), "A kind of another type", §8 (upgrades)
@@ -82,11 +82,11 @@ organization and what it runs. If its people and clients are made up, say so in 
 ```json
 {
   "remark": [
-    "Northside Family Practice: a family clinic on the clinic module, with a wiki and the CRM. An overlay on the base",
+    "Northside Family Practice: a family clinic on the clinic module, with document control and the CRM. An overlay on the base",
     "organization. Fictional."
   ],
   "base": "base",
-  "requires": ["clinic>=1", "correspondence>=1", "wiki>=14", "crm>=14"],
+  "requires": ["clinic>=1", "correspondence>=1", "dms>=15", "crm>=14"],
   "organization": {
     "id": "northside",
     "name": "Northside Family Practice",
@@ -160,7 +160,7 @@ takes a version of its own.
 requirements too, as harbourview does. See what each needs with:
 
 ```sh
-grep -H '"requires"' modules/*/module.json   # qms: dms; wiki-sop: dms, wiki; contracts: wiki; project-management: wiki
+grep -H '"requires"' modules/*/module.json   # qms: dms; plm: dms, qms, inventory
 ```
 
 A module that is only recommended (tidewater's `dms`) is left out and named in the header. On a Nova install already

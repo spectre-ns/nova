@@ -98,7 +98,7 @@ answer that becomes a record, an engine calling the API.
     parent = "parent"             # a reference field to the same type: its records form a tree (pages under pages, folders);
                                   #   ``parent = "owned_by"``: the owners are the tree (a parent's children, and theirs), the
                                   #   types of one family walk it as one and a widget's ``via = "owned_by"`` reads everything below
-    owner = "Project"             # the type (or list of types: ["WikiSpace", "WikiPage"], its own kind among them for a
+    owner = "Project"             # the type (or list of types: ["DocumentSpace", "DocumentFolder"], its own kind among them for a
                                   #   tree) of the one record that owns each of its records: a task's project, a
                                   #   page's space or page. Every record of it has exactly one, never none and
                                   #   never one of another type: the core adds a required reference field to it,
@@ -1795,7 +1795,7 @@ OWNER_FIELD = "owned_by"  # the reference field the core gives a type that says 
 
 
 def _owner_decl(doc: dict, problems: list) -> list[str] | None:
-    """``owner = "Project"`` or ``owner = ["WikiSpace", "WikiPage"]``: the types whose records may own a record of this
+    """``owner = "Project"`` or ``owner = ["DocumentSpace", "DocumentFolder"]``: the types whose records may own a record of this
     type, as a list; None when the type has no owner (or says it wrongly: the problem is added)."""
     said, old = doc.get("owner"), doc.get("part_of")
     if "hidden" in doc and doc.get("hidden") is True and said is None and not old:

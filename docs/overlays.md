@@ -4,7 +4,7 @@ Nova is built in layers. Each one is written on the ones before it:
 
 ```
 core         nova/               record types Record and Page, workflows, the track, change control; knows no trade
-modules      modules/<id>/       a domain or a capability: accounting, clinic, project-management, dms, qms, plm, wiki...
+modules      modules/<id>/       a domain or a capability: accounting, clinic, project-management, dms, qms, plm...
 connectors   connectors/<id>/    what comes from outside Nova (GitHub), attached by an overlay
 base         base/               the base organization: settings, roles, views and skills every organization starts from
 overlay      <your repository>/  one client's organization: its name, people, agents, settings and its choice of modules
@@ -238,7 +238,7 @@ What the lines say:
 - An organization whose work is about more than one kind of thing adds an object to `subjects` for each (`{"type":
   "Matter", "path": "matters"}`). Each has its own list, register form and file page, and its own entry in the sidebar.
   The top bar searches the first. A path may not be an address the hub serves itself (records, team, settings and so on).
-- `subjects` is one or more, or none: an organization whose work is not about one kind of person or thing (a wiki, a company
+- `subjects` is one or more, or none: an organization whose work is not about one kind of person or thing (a document library, a company
   that tracks its proposals) leaves it out. It then has no subject pages, no `/<path>` and no "Register" form; its record types
   are reached through `shortcuts` (a sidebar entry and an "Add" for each: `"shortcuts": ["Agency"]`), `/records` and the
   top bar's search, which goes to `/records` and opens a key or lists the records that match. A portal signs in the people the
@@ -273,7 +273,7 @@ edge, each marked `"added_by"` with the module's id): they are put in once every
 definition, a module's own types, workflows and views cannot use a field or widget that another module installed with it
 adds; install such a module afterwards with `nova module install`.
 
-A module may itself `requires` other modules (`"requires": ["wiki>=14"]`), and its types may extend only the core's, its
+A module may itself `requires` other modules (`"requires": ["dms>=15"]`), and its types may extend only the core's, its
 own, and those of the modules it requires. A role or code id a module brings that already exists refuses the module, and
 the organization stays unchanged.
 
@@ -849,10 +849,10 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   their subtasks are then one tree, the types of the family walk it together, and a widget's `"via": "owned_by"` reads every record below
   the one it is of. The owner's scope (`access`, `members`) reaches every record it owns, listed or hidden, to any depth.
 - **An owned record in a tree is owned by what it sits under.** A type with an `owner` that may be a record of its own tree
-  (`"owner": ["WikiSpace", "WikiPage"]` and a `parent` that targets pages) has its owner and its parent as one record when it
-  sits under a page: naming the page as the parent makes it the owner (and the owner, the parent); a record moved to an owner
-  outside the tree (a space) sits at the top. Both given and different is the type's own check's to refuse (the wiki's
-  `wiki.page-tree`). The tree's navigator lists the records outside it that own its pages (the wiki's spaces), in place of its top
+  (`"owner": ["DocumentSpace", "DocumentFolder"]` and a `parent` that targets folders) has its owner and its parent as one record when it
+  sits under a folder: naming the folder as the parent makes it the owner (and the owner, the parent); a record moved to an owner
+  outside the tree (a space) sits at the top. Both given and different is the type's own check's to refuse (dms's
+  `dms.folder-tree`). The tree's navigator lists the records outside it that own its pages (document control's spaces), in place of its top
   pages. A type under another keeps the parent's data class, lifecycle and parent field, so a kind of page with a class and states
   of its own extends `Page` and says the same owners itself.
 - **Links are permitted by the type.** A type lists the link kinds it permits and the types each may point at:
@@ -1576,13 +1576,12 @@ or a tool (only an import that brings a record in as it was), so it always names
 form, it is not asked for, and it is one value (not a list, not the state). The move's checks read the record as
 stamped, so a check can keep two moves apart, as above.
 
-A move can say who makes it (`only_by`): `"only_by": {"fields": ["owner"], "roles": ["wiki-owner"]}` on a transition lets
+A move can say who makes it (`only_by`): `"only_by": {"fields": ["owner"], "roles": ["document-controller"]}` on a transition lets
 only a member named in one of those fields **as the record stands before the move**, or one holding one of the roles,
-make it by hand; anyone else is refused in words that name who may ("only the owner or the wiki owner role may move it to
-published (Publish)"), and the record's page does not offer the move to them (it lists it under what they may not do, with
+make it by hand; anyone else is refused in words that name who may ("only the owner or the document controller role may move it to
+released (Release)"), and the record's page does not offer the move to them (it lists it under what they may not do, with
 why). `fields` are member fields of the record of one value; a role it names must exist. A workflow's own move, Nova's
-automation and an upgrade are not limited. The wiki uses it for Publish: a draft page is published by its owner or a
-wiki owner.
+automation and an upgrade are not limited. No shipped module uses it now.
 
 A move can have code work out fields it writes (`writes`): `WRITES` in a module's pack.py or an overlay's script, `fn(record, ...)`,
 given the record as it would be once moved (by its field names, as stored) and `hub`, `ref`, `today` and `record_type`
@@ -2070,7 +2069,7 @@ the records below it are still found (a tree shows them at the top of the outlin
 as before.
 
 Since core 1.6 a count or chart over a type's own parent field covers every level; before, only the first. A view written
-before, on a type such as a wiki page, location, requirement or issue, shows different figures once the core is upgraded, before
+before, on a type such as a document, location, requirement or issue, shows different figures once the core is upgraded, before
 any module upgrade is approved.
 
 ### `me` in a view's condition

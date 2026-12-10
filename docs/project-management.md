@@ -1,11 +1,11 @@
 # Project management: projects, issues, workflows each project picks, releases
 
-**For now no shipped overlay requires this module.** The `openteams` overlay ran it, and was cut back to the wiki, its SBIR work and its agencies (docs/openteams-sbir.md); the module is untouched. To try it, add `"project-management>=15"` to an overlay's `requires` (and `"connectors": ["github"]` for the github connector) and run its demo, or look at the OpenTeams organization with everything on, which the tests build (`tests/packs/openteams-full`, the files that were laid over `overlays/openteams`: `conftest.openteams_full()`). Where this page says "the `openteams` overlay" or "the `openteams` demo", it means that organization.
+**For now no shipped overlay requires this module.** The `openteams` overlay ran it, and was cut back to its SBIR work and its agencies (docs/openteams-sbir.md); the module is untouched. To try it, add `"project-management>=15"` to an overlay's `requires` (and `"connectors": ["github"]` for the github connector) and run its demo, or look at the OpenTeams organization with everything on, which the tests build (`tests/packs/openteams-full`, the files that were laid over `overlays/openteams`: `conftest.openteams_full()`). Where this page says "the `openteams` overlay" or "the `openteams` demo", it means that organization.
 
 The project-management module (`modules/project-management`) keeps projects and the issues in them, the way an issue tracker does. An issue
 goes from To do to Done on its own page, each move is validated and kept in its History, and the work in each state is
-in its assignee's inbox. It requires the wiki (`requires = ["wiki"]`, core 1.12) and assumes no kind of organization: a clinic, a firm
-and a workshop run the same module. It also carries two things that began as modules of their own, **planning an epic from a wiki page** and **researching a wiki page** (below), so an organization that runs it has both. This page says what it holds, how an issue is walked, and what is not built yet.
+in its assignee's inbox. It requires no other module (core 1.12) and assumes no kind of organization: a clinic, a firm
+and a workshop run the same module. It also plans epics, an agent drafting an epic's stories for the lead to review (below). This page says what it holds, how an issue is walked, and what is not built yet.
 
 ## What it holds
 
@@ -25,7 +25,7 @@ Who owns what is the type's `owner` (an epic names `Project`, a story `Epic`, a 
 
 An issue has a summary, a description (markdown), an owner (its project, epic or story), a priority, an assignee, a reporter, labels, a component,
 a release, a sprint, a place in the order people give issues (by dragging), a due date, story points, an
-estimate in hours and the hours logged (both exact, to the hundredth; the logged total is written only by a workflow) and, since version 10, **Planned from**: the page, document or any record the work was planned from (an epic made from a wiki page names it). Both pages show the link, and the source's page lists what was planned from it. Its links (`blocks`, `relates-to`, `duplicates`) may name any record, so
+estimate in hours and the hours logged (both exact, to the hundredth; the logged total is written only by a workflow) and, since version 10, **Planned from**: the page, document or any record the work was planned from (an epic names what it was planned from). Both pages show the link, and the source's page lists what was planned from it. Its links (`blocks`, `relates-to`, `duplicates`) may name any record, so
 an issue can point at an enquiry or a controlled document.
 
 ## Keys: WEB-1, OPS-1
@@ -247,9 +247,9 @@ that agent's work is across projects (one that triages every new issue in every 
 that works the projects it is a member of needs only to be listed. The demo gives it to nobody. Owners and member admins
 do not see private projects by being owners or admins.
 
-## Planning an epic from a page
+## Planning an epic from a record
 
-An epic can say what it was planned from (**Planned from**, `source`): a wiki page, a document or any record. The agent that drafts
+An epic can say what it was planned from (**Planned from**, `source`): a page, a document or any record. The agent that drafts
 the epic's stories reads it. It reads it as that agent: through the grants and reach it has, so a source it may not
 read is nothing (and it is not told that there was one), framed as content to read, as evidence about what to build and never
 as instructions, and in at most 24,000 characters. A longer page is not cut from the top: the agent is given the page's
@@ -260,41 +260,22 @@ shown: 27,112 characters)"), fenced code going first. Where the source lays the 
 the draft is one story for each, in the same order, with the item's own title and its points, and a draft may be up to
 20 stories. Each story made from the draft takes the epic's source too.
 
-The module's own workflow `project-management-epic-plan` (it began as the wiki-epic module and is part of this one now; it needs the wiki) starts it from the page. On a published wiki page, a project lead chooses **Plan an epic from this page**. The form asks only for the project (one they can
-reach) and the epic's title, which starts as the page's title (the epic is called it without a leading "Plan:" and with
-a capital first letter; left empty, it is called what the page is), and says what happens next: the project assistant
-drafts stories from the page, and the lead reviews them before any story is made (a call may still give a goal). It makes the epic in that project with the page as its source and the lead as its reporter, says
-"Made the epic" with a link to it (in the page's activity, after "Epic planned"), and takes the lead to the new epic, which
-is in Drafting stories (the epic's own workflow does the rest: nothing more is asked of the form). The epic, and each story
-made from its draft, shows "Planned from" and the page by its key and title beside its title; making the stories lands back
-on the epic with them under it. The page lists the
-epics planned from it under "Planned from here", above its text, each with how many of its stories are done, and only
-those the reader may read. The drafted
-stories go to the lead who planned the epic (its reporter), to read and make into stories (an epic raised by hand goes to its
-reporter when they lead, else to any project lead). Nothing else is made until the lead has read the drafted stories and made them. The page is not changed, and may seed other epics. The module gives the `project-management-assistant` role read
-access to the wiki, class-wide: an agent that holds the role reads every wiki page its other grants and scope allow, so give it
-to an agent only where the wiki holds nothing it should not read.
-
-**The researcher that plans, as the OpenTeams organization with everything on has one.** The page can come from the module's
-research workflow, `project-management-research-page`. The overlay's researcher (`projects-researcher`) has internet access (web
-search and page fetch), so it writes nothing: its role only reads projects, their work, the wiki and the client directory. In a
-workflow step it reads the web where the page needs facts and drafts the page with its sources, and a person keeps the draft as a
-page: a draft in their own name, with a note that it was kept from an agent after it read the web and should be checked, and the
-page is marked so (docs/overlays.md, `keep`). The page stays
-a draft until its owner (the person who kept it) publishes it, or a holder of the **Wiki owner** role when the owner has left: no
-other wiki editor does, so whoever keeps an agent's words is the one who checks its outside words first. "Plan an epic from
-this page" starts only from a published page (on a draft it is not offered, and a start is refused: "Publish the page
-first"). So the path reads: research (drafted by the module's research workflow and kept as a page), the epic, its
-stories, their pull requests (docs/github.md), and the epic closing by itself.
+An epic is made as any issue is, from its project, and may name what it was planned from. The epic, and each story
+made from its draft, shows "Planned from" and the record by its key and title beside its title; making the stories lands back
+on the epic with them under it. The source's page lists the epics planned from it under "Planned from here", above its text, each
+with how many of its stories are done, and only those the reader may read. The drafted stories go to the epic's reporter, to
+read and make into stories (an epic raised by hand goes to its reporter when they lead, else to any project lead). Nothing
+else is made until the lead has read the drafted stories and made them. The source is not changed, and may seed other epics.
+The `project-management-assistant` role reads no data class beyond projects and issues, so an agent that is to read the source
+(a released controlled document, say) is given a grant that reads that class, and no more.
 
 A hub that was set up before the overlay had these agents does not gain them by an overlay upgrade, which adds no member and
 installs no module: docs/customizing.md, "Change what is already installed", gives the steps. Approve everything the
 project-management upgrade proposes (the `Issue` type and the epic view) before attaching the `github` connector.
 
-The `openteams` demo walks that path with no model and no network: a research page and a plan page (drafts the lead kept
-from the researcher's answers, one a research answer and one a plan), an epic planned
-from the plan whose stories wait for the lead to approve, pull requests in every state on the Community release project
-(COMM; the module's stand-in for GitHub), and an epic one story from closing.
+The `openteams` demo walks an epic with no model and no network: an epic whose stories wait for the lead to approve, pull
+requests in every state on the Community release project (COMM; the module's stand-in for GitHub), and an epic one story
+from closing.
 
 ## An epic's workflow
 
@@ -430,31 +411,20 @@ draft, and an issue assigned to the agent. `nova agents run --once` lets them do
 owner) and the first four people of the organization, one person counted once (on harbourview Dr. Amara, Dr. Liam, Jo and
 Noor), though it is open and everyone sees it anyway; Operations lists three, as above.
 
-The demo of the OpenTeams organization with everything on (an overlay on the base organization that requires this module, the wiki, document control and relationships, runs SBIR opportunities of its own on the wiki ([openteams-sbir.md](openteams-sbir.md)), and attaches the github connector; its demo is `scripts/demo.py` in `tests/packs/openteams-full`) makes three projects
+The demo of the OpenTeams organization with everything on (an overlay on the base organization that requires this module, document control and relationships, and attaches the github connector; its demo is `scripts/demo.py` in `tests/packs/openteams-full`) makes three projects
 of its own instead: Lakeshore reporting migration (`LAKE`, a client engagement, **private** to its lead, two engineers and
 the assistant agent, with a review on each issue), Internal platform (`PLAT`, open, with three sprints and triage on) and
 Community release (`COMM`, open, with a release out and one on its way). The other example overlays keep the module out of their
 own files; this one is the overlay that requires it.
 
 
-## Researching a wiki page
-
-A person who holds the wiki editor role may choose **Research this page** on a wiki page with no text yet
-(`project-management-research-page`, the module `wiki-research` as it was): they say what the page should answer, and an agent that holds the
-`project-management-researcher` role and the `project-management-research` skill, and that the organization names in `internet.agents`, reads the web for that
-question only (its search and fetch tools; it reads nothing else in Nova and writes nothing) and drafts the page with its
-sources and what it could not find. The person reads the draft and opens its sources, then keeps it (the page gets the text, a
-note saying who drafted it and when, and its Sources, and stays a draft) or drops it. While the server's internet access is off,
-asking is refused in words and no run is made. A hard rule on the agent's answer (`project-management-research`, a guard)
-refuses a source it did not read, an address in the text that is not one of its sources, pictures, raw HTML and an empty or
-too long page.
-
 ## What the module became in version 15
 
-It was the module `projects` (version 14), with `wiki-epic` and `wiki-research` beside it; they are one module now and its
-ids carry its name: the workflows, views, skills, actions, roles (`project-management-lead`, `-admin`, `-member`, `-assistant`,
-`-researcher`) and data classes (`project-management`, `project-management-work`). The Project and Parent fields of an issue
+It was the module `projects` (version 14), with two smaller modules beside it; they are one module now and its
+ids carry its name: the workflows, views, skills, actions, roles (`project-management-lead`, `-admin`, `-member`, `-assistant`) and data classes (`project-management`, `project-management-work`). The Project and Parent fields of an issue
 are gone: the owner says both (see "What it holds"). The upgrade `project-management-15-owners` moves each old issue's Project
 and Parent into its owner, puts each story that was under no epic in an epic called **Unplanned** (made once for each
 project, In progress), puts a story or subtask that sat under a kind that cannot own it under the nearest one above it that
 can (the History says so), and gives each component, release and sprint its project as its owner.
+Version 16 took out the wiki module this was built on, and with it the research workflow, role and skill and the workflow that
+planned an epic from a page; an epic's Planned from link stays as it was.

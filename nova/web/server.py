@@ -153,7 +153,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         self._local = threading.local()  # per request (one thread each): who is reading
         # who and what the work is about, from the pack: patients in a clinic; clients and matters in a firm;
         # customers and products in a factory. Each has its pages under its own path; the first is the main one. An
-        # organization may name none (a wiki's): no such pages, and ``main`` is None. A hub with no pack at all (a test of
+        # organization may name none (a team that only keeps documents, say): no such pages, and ``main`` is None. A hub with no pack at all (a test of
         # one page) has one in the core's own words.
         self.subjects = list(hub.pack.subjects) if hub.pack else [NO_SUBJECT]
         self.main = self.subjects[0] if self.subjects else None
@@ -1207,7 +1207,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         return self._space_path(me, path)
 
     def _space_path(self, me, path: str) -> str:
-        """A record that lives in a space's tree (a folder, a document, a wiki page) is lit as its space's type when that
+        """A record that lives in a space's tree (a folder, a document) is lit as its space's type when that
         type has its entry in the sidebar ("Document spaces"), not as "All records": its page is one of that tree's."""
         m = re.fullmatch(r"/records/([A-Za-z][A-Za-z0-9_]*)/([A-Za-z0-9_.-]+)(?:/.*)?", path)
         hub = self.hub
@@ -1223,7 +1223,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         something else already gives it: the outline of a family of pages (an ``every_kind`` tree: a record page's
         navigator column is that tree); a list of a type that has its entry, a subject's own or a shortcut of the
         organization, a module or a connector (a type under one is covered by it, as the subject's page lists its
-        whole family); a list of a tree that hangs under a type with its entry (wiki pages under their space: that record's
+        whole family); a list of a tree that hangs under a type with its entry (documents under their space: that record's
         page and its navigator browse it); a list whose types a written view the person sees already shows (the type
         or a kind of it, in any widget). Left out of the sidebar, a generated view still opens by its address and by its id, and is a tab
         on a record's page where it applies."""

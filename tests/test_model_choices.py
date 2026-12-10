@@ -233,7 +233,7 @@ def test_asking_for_a_hosted_model_on_the_form_waits_for_a_second_policy_owner_a
 # ------------------------------------------------------------------------------------------------ in a browser
 def _chrome_page(page: str, script: str, shot: str | None = None, width: int = 900) -> dict:
     """The page in headless Chrome with its own stylesheet and script; ``script`` returns what to read."""
-    from test_wiki_editor import _chrome
+    from test_page_editor import _chrome
     exe = _chrome()
     if not exe:
         pytest.skip("no headless Chrome here")

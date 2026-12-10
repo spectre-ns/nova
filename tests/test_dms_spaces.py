@@ -1,15 +1,14 @@
-"""Controlled documents are kept in document spaces and document folders (dms 13): never loose, never under a wiki page.
-A document controller makes a space, whoever may write documents makes folders (which nest and have no review, no
-signature and no text of their own), the upgrade moves what an older version left, and wiki-sop asks where the
-document it makes is kept."""
+"""Controlled documents are kept in document spaces and document folders (dms 13): never loose, never under another kind of
+page (a test-only Note, tests/notes.py). A document controller makes a space, whoever may write documents makes folders
+(which nest and have no review, no signature and no text of their own), and the upgrade moves what an older version left."""
 
 import re
 
 import pytest
 
-from conftest import M, a_document_space, make_doc
-from nova.hub import Denied, Invalid
-from test_module_workflows import install, wiki  # noqa: F401 - wiki is a fixture: dms, the wiki and wiki-sop with their demos
+from conftest import M, make_doc
+from nova.hub import Denied, Invalid, member_ref
+from notes import notes  # noqa: F401 - a fixture: dms and its demo, with a few notes (another kind of page)
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 
@@ -33,8 +32,13 @@ def _named(hub, rtype, title):
     return next(p for p in hub.records.search(rtype, limit=None) if p.get("title") == title)
 
 
-def test_a_folder_is_a_page_that_holds_pages_and_shows_no_text_of_its_own(wiki):
-    hub = wiki
+@pytest.fixture
+def dms(notes):  # noqa: F811
+    return notes[0]
+
+
+def test_a_folder_is_a_page_that_holds_pages_and_shows_no_text_of_its_own(dms):
+    hub = dms
     rt = hub.record_type("DocumentFolder")
     assert hub.is_a("DocumentFolder", "Folder") and hub.is_a("DocumentFolder", "Page") and rt.abstract is False
     assert {"DocumentSpace", "DocumentFolder"} <= set(hub.record_type("Document").owner["target"])   # and the others it may be kept in
@@ -43,26 +47,26 @@ def test_a_folder_is_a_page_that_holds_pages_and_shows_no_text_of_its_own(wiki):
     assert rt.layout == "record"
 
 
-def test_a_document_is_kept_in_a_space_or_a_folder_never_loose_and_never_under_a_wiki_page(wiki):
-    hub = wiki
+def test_a_document_is_kept_in_a_space_or_a_folder_never_loose_and_never_under_another_kind_of_page(dms):
+    hub = dms
     rana = M(hub, "rana")
     with pytest.raises(Invalid):   # not loose
         hub.create_record(rana, "Document", {"title": "Loose"})
-    wspace = hub.records.search("WikiSpace", limit=1)[0]
-    with pytest.raises(Invalid):   # not owned by a wiki space
-        hub.create_record(rana, "Document", {"title": "In notes", "owned_by": {"reference": f"WikiSpace/{wspace['id']}"}})
-    page = _named(hub, "WikiPage", "Clinic handbook")
+    wspace = hub.records.search("Notebook", limit=1)[0]
+    with pytest.raises(Invalid):   # not owned by a notebook
+        hub.create_record(rana, "Document", {"title": "In notes", "owned_by": {"reference": f"Notebook/{wspace['id']}"}})
+    page = _named(hub, "Note", "Clinic handbook")
     space = _space(hub)
     sref = f"DocumentSpace/{space['id']}"
-    with pytest.raises(Invalid):   # not under a wiki page
+    with pytest.raises(Invalid):   # not under a note
         hub.create_record(rana, "Document", {"title": "Under a page", "owned_by": {"reference": sref},
-                                             "parent": f"WikiPage/{page['id']}"})
+                                             "parent": f"Note/{page['id']}"})
     with pytest.raises(Invalid):
-        hub.create_record(rana, "Document", {"title": "Owned by a page", "owned_by": {"reference": f"WikiPage/{page['id']}"}})
+        hub.create_record(rana, "Document", {"title": "Owned by a page", "owned_by": {"reference": f"Note/{page['id']}"}})
     top = make_doc(hub, rana, {"title": "At the top", "owned_by": {"reference": sref}})
     assert hub.owner_chain(hub.records.read("Document", top["id"])) == [sref]
-    with pytest.raises(Invalid):   # moved under a wiki page afterwards
-        hub.update_record(rana, f"Document/{top['id']}", {"parent": f"WikiPage/{page['id']}"})
+    with pytest.raises(Invalid):   # moved under a note afterwards
+        hub.update_record(rana, f"Document/{top['id']}", {"parent": f"Note/{page['id']}"})
     folder = _folder(hub, rana, "Procedures", sref)
     inside = make_doc(hub, rana, {"title": "In a folder", "parent": f"DocumentFolder/{folder['id']}"})
     rec = hub.records.read("Document", inside["id"])   # its owner and its parent are one record
@@ -74,8 +78,8 @@ def test_a_document_is_kept_in_a_space_or_a_folder_never_loose_and_never_under_a
                for e in hub.db.events.find({"subject": f"Document/{top['id']}"}))   # a move is on the track like any write
 
 
-def test_folders_nest_and_a_folder_is_kept_in_a_space_or_a_folder_only(wiki):
-    hub = wiki
+def test_folders_nest_and_a_folder_is_kept_in_a_space_or_a_folder_only(dms):
+    hub = dms
     rana = M(hub, "rana")
     sref = f"DocumentSpace/{_space(hub)['id']}"
     a = _folder(hub, rana, "Quality", sref)
@@ -85,19 +89,20 @@ def test_folders_nest_and_a_folder_is_kept_in_a_space_or_a_folder_only(wiki):
                                                                             f"DocumentFolder/{a['id']}", sref]
     doc = make_doc(hub, rana, {"title": "Hand hygiene", "parent": f"DocumentFolder/{c['id']}"})
     assert hub.owner_chain(hub.records.read("Document", doc["id"]))[-1] == sref
-    with pytest.raises(Invalid):   # a folder never sits under a document or a wiki page, or loose
+    with pytest.raises(Invalid):   # a folder never sits under a document or a note, or loose
         hub.create_record(rana, "DocumentFolder", {"title": "Loose"})
-    page = _named(hub, "WikiPage", "Clinic handbook")
+    page = _named(hub, "Note", "Clinic handbook")
     with pytest.raises(Invalid):
         hub.create_record(rana, "DocumentFolder", {"title": "Under a page", "owned_by": {"reference": sref},
-                                                   "parent": f"WikiPage/{page['id']}"})
+                                                   "parent": f"Note/{page['id']}"})
     with pytest.raises(Invalid):   # nor under itself, or under what it holds
         hub.update_record(rana, f"DocumentFolder/{a['id']}", {"parent": f"DocumentFolder/{c['id']}"})
     assert hub.records.read("DocumentFolder", c["id"]).get("body") in (None, "")   # no text of its own
 
 
-def test_controllers_make_spaces_and_writers_make_folders_and_nobody_else_makes_either(wiki):
-    hub = wiki
+def test_controllers_make_spaces_and_writers_make_folders_and_nobody_else_makes_either(dms):
+    hub = dms
+    hub.authz.delete([("role:document-author", "assignee", member_ref(who)) for who in ("sam", "dr-liam")])  # the notes' writers
     rana, sam, liam = M(hub, "rana"), M(hub, "sam"), M(hub, "dr-liam")
     assert "document-controller" in rana["roles"] and "document-author" not in sam["roles"]
     hub.set_roles(rana, "sam", sam["roles"] + ["document-author"])    # an author who is no controller
@@ -143,14 +148,14 @@ def _run_upgrade(hub):
     return made, moved
 
 
-def test_the_upgrade_moves_documents_into_a_space_and_folders_named_after_the_pages_they_sat_under(wiki):
-    hub = wiki
+def test_the_upgrade_moves_documents_into_a_space_and_folders_named_after_the_notes_they_sat_under(dms):
+    hub = dms
     rana = M(hub, "rana")
-    handbook, rooms = _named(hub, "WikiPage", "Clinic handbook"), _named(hub, "WikiPage", "How we work")
+    handbook, rooms = _named(hub, "Note", "Clinic handbook"), _named(hub, "Note", "How we work")
     kept = make_doc(hub, rana, {"title": "Already kept"})    # already in a space: left alone
-    one = _old(hub, "Under the handbook", f"WikiPage/{handbook['id']}")
-    two = _old(hub, "Also under the handbook", f"WikiPage/{handbook['id']}")
-    three = _old(hub, "Under how we work", f"WikiPage/{rooms['id']}")
+    one = _old(hub, "Under the handbook", f"Note/{handbook['id']}")
+    two = _old(hub, "Also under the handbook", f"Note/{handbook['id']}")
+    three = _old(hub, "Under how we work", f"Note/{rooms['id']}")
     bare = _old(hub, "Under nothing")
     kept_before = hub.records.read("Document", kept["id"])
     made, moved = _run_upgrade(hub)
@@ -176,17 +181,17 @@ def test_the_upgrade_moves_documents_into_a_space_and_folders_named_after_the_pa
     assert len([f for f in hub.records.search("DocumentFolder", limit=None) if f["title"] == "Clinic handbook"]) == 1
 
 
-def test_the_upgrade_makes_no_space_when_every_document_is_kept_already(wiki):
-    hub = wiki
+def test_the_upgrade_makes_no_space_when_every_document_is_kept_already(dms):
+    hub = dms
     assert not any(s["name"] == "Controlled documents" for s in hub.records.search("DocumentSpace", limit=None))
     made, moved = _run_upgrade(hub)
     assert made == [] and moved == []
     assert not any(s["name"] == "Controlled documents" for s in hub.records.search("DocumentSpace", limit=None))
 
 
-def test_the_sidebar_has_one_entry_document_spaces_and_the_documents_board_stays_under_views(wiki, server):
+def test_the_sidebar_has_one_entry_document_spaces_and_the_documents_board_stays_under_views(dms, server):
     from nova.web.server import App
-    hub = wiki
+    hub = dms
     app = App(hub, dev=False)
     rana = hub.member("rana")
     shown = {v.id: v for v in app._sidebar_views(rana)}
@@ -210,39 +215,14 @@ def test_the_sidebar_has_one_entry_document_spaces_and_the_documents_board_stays
     assert form.count('name="body"') == 0 < call(server, "GET", "/records/Document/new", tok)[1].count('name="body"')
 
 
-def test_a_controlled_document_made_from_a_wiki_page_is_kept_where_the_person_picks_not_under_the_page(wiki):
-    hub = wiki
-    rana = M(hub, "rana")
-    page = _named(hub, "WikiPage", "Cleaning the treatment rooms")
-    pref = f"WikiPage/{page['id']}"
-    folder = _folder(hub, rana, "Infection control", a_document_space(hub))
-    fref = f"DocumentFolder/{folder['id']}"
-    with pytest.raises((Invalid, ValueError)):    # where it is kept is asked for
-        hub.engine.start(rana, "wiki-sop-file", record=pref, inputs={"number": "SOP-040"})
-    wspace = hub.records.search("WikiSpace", limit=1)[0]
-    with pytest.raises((Invalid, ValueError)):    # a wiki space is no place for a controlled document
-        hub.engine.start(rana, "wiki-sop-file", record=pref, inputs={"number": "SOP-040", "keep_in": f"WikiSpace/{wspace['id']}"})
-    assert not any(d.get("number") == "SOP-040" for d in hub.records.search("Document", limit=None))
-    run = hub.engine.start(rana, "wiki-sop-file", record=pref, inputs={"number": "SOP-040", "keep_in": fref})
-    assert hub.engine.run(run["id"])["status"] == "completed"
-    doc = next(d for d in hub.records.search("Document", limit=None) if d.get("number") == "SOP-040")
-    assert _ref(doc["owned_by"]) == fref and _ref(doc["parent"]) == fref
-    assert hub.owner_chain(doc)[0] == fref
-    spaced = hub.engine.start(rana, "wiki-sop-file", record=pref, inputs={"number": "SOP-041", "keep_in": a_document_space(hub)})
-    assert hub.engine.run(spaced["id"])["status"] == "completed"
-    top = next(d for d in hub.records.search("Document", limit=None) if d.get("number") == "SOP-041")
-    assert _ref(top["owned_by"]) == a_document_space(hub) and not top.get("parent")   # at the top of the space
-    assert hub.records.read("WikiPage", page["id"])["body"] == page["body"]    # the page is not changed
-
-
 def _nav(html):
     """The second navigation column of a page, as html ("" when it has none)."""
     i = html.find('<nav class="subnav"')
     return html[i:html.find("</nav>", i)] if i >= 0 else ""
 
 
-def test_a_documents_navigator_lists_document_spaces_and_a_wiki_pages_lists_wiki_spaces_never_the_other_s(wiki, server):
-    hub = wiki
+def test_a_documents_navigator_lists_document_spaces_and_a_notes_lists_notebooks_never_the_other_s(dms, server):
+    hub = dms
     rana = M(hub, "rana")
     tok = token(hub, "rana")
     space = _space(hub, "Quality manual")
@@ -252,8 +232,8 @@ def test_a_documents_navigator_lists_document_spaces_and_a_wiki_pages_lists_wiki
     doc = make_doc(hub, rana, {"title": "Hand hygiene policy", "parent": fref})
     top = make_doc(hub, rana, {"title": "Quality policy", "owned_by": {"reference": sref}})
     other = _space(hub, "Forms")
-    wiki_page = _named(hub, "WikiPage", "Clinic handbook")
-    wspace = hub.records.search("WikiSpace", limit=1)[0]
+    note = _named(hub, "Note", "Clinic handbook")
+    book = hub.records.search("Notebook", limit=1)[0]
 
     def column(path):
         code, html = call(server, "GET", path, tok)
@@ -264,26 +244,26 @@ def test_a_documents_navigator_lists_document_spaces_and_a_wiki_pages_lists_wiki
         assert "Document spaces" in nav, path
         assert f'href="/records/{sref}"' in nav and f'href="/records/DocumentSpace/{other["id"]}"' in nav
         assert fref in nav and f"Document/{doc['id']}" in nav and f"Document/{top['id']}" in nav   # the open space's folders and documents
-        assert "WikiSpace" not in nav and "WikiPage" not in nav and "Sbir" not in nav and wiki_page["title"] not in nav
+        assert "Notebook" not in nav and "Note/" not in nav and "Sbir" not in nav and note["title"] not in nav
         menu = nav.split('<ul class="nav-menu">', 1)[1].split("</ul>", 1)[0]   # the top menu makes a space and nothing else
         assert re.findall(r">(New [^<]+)</a>", menu) == ["New space"], menu
         mine = nav.split(f'aria-label="Add to Quality manual"', 1)[1].split("</ul>", 1)[0]   # what a space takes is its own "+"
         assert sorted(re.findall(r">(New [^<]+)</a>", mine)) == ["New controlled document", "New document folder",
                                                                  "New document package", "New template"], mine
         assert f'href="/records/Document/new?owned_by={sref}"' in mine and "pagetree" not in nav and "+ Add under" not in nav
-    nav = column(f"/records/WikiPage/{wiki_page['id']}")      # and a wiki page's lists wiki spaces and pages only
-    assert f"WikiSpace/{wspace['id']}" in nav and wiki_page["title"] in nav
+    nav = column(f"/records/Note/{note['id']}")      # and a note's lists notebooks and notes only
+    assert f"Notebook/{book['id']}" in nav and note["title"] in nav
     assert "DocumentSpace" not in nav and "DocumentFolder" not in nav and "Document/" not in nav
     assert "Quality manual" not in nav and "Infection control" not in nav and "Hand hygiene policy" not in nav
     assert "New controlled document" not in nav and "New document folder" not in nav
     assert "Document spaces" not in nav
 
 
-def test_the_navigator_beside_a_record_draws_the_same_tree_as_the_outline_with_the_current_record_marked(wiki, server):
+def test_the_navigator_beside_a_record_draws_the_same_tree_as_the_outline_with_the_current_record_marked(dms, server):
     """One tree style: the record page's column draws with the outline's classes (``ot-*``), the way down to the open
     record is open, the record is marked, titles come first with the key quiet (hover, tooltip), the state is a dot with
     its words, and the whole column reads with no script (``<details>``)."""
-    hub = wiki
+    hub = dms
     rana = M(hub, "rana")
     tok = token(hub, "rana")
     sref = f"DocumentSpace/{_space(hub, 'Quality manual')['id']}"

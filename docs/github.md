@@ -1,6 +1,6 @@
 # GitHub: pull requests followed on their stories
 
-**For now no shipped overlay attaches this connector**: the `openteams` overlay did, and was cut back to the wiki and its SBIR work (docs/openteams-sbir.md). It needs project-management; to try it add `"project-management>=15"` to an overlay's `requires` and `"connectors": ["github"]`, or see the OpenTeams organization with everything on that the tests build (`tests/packs/openteams-full`). Where this page says "the openteams overlay" or "demo", it means that organization.
+**For now no shipped overlay attaches this connector**: the `openteams` overlay did, and was cut back to its SBIR work (docs/openteams-sbir.md). It needs project-management; to try it add `"project-management>=15"` to an overlay's `requires` and `"connectors": ["github"]`, or see the OpenTeams organization with everything on that the tests build (`tests/packs/openteams-full`). Where this page says "the openteams overlay" or "demo", it means that organization.
 
 The github connector (`connectors/github`) keeps the pull requests of the repositories a project's code lives in, read from
 GitHub by polling, so that a story follows GitHub's own review and merge. A pull request is a record of its own, linked

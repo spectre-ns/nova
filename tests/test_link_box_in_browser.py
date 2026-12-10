@@ -48,7 +48,7 @@ const shown = () => [...document.querySelectorAll(".link-menu li")].map((li) => 
 const key = (k) => { const ev = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }); ask.dispatchEvent(ev); return ev; };
 const typeIn = (t) => { ask.value = t; ask.dispatchEvent(new Event("input", { bubbles: true })); };
 const words = {}, done = [];
-const picker = PH.linkPicker(ask, "WikiPage", "own", words, () => done.push(ask.value), { first: true, settle: true });
+const picker = PH.linkPicker(ask, "Document", "own", words, () => done.push(ask.value), { first: true, settle: true });
 const row = (target, w) => ({ target, words: w, about: "x" });
 (async () => {
   try {
@@ -57,13 +57,13 @@ const row = (target, w) => ({ target, words: w, about: "x" });
     CFG.suggest = [row("EPIC-1", "Proposal for the agency (Release plan: December 2026)"),
                    row("PLAN-2", "Release plan: December 2026"),
                    row("EPIC-7", "Something else"),
-                   row("WIKI-3", "Release plan: a plan")];
+                   row("PAGE-3", "Release plan: a plan")];
     typeIn("release plan: dec");
     await until(() => shown().length, "the list");
     out.ranked = shown();
     out.first = document.querySelector(".link-menu li[aria-selected=true] b").textContent;
     // the pages of the editor's own kind take part: those starting with the words go first
-    CFG.suggest = [row("WIKI-9", "Weekly check-in notes"), row("EPIC-1", "Proposal"), row("CHK-1", "A thing")];
+    CFG.suggest = [row("PAGE-9", "Weekly check-in notes"), row("EPIC-1", "Proposal"), row("CHK-1", "A thing")];
     typeIn("check");
     await until(() => shown()[0] === "Checklists we keep", "the own pages");
     out.mixed = shown();

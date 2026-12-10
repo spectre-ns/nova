@@ -1,11 +1,11 @@
-"""Ownership is said on the type (``owner = "Project"``, ``owner = ["WikiSpace", "WikiPage"]``): the core adds the
+"""Ownership is said on the type (``owner = "Project"``, ``owner = ["Journal", "Entry"]``): the core adds the
 required reference to the owner (``owned_by``), refuses a record with none or with an owner of a type the type does not
 name, keeps a tree of one's own kind, and gives the owner's code to the key (``key = { from = "owner" }``: the root of the
 chain, NOVA-42 for a subtask) and the owner's choice to the workflow (``workflow = { id = ..., from = "owner" }``).
 Giving a record to another owner is one change on the track. ``part_of`` stays as ``owner`` and ``hidden = true``.
 
 The schema is read without a hub; the rest runs on the neutral organization (a boatyard) with a project, its epics, stories,
-bugs and subtasks, and a wiki's spaces and pages: types defined here, none of any module's."""
+bugs and subtasks, and a journal's entries: types defined here, none of any module's."""
 import tomllib
 
 import pytest
@@ -71,19 +71,19 @@ def _alone(tid: str, owner: str, wf: str = "") -> str:
 EPIC_OWN = 'workflow = { id = "issue-epic" }'
 ISSUE_TYPES = {"Epic": ("Project", EPIC_OWN), "Story": ("Epic", FOLLOWS), "Bug": ("Project", FOLLOWS),
                "Subtask": ("Story", FOLLOWS)}
-WIKI_SPACE = """id = "WikiSpace"
-label = "Wiki space"
+JOURNAL = """id = "Journal"
+label = "Journal"
 data_class = "yardwork"
 title = "{name}"
 [[field]]
 name = "name"
 required = true
 """
-WIKI_PAGE = """id = "WikiPage"
-label = "Wiki page"
+ENTRY = """id = "Entry"
+label = "Entry"
 data_class = "yardwork"
 title = "{title}"
-owner = ["WikiSpace", "WikiPage"]
+owner = ["Journal", "Entry"]
 [[field]]
 name = "title"
 required = true
@@ -182,7 +182,7 @@ def _build(h):
     def put(src, note="owned"):
         tid = tomllib.loads(src)["id"]
         h.approve(finn, "type", tid, h.propose("type", una, src, note)["version"])
-    for src in (PROJECT, ISSUE, *(_issue(t, o, "") for t, (o, _) in ISSUE_TYPES.items()), WIKI_SPACE, WIKI_PAGE, NOTE):
+    for src in (PROJECT, ISSUE, *(_issue(t, o, "") for t, (o, _) in ISSUE_TYPES.items()), JOURNAL, ENTRY, NOTE):
         put(src)
     for src in (SIMPLE, REVIEW, EPIC):
         wid = tomllib.loads(src)["id"]
@@ -249,14 +249,14 @@ def refused(src: str, *, parent: str | None = None) -> list[str]:
 
 
 def test_a_type_that_says_its_owner_has_a_required_reference_to_it():
-    rts = parse_all(Project=PROJECT, Epic=_alone("Epic", "Project"), WikiPage=WIKI_PAGE)
+    rts = parse_all(Project=PROJECT, Epic=_alone("Epic", "Project"), Entry=ENTRY)
     epic = rts["Epic"].owner
     assert epic == {"field": "owned_by", "path": "owned_by", "target": ["Project"], "hidden": False}
     f = rts["Epic"].field("owned_by")
     assert (f["type"], f["required"], f["target"], f["rel"], f["label"]) == ("reference", True, ["Project"], "owned_by", "Owner")
     assert rts["Epic"].part_of is None  # listed like any record
-    page = rts["WikiPage"].owner  # a tree: its own kind among them
-    assert page["target"] == ["WikiSpace", "WikiPage"] and rts["WikiPage"].field("owned_by")["target"] == ["WikiSpace", "WikiPage"]
+    page = rts["Entry"].owner  # a tree: its own kind among them
+    assert page["target"] == ["Journal", "Entry"] and rts["Entry"].field("owned_by")["target"] == ["Journal", "Entry"]
 
 
 def test_a_type_with_no_owner_has_no_owner_field():
@@ -313,8 +313,8 @@ def test_hidden_under_an_owner_is_the_same_as_part_of():
 
 
 def test_an_owner_may_be_its_own_kind_for_a_tree_but_not_when_hidden():
-    rt = parse_all(WikiPage=WIKI_PAGE)["WikiPage"]
-    assert "WikiPage" in rt.owner["target"] and rt.part_of is None
+    rt = parse_all(Entry=ENTRY)["Entry"]
+    assert "Entry" in rt.owner["target"] and rt.part_of is None
 
 
 def test_a_type_under_another_inherits_its_owner_and_may_narrow_it():
@@ -380,27 +380,27 @@ def test_an_owned_record_stays_listable_and_searchable(owned):
 
 def test_a_page_may_be_owned_by_a_space_or_a_page(owned):
     h = owned
-    space = make(h, "WikiSpace", {"name": "Handbook"})
-    top = make(h, "WikiPage", {"title": "Top", **under(space)})
-    sub = make(h, "WikiPage", {"title": "Sub", **under(top)})
+    space = make(h, "Journal", {"name": "Handbook"})
+    top = make(h, "Entry", {"title": "Top", **under(space)})
+    sub = make(h, "Entry", {"title": "Sub", **under(top)})
     assert h.direct_owner(sub) == ref(top) and h.owner_chain(sub) == [ref(top), ref(space)]
     assert h.owned_below(ref(space)) == [ref(top), ref(sub)]
     with pytest.raises(Invalid):
-        make(h, "WikiPage", {"title": "Loose"})
+        make(h, "Entry", {"title": "Loose"})
     with pytest.raises(Invalid):
-        make(h, "WikiPage", {"title": "Under a note", **under(make(h, "Project", {"name": "P", "code": "PRJ"}))})
+        make(h, "Entry", {"title": "Under a note", **under(make(h, "Project", {"name": "P", "code": "PRJ"}))})
 
 
 def test_a_page_is_never_owned_by_itself_or_by_what_it_owns(owned):
     h = owned
-    space = make(h, "WikiSpace", {"name": "Handbook"})
-    top = make(h, "WikiPage", {"title": "Top", **under(space)})
-    sub = make(h, "WikiPage", {"title": "Sub", **under(top)})
+    space = make(h, "Journal", {"name": "Handbook"})
+    top = make(h, "Entry", {"title": "Top", **under(space)})
+    sub = make(h, "Entry", {"title": "Sub", **under(top)})
     una = M(h, "una")
     for page, new in ((top, top), (top, sub)):
         with pytest.raises(Invalid, match="not owned by itself or by what it owns"):
             h.update_record(una, ref(page), under(new))
-    assert h.direct_owner(h.records.read("WikiPage", top["id"])) == ref(space)
+    assert h.direct_owner(h.records.read("Entry", top["id"])) == ref(space)
     assert not h.db.events.exists({"action": "record.owner_changed"})
 
 

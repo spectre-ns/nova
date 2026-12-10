@@ -4,9 +4,9 @@ the sidebar, and the state kept per browser the way the widths are, applied befo
 import json
 import re
 
-from test_module_workflows import wiki  # noqa: F401 - a fixture: dms, the wiki and their demos
-from test_web import call, server, token  # noqa: F401 - server is a fixture
-from test_wiki_editor import _chrome, _run_in_chrome  # noqa: F401
+from notes import notes  # noqa: F401 - a fixture: dms and its demo, with a few notes
+from test_web import call, server, token  # noqa: F401 - server is a fixture the notes use
+from test_page_editor import _chrome, _run_in_chrome  # noqa: F401
 from nova.web import assets
 
 
@@ -14,11 +14,11 @@ def _buttons(page):
     return {m.group(1): m.group(0) for m in re.finditer(r'<button type="button" class="pane-toggle" data-col="(\w+)"[^>]*>', page)}
 
 
-def test_each_left_pane_has_its_own_toggle_and_the_saved_state_is_drawn_before_first_paint(wiki, server):  # noqa: F811
-    hub, srv = wiki, server
-    page_ = hub.records.search("WikiPage", limit=None)[0]
+def test_each_left_pane_has_its_own_toggle_and_the_saved_state_is_drawn_before_first_paint(notes):  # noqa: F811
+    hub, srv = notes
+    page_ = hub.records.search("Document", limit=None)[0]
     sam = token(hub, "sam")
-    two = call(srv, "GET", f"/records/WikiPage/{page_['id']}", sam)[1]
+    two = call(srv, "GET", f"/records/Document/{page_['id']}", sam)[1]
     one = call(srv, "GET", "/", sam)[1]
     # a button on each pane, with its name, state, what it controls, and a tooltip; the key only on the sidebar's
     b = _buttons(two)

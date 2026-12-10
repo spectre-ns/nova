@@ -2,7 +2,7 @@
   "remark": [
     "Harbourview Family Medicine: one family clinic, a custom overlay on the base organization. It requires the clinic module",
     "(the records, workflows, agents and roles of a family medicine organization) and the correspondence module (the messages the",
-    "trades share), and the modules this clinic also runs: document control, quality (CAPA, SOPs), the organization wiki, stock and",
+    "trades share), and the modules this clinic also runs: document control, quality (CAPA, SOPs), stock and",
     "projects. What is here is this organization's own: its name and place, its calendar's hours, the booking portal, its people",
     "and its agents, and the demo data (scripts/demo.py). Another clinic is another overlay like this one, with its own name",
     "and its own choice of modules.",
@@ -21,8 +21,6 @@
     "correspondence>=1",
     "dms>=11",
     "qms>=10",
-    "wiki>=14",
-    "wiki-sop>=2",
     "inventory>=14",
     "project-management>=15"
   ],

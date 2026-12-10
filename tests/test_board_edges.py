@@ -169,7 +169,7 @@ def test_in_a_browser_a_drag_to_an_edge_s_column_opens_its_dialog_cancelling_lea
     import os
     import subprocess
     import tempfile
-    from test_wiki_editor import _chrome
+    from test_page_editor import _chrome
     from nova.web import assets
     exe = _chrome()
     if not exe:

@@ -132,7 +132,7 @@ def test_a_view_that_leads_is_of_one_record_and_is_true_or_false():
 # ------------------------------------------------------------------------------------------------- in a browser
 def _measure(page: str, width: int, script: str) -> dict:
     """The page drawn at ``width`` in headless Chrome with its own stylesheet; ``script`` returns what to read."""
-    from test_wiki_editor import _chrome
+    from test_page_editor import _chrome
     exe = _chrome()
     if not exe:
         pytest.skip("no headless Chrome here")

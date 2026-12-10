@@ -189,7 +189,7 @@
 - page: Settings > Organization (/settings/organization), scrolled to its foot; then Modules (/modules)
 - shots:
   1. The Organization page, scrolled down past its settings to "Who the organization is": Kind "medical device", Pack "medical-device, version 2", Jurisdiction "Nova Scotia, Canada", Data stays in "Canada"; under it "Its modules, and why each is here": Document control (dms), Quality (qms), Inventory, Product lifecycle (plm).
-  2. The Modules page: those four "installed, running"; Relationships and Wiki offered, "Review and install". Lower third: "You validate it for your own use." (On the Organization page, at its foot, the lower third would sit over the pack's rows.) The lower third comes down as the card comes up.
+  2. The Modules page: those four "installed, running"; Relationships offered, "Review and install". Lower third: "You validate it for your own use." (On the Organization page, at its foot, the lower third would sit over the pack's rows.) The lower third comes down as the card comes up.
   3. A closing line on a card over the page: "The same core runs an accounting office."
 - callouts:
   - [Rule] "One pack: the kind of business" on "Who the organization is"

@@ -63,8 +63,8 @@ Nova's: `overlays/` here holds examples and demos, which you can read and copy:
 
 | Overlay (in `overlays/`) | What it is |
 |---|---|
-| `harbourview` | one family clinic. It requires the `clinic` module ([clinic.md](clinic.md): visits, lab results, renewals, referrals, claims) and `correspondence`, with document control, quality, the wiki, stock and projects, and brings its own people, agents, portal, calendar and demo (`scripts/demo.py`) |
-| `openteams` | a company that builds and supports open-source software, for now with the wiki, SBIR opportunities of its own ([docs/openteams-sbir.md](openteams-sbir.md)) and the agencies they come from, its people and its SBIR analyst agent (on hosted Opus, a web agent that only drafts). Project management, document control, relationships and the GitHub connector were left out of it for now; the tests keep the organization with them (`tests/packs/openteams-full`) |
+| `harbourview` | one family clinic. It requires the `clinic` module ([clinic.md](clinic.md): visits, lab results, renewals, referrals, claims) and `correspondence`, with document control, quality, stock and projects, and brings its own people, agents, portal, calendar and demo (`scripts/demo.py`) |
+| `openteams` | a company that builds and supports open-source software, for now with SBIR opportunities of its own ([docs/openteams-sbir.md](openteams-sbir.md)) and the agencies they come from, its people and its SBIR analyst agent (on hosted Opus, a web agent that only drafts). Project management, document control, relationships and the GitHub connector were left out of it for now; the tests keep the organization with them (`tests/packs/openteams-full`) |
 | `tidewater` | one fictional accounting firm (its people, agents, portal, client numbers `TW-0001` and demo) over the accounting module (personal tax, bookkeeping, corporate year-end, GST/HST, payroll, and compilation, review and audit engagements; `docs/accounting.md`), the crm module (its clients) and the correspondence module; its agents work on the firm's own model in Canada |
 
 This is a complete overlay (`northside/pack.json`, in your own repository). `requires` lists the modules this organization
@@ -73,7 +73,7 @@ runs (id and least version), installed first, and `Patient` is a type the clinic
 ```json
 {
   "base": "base",
-  "requires": ["clinic>=1", "correspondence>=1", "wiki>=14", "crm>=14"],
+  "requires": ["clinic>=1", "correspondence>=1", "dms>=15", "crm>=14"],
   "organization": {
     "id": "northside",
     "name": "Northside Family Practice",
@@ -462,12 +462,6 @@ workflow, or whose profile has `direct_writes`; work given to it that does not l
 that would give one a write is refused the same way. Give a web agent a role that only reads, such as the SBIR analyst's in
 `overlays/openteams`.
 
-**Asking for research on a page.** The project-management module brings a worked example (research a wiki page). A wiki editor asks a question on a page
-that has no text yet. An agent with internet access (the researcher, role `project-management-researcher`, skill `project-management-research`) searches
-and reads pages for that question alone, and drafts the page with its sources and what it could not find. The person who asked
-reads the draft and opens its sources, then keeps it (the page gets the text, a note naming the agent and the date, and its
-Sources, and stays a draft) or drops it (nothing is written). A hard rule on the draft refuses a source the agent never read.
-
 What the web may be asked for: `http` and `https` only, `GET` only, and never an address on this machine or its
 network. The host is resolved and every address it has must be public (no loopback, private, link-local, CGNAT,
 multicast, reserved or cloud-metadata address, IPv4 or IPv6); this is checked again on every redirect (five at most), and
@@ -580,8 +574,8 @@ A type can extend one of the core's base types
 `"extends": "Page"` for a page of formatted text in a tree of pages), so the core's pages and every module work with it.
 
 Types under `Page` share one tree, even when each has its own data class, statuses, key and workflow. Each holds its
-place in the tree in its own `parent` field, and that field may point at any type under `Page`: a wiki page under a
-wiki page, or another kind of page under a wiki page. A reader sees a kind of page only if they may read its data class;
+place in the tree in its own `parent` field, and that field may point at any type under `Page`: a document under a
+document folder, or another kind of page under a folder. A reader sees a kind of page only if they may read its data class;
 the others are not in their tree, search, counts or links. One type gives the tree's side column (`navigator` with
 `"tops": "Spaces"`); the others say only `"navigator": { "hide": ["archived"] }`, which names their own states. A `[[Title]]`
 link in any of them finds a page of any kind, its own kind first, then the oldest. A page is laid out as a page unless
@@ -811,7 +805,7 @@ type's list, nor on the list of the type above or under it), and while they may 
 ## 5. A capability any organization can install: a module
 
 A module adds record types, views, workflows, skills and roles to whatever organization installs it. Document control,
-quality, inventory, the wiki and the CRM in `modules/` are all modules. Write one when the capability is not
+quality, inventory and the CRM in `modules/` are all modules. Write one when the capability is not
 specific to one kind of business.
 
 ```
@@ -1033,11 +1027,11 @@ module the overlay now requires, reach a hub that is running only through the st
 policy owner. A hub set up fresh has them already, because `init` does all of it.
 
 To bring a running hub up to an overlay that has gained modules and agents (the OpenTeams organization with everything on is the example: it gained
-`project-management` (as it was `wiki-epic` and `wiki-research`) and the `github` connector, and the agent `pr-reviewer`):
+`project-management` and the `github` connector, and the agent `pr-reviewer`):
 
 1. `nova overlay review --as <owner>`, then `nova overlay upgrade --as <another owner>`. Approve what it proposes in the web app, each by
    a policy owner other than the one who upgraded.
-2. For each module the hub already has that moved on (`nova module plan <id>` says; here `project-management` and `wiki`):
+2. For each module the hub already has that moved on (`nova module plan <id>` says; here `project-management`):
    `nova module review`, then `nova module upgrade` by another owner, and approve everything it proposes (for `project-management`, the
    `Issue` type and the epic view) before going on.
 3. For each module the overlay names that the hub does not have (`nova module list` shows what is installed), builds-on

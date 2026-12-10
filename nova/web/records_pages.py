@@ -502,7 +502,7 @@ class RecordPages:
         is a scheduled one on a record its ``trigger.where`` leaves out (``Engine.where_refusal``).
 
         ``walks``: True, only the work that walks this record itself and is not its type's own workflow (that one is
-        its moves): offered beside its moves, on the record (making a wiki page a controlled document); False, only
+        its moves): offered beside its moves, on the record (filling a template into a new document); False, only
         the rest (the Work tab's, so the record's page offers each once). ``kind``: the buttons' look (``secondary``)."""
         hub = self.hub
         rt = hub.record_type(rtype)
@@ -946,7 +946,7 @@ class RecordPages:
                 except Exception:  # noqa: BLE001 - no such work
                     run = None
                 return (self.run_href(run), hub.run_title(me, run), True) if run else None
-            ref = hub.mention_ref(rt, target)  # no record (a draft's text): a ref or a key (WIKI-9) still resolves
+            ref = hub.mention_ref(rt, target)  # no record (a draft's text): a ref or a key (DOC-9) still resolves
             if not ref:
                 return None
             t = ref.split("/")[0]
@@ -1657,7 +1657,7 @@ class RecordPages:
                 recs.sort(key=lambda r: schema.record_date(rt, r))
             more = False
         else:
-            # a search of a tree of kinds (the wiki's pages) takes in every kind of page the member may read, as the tree does
+            # a search of a tree of kinds (a space's pages) takes in every kind of page the member may read, as the tree does
             tree = schema.tree_base(rt) if q and not lst.active else None
             recs = keep.framed_all(hub, me, hub.search_records(me, tree.id if tree else rtype, limit=SHOWN + 1,
                                                                text=q or None, **listed))  # without what they may not read
@@ -1761,7 +1761,7 @@ class RecordPages:
 
     def _outline_page(self, req, rt, nodes: list[dict]) -> str:
         """A space type's page: its spaces as a folded tree (``outline.py``), each opening to what it holds. The button
-        at the top makes a space, in the type's own words (New wiki space), for whoever may. ``?at=Type/id`` opens
+        at the top makes a space, in the type's own words (New document space), for whoever may. ``?at=Type/id`` opens
         the tree to a record and marks it."""
         me = req["me"]
         at = req["query"].get("at") or None
@@ -3945,7 +3945,7 @@ class RecordPages:
             return f"<div class='section'><h2>{e(w['title'] or fallback)}</h2><ul class='dash-links'>{items}</ul></div>"
         if w["kind"] == "tree":
             cols = self._tree_columns(w)
-            # a reader shown one kind of page only (a wiki reader in a tree that also holds documents) sees no badges
+            # a reader shown one kind of page only (a reader of one module in a tree that also holds another's pages) sees no badges
             badges = w.get("every_kind") and len({r.get("resourceType") for _, r in w["tree"]}) > 1
             items = "".join(
                 f'<li style="--depth:{d}">{self._key_tag(w, r)}<a href="{e(self._view_href(w, r))}"'

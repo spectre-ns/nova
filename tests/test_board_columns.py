@@ -209,7 +209,7 @@ def _in_chrome(page, script):
     import os
     import subprocess
     import tempfile
-    from test_wiki_editor import _chrome
+    from test_page_editor import _chrome
     from nova.web import assets
     exe = _chrome()
     if not exe:

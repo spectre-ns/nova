@@ -3,9 +3,8 @@ their documents, parts, risk file, complaints, equipment and lots, each where th
 import re
 
 # The demo makes the modules' records itself, as a device maker keeps them: their own demos (a clinic's supply room,
-# a wound care kit, a clinic handbook) are not run beside it. The wiki is not built on: a company on this pack that runs
-# it (an overlay's choice) gets the company's pages.
-DEMO_REPLACES = ["dms", "qms", "inventory", "plm", "wiki", "wiki-sop"]
+# a wound care kit, a clinic handbook) are not run beside it.
+DEMO_REPLACES = ["dms", "qms", "inventory", "plm"]
 
 # ---- the demo
 IMPORTER = {"id": "import:device-maker", "kind": "automation", "name": "Import from the old quality system",
@@ -252,7 +251,6 @@ def demo(hub):
         _agents_work(hub)  # the agent drafts both reports
     _contain(hub, cut, parts)
     _audit_and_review(hub, docs)
-    _wiki(hub)
     _dated(hub)
 
 
@@ -469,57 +467,6 @@ def _audit_and_review(hub, docs):
     hub.create_record(hub.member("omar"), "ManagementReview", {
         "title": f"Management review, {today[:4]} {half} half", "period_through": today,
         "period_from": f"{today[:4]}-{'07' if half == 'second' else '01'}-01", "attendees": ["ruth", "omar", "kayla"]})
-
-
-def _wiki(hub):
-    """With the wiki: the company's own pages, written together and not controlled. The line clearance how-to names
-    the procedures at the bench (WI-210, TP-220) and is left unfiled: with wiki-sop, a document author makes it a
-    controlled document from its page (**Make a controlled document**)."""
-    if not hub.record_type("WikiPage"):
-        return
-    from nova.hub import member_ref
-    owners = [m["id"] for m in hub.members("person") if hub.is_policy_owner(m)]
-    hub.authz.write([("role:wiki-owner", "assignee", member_ref(m)) for m in owners]
-                    + [("role:wiki-editor", "assignee", member_ref(m["id"])) for m in hub.members("person")
-                       if m["status"] == "active"])
-
-    space = hub.create_record(IMPORTER, "WikiSpace", {"name": "Company"})
-
-    def page(title, body, parent=None, status="published", labels=()):
-        data = {"title": title, "body": body.strip(), "status": status, "keeper": owners[0], "labels": list(labels)}
-        if parent:
-            data["parent"] = {"reference": f"WikiPage/{parent['id']}"}
-        else:
-            data["owned_by"] = {"reference": f"WikiSpace/{space['id']}"}
-        return hub.create_record(IMPORTER, "WikiPage", data)
-
-    home = page("Company handbook", """
-How the company works, for everyone who works here. Start with [[Onboarding]] if you are new. A wiki page is not
-controlled: the quality manual, procedures, specifications and records are in document control, and a page that has
-to be approved is filed there (**Make a controlled document** on its page).
-""")
-    page("Onboarding", """
-1. Read the quality policy and the procedures your training plan names; your training is recorded against each.
-2. Learn [[Reporting a complaint]]: it is everyone's job.
-3. Shadow a colleague on the line for a full lot before you build one yourself.
-""", home, labels=["onboarding"])
-    page("Reporting a complaint", """
-Anyone who hears that a device did not do what it should, or that someone was hurt using one, enters it as a
-**complaint** the same day: what happened, to whom, when, and the lot or serial if known.
-
-> [!important]
-> Do not decide yourself whether it is reportable. Regulatory affairs decides that, and the deadlines run from the
-> day the company first heard of it.
-""", home, labels=["complaints"])
-    how = page("How we work", "How the line does things day to day, written together.", home, labels=["how-to"])
-    page("Line clearance", """
-Before the first unit of a lot, and between lots:
-
-1. Remove every part, label and record of the last lot from the bench.
-2. Check the flow calibrator's calibration label is in date.
-3. Check the work instruction ([[WI-210]]) and test procedure ([[TP-220]]) at the bench are the revisions in force.
-4. A second person checks the bench and signs the lot's line clearance.
-""", how, labels=["how-to", "production"])
 
 
 def _dated(hub):

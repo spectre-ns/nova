@@ -16,6 +16,7 @@ from nova.agents.runner import AgentRunner, HttpClient, Refused
 from nova import decimals, remarks
 from nova.hub import Denied, Invalid
 from nova.web.server import App, Redirect, make_handler
+from notes import notes  # noqa: F401 - a fixture
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -400,12 +401,12 @@ def test_connections_are_off_until_a_second_policy_owner_approves_on_the_page(hu
 def test_a_module_not_running_says_so_alike_on_every_page(hub, server):
     from nova import mcp
     rana = _modules(hub, server)
-    hub.db.set_setting("modules", [*hub.installed_modules(), "wiki"])  # no sealed install: never run
+    hub.db.set_setting("modules", [*hub.installed_modules(), "project-management"])  # no sealed install: never run
     hub.db.set_setting("modules_rev", "changed")
     assert "installed, not running" in call(server, "GET", "/modules", rana)[1]
-    assert "installed, not running" in call(server, "GET", "/modules/wiki", rana)[1].lower()
+    assert "installed, not running" in call(server, "GET", "/modules/project-management", rana)[1].lower()
     assert "not running" in call(server, "GET", "/settings/connections", rana)[1]
-    assert next(s for s in mcp.servers(hub) if s["id"] == "wiki")["unavailable"]
+    assert next(s for s in mcp.servers(hub) if s["id"] == "project-management")["unavailable"]
 
 
 def test_any_record_has_a_page_with_its_fields_links_history_and_signatures(hub, server):
@@ -1213,14 +1214,9 @@ def test_a_request_larger_than_any_file_is_refused_unread(hub, server):
         assert s.recv(100).split(b"\r\n", 1)[0].split(b" ")[1] == b"413"
 
 
-def test_a_wiki_page_reads_as_a_page_with_its_place_in_the_tree_and_its_links(hub, server):
-    rana, amara = token(hub, "rana"), token(hub, "dr-amara")
-    for name in ("dms", "wiki"):
-        assert call(server, "POST", f"/modules/{name}/review-code", amara)[0] == 303
-        assert call(server, "POST", "/modules", rana, form={"name": name})[0] == 303
-    for m in hub.pack.modules:
-        m.module.demo(hub)
-    pages = {p["title"]: p for p in hub.records.search("WikiPage", limit=None)}
+def test_a_page_reads_as_a_page_with_its_place_in_the_tree_and_its_links(notes):
+    hub, server = notes
+    pages = {p["title"]: p for p in hub.records.search("Note", limit=None)}
     sam = token(hub, "sam")
 
     view = call(server, "GET", "/views/base-page-tree", sam)[1]
@@ -1228,109 +1224,74 @@ def test_a_wiki_page_reads_as_a_page_with_its_place_in_the_tree_and_its_links(hu
     assert "<ul class='tree cols'>" in view and '--depth:1"' in view and "On-call guide" in view
 
     oncall = pages["On-call guide"]
-    page = call(server, "GET", f"/records/WikiPage/{oncall['id']}", sam)[1]
+    page = call(server, "GET", f"/records/Note/{oncall['id']}", sam)[1]
     assert '<div class="prose">' in page and '<h2 id="s-evenings-and-weekends">' in page
     assert "<blockquote>" in page and 'class="mention"' in page          # the link to the controlled document
-    assert f'href="/records/WikiPage/{pages["Clinic handbook"]["id"]}"' in page  # its parent, in the breadcrumbs
+    assert f'href="/records/Note/{pages["Clinic handbook"]["id"]}"' in page  # its parent, in the breadcrumbs
     # a page: its text leads, under one bar of what it is and what can be done; no side column, no form until Edit
     assert '<div class="page-bar">' in page and '<article class="page-body"' in page and 'class="issue-side"' not in page
-    assert 'href="/records/WikiPage/' + oncall["id"] + '?edit=1#edit"' in page and 'class="markdown"' not in page
-    editing = call(server, "GET", f"/records/WikiPage/{oncall['id']}?edit=1", sam)[1]
-    assert '<form method="post" action="/records/WikiPage/' + oncall["id"] + '/edit" class="page-edit" id="edit">' in editing
+    assert 'href="/records/Note/' + oncall["id"] + '?edit=1#edit"' in page and 'class="markdown"' not in page
+    editing = call(server, "GET", f"/records/Note/{oncall['id']}?edit=1", sam)[1]
+    assert '<form method="post" action="/records/Note/' + oncall["id"] + '/edit" class="page-edit" id="edit">' in editing
     assert 'class="markdown"' in editing and '<article class="page-body">' not in editing   # edited where it is read
     assert "Editing</span>" in editing and ">Cancel</a><button class=\"primary\">Save</button>" in editing
     assert '<h1 class=visually-hidden>' in editing                                     # the title is the title field
-    assert f'<option value="WikiPage/{oncall["id"]}"' not in page  # not offered as its own parent
+    assert f'<option value="Note/{oncall["id"]}"' not in page  # not offered as its own parent
 
     # a page written with HTML in it shows the HTML as text; a page under it starts from "Add a page under this one"
-    code, _ = call(server, "POST", "/records/WikiPage", sam, form={
+    code, _ = call(server, "POST", "/records/Note", sam, form={
         "title": "Scratch", "body": "<script>alert(1)</script> see [[Nowhere]] and [[On-call guide]]",
-        "parent": f"WikiPage/{oncall['id']}"})
+        "parent": f"Note/{oncall['id']}"})
     assert code == 303
-    new = next(p for p in hub.records.search("WikiPage", limit=None) if p["title"] == "Scratch")
-    page = call(server, "GET", f"/records/WikiPage/{new['id']}", sam)[1]
+    new = next(p for p in hub.records.search("Note", limit=None) if p["title"] == "Scratch")
+    page = call(server, "GET", f"/records/Note/{new['id']}", sam)[1]
     assert "<script>alert(1)" not in page and "&lt;script&gt;alert(1)" in page
     assert 'class="mention missing"' in page and "Nowhere" in page
-    form = call(server, "GET", f"/records/WikiPage/new?parent=WikiPage/{oncall['id']}", sam)[1]
-    assert f'value="WikiPage/{oncall["id"]}" selected' in form
-    under = call(server, "GET", f"/records/WikiPage/{oncall['id']}", sam)[1]
-    assert "Scratch" in under and "Add a wiki page under this one" in under
-    links = call(server, "GET", f"/records/WikiPage/{oncall['id']}?tab=links", sam)[1]
-    assert f"/records/WikiPage/{new['id']}" in links and "mentions" in links
+    form = call(server, "GET", f"/records/Note/new?parent=Note/{oncall['id']}", sam)[1]
+    assert f'value="Note/{oncall["id"]}" selected' in form
+    under = call(server, "GET", f"/records/Note/{oncall['id']}", sam)[1]
+    under_nav = re.search(r'<nav class="subnav".*?</nav>', under, re.S).group(0)   # the tree beside it draws what is under it
+    assert "Scratch" in under_nav and f'href="/records/Note/new?owned_by=Note/{oncall["id"]}" data-modal>New note</a>' in under_nav
+    links = call(server, "GET", f"/records/Note/{oncall['id']}?tab=links", sam)[1]
+    assert f"/records/Note/{new['id']}" in links and "mentions" in links
 
 
-def test_the_wiki_names_each_check_offers_records_to_link_and_files_a_page_from_the_page_itself(hub, server):
-    """A table of the wiki's checks names the page, who holds each and when it is due (the Wiki view that showed it was removed in wiki 15); the link box offers records of any
-    kind the member may read, by their number or words; and the work that walks a page (Make a controlled document)
-    is on the page beside its own moves, not only on its Work tab."""
-    from nova import clock
-    from nova.web.holder import holder
-    rana, amara = token(hub, "rana"), token(hub, "dr-amara")
-    for name in ("dms", "wiki", "wiki-sop"):
-        assert call(server, "POST", f"/modules/{name}/review-code", amara)[0] == 303
-        assert call(server, "POST", "/modules", rana, form={"name": name})[0] == 303
-    for m in hub.pack.modules:
-        m.module.demo(hub)
-    pages = {p["title"]: p for p in hub.records.search("WikiPage", limit=None)}
+def test_the_link_box_offers_records_to_link_by_their_number_or_words(notes):
+    """The link box offers records of any kind the member may read, by their number or words."""
+    hub, server = notes
     sam = token(hub, "sam")
-
-    booking = pages["Booking rules"]
-    run = next(r for r in hub.engine.runs() if r["workflow_id"] == "wiki-check")
-    it = hub.db.items.get(item_for(hub, run, "check"))
-    from nova import views as viewmod
-    waiting = viewmod.parse(viewmod.to_text({"id": "test-checks", "title": "Checks", "widget": [
-        {"kind": "table", "source": "items", "title": "Pages waiting for a check", "workflow": "wiki-check",
-         "status": ["open", "claimed"], "columns": [{"label": "Page", "path": "record"},
-                                                    {"label": "Held by", "path": "held_by"},
-                                                    {"label": "Due", "path": "due_at"}]}]}), hub)
-    rows = viewmod.compute(hub, M(hub, "sam"), waiting)[0]["rows"]   # the check is a row: its page, its holder, its date
-    assert [r["record"] for r in rows] == [f"WikiPage/{booking['id']}"]
-    held = holder(it)["member"]
-    assert rows[0]["held_by"] == held and rows[0]["role"] == it["role"] and rows[0]["due_at"] == it["due_at"]
+    oncall = next(p for p in hub.records.search("Note", limit=None) if p["title"] == "On-call guide")
     # the link box: a controlled document by its number, first, as it was named; records by their words
-    oncall = pages["On-call guide"]
     sop = next(r for r in hub.records.search("Document") if r.get("number") == "SOP-014")
-    got = json.loads(call(server, "GET", "/api/links/suggest?type=WikiPage&q=sop-014", sam)[1])["records"]
+    got = json.loads(call(server, "GET", "/api/links/suggest?type=Note&q=sop-014", sam)[1])["records"]
     assert got[0] == {"target": "SOP-014", "words": hub.short_title(sop),
                       "about": f"Controlled document · SOP-014 · {sop['meta']['key']}"}
     # a number begun offers what it starts first, as it would be named (SOP-01 for SOP-014), then records by words
-    got = json.loads(call(server, "GET", "/api/links/suggest?type=WikiPage&q=sop-01", sam)[1])["records"]
+    got = json.loads(call(server, "GET", "/api/links/suggest?type=Note&q=sop-01", sam)[1])["records"]
     assert got[0]["target"] == "SOP-014" and got[0]["words"] == hub.short_title(sop)
     words = sop["title"].split()[0]
-    got = json.loads(call(server, "GET", f"/api/links/suggest?type=WikiPage&q={urllib.parse.quote(words)}", sam)[1])
+    got = json.loads(call(server, "GET", f"/api/links/suggest?type=Note&q={urllib.parse.quote(words)}", sam)[1])
     assert {"target": hub.short_title(sop), "words": hub.short_title(sop)} in [  # a page is linked by its title
         {k: r[k] for k in ("target", "words")} for r in got["records"]]
-    assert all(not r["target"].startswith("WIKI") for r in got["records"])  # its own pages: by title, from the page
-    assert json.loads(call(server, "GET", "/api/links/suggest?type=WikiPage&q=sop-014",
+    assert all(not r["target"].startswith("NTE") for r in got["records"])  # its own pages: by title, from the page
+    assert json.loads(call(server, "GET", "/api/links/suggest?type=Note&q=sop-014",
                            token(hub, "scribe-agent"))[1])["records"] == []  # may not read documents
-    editing = call(server, "GET", f"/records/WikiPage/{oncall['id']}?edit=1", sam)[1]
-    assert 'class="markdown" rows="16" aria-describedby="md-body-help" data-type="WikiPage"' in editing
+    editing = call(server, "GET", f"/records/Note/{oncall['id']}?edit=1", sam)[1]
+    assert 'class="markdown" rows="16" aria-describedby="md-body-help" data-type="Note"' in editing
     assert "any record with its key or number ([[DOC-7]])" in editing
 
-    # a document author files a page from the page: beside its moves, and not again on its Work tab
-    june = next(m for m in hub.members("person") if "document-author" in m["roles"])
-    page = call(server, "GET", f"/records/WikiPage/{oncall['id']}", token(hub, june["id"]))[1]
-    acts = re.search(r'<span class="wfs-starts"[^>]*>(.*?)</span><a class="btn subtle wfs-view"', page, re.S)  # on the workflow strip
-    assert acts and 'href="/start/wiki-sop-file?record=' in acts.group(1) and "Make a controlled document" in acts.group(1)
-    work = call(server, "GET", f"/records/WikiPage/{oncall['id']}?tab=work", token(hub, june["id"]))[1]
-    assert work.count('href="/start/wiki-sop-file?record=') == 1
 
-
-def test_formatted_text_starts_its_editor_from_the_servers_own_safe_rendering(hub, server):
-    rana, amara = token(hub, "rana"), token(hub, "dr-amara")
-    for name in ("dms", "wiki"):
-        assert call(server, "POST", f"/modules/{name}/review-code", amara)[0] == 303
-        assert call(server, "POST", "/modules", rana, form={"name": name})[0] == 303
-    for m in hub.pack.modules:
-        m.module.demo(hub)
+def test_formatted_text_starts_its_editor_from_the_servers_own_safe_rendering(notes):
+    hub, server = notes
+    amara = token(hub, "dr-amara")
     sam = token(hub, "sam")
-    oncall = next(p for p in hub.records.search("WikiPage", limit=None) if p["title"] == "On-call guide")
-    code, _ = call(server, "POST", "/records/WikiPage", sam, form={
+    oncall = next(p for p in hub.records.search("Note", limit=None) if p["title"] == "On-call guide")
+    code, _ = call(server, "POST", "/records/Note", sam, form={
         "title": "Editor start", "body": "**Hi** <img src=x onerror=alert(1)> [[On-call guide]] [[Nowhere]]",
-        "parent": f"WikiPage/{oncall['id']}"})
+        "parent": f"Note/{oncall['id']}"})
     assert code == 303
-    new = next(p for p in hub.records.search("WikiPage", limit=None) if p["title"] == "Editor start")
-    page = call(server, "GET", f"/records/WikiPage/{new['id']}?edit=1", sam)[1]
+    new = next(p for p in hub.records.search("Note", limit=None) if p["title"] == "Editor start")
+    page = call(server, "GET", f"/records/Note/{new['id']}?edit=1", sam)[1]
     start = re.search(r'<template class="md-start" data-for="md-body">(.*?)</template>', page, re.S)
     assert start, "a formatted-text field carries its start for the editor"
     assert "<strong>Hi</strong>" in start.group(1) and "<img" not in start.group(1)
@@ -1367,45 +1328,41 @@ def test_the_member_menu_and_settings(hub, server):
     assert any("member.preferences_set" in ev.values() for ev in hub.track.list(actor="sam"))
 
 
-def test_a_wiki_has_a_second_column_of_spaces_and_the_open_spaces_page_tree(hub, server):
-    rana, amara = token(hub, "rana"), token(hub, "dr-amara")
-    for name in ("dms", "wiki"):
-        assert call(server, "POST", f"/modules/{name}/review-code", amara)[0] == 303
-        assert call(server, "POST", "/modules", rana, form={"name": name})[0] == 303
-    for m in hub.pack.modules:
-        m.module.demo(hub)
+def test_a_kind_of_page_has_a_second_column_of_spaces_and_the_open_spaces_page_tree(notes):
+    hub, server = notes
+    amara = token(hub, "dr-amara")
     sam = token(hub, "sam")
-    pages = {p["title"]: p for p in hub.records.search("WikiPage", limit=None)}
+    pages = {p["title"]: p for p in hub.records.search("Note", limit=None)}
     hand, oncall = pages["Clinic handbook"], pages["On-call guide"]
     # a second space, and an archived page in the first
-    meetings = hub.create_record(hub.member("sam"), "WikiSpace", {"name": "Meetings"})
-    for form in ({"title": "Meetings", "body": "notes", "owned_by": f"WikiSpace/{meetings['id']}"},
-                 {"title": "Old rota", "body": "x", "parent": f"WikiPage/{hand['id']}"}):
-        assert call(server, "POST", "/records/WikiPage", sam, form=form)[0] == 303
-    old = next(p for p in hub.records.search("WikiPage", limit=None) if p["title"] == "Old rota")
-    hub.update_record(hub.member("sam"), f"WikiPage/{old['id']}", {**old, "status": "archived"})
+    meetings = hub.create_record(hub.member("sam"), "Notebook", {"name": "Meetings"})
+    for form in ({"title": "Meetings", "body": "notes", "owned_by": f"Notebook/{meetings['id']}"},
+                 {"title": "Old rota", "body": "x", "parent": f"Note/{hand['id']}"}):
+        assert call(server, "POST", "/records/Note", sam, form=form)[0] == 303
+    old = next(p for p in hub.records.search("Note", limit=None) if p["title"] == "Old rota")
+    hub.update_record(hub.member("sam"), f"Note/{old['id']}", {**old, "status": "archived"})
 
-    page = call(server, "GET", f"/records/WikiPage/{oncall['id']}", sam)[1]
+    page = call(server, "GET", f"/records/Note/{oncall['id']}", sam)[1]
     nav = re.search(r'<nav class="subnav".*?</nav>', page, re.S).group(0)
-    assert 'class="shell has-subnav"' in page and 'aria-label="Spaces and pages"' in nav
+    assert 'class="shell has-subnav"' in page and 'aria-label="Notebooks and pages"' in nav
     title = lambda t: f'<span class="ot-title">{t}</span>'
     assert title("Clinic") in nav and title("Meetings") in nav and title("IT") in nav            # every space
-    assert re.search(rf'href="/records/WikiPage/{oncall["id"]}"[^>]* aria-current=page>', nav)  # this page, in its space's tree
+    assert re.search(rf'href="/records/Note/{oncall["id"]}"[^>]* aria-current=page>', nav)  # this page, in its space's tree
     assert '<ul class="ot-list ot-top"' in nav and 'aria-label="Add to Clinic"' in nav and "pagetree" not in nav
     # a page with pages under it is listed by its title, folded or not: only what is under it folds away
     how = pages["How we work"]
-    folded = nav.split(f'<details data-id="WikiPage/{how["id"]}"', 1)[1].split('</ul></details><details class="menu-pop ot-add">', 1)[0]
+    folded = nav.split(f'<details data-id="Note/{how["id"]}"', 1)[1].split('</ul></details><details class="menu-pop ot-add">', 1)[0]
     assert re.search(r'<summary class="ot-row">.*?<span class="ot-title">How we work</span>', folded, re.S)
     assert title("Hand hygiene") in folded.split("</summary>", 1)[1]
     # the key comes before the title, as in the outline, so a page can still be told apart and found again; a space has none
     assert re.search(r'<span class="key">[A-Z]+-\d+</span> <span class="ot-title">How we work</span>', nav)
     assert not any('class="key' in a for a in re.findall(r'<a class="ot-name ot-space".*?</a>', nav, re.S))
     assert "Old rota" not in nav                                              # archived pages are left out
-    archived = call(server, "GET", f"/records/WikiPage/{old['id']}", sam)[1]  # unless it is the one open
+    archived = call(server, "GET", f"/records/Note/{old['id']}", sam)[1]  # unless it is the one open
     assert re.search(r'aria-current=page>.*?<span class="key">[A-Z]+-\d+</span> <span class="ot-title">Old rota</span>',
                      re.search(r'<nav class="subnav".*?</nav>', archived, re.S).group(0), re.S)
-    # the list of pages and the wiki's home show the spaces too; a type without a navigator has none
-    assert '<nav class="subnav"' in call(server, "GET", "/records/WikiPage", sam)[1]
+    # the list of pages and the tree view show the spaces too; a type without a navigator has none
+    assert '<nav class="subnav"' in call(server, "GET", "/records/Note", sam)[1]
     assert '<nav class="subnav"' in call(server, "GET", "/views/base-page-tree", sam)[1]
     assert '<nav class="subnav"' in call(server, "GET", "/records/Document", amara)[1]  # a document is a page: the tree's
     # the columns can be resized: a handle on each border (the sidebar's, and the navigator's when there is one)

@@ -183,7 +183,7 @@ def test_a_folder_whose_document_has_its_own_work_open_is_not_moved_into_a_templ
     assert h.package_of(read(h, ref(d))).ref == t["template"]
 
 
-def test_a_document_or_folder_may_be_kept_in_a_template_and_a_package_but_not_a_wiki_page(dms):
+def test_a_document_or_folder_may_be_kept_in_a_template_and_a_package(dms):
     h = dms
     t = proposal_template(h)
     assert h.owner_chain(read(h, t["annex"]))[-1].startswith("DocumentSpace/")

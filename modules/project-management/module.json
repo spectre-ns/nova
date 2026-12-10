@@ -5,9 +5,8 @@
     "from To do to Done on its own page, each move validated, in the History, and in its assignee's inbox. A project's code",
     "starts its issues' keys (WEB-12), and its workflow is the one they walk: a simple one, or one with a review done by",
     "someone other than whoever did the work. Components sort issues, releases gather them and are signed by the project",
-    "lead once nothing in them is open, and a work log adds hours to its issue. It also carries an epic from a wiki page",
-    "(\"Plan an epic from this page\") and the research of a draft wiki page by an agent with internet access (they were the",
-    "modules wiki-epic and wiki-research, which are folded in here and need the wiki, which this module therefore requires).",
+    "lead once nothing in them is open, and a work log adds hours to its issue. An epic may name the page, document or record it was",
+    "planned from (Planned from), which the agent that drafts its stories reads.",
     "Who owns what: an epic and a bug or a task is a project's, a story is an epic's and a subtask is a story's (the core's",
     "owner), each issue keyed by its root project's code.",
     "",
@@ -43,7 +42,7 @@
       " told once when someone else moves, comments on or changes it. The boards (a project's, a sprint's) have quick",
       " filters: Mine, Unassigned, Bugs, Overdue.",
       "5: The roadmap: epics (now with a start date), sprints and releases drawn over time, a band for each project. An issue",
-      " may be part of any other issue, at any depth (the one tree of its family, as a wiki's pages are): a bug under a story",
+      " may be part of any other issue, at any depth (the one tree of its family, as a document folder's contents are): a bug under a story",
       " under a task under an epic, an epic under an epic; never under itself or under one below it. A subtask still has one.",
       "6: Calmer to use. A reference is held as {reference} whoever writes it, so hours, breakdowns and \"add under this one\" work",
       " on an issue made in the browser. An issue's lozenge is its own status; helper work (triage, notes) shows apart. Keys",
@@ -85,8 +84,10 @@
     "requires_core": "1.12",
     "id": "project-management",
     "name": "Project management",
-    "version": "15",
+    "version": "16",
     "changes": [
+      "Version 16: the wiki module is gone, and with it what this module did for it. The workflows project-management-epic-plan (\"Plan an epic from this page\") and project-management-research-page, the role project-management-researcher and the skill project-management-research are removed, and the module no longer requires the wiki. An epic is made as any issue is, from its project; its Planned from field still takes any page, document or record (a released controlled document, say), and the agent that drafts its stories still reads that record when its reader may read it, so nothing about the epics you have changes. The project assistant role no longer reads the wiki's data class: where the epic is planned from a document, give the agent a grant that reads the document's class. Epics already made from a wiki page keep their Planned from link as it was.",
+      "",
       "Version 15: the module is project-management, the old projects with the wiki-epic and wiki-research modules folded",
       "in and its ids renamed to carry the module's name (workflows, views, skills, actions, roles and data classes",
       "begin project-management; the roles are project-management-lead, -admin, -member, -assistant and -researcher, the data classes",
@@ -101,10 +102,9 @@
       "story under a kind that cannot own it goes to the closest owner that can, said on its History) and each component, release",
       "and sprint's Project into its owner.",
       "",
-      "Plan an epic from a wiki page (project-management-epic-plan) and research a draft wiki page (project-management-research-page,",
-      "role project-management-researcher, skill project-management-research) are part of this module: the project assistant role",
-      "reads the wiki class so the agent that drafts an epic's stories can read the page it was planned from (this grant is class-wide:",
-      "give that role to an agent only where the wiki holds nothing it should not read).",
+      "Planning an epic from a wiki page (project-management-epic-plan) and researching a draft wiki page (project-management-research-page,",
+      "role project-management-researcher, skill project-management-research) are part of this module as it was folded together; they are",
+      "taken out with the wiki, in version 16.",
       "",
       "Before version 15 (the module was called projects):",
       "",
@@ -175,7 +175,7 @@
       "by issue count and by story points, counting every issue under it at every level, as its counts, charts and outline do.",
       "The outline lists each issue's key and title with its status, assignee and story points lined up under named columns,",
       "offers \"Add a story\" (the usual create screen, with the epic as its parent and its project filled in; you make it) and",
-      "says \"No stories yet. Plan them from a page, or add one.\" when the epic has none. Its \"By status\" and \"Points by status\"",
+      "says \"No stories yet. Draft them from the epic, or add one.\" when the epic has none. Its \"By status\" and \"Points by status\"",
       "charts list the states in the same order, the workflow's. A card on a project's board and a row of its backlog end with",
       "what the issue is part of (a story's epic, a task's story), by key and title. The roadmap's epic bars are drawn faint",
       "with the share that is done solid, and say \"4 of 9 done\" (issues under the epic at every level that are done, of those not",
@@ -216,8 +216,7 @@
       "(``event.by_workflow``) and says a check's own sentence (contract 1.11).",
       "Versions approved before keep running as they were."
     ],
-    "summary": "Projects and their issues: keys per project, a workflow each project picks, sprints, releases, work logs, agents that triage and draft, epics planned from wiki pages and wiki pages researched on the web.",
-    "requires": ["wiki"],
+    "summary": "Projects and their issues: keys per project, a workflow each project picks, sprints, releases, work logs, agents that triage and draft, epics drafted into stories from the page or document they name.",
     "shortcuts": ["Project", "Sprint", "Epic", "Story", "Bug", "ProjectTask", "Release"]
   },
   "roles": [
@@ -240,11 +239,6 @@
       "id": "project-management-assistant",
       "name": "Project assistant",
       "description": "Reads new issues and suggests how to file them, drafts the stories of an epic and the notes of a release, for a project lead to accept. Reads; writes nothing. An agent may hold it."
-    },
-    {
-      "id": "project-management-researcher",
-      "name": "Project researcher",
-      "description": "For the agent that researches a page's question on the web and drafts the page. Reads nothing in Nova but the question it is given and writes nothing: a person reads its draft and decides. Give it only to an agent with internet access, never to a person's account."
     }
   ],
   "data_classes": [
@@ -278,12 +272,8 @@
       "write": ["project-management"]
     },
     "project-management-assistant": {
-      "remark": "reads what it suggests from (and the wiki page an epic was planned from); holds no write, so an agent with it changes no record",
-      "read": ["project-management", "project-management-work", "wiki"]
-    },
-    "project-management-researcher": {
-      "remark": "no data class: the step reads the question it is asked, and nothing else",
-      "read": []
+      "remark": "reads what it suggests from; holds no write, so an agent with it changes no record",
+      "read": ["project-management", "project-management-work"]
     }
   }
 }

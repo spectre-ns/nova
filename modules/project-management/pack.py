@@ -1269,8 +1269,6 @@ CHECKS = {"project-management.one-active-sprint": check_one_active_sprint, "proj
           "project-management.same-project": check_same_project}
 WRITES = {"project-management.release-notes": release_move_writes}
 UPGRADES = {"project-management-15-owners": upgrade_owners, EPIC_WORKFLOW: upgrade_epic_workflow}
-ACTIONS.update(lib.research.ACTIONS)   # noqa: F821 - the code folded in from wiki-research and wiki-epic, run first (lib/)
-ACTIONS.update(lib.epic_plan.ACTIONS)   # noqa: F821
 
 
 # ---------------------------------------------------------------------------------------------------------- guards
@@ -1383,7 +1381,6 @@ def guard_work(values, ctx):
 GUARDS = {"project-management-triage": guard_triage, "project-management-breakdown": guard_breakdown,
           "project-management-release-notes": guard_release_notes, "project-management-sprint-summary": guard_sprint_summary,
           "project-management-work": guard_work}
-GUARDS.update(lib.research.GUARDS)   # noqa: F821
 
 
 # ------------------------------------------------------------------------------------------------------ stand-ins
@@ -1556,7 +1553,6 @@ def standin_sprint_summary(ctx):
 STANDINS = {"project-management-triage": standin_triage, "project-management-breakdown": standin_breakdown,
             "project-management-release-notes": standin_release_notes, "project-management-work": standin_work,
             "project-management-sprint-summary": standin_sprint_summary}
-STANDINS.update(lib.research.STANDINS)   # noqa: F821
 
 
 # ---------------------------------------------------------------------------------------------------- the demo

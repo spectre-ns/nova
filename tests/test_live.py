@@ -8,7 +8,11 @@ from conftest import M, snapshot_onto
 from nova import ot
 from nova.hub import Denied, Invalid, member_ref
 from nova.live import Live, word_diff
-from test_rules import _type, install
+from notes import build as notes_build, named
+
+
+def _type(hub, src, tid):
+    hub.approve(M(hub, "dr-amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
 
 
 class Clock:
@@ -20,27 +24,21 @@ class Clock:
 
 
 @pytest.fixture
-def wiki(hub):
-    snapshot_onto(hub, "live:wiki", _wiki, modules=["wiki"])
+def notes(hub):
+    snapshot_onto(hub, "live:notes", notes_build, modules=["dms"])
     return hub
 
 
-def _wiki(hub):
-    install(hub, "wiki")
-    for m in hub.pack.modules:
-        m.module.demo(hub)
-
-
 @pytest.fixture
-def live(wiki):
-    lv = Live(wiki, clock=Clock())
-    wiki._live = lv
+def live(notes):
+    lv = Live(notes, clock=Clock())
+    notes._live = lv
     return lv
 
 
 def _page(hub, title):
-    rec = next(p for p in hub.records.search("WikiPage", limit=None) if p["title"] == title)
-    return f"WikiPage/{rec['id']}", rec
+    rec = named(hub, title)
+    return f"Note/{rec['id']}", rec
 
 
 def ins(text, at, words):
@@ -74,7 +72,7 @@ def test_two_editors_type_at_once_and_the_saved_version_names_both(live):
     assert live.session(ref, "body") is None
     after = hub.records.read(*ref.split("/"))
     assert after["body"] == s["text"]
-    v = hub.db.record_versions.find_one({"type": "WikiPage", "id": rec["id"]}, sort=[("version", -1)])
+    v = hub.db.record_versions.find_one({"type": "Note", "id": rec["id"]}, sort=[("version", -1)])
     assert v["comment"].startswith("Edited by ") and set(v["authors"]) == {"jo", "noor"}
     assert {"jo", "noor"} <= hub.revision_authors(ref)
 
@@ -94,7 +92,7 @@ def test_a_grant_taken_away_mid_session_stops_the_next_change(live):
     ref, _ = _page(hub, "Onboarding")
     st = live.join(jo, ref, "body")
     live.submit(jo, ref, "body", "jo-g-00001", 0, ins(st["text"], 0, "A"))
-    hub.authz.delete([("role:wiki-editor", "assignee", member_ref("jo"))])
+    hub.authz.delete([("role:document-author", "assignee", member_ref("jo"))])
     with pytest.raises(Denied):
         live.submit(jo, ref, "body", "jo-g-00002", 1, ins("A" + st["text"], 0, "B"))
     assert live.session(ref, "body")["text"] == "A" + st["text"]
@@ -103,7 +101,7 @@ def test_a_grant_taken_away_mid_session_stops_the_next_change(live):
 def test_a_reader_watches_and_a_locked_record_is_not_edited_live(live):
     hub = live.hub
     ref, _ = _page(hub, "On-call guide")
-    hub.authz.delete([("role:wiki-editor", "assignee", member_ref("jo"))])
+    hub.authz.delete([("role:document-author", "assignee", member_ref("jo"))])
     watch = live.join(M(hub, "jo"), ref, "body")
     assert watch["mode"] == "watch" and "not change" in watch["why"]
     with pytest.raises(Denied):
@@ -172,7 +170,7 @@ def test_comments_anchor_reply_resolve_and_mention(live):
     assert any(i["output"]["about"] == ref for i in hub.engine.inbox(M(hub, "noor")))  # a notice, like other work
     live.reply(M(hub, "noor"), ref, c["id"], "Yes.")
     with pytest.raises(Denied):  # a reader who did not write it does not resolve it
-        hub.authz.delete([("role:wiki-editor", "assignee", member_ref("sam"))])
+        hub.authz.delete([("role:document-author", "assignee", member_ref("sam"))])
         live.resolve(M(hub, "sam"), ref, c["id"])
     assert live.resolve(jo, ref, c["id"])["resolved"] is True
     assert live.anchored(c, "carries the on-call phone from 17:00 to 08:00, and all weekend")
@@ -184,10 +182,10 @@ def test_restore_makes_a_new_version_and_a_word_diff_shows_the_change(live):
     ref, rec = _page(hub, "Backups")
     old = rec["body"]
     hub.update_record(sam, ref, {"body": old + "\n\nNew line."})
-    v1 = hub.db.record_versions.find_one({"type": "WikiPage", "id": rec["id"]}, sort=[("version", 1)])["version"]
+    v1 = hub.db.record_versions.find_one({"type": "Note", "id": rec["id"]}, sort=[("version", 1)])["version"]
     after = live.restore(sam, ref, v1)
     assert after["body"] == old
-    last = hub.db.record_versions.find_one({"type": "WikiPage", "id": rec["id"]}, sort=[("version", -1)])
+    last = hub.db.record_versions.find_one({"type": "Note", "id": rec["id"]}, sort=[("version", -1)])
     assert last["comment"] == f"Restored version {v1}"
     assert word_diff("call the patient today", "call the patient the same day") == [
         ("same", "call the patient "), ("del", "today"), ("ins", "the same day")]
@@ -198,15 +196,15 @@ def test_restore_makes_a_new_version_and_a_word_diff_shows_the_change(live):
 
 # ------------------------------------------------------------------ an agent is given a kept-outside page framed
 def _outside_page(hub, title="On-call guide"):
-    """A wiki page marked as made of an agent's words written after it read the web, and an agent that may read it."""
+    """A note marked as made of an agent's words written after it read the web, and an agent that may read it."""
     from nova import keep
     from nova.hub import member_ref
     ref, rec = _page(hub, title)
     keep.mark_kept(hub, ref, by="researcher", outside=True)
     agent = "scribe-agent"
-    hub.authz.write([("role:wiki-editor", "assignee", member_ref(agent))])  # it may write: only the frame stops it
+    hub.authz.write([("role:document-author", "assignee", member_ref(agent))])  # it may write: only the frame stops it
     hub.db.members.update({"_id": agent}, {"$set": {"profile.direct_writes": True}})  # an approved profile
-    assert hub.may_write(M(hub, agent), "WikiPage")
+    assert hub.may_write(M(hub, agent), "Note")
     return ref, rec, M(hub, agent)
 
 
@@ -313,7 +311,7 @@ def test_an_agent_is_given_the_quote_of_a_comment_on_a_kept_outside_page_framed_
 
 LEAFLET = '''id = "Leaflet"
 key = "LFT"
-data_class = "wiki"
+data_class = "documents"
 title = "{title}"
 [keep]
 text = "text"
@@ -353,7 +351,7 @@ def test_the_version_in_use_the_diff_since_it_and_the_resource_read_frame_a_kept
     hub = live.hub
     _type(hub, LEAFLET, "Leaflet")
     jo, scribe = M(hub, "jo"), M(hub, "scribe-agent")
-    hub.authz.write([("role:wiki-reader", "assignee", member_ref("scribe-agent"))])
+    hub.authz.write([("role:document-author", "assignee", member_ref("scribe-agent"))])
     ref = f"Leaflet/{hub.create_record(jo, 'Leaflet', {'title': 'Wash', 'text': 'Wash your hands'})['id']}"
     hub.update_record(jo, ref, {"status": "approved"})
     hub.update_record(jo, ref, {"status": "draft"})
@@ -379,7 +377,7 @@ def test_a_view_lists_a_kept_outside_page_framed_for_an_agent_and_as_written_for
     from nova import views
     hub = live.hub
     ref, rec, scribe = _outside_page(hub)
-    w = {"source": "records", "type": "WikiPage", "where": None, "kind": "table"}
+    w = {"source": "records", "type": "Note", "where": None, "kind": "table"}
     mine = {f"{r['resourceType']}/{r['id']}": r for r in views.rows_for(hub, scribe, w)[0]}
     theirs = {f"{r['resourceType']}/{r['id']}": r for r in views.rows_for(hub, M(hub, "jo"), w)[0]}
     assert mine[ref]["body"].startswith(FRAME) and theirs[ref]["body"] == rec["body"]

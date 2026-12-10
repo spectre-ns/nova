@@ -7,16 +7,11 @@ answer), checking (a signed decision), finished. The type's own moves ask for ho
 on, so a refused move can be shown.
 """
 
-from pathlib import Path
-
 import pytest
 
 from conftest import M, item_for
-from nova import remarks, web_access
+from nova import web_access
 from nova.following import following_of
-from test_wiki_research import firm, internet, pack_dir, researched  # noqa: F401 - fixtures of the page-research firm
-
-ROOT = Path(__file__).parent.parent
 
 CHORE = '''id = "Chore"
 data_class = "clinic-visits"
@@ -538,44 +533,6 @@ def test_a_signed_move_has_its_code_too(chores, monkeypatch):
     monkeypatch.setattr(hub.engine, "_signed_move", lambda wrun, move: ("chore", "working", "I started it"))
     said = _said(hub, _go(hub, ref, "working"))
     assert said["advanced"] is False and said["code"] == "signed" and "signed" in said["why"]
-
-
-# ------------------------------------------- the real predicate, joined to the action on a real outside-work workflow
-def _draft_decision_hub(firm, internet):
-    """The firm with the wiki and project-management: a page, the research agent's draft written from the web, and the
-    page's type walked by ``project-management-research-page`` itself (as a type's own workflow is what ``record.advance`` finds the
-    work of). Nothing of the check is stubbed: the workflow, the agent's role and the internet table are the module's."""
-    hub = firm
-    ref, run_id = researched(hub)
-    lee = hub.member("lee")
-    data = remarks.loads((ROOT / "modules" / "wiki" / "types" / "WikiPage.json").read_text())
-    assert data["workflow"] == {"id": "wiki-check", "when": "record.status == 'needs-check'"}
-    data["workflow"] = {"id": "project-management-research-page"}
-    swapped = remarks.dumps(data)
-    row = hub.propose("type", hub.member("kim"), swapped, "walked by the research flow")
-    hub.approve(lee, "type", "WikiPage", row["version"])
-    return hub, ref, run_id
-
-
-def test_the_work_that_decides_on_an_outside_draft_is_not_taken_by_the_real_predicate(firm, internet):
-    hub, ref, run_id = _draft_decision_hub(firm, internet)
-    walked = hub.engine.run(run_id)
-    approve = hub.workflow("project-management-research-page")[0].step("approve")
-    draft = hub.workflow("project-management-research-page")[0].step("draft")
-    # the real rule says it: the web agent's step is outside work, the person's step reads its draft
-    assert web_access.decides_on_draft(hub.workflow("project-management-research-page")[0], approve, hub.web_roles(), hub.pack)
-    assert not web_access.decides_on_draft(hub.workflow("project-management-research-page")[0], draft, hub.web_roles(), hub.pack)
-    assert walked["steps"]["approve"]["state"] == "active"
-    src = CLOSER.replace("{wid}", "close-the-page").replace("{rtype}", "WikiPage").replace("{to}", "kept")
-    src = src.replace('starters = ["clinic-physician"]', 'starters = ["partner"]')
-    lee = hub.member("lee")
-    hub.approve_workflow(lee, "close-the-page", hub.propose_workflow(hub.member("kim"), src, "closer")["version"])
-    run = hub.engine.run(hub.engine.start(lee, "close-the-page", record=ref, inputs={"target": ref})["id"])
-    said = _said(hub, run)
-    assert said["advanced"] is False and said["code"] == "draft-decision"
-    after = hub.engine.run(run_id)
-    assert after["steps"]["approve"]["state"] == "active"  # a person's to keep or drop; nothing was taken
-    assert hub.db.events.find_one({"action": "item.completed", "run_id": run_id, "data.step": "approve"}) is None
 
 
 # ------------------------------------------------------------------ whose work it was: ``not_by`` survives an advance

@@ -791,7 +791,7 @@ with a button per edge (unsigned).
 - `"internet": ["search", "fetch", "mcp:<server id>"]`: what an agent that reads the web may read for this step, and only a
   plain skill task for a role a web agent holds may say it. It is read in a first stage of at most 100 calls and 24000 characters,
   of addresses the step has already seen, before the agent answers. See "An agent that reads outside words" below.
-- `"sources": ["type:Document@in_use", "tree:WikiPage/ab12", "record:Type/id"]` (plain skill tasks): the organization's own
+- `"sources": ["type:Document@in_use", "tree:DocumentFolder/ab12", "record:Type/id"]` (plain skill tasks): the organization's own
   documents an agent doing this step may search and read, in the forms `type:Type`,
   `tree:Type/id`, `record:Type/id` and `files:Type/id` (`nova/sources.py`). See "Sources on a step" below.
 - `"sources_for": "{{record.keeper}}"`: whom the sources are read for, a template as `assign_to` (else whoever started the run).

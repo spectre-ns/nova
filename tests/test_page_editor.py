@@ -15,54 +15,55 @@ import pytest
 
 from nova import markup
 from nova.web import assets
-from test_live_web import _live_cfg, _page, wiki  # noqa: F401 - the fixture
+from notes import notes  # noqa: F401 - the fixture
+from test_live_web import _live_cfg, _page
 from test_web import call, server, token  # noqa: F401 - the server fixture
 
 
 def _draft(hub, title="A new page", body="Words."):
     home = _page(hub, "Clinic handbook")
-    return hub.create_record(hub.member("rana"), "WikiPage",
-                             {"title": title, "parent": {"reference": f"WikiPage/{home['id']}"}, "body": body,
+    return hub.create_record(hub.member("rana"), "Note",
+                             {"title": title, "parent": {"reference": f"Note/{home['id']}"}, "body": body,
                               "keeper": "rana"})
 
 
-def test_the_editor_is_given_the_title_and_for_a_draft_the_publish_move(wiki):  # noqa: F811
-    hub, srv = wiki
+def test_the_editor_is_given_the_title_and_for_a_draft_the_publish_move(notes):  # noqa: F811
+    hub, srv = notes
     d = _draft(hub)
     assert d["status"] == "draft"
-    cfg = _live_cfg(call(srv, "GET", f"/records/WikiPage/{d['id']}", token(hub, "rana"))[1])
+    cfg = _live_cfg(call(srv, "GET", f"/records/Note/{d['id']}", token(hub, "rana"))[1])
     assert cfg["title"] == "A new page" and cfg["publish"] == {"to": "published", "label": "Publish"}
-    other = _live_cfg(call(srv, "GET", f"/records/WikiPage/{d['id']}", token(hub, "jo"))[1])
-    assert other["title"] == "A new page" and "publish" not in other  # only the owner (or a wiki owner) publishes
+    other = _live_cfg(call(srv, "GET", f"/records/Note/{d['id']}", token(hub, "jo"))[1])
+    assert other["title"] == "A new page" and "publish" not in other  # only the owner (or a document controller) publishes
     p = _page(hub, "On-call guide")  # published already: its button is Update
-    cfg = _live_cfg(call(srv, "GET", f"/records/WikiPage/{p['id']}", token(hub, "jo"))[1])
+    cfg = _live_cfg(call(srv, "GET", f"/records/Note/{p['id']}", token(hub, "jo"))[1])
     assert cfg["title"] == "On-call guide" and "publish" not in cfg
 
 
-def test_the_title_is_saved_from_the_editor_and_kept_with_the_text_written_meanwhile(wiki):  # noqa: F811
-    hub, srv = wiki
+def test_the_title_is_saved_from_the_editor_and_kept_with_the_text_written_meanwhile(notes):  # noqa: F811
+    hub, srv = notes
     d = _draft(hub, body="One.")
     jo = token(hub, "jo")
-    base = f"/api/live/WikiPage/{d['id']}/body"
+    base = f"/api/live/Note/{d['id']}/body"
     assert json.loads(call(srv, "POST", base + "/join", jo, body={})[1])["mode"] == "edit"
     assert call(srv, "POST", base + "/ops", jo, body={"cid": "jo-t-000001", "base": 0, "op": [4, " Two."]})[0] == 200
-    code, out = call(srv, "POST", f"/api/records/WikiPage/{d['id']}/title", jo, body={"title": "  Front   desk  "})
+    code, out = call(srv, "POST", f"/api/records/Note/{d['id']}/title", jo, body={"title": "  Front   desk  "})
     assert code == 200 and json.loads(out)["title"] == "Front desk"
     call(srv, "POST", base + "/done", jo, body={})
-    rec = hub.records.read("WikiPage", d["id"])
+    rec = hub.records.read("Note", d["id"])
     assert rec["title"] == "Front desk" and rec["body"] == "One. Two."
 
 
-def test_a_title_is_refused_when_empty_too_long_or_from_a_reader(wiki):  # noqa: F811
-    hub, srv = wiki
+def test_a_title_is_refused_when_empty_too_long_or_from_a_reader(notes):  # noqa: F811
+    hub, srv = notes
     d = _draft(hub)
-    url = f"/api/records/WikiPage/{d['id']}/title"
+    url = f"/api/records/Note/{d['id']}/title"
     assert call(srv, "POST", url, token(hub, "jo"), body={"title": "  "})[0] == 422
     assert call(srv, "POST", url, token(hub, "jo"), body={"title": "x" * 201})[0] == 422
     from nova.hub import member_ref
-    hub.authz.delete([("role:wiki-editor", "assignee", member_ref("sam"))])
+    hub.authz.delete([("role:document-author", "assignee", member_ref("sam"))])
     assert call(srv, "POST", url, token(hub, "sam"), body={"title": "Mine"})[0] in (403, 422)
-    assert hub.records.read("WikiPage", d["id"])["title"] == "A new page"
+    assert hub.records.read("Note", d["id"])["title"] == "A new page"
 
 
 # ---------------------------------------------------------------- markdown through the visual view, in a browser
@@ -74,9 +75,9 @@ CORPUS = [
     "- [ ] to do\n- [x] done\n- plain",
     "> [!note]\n> A note with **weight**.\n\n> [!warning]\n> Careful.\n\n> [!tip]\n> A tip.\n\n> A plain quote.",
     "| Task | Who |\n| --- | --- |\n| Backups | jo |\n| Fridge | noor |",
-    "| Topic | Proposal |\n| --- | --- |\n| DEMO-1 | [[ABC-1|ABC-1]] |\n| DEMO-2 | [[WikiPage/abc|the page]] and [[Onboarding]] |",
+    "| Topic | Proposal |\n| --- | --- |\n| DEMO-1 | [[ABC-1|ABC-1]] |\n| DEMO-2 | [[Note/abc|the page]] and [[Onboarding]] |",
     "```\nssh nas\n  ls -la\n\nlast line\n```",
-    "See [[Onboarding]] and [[WikiPage/abc|the page]] and [a link](https://example.org/x) and @dr-amara.",
+    "See [[Onboarding]] and [[Note/abc|the page]] and [a link](https://example.org/x) and @dr-amara.",
     "Line one\nline two of the same paragraph.\n\n---\n\nAfter the rule.",
     "Intro.\n\n## Steps\n\n1. Open **the** door\n2. Check `fridge`\n\n- [ ] Log it\n\n> [!important]\n> Call @noor.\n\n| A | B |\n| --- | --- |\n| *x* | [y](https://e.org) |\n",
 ]

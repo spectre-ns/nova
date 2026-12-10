@@ -40,8 +40,7 @@ def firm(monkeypatch):
     def build(h):
         h.install(PACK)
         try:
-            for name in ("wiki", "project-management"):
-                h.install_module(INSTALLER, name)
+            h.install_module(INSTALLER, "project-management")
         except Invalid as exc:  # say what is wrong with the module, not only that something is
             raise AssertionError(f"{exc}: {exc.problems}") from None
         lee = h.member("lee")
@@ -51,7 +50,7 @@ def firm(monkeypatch):
                        ("role:project-management-member", "assignee", member_ref("lee")),
                        ("role:project-management-member", "assignee", member_ref("kim")),
                        ("role:project-management-member", "assignee", member_ref("ana"))])
-    return snapshot_hub("projects:firm", PACK, build, modules=["wiki", "project-management"])
+    return snapshot_hub("projects:firm", PACK, build, modules=["project-management"])
 
 
 def today(h):

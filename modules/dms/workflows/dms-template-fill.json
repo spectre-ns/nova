@@ -99,7 +99,7 @@
       "to": "filed",
       "do": [
         {
-          "remark": "keeper: whoever started it keeps the new draft, as a document the wiki-sop module files is kept by its starter",
+          "remark": "keeper: whoever started it keeps the new draft",
           "id": "file",
           "title": "Fill the template and file a new draft document",
           "action": "dms.fill-template",

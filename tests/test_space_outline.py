@@ -1,13 +1,21 @@
-"""A space type's page is its spaces as a folded tree (``Hub.outline``, ``nova/web/outline.py``): the sidebar's Wiki spaces
-and Document spaces open it. Each space holds its folders and pages, and theirs, as only the reader may read them; the
+"""A space type's page is its spaces as a folded tree (``Hub.outline``, ``nova/web/outline.py``): the sidebar's Document spaces
+(and the spaces of any other kind of page, here the test-only Notebook, tests/notes.py) open it. Each space holds its folders and pages, and theirs, as only the reader may read them; the
 page offers a New <space> button, and a way to make what a space holds, to whoever may."""
 
 import re
 
+import pytest
+
 from conftest import M, make_doc
+from nova.hub import member_ref
 from test_dms_spaces import _folder, _space
-from test_module_workflows import install, wiki  # noqa: F401 - wiki is a fixture: dms, the wiki and wiki-sop with their demos
+from notes import notes  # noqa: F401 - a fixture: dms and its demo, with a few notes in notebooks
 from test_web import call, server, token  # noqa: F401 - server is a fixture
+
+
+@pytest.fixture
+def dms(notes):  # noqa: F811
+    return notes[0]
 
 
 def ref_of(rec):
@@ -26,8 +34,8 @@ def _tree(hub):
     return space, other, procedures, nested, doc, top
 
 
-def test_the_outline_nests_spaces_folders_and_documents_in_one_read_for_each_type(wiki):
-    hub = wiki
+def test_the_outline_nests_spaces_folders_and_documents_in_one_read_for_each_type(dms):
+    hub = dms
     space, other, procedures, nested, doc, top = _tree(hub)
     nodes = {n["ref"]: n for n in hub.outline(M(hub, "rana"), "DocumentSpace")}
     assert {ref_of(space), ref_of(other)} <= set(nodes)   # and the demo's own
@@ -36,7 +44,7 @@ def test_the_outline_nests_spaces_folders_and_documents_in_one_read_for_each_typ
     assert [k["ref"] for k in q["kids"][0]["kids"]] == [ref_of(nested)]
     assert [k["ref"] for k in q["kids"][0]["kids"][0]["kids"]] == [ref_of(doc)]
     assert q["n"] == 4 and nodes[ref_of(other)]["kids"] == [] and nodes[ref_of(other)]["n"] == 0
-    assert {"DocumentSpace", "WikiSpace"} <= set(hub.space_types())
+    assert {"DocumentSpace", "Notebook"} <= set(hub.space_types())
     assert hub.outline(M(hub, "rana"), "Document") is None and hub.outline(M(hub, "rana"), "DocumentFolder") is None   # no space
     reads: list[str] = []
     real = hub.records.search
@@ -48,16 +56,16 @@ def test_the_outline_nests_spaces_folders_and_documents_in_one_read_for_each_typ
     assert sorted(reads) == sorted(set(reads))   # one query a type, never one a record
 
 
-def test_the_outline_shows_only_what_the_person_may_read_and_not_what_a_type_hides(wiki):
-    hub = wiki
+def test_the_outline_shows_only_what_the_person_may_read_and_not_what_a_type_hides(dms):
+    hub = dms
     _tree(hub)
     assert hub.outline(M(hub, "billing-agent"), "DocumentSpace") is None   # an agent whose role does not read documents
-    assert hub.outline(M(hub, "billing-agent"), "WikiSpace") is None
+    assert hub.outline(M(hub, "billing-agent"), "Notebook") is None
     olivia = M(hub, "dr-liam")
-    wspace = hub.records.search("WikiSpace", limit=1)[0]
-    gone = hub.create_record(olivia, "WikiPage", {"title": "Old and archived", "owned_by": ref_of(wspace)})
-    hub.update_record(olivia, ref_of(gone), {"status": "archived"})   # the wiki's navigator hides archived pages: so does this
-    held = {k["rec"]["title"] for n in hub.outline(olivia, "WikiSpace") for k in n["kids"]}
+    wspace = hub.records.search("Notebook", limit=1)[0]
+    gone = hub.create_record(olivia, "Note", {"title": "Old and archived", "owned_by": ref_of(wspace)})
+    hub.update_record(olivia, ref_of(gone), {"status": "archived"})   # the notes' navigator hides archived notes: so does this
+    held = {k["rec"]["title"] for n in hub.outline(olivia, "Notebook") for k in n["kids"]}
     assert held and "Old and archived" not in held
 
 
@@ -67,11 +75,11 @@ def _page(server, hub, who, path, query=""):
     return html
 
 
-def test_the_sidebar_entries_open_the_trees_with_spaces_folded_and_what_they_hold_inside(wiki, server):
-    hub = wiki
+def test_the_sidebar_entries_open_the_trees_with_spaces_folded_and_what_they_hold_inside(dms, server):
+    hub = dms
     space, other, procedures, nested, doc, top = _tree(hub)
     side = _page(server, hub, "rana", "/")
-    assert 'href="/records/DocumentSpace"' in side and 'href="/records/WikiSpace"' in side
+    assert 'href="/records/DocumentSpace"' in side
     html = _page(server, hub, "rana", "/records/DocumentSpace")
     assert 'class="otree ot-nav ot-still" data-tree="DocumentSpace"' in html and "<table" not in html   # the record page's navigator
     toggles = len(hub.records.search("DocumentSpace", limit=None)) + len(hub.records.search("DocumentFolder", limit=None))
@@ -84,21 +92,21 @@ def test_the_sidebar_entries_open_the_trees_with_spaces_folded_and_what_they_hol
     assert f'<span class="key">{key}</span>' in html
     assert f'ot-document" href="/records/{ref_of(doc)}"' in html
     assert 'class="loz' in html   # a document not yet in force says so
-    wiki_html = _page(server, hub, "rana", "/records/WikiSpace")
-    assert 'data-tree="WikiSpace"' in wiki_html and "Quality manual" not in wiki_html and "Supplier checklist" not in wiki_html
+    books = _page(server, hub, "rana", "/records/Notebook")
+    assert 'data-tree="Notebook"' in books and "Quality manual" not in books and "Supplier checklist" not in books
     here = _page(server, hub, "rana", "/records/DocumentSpace", f"?at={ref_of(doc)}")
     assert 'aria-current=page' in here and re.search(rf'<details data-id="{ref_of(space)}" open', here)   # opened to the record
     assert 'ot-row on' in here and "<table" in _page(server, hub, "rana", "/records/DocumentSpace", "?as=list")
     assert "<table" in _page(server, hub, "rana", "/records/DocumentSpace", "?q=quality")   # a search is a list of what matched
 
 
-def test_the_new_space_buttons_are_for_whoever_may_make_one_and_a_space_offers_what_it_holds(wiki, server):
-    hub = wiki
+def test_the_new_space_buttons_are_for_whoever_may_make_one_and_a_space_offers_what_it_holds(dms, server):
+    hub = dms
     space, other, procedures, nested, doc, top = _tree(hub)
-    for who, wiki_btn, docs_btn in (("rana", True, True), ("dr-liam", True, False)):   # a controller makes both, an editor a wiki space only
-        w = _page(server, hub, who, "/records/WikiSpace")
+    for who, book_btn, docs_btn in (("rana", True, True), ("dr-liam", True, False)):   # a controller makes both, an author a notebook only
+        w = _page(server, hub, who, "/records/Notebook")
         d = _page(server, hub, who, "/records/DocumentSpace")
-        assert ('<a href="/records/WikiSpace/new" data-modal aria-label="New wiki space">' in w) is wiki_btn, who   # the bar's "+ New"
+        assert ('<a href="/records/Notebook/new" data-modal aria-label="New notebook">' in w) is book_btn, who   # the bar's "+ New"
         assert ('<a href="/records/DocumentSpace/new" data-modal aria-label="New document space">' in d) is docs_btn, who
         assert 'class="btn primary" href=' not in w and 'class="btn primary" href=' not in d   # no second button in the content pane
         assert "Create</a>" not in w and "Create</a>" not in d
@@ -109,13 +117,15 @@ def test_the_new_space_buttons_are_for_whoever_may_make_one_and_a_space_offers_w
     assert "ot-add\"><a" not in html and '<a class="btn subtle" href="/records/DocumentFolder/new' not in html
     fref = ref_of(procedures)
     assert f'href="/records/Document/new?owned_by={fref}" data-modal' in html
-    assert "No wiki" not in html and 'href="/records/WikiPage/new?owned_by=' not in html   # a document space offers no wiki page
+    assert 'href="/records/Note/new?owned_by=' not in html   # a document space offers no note
+    hub.authz.delete([("role:document-author", "assignee", member_ref("dr-liam"))])
     liam = _page(server, hub, "dr-liam", "/records/DocumentSpace")   # who may write no documents is offered no way to make one
     assert "/new?owned_by=" not in liam and "Nothing here yet" in liam
     # the navigator beside a page: one "+ New" menu, with New space in it, for whoever may
-    page = hub.records.search("WikiPage", limit=1)[0]
-    nav = lambda who: re.search(r'<nav class="subnav".*?</nav>', _page(server, hub, who, f"/records/WikiPage/{page['id']}"), re.S).group(0)
-    assert '>New space</a>' in nav("rana") and '>New space</a>' in nav("dr-liam")   # both may make a wiki space
+    page = hub.records.search("Note", limit=1)[0]
+    nav = lambda who: re.search(r'<nav class="subnav".*?</nav>', _page(server, hub, who, f"/records/Note/{page['id']}"), re.S).group(0)
+    assert '>New space</a>' in nav("rana")   # whoever may write notes may make a notebook (liam, no author now, may not)
+    assert '>New space</a>' not in nav("dr-liam")
     docnav = lambda who: re.search(r'<nav class="subnav".*?</nav>', _page(server, hub, who, f"/records/{ref_of(doc)}"), re.S).group(0)
     assert 'href="/records/DocumentSpace/new"' in docnav("rana") and "New space" not in docnav("dr-liam")   # only a controller makes a document space
 
@@ -131,8 +141,8 @@ def _same(row):
         else row
 
 
-def test_the_navigator_and_the_outline_draw_the_same_row_and_the_navigator_opens_the_current_folder(wiki, server):
-    hub = wiki
+def test_the_navigator_and_the_outline_draw_the_same_row_and_the_navigator_opens_the_current_folder(dms, server):
+    hub = dms
     space, other, procedures, nested, doc, top = _tree(hub)
     outline = _page(server, hub, "rana", "/records/DocumentSpace", f"?at={ref_of(procedures)}")
     column = re.search(r'<nav class="subnav".*?</nav>', _page(server, hub, "rana", f"/records/{ref_of(procedures)}"), re.S).group(0)
@@ -158,10 +168,10 @@ def test_the_navigator_and_the_outline_draw_the_same_row_and_the_navigator_opens
     assert 'class="nav on" href="/records"' not in side
 
 
-def test_a_folder_in_a_space_does_not_list_its_children_in_its_body_and_the_two_trees_share_one_indent(wiki, server):
+def test_a_folder_in_a_space_does_not_list_its_children_in_its_body_and_the_two_trees_share_one_indent(dms, server):
     from nova.web.assets import COLS_BOOT, COLS_CSS
     from nova.web.outline_assets import OUTLINE_CSS
-    hub = wiki
+    hub = dms
     space, other, procedures, nested, doc, top = _tree(hub)
     html = _page(server, hub, "rana", f"/records/{ref_of(procedures)}")
     body = re.sub(r'<nav class="subnav".*?</nav>', "", html, flags=re.S)

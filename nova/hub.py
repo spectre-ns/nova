@@ -5457,7 +5457,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def tree_types(self, rtype: str) -> list[str]:
         """The types that share a tree with this one: it, then each type whose parent may be one of this type and
-        which this type may sit under (a wiki's pages and its procedures). One tree, one navigator."""
+        which this type may sit under (a document folder's documents and its templates). One tree, one navigator."""
         rt = self.record_type(rtype)
         if not rt or not rt.parent:
             return [rtype] if rt else []
@@ -5644,7 +5644,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return schema.first(r, trt.lifecycle["path"]) not in hide
         rows = self.tree(member, rtype, where=shown)
         spaces = self._navigator_spaces(rt, rtype)
-        if spaces:  # the tree's pages are owned by records outside it (a wiki's spaces): they are its tops
+        if spaces:  # the tree's pages are owned by records outside it (document control's spaces): they are its tops
             return self._space_navigator(member, rt, rtype, ref, rows, above, spaces, keep)
         tops = [r for d, r in rows if d == 0]
         top = next((refof(a) for a in above), ref) if ref else None
@@ -5659,7 +5659,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _navigator_host(self, rt: schema.RecordType, hosts: list):
         """Which of the types that give a tree's tops gives them for a page of ``rt``. A tree may hold several families of
-        pages, each owned by spaces of its own (a wiki's pages by wiki spaces, controlled documents by document spaces), and a
+        pages, each owned by spaces of its own (one module's pages by its spaces, controlled documents by document spaces), and a
         page's navigator lists its own family's spaces and pages only. The host is the one whose owners ``rt`` shares; a kind
         with no owner is the host it may sit under (its ``parent`` names it), else the first."""
         if not hosts:
@@ -5675,8 +5675,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return hosts[0]
 
     def _navigator_spaces(self, rt: schema.RecordType, rtype: str) -> list[str]:
-        """The types that own the pages of a tree and are not in it (a wiki's spaces, ``owner = ["WikiSpace",
-        "WikiPage"]``): what the navigator lists as tops when a type has some, in place of its top pages."""
+        """The types that own the pages of a tree and are not in it (document control's spaces, ``owner = ["DocumentSpace",
+        "DocumentFolder"]``): what the navigator lists as tops when a type has some, in place of its top pages."""
         if not rt.owner or rt.part_of:
             return []
         tree = set(self.tree_types(rtype))

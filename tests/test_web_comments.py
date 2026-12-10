@@ -11,7 +11,7 @@ import re
 
 import pytest
 
-from conftest import M, openteams_demo, quiet
+from conftest import M, make_doc, openteams_demo, quiet
 from nova import web_access
 from nova.agents.runner import AgentRunner, LocalClient
 from nova.hub import Denied, Invalid, member_ref
@@ -31,12 +31,11 @@ def team(monkeypatch):
     return openteams_demo(monkeypatch)
 
 
-def page(h, title=None):
-    """A published wiki page of the demo, with an address of its own in its text (what an answer may name again)."""
-    rows = h.records.search("WikiPage", limit=None)
-    rec = next(p for p in rows if p.get("status") == "published" and (title is None or p["title"] == title))
-    h.records.update("WikiPage", rec["id"], {"body": f"{rec.get('body') or ''}\n\nSee {KNOWN} for the call."})
-    return f"WikiPage/{rec['id']}"
+def page(h, title="Call notes"):
+    """A document kept in a document space, with an address of its own in its text (what an answer may name again)."""
+    rec = make_doc(h, {"id": "hub", "kind": "automation", "name": "Nova", "status": "active"},
+                   {"title": title, "body": f"Notes on the call.\n\nSee {KNOWN} for the call."})
+    return f"Document/{rec['id']}"
 
 
 def ask(h, ref, text=f"@{ANALYST} what do you make of this?", by="sophie", **kw):
@@ -169,7 +168,7 @@ def test_it_answers_in_the_thread_marked_outside_and_other_agents_read_it_as_con
 def test_mentioned_in_the_page_text_it_answers_in_a_thread_on_that_line(team):
     h, ref = team, page(team)
     rec = h.records.read(*ref.split("/", 1))
-    h.records.update("WikiPage", rec["id"], {"body": f"{rec['body']}\n\nIs this right, @{ANALYST}?"})
+    h.records.update("Document", rec["id"], {"body": f"{rec['body']}\n\nIs this right, @{ANALYST}?"})
     row = mentions_of(h).mention(M(h, "sophie"), ref, f"Is this right, @{ANALYST}?", anchor="body", quote="Is this right",
                                  field="body")[0]
     got = answer(h, row["id"], "It reads right to me.")
@@ -293,7 +292,7 @@ def test_two_answers_at_once_make_one_the_second_waits_and_sees_the_first(team, 
 def test_on_a_text_anchor_a_failure_after_the_comment_takes_the_comment_back(team, monkeypatch):
     h, ref = team, page(team)
     rec = h.records.read(*ref.split("/", 1))
-    h.records.update("WikiPage", rec["id"], {"body": f"{rec['body']}\n\nIs this right, @{ANALYST}?"})
+    h.records.update("Document", rec["id"], {"body": f"{rec['body']}\n\nIs this right, @{ANALYST}?"})
     row = mentions_of(h).mention(M(h, "sophie"), ref, f"Is this right, @{ANALYST}?", anchor="body", quote="Is this right",
                                  field="body")[0]
     n, seq = len(h.db.live_comments.find({})), head(h)
@@ -378,7 +377,7 @@ def test_the_bottom_lets_through_only_the_events_of_answering_an_open_mention_of
             with pytest.raises(Denied):
                 h.track.append(agent, action, ref)
         with pytest.raises(Denied):  # another record
-            h.track.append(agent, "comment.replied", "WikiPage/not-this-one")
+            h.track.append(agent, "comment.replied", "Document/not-this-one")
     with pytest.raises(Denied):  # and it ends with the answer
         h.track.append(agent, "comment.replied", ref)
     # an agent the pack does not let comment, with a mention of its own held open, is refused too
@@ -768,9 +767,8 @@ def test_a_refusal_on_the_decline_does_not_stop_the_runner(team, monkeypatch):
 
 def test_an_agent_that_is_not_a_web_agent_says_it_cannot_answer_exactly_as_before(team):
     h = team
-    rows = h.records.search("WikiPage", limit=None)
-    ref = f"WikiPage/{rows[0]['id']}"
-    plain = next(m for m in h.members("agent") if not h.is_web_agent(m)
+    ref = page(h)
+    plain = next(m for m in h.members("agent") if not h.is_web_agent(m) and not h.is_document_agent(m)
                  and m.get("status") == "active" and h.hears_mentions(m) and mentions_of(h).may_see(m, ref))
     c = live_of(h).comment(M(h, "sophie"), ref, f"@{plain['id']} look")
     row = h.db.mentions.find_one({"anchor": c["id"], "member": plain["id"]})
@@ -957,8 +955,8 @@ def test_a_bad_find_in_a_suggestion_leaves_no_thread_and_no_answered_mark(team):
     h = team
     ref = page(h)
     rec = h.records.read(*ref.split("/"))
-    h.records.update("WikiPage", rec["id"], {"body": f"{rec['body']}\n\n@daniel what do you think of this line?"})
-    ref = f"WikiPage/{rec['id']}"
+    h.records.update("Document", rec["id"], {"body": f"{rec['body']}\n\n@daniel what do you think of this line?"})
+    ref = f"Document/{rec['id']}"
     live_of(h).comment(M(h, "sophie"), ref, "x")  # a thread so that the record has comments to count
     row = mentions_of(h).mention(M(h, "sophie"), ref, "@daniel please look", anchor="body", quote="@daniel what do you think",
                                  field="body")[0]
