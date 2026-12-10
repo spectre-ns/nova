@@ -43,7 +43,9 @@ color:var(--fg);text-decoration:none;outline:none}
 .ot-page .ot-ico{color:var(--subtlest)}.ot-document .ot-ico{color:var(--discovery)}
 .ot-node.ot-space>details>summary .ot-title{font-weight:600}
 .ot-space>details>summary.ot-row{min-height:36px}
-.ot-row .loz{flex:none;margin-left:4px}
+/* a long state ("Draft · collecting topics") gives way to the title, cut to at most two fifths of the row: its whole text
+   is in the row's tooltip */
+.ot-row .loz{flex:0 1 auto;min-width:0;max-width:40%;margin-left:4px}
 .ot-n{flex:none;margin-left:auto;min-width:20px;padding:0 6px;box-sizing:border-box;border-radius:10px;background:var(--neutral);
 color:var(--subtle);font-size:11px;line-height:18px;font-weight:600;text-align:center}
 .ot-row .loz+.ot-n,.ot-row .ot-name+.ot-n{margin-left:auto}

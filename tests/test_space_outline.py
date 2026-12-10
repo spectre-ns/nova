@@ -188,6 +188,14 @@ def test_a_folder_in_a_space_does_not_list_its_children_in_its_body_and_the_two_
     assert "--nav-w,340px" in COLS_CSS and "def:340" in COLS_BOOT
 
 
+def test_a_long_state_in_the_tree_gives_way_to_the_title():
+    """Walk 4: "DRAFT · COLLECTING TOPICS" took the row and left the batch's title as "SB / I...". The state shrinks
+    (it is cut, with its whole text in the tooltip) and never takes more than two fifths of the row."""
+    from nova.web.outline_assets import OUTLINE_CSS
+    rule = re.search(r"\.ot-row \.loz\{([^}]*)\}", OUTLINE_CSS).group(1)
+    assert "flex:0 1 auto" in rule and "min-width:0" in rule and "max-width:40%" in rule and "flex:none" not in rule
+
+
 def test_a_tree_types_page_is_its_record_pages_layout_with_the_content_pane_empty(dms, server):
     hub = dms
     space, other, procedures, nested, doc, top = _tree(hub)
