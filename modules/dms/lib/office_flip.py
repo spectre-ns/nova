@@ -150,7 +150,7 @@ def template_to_document(data: bytes, ext: str) -> tuple[bytes, str]:
         return data, ext
     new_ext, was, now = FLIPS[ext]
     try:
-        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        with open_zip(data) as zf:   # bounded: the rewrite below unpacks every part
             types = xml_text(zf, "[Content_Types].xml")
     except (zipfile.BadZipFile, OSError, ValueError, OfficeError):
         return data, new_ext
