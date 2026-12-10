@@ -449,12 +449,14 @@ web agent given a role whose work would not pass is refused.
 
 **The one exception: `"unread": true`.** An automation on that edge may send the agent's words as they are, with no person
 reading them first, only when it is on an action its module lists in `UNREAD` (in the module's pack.py, see docs/overlays.md):
-it sends them to the one place the record names, there is at most one in a workflow, and each parameter it carries is one
+it sends them to the one place the record names, there is at most one for each step an agent does from outside words (on
+that step's one edge: a draft and a redraft may each have one), and each parameter it carries is one
 placeholder over the draft. If it fails, it falls to a state for a person only whose work lists the draft in its context, so
 the person who gets it is shown what the agent wrote and can send it by hand. It is listed to the policy owners who approve
 the workflow, and wherever owners approve a module or the overlay: the module's page on the web, `nova module review`,
 `nova module plan` and `nova overlay review` show them before anyone signs, and install and upgrade say them again. The github
-module's review of a pull request is the one use.
+module's review of a pull request is one use; the openteams example overlay writes each SBIR draft and redraft into the
+record's own Word file with one (a person then keeps it, asks again or drops it).
 
 An overlay or module that breaks the rule is refused when it is loaded, saying why: a web agent whose roles write, administer or start a
 workflow, or whose profile has `direct_writes`; work given to it that does not lead its draft to a person; an

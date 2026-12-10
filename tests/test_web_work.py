@@ -206,6 +206,40 @@ def test_one_unread_automation_may_send_the_agent_s_words_as_they_are_and_nothin
     says(wf_of(edge_do=twice), "more than one automation that says unread = true")
 
 
+AGAIN = ('[[edge]]\nid = "again"\nfrom = "review"\nto = "redo"\n'
+         '[[state]]\nid = "redo"\nlabel = "Redo"\n[[state.work]]\nid = "rewrite"\ntitle = "Rewrite"\nkind = "task"\n'
+         'role = "reader"\nskill = "writer"\ninternet = ["search"]\n[[state.work.fields]]\nname = "body"\n'
+         'label = "Body"\ntype = "text"\nrequired = true\n'
+         '[[edge]]\nid = "redrafted"\nfrom = "redo"\nto = "review-again"\n%s'
+         '[[state]]\nid = "review-again"\nlabel = "Review again"\n[[state.work]]\nid = "check-again"\ntitle = "Check again"\n'
+         'kind = "task"\nrole = "boss"\npersons_only = true\ncontext = ["rewrite"]\n[[state.work.fields]]\nname = "ok"\n'
+         'label = "Ok"\ntype = "text"\nrequired = false\n'
+         '[[edge]]\nid = "done-again"\nfrom = "review-again"\nto = "done"\n')
+
+
+def test_each_piece_of_outside_work_may_have_its_own_unread_automation_and_only_one():
+    """A draft and a redraft (two steps an agent does from outside words, each with its one edge) may each send the
+    agent's words unread: at most one for each such step, not one for the workflow."""
+    again = UNREAD.replace('id = "note"', 'id = "note-again"').replace("{{write.body}}", "{{rewrite.body}}")
+    two = wf_of(edge_do=UNREAD, more=AGAIN % again)
+    assert len(web_access.unread_in(two, PACK)) == 2
+    assert problems(two) == []
+    assert problems(wf_of(edge_do="", more=AGAIN % again)) == []   # either one alone, as before
+    assert problems(wf_of(edge_do=UNREAD, more=AGAIN % "")) == []
+    # two for the same step are refused, wherever the other one is
+    says(wf_of(edge_do=UNREAD, more=AGAIN % (again + again.replace('id = "note-again"', 'id = "note-third"'))),
+         "the edge redrafted has more than one automation that says unread = true")
+    # each carries only its own step's output: the redraft's edge may not send the first draft
+    wrong = UNREAD.replace('id = "note"', 'id = "note-again"')
+    says(wf_of(edge_do=UNREAD, more=AGAIN % wrong), "exactly one placeholder over rewrite's output")
+    # and nowhere but on such an edge: an unread send on the edge out of the person's decision is refused
+    out = wf_of(edge_do=UNREAD, more=(AGAIN % again).replace(
+        '[[edge]]\nid = "done-again"\nfrom = "review-again"\nto = "done"\n',
+        '[[edge]]\nid = "done-again"\nfrom = "review-again"\nto = "done"\n'
+        + again.replace('id = "note-again"', 'id = "note-late"')))
+    says(out, "automation note-late: unread = true belongs only on the one edge that leaves a step an agent does")
+
+
 FALLS = UNREAD.replace('params = { body = "{{write.body}}" }', 'params = { body = "{{write.body}}" }\non_fail = "by-hand"')
 FALL_WORK = ('[[state]]\nid = "by-hand"\nlabel = "By hand"\n[[state.work]]\nid = "send-it"\ntitle = "Send it"\n'
              'kind = "task"\nrole = "boss"\npersons_only = true\n%s[[state.work.fields]]\nname = "z"\nlabel = "Z"\n'

@@ -16714,7 +16714,7 @@ def test_a_step_s_internet_calls_and_characters_are_counted_in_one_update_each(s
 
 
 def test_the_one_exception_is_an_unread_automation_its_module_lists_and_its_failure_falls_to_a_person_shown_the_draft():
-    """``unread = true`` is allowed only on an action a module lists in ``UNREAD``, the only one in the workflow, with
+    """``unread = true`` is allowed only on an action a module lists in ``UNREAD``, the only one on its outside step's edge, with
     parameters that are one placeholder over the draft; its ``on_fail`` is a state for a person only whose work lists
     the draft in its context; the owners who approve it are told what goes out unread."""
     import test_web_work as t

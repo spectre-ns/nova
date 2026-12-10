@@ -713,8 +713,9 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
     the action lists, each either not a placeholder or exactly one placeholder over W's output (nothing joined to it);
     its ``on_fail`` (if any) a state F for a person only, which is treated as T is: each piece of F's work lists W's id
     in its ``context`` (the person it falls to is shown what the agent wrote, to send it by hand), and F's work and the
-    automations and ``when``s on the edges out of F may read W's output, since a person has it by then; at most one in
-    the workflow. E then leads to a state for a person only (as above) or to a state worked by automations alone,
+    automations and ``when``s on the edges out of F may read W's output, since a person has it by then; at most one for
+    each piece of outside work (each W has its one edge E, so a workflow where an agent drafts, a person sends it back
+    and the agent drafts again may send each draft). E then leads to a state for a person only (as above) or to a state worked by automations alone,
     whose automations and edges read what A made and never W's output."""
     outside = outside_of(pack)
     unread_ok = unread_of(pack)
@@ -790,8 +791,9 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
             problems.append(f"{at}: the edge {e['id']} runs {', '.join(str(a.get('id') or '?') for a in plain)} before a "
                             f"person has decided on what the agent wrote: an edge out of such work carries nothing "
                             f"(only one automation that says unread = true may)")
-        if len(marks) > 1:
-            problems.append(f"{at}: the edge {e['id']} has more than one automation that says unread = true")
+        if len(marks) > 1:  # at most one for each piece of outside work: its edge E carries one
+            problems.append(f"{at}: the edge {e['id']} has more than one automation that says unread = true (one for "
+                            f"each step an agent does from outside words may)")
         readers = set()
         tstate[w.id] = {e["to"]} if t_people else set()
         if t_people:
@@ -842,18 +844,14 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
                                 f"on it")
         if wf.new_record and _holds(json.dumps(wf.new_record, default=str), w.id):
             problems.append(f"new_record reads what {w.id} wrote")
-    # unread: where it may be, and how
-    seen_marks = 0
+    # unread: where it may be, and how; at most one on the edge of each piece of outside work (counted above)
     for e in [*shape.get("edges", []), *([shape["start"]] if shape.get("start") else [])]:
         for a in e.get("do") or []:
             if not isinstance(a, dict) or "unread" not in a:
                 continue
-            seen_marks += 1
             if a["unread"] is not True or not any(e is x[1] for x in unreads):
                 problems.append(f"automation {a.get('id') or '?'}: unread = true belongs only on the one edge that "
                                 f"leaves a step an agent does from outside words")
-    if seen_marks > 1:
-        problems.append("only one automation in a workflow may say unread = true")
     for w, e, a in unreads:
         where = f"automation {a.get('id') or '?'}"
         extra = sorted(set(a) - {"id", "title", "kind", "action", "params", "unread", "on_fail"})

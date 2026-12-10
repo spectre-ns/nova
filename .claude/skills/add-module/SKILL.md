@@ -196,7 +196,7 @@ The old `steps` form is abandoned. Write every workflow as the record's states a
   a step names what it may read with `"internet": ["search", "fetch", "mcp:<id>"]` (the overlay must also name the agent in
   `"internet"` `agents`, and the server allows it with `NOVA_ALLOW_INTERNET=1`), its answer is only a draft a person decides
   on, and no edge saves, sends or starts from it before then. The one exception is an automation that says `"unread": true`
-  on an action the module lists in `UNREAD`: it sends the agent's words as they are, at most one in a workflow, and its
+  on an action the module lists in `UNREAD`: it sends the agent's words as they are, at most one for each outside step (on its one edge), and its
   `on_fail` goes to a state for a person only.
 
 ## 6. Skills, agents and pack.py
