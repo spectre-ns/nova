@@ -57,7 +57,8 @@ import zipfile
 from dataclasses import dataclass, field
 
 # Formats the record page offers to open, when discovery has an action for them.
-OFFICE_EXTENSIONS = {"odt", "ods", "odp", "odg", "docx", "xlsx", "pptx", "doc", "xls", "ppt", "rtf", "csv", "txt"}
+OFFICE_EXTENSIONS = {"odt", "ods", "odp", "odg", "docx", "xlsx", "pptx", "doc", "xls", "ppt", "rtf", "csv", "txt",
+                     "dotx", "xltx"}
 _MIME = {
     "odt": "application/vnd.oasis.opendocument.text",
     "ods": "application/vnd.oasis.opendocument.spreadsheet",
@@ -66,6 +67,8 @@ _MIME = {
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "dotx": "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+    "xltx": "application/vnd.openxmlformats-officedocument.spreadsheetml.template",
     "csv": "text/csv", "txt": "text/plain",
 }
 _BY_MIME = {v: k for k, v in _MIME.items()}
@@ -373,10 +376,20 @@ def _ask(path: str, data: bytes, ext: str, fields: dict | None = None, timeout: 
     raise CollaboraError(why)
 
 
+TEMPLATE_TYPES = {"dotx": "docx", "xltx": "xlsx"}  # Collabora answers 500 for a template type: it is asked about the document it makes
+
+
+def _not_a_template_type(ext: str) -> None:
+    if (ext or "").lower() in TEMPLATE_TYPES:
+        raise CollaboraError(f"Collabora is asked about documents, not template files: a .{ext.lower()} is changed to "
+                             f"a .{TEMPLATE_TYPES[ext.lower()]} first.")
+
+
 def structure(data: bytes, ext: str = "docx", timeout: float | None = None) -> list[dict]:
     """The fill-in fields (content controls) of a document, in the order Collabora numbers them: a list of
     ``{index, tag, alias, type, content}`` (``type`` as Collabora says it: ``plain-text``, ``rich-text``, ``picture``,
     ``drop-down-list``, ``combo-box``, ``date``, ``checkbox``). Raises :class:`CollaboraError` in words."""
+    _not_a_template_type(ext)
     raw = _ask("/cool/extract-document-structure", data, ext, {"filter": "contentcontrol"}, timeout)
     try:
         found = (json.loads(raw.decode("utf-8", "replace")) or {}).get("DocStructure") or {}
@@ -404,6 +417,7 @@ def fill(data: bytes, ext: str, values_by_index: dict, timeout: float | None = N
 
     A Word file whose properties lack the page and word counts is read by Collabora but its fields are not written
     (it answers with the file as it was); then the file is converted once, which writes them, and filled again."""
+    _not_a_template_type(ext)
     values = {int(i): str(v) for i, v in values_by_index.items() if str(v).strip()}
     if not values:
         raise CollaboraError("There is nothing to put in the template: every field was left empty.")

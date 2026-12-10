@@ -12,10 +12,13 @@ import re
 import threading
 import zipfile
 
+from pathlib import Path
+
 import pytest
 
 from conftest import M, item_for, snapshot_onto, make_doc
 from nova import filetext
+from nova import pack as packmod
 from nova.hub import Denied, Invalid
 from nova.integrations import collabora as cool
 from test_module_workflows import install, open_run, runs
@@ -41,13 +44,17 @@ def para(*parts: str) -> str:
     return "<w:p>" + "".join(p if p.startswith("<") else f"<w:r><w:t>{p}</w:t></w:r>" for p in parts) + "</w:p>"
 
 
-def docx(*paragraphs: str, stats: bool = True) -> bytes:
+WORD_DOC = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+WORD_TEMPLATE = "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml"
+
+
+def docx(*paragraphs: str, stats: bool = True, main: str = WORD_DOC, extra: dict | None = None, root: str = W) -> bytes:
     """A Word file: the paragraphs are the body's XML. ``stats``: with the page and word counts in its properties, as Word
     writes them (Collabora fills no field of a file without them until it has converted it once)."""
     b = io.BytesIO()
     with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z:
         types = ('<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.'
-                 'wordprocessingml.document.main+xml"/>')
+                 'wordprocessingml.document.main+xml"/>').replace(WORD_DOC, main)
         rels = ('<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
                 'officeDocument" Target="word/document.xml"/>')
         if stats:
@@ -61,9 +68,23 @@ def docx(*paragraphs: str, stats: bool = True) -> bytes:
                    f'relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>{types}</Types>')
         z.writestr("_rels/.rels", '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/'
                    f'package/2006/relationships">{rels}</Relationships>')
-        z.writestr("word/document.xml", f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {W}><w:body>'
+        z.writestr("word/document.xml", f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {root}><w:body>'
                    + "".join(paragraphs) + "</w:body></w:document>")
+        for name, text in (extra or {}).items():
+            z.writestr(name, text)
     return b.getvalue()
+
+
+def dotx(*paragraphs: str, **kw) -> bytes:
+    """A Word template: a document whose main part has the template content type."""
+    return docx(*paragraphs, main=WORD_TEMPLATE, **kw)
+
+
+def sdt_block(i: int, tag: str, alias: str, shown: str = "Describe it, one paragraph for each point") -> str:
+    """A rich-text field on a line of its own (block level): it holds a paragraph, in a style, as Word writes one empty."""
+    return (f'<w:sdt><w:sdtPr><w:alias w:val="{alias}"/><w:tag w:val="{tag}"/><w:id w:val="{i}"/><w:showingPlcHdr/></w:sdtPr>'
+            f'<w:sdtContent><w:p><w:pPr><w:pStyle w:val="BodyText"/></w:pPr><w:r>{PLACEHOLDER}<w:t>{shown}</w:t></w:r></w:p>'
+            '</w:sdtContent></w:sdt>')
 
 
 def worksheet(**kw) -> bytes:
@@ -120,7 +141,8 @@ class FakeCollabora:
                                                             + b"\r\n\r\n" + raw)
                 parts = {p.get_param("name", header="content-disposition"): p.get_payload(decode=True)
                          for p in msg.get_payload()}
-                outer.calls.append({"path": self.path, "fields": {k: v.decode() for k, v in parts.items() if k != "data"}})
+                outer.calls.append({"path": self.path, "data": parts["data"],
+                                    "fields": {k: v.decode() for k, v in parts.items() if k != "data"}})
                 body, code = outer.answer(self.path, parts)
                 self.send_response(code)
                 self.send_header("Content-Length", str(len(body)))
@@ -157,7 +179,8 @@ class FakeCollabora:
                 new = changes.get(f"ContentControls.ByIndex.{i}", {}).get("content")
                 if new is None or "<w:picture/>" in m.group(0):
                     return m.group(0)
-                return re.sub(r"<w:t>.*?</w:t>", lambda _: f"<w:t>{html.escape(new)}</w:t>", m.group(0), count=1)
+                words = "</w:t><w:br/><w:t>".join(html.escape(line) for line in new.split("\n"))  # a new line is a line break
+                return re.sub(r"<w:t>.*?</w:t>", lambda _: f"<w:t>{words}</w:t>", m.group(0), count=1)
             return self._with(data, SDT.sub(put, xml)), 200
         if path.endswith("/convert-to/txt"):
             return ("﻿" + "\n".join(re.sub(r"<[^>]+>", "", p) for p in xml.split("</w:p>"))).encode(), 200
@@ -168,7 +191,7 @@ class FakeCollabora:
     def _content(self, sdt_xml: str) -> str:
         if "<w:showingPlcHdr/>" in sdt_xml and "ContentControlPlaceholder" in sdt_xml and "FILLED" not in sdt_xml:
             pass
-        return "".join(re.findall(r"<w:t>(.*?)</w:t>", sdt_xml)) if self._filled(sdt_xml) else ""
+        return "".join(re.findall(r"<w:t>(.*?)</w:t>", sdt_xml, re.S)) if self._filled(sdt_xml) else ""
 
     def _filled(self, sdt_xml: str) -> bool:  # the fake knows a control was written when its words are not the placeholder's
         return not re.search(r"<w:t>(Click to enter|Name the owner|Pick a date|x)</w:t>", sdt_xml)
@@ -301,6 +324,186 @@ def test_the_fields_of_a_template_are_read_with_the_templates_own_words_by_each(
     assert [(c["tag"], c["alias"], c["placeholder"], c["around"]) for c in got] == [
         ("theme", "Theme", "Click to enter", "Theme | [theme]"), ("owner", "Owner", "Name the owner", "Owner: [owner]")]
     assert filetext.docx_controls(b"nope") == []
+
+
+# ------------------------------------------------------------------------------------------ Word templates (.dotx)
+@pytest.fixture(scope="module")
+def lib():
+    """The dms module's lib/ code, loaded as the hub loads it."""
+    return packmod._load_module(Path(__file__).resolve().parents[1] / "modules" / "dms", "dms").lib
+
+
+def main_type(data: bytes) -> str:
+    return re.search(r'PartName="/word/document.xml" ContentType="([^"]+)"',
+                     zipfile.ZipFile(io.BytesIO(data)).read("[Content_Types].xml").decode()).group(1)
+
+
+def brief(**kw) -> bytes:
+    """A good Word template: a field of each kind that is filled, a block-level rich-text field, a picture and a check box."""
+    return dotx(para("Project brief"), para("Theme: ", sdt(1, "theme", "Theme")),
+                para("Owner: ", sdt(2, "owner", "Owner", shown="Name the owner")),
+                sdt_block(3, "scope", "Scope"), para(sdt(4, "logo", "Logo", "picture")),
+                para("Reviewed: ", sdt(5, "reviewed", "Reviewed", "check", shown="x")), **kw)
+
+
+def test_a_template_becomes_the_document_it_makes_and_nothing_else_in_the_file_changes(lib):
+    src = brief()
+    out, ext = lib.office_flip.template_to_document(src, "dotx")
+    assert ext == "docx" and main_type(src) == WORD_TEMPLATE and main_type(out) == WORD_DOC
+    a, b = zipfile.ZipFile(io.BytesIO(src)), zipfile.ZipFile(io.BytesIO(out))
+    assert a.namelist() == b.namelist()
+    assert all(a.read(n) == b.read(n) for n in a.namelist() if n != "[Content_Types].xml")  # the other parts, byte for byte
+    assert lib.office_flip.template_to_document(out, "dotx")[0] == out  # already a document: left as it is
+    assert lib.office_flip.template_to_document(src, "docx") == (src, "docx")  # no flip for any other extension
+    assert lib.office_flip.template_to_document(src, "pdf") == (src, "pdf")
+    assert lib.office_flip.template_to_document(b"not a zip", "dotx") == (b"not a zip", "docx")
+    assert lib.office_flip.is_template_type(src) and not lib.office_flip.is_template_type(out)
+
+
+def test_a_dotx_is_read_and_filled_as_a_document_collabora_never_sees_the_template_type(lib, fake):
+    f = fake()
+    got = lib.templates.read_fields(brief(), "dotx")
+    assert [(x["tag"], x["guidance"]) for x in got["fields"]] == [
+        ("theme", "Click to enter"), ("owner", "Name the owner"), ("scope", "Describe it, one paragraph for each point")]
+    kinds = {x["tag"]: x["kind"] for x in got["fields"]}
+    assert kinds["scope"] == "text (a new line starts a new paragraph)" and kinds["theme"].endswith("a new line is a line break")
+    assert any("Logo is a picture" in w for w in got["skipped"]) and any("Reviewed is a check box" in w for w in got["skipped"])
+    filled = lib.templates.fill_template(brief(), "dotx", {"theme": "Moving the clinic", "owner": "Rana"})
+    assert main_type(filled) == WORD_DOC and "Moving the clinic" in document_xml(filled) and "Rana" in document_xml(filled)
+    assert f.calls and all(main_type(c["data"]) == WORD_DOC for c in f.calls)  # every call carried the document's type
+
+
+def test_a_new_line_in_a_block_level_field_starts_a_paragraph_in_its_style_and_collabora_writes_the_rest(lib, fake):
+    f = fake()
+    values = {"theme": "Moving", "scope": "First point.\nSecond & <third>.\n\n\tFourth point."}
+    out = lib.templates.fill_template(brief(), "dotx", values)
+    xml = document_xml(out)
+    field = re.search(r'<w:sdt><w:sdtPr><w:alias w:val="Scope"/>.*?</w:sdt>', xml, re.S).group(0)
+    assert field.count("<w:p>") == 3 and field.count("<w:pStyle w:val=\"BodyText\"/>") == 3  # one paragraph for each line, in the style it had
+    assert "Second &amp; &lt;third&gt;." in field and "<w:tab/>" in field and "<w:br/>" not in field
+    assert "showingPlcHdr" not in field and "ContentControlPlaceholder" not in field and "Describe it" not in field
+    assert "Moving" in xml and xml.count("showingPlcHdr") == 3  # the owner was given nothing, and the picture and the box are not filled: they keep their look
+    assert any(c["path"].endswith("transform-document-structure") for c in f.calls)
+    only = lib.templates.fill_template(brief(), "dotx", {"scope": "Just one.\nAnd two."})  # alone, a block-level field is paragraphs too
+    assert "Just one." in document_xml(only) and document_xml(only).count("<w:pStyle w:val=\"BodyText\"/>") == 2
+    plain = lib.templates.fill_template(worksheet(), "docx", {"owner": "Rana"})  # a .docx is filled the same way
+    assert "Rana" in document_xml(plain) and main_type(plain) == WORD_DOC
+
+
+def test_filling_refuses_a_tag_the_template_does_not_have_and_every_value_blank(lib, fake):
+    fake()
+    with pytest.raises(ValueError, match=r"not fields of the template: colour \(its fields are owner, scope, theme\)"):
+        lib.templates.fill_template(brief(), "dotx", {"colour": "red"})
+    with pytest.raises(cool.CollaboraError, match="nothing to put"):
+        lib.templates.fill_template(brief(), "dotx", {"theme": " "})
+
+
+def test_a_part_with_a_dtd_or_too_large_is_never_filled(lib, fake):
+    fake()
+    evil = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(brief())) as src, zipfile.ZipFile(evil, "w") as dst:
+        for i in src.infolist():
+            raw = src.read(i)
+            if i.filename == "word/document.xml":
+                raw = raw.replace(b"<w:document", b'<!DOCTYPE d [<!ENTITY e "f">]><w:document', 1)
+            dst.writestr(i, raw)
+    with pytest.raises(lib.office_flip.OfficeError, match="word/document.xml declares a DTD or an entity"):
+        lib.templates.fill_template(evil.getvalue(), "dotx", {"scope": "x"})
+
+
+# ------------------------------------------------------------------------------------------ the upload check, Word
+def word_problems(lib, data: bytes, ext: str = "dotx") -> list[str]:
+    return lib.template_check.file_problems(data, ext)
+
+
+def test_a_good_dotx_has_no_problems_and_a_picture_and_a_check_box_are_notes_not_refusals(lib):
+    assert word_problems(lib, brief()) == []
+    assert lib.template_check.notes(brief(), "dotx") == [
+        "Logo is a picture field: it is not filled, and stays as the template has it.",
+        "Reviewed is a check box: it is not filled, and stays as the template has it."]
+    assert word_problems(lib, brief(), "docx") == []  # only a template's file is checked
+
+
+def test_a_field_with_no_tag_is_refused_and_named_with_its_part(lib):
+    bare = sdt(9, "x", "Notes").replace('<w:tag w:val="x"/>', "")
+    got = word_problems(lib, dotx(para(sdt(1, "a", "A")), para(bare)))
+    assert got == ['The field "Notes" has no tag (word/document.xml): give it one in Word (Properties), so it can be filled.']
+    nameless = sdt(9, "x", "x").replace('<w:tag w:val="x"/>', "").replace('<w:alias w:val="x"/>', "")
+    assert word_problems(lib, dotx(para(sdt(1, "a", "A")), para(nameless))) == [
+        'The plain-text field showing "Click to enter" has no tag (word/document.xml): give it one in Word (Properties), so it can be filled.']
+
+
+def test_a_tag_used_twice_is_refused_for_now(lib):
+    got = word_problems(lib, dotx(para(sdt(1, "theme", "Theme")), para(sdt(2, "theme", "Layout theme"))))
+    assert got == ['The tag "theme" is used by 2 fields (Theme, Layout theme): give each field its own tag (word/document.xml).']
+    assert word_problems(lib, docx(para(sdt(1, "theme", "Theme")), para(sdt(2, "theme", "Theme"))), "docx") == []  # a .docx is not a template upload
+
+
+def test_a_field_inside_a_fill_in_field_is_refused(lib):
+    outer = ('<w:sdt><w:sdtPr><w:alias w:val="Scope"/><w:tag w:val="scope"/></w:sdtPr><w:sdtContent>'
+             + para("Scope: ", sdt(2, "inner", "Inner")) + '</w:sdtContent></w:sdt>')
+    got = word_problems(lib, dotx(outer))
+    assert got == ['The field "Scope" holds another field inside it ("Inner"): fields cannot be nested (word/document.xml).']
+    group = outer.replace("</w:sdtPr>", "<w:group/></w:sdtPr>")  # a group is not a fill-in field: fields may sit in it
+    assert word_problems(lib, dotx(group)) == []
+
+
+def test_macros_encryption_strict_and_a_template_with_no_fields_are_refused_in_words(lib):
+    got = word_problems(lib, brief(extra={"word/vbaProject.bin": "x"}))
+    assert got == ["word/vbaProject.bin holds macros: a template cannot carry macros: save it as .dotx without them."]
+    typed = word_problems(lib, docx(para(sdt(1, "a", "A")), main="application/vnd.ms-word.template.macroEnabledTemplate.main+xml"))
+    assert "[Content_Types].xml holds macros" in typed[0]
+    assert "macro-enabled template (.dotm)" in word_problems(lib, brief(), "dotm")[0]
+    assert "password-protected" in word_problems(lib, b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 64)[0]
+    strict = dotx(para(sdt(1, "a", "A")), root=W.replace("http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+                                                          "http://purl.oclc.org/ooxml/wordprocessingml/main"))
+    assert "word/document.xml is in Strict Open XML" in word_problems(lib, strict)[0]
+    assert word_problems(lib, dotx(para("Plain words, no fields."))) == [
+        "The template has no fill-in fields (text, rich text, date, drop-down or combo-box fields in word/document.xml): "
+        "upload it as a plain .docx."]
+    assert "no fill-in fields" in word_problems(lib, dotx(para(sdt(1, "logo", "Logo", "picture"))))[0]
+
+
+def test_every_problem_is_said_at_once_and_a_table_of_contents_is_not_a_field(lib):
+    toc = ('<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Table of Contents"/></w:docPartObj></w:sdtPr>'
+           "<w:sdtContent>" + para("Contents") + "</w:sdtContent></w:sdt>")
+    two = [sdt(1, "a", "A"), sdt(2, "a", "Again"), sdt(3, "z", "Z").replace('<w:tag w:val="z"/>', "")]
+    got = word_problems(lib, dotx(toc, para(*two)))
+    assert len(got) == 2 and 'The tag "a" is used by 2 fields' in got[1] and 'has no tag' in got[0]
+
+
+def test_the_template_check_refuses_an_upload_in_a_hub_and_leaves_a_kept_file_alone(dms, fake):
+    hub = dms
+    rana = M(hub, "rana")
+    bad = hub.add_file(rana, "Document", dotx(para(sdt(1, "t", "T"), sdt(2, "t", "T"))), "Brief.dotx", cool.mime_of("dotx"))
+    with pytest.raises(Invalid) as e:
+        make_doc(hub, rana, {"title": "Bad brief", "keeper": "rana", "file": bad})
+    assert 'The tag "t" is used by 2 fields' in " ".join(e.value.problems)
+    good = hub.add_file(rana, "Document", brief(), "Brief.dotx", cool.mime_of("dotx"))
+    d = make_doc(hub, rana, {"title": "Good brief", "keeper": "rana", "file": good})
+    assert hub.records.read("Document", d["id"])["file"]["blob"] == good["blob"]
+    plain = hub.add_file(rana, "Document", worksheet(), "Plain.docx", cool.mime_of("docx"))  # a .docx may repeat a tag
+    make_doc(hub, rana, {"title": "Plain brief", "keeper": "rana", "file": plain})
+    again = hub.records.read("Document", d["id"])
+    hub.update_record(rana, f"Document/{d['id']}", {**again, "title": "Good brief, retitled"})  # the file did not change: not read again
+
+
+def test_a_released_dotx_template_is_filled_into_a_new_docx_draft(dms, fake):
+    hub = dms
+    fake()
+    rana = M(hub, "rana")
+    ref = release(hub, "Project brief", brief(), name="Brief.dotx")
+    before = ids(hub)
+    run = hub.engine.start(rana, "dms-template-fill", record=ref, inputs={"title": "Brief for the move"})
+    fields = hub.engine.run(run["id"])["ctx"]["fields"]
+    assert [(x["tag"], x["guidance"]) for x in fields["fields"]][:2] == [("theme", "Click to enter"), ("owner", "Name the owner")]
+    i = item_for(hub, run, "supply")
+    hub.engine.claim(rana, i)
+    hub.engine.complete(rana, i, {"values": json.dumps({"theme": "Moving", "owner": "Rana", "scope": "One.\nTwo."})})
+    (made,) = new_documents(hub, before)
+    assert made["file"]["name"] == "Brief for the move.docx"
+    data, _ = hub.read_file(rana, f"Document/{made['id']}", made["file"]["blob"])
+    assert main_type(data) == WORD_DOC and document_xml(data).count("<w:p>") >= 5 and "Two." in document_xml(data)
 
 
 # ----------------------------------------------------------------------------------------------------- the workflow
@@ -508,3 +711,44 @@ def test_a_real_collabora_fills_the_template_and_the_words_read_back(monkeypatch
     again = {c["index"]: c["content"] for c in cool.structure(filled, "docx")}
     assert again[0] == again[3] == "Hand hygiene audit" and again[1] == "Rana Haddad"
     assert document_xml(filled).count("showingPlcHdr") == 2  # the picture and the check box are left as they were
+
+
+@pytest.mark.skipif(not REAL, reason="NOVA_TEST_COLLABORA_URL names no Collabora Online")
+@pytest.mark.parametrize("stats", [True, False], ids=["a Word file", "a file without page counts"])
+def test_a_real_collabora_fills_a_dotx_with_a_line_break_and_several_paragraphs(lib, monkeypatch, stats):
+    for k in ("NOVA_COLLABORA_URL", "NOVA_COLLABORA_DISCOVERY_URL"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("NOVA_COLLABORA_CONVERT_URL", REAL)
+    cool.reset_conversion()
+    template = brief(stats=stats)
+    assert lib.template_check.file_problems(template, "dotx") == []
+    got = lib.templates.read_fields(template, "dotx")
+    assert [x["tag"] for x in got["fields"]] == ["theme", "owner", "scope"] and got["fields"][1]["guidance"] == "Name the owner"
+    out = lib.templates.fill_template(template, "dotx", {"theme": "Line one\nLine two", "owner": "Rana Haddad",
+                                                         "scope": "First point.\nSecond point.\nThird point."})
+    xml = document_xml(out)
+    assert main_type(out) == WORD_DOC
+    assert "Line one" in xml and "<w:br/>" in xml.split("Line one", 1)[1].split("Line two", 1)[0]  # Collabora's line break
+    field = re.search(r'<w:tag w:val="scope"/>.*?</w:sdt>', xml, re.S).group(0)
+    assert field.count("<w:p>") + field.count("<w:p ") == 3  # one paragraph for each line, kept through Collabora's write
+    assert "Rana Haddad" in text_of(out) and "Third point." in text_of(out) and "Name the owner" not in text_of(out)
+    only = lib.templates.fill_template(template, "dotx", {"scope": "Alone.\nTwo."})
+    assert "Alone." in text_of(only) and document_xml(only).count("<w:p>") >= 3
+
+
+def test_a_rich_text_field_that_collabora_handed_back_as_plain_text_alone_in_its_paragraph_is_made_a_field_of_paragraphs_again(lib):
+    """The shape a real Collabora writes (dumped from CODE 26.04): the field is inside a paragraph of its own."""
+    handed = ('<w:p><w:pPr><w:pStyle w:val="BodyText"/><w:bidi w:val="0"/><w:jc w:val="start"/><w:rPr></w:rPr></w:pPr>'
+              '<w:sdt><w:sdtPr><w:alias w:val="Scope"/><w:tag w:val="scope"/><w:id w:val="3"/><w:text/></w:sdtPr><w:sdtContent>'
+              '<w:r><w:rPr></w:rPr></w:r><w:r><w:rPr></w:rPr><w:t>A</w:t><w:br/><w:t>B</w:t></w:r></w:sdtContent></w:sdt></w:p>')
+    xml = '<w:document ' + W + '><w:body>' + para("Before ", sdt(1, "x", "X")) + handed + "</w:body></w:document>"
+    wc = lib.word_controls
+    one = [c for c in wc.scan(xml) if c.tag == "scope"][0]
+    out = wc.fill_one(xml, one, "A\nB\n\nC <&>")
+    field = re.search(r"<w:sdt><w:sdtPr><w:alias w:val=\"Scope\"/>.*?</w:sdt>", out, re.S).group(0)
+    assert "<w:text/>" not in field and field.count("<w:p>") == 3 and "<w:br/>" not in field
+    assert field.count('<w:pStyle w:val="BodyText"/>') == 3 and "C &lt;&amp;&gt;" in field
+    assert wc.scan(out)[1].block and out.startswith(xml[:xml.index(handed)])  # a block-level field now; nothing before it changed
+    shared = xml.replace('<w:sdtContent><w:r><w:rPr></w:rPr></w:r>', '<w:sdtContent><w:r><w:rPr></w:rPr></w:r>').replace(
+        "<w:p><w:pPr><w:pStyle", "<w:p><w:r><w:t>Scope: </w:t></w:r><w:pPr><w:pStyle")
+    assert wc.fill_one(shared, [c for c in wc.scan(shared) if c.tag == "scope"][0], "A\nB") is None  # words beside it: line breaks stay
