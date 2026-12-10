@@ -3094,8 +3094,11 @@ class RecordPages:
             nav = self.part_rail(me, owner, rtype, rail, rt.label)
         if not nav and not editing and len(rail) >= 3:  # a few sections need no column
             nav = self.owner_rail(title, rail, label=rt.label)
-        above = [(self.record_href(f"{a['resourceType']}/{a['id']}"), hub.labelled(a, short=True)) for a in hub.ancestors(me, ref)]
-        crumbs = part_crumbs or [("/records", "Records"), (f"/records/{rtype}", rt.plural), *above, (None, title)]
+        ups = hub.ancestors(me, ref)
+        above = [(self.record_href(f"{a['resourceType']}/{a['id']}"), hub.labelled(a, short=True)) for a in ups]
+        # the way up reaches a space: it is the second crumb for every record in it, with no list of this record's own type between
+        in_space = bool(ups) and any(hub.is_a(ups[0]["resourceType"], sp) for sp in hub.space_types())
+        crumbs = part_crumbs or [("/records", "Records"), *(() if in_space else ((f"/records/{rtype}", rt.plural),)), *above, (None, title)]
 
         if editing and not is_page:  # the form, where the page stood
             inputs = self._inputs(rt, shown, me, "edit", skip=(rt.part_of["field"],) if rt.part_of else ())

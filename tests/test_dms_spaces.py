@@ -315,3 +315,41 @@ def test_the_way_up_from_a_folder_at_the_top_of_its_space_reaches_the_space(dms)
     inner = _folder(hub, rana, "Inner", f"DocumentFolder/{top['id']}", parent=f"DocumentFolder/{top['id']}")
     up = [(r["resourceType"], r["id"]) for r in hub.ancestors(rana, f"DocumentFolder/{inner['id']}")]
     assert up == [("DocumentSpace", space["id"]), ("DocumentFolder", top["id"])]
+
+
+def _crumb_texts(html):
+    bar = html.split('class="crumbs">', 1)[1].split("</div>", 1)[0]
+    return [re.sub(r"<[^>]+>", "", c).strip() for c in bar.split('<span class="sep">/</span>')]
+
+
+def test_the_crumbs_of_every_record_in_a_space_go_records_then_the_space_with_no_type_list_between(dms, server):
+    hub = dms
+    rana = M(hub, "rana")
+    tok = token(hub, "rana")
+    space = _space(hub, "Crumb space")
+    sref = f"DocumentSpace/{space['id']}"
+    top = _folder(hub, rana, "Top folder", sref)
+    tref = f"DocumentFolder/{top['id']}"
+    doc = make_doc(hub, rana, {"title": "Deep policy", "parent": tref})
+    loose = make_doc(hub, rana, {"title": "Policy at the top", "owned_by": {"reference": sref}})
+    first = {}
+    for kind, rec in (("DocumentFolder", top), ("Document", doc), ("Document", loose)):
+        code, html = call(server, "GET", f"/records/{kind}/{rec['id']}", tok)
+        assert code == 200
+        c = _crumb_texts(html)
+        assert c[0] == "Records" and "Crumb space" in c[1] and "Controlled documents" not in c and "Document folders" not in c, c
+        first[rec["id"]] = c[1]
+    assert len(set(first.values())) == 1, first
+    # the space's own page keeps its type list: its way up reaches no space
+    code, html = call(server, "GET", f"/records/DocumentSpace/{space['id']}", tok)
+    assert _crumb_texts(html)[:2] == ["Records", hub.record_type("DocumentSpace").plural]
+
+
+def test_a_note_in_a_notebook_has_the_notebook_as_its_second_crumb_the_same_way(dms, server):
+    hub = dms
+    tok = token(hub, "rana")
+    note = hub.records.search("Note", limit=1)[0]
+    code, html = call(server, "GET", f"/records/Note/{note['id']}", tok)
+    assert code == 200
+    c = _crumb_texts(html)
+    assert c[0] == "Records" and c[1].startswith("NBK-") and hub.record_type("Note").plural not in c[:2], c
