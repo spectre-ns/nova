@@ -931,6 +931,7 @@ class CatalogMixin:
         problems += self._key_problems(rt)
         problems += self._reach_problems(rt)
         problems += self._part_problems(rt, known)
+        problems += self._package_problems(rt, known)
         problems += self._link_reach_problems(rt)
         if rt.number and not hasattr(self.records, "number_fn"):
             problems.append("number: this organization keeps its records in a store of their own (a FHIR server), which "
@@ -1224,6 +1225,39 @@ class CatalogMixin:
         finally:
             checking.discard(rt.id)
         return out
+
+    def _package_problems(self, rt: schema.RecordType, known: set) -> list[str]:
+        """What ``[package]`` names must be so, checked from either side (types come in one by one, in any order, so a type
+        not there yet is checked when it arrives): each contents type lists the package, or another of its contents,
+        among its owners, so a record below the package can be of it; a package is not among the contents; and packages
+        do not nest: no package type is owned by another package type, whichever way round (and a record of one is never
+        below another's, which every write checks)."""
+        out = []
+
+        def held(pt: schema.RecordType, crt: schema.RecordType) -> None:
+            """``crt`` is named as contents by the package type ``pt``."""
+            if crt.package:
+                out.append(f"package.contents: {crt.label} is a package itself: packages do not nest")
+            owners = (crt.owner or {}).get("target") or []
+            below = [c for c in pt.package["contents"] if c != crt.id and not crt.is_a(c)]
+            if not any(o == pt.id or pt.is_a(o) or any(self.is_a(c, o) or self.is_a(o, c) for c in below) for o in owners):
+                out.append(f"package.contents: {crt.label} is not owned by {pt.label} or by what it holds (its owner says "
+                           f"{' or '.join(owners) or 'nothing'}), so none of its records is below one")
+        if rt.package:
+            for t in rt.package["contents"]:
+                crt = self.record_type(t) if t != rt.id else None
+                if crt is not None:
+                    held(rt, crt)
+        for pt in self.record_types().values():  # ... and this type, named as contents by a package already there
+            if pt.package and pt.id != rt.id and any(rt.is_a(c) for c in pt.package["contents"]):
+                held(pt, rt)
+        if rt.package:
+            for o in self.record_types().values():
+                if o.package and o.id != rt.id:
+                    for a, b in ((rt, o), (o, rt)):
+                        if any(x == b.id or self.is_a(x, b.id) for x in (a.owner or {}).get("target", [])):
+                            out.append(f"package: {a.label} is owned by {b.label}: packages do not nest")
+        return list(dict.fromkeys(out))
 
     def _part_problems(self, rt: schema.RecordType, known: set) -> list[str]:
         """What ``covers`` and ``[period]`` name must be so: a covered type is part of this one (its ``part_of``

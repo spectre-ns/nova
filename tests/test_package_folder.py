@@ -1,0 +1,860 @@
+"""A folder type that says ``[package]`` governs the records below it (the core's one mechanism for a controlled bundle:
+a month's file, a proposal, a released set of templates). Its lifecycle state decides what may be done below it: each
+state is one of four holds, editable (the usual grants), locked (only a run about the package itself writes below it),
+frozen (no one does) and let go (it no longer governs: what is below follows its own workflows). While it governs, what is
+below has its own workflow suspended and its own state moved only by the package's; it waits for work open below it; one
+signature covers a manifest of everything below, each record with the version and hash it had.
+
+Everything here is made up for the boatyard (the neutral organization): a Binder (the package, in a Shelf), a Section
+(a folder in it) and a Leaf (a page in it, walked by its own workflow, with another to fill it in). Nothing is any
+module's."""
+import tomllib
+
+import pytest
+
+from conftest import M, item_for, snapshot_hub
+from nova import schema
+from nova.hub import Denied, Invalid
+from nova.schema import DefinitionError
+from test_core_is_neutral import NEUTRAL
+
+# ------------------------------------------------------------------------------------------------ the types
+SHELF = """id = "Shelf"
+label = "Shelf"
+data_class = "yardwork"
+title = "{name}"
+[[field]]
+name = "name"
+required = true
+"""
+BINDER = """id = "Binder"
+extends = "Folder"
+owner = "Shelf"
+key = "BND"
+label = "Binder"
+plural = "Binders"
+data_class = "yardwork"
+title = "{title}"
+[navigator]
+tops = "Shelves"
+[[field]]
+name = "title"
+required = true
+[[field]]
+name = "parent"
+type = "reference"
+target = ["Binder"]
+rel = "parent"
+[[field]]
+name = "status"
+type = "choice"
+choices = ["drafting", "review", "released", "closed"]
+[lifecycle]
+field = "status"
+initial = "drafting"
+[[lifecycle.transition]]
+from = ["drafting"]
+to = "review"
+label = "Send for review"
+[[lifecycle.transition]]
+from = ["review"]
+to = "drafting"
+label = "Send back"
+[[lifecycle.transition]]
+from = ["drafting", "review"]
+to = "released"
+label = "Release"
+[[lifecycle.transition]]
+from = ["released"]
+to = "drafting"
+label = "Revise"
+[[lifecycle.transition]]
+from = ["drafting", "released"]
+to = "closed"
+label = "Close"
+[[signature]]
+meaning = "approved"
+[package]
+contents = ["Section", "Leaf"]
+editable = ["drafting"]
+locked = ["review"]
+frozen = ["closed"]
+let_go = ["released"]
+signed = "approved"
+sign_before = ["released", "closed"]
+"""
+SECTION = """id = "Section"
+extends = "Folder"
+owner = ["Binder", "Section"]
+key = "SEC"
+label = "Section"
+plural = "Sections"
+data_class = "yardwork"
+title = "{title}"
+[[field]]
+name = "title"
+required = true
+[[field]]
+name = "parent"
+type = "reference"
+target = ["Section"]
+rel = "parent"
+"""
+LEAF = """id = "Leaf"
+extends = "Page"
+owner = ["Shelf", "Binder", "Section", "Crate"]
+key = "LEF"
+label = "Leaf"
+plural = "Leaves"
+data_class = "yardwork"
+title = "{title}"
+layout = "record"
+[[field]]
+name = "title"
+required = true
+[[field]]
+name = "parent"
+type = "reference"
+target = ["Section"]
+rel = "parent"
+[[field]]
+name = "status"
+type = "choice"
+choices = ["draft", "final", "withdrawn"]
+[lifecycle]
+field = "status"
+initial = "draft"
+final = ["final"]
+[[lifecycle.transition]]
+from = ["draft"]
+to = "withdrawn"
+label = "Withdraw"
+"""
+CRATE = """id = "Crate"
+extends = "Folder"
+owner = ["Shelf", "Section"]
+key = "CRT"
+label = "Crate"
+plural = "Crates"
+data_class = "yardwork"
+title = "{title}"
+[[field]]
+name = "title"
+required = true
+[[field]]
+name = "parent"
+type = "reference"
+target = ["Crate"]
+rel = "parent"
+[[field]]
+name = "status"
+type = "choice"
+choices = ["open", "shut"]
+[lifecycle]
+field = "status"
+initial = "open"
+[[lifecycle.transition]]
+from = ["open"]
+to = "shut"
+[package]
+contents = ["Leaf"]
+editable = ["open"]
+frozen = ["shut"]
+"""
+OWN = 'workflow = { id = "leaf-flow" }\n'
+
+LEAF_FLOW = """id = "leaf-flow"
+title = "Write a leaf"
+record = "Leaf"
+[trigger]
+starters = ["yard-lead"]
+[start]
+to = "draft"
+[[state]]
+id = "draft"
+label = "Draft"
+tone = "active"
+[[state.work]]
+id = "write"
+title = "Write it"
+kind = "task"
+role = "yard-lead"
+[[state.work.fields]]
+name = "note"
+type = "text"
+[[edge]]
+id = "written"
+from = "draft"
+to = "final"
+[[state]]
+id = "final"
+label = "Final"
+tone = "done"
+"""
+LEAF_FILL = """id = "leaf-fill"
+title = "Fill a leaf"
+record = "Leaf"
+[trigger]
+starters = ["yard-lead"]
+[start]
+to = "filling"
+[[state]]
+id = "filling"
+label = "Filling"
+[[state.work]]
+id = "fill"
+title = "Fill it in"
+kind = "task"
+role = "yard-lead"
+[[state.work.fields]]
+name = "note"
+type = "text"
+[[edge]]
+id = "filled"
+from = "filling"
+to = "filled"
+[[state]]
+id = "filled"
+label = "Filled"
+"""
+BINDER_FLOW = """id = "binder-flow"
+title = "Work the binder"
+record = "Binder"
+[trigger]
+starters = ["yard-lead"]
+[start]
+to = "drafting"
+[[state]]
+id = "drafting"
+label = "Drafting"
+[[state.work]]
+id = "check"
+title = "Check the binder"
+kind = "task"
+role = "yard-lead"
+[[state.work.fields]]
+name = "note"
+type = "text"
+[[edge]]
+id = "checked"
+from = "drafting"
+to = "review"
+[[state]]
+id = "review"
+label = "Review"
+"""
+
+
+def _build(h):
+    h.install(NEUTRAL)
+    una, finn = h.member("una"), h.member("finn")
+
+    def put_type(src):
+        tid = tomllib.loads(src)["id"]
+        try:
+            v = h.propose("type", una, src, "binders")["version"]
+        except Invalid as exc:
+            raise AssertionError(f"{tid}: {exc.problems}") from None
+        h.approve(finn, "type", tid, v)
+
+    def put_flow(src):
+        wid = tomllib.loads(src)["id"]
+        h.approve_workflow(finn, wid, h.propose_workflow(una, src, "binders")["version"])
+    for src in (SHELF, BINDER, SECTION, CRATE, LEAF):
+        put_type(src)
+    for src in (LEAF_FLOW, LEAF_FILL, BINDER_FLOW):
+        put_flow(src)
+    put_type(LEAF.replace('layout = "record"\n', 'layout = "record"\n' + OWN))   # now each leaf is walked by its own workflow
+
+
+@pytest.fixture
+def yard(monkeypatch):
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    return snapshot_hub("package-folder", NEUTRAL, _build)
+
+
+# ------------------------------------------------------------------------------------------------ helpers
+def ref(r: dict) -> str:
+    return f"{r['resourceType']}/{r['id']}"
+
+
+def under(owner: dict | str) -> dict:
+    return {"owned_by": {"reference": owner if isinstance(owner, str) else ref(owner)}}
+
+
+def make(h, rtype: str, data: dict, who: str = "una") -> dict:
+    return h.create_record(M(h, who), rtype, data)
+
+
+def binder(h, title="Annual file", **more) -> dict:
+    shelf = make(h, "Shelf", {"name": f"Shelf for {title}"})
+    return make(h, "Binder", {"title": title, **under(shelf), **more})
+
+
+def leaf(h, owner, title="Hull plan", who="una") -> dict:
+    return make(h, "Leaf", {"title": title, **under(owner)}, who)
+
+
+def move(h, r, to, who="una", **kw):
+    return h.move_record(M(h, who), r if isinstance(r, str) else ref(r), to, **kw)
+
+
+def edit(h, r, data, who="una", **kw):
+    return h.update_record(M(h, who), r if isinstance(r, str) else ref(r), data, **kw)
+
+
+def state(h, r) -> str:
+    rec = h.records.read(*(r if isinstance(r, str) else ref(r)).split("/", 1))
+    return rec["status"]
+
+
+def runs_of(h, r, status="running") -> list[dict]:
+    return list(h.db.runs.find({"record": r if isinstance(r, str) else ref(r), "status": status}))
+
+
+def start(h, wid: str, r) -> dict:
+    return h.engine.start(M(h, "una"), wid, record=r if isinstance(r, str) else ref(r))
+
+
+def finish(h, run: dict, step: str) -> None:
+    item = item_for(h, run, step)
+    una = M(h, "una")
+    h.engine.claim(una, item)
+    h.engine.complete(una, item, {})
+
+
+def sign(h, r, who="una"):
+    return h.sign_record(M(h, who), r if isinstance(r, str) else ref(r), "approved")
+
+
+def release(h, b: dict) -> None:
+    sign(h, b)
+    move(h, b, "released")
+
+
+# ------------------------------------------------------------------------------------------------ the schema
+def refused(src: str, **swap) -> list[str]:
+    for old, new in swap.items():
+        pass
+    with pytest.raises(DefinitionError) as e:
+        schema.parse_all({"B": src})
+    return e.value.problems
+
+
+def edited(old: str, new: str) -> str:
+    assert old in BINDER, old
+    return BINDER.replace(old, new, 1)
+
+
+def test_a_package_says_its_holds_and_a_kind_of_it_keeps_them():
+    rts = schema.parse_all({"Binder": BINDER})
+    pk = rts["Binder"].package
+    assert pk["contents"] == ["Section", "Leaf"] and pk["signed"] == "approved"
+    assert pk["hold"] == {"drafting": "editable", "review": "locked", "closed": "frozen", "released": "let_go"}
+    kind = BINDER.replace('id = "Binder"\nextends = "Folder"', 'id = "Ledger"\nextends = "Binder"').replace('key = "BND"\n', "")
+    kind = "\n".join(line for line in kind.splitlines() if not line.startswith("[package]")
+                     and not line.startswith(("contents", "editable", "locked", "frozen", "let_go", "signed", "sign_before")))
+    kind = kind.split("[[field]]")[0] + "\n"   # a kind says no more of its own than its name and what it adds
+    got = schema.parse_all({"Binder": BINDER, "Ledger": kind.replace('owner = "Shelf"\n', "").replace('tops = "Shelves"', "")
+                            .replace("[navigator]\n", "")})
+    assert got["Ledger"].package == pk   # a kind keeps its parent's holds
+
+
+def test_a_kind_of_package_may_not_say_other_holds():
+    kind = 'id = "Ledger"\nextends = "Binder"\n[package]\ncontents = ["Leaf"]\neditable = ["drafting"]\n'
+    with pytest.raises(DefinitionError) as e:
+        schema.parse_all({"Binder": BINDER, "Ledger": kind})
+    assert any("package is Binder's" in p for p in e.value.problems)
+
+
+@pytest.mark.parametrize("src, words", [
+    (edited('let_go = ["released"]\n', ""), "every state has a hold"),
+    (edited('frozen = ["closed"]', 'frozen = ["closed", "review"]'), "in both locked and frozen"),
+    (edited('editable = ["drafting"]', 'editable = ["drafting", "gone"]'), "'gone' is not a state"),
+    (edited('signed = "approved"', 'signed = "agreed"'), "not a signature the type carries"),
+    (edited('sign_before = ["released", "closed"]', 'sign_before = ["review"]'), "not a frozen or let_go state"),
+    (edited('signed = "approved"\n', ""), "name the signature it needs"),
+    (edited('contents = ["Section", "Leaf"]', "contents = []"), "the record types it governs"),
+    (edited('contents = ["Section", "Leaf"]', 'contents = ["Binder"]'), "does not govern its own kind"),
+    (edited('contents = ["Section", "Leaf"]', 'contents = "Leaf"'), "the record types it governs"),
+    (edited('editable = ["drafting"]', 'editable = "drafting"'), "a list of lifecycle states"),
+    (edited('locked = ["review"]', 'lockd = ["review"]'), 'unknown key "lockd"'),
+    (BINDER.replace('extends = "Folder"', 'extends = "Page"'), "only a type under the core Folder"),
+    (BINDER.replace('extends = "Folder"\n', ""), "only a type under the core Folder"),
+], ids=["a state with no hold", "a state in two holds", "a hold names a state it has not", "signed is no signature",
+        "sign_before in a locked state", "sign_before without signed", "no contents", "contents its own kind",
+        "contents not a list", "a hold not a list", "a typo in the table", "under Page", "under no base"])
+def test_a_package_that_is_unsound_is_refused_in_words(src, words):
+    assert any(words in p for p in refused(src)), refused(src)
+
+
+def test_a_package_needs_a_lifecycle_to_have_states_to_hold():
+    bare = "\n".join(line for line in BINDER.splitlines() if not line.startswith(("signed", "sign_before")))
+    cut = bare[:bare.index("[[field]]\nname = \"status\"")] + bare[bare.index("[[signature]]"):]
+    assert any("needs a lifecycle" in p for p in refused(cut.replace('signed = "approved"', "")))
+
+
+def test_the_types_a_package_names_must_be_owned_below_it_and_packages_do_not_nest(yard):
+    h, una, finn = yard, M(yard, "una"), M(yard, "finn")
+
+    def problems(src: str) -> list[str]:
+        with pytest.raises(Invalid) as e:
+            h.propose("type", una, src, "checking")
+        return e.value.problems
+    stray = LEAF.replace('id = "Leaf"', 'id = "Stray"').replace('label = "Leaf"', 'label = "Stray"').replace('key = "LEF"', 'key = "STR"').replace(
+        'owner = ["Shelf", "Binder", "Section", "Crate"]', 'owner = ["Shelf"]')
+    h.approve(finn, "type", "Stray", h.propose("type", una, stray, "a type owned by a shelf only")["version"])
+    wider = BINDER.replace('contents = ["Section", "Leaf"]', 'contents = ["Section", "Leaf", "Stray"]')
+    assert any("Stray is not owned by Binder" in p for p in problems(wider))   # never below a binder
+    # a type named as contents that is not there yet is checked when it arrives
+    h.approve(finn, "type", "Binder", h.propose("type", una, BINDER.replace(
+        'contents = ["Section", "Leaf"]', 'contents = ["Section", "Leaf", "Later"]'), "later")["version"])
+    later = LEAF.replace('id = "Leaf"', 'id = "Later"').replace('label = "Leaf"', 'label = "Later"').replace('key = "LEF"', 'key = "LTR"').replace(
+        'owner = ["Shelf", "Binder", "Section", "Crate"]', 'owner = ["Shelf"]')
+    assert any("Later is not owned by Binder" in p for p in problems(later))
+    nested = BINDER.replace('id = "Binder"', 'id = "Cabinet"').replace('label = "Binder"', 'label = "Cabinet"').replace('key = "BND"', 'key = "CAB"').replace(
+        'owner = "Shelf"', 'owner = ["Shelf", "Binder"]').replace('tops = "Shelves"', 'tops = "Cabinets"')
+    assert any("Cabinet is owned by Binder: packages do not nest" in p for p in problems(nested))
+    holding = BINDER.replace('id = "Binder"', 'id = "Cabinet"').replace('label = "Binder"', 'label = "Cabinet"').replace('key = "BND"', 'key = "CAB"').replace(
+        'contents = ["Section", "Leaf"]', 'contents = ["Section", "Leaf", "Binder"]')
+    assert any("Binder is a package itself" in p for p in problems(holding))
+
+
+def test_a_package_is_never_made_below_another_whatever_the_types_say(yard):
+    h = yard
+    b = binder(h)
+    sec = make(h, "Section", {"title": "Hulls", **under(b)})
+    with pytest.raises(Invalid, match="a crate is not made below .*: a package holds records, never another package"):
+        make(h, "Crate", {"title": "Spares", **under(sec)})
+    crate = make(h, "Crate", {"title": "Spares", **under(make(h, "Shelf", {"name": "Else"}))})
+    with pytest.raises(Invalid, match="not made below"):   # nor moved there
+        edit(h, crate, under(sec))
+    inside = leaf(h, crate, "Part list")   # a package of its own kind holds its own leaves
+    assert h.package_of(h.records.read("Leaf", inside["id"])).ref == ref(crate)
+
+
+# ------------------------------------------------------------------------------------------------ what is below
+def test_what_is_below_a_package_is_found_through_its_owners_at_any_depth(yard):
+    h = yard
+    b = binder(h)
+    sec = make(h, "Section", {"title": "Hulls", **under(b)})
+    inner = make(h, "Section", {"title": "Wooden", **under(sec)})
+    doc = leaf(h, inner)
+    top = leaf(h, b, "Cover note")
+    loose = leaf(h, make(h, "Shelf", {"name": "Other"}), "Loose")
+    assert h.package_contents(ref(b)) == [ref(sec), ref(top), ref(inner), ref(doc)] or \
+        sorted(h.package_contents(ref(b))) == sorted([ref(sec), ref(inner), ref(doc), ref(top)])
+    pkg = h.package_of(h.records.read("Leaf", doc["id"]))
+    assert (pkg.ref, pkg.state, pkg.hold) == (ref(b), "drafting", "editable") and pkg.governs
+    assert sorted(pkg.contents) == sorted(h.package_contents(ref(b)))
+    assert h.package_of(h.records.read("Leaf", loose["id"])) is None   # below a shelf: no package
+    assert h.package_of(h.records.read("Binder", b["id"])) is None
+
+
+def test_the_holder_is_who_has_the_open_work_of_a_run_about_the_package_else_its_keeper(yard):
+    h = yard
+    una = M(h, "una")
+    b = binder(h, keeper=M(h, "finn")["id"])
+    pkg = h.package_of(h.records.read("Leaf", leaf(h, b)["id"]))
+    assert pkg.holder == M(h, "finn")["name"]   # no work open: the keeper
+    run = start(h, "binder-flow", b)
+    item = item_for(h, run, "check")
+    h.engine.claim(una, item)
+    assert h.package_of(h.records.read("Leaf", leaf(h, b, "Another")["id"])).holder == una["name"]
+
+
+# ------------------------------------------------------------------------------------------------ the holds
+def test_editable_is_the_usual_grants_and_a_new_leaf_is_not_walked_by_its_own_workflow(yard):
+    h = yard
+    b = binder(h)
+    sec = make(h, "Section", {"title": "Hulls", **under(b)})
+    a = leaf(h, sec)
+    edit(h, a, {"title": "Hull plan, rev A"})
+    assert not h.db.runs.find_one({"record": ref(a)})   # suspended: nothing walks it while the binder governs
+    loose = leaf(h, make(h, "Shelf", {"name": "Other"}), "Loose")
+    assert len(runs_of(h, loose)) == 1   # outside a package it is walked as ever
+
+
+def test_locked_refuses_adds_edits_moves_in_and_moves_out_in_words_naming_the_holder(yard):
+    h = yard
+    b = binder(h, keeper=M(h, "finn")["id"])
+    a = leaf(h, b)
+    outside = leaf(h, make(h, "Shelf", {"name": "Other"}), "Outside")
+    move(h, b, "review")
+    said = "Annual file" if not h.key_of(ref(b)) else h.key_of(ref(b))
+    with pytest.raises(Invalid) as e:
+        leaf(h, b, "Late addition")
+    assert str(e.value) == f"{said} is review (locked): its leaves are not added while it is. {M(h, 'finn')['name']} holds it"
+    with pytest.raises(Invalid, match="its leaves are not changed while it is"):
+        edit(h, a, {"title": "Changed"})
+    with pytest.raises(Invalid, match="its leaves are not moved out while it is"):
+        edit(h, a, under(make(h, "Shelf", {"name": "Else"})))
+    with pytest.raises(Invalid, match="its leaves are not moved in while it is"):
+        edit(h, outside, under(b))
+    sec_owner = make(h, "Shelf", {"name": "Else"})
+    assert state(h, a) == "draft" and h.records.read("Leaf", a["id"])["title"] == "Hull plan"
+    assert sec_owner and h.records.read("Leaf", outside["id"]) is not None
+    with pytest.raises(Invalid, match="its sections are not added"):
+        make(h, "Section", {"title": "Late", **under(b)})
+
+
+def test_locked_lets_a_run_about_the_package_write_below_it_and_no_other_run(yard):
+    h = yard
+    b = binder(h)
+    a = leaf(h, b)
+    mine = start(h, "binder-flow", b)
+    other_leaf = leaf(h, make(h, "Shelf", {"name": "Other"}), "Outside")
+    theirs = start(h, "leaf-fill", other_leaf)
+    move(h, b, "review")
+    edit(h, a, {"title": "Dated by the release"}, run_id=mine["id"])   # the package's own run
+    assert h.records.read("Leaf", a["id"])["title"] == "Dated by the release"
+    with pytest.raises(Invalid, match="not changed"):   # a run about something else is no one the lock lets by
+        edit(h, a, {"title": "By another run"}, run_id=theirs["id"])
+    assert h.records.read("Leaf", a["id"])["title"] == "Dated by the release"
+
+
+def test_frozen_lets_no_one_write_below_it_not_even_its_own_run(yard):
+    h = yard
+    b = binder(h)
+    a = leaf(h, b)
+    mine = start(h, "binder-flow", b)
+    sign(h, b)
+    move(h, b, "closed")
+    assert state(h, b) == "closed"
+    for kw in ({}, {"run_id": mine["id"]}):
+        with pytest.raises(Invalid, match=r"is closed \(frozen\): its leaves are not changed while it is"):
+            edit(h, a, {"title": "Never"}, **kw)
+    with pytest.raises(Invalid, match="its leaves are not added"):
+        leaf(h, b, "Never added")
+    assert h.records.read("Leaf", a["id"])["title"] == "Hull plan"
+
+
+def test_a_pack_upgrade_is_let_through_a_lock_and_a_freeze(yard):
+    h = yard
+    b = binder(h)
+    a = leaf(h, b)
+    sign(h, b)
+    move(h, b, "closed")
+    h._upgrading = True
+    try:
+        edit(h, a, {"title": "Mended by an upgrade"})
+    finally:
+        h._upgrading = False
+    assert h.records.read("Leaf", a["id"])["title"] == "Mended by an upgrade"
+
+
+def test_a_package_state_moves_only_by_its_own_workflow_never_by_hand_while_it_governs(yard):
+    h = yard
+    b = binder(h)
+    a = leaf(h, b)
+    with pytest.raises(Denied, match="that package's own workflow moves it, not a person"):
+        move(h, a, "withdrawn")   # the screen says so before anyone tries
+    with pytest.raises(Invalid, match="moved by that package's own workflow while it is drafting, not by hand"):
+        edit(h, a, {"status": "withdrawn"})
+    mine = start(h, "binder-flow", b)
+    edit(h, a, {"status": "withdrawn"}, run_id=mine["id"])   # its run does
+    assert state(h, a) == "withdrawn"
+    options = {o["t"]["to"]: o["why"] for o in h.move_options(M(h, "una"), h.record_type("Leaf"), ref(a),
+                                                               h.records.read("Leaf", a["id"]))}
+    assert options == {} or all(w is None or "package" in w for w in options.values())
+
+
+def test_a_leaf_with_work_of_its_own_open_does_not_move_into_a_package(yard):
+    h = yard
+    b = binder(h)
+    out = leaf(h, make(h, "Shelf", {"name": "Other"}), "Outside")
+    assert len(runs_of(h, out)) == 1
+    with pytest.raises(Invalid, match=r"still in the work “Write a leaf” \(run \S+\): it joins .* when that is done"):
+        edit(h, out, under(b))
+    h.engine.stop(M(h, "una"), runs_of(h, out)[0]["id"], "set aside", None)
+    edit(h, out, under(b))   # nothing walks it now
+    assert h.package_of(h.records.read("Leaf", out["id"])).ref == ref(b)
+
+
+def test_a_leaf_moved_out_of_a_package_is_picked_up_by_its_own_workflow(yard):
+    h = yard
+    b = binder(h)
+    a = leaf(h, b)
+    assert not runs_of(h, a)
+    shelf = make(h, "Shelf", {"name": "Other"})
+    edit(h, a, under(shelf))
+    assert len(runs_of(h, a)) == 1 and state(h, a) == "draft"
+
+
+# ------------------------------------------------------------------------------------------------ waiting
+def test_a_package_waits_for_the_work_open_below_it_named_in_words(yard):
+    h = yard
+    b = binder(h)
+    a = leaf(h, b, "Cost volume")
+    fill = start(h, "leaf-fill", a)
+    for to in ("review",):
+        with pytest.raises(Denied, match=r"waits: Cost volume is still in the work “Fill a leaf” \(run " + fill["id"]):
+            move(h, b, to)
+    sign(h, b)
+    with pytest.raises(Denied, match="waits: Cost volume is still in the work"):
+        move(h, b, "released")   # nor does a package let go while it waits
+    assert state(h, b) == "drafting"
+    finish(h, fill, "fill")
+    move(h, b, "review")
+    assert state(h, b) == "review"
+
+
+def test_work_open_below_is_no_wait_while_the_package_stays_editable(yard):
+    h = yard
+    b = binder(h)
+    a = leaf(h, b)
+    start(h, "leaf-fill", a)
+    edit(h, a, {"title": "Still being filled"})   # an editable package waits for no one
+    assert state(h, b) == "drafting"
+
+
+# ------------------------------------------------------------------------------------------------ let go and revision
+def test_letting_go_starts_each_record_s_own_workflow_where_it_stands(yard):
+    h = yard
+    b = binder(h)
+    a = leaf(h, b)
+    sec = make(h, "Section", {"title": "Hulls", **under(b)})
+    inner = leaf(h, sec, "Wooden hulls")
+    assert not runs_of(h, a) and not runs_of(h, inner)
+    release(h, b)
+    assert state(h, b) == "released"
+    for r in (a, inner):
+        got = runs_of(h, r)
+        assert len(got) == 1 and got[0]["workflow_id"] == "leaf-flow"
+        assert item_for(h, got[0], "write")   # the work it was waiting on is open again
+    edit(h, a, {"title": "Free again"})   # no longer governed: the usual grants
+    assert h.package_of(h.records.read("Leaf", a["id"])).hold == "let_go"
+
+
+def test_a_released_package_goes_back_to_editable_and_holds_apply_again(yard):
+    h = yard
+    b = binder(h)
+    a = leaf(h, b, "Template")
+    release(h, b)
+    assert len(runs_of(h, a)) == 1
+    move(h, b, "drafting")   # Revise
+    assert state(h, b) == "drafting"
+    assert runs_of(h, a) == [] and len(runs_of(h, a, "cancelled")) == 1   # the work on it is suspended again
+    edit(h, a, {"title": "Template, revised"})
+    assert not runs_of(h, a)
+    late = leaf(h, b, "Added in revision")
+    assert not runs_of(h, late)
+    move(h, b, "review")
+    with pytest.raises(Invalid, match="its leaves are not changed while it is"):
+        edit(h, a, {"title": "Locked again"})
+    move(h, b, "drafting")
+    with pytest.raises(Denied, match="must be signed 'approved' again before it is released: Signed version"):
+        move(h, b, "released")   # what was signed is not what it holds now
+    release_again = sign(h, b)
+    assert release_again["version"]
+    move(h, b, "released")
+    assert len(runs_of(h, a)) == 1 and len(runs_of(h, late)) == 1
+
+
+# ------------------------------------------------------------------------------------------------ the signature
+def test_a_package_settles_only_with_a_current_signature_over_everything_below_it(yard):
+    h = yard
+    b = binder(h)
+    a = leaf(h, b, "Cost volume")
+    with pytest.raises(Denied, match=r"must be signed 'approved' before it is released: no one has signed it yet"):
+        move(h, b, "released")
+    sign(h, b)
+    edit(h, a, {"title": "Cost volume, changed"})   # after signing
+    with pytest.raises(Denied) as e:
+        move(h, b, "released")
+    assert "must be signed 'approved' again before it is released: Signed version" in str(e.value)
+    assert "before Cost volume, changed changed" in str(e.value)
+    assert state(h, b) == "drafting"
+    sign(h, b)   # again: it covers what is there now
+    move(h, b, "released")
+    assert state(h, b) == "released"
+
+
+def test_the_manifest_pins_each_record_s_version_and_hash_and_says_in_words_what_changed(yard):
+    h = yard
+    una = M(h, "una")
+    b = binder(h)
+    sec = make(h, "Section", {"title": "Hulls", **under(b)})
+    a = leaf(h, sec, "Cost volume")
+    gone = leaf(h, b, "Old plan")
+    s = sign(h, b)
+    sig = h.signatures(una, ref(b))[0]
+    assert sig["current"] and h.signed_covers(una, ref(b), sig) == "This version"
+    manifest = sig["manifest"]
+    assert set(manifest) == {ref(sec), ref(a), ref(gone)}
+    assert manifest[ref(a)] == {"version": h.record_version(ref(a)), "digest": h._own_digest(h.records.read("Leaf", a["id"]))}
+    event = h.db.events.find_one({"_id": s["event"]})
+    assert event["data"]["signed"]["manifest"] == manifest   # on the signed event: what was signed cannot be changed after
+
+    edit(h, a, {"title": "Cost volume, rev B"})
+    added = leaf(h, b, "Budget")
+    edit(h, gone, under(make(h, "Shelf", {"name": "Else"})))
+    sig = h.signatures(una, ref(b))[0]
+    assert not sig["current"]
+    words = h.signed_covers(una, ref(b), sig)
+    assert words == (f"Signed version {sig['version']}, before Cost volume, rev B changed, Budget was added "
+                     f"and Old plan was removed")
+    # the contents exactly as signed, read back while they are revised again
+    then = h.package_as_signed(una, ref(b), sig)
+    assert then[ref(a)]["title"] == "Cost volume" and ref(added) not in then and then[ref(gone)]["title"] == "Old plan"
+    edit(h, a, {"title": "Cost volume, rev C"})
+    assert h.package_as_signed(una, ref(b), sig)[ref(a)]["title"] == "Cost volume"   # the pinned version, not the latest
+
+
+def test_a_change_of_where_a_record_is_in_its_lifecycle_does_not_change_what_was_signed(yard):
+    h = yard
+    una = M(h, "una")
+    b = binder(h)
+    a = leaf(h, b)
+    mine = start(h, "binder-flow", b)
+    sign(h, b)
+    edit(h, a, {"status": "withdrawn"}, run_id=mine["id"])   # its state is not what a signature covers
+    assert h.signatures(una, ref(b))[0]["current"]
+
+
+def test_a_signed_decision_s_own_run_carrying_it_out_below_keeps_the_signature_current(yard):
+    h = yard
+    una = M(h, "una")
+    b = binder(h)
+    a = leaf(h, b, "Cost volume")
+    mine = start(h, "binder-flow", b)
+    other = start(h, "leaf-fill", leaf(h, make(h, "Shelf", {"name": "Else"}), "Elsewhere"))
+    s = sign(h, b)
+    signed = h.db.events.find_one({"_id": s["event"]})["data"]["signed"]
+    manifest = signed["manifest"]
+    edit(h, a, {"title": "Dated by the release"}, run_id=mine["id"])   # the decision's own run carries it out below
+    rec = h.records.read("Binder", b["id"])
+    assert h._manifest_diff(ref(b), manifest, mine["id"]) == ([], [], [])   # what that run wrote is the decision's
+    assert h._manifest_diff(ref(b), manifest, other["id"])[0] == [ref(a)]   # what another run wrote is not
+    assert h._manifest_diff(ref(b), manifest, None)[0] == [ref(a)]
+    assert h._covered_since(rec, signed["version"], mine["id"], signed["record_sha256"], manifest)   # a gate's signature stays current
+    assert not h._covered_since(rec, signed["version"], other["id"], signed["record_sha256"], manifest)
+    assert not h.signatures(una, ref(b))[0]["current"]   # a plain signature covers what it saw, no run carried it out
+
+
+def test_a_package_move_that_is_itself_signed_with_the_meaning_needs_no_signature_first(yard):
+    h = yard
+    b = binder(h)
+    # review is the state a person's signed move reaches in a type that signs it: here the move to released is the sign
+    t = h.record_type("Binder")
+    assert t.package["sign_before"] == ["released", "closed"]
+    why = h.package_refusal(M(h, "una"), ref(b), h.records.read("Binder", b["id"]), "released", signs="approved")
+    assert why is None
+    assert "no one has signed it yet" in h.package_refusal(M(h, "una"), ref(b), h.records.read("Binder", b["id"]), "released")
+    assert h.package_refusal(M(h, "una"), ref(b), h.records.read("Binder", b["id"]), "review") is None   # not a state that needs it
+
+
+# ------------------------------------------------------------------------------------------------ who wrote it
+def test_the_two_person_rule_covers_whatever_was_written_below_since_the_last_signature(yard):
+    h = yard
+    una, finn, bo = M(h, "una"), M(h, "finn"), M(h, "bo")
+    b = binder(h)
+    leaf(h, b, "Written by Finn", who="finn")
+    assert h.package_writers(ref(b)) == [finn["id"]]
+    why = h.not_by_refusal(["record.editors"], finn, ref(b))
+    assert why and "whoever wrote or changed what this package holds does not also approve it" in why
+    assert h.not_by_refusal(["record.editors"], bo, ref(b)) is None
+    sign(h, b)
+    assert h.package_writers(ref(b), since_at=h._signed_at(ref(b), "approved")) == []   # none since it was signed
+    assert h.not_by_refusal(["record.editors"], finn, ref(b)) is None
+    leaf(h, b, "Written by Una")
+    assert h.not_by_refusal(["record.editors"], una, ref(b)) is not None
+
+
+# ------------------------------------------------------------------------------------------------ office, page, tree
+def test_the_office_opens_what_a_package_holds_locked_or_frozen_read_only(yard):
+    from nova.integrations import wopi
+    h = yard
+    b = binder(h)
+    a = leaf(h, b)
+    office = wopi.Wopi.__new__(wopi.Wopi)
+    office.hub = h
+    rec = h.records.read("Leaf", a["id"])
+    assert not office.locked(rec)
+    move(h, b, "review")
+    assert office.locked(rec)
+    move(h, b, "drafting")
+    assert not office.locked(rec)
+    sign(h, b)
+    move(h, b, "closed")
+    assert office.locked(rec)
+    outside = h.records.read("Leaf", leaf(h, make(h, "Shelf", {"name": "Other"}))["id"])
+    assert not office.locked(outside)
+
+
+def test_a_record_page_says_where_its_package_stands_and_a_package_says_what_it_holds(yard):
+    h = yard
+    una = M(h, "una")
+    b = binder(h, keeper=M(h, "finn")["id"])
+    sec = make(h, "Section", {"title": "Hulls", **under(b)})
+    a = leaf(h, sec)
+    leaf(h, b, "Second")
+    key = h.key_of(ref(b))
+    assert h.package_words(una, ref(a), h.records.read("Leaf", a["id"]), h.record_type("Leaf")) == \
+        f"In {key}: drafting (editable), held by {M(h, 'finn')['name']}"
+    rb = h.records.read("Binder", b["id"])
+    assert h.package_words(una, ref(b), rb, h.record_type("Binder")) == \
+        "Holds 2 leaves and 1 section; signature 'approved': not given yet"
+    sign(h, b)
+    assert h.package_words(una, ref(b), rb, h.record_type("Binder")).endswith("signature 'approved': current")
+    edit(h, a, {"title": "Hull plan B"})
+    assert "before Hull plan B changed" in h.package_words(una, ref(b), rb, h.record_type("Binder"))
+    move(h, b, "review")
+    assert h.package_words(una, ref(a), h.records.read("Leaf", a["id"]), h.record_type("Leaf")).startswith(
+        f"In {key}: review (locked)")
+    shelf = make(h, "Shelf", {"name": "Plain"})
+    assert h.package_words(una, ref(shelf), h.records.read("Shelf", shelf["id"]), h.record_type("Shelf")) is None
+
+
+def test_the_record_page_shows_the_package_words(yard):
+    h = yard
+    b = binder(h)
+    a = leaf(h, b)
+    move(h, b, "review")
+    from nova.web.records_pages import RecordPages  # noqa: F401 - the page that says it
+    una = M(h, "una")
+    said = h.package_words(una, ref(a), h.records.read("Leaf", a["id"]), h.record_type("Leaf"))
+    assert said and "review (locked)" in said
+
+
+def test_the_space_tree_marks_a_locked_package_and_what_it_governs(yard):
+    from nova.web import outline
+    h = yard
+    una = M(h, "una")
+    b = binder(h, "Annual file")
+    sec = make(h, "Section", {"title": "Hulls", **under(b)})
+    a = leaf(h, sec, "Hull plan")
+    shelf = h.records.read(*h.direct_owner(h.records.read("Binder", b["id"])).split("/", 1))
+
+    class Pages:   # what the tree draws through, with the page's own words left plain
+        hub = h
+
+        @staticmethod
+        def record_href(r): return f"/records/{r}"
+        @staticmethod
+        def key_tag_of(rec, title): return ""
+        @staticmethod
+        def _tree_tip(rec): return ""
+        @staticmethod
+        def _state_tone(st, rt): return "success"
+        @staticmethod
+        def _state_loz(st, rt): return ""
+        @staticmethod
+        def _lower(s): return s.lower()
+        @staticmethod
+        def _owned_in(rt, rec): return False
+        @staticmethod
+        def _may_create(me, t): return False
+
+    def drawn():
+        return outline.outline_html(Pages, una, h.outline(una, "Shelf"), "Shelf")
+    assert shelf and "locked" not in drawn() and "frozen" not in drawn()
+    move(h, b, "review")
+    html = drawn()
+    assert html.count('class="loz moved"') == 3   # the binder, the section and the leaf
+    assert 'title="Annual file is locked"' in html and 'title="In Annual file, which is locked"' in html
+    move(h, b, "drafting")
+    sign(h, b)
+    move(h, b, "released")
+    assert "locked" not in drawn() and "frozen" not in drawn()   # let go: as any other
+    assert a

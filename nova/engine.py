@@ -5045,7 +5045,8 @@ class Engine:
             if run["record"] and "/" in run["record"]:  # the decision is also a signature on the record it is about
                 rec = hub.records.read(*run["record"].split("/", 1))
                 if rec is not None:
-                    what.update(version=hub.record_version(run["record"]), record_sha256=hub._record_digest(rec))
+                    what.update(version=hub.record_version(run["record"]), record_sha256=hub._record_digest(rec),
+                                **hub._signed_extra(rec))
             if member["kind"] != "person":
                 attested = {**what, "agent": member["id"], "kind": "agent attestation"}
                 if step.risk == "high" or propose:
@@ -5096,7 +5097,8 @@ class Engine:
                 ref = attested.get("record")
                 rec = hub.records.read(*ref.split("/", 1)) if ref and "/" in ref else None
                 if rec is not None:
-                    signed.update(record=ref, version=hub.record_version(ref), record_sha256=hub._record_digest(rec))
+                    signed.update(record=ref, version=hub.record_version(ref), record_sha256=hub._record_digest(rec),
+                                  **hub._signed_extra(rec))
         seq = hub.track.append(member, "hold.decided", f"item:{hold['id']}", run_id=run["id"], cause=hold["cause"],
                                data={"step": step.id, "outcome": outcome, "comment": comment or "", "agent": agent["id"]},
                                signed=signed)

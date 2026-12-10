@@ -40,6 +40,22 @@ answer that becomes a record, an engine calling the API.
                                   #   changed leaves a signature on this record not current; while this record is
                                   #   locked people do not add or change its parts (its workflow still does), and while
                                   #   it is final no one does
+    [package]                     # optional, on a type under the core Folder: a folder that governs what is below it. Each
+                                  #   lifecycle state of the folder is in one of four holds: ``editable`` (the usual grants),
+                                  #   ``locked`` (what is below changes only by a run about the folder itself), ``frozen`` (by
+                                  #   no one) and ``let_go`` (it no longer governs: the records below follow their own
+                                  #   workflows again). While it governs, the records below of the ``contents`` types have
+                                  #   their own workflows suspended and their own state moved only by the folder's. One
+                                  #   signature on it (``signed``, one of its signature meanings) covers a manifest of all of
+                                  #   them (each with the version and hash it had); ``sign_before`` lists the states (frozen
+                                  #   or let go) that only a current signature lets it into
+    contents = ["Section", "Page"]
+    editable = ["drafting"]
+    locked = ["review"]
+    frozen = ["closed"]
+    let_go = ["released"]
+    signed = "approved"
+    sign_before = ["released"]
     [members]                     # optional: it is a scope: each of its records lists its members (people and agents) in
     field = "members"             #   this member field (a list), and the records of the types that name it in [access] (and
                                   #   their parts) are seen only by those members and by who holds an override role. Reading
@@ -363,7 +379,7 @@ definition is its parent's as in force, with what it says itself merged in.
     name = "email"
     required = true
 
-- Fixed, the parent's: data_class, [base], lifecycle, [number], reverses, covers, [period], [closing],
+- Fixed, the parent's: data_class, [base], lifecycle, [number], reverses, covers, [package], [period], [closing],
   part_of, hidden, parent, consent, booking, standard, strict, subject, active, date, flag, [members] and [access]. A type under it that says one
   otherwise is refused. (``object_references`` is its own when it says it, else its parent's.)
 - Added to: its fields, checks, signatures (each a meaning of its own), links (each a rel of its own) and unique keys
@@ -554,6 +570,7 @@ class RecordType:
     #   scope_path}: _check_number
     reverses: dict | None = None  # {field, path}: the reference to the final record of its type this one reverses
     covers: list[str] = field(default_factory=list)  # part types a signature on it covers, and its lock reaches
+    package: dict | None = None  # [package]: {contents, editable, locked, frozen, let_go, signed, sign_before, hold}: _check_package
     period: dict | None = None  # [period]: {closed_by, date, path, scope, scope_path}: _check_period
     closing: dict | None = None  # [closing]: {through, path, states, scope, scope_path}: what closes a period
     members: Members | None = None  # [members]: it is a scope: its records list who is in them (_check_members)
@@ -687,7 +704,7 @@ KEYS = {
          "field", "lifecycle", "summary", "signature", "abstract", "extends", "base", "title", "short_title", "screen", "parent",
          "part_of", "owner", "hidden", "slug", "link", "links", "key",
          "navigator", "layout", "standard", "consent", "booking", "workflow", "unique", "number", "reverses", "covers",
-         "period", "closing", "check", "contact", "followers", "keep", "adds", "adds_when", "members", "access", "also"},
+         "package", "period", "closing", "check", "contact", "followers", "keep", "adds", "adds_when", "members", "access", "also"},
     "field": {"name", "path", "type", "label", "required", "help", "target", "rel", "choices", "choices_from", "labels",
               "tones", "max_length", "min",
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "data_class", "pin",
@@ -710,6 +727,7 @@ KEYS = {
     "members": {"field", "override", "restricted"},
     "access": {"scope"},
     "period": {"closed_by", "date", "scope"},
+    "package": {"contents", "editable", "locked", "frozen", "let_go", "signed", "sign_before"},
     "closing": {"through", "states", "scope"},
     "keep": {"text", "title", "by"},
     "booking": {"marked", "overbook", "overbook_label", "overbook_reason", "overbook_priority", "request",
@@ -1723,6 +1741,8 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         problems += _check_reverses(rt, doc["reverses"])
     if doc.get("covers") is not None:
         problems += _check_covers(rt, doc["covers"])
+    if doc.get("package") is not None:
+        problems += _check_package(rt, doc["package"])
     if doc.get("period") is not None:
         problems += _check_period(rt, doc["period"])
     if doc.get("closing") is not None:
@@ -2146,6 +2166,79 @@ def _check_covers(rt: RecordType, raw) -> list[str]:
     if rt.id in raw:
         return ["covers: a record is not part of itself"]
     rt.covers = list(raw)
+    return []
+
+
+HOLDS = ("editable", "locked", "frozen", "let_go")
+
+
+def _check_package(rt: RecordType, raw) -> list[str]:
+    """``[package]``: a folder (a type under the core Folder) that governs the records below it of the ``contents`` types.
+    Every lifecycle state is in exactly one of ``editable``, ``locked``, ``frozen`` or ``let_go``; ``signed`` is a
+    signature meaning the type carries; each ``sign_before`` state is frozen or let go. The catalog checks the types it
+    names (``CatalogMixin._package_problems``). Sets ``rt.package`` (with ``hold``: each state's hold) when sound."""
+    where = "package"
+    if not isinstance(raw, dict):
+        return ['package: a table: contents = ["Document"], then the states of each hold (editable, locked, frozen, let_go)']
+    out = _unknown(where, raw, "package")
+    if out:
+        return out
+    if not rt.is_a("Folder"):
+        return ["package: only a type under the core Folder is a package (extends = \"Folder\"): the records below it are "
+                "its contents"]
+    if rt.part_of:
+        return ["package: a package is a folder in a tree, never a part of another record"]
+    contents = raw.get("contents")
+    if not _strings(contents) or not contents or len(set(contents)) != len(contents):
+        out.append('package.contents: the record types it governs, each once, e.g. ["Document"]')
+    elif rt.id in contents or any(rt.is_a(c) for c in contents):
+        out.append("package.contents: a package does not govern its own kind")
+    lists: dict[str, list[str]] = {}
+    for h in HOLDS:
+        v = raw.get(h, [])
+        if not _strings(v) or len(set(v)) != len(v):
+            out.append(f"package.{h}: a list of lifecycle states, each once")
+        else:
+            lists[h] = list(v)
+    lc = rt.lifecycle
+    if not lc:
+        out.append("package: a package needs a lifecycle: its state is what decides whether the records below are editable, "
+                   "locked, frozen or let go")
+    if out or not lc:
+        return out
+    states = rt.states()
+    hold: dict[str, str] = {}
+    for h, names in lists.items():
+        for st in names:
+            if st not in states:
+                out.append(f"package.{h}: {st!r} is not a state of the lifecycle ({', '.join(states)})")
+            elif st in hold:
+                out.append(f"package: the state {st!r} is in both {hold[st]} and {h}: each state has one hold")
+            else:
+                hold[st] = h
+    missing = [st for st in states if st not in hold]
+    if missing:
+        out.append(f"package: every state has a hold (editable, locked, frozen or let_go): "
+                   f"{', '.join(repr(m) for m in missing)} has none")
+    signed = raw.get("signed")
+    if signed is not None and (not isinstance(signed, str) or not rt.signature(signed)):
+        out.append(f"package.signed: {signed!r} is not a signature the type carries (its signatures: "
+                   f"{', '.join(repr(g['meaning']) for g in rt.signatures) or 'none'})")
+    before = raw.get("sign_before", [])
+    if not _strings(before) or len(set(before)) != len(before):
+        out.append("package.sign_before: a list of lifecycle states, each once")
+    else:
+        for st in before:
+            if hold.get(st) not in ("frozen", "let_go"):
+                out.append(f"package.sign_before: {st!r} is not a frozen or let_go state: only a state a package settles "
+                           f"into needs the signature")
+        if before and signed is None:
+            out.append("package.sign_before: name the signature it needs (package.signed)")
+    if out:
+        return out
+    rt.package = {"contents": list(contents), "editable": lists["editable"], "locked": lists["locked"],
+                  "frozen": lists["frozen"], "let_go": lists["let_go"], "signed": signed,
+                  "sign_before": list(before), "hold": hold}
     return []
 
 
@@ -2954,7 +3047,7 @@ def _inherit(base: RecordType, fields: list[dict], spec: dict) -> tuple[list[dic
 
 MAX_CHAIN = 8  # the most types a chain runs through, counting from Record (its depth: ``RecordType.depth``)
 # What a type under another says of its own: each of these is its parent's, and it may not say it otherwise.
-FIXED_KEYS = ("data_class", "base", "lifecycle", "number", "reverses", "covers", "period", "closing",
+FIXED_KEYS = ("data_class", "base", "lifecycle", "number", "reverses", "covers", "package", "period", "closing",
               "part_of", "hidden", "parent", "consent", "booking", "standard", "strict", "subject", "active", "date", "flag", "flag_tones",
               "version", "members", "access")
 NEVER_INHERITED = ("id", "label", "plural", "slug", "abstract")

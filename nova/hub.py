@@ -5364,6 +5364,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if who in self.revision_authors(ref, before=before):
                     return (("you wrote or changed it: " if you else "")
                             + "whoever wrote or changed this record does not also approve it")
+                held = self.package_types().get(ref.split("/", 1)[0])  # a package: and whoever wrote what it holds
+                if held and who in self.package_writers(ref, since_at=self._signed_at(ref, held.package["signed"])):
+                    return (("you wrote or changed something in it: " if you else "")
+                            + "whoever wrote or changed what this package holds does not also approve it")
             elif m := wfmod.NAMED_EDITORS.fullmatch(name):
                 wrote = [r for r in self.named_refs(ref, m.group(1)) if who in self.revision_authors(r)]
                 if wrote:
@@ -5382,6 +5386,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if who in {str(v).removeprefix("member:") for v in named if v}:
                     return ((f"{schema.member_fact(f)}: " if you else "")
                             + f"{schema.member_whoever(f)} does not also do this")
+        return None
+
+    def _signed_at(self, ref: str, meaning: str | None) -> str | None:
+        """When the latest signature of ``ref`` with ``meaning`` was given (None: none was): the point a package's writers
+        are counted from, as a two-person rule over what it holds asks."""
+        if not meaning:
+            return None
+        for e in self.db.events.find({"action": {"$in": ["record.signed", "gate.decided", "hold.decided"]},
+                                      "subject": {"$in": self.refs_of(ref)}, "data.signed.meaning": meaning},
+                                     sort=[("seq", DESC)], limit=1):
+            return e["at"]
         return None
 
     def revision_authors(self, ref: str, before: int | None = None) -> set[str]:
@@ -6828,7 +6843,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         already reviewed): its workflow starts about it again, from where it is, unless a run of it walks it now.
         A start that fails is noted (``trigger.failed``) in a savepoint of its own, as a pick-up's is."""
         owner = rt.workflow["id"]
-        if schema.starts_again(rt, before, rec) != owner \
+        if schema.starts_again(rt, before, rec) != owner or self._governed(rt, rec) \
                 or self.db.runs.find_one({"workflow_id": owner, "record": ref, "status": "running"}, fields=["id"]):
             return False
         last = self.db.runs.find_one({"workflow_id": owner, "record": ref}, sort=[("created_at", DESC)],
@@ -6850,7 +6865,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         about the record and its active version has never walked it (idempotent). A start that fails is noted
         (``trigger.failed``) in a savepoint of its own. Whether it started."""
         owner = rt.workflow["id"]
-        if schema.starts_workflow(rt, rec) != owner:
+        if schema.starts_workflow(rt, rec) != owner or self._governed(rt, rec):
             return False
         last = self.db.runs.find_one({"workflow_id": owner, "record": ref}, sort=[("created_at", DESC)],
                                      fields=["id", "status", "version"])
@@ -7046,7 +7061,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             data = self._ranked_last(rt, data)
             data = self._pinned(rt, None, data)
             self._check_reversal(rt, None, {"resourceType": rtype, **data})
-            self._check_part_lock(rt, None, data, member, run_id)
+            self._check_package_lock(rt, None, data, member, run_id)
             self._check_period(rt, None, {"resourceType": rtype, **data})
             self._check_unique(rt, {"resourceType": rtype, **data}, None, member)
             if rt.code_field and not data.get("id") and schema.first(data, rt.code_field["path"]):
@@ -7083,7 +7098,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         role is asked again); a workflow that is not installed yet (a pack still installing) is noted, not fatal."""
         rt = self.type_for(rt, rec)  # the workflow its scope chose, when its type's is chosen by one
         wid = schema.starts_workflow(rt, rec)
-        if not wid:
+        if not wid or self._governed(rt, rec):
             return
         try:
             self.workflow(wid)
@@ -7165,7 +7180,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for r in self.db.runs.find({"workflow_id": old, "record": ref, "status": "running"}, fields=["id"]):
             self.engine.stop(member, r["id"], f"this {schema.mid_sentence(rt.label)} now follows {wf.title if wf else new}", ev)
         if getattr(self, "_upgrading", False) or self.record_workflow(trt) != new \
-                or schema.starts_workflow(trt, rec) != new:
+                or schema.starts_workflow(trt, rec) != new or self._governed(trt, rec):
             return ev
         starter = member if member.get("kind") in ("person", "agent", "service") else \
             {"id": f"type:{rt.id}", "kind": "automation", "name": rt.label, "status": "active"}
@@ -7329,6 +7344,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     why = self.move_check_refusal(rt, ref, t, after)  # the move's own checks, whoever makes it
                     if why:
                         raise Invalid(why)
+                    if rt.package and not getattr(self, "_upgrading", False):  # waits on work open below; needs its signature
+                        why = self.package_move_refusal(member, rt, ref, after, new, signature=_signature,
+                                                        signs=t.get("sign"))
+                        if why:
+                            raise Invalid(why)
                     self._move_signed(rt, t, _signature)
                     moved = (old, new)
             clashes, over = [], None
@@ -7353,7 +7373,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._check_record(rt, after, before, member)
             named = self._check_files_named(member, after, before, _files)
             self._check_reversal(rt, before, after)
-            self._check_part_lock(rt, before, after, member, run_id)
+            self._check_package_lock(rt, before, after, member, run_id)
+            governed_by = self.package_of(before, rt) if self.package_types() and not rt.package else None
             self._check_owner_kept(rt, ref, before, after)
             self._check_period(rt, before, after)
             self._check_unique(rt, after, before, member)
@@ -7412,6 +7433,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 rt = self.type_for(rt, rec)
             if moved:
                 self._others_follow_move(rt, ref, member, run_id, moved[1], ev)
+            if self.package_types() and (rt.package and moved or governed_by is not None):
+                self._package_follows(member, rt, ref, before, rec, governed_by,
+                                      self.package_of(rec, rt) if governed_by is not None else None, ev)
             self.engine.on_record("transitioned" if moved else "updated", rt, rec, before, member, ev)
             self._scope_followed(member, rt, ref, before, rec, ev)
             self.following.changed(member, ref, rec, cause=ev)
@@ -7761,7 +7785,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         from .track import canonical
         own = self._own_digest(rec, notes=notes)
         rt = self.record_type_for_reading(rec.get("resourceType", "")) if rec.get("resourceType") else None
-        if not rt or not (schema.pins(rt) or rt.covers):
+        if not rt or not (schema.pins(rt) or rt.covers or rt.package):
             return own
         pins = {}
         for f in schema.pins(rt):
@@ -7774,9 +7798,84 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if prt and rec.get("id"):
                 for p in self._part_records(f"{rec['resourceType']}/{rec['id']}", prt):
                     parts[f"{p['resourceType']}/{p['id']}"] = self._own_digest(p, notes=notes)
-        if not pins and not parts:
+        contents = {}
+        if rt.package and rec.get("id"):  # a package: what each record it governs says (not where it is in its lifecycle)
+            contents = self._content_digests(f"{rec['resourceType']}/{rec['id']}", notes=notes)
+        if not pins and not parts and not contents:
             return own
-        return hashlib.sha256(canonical(self._first_named({"own": own, "pins": pins, "parts": parts})).encode()).hexdigest()
+        whole = {"own": own, "pins": pins, "parts": parts, **({"contents": contents} if rt.package else {})}
+        return hashlib.sha256(canonical(self._first_named(whole)).encode()).hexdigest()
+
+    def _content_digests(self, ref: str, *, notes: bool = False) -> dict[str, str]:
+        """What each record a package governs says now, by ref: its own digest (``_own_digest``: not its state)."""
+        out = {}
+        for c in self.package_contents(ref):
+            there = self.records.read(*c.split("/", 1))
+            if there is not None:
+                out[c] = self._own_digest(there, notes=notes)
+        return out
+
+    def _manifest(self, rec: dict) -> dict | None:
+        """What a signature on a package covers, by ref: the version of each record it governs and its digest, so the
+        contents exactly as signed can be read back (``package_as_signed``) while they are revised again. None: the
+        record is no package."""
+        rt = self.record_type_for_reading(rec.get("resourceType", "")) if rec.get("resourceType") else None
+        if not rt or not rt.package or not rec.get("id"):
+            return None
+        return {c: {"version": self.record_version(c), "digest": d}
+                for c, d in self._content_digests(f"{rec['resourceType']}/{rec['id']}").items()}
+
+    def _signed_extra(self, rec: dict) -> dict:
+        """The manifest a signature on a package carries, as the keys to add to what it signs (none for any other)."""
+        m = self._manifest(rec)
+        return {} if m is None else {"manifest": m}
+
+    def package_as_signed(self, member: dict, ref: str, sig: dict) -> dict[str, dict]:
+        """The records a package governed when it was signed (``sig``: one of ``signatures``), each as it stood then (the
+        version the manifest pins), as ``member`` may read them: ``{ref: record}``. A record they may not read, or one that
+        has no such version, is left out."""
+        out = {}
+        for c, m in (sig.get("manifest") or {}).items():
+            ctype, cid = c.split("/", 1)
+            row = self.db.record_versions.find_one({"type": ctype, "id": cid, "version": m["version"]}, fields=["data"])
+            if row and self.may_read(member, ctype):
+                out[c] = self.redact(member, row["data"])
+        return out
+
+    def _carried_by(self, ref: str, version: int, run: str | None) -> bool:
+        """Whether every version of a record after ``version`` (0: from its first) was written by ``run``: the work
+        that carried out a signed decision (a release that dates what it holds)."""
+        if not run:
+            return False
+        ctype, cid = ref.split("/", 1)
+        later = self.db.record_versions.find({"type": ctype, "id": cid, "version": {"$gt": version}}, fields=["run_id"])
+        return bool(later) and all(v.get("run_id") == run for v in later)
+
+    def _manifest_diff(self, ref: str, manifest: dict, run: str | None = None) -> tuple[list, list, list]:
+        """(changed, added, removed): the refs a package governs now that say something other than the manifest it was
+        signed with, that are new since, and that are gone (moved out, or never there). What ``run`` (the signing run)
+        wrote after the signature is the decision carried out, and counts as signed."""
+        now = self._content_digests(ref)
+        changed = [c for c, m in manifest.items() if c in now and now[c] != m["digest"]
+                   and not self._carried_by(c, m["version"], run)]
+        added = [c for c in now if c not in manifest and not self._carried_by(c, 0, run)]
+        return changed, added, [c for c in manifest if c not in now]
+
+    def _manifest_words(self, ref: str, manifest: dict, run: str | None = None) -> list[str]:
+        """``_manifest_diff`` in words, each a clause: ``Budget changed``, ``Notes was added``, ``Old plan was removed``."""
+        changed, added, removed = self._manifest_diff(ref, manifest, run)
+
+        def names(refs: list[str]) -> str:
+            got = [self.title(self.records.read(*r.split("/", 1))) or self.key_of(r) or r for r in refs]
+            return _and(got) if len(got) <= 3 else f"{', '.join(got[:3])} and {len(got) - 3} more"
+        out = []
+        if changed:
+            out.append(f"{names(changed)} changed")
+        if added:
+            out.append(f"{names(added)} {'was' if len(added) == 1 else 'were'} added")
+        if removed:
+            out.append(f"{names(removed)} {'was' if len(removed) == 1 else 'were'} removed")
+        return out
 
     # ------------------------------------------------------------------ what a record pins, reverses and closes
     @staticmethod
@@ -7955,6 +8054,198 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"{self.key_of(owner) or owner} is {ort.state_label(st).lower()}: its {rt.plural.lower()} "
                           f"are not added or changed while it is")
 
+    def _governed(self, rt, rec: dict) -> bool:
+        """Whether the package the record is below governs it now: its own workflow is suspended (it starts nothing, and
+        picks nothing up) until the package lets go."""
+        pkg = self.package_of(rec, rt)
+        return pkg is not None and pkg.governs
+
+    def _run_record(self, run_id: str | None) -> str | None:
+        """The record a run is about (its ``record``), None when there is no run or it names none."""
+        row = self.db.runs.get(run_id) if run_id else None
+        return (row or {}).get("record") or None
+
+    def _package_name(self, pkg) -> str:
+        return self.key_of(pkg.ref) or self.title(self.records.read(*pkg.ref.split("/", 1))) or pkg.ref
+
+    def _package_said(self, pkg) -> str:
+        """``PKG-12 is in review (locked)``: where a package is and what that holds, in words."""
+        return f"{self._package_name(pkg)} is {pkg.rt.state_label(pkg.state).lower()} ({pkg.hold.replace('_', ' ')})"
+
+    def _check_package_lock(self, rt, before: dict | None, after: dict, member: dict, run_id: str | None) -> None:
+        """A record the package it is below governs (``[package]``) is not added, changed, moved in or moved out while the
+        package holds it: ``locked``, unless by a run about the package itself (its own workflow: a release step), and
+        ``frozen``, by no one; a pack upgrade is let through either way. While the package governs (any hold but
+        ``let_go``), the contents' own state is moved only by the package's run, never by hand, and a record with a run
+        open of its own does not move into one. A package is never made inside another. A part a record covers keeps
+        its own lock (``_check_part_lock``)."""
+        self._check_part_lock(rt, before, after, member, run_id)
+        if not self.package_types():
+            return
+        if before is not None and {k: v for k, v in before.items() if k != "meta"} == \
+                {k: v for k, v in after.items() if k != "meta"}:
+            return
+        if rt.package:
+            inside = self.package_of(after, rt, any_kind=True)
+            if inside:
+                raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} is not made below {self._package_name(inside)}: "
+                              f"a package holds records, never another package")
+            return
+        was = self.package_of(before, rt) if before is not None else None
+        now = self.package_of(after, rt)
+        if not (was or now) or getattr(self, "_upgrading", False):
+            return
+        ran = self._run_record(run_id)
+        plural = rt.plural.lower() if rt.plural else schema.mid_sentence(rt.label) + "s"
+        changed_state = bool(rt.lifecycle and before is not None
+                             and schema.first(before, rt.lifecycle["path"]) != schema.first(after, rt.lifecycle["path"]))
+        for pkg in dict.fromkeys(p for p in (was, now) if p):
+            if pkg.hold in ("locked", "frozen") and not (pkg.hold == "locked" and ran == pkg.ref):
+                how = ("added" if before is None else "moved in" if pkg is now and (was is None or was.ref != pkg.ref)
+                       else "moved out" if pkg is was and (now is None or now.ref != pkg.ref) else "changed")
+                holder = pkg.holder
+                raise Invalid(f"{self._package_said(pkg)}: its {plural} are not {how} while it is"
+                              + (f". {holder} holds it" if holder else ""))
+            if pkg.governs and changed_state and ran != pkg.ref:
+                raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} in {self._package_name(pkg)} is moved by that "
+                              f"package's own workflow while it is {pkg.rt.state_label(pkg.state).lower()}, not by hand")
+        if before is not None and now and now.governs and (was is None or was.ref != now.ref):
+            ref = f"{rt.id}/{before['id']}"
+            run = self.db.runs.find_one({"record": ref, "status": "running"}, fields=["id", "title"])
+            if run:
+                raise Invalid(f"{self.title(before)} is still in the work “{run['title']}” (run {run['id']}): it joins "
+                              f"{self._package_name(now)} when that is done")
+
+    def package_move_refusal(self, member: dict, rt, ref: str, rec: dict, to: str, *, signature: int | None = None,
+                             signs: str | None = None) -> str | None:
+        """Why a package may not move to the state ``to`` now, in words, or None. Into a state that locks, freezes or lets
+        go of what is below it (not editable), while any record it governs has work open (a run about it that is not its
+        own workflow, which the package suspends): the package waits for each, named. Into a state that needs its
+        signature (``sign_before``), without a current one (``package_refusal``)."""
+        pk = rt.package
+        if not pk:
+            return None
+        name = self.key_of(ref) or self.title(rec) or ref
+        if pk["hold"].get(to, "editable") != "editable":
+            contents = self.package_contents(ref)
+            waits = []
+            for run in (self.db.runs.find({"record": {"$in": contents}, "status": "running"},
+                                          fields=["id", "title", "record", "workflow_id"]) if contents else []):
+                crt = self.record_type_for_reading(run["record"].split("/", 1)[0])
+                if crt is not None and run["workflow_id"] in self.own_workflows(crt):
+                    continue
+                waits.append(f"{self.title(self.records.read(*run['record'].split('/', 1))) or run['record']} is still in the "
+                             f"work “{run['title']}” (run {run['id']})")
+            if waits:
+                return f"{name} waits: " + "; ".join(waits[:3]) + (f"; and {len(waits) - 3} more" if len(waits) > 3 else "")
+        return self.package_refusal(member, ref, rec, to, signature=signature, signs=signs)
+
+    def package_refusal(self, member: dict, ref: str, rec: dict, to: str, *, signature: int | None = None,
+                        signs: str | None = None) -> str | None:
+        """A package moves into a state its ``sign_before`` lists only with a current signature of the meaning its
+        ``signed`` names: the manifest is worked out again now and compared with what was signed. Why it does not, in
+        words (what changed since it was signed, as ``signed_covers`` says it), or None."""
+        rt = self.record_type_for_reading(ref.split("/", 1)[0])
+        pk = rt.package if rt else None
+        if not pk or to not in pk["sign_before"]:
+            return None
+        meaning = pk["signed"]
+        if signs == meaning:  # the move itself is signed with the meaning the package needs
+            return None
+        if signature is not None:  # ... and its signature is given already
+            ev = self.db.events.find_one({"_id": signature})
+            if (((ev or {}).get("data") or {}).get("signed") or {}).get("meaning") == meaning:
+                return None
+        sigs = [x for x in self._signatures_of(ref, rec) if x["meaning"] == meaning and x["valid"]]
+        if any(x["current"] for x in sigs):
+            return None
+        name = self.key_of(ref) or self.title(rec) or ref
+        where = rt.state_label(to).lower()
+        if not sigs:
+            return f"{name} must be signed {meaning!r} before it is {where}: no one has signed it yet"
+        return f"{name} must be signed {meaning!r} again before it is {where}: {self.signed_covers(member, ref, sigs[0])}"
+
+    def package_words(self, member: dict, ref: str, rec: dict, rt) -> str | None:
+        """What a record's page says of its package, in words: a record a package governs: where the package is and who
+        holds it (``In PKG-12: in review (locked), held by Dana Lee``); a package: what it holds and whether its signature
+        is current, or what changed since (``9 documents and 4 folders; signed 'approved': current``). None: neither."""
+        if rt.package:
+            plural: dict[str, int] = {}
+            for c in self.package_contents(ref):
+                crt = self.record_type_for_reading(c.split("/", 1)[0])
+                if crt is not None and self.may_read(member, crt.id):
+                    plural[crt.id] = plural.get(crt.id, 0) + 1
+            held = [f"{n} {self.record_type(t).plural.lower() if n != 1 else schema.mid_sentence(self.record_type(t).label)}"
+                    for t, n in plural.items()]
+            out = [f"Holds {_and(held)}" if held else "Holds nothing yet"]
+            meaning = rt.package["signed"]
+            if meaning:
+                sigs = [x for x in self._signatures_of(ref, rec) if x["meaning"] == meaning and x["valid"]]
+                out.append(f"signature {meaning!r}: " + ("not given yet" if not sigs else
+                           "current" if sigs[0]["current"] else self.signed_covers(member, ref, sigs[0])))
+            return "; ".join(out)
+        pkg = self.package_of(rec, rt)
+        if pkg is None:
+            return None
+        holder = pkg.holder
+        return (f"In {self._package_name(pkg)}: {pkg.rt.state_label(pkg.state).lower()} ({pkg.hold.replace('_', ' ')})"
+                + (f", held by {holder}" if holder else ""))
+
+    def _package_picks_up(self, member: dict, ref: str, cause: int | None) -> None:
+        """A record its package no longer governs (the package let go, or the record moved out of it) is offered to its
+        own workflow again, where it stands: a run of it starts at the record's state, unless one walks it now or the
+        workflow has no state for where it is. A start that fails is noted (``trigger.failed``), never fails the write."""
+        rtype, rid = ref.split("/", 1)
+        rec = self.records.read(rtype, rid)
+        rt = self.type_for(self.record_type_for_reading(rtype), rec) if rec else None
+        if rt is None or not rt.workflow or not rt.lifecycle:
+            return
+        wid = schema.starts_workflow(rt, rec)
+        if not wid or self.record_workflow(rt) != wid \
+                or self.db.runs.find_one({"workflow_id": wid, "record": ref, "status": "running"}, fields=["id"]):
+            return
+        state = schema.first(rec, rt.lifecycle["path"])
+        wf = self._active_workflow(wid)
+        if wf is None or state not in {st["id"] for st in (wf.shape or {}).get("states", [])}:
+            return
+        last = self.db.runs.find_one({"workflow_id": wid, "record": ref}, sort=[("created_at", DESC)], fields=["id"])
+        starter = member if member.get("kind") in ("person", "agent", "service") else \
+            {"id": f"type:{rt.id}", "kind": "automation", "name": rt.label, "status": "active"}
+        try:
+            with self.db:
+                self.engine.start(starter, wid, record=ref, cause=cause, via_automation=True, on_create=True,
+                                  previous=last["id"] if last else None, at_state=state)
+        except Exception as exc:  # noqa: BLE001
+            self.track.append(starter, "trigger.failed", ref, cause=cause,
+                              data={"workflow": wid, "error": f"picking it up after its package let go: {exc}"})
+
+    def _package_follows(self, member: dict, rt, ref: str, before: dict, rec: dict, was, now, cause: int | None) -> None:
+        """What a write changed about who governs what, once it is made. A package that moved to or from a state that lets
+        go: its records' own workflows start again where they stand (``_package_picks_up``), or, going back to a
+        state that governs again (revised), their open runs are stopped, the work suspended. A record moved out of a
+        governing package into none, or into one that has let go, is picked up the same way."""
+        if rt.package:
+            old = schema.first(before, rt.lifecycle["path"])
+            new = schema.first(rec, rt.lifecycle["path"])
+            if old == new:
+                return
+            h_old, h_new = self.package_hold(rt, old), self.package_hold(rt, new)
+            if h_old == h_new:
+                return
+            for c in self.package_contents(ref):
+                if h_new == "let_go":
+                    self._package_picks_up(member, c, cause)
+                elif h_old == "let_go":
+                    crt = self.record_type_for_reading(c.split("/", 1)[0])
+                    for run in self.db.runs.find({"record": c, "status": "running"}, fields=["id", "workflow_id"]):
+                        if crt is not None and run["workflow_id"] in self.own_workflows(crt):
+                            self.engine.stop(member, run["id"], f"{self.key_of(ref) or ref} is being worked on again: "
+                                             f"the work on it waits until it is let go", cause)
+            return
+        was_in, now_in = was and was.governs, now and now.governs
+        if was_in and not now_in:
+            self._package_picks_up(member, ref, cause)
+
     def closed_through(self, rt, rec: dict) -> str | None:
         """The last date closed for ``rec`` (``[period]``): the latest ``through`` of the records that close its
         period, while they are in a state that closes it, within its scope. None: no period of it is closed."""
@@ -8061,10 +8352,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             at = self.engine.instant()
             version = self.record_version(ref) + (1 if moves else 0)
             # what the record says once the signature has taken effect: moved, with what its move stamps
-            digest = self._record_digest(self.stamped(rt, t, signed_rec, member, at) if t else signed_rec)
+            after_sign = self.stamped(rt, t, signed_rec, member, at) if t else signed_rec
+            digest = self._record_digest(after_sign)
             seq = self.track.append(member, "record.signed", ref, data={"comment": comment},
                                     signed={"record": ref, "version": version, "record_sha256": digest,
-                                            "meaning": meaning})
+                                            "meaning": meaning, **self._signed_extra(after_sign)})
             if moves:
                 self.update_record(member, ref, signed_rec, cause=seq,
                                    _signature=seq, _stamp_at=at)
@@ -8088,7 +8380,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         ver = {"v": self.db.record_versions.max("version", {"type": rt_, "id": rid_})}
         return self.track.append(actor, "record.attested", ref, run_id=run["id"], cause=ev["seq"],
                                  data={"gate_event": ev["seq"], "step": step_id,
-                                       "record_sha256": self._record_digest(rec), "version": ver["v"] or 1})
+                                       "record_sha256": self._record_digest(rec), "version": ver["v"] or 1,
+                                       **self._signed_extra(rec)})
 
     def signatures(self, member: dict, ref: str) -> list[dict]:
         """Every signature on a record, newest first, each marked current if it covers what the record says now."""
@@ -8121,12 +8414,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if gate and not current and sg.get("record_sha256") and sg.get("version"):
                 # A decision's own run carries it out (publishes, dates it): it covers the record as that run left
                 # it, whatever moved it or noted on it since.
-                current = self._covered_since(rec, sg["version"], sg.get("run"), sg["record_sha256"])
+                current = self._covered_since(rec, sg["version"], sg.get("run"), sg["record_sha256"], sg.get("manifest"))
             out.append({"seq": e["seq"], "at": e["at"], "by": e["actor"], "name": who["name"] if who else e["actor"],
                         "meaning": sg.get("meaning"), "version": sg.get("version"), "comment": _signed_comment(d),
                         "outcome": (sg.get("decision") or sg.get("outcome")) if gate else None,
                         "run": sg.get("run") if gate else None, "step": d.get("step") if gate else None,
-                        "current": current,
+                        "current": current, **({"manifest": sg["manifest"]} if sg.get("manifest") is not None else {}),
                         "valid": self.track.verify_signature({**e, "data": d})})
         for a in self.db.events.find({"action": "record.attested", "subject": {"$in": named}}, sort=[("seq", DESC)]):
             d = a["data"]
@@ -8138,15 +8431,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             who = self.db.members.get(g["actor"])
             current = d.get("record_sha256") in (now, was)
             if not current:  # changed since filing: covered while every change was the signing run's or covered nothing
-                current = self._covered_since(rec, d.get("version", 1), a["run_id"], d.get("record_sha256"))
+                current = self._covered_since(rec, d.get("version", 1), a["run_id"], d.get("record_sha256"),
+                                              d.get("manifest"))
             out.append({"seq": g["seq"], "at": g["at"], "by": g["actor"], "name": who["name"] if who else g["actor"],
                         "meaning": sg.get("meaning"), "version": d.get("version"), "comment": _signed_comment(gd),
                         "outcome": sg.get("outcome"), "run": a["run_id"], "step": gd.get("step"), "current": current,
-                        "attested": a["seq"], "valid": self.track.verify_signature({**g, "data": gd})})
+                        **({"manifest": d["manifest"]} if d.get("manifest") is not None else {}), "attested": a["seq"], "valid": self.track.verify_signature({**g, "data": gd})})
         out.sort(key=lambda x: x["seq"], reverse=True)
         return out
 
-    def _covered_since(self, rec: dict, version: int, run: str | None, signed: str) -> bool:
+    def _covered_since(self, rec: dict, version: int, run: str | None, signed: str, manifest: dict | None = None) -> bool:
         """Whether a decision signed on ``version`` in ``run`` (hashed ``signed``) still covers the record ``rec``
         now. Its own run carries it out (numbers, publishes, dates it): the versions that run wrote one after another
         right after the signature are the decision's. Once anything else wrote, the decision covers the record while
@@ -8154,10 +8448,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         another record's work traces itself on an approved one) is as that run left it, and what it pins and the
         parts it covers are as they were signed. It compares content, as a plain signature does: a change later
         changed back reads as covered. Two versions are read whole at most (the run's last and, for a type that
-        pins or covers, the signed one), however many came after."""
+        pins or covers, the signed one), however many came after. A package signed with a manifest (``manifest``) is
+        covered while the package itself is so and each record it governs says what the manifest says, those the run
+        wrote after the signature aside."""
         rtype, rid = rec["resourceType"], rec["id"]
+        pkg = self.record_type_for_reading(rtype)
+        pkg = pkg if pkg is not None and pkg.package and manifest is not None else None
         later = self.db.record_versions.find({"type": rtype, "id": rid, "version": {"$gt": version}},
                                              sort=[("version", ASC)], fields=["version", "run_id"])
+        if pkg is not None and not later:  # the package itself is as signed: only what is below it can have changed
+            return self._manifest_diff(f"{rtype}/{rid}", manifest, run) == ([], [], [])
         if not later or not run:
             return False
         last = version  # the last of the run's own versions right after the signature
@@ -8166,7 +8466,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 break
             last = v["version"]
         else:
-            return True  # every change since was its run carrying it out
+            return pkg is None or self._manifest_diff(f"{rtype}/{rid}", manifest, run) == ([], [], [])
 
         def whole(n: int) -> dict | None:
             row = self.db.record_versions.find_one({"type": rtype, "id": rid, "version": n}, fields=["data"])
@@ -8174,6 +8474,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         carried = whole(last)
         if not carried or self._own_digest(carried) != self._own_digest(rec):
             return False
+        if pkg is not None:
+            return self._manifest_diff(f"{rtype}/{rid}", manifest, run) == ([], [], [])
         rt = self.record_type_for_reading(rtype)
         if not rt or not (schema.pins(rt) or rt.covers):
             return True
@@ -8192,6 +8494,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         said = f"Signed version {ver}" if ver else "Signed an earlier version"
         rtype, rid = ref.split("/", 1)
         rt = self.record_type(rtype)
+        below = self._manifest_words(ref, sig["manifest"], sig.get("run")) \
+            if rt and rt.package and sig.get("manifest") is not None else []  # what is below it, since it was signed
         rows = self.db.record_versions.find({"type": rtype, "id": rid, "version": {"$gte": ver}},
                                             sort=[("version", ASC)], fields=["version", "run_id", "data"]) \
             if ver and rt else []
@@ -8200,7 +8504,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             (self.record_type(t).label if self.record_type(t) else t) for t in rt.covers] if rt else []
         elsewhere = f"{said}, before what it covers changed ({_and(around)})" if around else said
         if len(rows) < 2 or rows[0]["version"] != ver:
-            return elsewhere
+            return f"{said}, before {_and(below)}" if below else elsewhere
         base = rows[0]
         for r in rows[1:]:  # what the signing work went on to do is what the signature decided
             if not sig.get("run") or r.get("run_id") != sig["run"]:
@@ -8238,7 +8542,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             more = len(changed) - 3
             linked.append((_and(changed) if more <= 0 else f"{', '.join(changed[:3])} and {more} more")
                           + " changed")
-        linked += moved
+        linked += moved + below
         return f"{said}, before {_and(linked)}" if linked else elsewhere if around else f"{said}, before a later change"
 
     def file_of(self, member: dict, subject: str) -> dict:
