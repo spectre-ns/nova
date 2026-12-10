@@ -57,6 +57,12 @@ tree, in a search, in a title link or by key.
   held by its SME (with none, whoever started the run); each is named in the record's `package`, and a package that cannot be made leaves a
   `package_note` that says why (a template that is not there or not released, a space or folder that is not there) and the work goes on. To
   change any of it, change the params in the workflow. The demo makes the space and its two folders.
+- The batch's package holds a "Monthly summary" (a Word document with four fill-in fields: `month`, `topic_count`, `programs`, `summary`).
+  Each edge of `openteams-sbir-batch` that closes the batch (accept, reject, no topics found, closed without topics) runs `openteams.sbir-fill-summary`,
+  which fills it through document control's `dms.fill-document`: the month in words, the number of topics, their programs, and two or three
+  sentences made only of what people decided (who kept or dropped the review and their note, who was given which topic by proposal key, or who
+  rejected the batch and why) with the number of topics the analyst recommended. The analyst's own words are never copied into it. With no
+  package or no such document, or if the fill is refused, the batch still closes and the run says why nothing was filled.
 - `stand_in`: true in a demo (no call is made; the overlay makes invented topics numbered `DEMO`).
 - `lead`: who keeps each month's review (a person holding `sbir-lead`). There is no setting for what the company has done:
   the analyst draws on the company's controlled documents (below).

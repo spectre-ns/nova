@@ -26,6 +26,7 @@ from nova import keep, pack as packmod, remarks, web_access, workflows
 from nova.agents.runner import run_all_local
 from nova.hub import Denied, Invalid, member_ref
 from nova.web.server import App, make_handler
+from test_dms_templates import fake as collabora  # noqa: F401  (a fake Collabora, to fill the batch's Monthly summary)
 from test_web import call, token
 
 ROOT = Path(__file__).parent.parent
@@ -270,7 +271,7 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
     assert {"SbirBatch", "SbirProposal"} <= set(m.type_sources) and {"openteams-sbir-batches", "openteams-sbir-proposals"} <= set(m.view_sources)
     sbir = {a for a in m.actions if a.startswith("openteams.sbir-")}
     assert sbir == {"openteams.sbir-open-batch", "openteams.sbir-load-export", "openteams.sbir-stop-collecting", "openteams.sbir-keep-review",
-                    "openteams.sbir-keep-application", "openteams.sbir-accept-batch", "openteams.sbir-tell"}
+                    "openteams.sbir-keep-application", "openteams.sbir-accept-batch", "openteams.sbir-tell", "openteams.sbir-fill-summary"}
     assert {"openteams-sbir-review", "openteams-sbir-application", "openteams.sbir-start"} <= set(m.guards)
     assert {"openteams-sbir-review", "openteams-sbir-application"} <= set(m.standins)
     assert "openteams.sbir-collect" in m.ticks and m.ticks["openteams.sbir-collect"]["every"] >= 30
@@ -297,7 +298,7 @@ def test_the_class_is_read_by_people_s_roles_and_never_by_the_role_an_agent_hold
 
 def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     overlay = defs.meaning(OVERLAY / "pack")
-    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=18"]
+    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=20"]
     members = {m["id"]: m for m in overlay["members"]}
     agent = members["sbir-analyst"]
     assert agent["kind"] == "agent" and agent["roles"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-opus-5-5"
@@ -1053,6 +1054,140 @@ def test_a_missing_or_unreleased_template_or_space_leaves_a_note_and_the_batch_a
     second = [x for x in batches(firm) if x["period"] == "2027-01"][0]
     assert not second.get("package") and "no released revision" in second["package_note"] and second["status"] == "pending"
     assert not firm.records.search("DocumentPackage", limit=None)
+
+def summary_ready(h):
+    """The released template "SBIR monthly batch" and the SBIR document space with its folders: each batch opened now gets a package with a
+    Monthly summary in it."""
+    h._lib.templates.ensure_batch_template(h, h.member("priya"), h.member("ethan"))
+    h._lib.demo.ensure_document_space(h, h.member("ethan"))
+
+
+def monthly_summary(h, ref: str) -> tuple[dict, dict]:
+    """The batch's Monthly summary document and what each of its four fill-in fields shows now ({tag: words})."""
+    from nova import schema
+    wc = next(m for m in h.pack.modules if m.id == "dms").module.lib.word_controls
+    pkg = schema.ref_of(read(h, ref)["package"])
+    (d,) = [read(h, r) for r in h.owned_below(pkg) if r.startswith("Document/") and read(h, r)["title"] == "Monthly summary"]
+    data, _ = h.read_file(h.member("priya"), f"Document/{d['id']}", d["file"]["blob"])
+    import zipfile
+    xml = zipfile.ZipFile(io.BytesIO(data)).read("word/document.xml").decode()
+    return d, {c.tag: html.unescape(c.shown) for c in wc.scan(xml)}
+
+
+def test_accepting_fills_the_batch_s_monthly_summary_with_the_month_the_topics_and_what_the_lead_decided(firm, collabora):
+    collabora()
+    summary_ready(firm)
+    ref = reviewed(firm)
+    decide(firm, "priya", ref, "openteams-sbir-batch", "look", "keep", comment="Start with the DOE topics")
+    assign_on_page(firm, ref, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
+    accept(firm, ref)
+    b = read(firm, ref)
+    d, shown = monthly_summary(firm, ref)
+    assert b["status"] == "closed" and d["status"] == "draft" and d["to_fill"] is False          # every field holds words
+    assert shown["month"] == "December 2026" and shown["topic_count"] == str(b["topic_count"])
+    assert shown["programs"] == ", ".join(dict.fromkeys(r["program"] for r in b["topics"])) and shown["programs"]
+    keys = {n: firm.key_of(pref(firm, n)) for n in ("DEMO-C01-01", "DEMO-N02-01")}
+    text = shown["summary"]
+    rows = [[c.strip() for c in line.strip().strip("|").split(" | ")] for line in b["body"].splitlines() if line.startswith("| DEMO-")]
+    recommended = sum(1 for cells in rows if cells[5] == "yes")                                  # the page's Recommended column
+    assert text == (f"The analyst recommended {recommended} of the {b['topic_count']} topics it assessed, and Priya Singh kept the review, "
+                    f"noting: “Start with the DOE topics”. Priya Singh accepted the batch and assigned 2 topics: "
+                    f"{keys['DEMO-C01-01']} (DEMO-C01-01) to Ethan Bouchard; {keys['DEMO-N02-01']} (DEMO-N02-01) to Chloe Campbell.")
+    assert recommended == 3
+    assert not any(r["reason"] and r["reason"] in text for r in b["topics"])                     # never the analyst's own words
+    assert "UNTRUSTED" not in text and "Drafted by" not in text
+
+
+def test_rejecting_fills_the_batch_s_monthly_summary_with_who_rejected_it_and_why(firm, collabora):
+    collabora()
+    summary_ready(firm)
+    ref = reviewed(firm)
+    decide(firm, "priya", ref, "openteams-sbir-batch", "look", "drop")
+    decide(firm, "priya", ref, "openteams-sbir-batch", "assign", "reject-all", reason="None of it is our work this year.")
+    b = read(firm, ref)
+    d, shown = monthly_summary(firm, ref)
+    assert b["status"] == "closed" and not proposals(firm) and d["to_fill"] is False
+    assert shown["month"] == "December 2026" and shown["topic_count"] == str(b["topic_count"]) and shown["programs"]
+    assert shown["summary"] == ("Priya Singh dropped the analyst's review and went on with the topics table alone. "
+                                "Priya Singh rejected the whole batch, so no topic became a proposal; the lead gave this reason: "
+                                "“None of it is our work this year”.")
+
+
+def test_a_batch_with_no_topics_says_so_in_its_monthly_summary(firm, monkeypatch, collabora):
+    collabora()
+    summary_ready(firm)
+    sbir_gov(firm, monkeypatch, FakeSbir({}), agencies=["DOE"])
+    firm.engine._now = NOON
+    firm.engine.start(firm.member("priya"), "openteams-sbir-monthly")
+    for _ in range(2):
+        firm._lib.collect.collect(firm, NOON)
+    (b,) = batches(firm)
+    d, shown = monthly_summary(firm, ref_of("SbirBatch", b))
+    assert b["status"] == "closed" and b["topic_count"] == 0 and d["to_fill"] is False
+    assert shown == {"month": "December 2026", "topic_count": "0", "programs": "None",
+                     "summary": "No new topics were found this month, so there was nothing to review or assign."}
+
+
+def test_a_batch_closed_without_topics_names_who_closed_it_and_why_in_its_monthly_summary(firm, monkeypatch, collabora):
+    from nova import outside
+    collabora()
+    summary_ready(firm)
+    fake = sbir_gov(firm, monkeypatch)
+    fake.fail = outside.Refused(403, "Forbidden")
+    firm.engine._now = NOON
+    firm.engine.start(firm.member("priya"), "openteams-sbir-monthly")
+    (b,) = batches(firm)
+    ref = ref_of("SbirBatch", b)
+    for n in (1, 2, 3):
+        firm._lib.collect.collect(firm, NOON + timedelta(hours=n))
+    decide(firm, "priya", ref, "openteams-sbir-batch", "load", "close", reason="SBIR.gov is down all week.")
+    d, shown = monthly_summary(firm, ref)
+    assert read(firm, ref)["status"] == "closed" and shown["topic_count"] == "0" and d["to_fill"] is False
+    assert shown["summary"] == "The month's topics could not be read from SBIR.gov. Priya Singh closed the batch without topics: SBIR.gov is down all week."
+
+
+def said_by(h, ref: str, step: str) -> str:
+    """What the batch's run said an automation step did (its answer's summary)."""
+    got = [e["data"]["output"]["summary"] for e in h.db.events.find({"run_id": run_of(h, ref, "openteams-sbir-batch")["id"], "action": "action.ran"})
+           if e["data"].get("step") == step]
+    assert got, f"{step} did not run"
+    return got[0]
+
+
+def test_a_batch_with_no_package_still_closes_and_the_run_says_nothing_was_filled(firm, collabora):
+    collabora()
+    ref = kept(firm)                                                  # no template, no space: the batch has no package
+    assert not read(firm, ref).get("package")
+    assign_on_page(firm, ref, {"DEMO-C01-01": "ethan"})
+    accept(firm, ref)
+    assert read(firm, ref)["status"] == "closed" and len(proposals(firm)) == 1
+    assert "not filled in: no document package was made for this batch" in said_by(firm, ref, "accept-summary")
+
+
+def test_a_batch_whose_summary_fill_is_refused_still_closes_and_the_run_says_why(firm):
+    summary_ready(firm)                                                   # a package with its document, but Collabora is not set up
+    ref = kept(firm)
+    assign_on_page(firm, ref, {"DEMO-C01-01": "ethan"})
+    accept(firm, ref)
+    assert read(firm, ref)["status"] == "closed" and len(proposals(firm)) == 1
+    d, shown = monthly_summary(firm, ref)
+    assert d["to_fill"] is True and shown["month"] == "The month, such as December 2026"           # the template's guidance, as it was
+    said = said_by(firm, ref, "accept-summary")
+    assert said.startswith("The Monthly summary was not filled in") and "not set up" in said
+
+
+def test_a_batch_whose_package_has_no_monthly_summary_still_closes_and_the_run_says_why(firm, collabora):
+    from nova import schema
+    collabora()
+    summary_ready(firm)
+    ref = kept(firm)
+    (d, _) = monthly_summary(firm, ref)
+    firm.update_record(firm.member("priya"), f"Document/{d['id']}", {"title": "Something else"})
+    assign_on_page(firm, ref, {"DEMO-C01-01": "ethan"})
+    accept(firm, ref)
+    assert read(firm, ref)["status"] == "closed" and schema.ref_of(read(firm, ref)["package"])
+    assert "has no document of that name" in said_by(firm, ref, "accept-summary")
+
 
 def test_accept_reads_the_body_as_it_stands_and_leaves_out_the_rows_with_no_assignee(firm):
     ref = kept(firm)

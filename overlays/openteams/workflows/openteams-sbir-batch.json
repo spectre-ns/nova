@@ -274,6 +274,15 @@
               "outcome": "No new topics"
             }
           }
+        },
+        {
+          "id": "none-summary",
+          "title": "Fill in the batch's Monthly summary",
+          "action": "openteams.sbir-fill-summary",
+          "after": ["none-said"],
+          "params": {
+            "how": "nothing"
+          }
         }
       ]
     },
@@ -313,6 +322,17 @@
               "topics": [],
               "topic_count": 0
             }
+          }
+        },
+        {
+          "id": "close-summary",
+          "title": "Fill in the batch's Monthly summary",
+          "action": "openteams.sbir-fill-summary",
+          "after": ["close-said"],
+          "params": {
+            "how": "closed",
+            "by": "{{load.by_name}}",
+            "reason": "{{load.reason}}"
           }
         }
       ]
@@ -438,6 +458,16 @@
               "outcome": "Proposals made for the topics assigned on this page."
             }
           }
+        },
+        {
+          "id": "accept-summary",
+          "title": "Fill in the batch's Monthly summary: what the analyst recommended, what the lead kept, and who was given which topic",
+          "action": "openteams.sbir-fill-summary",
+          "after": ["make"],
+          "params": {
+            "how": "accepted",
+            "by": "{{assign.by_name}}"
+          }
         }
       ]
     },
@@ -456,6 +486,17 @@
             "set": {
               "outcome": "Rejected: {{assign.reason}}"
             }
+          }
+        },
+        {
+          "id": "reject-summary",
+          "title": "Fill in the batch's Monthly summary, with who rejected it and why",
+          "action": "openteams.sbir-fill-summary",
+          "after": ["rejected-said"],
+          "params": {
+            "how": "rejected",
+            "by": "{{assign.by_name}}",
+            "reason": "{{assign.reason}}"
           }
         }
       ]
