@@ -140,19 +140,22 @@
       "id": "chloe",
       "name": "Chloe Campbell",
       "title": "Engineer",
-      "roles": ["sbir-sme"]
+      "remark": "Holds document-author as well: the SME keeps the document package made for their proposal and prepares and edits its documents (the package workflow gives its first task to its keeper only when the keeper holds the role). Owner decision 2026-12-10.",
+      "roles": ["sbir-sme", "document-author"]
     },
     {
       "id": "noah",
       "name": "Noah Wilson",
       "title": "Engineer",
-      "roles": ["sbir-sme"]
+      "remark": "Holds document-author as well: the SME keeps the document package made for their proposal and prepares and edits its documents (the package workflow gives its first task to its keeper only when the keeper holds the role). Owner decision 2026-12-10.",
+      "roles": ["sbir-sme", "document-author"]
     },
     {
       "id": "hannah",
       "name": "Hannah Roy",
       "title": "Engineer",
-      "roles": ["sbir-sme"]
+      "remark": "Holds document-author as well: the SME keeps the document package made for their proposal and prepares and edits its documents (the package workflow gives its first task to its keeper only when the keeper holds the role). Owner decision 2026-12-10.",
+      "roles": ["sbir-sme", "document-author"]
     },
     {
       "id": "daniel",
