@@ -3107,8 +3107,6 @@ class RecordPages:
                         f'{self._kind_badge(rtype, k)}</li>'
                         for k in kids) + "</ul>" if kids else "<p class='muted'>Nothing yet.</p>") + "</section>")
             belongs.insert(0, self.hand_links_html(me, rt, ref, url, may_write and not locked))
-            if drawn:   # what it holds in the tree its column draws, listed here too
-                belongs.append(self.contents_section(me, ref, navdata))
             sections, rail, hidden = self.owner_sections(me, ref, drawn) if not is_page else ("", [], 0)
             backs, listed = self.back_sections(me, ref)
             belongs.append(backs)
@@ -3377,48 +3375,6 @@ class RecordPages:
         return not rt.doc.get("adds_when") or schema.expr.holds(
             rt.doc["adds_when"], schema.check_context(rt, rec, self.hub.engine.now().date().isoformat()))
 
-    def _tree_nodes(self, me, nav: dict) -> tuple[list[dict], object, list[str]]:
-        """The nodes of a navigator's tree (``outline.Tree``'s shape, counted), what the "+" of a node offers (``adds``) and the
-        types that own its pages (empty in a tree of top pages), out of ``Hub.navigator``'s data. The navigator column and a
-        record's own list of what it holds read the one tree, so they show and offer the same."""
-        hub, rtype = self.hub, nav["type"]
-        link = lambda r: f"{r['resourceType']}/{r['id']}"
-        spaces = hub._navigator_spaces(hub.record_type(rtype), rtype) if nav.get("spaces") else []
-        if spaces:   # the spaces are the tops, each with what it holds (the rows of the tree, grouped by their space)
-            nodes = [{"ref": link(r), "rec": r, "kids": nodes_of_rows(self, nav["branches"].get(link(r), [])), "n": 0}
-                     for r in nav["tops"]]
-            kinds = list(dict.fromkeys(t for s in spaces for t in hub.outline_kinds(s)))
-            adds = adder(self, me, kinds)
-        else:      # the top pages are the tops
-            nodes = nodes_of_rows(self, nav["rows"])
-            adds = adder(self, me, hub.tree_types(rtype), by_owner=False)
-        return counted(nodes), adds, spaces
-
-    def contents_section(self, me, ref: str, nav: dict | None, cap: int = 12) -> str:
-        """What a record holds in the tree its page's column draws (a space's folders and documents, a folder's): a short
-        list of its direct children the reader may read (key, title, kind), each a link, with the same "+ New" choices the
-        column's "+" offers on that node, and a link to the tree for the rest past ``cap``. Nothing for a record that holds
-        nothing and takes nothing."""
-        if not nav or not nav.get("spaces"):
-            return ""
-        nodes, adds, _ = self._tree_nodes(me, nav)
-        node = self._node_of(nodes, ref)
-        if not node:
-            return ""
-        kids, made = node["kids"], adds(node)
-        if not kids and not made:
-            return ""
-        rows = "".join(
-            f'<li>{self.key_tag_of(k["rec"], self.hub.title(k["rec"]))}<a href="{e(self.record_href(k["ref"]))}">'
-            f'{e(self.hub.title(k["rec"]))}</a> <span class="muted small">{e(self.hub.record_type(k["rec"]["resourceType"]).label)}'
-            f'{f" · {k["n"]} inside" if k["n"] else ""}</span></li>' for k in kids[:cap])
-        more = (f'<p class="muted small"><a href="/records/{e(nav["type"])}?at={e(urllib.parse.quote(ref))}">'
-                f'{len(kids) - cap} more in the tree</a></p>') if len(kids) > cap else ""
-        add = ('<div class="filters child-add">' + "".join(
-            f'<a class="btn secondary" href="{e(href)}" data-modal>{e(words)}</a>' for words, href in made) + "</div>") if made else ""
-        return (f"<section class='children contents'><h2>Contents <span class=\"count-badge\">{len(kids)}</span></h2>{add}"
-                + (f"<ul class='plain'>{rows}</ul>{more}" if kids else "<p class='muted'>Nothing here yet.</p>") + "</section>")
-
     def navigator(self, me, rtype: str, ref: str | None = None, data: dict | None = None) -> str:
         """A tree type's second navigation column: the whole tree, every space the reader may read (or every top page) as
         a node of it, drawn by the one class the outline of spaces draws with (``outline.Tree``), so the two are the same
@@ -3430,7 +3386,17 @@ class RecordPages:
             return ""
         hub, label = self.hub, nav["label"]
         rtype = nav["type"]
-        nodes, adds, spaces = self._tree_nodes(me, nav)
+        link = lambda r: f"{r['resourceType']}/{r['id']}"
+        spaces = hub._navigator_spaces(hub.record_type(rtype), rtype) if nav.get("spaces") else []
+        if spaces:   # the spaces are the tops, each with what it holds (the rows of the tree, grouped by their space)
+            nodes = [{"ref": link(r), "rec": r, "kids": nodes_of_rows(self, nav["branches"].get(link(r), [])), "n": 0}
+                     for r in nav["tops"]]
+            kinds = list(dict.fromkeys(t for s in spaces for t in hub.outline_kinds(s)))
+            adds = adder(self, me, kinds)
+        else:      # the top pages are the tops
+            nodes = nodes_of_rows(self, nav["rows"])
+            adds = adder(self, me, hub.tree_types(rtype), by_owner=False)
+        counted(nodes)
         # a new space (a record that owns the pages): the one thing the "+" on a row does not make
         makes = [t for t in spaces if self._may_create(me, t)]
         elsewhere = [f'<li><a href="/records/{e(t)}/new" data-modal aria-label="New {e(self._lower(hub.record_type(t).label))}">'
