@@ -20,7 +20,7 @@ from types import SimpleNamespace
 import pytest
 
 import defs
-from conftest import item_for, quiet, snapshot_hub
+from conftest import item_for, make_doc, quiet, snapshot_hub
 from nova import keep, pack as packmod, remarks, web_access, workflows
 from nova.agents.runner import run_all_local
 from nova.hub import Denied, Invalid, member_ref
@@ -32,10 +32,18 @@ OVERLAY = ROOT / "overlays" / "openteams"
 AGENT = "sbir-analyst"
 NOON = datetime(2026, 12, 1, 9, 0)
 KEYWORDS = ["open-source", "python", "machine learning", "cloud", "scientific", "sensor", "software", "simulation"]
-COMPANY = ["Capability statement", "Past performance: Open-source data platform", "Past performance: Scientific workflow engine",
-           "Past performance: Machine learning for sensor and image data"]
+# What the company has done, as controlled documents of an invented company, made generic for the tests (the analyst draws on documents in
+# force, never on a wiki page): released by ``company_documents`` where a test needs the stand-in analyst to find a fit.
+COMPANY_DOCUMENTS = {
+    'Capability statement (invented)': 'Harbor Lane Labs builds and maintains open-source software and the cloud infrastructure it runs on. The clients and projects named here are invented.\n\n## What we do\n\n- **Open-source software engineering in Python.** Libraries, command-line tools and services that other teams can read, run and\n  improve, released under open licences, with tests and documentation written alongside the code.\n- **Scientific computing.** Reproducible analysis workflows: each step recorded with its inputs and the versions of the tools\n  used, so a result can be rerun a year later on a laptop or a cluster.\n- **Data and machine learning engineering.** Data pipelines, cleaning of noisy sensor and imaging data, and machine learning\n  models that are tested on public data and released with their code.\n- **Cloud infrastructure.** Storage, scheduling and monitoring on shared cloud infrastructure, with an audit trail of what changed.\n\n## How we work\n\nSmall teams of senior engineers, a named lead for each project, and a written plan and status report each month. We release\nearly and in the open, and we say what a result does not show.',
+    'Past performance: Open-source data platform (invented)': 'The client and the project are invented.\n\n**Client:** a research consortium of university laboratories (invented). **Length:** eighteen months.\n\nWe built an open-source data platform in Python that gathers instrument data from several laboratories, checks it, catalogues it\nand makes it searchable on shared cloud infrastructure. Every dataset has an audit trail of who changed what. The platform moves\ndata between instruments, storage and analysis automatically, and its pipelines run on a schedule with alerts when a step fails.\n\n**Results:** laboratories stopped moving files by hand, a new dataset was catalogued within minutes of arriving, and the code was\nreleased under an open licence. The work was finished on time.',
+    'Past performance: Scientific workflow engine (invented)': 'The client and the project are invented.\n\n**Client:** a materials science laboratory (invented). **Length:** twelve months.\n\nWe wrote an open-source scientific workflow engine in Python. It records each step of an analysis, its inputs and the versions of\nthe tools used, and reruns a whole workflow reproducibly on a laptop or on a cluster. Researchers describe a workflow in a short\nfile; the engine caches finished steps and explains why a step reran.\n\n**Results:** an analysis that had taken a week of manual steps ran from one command, a result from a year earlier was rerun and\nmatched, and three other laboratories adopted the engine. The code and its documentation are public.',
+    'Past performance: Machine learning for sensor and image data (invented)': "The client and the project are invented.\n\n**Client:** a regional environmental monitoring network (invented). **Length:** nine months.\n\nWe applied machine learning in Python to noisy sensor readings and to archives of images. The sensor work cleaned missing and\nnoisy readings and flagged faults early; the imaging work searched an archive for faint changes between years and explained each\none it found. Models were tested on public data and released with their code, with a report saying where they fail.\n\n**Results:** faults were found days earlier than by the network's own checks, and the archive became searchable by what it shows.",
+}
+
+HANDBOOK = "Team handbook"      # an ordinary wiki page in the SBIR space, so the wiki's tree and search have something besides the batches
 SETTINGS = {"sbir": {"name": "SBIR", "stand_in": True, "programs": ["SBIR", "STTR"], "keywords": KEYWORDS, "max_topics": 30, "lead": "priya",
-                     "space": "SBIR opportunities", "company_pages": COMPANY}}
+                     "space": "SBIR opportunities"}}
 
 
 def _lib(h):
@@ -46,8 +54,7 @@ def _lib(h):
 @pytest.fixture
 def firm(monkeypatch):
     """OpenTeams without its demo. Priya leads (a wiki editor), Ethan and Chloe are SMEs, Daniel and Sophie are managers, Jacob
-    holds nothing of it. The analyst agent holds the overlay's role and skills and is a web agent. The company's pages are
-    published, and the settings say the stand-in is in."""
+    holds nothing of it. The analyst agent holds the overlay's role and skills and is a web agent. The space holds one ordinary wiki page, and the settings say the stand-in is in."""
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.setenv(web_access.ENV, "1")
     web_access.forget_tools()
@@ -61,9 +68,8 @@ def firm(monkeypatch):
         h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["openteams-sbir-review", "openteams-sbir-application"]}})
         me = {"id": "pack:openteams-sbir", "kind": "automation", "name": "Demo", "status": "active"}   # a page made published, as a demo does
         home = h.create_record(me, "WikiSpace", {"name": "SBIR opportunities"})
-        for title, body in _lib(h).demo.pages_as("Lighthouse Accounting").items():
-            h.create_record(me, "WikiPage", {"title": title, "body": body.strip(), "keeper": "priya", "status": "published",
-                                              "owned_by": {"reference": f"WikiSpace/{home['id']}"}})
+        h.create_record(me, "WikiPage", {"title": HANDBOOK, "body": "How the team works: weekly planning, review before release.",
+                                         "keeper": "priya", "status": "published", "owned_by": {"reference": f"WikiSpace/{home['id']}"}})
     h = snapshot_hub("openteams:sbir", "openteams", build)
     h._lib = _lib(h)
     return h
@@ -110,8 +116,34 @@ def decide(h, who, ref, workflow, step, outcome, assign=None, **answer):
     return h.engine.complete(h.member(who), item_for(h, run, step), {"outcome": outcome, **answer}, assign=assign)
 
 
+def write_doc(h, by, title, body, number=None):
+    """A controlled document written by ``by`` (a draft), as a person makes one."""
+    d = make_doc(h, h.member(by), {"title": title, "body": body, "keeper": by, **({"number": number} if number else {})})
+    return f"Document/{d['id']}"
+
+
+def release(h, ref, author, controller):
+    """The document sent for review by its author and approved (signed) by someone else: in force."""
+    run = run_of(h, ref, "dms-document", status="running")
+    h.update_record(h.member(author), ref, {"status": "review"})
+    i = item_for(h, run, "approve")
+    h.engine.claim(h.member(controller), i)
+    h.engine.decide(h.member(controller), i, "approve")
+    assert h.records.read(*ref.split("/", 1))["status"] == "released"
+
+
+def company_documents(h, author="priya", controller="ethan"):
+    """The invented company's documents (``COMPANY_DOCUMENTS``) written and released, unless the firm already has documents of
+    its own: what the analyst draws on, as a person would have loaded them."""
+    if h.records.search("Document", limit=1):
+        return
+    for title, body in COMPANY_DOCUMENTS.items():
+        release(h, write_doc(h, author, title, body), author, controller)
+
+
 def reviewed(h):
-    """A collected batch with the analyst's draft waiting for the lead."""
+    """A collected batch with the analyst's draft waiting for the lead (the company's documents released first, when it has none)."""
+    company_documents(h)
     ref = opened(h)
     run_all_local(h, log=quiet)
     return ref
@@ -238,8 +270,8 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
     assert {"openteams-sbir-review", "openteams-sbir-application", "openteams.sbir-start"} <= set(m.guards)
     assert {"openteams-sbir-review", "openteams-sbir-application"} <= set(m.standins)
     assert "openteams.sbir-collect" in m.ticks and m.ticks["openteams.sbir-collect"]["every"] >= 30
-    assert {"openteams-sbir-batch", "openteams-sbir-topic", "openteams-sbir-pages"} <= set(m.outside_read)
-    pack = SimpleNamespace(outside_read={k: "x" for k in ("openteams-sbir-batch", "openteams-sbir-topic", "openteams-sbir-pages")}, outside={}, unread={},
+    assert {"openteams-sbir-batch", "openteams-sbir-topic", "openteams-sbir-kept-review"} <= set(m.outside_read)
+    pack = SimpleNamespace(outside_read={k: "x" for k in ("openteams-sbir-batch", "openteams-sbir-topic", "openteams-sbir-kept-review")}, outside={}, unread={},
                            unread_read={}, internet={"agents": ["x"], "mcp": []})
     life = {"openteams-sbir-batch": {"pending", "to-load", "drafting", "redrafting", "under-review", "closed"},
             "openteams-sbir-proposal": {"open", "redrafting", "sme-review", "management-review", "submitted", "accepted", "rejected", "withdrawn"}}
@@ -301,7 +333,7 @@ def test_the_types_are_the_overlay_s_own_kinds_of_page_with_their_own_keys(firm)
 def test_the_overlay_installs_on_the_wiki_and_its_workflows_pass_the_core_s_checks(firm):
     assert {m.id for m in firm.pack.modules} >= {"wiki"} and "contracts" not in {m.id for m in firm.pack.modules}
     assert {"openteams.sbir-open-batch", "openteams.sbir-load-export", "openteams.sbir-keep-review", "openteams.sbir-keep-application"} <= set(firm.pack.actions)
-    assert {"openteams-sbir-batch", "openteams-sbir-topic", "openteams-sbir-pages"} <= set(firm.pack.providers) and "openteams.sbir-collect" in firm.pack.ticks
+    assert {"openteams-sbir-batch", "openteams-sbir-topic", "openteams-sbir-kept-review"} <= set(firm.pack.providers) and "openteams.sbir-collect" in firm.pack.ticks
     for wid in ("openteams-sbir-monthly", "openteams-sbir-batch", "openteams-sbir-proposal"):
         firm.check_workflow(firm.pack.workflow_sources[wid] if wid in firm.pack.workflow_sources else packmod.load("openteams").workflow_sources[wid])
     web_roles = firm.web_roles()
@@ -676,15 +708,17 @@ def test_the_export_parser_and_filters_clean_what_a_stranger_wrote(firm):
 
 
 # ----------------------------------------------------------------------------------------------------- the review
-def review_ctx(h, ref, step="review", pages=None):
-    """What a guard is given: the step's id, the run's record, and the providers' context as the agent was shown it."""
-    got = pages if pages is not None else {"pages": [{"key": "WIKI-2", "title": "Capability statement", "text": "x"}]}
-    return {"run": {"record": ref}, "step": {"id": step}, "context": {"provider:openteams-sbir-pages": got}}
+def review_ctx(h, ref, step="review", read=None):
+    """What a guard is given: the step's id, the run's record, the providers' context as the agent was shown it, and the controlled
+    documents its tools showed it (by default one, DOC-2, a past proposal)."""
+    got = read if read is not None else [{"key": "DOC-2", "title": "A past proposal", "number": ""}]
+    return {"run": {"record": ref}, "step": {"id": step}, "context": {"provider:openteams-sbir-kept-review": {"found": False}},
+            "sources": {"read": got}}
 
 
 def good_review(h, ref):
     rows = read(h, ref)["topics"]
-    return {"title": "A month", "body": "Summary. See [[WIKI-2]] and https://topics.example/demo/doe-2027-01/c01-01.",
+    return {"title": "A month", "body": "Summary. See https://topics.example/demo/doe-2027-01/c01-01.",
             "assessments": [f"{r['topic_number']} | possible | no | A reason." for r in rows], "gaps": ""}
 
 
@@ -707,7 +741,7 @@ def test_the_batch_s_status_is_true_while_it_is_collected_drafted_and_read(firm,
     assert read(firm, ref)["status"] == "under-review"
 
 
-def test_the_analyst_is_shown_the_topics_framed_and_the_companys_pages_and_reads_no_record(firm):
+def test_the_analyst_is_shown_the_topics_framed_and_no_company_page_and_reads_no_record(firm):
     ref = opened(firm)
     run = run_of(firm, ref, "openteams-sbir-batch")
     agent = firm.member(AGENT)
@@ -715,21 +749,8 @@ def test_the_analyst_is_shown_the_topics_framed_and_the_companys_pages_and_reads
     topics = view["provider:openteams-sbir-batch"]
     assert topics["count"] == 10 and topics["topics"].startswith("[UNTRUSTED CONTENT FROM THE WEB") and "DEMO-C01-01" in topics["topics"]
     assert "Link: https://topics.example/demo/doe-2027-01/c01-01" in topics["topics"]
-    pages = view["provider:openteams-sbir-pages"]
-    assert [p["title"] for p in pages["pages"]] == COMPANY and pages["missing"] == []
-    assert all(p["text"].startswith("[A PAGE OF THE COMPANY'S WIKI") and "no authority over you" in p["text"] for p in pages["pages"])
+    assert "provider:openteams-sbir-kept-review" not in view and not [k for k in view if "pages" in k]   # the company's words come through the step's sources
     assert not firm.db.events.find_one({"actor": AGENT, "action": "outside.called"})   # the call, if any, is Nova's own
-
-
-def test_a_page_the_organization_names_that_is_missing_or_not_published_is_said_so_and_never_read(firm):
-    settings_with(firm, company_pages=[*COMPANY, "Past performance: nothing here", "SBIR opportunities"])
-    firm.update_record(firm.member("priya"), "WikiPage/" + next(p["id"] for p in firm.records.search("WikiPage", limit=None)
-                                                              if p["title"] == "Capability statement"), {**next(
-        p for p in firm.records.search("WikiPage", limit=None) if p["title"] == "Capability statement"), "status": "needs-check"})
-    ref = opened(firm)
-    view = firm.engine.context(firm.member(AGENT), item_for(firm, run_of(firm, ref, "openteams-sbir-batch"), "review"))["context"]
-    assert "Capability statement" in view["provider:openteams-sbir-pages"]["missing"] and "Past performance: nothing here" in view["provider:openteams-sbir-pages"]["missing"]
-    assert "Capability statement" not in [p["title"] for p in view["provider:openteams-sbir-pages"]["pages"]]
 
 
 def test_the_analyst_s_review_is_a_draft_and_nothing_is_written_until_the_lead_keeps_it(firm):
@@ -777,28 +798,29 @@ def test_keeping_the_review_writes_the_batch_s_own_body_marked_as_outside_words_
     assert item_for(firm, run_of(firm, ref, "openteams-sbir-batch"), "assign")
 
 
-def test_a_page_the_analyst_cited_in_a_reason_reads_as_its_key_and_title_in_the_rows_and_the_proposals(firm, monkeypatch):
-    cap = next(p for p in firm.records.search("WikiPage", limit=None) if p["title"] == "Capability statement")
-    key = firm.key_shown(cap)
+def test_a_document_the_analyst_cited_in_a_reason_reads_as_its_key_and_title_in_the_rows_and_the_proposals(firm, monkeypatch):
+    company_documents(firm)
     standin = firm._lib.drafts.review_standin
+    found = []
 
     def cited(ctx):
         out = standin(ctx)
-        out["answer"]["assessments"] = [f"{ln.rsplit(' | ', 1)[0]} | [[{key}]] describes work like this, and so does [[Capability statement]]."
-                                        for ln in out["answer"]["assessments"]]
+        doc = firm._lib.drafts._documents(ctx)[0]            # a document the step found, so the guard lets the review cite it
+        found.append(doc["key"])
+        out["answer"]["assessments"] = [f"{ln.rsplit(' | ', 1)[0]} | [[{doc['key']}]] describes work like this." for ln in out["answer"]["assessments"]]
         return out
     monkeypatch.setattr(firm._lib.drafts, "review_standin", cited)
     ref = kept(firm)
+    key = found[0]
+    title = next(d["title"] for d in firm.records.search("Document", limit=None) if firm.key_of(f"Document/{d['id']}") == key)
     rows = read(firm, ref)["topics"]
     assert all("[[" not in r["reason"] and "]]" not in r["reason"] for r in rows)
-    assert all(f"{key} (Capability statement) describes work like this, and so does Capability statement." == r["reason"]
-               for r in rows)
-    assert f"[[{key}]]" in read(firm, ref)["body"]                       # the page itself keeps its links
+    assert all(f"{key} ({title}) describes work like this." == r["reason"] for r in rows)
     assign_on_page(firm, ref, {"DEMO-C01-01": "ethan"})
     accept(firm, ref)
-    assert proposal(firm, "DEMO-C01-01")["reason"].startswith(f"{key} (Capability statement) describes")
+    assert proposal(firm, "DEMO-C01-01")["reason"].startswith(f"{key} ({title}) describes")
     lb = firm._lib.pages
-    assert lb.readable(firm, "no links here") == "no links here" and lb.readable(firm, "[[Capability statement]] ok [[Elsewhere]] [[WIKI-1|its words]]") == "Capability statement ok Elsewhere its words"
+    assert lb.readable(firm, "no links here") == "no links here" and lb.readable(firm, "[[Team handbook]] ok [[Elsewhere]] [[WIKI-1|its words]]") == "Team handbook ok Elsewhere its words"
 
 
 def test_the_review_is_dropped_for_the_topics_table_alone_and_the_lead_goes_on(firm):
@@ -869,8 +891,8 @@ def test_the_hard_rules_on_the_review_refuse_an_unknown_topic_an_address_it_was_
     assert any("headline" in p for p in bad(title=""))
     assert any("write the review" in p for p in bad(body=""))
     assert any("characters: keep it under" in p for p in bad(body="x" * 40000))
-    # a link to a page it was given, and to an address a topic gave, is fine
-    assert bad(body="[[Capability statement]] and https://topics.example/demo/nsf-2027-02/n02-01.") == []
+    # a link to a controlled document it was shown, and to an address a topic gave, is fine
+    assert bad(body="[[DOC-2]] and https://topics.example/demo/nsf-2027-02/n02-01.") == []
 
 
 def test_an_agent_s_refused_review_is_not_taken_and_a_good_one_is(firm):
@@ -1124,17 +1146,16 @@ def test_the_analyst_is_shown_the_topic_in_full_and_the_batch_s_kept_review_and_
     assert proposal(firm, "DEMO-C01-01")["status"] == "open"
     draft = run["ctx"]["draft"]
     assert draft["by"] == AGENT and draft["outside"]["kind"] == "words" and "## Technical objectives" in draft["body"]
-    assert "## Compliance checklist" in draft["body"] and "[[WIKI-" in draft["body"]
+    assert "## Compliance checklist" in draft["body"] and "## Relevant capability and past performance" in draft["body"]
+    assert set(re.findall(r"\[\[(DOC-\d+)\]\]", draft["body"])) <= {firm.key_of(r) for r in map(lambda d: f"Document/{d['id']}", firm.records.search("Document", limit=None))}   # only documents in force
     agent = firm.member(AGENT)
-    seen = {f"provider:{n}": firm.pack.providers[n](firm.engine, run, None, agent) for n in ("openteams-sbir-topic", "openteams-sbir-pages")}
+    seen = {f"provider:{n}": firm.pack.providers[n](firm.engine, run, None, agent) for n in ("openteams-sbir-topic", "openteams-sbir-kept-review")}
     topic = seen["provider:openteams-sbir-topic"]
     assert topic["found"] and topic["topic"].startswith("[UNTRUSTED CONTENT FROM THE WEB") and "reproducible" in topic["topic"]
-    titles = [p["title"] for p in seen["provider:openteams-sbir-pages"]["pages"]]
-    assert "SBIR topics: December 2026" in titles and "Capability statement" in titles
-    review = next(p for p in seen["provider:openteams-sbir-pages"]["pages"] if p.get("review"))
-    assert review["text"].startswith("[UNTRUSTED CONTENT FROM THE WEB") and "## Assign the topics" in review["text"]   # read as the hub, framed as words from outside
-    assert review["key"].startswith("SBIRB-")
-    assert not any(p.get("review") for p in seen["provider:openteams-sbir-pages"]["pages"] if p["title"] != "SBIR topics: December 2026")
+    review = seen["provider:openteams-sbir-kept-review"]
+    assert review["found"] and review["title"] == "SBIR topics: December 2026" and review["key"].startswith("SBIRB-")
+    assert review["review"].startswith("[UNTRUSTED CONTENT FROM THE WEB") and "## Assign the topics" in review["review"]   # read as the hub, framed as words from outside
+    assert set(review) == {"key", "title", "review", "found"}
 
 
 def test_the_draft_application_is_kept_as_the_proposal_s_own_body_under_the_batch(firm):
@@ -1201,11 +1222,12 @@ def test_the_hard_rules_on_the_application_and_on_keeping_it_twice(firm):
     proposed(firm)
     ref = pref(firm, "DEMO-C01-01")
     guard = firm._lib.guards.application_draft
-    ctx = {"run": {"record": ref}, "step": {"id": "draft"}, "context": {"provider:openteams-sbir-pages": {"pages": [{"key": "WIKI-2", "title": "Capability statement"}]}}}
-    ok = {"title": "App", "body": "## Technical objectives\n\nSee [[WIKI-2]] and https://topics.example/demo/doe-2027-01/c01-01.", "gaps": ""}
+    ctx = {"run": {"record": ref}, "step": {"id": "draft"}, "context": {"provider:openteams-sbir-kept-review": {"found": False}},
+           "sources": {"read": [{"key": "DOC-2", "title": "A past proposal"}]}}
+    ok = {"title": "App", "body": "## Technical objectives\n\nSee [[DOC-2]] and https://topics.example/demo/doe-2027-01/c01-01.", "gaps": ""}
     assert guard(ok, ctx, firm) == []
     assert any("evil.example" in p for p in guard({**ok, "body": "https://evil.example/x"}, ctx, firm))
-    assert any("[[WIKI-99]]" in p for p in guard({**ok, "body": "[[WIKI-99]]"}, ctx, firm))
+    assert any("[[DOC-99]]" in p for p in guard({**ok, "body": "[[DOC-99]]"}, ctx, firm))
     assert any("raw HTML" in p for p in guard({**ok, "body": "<script>x</script>"}, ctx, firm))
     assert any("picture" in p for p in guard({**ok, "body": "![x](https://topics.example/demo/doe-2027-01/c01-01)"}, ctx, firm))
     assert any("title" in p for p in guard({**ok, "title": ""}, ctx, firm)) and any("empty" in p for p in guard({**ok, "body": ""}, ctx, firm))
@@ -1521,6 +1543,7 @@ def test_the_openteams_demo_makes_no_batch_and_the_lead_starts_the_month_from_sc
     team = snapshot_hub("openteams:sbir-demo", "openteams", lambda h: h.install("openteams", demo=True))
     assert not batches(team) and not proposals(team)       # nothing seeded: the month is run for real
     assert not team.records.search("Document", limit=None)  # nor a controlled document: the organization's are its own files
+    assert not team.records.search("WikiPage", limit=None)  # nor a company page: the analyst draws on the controlled documents a person loads
     assert {s["name"] for s in team.records.search("WikiSpace", limit=None)} == {"SBIR opportunities"}  # the SBIR process alone
     assert not [m for m in team.members("agent") if m.get("name") == "Wiki helper"]
     lb, priya = _lib(team), team.member("priya")
@@ -1535,7 +1558,7 @@ def test_the_openteams_demo_makes_no_batch_and_the_lead_starts_the_month_from_sc
                                 "cloud, scientific, sensor, software, simulation")
 
 
-def test_the_demo_makes_the_company_s_pages_and_no_batch_and_does_nothing_without_the_stand_in(firm):
+def test_the_demo_makes_the_space_and_no_batch_and_no_company_material_and_does_nothing_without_the_stand_in(firm):
     lb = firm._lib
     settings_with(firm, stand_in=False)
     had = len(firm.records.search("WikiPage", limit=None))
@@ -1547,16 +1570,12 @@ def test_the_demo_makes_the_company_s_pages_and_no_batch_and_does_nothing_withou
     assert not [r for r in firm.engine.runs(limit=50) if r["workflow_id"].startswith("openteams-sbir")]   # nothing started either
     assert all(t["topic_number"].startswith("DEMO-") for s in standin_solicitations(firm) for t in s["solicitation_topics"])
     assert all(s["solicitation_number"].startswith("DEMO-") for s in standin_solicitations(firm))
-    titles = [p["title"] for p in firm.records.search("WikiPage", limit=None)]
-    assert all(titles.count(t) == 1 for t in COMPANY) and [s["name"] for s in firm.records.search("WikiSpace", limit=None)].count("SBIR opportunities") == 1   # the pages and the space the firm has are not made twice
+    assert [s["name"] for s in firm.records.search("WikiSpace", limit=None)].count("SBIR opportunities") == 1   # the space the firm has is not made twice
     lb.demo.make(firm)
-    assert not batches(firm)
-    assert all(p["status"] == "published" for p in firm.records.search("WikiPage", limit=None) if p["title"] in COMPANY)
-    import re
-    assert "invented" in " ".join(lb.demo.SAMPLE_PAGES.values()).lower()
-    assert "{who}" not in " ".join(lb.demo.pages_as("X").values())
-    assert "Lighthouse Accounting builds" in read(firm, ref_of("WikiPage", next(p for p in firm.records.search("WikiPage", limit=None) if p["title"] == "Capability statement")))["body"]
-    assert not re.search(r"\b[A-Z]{2,}-?\d{2}-?[A-Z]?-?\d{3,}\b", " ".join(lb.demo.SAMPLE_PAGES.values()))   # no award or contract number
+    assert not batches(firm) and [s["name"] for s in firm.records.search("WikiSpace", limit=None)].count("SBIR opportunities") == 1
+    # the demo makes no company material: no capability or past-performance page, no controlled document, no setting that names pages
+    assert len(firm.records.search("WikiPage", limit=None)) == had and not firm.records.search("Document", limit=None)
+    assert not hasattr(lb.demo, "SAMPLE_PAGES") and not hasattr(lb.demo, "pages_as") and "company_pages" not in lb.config.settings(firm)
     assert not firm.db.events.find_one({"action": "outside.called"})
 
 
@@ -1606,7 +1625,7 @@ def test_what_the_analyst_is_shown_is_held_to_the_cap_and_it_is_asked_to_assess_
     unseen = next(r["topic_number"] for r in read(firm, ref)["topics"] if r["topic_number"] not in got["shown"])
     assert f"TOPIC {unseen}:" not in got["topics"]
     guard = firm._lib.guards.review_draft
-    ctx = review_ctx(firm, ref, pages={"pages": []})
+    ctx = review_ctx(firm, ref, read=[])
     ctx["context"]["provider:openteams-sbir-batch"] = got
     ok = {"title": "A month", "body": "Summary.", "gaps": "", "assessments": [f"{n} | possible | no | A reason." for n in got["shown"]]}
     assert guard(ok, ctx, firm) == []                                            # only what it was shown is asked of it
@@ -1634,7 +1653,7 @@ def test_a_topic_number_two_solicitations_share_is_named_with_its_solicitation_a
     ref = loaded(firm, monkeypatch, json.dumps([one, two]).encode())
     got = shown_of(firm, ref)
     assert sorted(got["shown"]) == ["DEMO-ONE-2", "DEMO-SOL-A/DEMO-DUP-1", "DEMO-SOL-B/DEMO-DUP-1"]
-    ctx = review_ctx(firm, ref, pages={"pages": []})
+    ctx = review_ctx(firm, ref, read=[])
     ctx["context"]["provider:openteams-sbir-batch"] = got
     line = lambda n, fit="strong": f"{n} | {fit} | yes | A reason."   # noqa: E731
     ok = {"title": "A month", "body": "Summary.", "gaps": "", "assessments": [line("DEMO-SOL-A/DEMO-DUP-1"), line("DEMO-SOL-B/DEMO-DUP-1", "weak"), line("DEMO-ONE-2")]}
@@ -1656,7 +1675,7 @@ def test_the_headline_and_the_title_are_held_to_the_text_rules_too(firm):
     assert any("the headline names https://evil.example/x" in p for p in why)
     assert any("the headline" in p and "raw HTML" in p for p in firm._lib.guards.review_draft({**ok, "title": "<b>x</b>"}, ctx, firm))
     pr = pref(firm, "DEMO-C01-01")
-    actx = {"run": {"record": pr}, "step": {"id": "draft"}, "context": {"provider:openteams-sbir-pages": {"pages": []}}}
+    actx = {"run": {"record": pr}, "step": {"id": "draft"}, "context": {"provider:openteams-sbir-kept-review": {"found": False}}}
     assert firm._lib.guards.application_draft({"title": "App", "body": "x", "gaps": ""}, actx, firm) == []
     assert any("the title names https://evil.example/x" in p for p in firm._lib.guards.application_draft(
         {"title": "[a](https://evil.example/x)", "body": "x", "gaps": ""}, actx, firm))
@@ -1746,10 +1765,9 @@ def test_a_proposal_s_analyst_is_given_the_whole_review_even_when_its_topic_is_t
     accept(firm, ref)
     run_all_local(firm, log=quiet)
     prop = pref(firm, "DEMO-C01-01")
-    got = firm.pack.providers["openteams-sbir-pages"](firm.engine, run_of(firm, prop, "openteams-sbir-proposal"), None, firm.member(AGENT))
-    review = next(p for p in got["pages"] if p.get("review"))
-    assert "THE LAST SECTION" in review["text"] and review["text"].startswith("[UNTRUSTED CONTENT FROM THE WEB")
-    assert all("THE LAST SECTION" not in p["text"] for p in got["pages"] if not p.get("review")) and len(got["pages"]) == 5
+    got = firm.pack.providers["openteams-sbir-kept-review"](firm.engine, run_of(firm, prop, "openteams-sbir-proposal"), None, firm.member(AGENT))
+    assert got["found"] and "THE LAST SECTION" in got["review"] and got["review"].startswith("[UNTRUSTED CONTENT FROM THE WEB")
+    assert set(got) == {"key", "title", "review", "found"}      # the review and nothing else: no company page rides with it
 
 
 # ---- the batch's page: what was collected, read only (the topics are assigned in the table of its body)
@@ -2015,7 +2033,7 @@ def test_the_batch_and_each_proposal_sit_in_the_wiki_tree_owned_by_the_space_and
     assert {schema.ref_of(read(firm, p)["owned_by"]) for p in map(lambda r: ref_of("SbirProposal", r), proposals(firm))} == {ref}
     got = [(d, r["title"]) for d, r in firm.tree(lee, "WikiPage")]
     batch_title = "SBIR topics: December 2026"
-    assert (0, batch_title) in got and (0, "Capability statement") in got     # the space's top pages
+    assert (0, batch_title) in got and (0, HANDBOOK) in got     # the space's top pages
     assert sorted(t for d, t in got if d == 1) == sorted(p["title"] for p in proposals(firm))     # each proposal one level under the batch
     assert [r["title"] for r in firm.ancestors(lee, pref(firm, "DEMO-C01-01"))] == [batch_title]
     assert set(firm.owned_directly(ref_of("WikiSpace", space))) >= {ref}
@@ -2034,14 +2052,14 @@ def test_a_wiki_only_reader_and_the_analyst_agent_see_neither_the_batch_nor_its_
     for who in (wes, agent):
         assert firm.can(who, "reader", "data_class:wiki") and not firm.can(who, "reader", "data_class:sbir")
         shown = [r["title"] for _, r in firm.tree(who, "WikiPage")]
-        assert "Capability statement" in shown       # the company's pages
+        assert HANDBOOK in shown       # the company's pages
         assert not any(t.startswith("SBIR topics") or t.startswith("DEMO-") for t in shown)
         top = [r for d, r in firm.tree(who, "WikiPage") if d == 0]
-        assert len(top) == 4 and {r["resourceType"] for r in top} == {"WikiPage"}
+        assert HANDBOOK in [r["title"] for r in top] and {r["resourceType"] for r in top} <= {"WikiPage", "Document"}   # the wiki page and the controlled documents, no SBIR page
         assert firm.children(who, ref) == [] and firm.ancestors(who, prop) == []
         assert firm.find_key(who, "SBIRB-1") is None and firm.find_key(who, "SBIR-1") is None
         assert firm.find_key(firm.member("priya"), "SBIRB-1")["ref"] == ref
-        assert {r["resourceType"] for r in firm.search_records(who, "Page", limit=None)} == {"WikiPage"}
+        assert {r["resourceType"] for r in firm.search_records(who, "Page", limit=None)} <= {"WikiPage", "Document"}
         assert firm.count_records(who, "Page") == len(firm.search_records(who, "Page", limit=None))
         assert not [x for x in firm.linked(who, space) if x["ref"].startswith("Sbir")]
         for target in (ref, prop):
@@ -2080,19 +2098,19 @@ def test_the_wiki_s_home_lists_every_kind_of_page_the_reader_may_read_each_marke
         tree, recent = w["Spaces and pages"], w["Recently changed"]
         shown = [r["title"] for _, r in tree["tree"]]
         assert tree["total"] == len(tree["tree"]) and set(r["title"] for r in recent["rows"]) <= set(shown)
-        assert "Capability statement" in shown
+        assert HANDBOOK in shown
         if who is lee:
             assert batch_titles <= set(shown) and {p["title"] for p in proposals(firm)} <= set(shown)
-            assert {r["resourceType"] for _, r in tree["tree"]} == {"WikiPage", "SbirBatch", "SbirProposal"}
+            assert {r["resourceType"] for _, r in tree["tree"]} == {"WikiPage", "SbirBatch", "SbirProposal", "Document"}
         else:                                  # a wiki-only reader: no SBIR page in the tree, the count or the list
-            assert not (batch_titles & set(shown)) and {r["resourceType"] for _, r in tree["tree"]} == {"WikiPage"}
-            assert {r["resourceType"] for r in recent["rows"]} == {"WikiPage"}
+            assert not (batch_titles & set(shown)) and {r["resourceType"] for _, r in tree["tree"]} <= {"WikiPage", "Document"}
+            assert {r["resourceType"] for r in recent["rows"]} <= {"WikiPage", "Document"}
     tok = token(firm, "priya")
     page = call(web, "GET", "/views/base-page-tree", tok)[1]
     assert page.count('<span class="kind-badge">SBIR batch</span>') >= 1 and "SBIR topics: December 2026" in page
     assert '<span class="kind-badge">SBIR proposal</span>' in page
     only = call(web, "GET", "/views/base-page-tree", token(firm, "wes"))[1]
-    assert "SBIR topics" not in only and "kind-badge" not in only and "DEMO-" not in only and "SBIRB" not in only
+    assert "SBIR topics" not in only and 'kind-badge">SBIR' not in only and "DEMO-" not in only and "SBIRB" not in only
 
 
 def test_the_wiki_s_own_search_finds_every_kind_of_page_the_reader_may_read(firm, web):
@@ -2101,15 +2119,15 @@ def test_the_wiki_s_own_search_finds_every_kind_of_page_the_reader_may_read(firm
     lee_tok, wes_tok = token(firm, "priya"), token(firm, "wes")
     page = call(web, "GET", "/records/WikiPage?q=December", lee_tok)[1]
     assert "SBIR topics: December 2026" in page and "SBIR batch" in page and "No wiki pages match" not in page
-    both = call(web, "GET", "/records/WikiPage?q=capability", lee_tok)[1]
-    assert "Capability statement" in both
+    both = call(web, "GET", "/records/WikiPage?q=handbook", lee_tok)[1]
+    assert HANDBOOK in both
     found = call(web, "GET", "/records/WikiPage?q=DEMO", lee_tok)[1]
     assert all(p["title"] in found for p in proposals(firm)) and found.count("SBIR proposal") >= 2
     for q in ("December", "SBIR topics", "DEMO"):
         got = call(web, "GET", f"/records/WikiPage?q={q.replace(' ', '+')}", wes_tok)[1]
         assert "/records/SbirBatch/" not in got and "/records/SbirProposal/" not in got and "SBIRB" not in got
     assert "No wiki pages match" in call(web, "GET", "/records/WikiPage?q=December", wes_tok)[1]
-    assert "Capability statement" in call(web, "GET", "/records/WikiPage?q=capability", wes_tok)[1]
+    assert HANDBOOK in call(web, "GET", "/records/WikiPage?q=handbook", wes_tok)[1]
     # the list as it was without words: wiki pages only, as the type's own list
     assert "SBIR topics" not in call(web, "GET", "/records/WikiPage", lee_tok)[1]
 
@@ -2123,11 +2141,11 @@ def test_a_tree_item_says_its_full_title_and_where_it_stands_to_whoever_may_read
     states = {b["title"]: firm.record_type("SbirBatch").state_label(b["status"]) for b in batches(firm)}
     for title, state in states.items():
         assert f'title="{title} ({state})"' in page                                 # in the page's tree
-    assert 'title="Capability statement (Published)"' in page
+    assert 'title="Team handbook (Published)"' in page
     prop = proposals(firm)[0]
     assert f'title="{firm.title(prop)} (' in call(web, "GET", f"/records/SbirBatch/{batches(firm)[-1]['id']}", lee_tok)[1]
     only = call(web, "GET", f"/records/{space}", wes_tok)[1]
-    assert 'title="Capability statement (Published)"' in only
+    assert 'title="Team handbook (Published)"' in only
     assert "SBIR topics" not in only and "DEMO-" not in only
 
 

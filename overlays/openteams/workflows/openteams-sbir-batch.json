@@ -4,7 +4,7 @@
   "summary": [
     "A month's batch of new topics, from collected to closed. The clock collects the topics (or, when SBIR.gov does not",
     "answer, the lead attaches the month's export and loads it); the analyst agent drafts a review of them against what the company",
-    "has done; the lead reads it and keeps it (written on the batch's own page), has it redrafted once, or drops it; then the lead assigns the topics to pursue",
+    "has done (its own controlled documents); the lead reads it and keeps it (written on the batch's own page), has it redrafted once, or drops it; then the lead assigns the topics to pursue",
     "on that page (an @person in each topic's Assignee, in the page's editor) and accepts the batch, which makes a proposal for each assigned",
     "topic; or rejects the whole batch. The batch's status is where this",
     "work is. The agent only drafts: its words are text a stranger wrote, so nothing is written, made or moved before the lead decides."
@@ -80,13 +80,15 @@
           "risk": "low",
           "sources": ["type:Document@in_use"],
           "sources_for": "{{record.keeper}}",
-          "context": ["provider:openteams-sbir-batch", "provider:openteams-sbir-pages"],
+          "context": ["provider:openteams-sbir-batch"],
           "due": "2h",
           "escalate_to": "sbir-lead",
           "people_role": "sbir-lead",
           "instructions": [
-            "Measure each topic against the company's capability and past-performance pages and say which are worth a",
-            "proposal. You only draft: the lead reads your review and keeps it, asks for another, or drops it."
+            "Measure each topic against what the company's own controlled documents say it has done (its capability statements, past",
+            "performance, past proposals): search them for each topic, cite each document you rely on, and say plainly when they hold",
+            "nothing that fits. Then say which topics are worth a proposal. You only draft: the lead reads your review and keeps it,",
+            "asks for another, or drops it."
           ]
         }
       ]
@@ -144,11 +146,7 @@
           "risk": "low",
           "sources": ["type:Document@in_use"],
           "sources_for": "{{record.keeper}}",
-          "context": [
-            "provider:openteams-sbir-batch",
-            "provider:openteams-sbir-pages",
-            "look.changes"
-          ],
+          "context": ["provider:openteams-sbir-batch", "look.changes"],
           "due": "2h",
           "escalate_to": "sbir-lead",
           "people_role": "sbir-lead",

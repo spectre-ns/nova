@@ -3,7 +3,7 @@
   "title": "Take an SBIR proposal to the agency's answer",
   "summary": [
     "A proposal for one solicitation topic, from picked to the agency's answer. The analyst agent drafts the application from the topic,",
-    "the month's review and the company's own pages; the SME reads it and keeps it (written on the proposal's own page; or has it redrafted once, or drops",
+    "the month's review and the company's own controlled documents; the SME reads it and keeps it (written on the proposal's own page; or has it redrafted once, or drops",
     "it for an outline to write in); the SME reviews and improves it and sends it to management; a manager (picked when it is sent)",
     "submits it or sends it back to the SME with a note (a comment on the proposal, one for each time it is sent back); the SME records the agency's answer, selected for award or not selected. It may be",
     "withdrawn, with a reason, at any of those stages. The proposal's status is where this work is. The agent only drafts: its words are",
@@ -37,13 +37,14 @@
           "risk": "low",
           "sources": ["type:Document@in_use"],
           "sources_for": "{{record.sme}}",
-          "context": ["provider:openteams-sbir-topic", "provider:openteams-sbir-pages"],
+          "context": ["provider:openteams-sbir-topic", "provider:openteams-sbir-kept-review"],
           "due": "2h",
           "escalate_to": "sbir-manager",
           "people_role": "sbir-sme",
           "instructions": [
-            "Draft the application for the topic, from the topic, the month's review and the company's pages. You only",
-            "draft: the proposal's SME reads your draft and keeps it, asks for another, or drops it."
+            "Draft the application for the topic, from the topic, the month's review and the company's own controlled documents",
+            "(search them for what bears on the topic, and cite each one you rely on; say plainly when they hold nothing that fits).",
+            "You only draft: the proposal's SME reads your draft and keeps it, asks for another, or drops it."
           ]
         }
       ]
@@ -110,7 +111,7 @@
           "sources_for": "{{record.sme}}",
           "context": [
             "provider:openteams-sbir-topic",
-            "provider:openteams-sbir-pages",
+            "provider:openteams-sbir-kept-review",
             "read.changes"
           ],
           "due": "2h",

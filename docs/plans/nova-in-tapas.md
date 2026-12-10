@@ -991,14 +991,14 @@ GitHub. The parts marked *with Phase 6* come when Drive does.
 | The web (SearXNG) | agency pages, dates, public context | **scout** | `web_search` + `web_fetch` |
 | Google Drive (*with Phase 6*) | capability statement, past proposals, CVs, past performance | **analyst** | files people link, read whole by the provider; and a Drive search during its step (Phase 6) |
 | GitHub | the company's repositories as evidence of past work | **analyst** | GitHub's MCP server, read tools only |
-| Nova wiki | the kept company pages | **analyst** | existing `company_pages` provider |
+| Nova controlled documents (dms) | the company's released documents: capability statements, past performance, past proposals, CVs | **analyst** | the steps' `sources` (`type:Document@in_use`, `sources_search` and `sources_read`); no wiki page stands in for them |
 
 **A. The scout** (a new agent member, `sbir-scout`; a web agent with `[internet.only]` search and fetch)
 - **New state `scouting`.** The `read` and `loaded` edges go to it instead of `drafting`. The scout works there, and a
   `scouted` edge goes on to `drafting`. It is built as states and edges, like the rest of the batch workflow.
 - **What it sees.** A new provider (`provider:openteams-sbir-scout`, in `sbir_providers.py`) shows it only the kept
-  topics' public text, framed as untrusted outside words. It never sees company pages, Drive, GitHub or the month's
-  review.
+  topics' public text, framed as untrusted outside words. It never sees the company's controlled documents, Drive, GitHub or the month's
+  review (its steps name no `sources`).
 - **What it writes.** One draft note per kept topic: agency links, dates, past awards and related public work.
   - The analyst's provider shows the notes, framed as outside words.
   - The lead sees them beside the review at `to-keep`.
@@ -1051,10 +1051,11 @@ GitHub. The parts marked *with Phase 6* come when Drive does.
     The admin admits the real people and gives them the `sbir-*` roles.
 - **Install.** In Tapas the overlay is installed without `--demo`. The demo install is unchanged.
 - **Real company material.**
-  - Until Drive comes, the company's standing material (capability statement, CVs, past performance) is written as wiki
-    company pages in the running Nova, and named in `sbir.company_pages`.
-  - With Phase 6, the files themselves are linked in `sbir.drive_files`, and the wiki keeps pages only where a kept
-    summary helps.
+  - Until Drive comes, the company's standing material (capability statement, CVs, past performance) is loaded as
+    controlled documents in the running Nova, and released; the analyst's steps search the ones in force. There is no
+    `company_pages` setting and no company wiki page.
+  - With Phase 6, the files themselves are linked in `sbir.drive_files`, and the controlled documents stay for what a person
+    wants kept and released.
   - SBIR applications stay private in Nova.
 - **Models.** Agents run on Anthropic Opus, with the key in a Tapas secret.
 
