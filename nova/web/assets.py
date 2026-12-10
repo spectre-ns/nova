@@ -186,7 +186,7 @@ box-shadow:inset 2px 0 0 var(--brand)}
 /* a second navigation column: a tree type's spaces, then the open space's pages */
 .shell.has-subnav{grid-template-columns:240px 340px minmax(0,1fr)}
 .subnav{border-right:1px solid var(--border);padding:16px 8px;position:sticky;top:56px;height:calc(100vh - 56px);
-overflow-y:auto;background:var(--bg)}
+overflow-y:auto;background:var(--header)}
 .subnav .sec{font-size:12px;line-height:16px;font-weight:600;color:var(--subtlest);margin:12px 8px 4px;list-style:none}
 .subnav ul{list-style:none;margin:0;padding:0}.subnav ul ul{padding-left:14px}
 .subnav a:not(.ot-name){display:block;padding:4px 8px;border-radius:var(--radius-md);color:var(--subtle);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
