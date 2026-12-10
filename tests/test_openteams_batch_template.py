@@ -49,6 +49,8 @@ def test_the_monthly_summary_passes_the_template_check_and_has_the_four_fields(t
     assert [f["tag"] for f in got["fields"]] == TAGS
     assert all(f["guidance"] for f in got["fields"]) and got["skipped"] == []
     assert zipfile.ZipFile(io.BytesIO(data)).testzip() is None
+    body = zipfile.ZipFile(io.BytesIO(data)).read("word/document.xml").decode()
+    assert '<w:t xml:space="preserve">Month: </w:t>' in body   # Word keeps the space between a label and its value
 
 
 def test_ensuring_it_twice_makes_one_template_with_one_document_and_one_file(team):

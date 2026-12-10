@@ -48,7 +48,7 @@ def _control(i: int, tag: str, alias: str, shown: str) -> str:
 
 
 def _para(*parts: str) -> str:
-    return "<w:p>" + "".join(p if p.startswith("<") else f"<w:r><w:t>{escape(p)}</w:t></w:r>" for p in parts) + "</w:p>"
+    return "<w:p>" + "".join(p if p.startswith("<") else f"<w:r><w:t xml:space=\"preserve\">{escape(p)}</w:t></w:r>" for p in parts) + "</w:p>"
 
 
 def monthly_summary() -> bytes:
