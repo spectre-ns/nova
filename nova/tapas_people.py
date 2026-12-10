@@ -160,7 +160,7 @@ class TapasMixin:
         if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
             raise Invalid("an invite is for an email address")
         roles = list(dict.fromkeys(str(r) for r in roles or []))
-        known = set(self.db.roles.distinct("_id"))
+        known = set(self.db.roles.distinct("_id")) - self.undefined_role_ids()
         for r in roles:
             if r not in known:
                 raise Invalid(f"there is no role {r!r}")
