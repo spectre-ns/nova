@@ -3634,9 +3634,6 @@ class Engine:
         if member.get("status") != "active":
             yield f"{member['name']} is not active"
             return
-        if hub.is_document_agent(member):  # answering from documents and work do not go together
-            yield f"{member['name']} answers from documents, so it is given no work: it writes only its reply in a chat"
-            return
         web = hub.is_web_agent(member)  # reads outside words: only a step it drafts, for a person to decide on
         if item["status"] == "waiting":
             yield item.get("waiting") or "it is waiting for the workflow to go on"
@@ -3814,10 +3811,8 @@ class Engine:
         risk is within what it may take on, its sponsor is active, it has the capability, and it may read the
         records the work reads. An agent that reads outside words (the web, or text a stranger wrote) is given only a
         low-risk task, and, where ``run`` says which workflow, one the workflow leads to a person
-        (``web_access.work_barred``); a document agent is given none."""
+        (``web_access.work_barred``)."""
         if m["kind"] != "agent" or m.get("status") != "active" or step.role not in m["roles"]:
-            return False
-        if not self.hub.takes_work(m):
             return False
         if self.hub.is_web_agent(m):
             if step.kind != "task" or step.risk != "low" or (step.internet and not web_access.server_allows()):
@@ -4663,8 +4658,8 @@ class Engine:
     def sources(self, member: dict, item_id: str, name: str, args) -> dict:
         """One call of a step's two sources tools (``sources_search``, ``sources_read``) by the agent holding the item:
         ``{"body", "error"}`` (``refused`` and ``spent`` as :meth:`internet` says them). The step must name sources; what is
-        found is what the person the step is for (:meth:`sources_person`) may read now AND the agent may (``sources.readable``,
-        the ranking as a chat agent's), and comes back framed as content. Each call is ``agent.sources`` on the track, the
+        found is what the person the step is for (:meth:`sources_person`) may read now AND the agent may (``sources.readable``),
+        and comes back framed as content. Each call is ``agent.sources`` on the track, the
         item as its subject: the query, how many passages came back and which documents they were from, never a passage. The
         documents a passage of which was shown are kept on the item for the visit, for the checks on a draft."""
         from . import mcp

@@ -242,9 +242,6 @@ SKIP = {  # GET routes the walk does not ask for, and why
     r"/blocks/(?P<bid>[\w-]+)": "the neutral organization has no block",
     r"/outbox/(?P<oid>\d+)/files/(?P<blob>[0-9a-f]{64})": "the neutral organization sends no message with a file",
     r"/api/outbox/(?P<oid>\d+)/files/(?P<blob>[0-9a-f]{64})": "the neutral organization sends no message with a file",
-    r"/api/chats/(?P<cid>ch-[0-9a-f]{12})": "nobody started a chat",
-    r"/chat/(?P<cid>ch-[0-9a-f]{12})": "nobody started a chat",
-    r"/api/chats/(?P<cid>ch-[0-9a-f]{12})/drafts/(?P<did>df-[0-9a-f]{12})": "nobody started a chat",
     r"/blocks/(?P<bid>[\w-]+)/edit": "the neutral organization has no block",
 }
 DEFINED = {"types": "Job", "views": "yard-board", "skills": "job-estimate"}

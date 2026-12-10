@@ -326,7 +326,7 @@ def test_keeping_the_draft_writes_the_title_the_text_the_note_and_the_sources_an
     page = page_of(firm, ref)
     assert page["title"] == "Washing hands well" and page["status"] == "draft"
     body = page["body"]
-    assert body.lstrip().startswith(">")  # a note first, as a kept chat answer has
+    assert body.lstrip().startswith(">")  # a note first, as any kept answer has
     note = body.split("\n\n", 1)[0]
     today = firm.engine.now().date().isoformat()
     assert note.startswith(f"> Drafted by Research agent on {today} from the web, and kept by Kim")  # no conversation took place
@@ -374,12 +374,12 @@ def test_a_page_with_no_title_and_no_question_is_refused_in_words(firm, internet
         act(eng, {"record": "WikiPage/p1", "started_by": "kim"}, None, {"question": ""}, {"id": "kim"})
 
 
-def test_a_page_an_agent_drafted_says_so_and_a_chat_answer_keeps_its_own_words():
+def test_a_page_an_agent_drafted_says_so_and_with_no_note_of_its_own_the_plain_note_is_used():
     kept = keep.compose("# T\n\nWords.", agent_name="A", date="D", outside=True, sources=[],
                         how="Drafted by A on D from the web, and kept by Kim.")
     assert kept == ("T", f"> Drafted by A on D from the web, and kept by Kim. {keep.CHECK_WORDS}\n\nWords.")
-    chat = keep.compose("# T\n\nWords.", agent_name="A", date="D", outside=False, sources=[])
-    assert chat == ("T", "> Kept from a conversation with A on D.\n\nWords.")
+    plain = keep.compose("# T\n\nWords.", agent_name="A", date="D", outside=False, sources=[])
+    assert plain == ("T", "> Kept from a conversation with A on D.\n\nWords.")
 
 
 @pytest.mark.parametrize("mark, words", [({"web": 2, "kind": "web"}, "Drafted by Research agent on 2026-12-02 from the web, "

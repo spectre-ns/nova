@@ -91,9 +91,6 @@ from .passes import PassPages
 from .office_pages import OfficePages
 from .live_pages import LivePages
 from .module_pages import ModulePages
-from .chat_pages import ChatPages
-from .config_chat_pages import ConfigChatPages
-from .agent_builder_pages import AgentBuilderPages
 from .record_work import RecordWork
 from .records_pages import Download, RecordPages, a_an, file_response, keep_dates, lines_html, multipart
 from .journey_pages import JourneyPages
@@ -138,8 +135,8 @@ def _json(obj) -> bytes:
 
 
 # ================================================================================================== the app
-class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, DashboardPages, DefinitionPages, StructurePages, OfficePages, LivePages, ChatPages, ConfigChatPages,
-          AgentBuilderPages, McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, FlowDetails,
+class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, DashboardPages, DefinitionPages, StructurePages, OfficePages, LivePages,
+          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, FlowDetails,
           TapasPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
@@ -279,9 +276,6 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         R("GET", r"/outbox/(?P<oid>\d+)/files/(?P<blob>[0-9a-f]{64})", self.get_outbox_file)
         self.calendar_routes(R)
         self.live_routes(R)
-        self.chat_routes(R)
-        self.config_chat_routes(R)
-        self.agent_builder_routes(R)
         self.work_routes(R)
         self.record_routes(R)
         self.dashboard_routes(R)
@@ -392,10 +386,9 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                         raise Denied("this request did not come from this site: it was refused")
                     if (method not in ("GET", "HEAD") and self.hub.is_answer_only(req["me"])
                             and not self.hub.web_route_ok(req["me"], method, path)):
-                        # its token reads: an agent that only answers writes only its reply in a chat, and it
-                        # writes that through the chat, never over the API; an agent with internet access may also
-                        # take, answer and give back a step it holds (``Hub.web_route_ok``; the hub decides each
-                        # call) (nova/web_access.py)
+                        # its token reads: an agent that only answers writes nothing over the API; an agent with
+                        # internet access may take, answer and give back a step it holds (``Hub.web_route_ok``; the
+                        # hub decides each call) (nova/web_access.py)
                         self.hub.track.append(req["me"], "access.denied", path, data={
                             "relation": "web_agent", "what": f"{method} {path}"})
                         raise Denied(web_access.barred_words(req["me"], "write over the API",
@@ -872,11 +865,10 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
 
     # ================================================================================================ pages
     def layout(self, req, title: str, body: str, *, crumbs=(), actions: str = "", subnav: str = "",
-               heading: bool = True, above: str = "", status: str = "", bleed: bool = False, dock: bool = True,
+               heading: bool = True, above: str = "", status: str = "", bleed: bool = False,
                wide: bool = False) -> str:
         """A page. ``status``: what sits beside its title (a record's state, who holds it, when it is due).
-        ``bleed``: the page fills the window under the top bar, with no heading row and no padding (the full-window
-        chat, which brings its own); ``dock``: the floating chat button (off where the page is the chat). A page for
+        ``bleed``: the page fills the window under the top bar, with no heading row and no padding. A page for
         no one signed in is a card on a quiet page (``AUTH_CSS``): Nova's mark, the organization, the heading, the
         body; ``wide``: a wider card (the demo's picker)."""
         me = req.get("me")
@@ -934,8 +926,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             subnav = subnav.replace(">", ' id="subnav">', 1)
         boot = "<script>" + COLS_BOOT.replace("@HASNAV@", "true" if subnav else "false") + "</script>"
         return (f'{head}{top}{boot}<div class="{shell}">{side}{subnav}{grips}{tabs}'
-                f'<main id="main" tabindex="-1"{" class=bleed" if bleed else ""}>{page}</main></div>'
-                f'{self.chat_dock(me) if dock else ""}</body></html>')
+                f'<main id="main" tabindex="-1"{" class=bleed" if bleed else ""}>{page}</main></div></body></html>')
 
     def _settings(self, me) -> list[tuple[str, list[tuple[str, str, str, str]]]]:
         """The organization's settings, grouped: how it works (set up) and what it did (audit), each link with an icon. The
@@ -1009,8 +1000,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                f'<a class="logo" href="/settings">{mark}<span>{e(name)} settings</span></a><span class="spacer"></span>'
                f'<a class="btn subtle back-to-work" href="/"><span aria-hidden="true">&larr;</span> Back to work</a>'
                + self._me_menu(me) + "</header>")
-        return (f'{top}<div class="admin-shell">{ribbon}<main id="main" tabindex="-1">{page}</main></div>'
-                f'{self.chat_dock(me)}</body></html>')
+        return (f'{top}<div class="admin-shell">{ribbon}<main id="main" tabindex="-1">{page}</main></div></body></html>')
 
     def _organization_menu(self, me, mark: str) -> str:
         """Top left: the organization, and the way to its settings (a screen of their own) and home."""
@@ -1267,7 +1257,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         mine = [i for i in inbox if i["kind"] != "notice"]
         urgent = len(self._urgent(me, inbox)) if me else 0
         sps = [f'/{sd["path"]}' for sd in self.subjects]
-        hrefs = ["/", "/board", "/runs", "/chat", *sps, "/schedule", "/records"] + [f"/records/{t}" for t in self.shortcuts(me)] \
+        hrefs = ["/", "/board", "/runs", *sps, "/schedule", "/records"] + [f"/records/{t}" for t in self.shortcuts(me)] \
             + [f"/views/{v.id}" for v in self._sidebar_views(me)]
         hits = [h for h in hrefs if path == h or (h != "/" and path.startswith(h + "/"))]
         best = max(hits, key=len) if hits else None  # only the closest link is lit: a shortcut, not All records too
@@ -1285,7 +1275,6 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         p = self.hub.organization
         parts = ['<aside class="side" id="side">',
                  '<nav aria-label="Main">', nav("/", "Your work", "inbox", len(mine), urgent), nav("/board", "Board", "board"), nav("/runs", "All work", "list"),
-                 *([nav("/chat", "Chat", "chat")] if me and me.get("kind") == "person" else []),
                  '<div class="sec">Organization</div>',
                  *(nav(f'/{sd["path"]}', sd["plural"], sd["icon"]) for sd in self.subjects)]
         if me and self.hub.of_base("Booking"):  # everyone opens the calendar; what they may not read shows as Busy
@@ -4868,13 +4857,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         own = ""
         if mid == me["id"] and m["kind"] == "person" and (not self.tapas or self.picker):  # your own profile holds it
             own = self._own_passphrase(me, *passphrase)
-        docs = ""
-        if hub.is_document_agent(m):  # what it is for and what it reads are its own page's, not this one's
-            docs = (f'<div class="card"><p>{e(m["name"])} answers from documents a policy owner chose, and changes nothing. '
-                    + (f'Its instructions, sources and who may talk with it are on <a href="/agents/{e(mid)}">its own page</a>, '
-                       f'where a policy owner proposes a change and another approves it.' if hub.is_policy_owner(me) else
-                       "Its instructions and sources are changed on its own page, by policy owners.") + '</p></div>')
-        body = (self._values(info) + docs + own + token + "".join(actions) + off_form + sp + "<h2>Recent actions</h2>"
+        body = (self._values(info) + own + token + "".join(actions) + off_form + sp + "<h2>Recent actions</h2>"
                 + self._events(events, me))
         return self.layout(req, m["name"], body, actions=(f'<a class="btn" href="/me/settings">My settings</a>'
                                                           if mid == me["id"] else ""))
@@ -5104,16 +5087,13 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 f'what it read.</small></div>')
 
     # an agent profile's thinking levels, as its form and a proposal show them: (key, label, what unsaid means)
-    THINKING_KEYS = (("thinking", "Thinking on its work", "the model's default"),
-                     ("max_thinking", "Most thinking a person may choose in a chat", "no limit"))
+    THINKING_KEYS = (("thinking", "Thinking on its work", "the model's default"),)
 
     def _thinking_picks(self, mid, prof) -> str:
-        """How hard the agent's model thinks on its work (and where a chat with it starts), and the most a person may
-        choose in a chat: each low, medium or high, or left unsaid."""
+        """How hard the agent's model thinks on its work: low, medium, high or max, or left unsaid."""
         out = ""
         for (k, label, unsaid), help_ in zip(self.THINKING_KEYS, (
-                "How hard its model thinks on every step it works, and where a chat with it starts. A model with no "
-                "thinking setting ignores it.", "A person chatting with it may choose less, never more.")):
+                "How hard its model thinks on every step it works. A model with no thinking setting ignores it.",)):
             opts = "".join(f'<option value="{v}"{" selected" if (prof.get(k) or "") == v else ""}>{e(w)}</option>'
                            for v, w in (("", unsaid.capitalize()), ("low", "Low"), ("medium", "Medium"), ("high", "High"), ("max", "Max")))
             out += (f'<div class="field"><label>{label}<select name="{k}" aria-describedby="{k}-{e(mid)}">{opts}'
@@ -5147,15 +5127,10 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 rows.append(("Changes records directly", words(prof.get("direct_writes")),
                              words(new.get("direct_writes"))))
             if bool(new.get("settle")) != bool(prof.get("settle")):
-                words = lambda on: ("Yes: in a chat it keeps a research list and settles it before it answers"
+                words = lambda on: ("Yes: it keeps a research list and settles it before it answers"
                                     if on else "No")
                 rows.append(("Settles its questions before answering", words(prof.get("settle")),
                              words(new.get("settle"))))
-            if bool(new.get("drafts_config")) != bool(prof.get("drafts_config")):
-                words = lambda on: ("Yes: in a chat it drafts changes to the organization's set-up; a person files them"
-                                    if on else "No")
-                rows.append(("Drafts configuration changes", words(prof.get("drafts_config")),
-                             words(new.get("drafts_config"))))
             if sorted(new.get("skills", [])) != sorted(prof["skills"]):
                 def skills(xs, other):  # the whole list, with what the change adds or takes away marked
                     return ", ".join(f'<b>{e(self.human(x))}</b>' if x not in other else e(self.human(x))
@@ -5212,7 +5187,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                        f'<fieldset class="choices options"><legend>Research</legend><label class="radio multi">'
                        f'<input type="checkbox" class="opt-input" name="settle" value="1"'
                        f'{" checked" if prof.get("settle") else ""}> It settles its questions before it answers'
-                       f'</label><p class="muted">In a chat it keeps a list of the questions it has to settle, shown as '
+                       f'</label><p class="muted">It keeps a list of the questions it has to settle, shown as '
                        f'its progress, and is asked to carry on, a few times at most, while one is open.</p></fieldset>'
                        f'<label>Why (for the reviewer)<input name="note" placeholder="what the change is for"></label>'
                        f'<button>Propose the change</button></form>')
@@ -5225,10 +5200,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 f'{" (reads: " + e(v["profile"]["reading_model"]) + ")" if v["profile"].get("reading_model") else ""}'
                 f' · {e(v["profile"].get("max_risk", "low"))} · '
                 f'{"thinking " + e(v["profile"]["thinking"]) + " · " if v["profile"].get("thinking") else ""}'
-                f'{"thinking at most " + e(v["profile"]["max_thinking"]) + " · " if v["profile"].get("max_thinking") else ""}'
                 f'{e(", ".join(self.human(x) for x in v["profile"].get("skills", [])))}'
                 f'{" · changes records directly" if v["profile"].get("direct_writes") else ""}'
-                f'{" · drafts configuration changes" if v["profile"].get("drafts_config") else ""}'
                 f'{" · settles its questions before answering" if v["profile"].get("settle") else ""}</td>'
                 f'<td>{self.who(v["author"]) if hub.db.members.get(v["author"]) else e(v["note"])}</td>'
                 f'<td>{self.who(v["approved_by"]) if v["approved_by"] else ""}</td></tr>' for v in versions)
@@ -5360,7 +5333,6 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                                                     "reading_model": str(f.get("reading_model", "")),
                                                     "max_risk": f.get("max_risk"),
                                                     "thinking": str(f.get("thinking", "")),
-                                                    "max_thinking": str(f.get("max_thinking", "")),
                                                     "skills": many("skills"),
                                                     "direct_writes": bool(f.get("direct_writes")),
                                                     "settle": bool(f.get("settle"))},

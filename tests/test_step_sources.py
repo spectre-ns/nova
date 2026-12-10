@@ -135,10 +135,10 @@ def test_the_analyst_s_drafting_steps_name_the_controlled_documents_in_force_and
     others = [s for wf in (batch, proposal) for s in wf.steps if s.role != "sbir-analyst"]
     assert others and not any(s.sources for s in others)    # the people's steps name none
     assert "dms" in [m.id for m in h.pack.modules]
-    # the analyst keeps fetch only: no web search, in a chat or in any step, whatever the steps name
+    # the analyst keeps fetch only: no web search, in any step, whatever the steps name
     analyst = h.member(AGENT)
     assert web_access.only_of(h.pack, AGENT) == ["fetch"]
-    assert {t["kind"] for t in web_access.chat_tools(h, analyst)} <= {"fetch"}
+    assert {t["kind"] for t in web_access.internet_tools(h, analyst)} <= {"fetch"}
     for wf in (batch, proposal):
         assert all(web_access.step_tools(h, analyst, s) == [] for s in wf.steps if s.role == "sbir-analyst")
     assert h.may_read(analyst, "Document") and not h.may_read(analyst, "SbirBatch")   # documents, as a grant, and no batch
@@ -489,7 +489,7 @@ def desk(monkeypatch):
 def test_an_agent_with_no_internet_access_reads_the_documents_in_force_for_the_person_who_started_the_run(desk, monkeypatch):
     h = desk
     bot = h.member("bot")
-    assert not h.is_web_agent(bot) and web_access.chat_tools(h, bot) == []
+    assert not h.is_web_agent(bot) and web_access.internet_tools(h, bot) == []
     refs = library(h, "lena", "omar")
     q = h.create_record(h.member("lena"), "Question", {"title": "What have we done in sensors?", "stage": "reading"})
     run = run_of(h, f"Question/{q['id']}", "docdesk-digest", status="running")

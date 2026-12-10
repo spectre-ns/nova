@@ -425,7 +425,7 @@ class AgentRunner:
         messages = [{"role": "person", "body": ask}]
         results: list[dict] = []
         refused = 0  # calls the hub refused, one after another
-        audit = lambda data: sent({**data, "what": "answer"})  # noqa: E731 - a chat's use is the step's, to the track
+        audit = lambda data: sent({**data, "what": "answer"})  # noqa: E731 - a research call's use is the step's, to the track
         while len(results) < RESEARCH_CALLS:
             try:
                 system = (SOURCES_SYSTEM.format(name=me.get("name") or me["id"], calls=RESEARCH_CALLS,

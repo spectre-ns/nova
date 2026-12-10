@@ -16,10 +16,9 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-from conftest import UNTIL_JS
+from conftest import UNTIL_JS, run_served_page as _run
 from nova.web import assets
 from nova.web.server import App, make_handler
-from test_chat_page_in_browser import _run
 from test_flow_details import firm  # noqa: F401 - the fixture: the accounting firm with projects, github and documents
 
 SCRIPT = UNTIL_JS + """

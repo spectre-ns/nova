@@ -357,14 +357,11 @@ def test_a_member_who_holds_the_override_role_keeps_their_work_when_taken_off_th
 
 def test_an_agent_not_in_the_scope_gets_a_stub_and_no_work_and_one_in_it_gets_the_record(hub):
     """Rule 7: an agent needs membership as a person does: not in the list, a record of the scope is a stub, the
-    work about it is not its to take, and in a chat it may not reach it; in the list, it reads and takes it; and the
+    work about it is not its to take; in the list, it reads and takes it; and the
     override role opens it to an agent as to a person."""
-    from nova.chat import Chat
-    from nova.models import ModelGateway
     w = _world(hub)
-    amara, kim = M(hub, "dr-amara"), M(hub, "kim")
+    amara = M(hub, "dr-amara")
     agent = M(hub, "clinical-admin-agent")
-    ch = Chat(hub, ModelGateway(hub))
     rec = hub.records.read(*w["a"].split("/", 1))
     stub = hub.redact(agent, hub.records.read(*w["b"].split("/", 1)))
     assert hub.redact(agent, rec).get("title") == "Pack the van"
@@ -378,9 +375,6 @@ def test_an_agent_not_in_the_scope_gets_a_stub_and_no_work_and_one_in_it_gets_th
     ok, why = hub.engine.eligibility(agent, theirs)
     assert not ok and why == "Clinical admin agent is not a member of this team"
     assert theirs["id"] not in [i["id"] for i in hub.engine.inbox(agent)]
-    assert ch.may_reach(amara, agent, w["a"]) and not ch.may_reach(amara, agent, w["b"])
-    assert ch.may_reach(M(hub, "dr-liam"), agent, w["a"])  # both in the team: reached
-    assert not ch.may_reach(kim, agent, w["a"])  # the person is out of it
     # the override role, held by an agent, opens it like a person's
     hub.add_member(M(hub, "rana"), {"id": "sweeper", "kind": "agent", "name": "Sweeper", "sponsor": "noor",
                                     "roles": ["clinic-nurse"]})

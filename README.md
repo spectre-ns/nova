@@ -128,12 +128,9 @@ A subject's `type` is one the clinic module brings.
 nova init --overlay northside --demo
 ```
 
-Some changes can also be asked for in the full-window **Chat**: a policy owner describes a change to a configuration
-assistant, which drafts it for them to file (a second policy owner still approves it), and a policy owner makes an
-agent that answers only from documents they choose, under **Settings, Document agents**. A person keeps an agent's answer as
-a record, or as a comment on one, with a click in their own name. An agent that reads the web, or text a stranger wrote,
-writes no record: in a chat it only answers, and in a workflow it only drafts a step that a person decides on. See "Talking to
-an agent" in the guide.
+An agent that reads the web, or text a stranger wrote, writes no record: in a workflow it only drafts a step that a person
+decides on. To talk with an agent, use Tapas's chat, which reaches Nova through its MCP servers (see "MCP" below and
+[docs/tapas.md](docs/tapas.md)).
 
 Whichever way you choose, a change is a proposal that a second policy owner approves, and the rules below are not
 configurable: a module or overlay decides what is high risk and who signs, never whether those rules apply.
@@ -233,7 +230,7 @@ These rules are enforced in code and each one has a test (`tests/test_rules.py`)
     server sets `NOVA_ALLOW_EXTERNAL_MODELS=1` and the organization approved it for that agent: its overlay lists it
     (`models.hosted`, changed only by a reviewed overlay upgrade), or, for Claude, a second policy owner approved
     the agent's profile change. What each call sent, and to whom, is on the
-    track (`item.model_used`, `chat.model_used`). A file never goes: an agent off the premises is given a
+    track (`item.model_used`). A file never goes: an agent off the premises is given a
     record's values, read here from the file by an agent whose models are on the premises.
   - An overlay says what its agents must never do (`agent_rules` in `"organization"`), and every agent of the organization is
     told so in its system prompt.
@@ -777,72 +774,13 @@ person brings an agent into a thread: an `@` an agent writes tells the people it
 agents never answer each other forever. A member whom the subject's directive keeps the file from is not mentioned on
 it, as one whose grants do not reach it is not; a directive made after the mention is respected when it is read.
 
-### Talking to an agent
-
-A chat is a conversation between one person and one agent, about no one record (`nova/chat.py`). A person
-may talk with any active agent whose sponsor is active; each turn and each call asks again. The agent answers with
-its profile's model and a small fixed set of tools: find a record by its key, search a type, read a record, describe
-a type, make, change or move a record, and start a workflow. Each is the agent's own MCP tool, run as the agent: its
-grants, its profile (`direct_writes`), the lifecycle's `by` and the moves only a person makes apply as they do over
-MCP, and a workflow it starts gives its steps to whoever they name, under the usual risk tiers and reviews. No tool
-signs or approves.
-
-In a chat the agent reaches only what both it and the person may (`Chat.may_reach`): a type, move or workflow is
-offered only when both have it, a record a subject's directive keeps from either is refused, a write sets only fields
-both may write, and what comes back is redacted for both (a search hit only the agent's reading finds is dropped).
-A chat is its person's: nobody else lists or reads it. It keeps the records it used (listed, read, created, updated,
-moved or started), and the track has `chat.started`, `chat.asked`, each tool as `mcp.called` with how `chat` (caused
-by the question it answers) and `chat.answered` or `chat.failed`; chat events carry ids, never what was said.
-Nothing carries over from one conversation to another, and nothing said in one changes the agent. The model's tool
-calls are data: an unknown tool or arguments that are not its own go back to the model as an error, and one answer
-makes at most 100 calls (a backstop against a model calling in a loop).
-The model is given the whole conversation, every message and every tool result in full, for as long as its context
-window holds it (Claude's own, 1M tokens for Opus; a local model's `OLLAMA_NUM_CTX`); only when it would not fit are
-earlier tool results shortened to a one-line note, then the oldest messages left out (the person's first message
-always stays; a trim is kept for many rounds so Claude's cache of the conversation keeps hitting), and the chat shows how much of the window the last call used as a meter beside the message box.
-The person who started a chat may archive it (`Chat.archive`, `POST /api/chats/<id>/archive`, Archive in the chat list
-and in the open chat's header, after a confirm): it leaves their list and search, and nothing of it is deleted. Its
-messages, the changes drafted in it and the records its agent read are kept for the organization; **Show archived** under
-the list shows it, opened by its address it is read only, and Restore (`/restore`) brings it back. The track gains
-`chat.archived` (the chat, its person, the number of messages) and `chat.restored`, and each chat call that shows the
-agent records is a `chat.records_read` event (the chat, the tool, the record ids), so the track says which records were
-read in a conversation. Nobody else may archive it, an agent never, and not while its agent is answering.
-
-**Attaching records and pages.** Typing `@` (or `[[`, as in the editor) in the message box opens the editor's own link picker,
-asked about this chat (`GET /api/links/suggest?chat=<id>`): it finds records and wiki pages by title, key (COMM-12) or number,
-and lists only those that both the person and the chat's agent may read (`Chat.attachable`, the rule of its `read` tool; so
-never a title the person may not read). Choosing one puts a chip above the box, and the sent message shows each chip as a link
-to the record. The message keeps only the refs (an `attached` part), never a copy of the words. When the agent answers, each
-ref is read again as the agent, as its `read` tool reads it (the same reach check, redaction and cap, and an agent's kept words
-written after it read outside ones framed as untrusted), recorded as a read (`mcp.called`, `chat.records_read` with the tool
-`attach`, the chat's records used) and given to the model with that message. A ref that is refused or missing is a plain note to
-the agent ("COMM-12 is not one you and Sam may both read"), and the chat tells the person it was not added. Attachments count in
-the context window and the meter: this turn's are kept whole unless they alone overflow it (then they are cut, and say so); an
-earlier turn's become a one-line stand-in, as earlier tool results do. Every agent follows the same rule, a web agent too; no
-agent gains a tool or a write, and an agent that answers from documents is given no record. The track carries ids and counts
-(`chat.asked` says how many were attached and how many not added), never words.
-
-**Keeping an answer.** Under an agent's answer a person may keep it (`nova/keep.py`), one answer at a time, as a record of a
-kind whose type says it can be made from kept text (`[keep]`; the wiki's pages do), through the person's own create form, or as
-a comment on a record they reach (5000 characters at most). The click is the write, in the person's name: no agent gains a
-tool, and mentions in kept words call no one. A note says which agent said it and when, and warns when the agent read the web.
-The track has `chat.answer_kept`, with ids and counts, never what was said.
-
 **Agents that read outside words.** An agent with internet access, or one given text a stranger wrote, writes no record, sends
-nothing and starts nothing. In a chat it only answers. In a workflow it may be given a step whose answer is only a draft, and
+nothing and starts nothing. In a workflow it may be given a step whose answer is only a draft, and
 the workflow must lead the draft to a person's own decision before anything is saved, sent or started (checked when a workflow
 is proposed, an overlay loaded, a role given and the work taken). A step reads the web only through the tools it names, at most 100
 calls, and only at addresses it has already seen. The one exception is an automation a module lists as sending an agent's
 words unread, which the approving owners are told of (on the module's page and in `nova module review` before they
 sign, and again at install and upgrade).
-
-**A researcher that plans.** In the OpenTeams organization with everything on (`tests/packs/openteams-full`; the shipped `openteams` overlay is now the wiki, its SBIR work and its agencies, for now) the researcher (internet access, a role that only reads projects,
-their work, the wiki and the client directory) answers questions from the web and Nova, and plans a piece of work with a
-person when asked, reading the web where the plan needs facts. It writes nothing: when they
-say the plan is complete it gives the whole plan as one answer that is the page, and the person keeps it with "Keep as a
-wiki page", a draft in their own name marked as written after the web was read. "Plan an epic from this page" starts from
-it. The same overlay has a pull request reviewer that reads a pull request through GitHub's own server for
-whoever asks, and, for a repository that opts in, reviews pull requests for the github connector.
 
 The shipped `openteams` overlay is that SBIR work and nothing else for now: it runs SBIR opportunities of its own on the wiki, with the agencies they come from (a kind of subject): once a month a batch of the new topics of SBIR.gov's open
 solicitations, an analyst agent that only drafts a review against the company's own pages, and the proposals the lead picks, through
@@ -895,6 +833,9 @@ is required as `Authorization: Bearer nova_...`, and cookies are not accepted (4
 owner switch servers on and off, which is tracked. For clients that start a command:
 
     NOVA_TOKEN=nova_... nova mcp dms --url https://hub.example.ca
+
+Tapas, the platform Nova runs on as an app, reaches Nova's agents and records through these servers: its chat is the
+way to talk with an agent (see [docs/tapas.md](docs/tapas.md)). Nova has no chat of its own.
 
 ## Layout
 

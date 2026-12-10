@@ -78,7 +78,7 @@ def addresses(page: bytes) -> list[tuple[str, str, str]]:
     return p.found
 
 
-PAGES = ["/", "/board", "/records", "/settings", "/team", "/settings/connections", "/workflows", "/outbox", "/chat"]
+PAGES = ["/", "/board", "/records", "/settings", "/team", "/settings/connections", "/workflows", "/outbox"]
 
 
 # ------------------------------------------------------------------------------------------ taking the prefix
@@ -549,16 +549,16 @@ def test_the_page_script_prefixes_what_the_page_builds():
       await fetch("//cdn.example/x"); await fetch("relative/x"); await fetch(PFX + "/api/already");
       const x = new XMLHttpRequest(); x.open("POST", "/api/xhr", true);
       new EventSource("/api/stream"); new WebSocket("/ws"); new WebSocket("wss://other.example/ws");
-      history.pushState({}, "", "/chat/ch-1"); history.replaceState({}, "", "/chat?new=1");
+      history.pushState({}, "", "/records/Bug/r1"); history.replaceState({}, "", "/records?new=1");
       history.pushState({}, "", "?x=1");
-      history.pushState({}, "", PFX + "/chat/ch-2");
+      history.pushState({}, "", PFX + "/records/Bug/r2");
       navigator.sendBeacon("/api/live/x/leave", "{}"); window.open("/records/x");
       const a = new HTMLAnchorElement(); a.href = "/board"; a.setAttribute("href", "/team");
       a.setAttribute("title", "/no");
       const b = new HTMLAnchorElement(); b.href = "https://x.example/"; calls.push(["abs", b.href]);
       b.setAttribute("href", PFX + "/team");
       const f = new HTMLFormElement(); f.action = "/records/x/move"; f.submit();
-      NovaPrefix.go("/chat/ch-3"); NovaPrefix.go(PFX + "/board"); NovaPrefix.go("https://a.example/x");
+      NovaPrefix.go("/records/Bug/r3"); NovaPrefix.go(PFX + "/board"); NovaPrefix.go("https://a.example/x");
       calls.push(["values", a.href, b.href, NovaPrefix.here(), NovaPrefix.path(), NovaPrefix.strip(PFX + "/x?y=1"),
                   NovaPrefix.strip("/x"), NovaPrefix.strip(PFX), NovaPrefix.url("/x"), NovaPrefix.url(PFX + "x")]);
     """.replace("PFX", json.dumps(PREFIX))
@@ -572,11 +572,11 @@ def test_the_page_script_prefixes_what_the_page_builds():
     assert by["xhr"] == [["POST", PREFIX + "/api/xhr"]]
     assert by["eventsource"] == [[PREFIX + "/api/stream"]]
     assert by["websocket"] == [[PREFIX + "/ws"], ["wss://other.example/ws"]]
-    assert [c[0] for c in by["pushState"]] == [PREFIX + "/chat/ch-1", "?x=1", PREFIX + "/chat/ch-2"]
-    assert by["replaceState"] == [[PREFIX + "/chat?new=1"]]
+    assert [c[0] for c in by["pushState"]] == [PREFIX + "/records/Bug/r1", "?x=1", PREFIX + "/records/Bug/r2"]
+    assert by["replaceState"] == [[PREFIX + "/records?new=1"]]
     assert by["beacon"] == [[PREFIX + "/api/live/x/leave"]] and by["open"] == [[PREFIX + "/records/x"]]
     assert by["submit"] == [[PREFIX + "/records/x/move"]] and by["abs"] == [["https://x.example/"]]
-    assert by["assign"] == [[PREFIX + "/chat/ch-3"], [PREFIX + "/board"], ["https://a.example/x"]]
+    assert by["assign"] == [[PREFIX + "/records/Bug/r3"], [PREFIX + "/board"], ["https://a.example/x"]]
     # a.href as it was set, the address as the page sees it, then the helpers
     assert by["values"][0] == [PREFIX + "/team", PREFIX + "/team", "/board?a=1", "/board", "/x?y=1", "/x", "/",
                                PREFIX + "/x", PREFIX + PREFIX + "x"]  # a longer name is another path, not the prefix
@@ -586,12 +586,12 @@ def test_the_page_script_prefixes_what_the_page_builds():
 @needs_node
 def test_the_page_script_does_not_prefix_in_subdomain_mode():
     steps = r"""
-      await fetch("/api/x"); history.pushState({}, "", "/chat"); NovaPrefix.go("/board");
+      await fetch("/api/x"); history.pushState({}, "", "/records"); NovaPrefix.go("/board");
       calls.push(["values", NovaPrefix.here(), NovaPrefix.url("/x")]);
     """
     calls = run_node(inline(""), steps, pathname="/board")
     got = {c[0]: c[1:] for c in calls}
-    assert got["fetch"][0] == "/api/x" and got["pushState"] == ["/chat"] and got["assign"] == ["/board"]
+    assert got["fetch"][0] == "/api/x" and got["pushState"] == ["/records"] and got["assign"] == ["/board"]
     assert got["values"] == ["/board?a=1", "/x"]
 
 

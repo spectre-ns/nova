@@ -275,19 +275,16 @@ reporter when they lead, else to any project lead). Nothing else is made until t
 access to the wiki, class-wide: an agent that holds the role reads every wiki page its other grants and scope allow, so give it
 to an agent only where the wiki holds nothing it should not read.
 
-**The researcher that plans, as the OpenTeams organization with everything on has one.** The page can come from a chat. The overlay's researcher
-(`projects-researcher`) has internet access (web search and page fetch), so it writes nothing: its role only reads projects,
-their work, the wiki and the client directory. A person plans a piece of work with it when they ask, and it reads the web
-where the plan needs facts and cites each page. When they say the planning is complete, it gives the whole plan as one answer that is the page: a `# Title`, then
-Goal, Scope, Design (with its decisions), Stages (`### Stage N: title`), Out of scope, Risks, Open questions, Verification and
-Sources. Before it answers or plans, it lists the questions it has to settle, researches each from primary sources (the web, and the
-company's code through read-only GitHub tools) and does not answer while one is open (docs/customizing.md, Settle). The person keeps it with "Keep…" under the answer, then "Keep as a wiki page": a draft in their own name, with a note that it was
-kept from the researcher after it read the web and should be checked, and the page is marked so (docs/overlays.md, `keep`). The page stays
+**The researcher that plans, as the OpenTeams organization with everything on has one.** The page can come from the module's
+research workflow, `project-management-research-page`. The overlay's researcher (`projects-researcher`) has internet access (web
+search and page fetch), so it writes nothing: its role only reads projects, their work, the wiki and the client directory. In a
+workflow step it reads the web where the page needs facts and drafts the page with its sources, and a person keeps the draft as a
+page: a draft in their own name, with a note that it was kept from an agent after it read the web and should be checked, and the
+page is marked so (docs/overlays.md, `keep`). The page stays
 a draft until its owner (the person who kept it) publishes it, or a holder of the **Wiki owner** role when the owner has left: no
-other wiki editor does, so whoever keeps an agent's answer is the one who checks its outside words first. "Plan an epic from
+other wiki editor does, so whoever keeps an agent's words is the one who checks its outside words first. "Plan an epic from
 this page" starts only from a published page (on a draft it is not offered, and a start is refused: "Publish the page
-first"). So the path reads: research in a
-chat (kept as a page, or drafted by the module's research workflow, `project-management-research-page`), plan in a chat with the same researcher, its answer kept as a page, the epic, its
+first"). So the path reads: research (drafted by the module's research workflow and kept as a page), the epic, its
 stories, their pull requests (docs/github.md), and the epic closing by itself.
 
 A hub that was set up before the overlay had these agents does not gain them by an overlay upgrade, which adds no member and

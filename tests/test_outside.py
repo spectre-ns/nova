@@ -16,7 +16,6 @@ import pytest
 from conftest import openteams_demo
 from nova import internet, mcp_client, outside
 from nova.hub import Denied
-from test_source_agents import made, page
 
 READ, WRITE = "read-token-AAAA1111", "write-token-BBBB2222"
 ROOT = Path(__file__).resolve().parent.parent / "nova"
@@ -429,21 +428,11 @@ def test_the_outside_client_in_a_transaction_that_is_undone_still_leaves_its_eve
 def test_a_web_agent_of_a_pack_does_not_reach_the_outside(reach, monkeypatch):
     team = openteams_demo(monkeypatch)
     researcher = team.member("projects-researcher")
-    assert team.is_web_agent(researcher) and not team.is_document_agent(researcher)  # the pack lists it
+    assert team.is_web_agent(researcher)  # the pack lists it
     with pytest.raises(Denied, match="only answers"):
         _client(team, reach, actor=researcher)
     assert reach.hits == [] and _calls(team) == []
     assert _client(team, reach, actor=team.member("projects-agent"))  # an agent that works is not refused
-
-
-def test_a_document_agent_does_not_reach_the_outside(reach, monkeypatch):
-    team = openteams_demo(monkeypatch)
-    aid = made(team, [f"record:{page(team, 'Handbook', 'Offices open at nine.')}"])  # proposed and approved, as a person does it
-    agent = team.member(aid)
-    assert team.is_document_agent(agent) and not team.is_web_agent(agent)  # the other branch of the refusal
-    with pytest.raises(Denied, match="only answers"):
-        _client(team, reach, actor=agent)
-    assert reach.hits == [] and _calls(team) == []
 
 
 # ------------------------------------------------------------------------------------------------------ the pins
@@ -476,7 +465,7 @@ def test_the_walker_flags_a_call_an_import_and_not_a_field_of_the_same_name():
     assert _outside_uses("pack.outside = dict(getattr(mod, 'OUTSIDE', {}))\nx = {'a': pack.outside}\n") == set()
 
 
-@pytest.mark.parametrize("name", ["chat.py", "web_access.py", "mcp.py", "config_chat.py", "sources.py", "mentions.py"])
+@pytest.mark.parametrize("name", ["web_access.py", "mcp.py", "sources.py", "mentions.py"])
 def test_no_web_agent_path_reaches_the_outside_client(name):
     assert _names_used(ROOT / name) == set(), f"nova/{name} reaches the credentialed outside client"
 

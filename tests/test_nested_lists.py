@@ -16,11 +16,8 @@ import tempfile
 import pytest
 
 from conftest import a_space
-from nova import keep, markup
-from nova.chat import chat_of
-from nova.web.server import App
-from test_keep import ETHAN, _kept_answer, team, wiki_pages  # noqa: F401 - the fixture
-from test_source_agents import _post
+from nova import markup
+from test_keep import ETHAN, team  # noqa: F401 - the fixture
 from nova.web import assets
 from test_wiki_editor import _chrome, _run_in_chrome
 
@@ -210,48 +207,7 @@ def _run_in_page(page: str) -> str:
     pytest.fail("the page's script wrote nothing in three runs")
 
 
-# ------------------------------------------------------------------------------------------------ keeping a plan
-def test_keeping_a_plan_with_sub_points_stores_the_page_as_the_answer_was_written(team):  # noqa: F811
-    h = team
-    app = App(h)
-    cid, mid = _kept_answer(h, text=PLAN)
-    seeded = keep.seed(h, chat_of(h), h.member(ETHAN), mid, h.record_type("WikiPage"))
-    body_of_plan = PLAN.split("\n", 2)[2].strip()     # the first heading becomes the page's title
-    assert body_of_plan in seeded["body"] and seeded["title"].startswith("Plan: per-author")
-    st, body = _get_form(app, mid, h)
-    at = body.index('<textarea name="body"')            # the create form, not the page's other forms
-    form = body[body.rindex("<form", 0, at):body.index("</form>", at) + 7]
-    a = assets
-    script = """
-    const f = document.querySelector("textarea[name=body]").form;
-    const seen = {};
-    f.addEventListener("submit", (ev) => { ev.preventDefault(); seen.fields = {}; for (const [k, v] of new FormData(f)) seen.fields[k] = v; });
-    f.requestSubmit();
-    document.getElementById("out").textContent = JSON.stringify({ fields: seen.fields,
-      nested: document.querySelectorAll(".md-surface li ul, .md-surface li ol").length });
-    """
-    page = ("<!doctype html><meta charset=utf-8><body>" + form + "<pre id=out></pre><script>"
-            + ONERROR + a.JS.replace("</script", "<\\/script") + "</script><script>"
-            "window.addEventListener('load', () => {" + script + "});</script></body>")
-    got = json.loads(_run_in_page(page))
-    fields = got["fields"]
-    assert got["nested"] >= 5 and fields["body"] == seeded["body"] and fields["_answer"] == mid
-    st, hd, out = _post(app, "/records/WikiPage", ETHAN, h, {**fields, "owned_by": a_space(h)})
-    assert st in (302, 303), out[:300]
-    (made,) = [p for p in wiki_pages(h) if p["title"] == seeded["title"]]
-    assert made["body"] == seeded["body"] and body_of_plan in made["body"]
-    # and the page shows the sub-points as lists
-    shown = markup.render(made["body"])
-    assert "<ul><li>Under the limit" in shown and "over gRPC. - " not in re.sub(r"<[^>]+>", "", shown)
-
-
-def _get_form(app, mid, h):
-    st, _, body = app.handle("GET", f"/records/WikiPage/new?answer={mid}",
-                             {"authorization": "Bearer " + __import__("test_web").token(h, ETHAN)}, b"")
-    assert st == 200
-    return st, body.decode()
-
-
+# ------------------------------------------------------------------------------------------------ storing a plan
 def test_a_json_post_of_the_markdown_is_stored_verbatim_and_read_nested(team):  # noqa: F811
     h = team
     rec = h.create_record(h.member(ETHAN), "WikiPage", {"title": "Nested", "body": NESTED[0], "owned_by": a_space(h)})

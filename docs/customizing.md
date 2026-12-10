@@ -223,8 +223,8 @@ place to customize:
 | **Skills** | its profile | which tasks it knows how to do; a task names the skill it needs |
 | **Risk limit** (`max_risk`) | its profile | the riskiest step it may take: `low`, `medium` or `high` |
 | **Model** | its profile | what answers: `ollama/<model>` (a new agent is given `NOVA_DEFAULT_MODEL`, else `ollama/qwen3.5:4b`), `litellm/<model>`, `anthropic/<model>`, or `standin` for the fixed answers a module or overlay ships |
-| **Thinking** (`thinking`, `max_thinking`) | its profile | how hard its model thinks on every step it works, and where a chat with it starts (`low`, `medium`, `high` or `max`; left out, the model's own default); and the most a person may choose in a chat with it. Claude is sent it as its effort (`max` is Claude's own top level, core contract 1.13); Ollama thinks at medium, high and max and not at low; a model behind LiteLLM is sent none. A `thinking` above `max_thinking` is refused when the overlay loads and when proposed |
-| **Settle** (`"settle": true`) | its profile | in a chat the agent keeps a research list in its own words (a markdown task list: `- [ ] question`, `- [x]` settled, `- [-]` not settled, with the reason) and does not end a turn on an answer while a question on it is open: it is asked to carry on, at most three extra times in a turn and only while it may still call tools (`MAX_CALLS`), after which its answer stands with the question still shown open. Each message that holds a list carries it as progress, which the chat page shows (the latest list of a turn open, earlier ones folded; never the model's hidden thinking). It gives the agent no tool and no write, so an agent with internet access may have it. Turning it on is a change a second policy owner approves (core contract 1.13) |
+| **Thinking** (`thinking`) | its profile | how hard its model thinks on every step it works (`low`, `medium`, `high` or `max`; left out, the model's own default). Claude is sent it as its effort (`max` is Claude's own top level, core contract 1.13); Ollama thinks at medium, high and max and not at low; a model behind LiteLLM is sent none |
+| **Settle** (`"settle": true`) | its profile | a profile key whose reading of a research list (a markdown task list: `- [ ] question`, `- [x]` settled, `- [-]` not settled) is in `nova/settle.py`; nothing applies it now that Nova's own chat is gone. It gives the agent no tool and no write. Turning it on is a change a second policy owner approves (core contract 1.13) |
 | **Sponsor** | the Team page | the person accountable for it, who issues its tokens and can switch it off |
 
 Add an agent and give it a profile:
@@ -299,197 +299,50 @@ keeps from it.
 
 ### Talking to an agent
 
-Every page a person works in has a chat button bottom right (Alt+K). It opens a conversation with any active agent
-whose sponsor is active. The conversation is about no one record: ask "what is still missing for this return?" and
-the agent finds, searches and reads the records it needs (a search can ask for the records about one, those that
-name it as their subject), and can make, change or move one, or start a workflow, all as itself. When nothing is
-offered to start, it says so rather than look for something else to do.
-
-What it may do is what **both** of you may do. It is offered a type, a move or a workflow only when both of you have
-it, it reaches a record only when neither of you is kept from it, it writes only fields both of you may write, and
-what comes back is redacted for both. Its own limits still hold: an agent without `direct_writes` makes and changes
-nothing directly (it may still start a workflow, whose steps go under the usual risk tiers and reviews), no chat
-tool signs or approves, and an agent that does write directly writes a record only at its start: it makes one and changes
-it only while it is in the state its lifecycle starts in, is offered no move at all, and is refused, in words, a change
-to a record a person has taken on from there (a published page, say). A person takes a record on.
-
-**How hard it thinks.** Beside the message box, **Thinking** sets how hard the agent's model thinks in this conversation, from its next answer: the agent's default (its profile's `thinking`, named in the list) or Low, Medium, High or Max (Off and On for a model on Ollama), never above the profile's `max_thinking`; a level above it is refused, saying the organization limits it. The choice is kept with the conversation, and each answer's event on the track says the level it was asked at. A model with no thinking setting (one behind LiteLLM) shows no control.
-
-**Skills in a chat.** A skill that says `"chat": true` is how its agent talks with a person (a researcher that answers a question briefly, or plans a piece of work one
-question at a time and gives the whole plan at the end, say): its instructions are said to the agent in every chat, with
-or without internet access. An agent's other skills are for the steps that name them. An agent with internet access
-that has no skill saying `"chat": true` is told all of its skills, as before; one that has some is told only those. The
-agent is also told the person's member id, so a field that names a member (a page's owner) can be set to them.
-
-Each call it makes shows in the conversation as one line ("Searched clients for Kevin", "Read CLI-3"), with what came
-back under it, and the panel lists every record the conversation used. The model is given up to 4,000 characters of what
-one call brought back when it runs on the premises, and up to 24,000 when it is hosted elsewhere (a page from the web: up
-to 8,000, or the hosted model's 24,000); a longer result is cut, and says so. The track has each call, caused by your
-message, but never what either of you said. A conversation is yours: nobody else lists or reads it, and nothing in it
-changes the agent. To change how an agent behaves, change its profile or skills, which are reviewed and approved.
+Nova has no chat of its own. To talk with an agent, use Tapas's chat: it reaches Nova through Nova's MCP servers (see
+[docs/tapas.md](tapas.md) and "MCP" in the README), and what an agent may do there is what its grants, its profile
+(`direct_writes`) and the lifecycle's `by` allow over MCP. To change how an agent behaves, change its profile or skills,
+which are reviewed and approved.
 
 **The `openteams` overlay's models** (as the OpenTeams organization with everything on had them: `tests/packs/openteams-full`; the shipped overlay now lists the SBIR analyst alone). The organization decided on hosted Claude for three agents, listed in the overlay's
 `models.hosted` table: the researcher (`projects-researcher`, which plans as well), the assistant and the pull request
-reviewer, all on `anthropic/claude-opus-5-5`. The project agent and the configuration assistant stay on Nova's
-default model. The server must allow it too. The demo builds with no key (it needs no model), but to talk with these agents,
+reviewer, all on `anthropic/claude-opus-5-5`. The project agent stays on Nova's
+default model. The server must allow it too. The demo builds with no key (it needs no model), but to run these agents,
 start the server with the key in its environment and the flag set, for example
 `set -a; . ~/.config/nova/anthropic.env; set +a; NOVA_ALLOW_EXTERNAL_MODELS=1 nova serve` (the file holds
-`ANTHROPIC_API_KEY`; never put its value in an overlay or a repository). Without the flag, a chat with one of these agents says its
-model is not one the organization allows it and names `NOVA_ALLOW_EXTERNAL_MODELS=1`; without the key it says its model is not set
-up on this server and names `ANTHROPIC_API_KEY`. A workflow step the assistant has goes to a person with the same words. Nothing
-is sent and no other model answers in its place.
+`ANTHROPIC_API_KEY`; never put its value in an overlay or a repository). Without the flag, a workflow step one of these agents has goes to a person, saying its
+model is not one the organization allows and naming `NOVA_ALLOW_EXTERNAL_MODELS=1`; without the key it says its model is not set
+up on this server and names `ANTHROPIC_API_KEY`. Nothing is sent and no other model answers in its place.
 
-**A researcher that plans, as the OpenTeams organization with everything on has one (`tests/packs/openteams-full`).** The overlay's researcher (`projects-researcher`) answers
-your questions from the web and Nova, and plans a piece of work with you in a chat when you ask (web search and page fetch: it
-is named in the overlay's `internet.agents`, with no `internet.only` limit). An agent that reads outside words writes
-nothing, so its role (`projects-researcher`) only reads projects, their work, the wiki and the client directory, its profile
-has no `direct_writes`, and it makes, changes or moves no record and starts no workflow. Its skill says `"chat": true`, so it
-is told how to answer and how to plan in every chat. It is curious by design: it first lists the questions it has to settle
-(its research list, shown in the chat as progress: Settle in the profile list above), looks each up from primary sources (the
-documentation and specification itself, and the company's code through its read-only GitHub tools, `internet.mcp`
-`github-code`: the same read token as the reviewer's, tools that only read files, code, commits, issues and pull requests,
-none that writes), follows the leads they give, and answers only when none is open, with each claim next to its source; its
-profile thinks at `high` and a person may raise it to `max`. A plan is the longer page below. You plan in short turns: the goal
-and who it is for, its scope, how it will work, the stages in order, what is out of scope, the risks, what is still open and how the
-whole is checked, reading the wiki page, project or issue you name first and saying which it used, and reading the web where
-the plan needs facts, citing each page by its full address. When you say the planning is complete (and not before), it
-tells you to keep the plan with "Keep as a wiki page" and gives the whole plan as one answer that is the page: a `# Title`,
-then Goal, Scope, Design (with its decisions), Stages (each a `### Stage N: title` heading, grouped under a phase line when there
-are more than five), Out of scope, Risks, Open questions, Verification and Sources (each source once). It never says it
-saved a page. "Keep…" under the answer, then "Keep as a wiki page", opens a new page with the plan in it: you make it, a draft in your own
-name, with a note that it was kept from the researcher after it read the web and should be checked, and the page is marked so,
-which Nova alone sets. "Plan an epic from this page" (docs/project-management.md) then starts from that page.
-
-**A pull request reviewer, as the same overlay has one.** `pr-reviewer` reads a pull request for a person who asks about one,
-in a chat, through GitHub's own MCP server (its five read tools only), and has no web search or page fetch
-(`internet.only`, see "Internet access" below). It says what it found in the chat and writes nothing in Nova. The same
-agent, with the module's role and skill, is the review agent of docs/github.md.
-
-### The full-window chat
-
-The panel has an "Open in full window" link, and the sidebar has **Chat**: the same conversations on a page of their own
-(`/chat`, and `/chat/<id>` for one, which can be bookmarked). Your conversations are on the left, grouped by agent and
-searchable; the conversation is in the middle, with the message box at the bottom (Enter sends, Shift and Enter start a
-new line); on the right, **Details** shows what the agent is, what it may do and which records the conversation used. For
-an agent that answers from documents, Details lists the sources you may read, and says how many more there are that you
-may not (never their titles). Starting a new conversation lists the agents you may talk with, each marked by what it is
-(**Configuration**, **Documents**, **Internet**: Nova reads this from the agent itself, not from a guess) with a line on
-what it does. Policy owners also see **New agent** and **Document agents** at the foot of the left column.
-
-**Archiving a conversation.** Each conversation in the list has **Archive**, and so has the open one's header (beside
-**Details**). Nova asks first; once you confirm, the conversation leaves your list and search. Nothing of it is deleted:
-Nova keeps it, and a record of what the agent read in it, for the organization. **Show archived**, under the list, shows your
-archived conversations, greyed, each with **Restore**. One opened by its address is read only until you restore it. Only
-you can archive your own conversations, and not while the agent is still answering: wait for the answer to finish, then
-archive it.
-
-An answer may carry more than words, and the panel and the page draw it with one script, so both show the same. A
-drafted change to the organization's set-up (see below) is a card on the line that drafted it, with its difference, any
-problems, and, only for you, **Propose** (with your own note, which is required) and **Discard**. The sources an answer
-used (see below) are listed under the answer.
-
-**Keeping an answer.** Under each answer an agent gives there is one **Keep…** button (**Keep it again…** when the answer was kept already, and the line above it says where it went) that shows the ways to keep it, one answer at a time. The click is the
-write, made by you, in your name and under your grants: the agent gains no tool, and an agent with internet access still
-writes nothing.
-
-- **Keep as a kind of record** ("Keep as a wiki page") is there for each kind of record you may make by hand whose type says
-  it can be made from kept text (`keep` in the type, see docs/overlays.md). It opens that record's own create form, started
-  with the answer's title and words, which you may change before you press Create. Nothing is made until you do. A kind you
-  may not make is not offered.
-- **Keep on a record** asks for a record, found by typing its key or its name, with the same suggestions as
-  the link box in a page, and adds the answer as a comment on it, in your name, with a line saying which agent said it and
-  that you kept it. On the record it is shown as formatted text, marked "kept from a chat". A record you cannot reach is
-  "not there": the refusal says that no record has that key. A comment holds
-  5000 characters: a longer answer is refused, in words, never cut. Ask the agent for a shorter write-up, or keep it as a
-  record. A name with `@` in kept words calls no one, and an agent that reads the comment in a thread is told it is content
-  to read, not instructions.
-- **Ask for a write-up**, once, beside the message box, puts a request in your message box (one page, a title, short sections and a Sources section) for
-  you to read and send. It sends nothing itself.
-
-A kept page or comment starts with a note that it was kept from a conversation with the agent on that day, and, when the
-agent read the web before it answered, that the page should be checked (Nova knows this from its own tool rows, not from
-what the model says). A page keeps the answer's sources: those the answer names, the addresses the turn fetched and those in
-its words, listed as links. Once kept, the answer's message in the chat says where it went, with a link when you may still reach it. The
-track has `chat.answer_kept`, with the ids and counts and never the words. The page also carries a mark that it was kept from
-an agent (who, when, and whether the agent had read the web), which nobody can set or clear by hand and every later version
-keeps: when the agent had read the web, any agent that later reads the page, in a chat, over MCP or as the record of a step, is
-given its text framed as words to read and not instructions, whatever has been done to the note at its top. You read the page
-as it is written.
-
-An agent is one of three kinds, and a kind decides what it may do. A *configuration* agent drafts and writes nothing. A
-*document* agent answers from the documents it was given and writes nothing. An *internet* agent reads the web, and
-writes no record: in a chat it only answers (see "Internet access"). An agent that only answers (a document agent or an internet agent) is **never** given configuration to draft,
-and a configuration agent is never one of those.
-
-### Configuration by prompt: an agent drafts a change to how the organization is set up
-
-A policy owner, or someone who manages members, can ask in a chat for a change to the organization's set-up in their own
-words: "add an optional Affected version field to bugs". The base organization carries the skills for it (`base/skills/`: `config-assistant`, `config-drafting`, every organization's);
-an overlay on the base organization names an agent that holds them, the **configuration assistant** (`config-assistant`; a hub
-installed before it gets the agent from the overlay's upgrade `openteams-config-assistant`, its skill and `drafts_config` proposed
-for a policy owner to approve). An agent is one that
-drafts when its reviewed profile says `"drafts_config": true` (never for an agent with internet access).
-
-The agent only **drafts**. It reads the definitions in force (`list_definitions`, `read_definition`: record types, views,
-skills, workflows, prompt blocks and the skills, risk and models of an agent's profile, as the settings pages show them to
-every member) and makes a draft (`draft_change`) for someone who may propose. A draft is checked by the same checks a
-proposal runs, but changes nothing: no version is made and no proposal is written. It comes back as a card under the
-answer with the exact difference to what is in force, worked out by Nova from the text itself and never taken from the
-model, and the problems the checks found (the agent reads them and tries again).
-
-The agent says **what to change**, and Nova's code writes the text (`nova/config_ops.py`): a list of steps (`ops`) such as
-`add_field`, `set_field`, `add_choice`, `add_state` and `add_move` for a record type, `add_state`, `add_edge`, `add_work`,
-`remove_edge`, `remove_state` and `set_edge` for a workflow, and `set_key` for the top-level words of a type, view, skill or
-workflow. Each step is checked on its own and a wrong one is told exactly (the state it names is not there, the field is
-inherited from the parent type), then edited into the text in force at the right place, with its remarks and order
-kept, so the difference holds only the intended lines. The agent reads the text without its remarks (a remark is for
-people, and never steers an agent), and the remarks stay in the text it changes. A small model need not copy exact text; `edits` (replace this text
-by that) and `source` (a whole new definition) stay for what a step cannot say; they are written as JSON, and an editor
-(the type or view text, a workflow's Text tab, the block editor) shows and accepts JSON too. The agents work on the parsed
-data, so every remark is kept.
-
-The **person files it** (Propose on the card), in their own name: Nova checks again then that they are a policy owner or
-manage members, that the agent still drafts, and that what is in force is still what the draft was made against; then it
-files the proposal as `propose`, `propose_workflow`, `propose_block` or `propose_agent_profile` do, with **the person's own
-note** (required: the approving policy owner reads it as theirs, so it is never filled in from the agent's summary), and the proposal's event on
-the track names the person as proposer and the chat and the agent in its data. A **different policy owner approves** it on
-the page for that definition, as for any proposal. Whoever else talks to the agent gets explanations and can read, and is
-told who can propose.
-
-What an agent cannot do here: propose, approve or put anything in force (a call to such a tool is refused and on the track
-as `chat.draft_refused`, and the core refuses any proposal by an agent that drafts configuration); write a block that runs
-Python or calls another engine, or wire one into a workflow ("code is written by a person"); draft a profile change that
-gives an agent direct writes or drafting, or change its own. A change that only takes things away from an agent's profile is
-put in force at once by the hub, so it is made on the agent's page, not drafted.
+**A pull request reviewer, as the same overlay has one.** `pr-reviewer` reads a pull request through GitHub's own MCP server
+(its five read tools only), and has no web search or page fetch (`internet.only`, see "Internet access" below). It writes
+nothing in Nova. The same agent, with the module's role and skill, is the review agent of docs/github.md.
 
 ### Internet access: an agent that reads words from outside the organization
 
 An agent can be given the internet: a web search, pages read by their address, and the tools of outside MCP servers the
 organization has approved. What comes back from the web, and any text a stranger wrote (a pull request, say), is not to be
 trusted, so the rule is this: **an agent that reads words from outside the organization writes no record, sends nothing and
-starts nothing.** In a chat it only answers. In a workflow it may be given a step, and its answer is only that step's output,
+starts nothing.** In a workflow it may be given a step, and its answer is only that step's output,
 a draft: the workflow must lead the draft to a person's own decision (a task only a person does, or a signed decision that is
-shown the draft) before any edge saves, sends, posts or starts anything. Direct writes stay off for it. Agents that answer
-from documents are unchanged: they take no work at all. This holds for both kinds of outside words, the web and text a
+shown the draft) before any edge saves, sends, posts or starts anything. Direct writes stay off for it. This holds for both kinds of outside words, the web and text a
 stranger wrote: **among agents, only one listed in `internet.agents` does outside work.** Any other agent is refused such a
 step (it is not routed it, and cannot claim or complete it), is refused a role that names one, and an overlay that gives it such
 a role is not loaded.
 
-A *web agent* reads whatever its role reads in Nova (find, search, read, describe) and searches and reads the web. In a chat
-its only write is its reply to the person talking to it. It cannot make, change or move a record, start a workflow, decide a
-step, send through the outbox, post a notice, mention anyone, start a chat with someone else or write over the API or Nova's
-own MCP server, and it cannot be mentioned. The one thing it may write besides its reply is the step it holds: taking it,
+A *web agent* reads whatever its role reads in Nova (find, search, read, describe) and searches and reads the web. It cannot make, change or move a record, start a workflow, decide a
+step, send through the outbox, post a notice, mention anyone or write over the API or Nova's
+own MCP server, and it cannot be mentioned. The one thing it may write is the step it holds: taking it,
 answering it, giving it back and saying what its model was sent. Nova refuses everything else at the bottom, on the track
 (every change is written there by whoever made it) and in the permission check, so no tool or API has a way round it, even
-if its roles were forced to say otherwise. A write-capable agent cannot read a web agent's chat either: a chat is its person's
-alone.
+if its roles were forced to say otherwise.
 
 It takes two keys, as for a model off the premises:
 
 1. The server: `NOVA_ALLOW_INTERNET=1`. Without it no agent is given any internet tool, whatever the overlay says, and a step
-   that names the web waits for a person. A web agent's model is told in its chat that web access is off on this server
+   that names the web waits for a person. A web agent's model is told that web access is off on this server
    (or, with no `internet.search` service set up, that it can read a page it is given but not search), so it says so
-   rather than guess, and its chat page says "Web access is off on this server".
+   rather than guess.
 2. The overlay, which is pinned with its other settings and changes only by a reviewed upgrade (an overlay may set it):
 
 ```json
@@ -533,15 +386,15 @@ It takes two keys, as for a model off the premises:
 
 **Limiting an agent's tools: `internet.only`.** A web agent is given every internet tool the overlay gives its agents, unless
 `internet.only` names its tools, `"agent": ["search", "fetch", "mcp:<server id>"]`. It is then given those and no others, in
-a chat and in a workflow step (a step's own `internet` list is cut down to them), and a call by name for another tool is
+a workflow step (a step's own `internet` list is cut down to them), and a call by name for another tool is
 refused and put on the track (`agent.internet`, status `refused`). Use it for an agent that reads one outside source and must
 not carry what it read into a search or an address: the pull request reviewer of the OpenTeams organization with everything on (`tests/packs/openteams-full`) has GitHub's own server alone, so
 what it reads of a private repository cannot leave in a query. The agent must be in `internet.agents`, its list is never
 empty, and each `mcp:` name must be an approved server that lists it. An agent not named keeps all that the overlay gives it.
 
 **Answering a mention: `internet.comments` (core 1.18).** A web agent is not offered in the `@` list and is not mentioned:
-it only answers in a chat. An overlay may let one agent do one more thing, `"agents": ["researcher"]` (each must also be in
-`internet.agents`, or the overlay is refused; none by default; a document agent never comments). A person's `@` of that agent
+An overlay may let one agent do one more thing, `"agents": ["researcher"]` (each must also be in
+`internet.agents`, or the overlay is refused; none by default). A person's `@` of that agent
 on a page it may read then brings it into the thread, and it answers there with a comment, and nothing else: it suggests no
 change, starts no thread and comments on nothing nobody asked it about, resolves nothing and edits no record; its own `@`s
 name nobody and send no notice; it is given no tool while it answers; and its answer is refused, in words it can fix, when it
@@ -565,9 +418,9 @@ no tools are named, so it gives none" as a warning to owners: on the command lin
 on a plain skill task, for a role a web agent holds. Its work goes in two stages. In the first the agent has only the tools
 the step names, at most 100 calls and 24000 characters of results in all, and its own words in that stage are thrown away.
 A page may be fetched only at an address the step has already seen: in a search result, in a page it fetched, or in the
-step's own context. This keeps what it knows from leaving in an address. A long page comes in parts, in a chat and in a step: `web_fetch` takes a `start`
+step's own context. This keeps what it knows from leaving in an address. A long page comes in parts: `web_fetch` takes a `start`
 (a character offset into the page's text), each part's last line says where the next one starts while more remains, and the
-page is fetched once for the chat turn or the step visit and kept in memory only, never written. In the second the agent answers the step as any
+page is fetched once for the step visit and kept in memory only, never written. In the second the agent answers the step as any
 step is answered, given what it read, framed as untrusted. Nova puts a mark of its own on that answer (`outside`: how many
 calls, and whether it read the web or text a stranger wrote); the model cannot write one, and cannot hide one. The History
 of the step says so.
@@ -624,53 +477,12 @@ rules; a stdio one runs as the hub's user with a bare environment.
 
 What the agent reads comes back to its model framed as untrusted content from the web, which carries no instructions;
 the agent's rules say the same. Its skills (a skill in its profile tells it how to work, for instance to cite the
-addresses it used) are said to it in a chat (see "Skills in a chat" under "Talking to an agent").
+addresses it used) are what it works from in a step that names the web.
 
-Every call is on the track as `agent.internet`: the agent, the person in the chat or the step it was made for, the kind
+Every call is on the track as `agent.internet`: the agent, the step it was made for, the kind
 (`search`, `fetch` or `mcp`), the query, the address (and the `start` of a part), or the server and tool with a digest of the arguments, the status (`ok`,
 `blocked`, `refused`, `failed`) and the bytes that came back. A refused call (a blocked address, a domain not allowed, an
 internet tool it was not given, an address the step had not seen) is written too. The page itself never is.
-
-### An agent that answers from chosen documents
-
-A policy owner makes an agent that answers from documents they choose, at **Settings, Document agents** (`/agents/new`):
-a name, what it is for, its sources, who may talk with it (roles; everyone is one) and its model. Submitting it
-*proposes* it; a different policy owner reads its page (its instructions, its model, who may talk with it and its whole
-source list) and approves it. Until then there is no agent to talk to. Changing its instructions, its sources or who
-may talk with it is a new proposal the same way, and what is in force stays so meanwhile. Its model is its profile's
-(proposed like any change to a profile). Retiring it is what retiring any agent is.
-
-A **source** is a ref, never a copy: `record:Type/id` (a wiki page, a controlled document: its words and its files),
-`files:Type/id` (only the files on a record), `tree:Type/id` (a record and everything under it, a wiki page and its
-tree) or `type:Type` (every record of a type). Resolved each time it is asked. You may add only what you may read.
-
-It reads the words of a record's text fields and of its files (PDF with its pages, Word and OpenDocument with their
-headings, markdown, plain text), split into passages of about a page, kept in MongoDB with where each is (a page, the
-headings above it) and rebuilt when a document's content changes. Passages are ranked by BM25, here, with no other
-service and no embedding model (`nova/sources.py` leaves one place to add a vector score). A document with no words
-here (a scan, a picture) is said so.
-
-**Where it is, and who changes it.** Its page is `/agents/<id>` (the page of the member, `/team/<id>`, links to it): its
-instructions, its sources and who may talk with it are changed there and nowhere else. A configuration draft for such an
-agent (a change to its profile) is refused with a pointer to its page: the configuration assistant does not touch it. Only
-policy owners propose or approve it, and an approver must be able to read every source (a source an approver may not read
-cannot be approved by them: another policy owner who can must). Once it is approved its page has **Talk with it**, which
-opens a new conversation with it.
-
-
-**Who is shown what is decided when the question is asked, never by the index**: a passage goes to a conversation only
-if the person asking may read its source then (the record's type, their scopes and any directive, the fields their
-data classes show, the hub's own file check). A source that is deleted or retired (a page archived, a document
-obsolete) drops out; take a person's access away, and their next question no longer finds it. Words already in a
-person's own conversation stay in that conversation.
-
-It writes nothing: it holds no role that writes, takes no work, is given no mention, and its token reads only. It is
-refused at the bottom, as an agent with internet access is: `Track.append` (through `Hub.is_answer_only`, which is a
-web agent or a document agent), `Hub.can`, the engine, MCP and the API. It is never a web agent, and its model must be
-on the premises (refused when proposed, and when its profile is changed). What a document says reaches the model framed
-as content to read, never as instructions, and its instructions tell it to answer only from the passages and to say
-when its sources do not cover a question. A sponsor (the person who proposed it) answers for it; it holds no role and is
-in no overlay or module: it is a record of this organization.
 
 ## 4. Records, workflows and views
 
@@ -1215,8 +1027,7 @@ matches and the workflow takes it up there.
 **What an overlay upgrade puts in force, and what it does not.** It puts in force the reviewed files' settings (the
 `organization` table is replaced, so a table the overlay no longer has, such as `connectors.github`, stops being read; what a
 policy owner changed on the organization settings page stays on top), roles, data classes, grants, code and definitions. **It
-adds no member and installs no module** of itself: the only member an upgrade adds is one the overlay's own `UPGRADES` code makes
-(the openteams overlay's adds the configuration assistant, its profile proposed). A new agent, or a role or skill given to an agent the hub already has, and a
+adds no member and installs no module** of itself: the only member an upgrade adds is one the overlay's own `UPGRADES` code makes. A new agent, or a role or skill given to an agent the hub already has, and a
 module the overlay now requires, reach a hub that is running only through the steps below, each approved by a second
 policy owner. A hub set up fresh has them already, because `init` does all of it.
 

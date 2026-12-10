@@ -45,8 +45,8 @@ the size of what it says) is untrusted data. So:
 
 Per call, not per process. Every ``list_tools`` and ``call_tool`` starts its own connection (stdio: its own process;
 HTTP: its own session, closed with DELETE) and ends it. A kept process would need a lock, a restart story, and a way to
-tell a wedged server from a slow one, and it would carry one chat's state (the server's memory, its session, its
-files) into the next person's chat. A fresh start per call cannot leak across chats and cannot wedge, and a hung or
+tell a wedged server from a slow one, and it would carry one caller's state (the server's memory, its session, its
+files) into the next one's. A fresh start per call cannot leak across callers and cannot wedge, and a hung or
 hostile server costs at most one deadline. The price is start-up time per call (a ``uvx`` server starts in a second or
 two once cached); a web agent's call is not latency-critical.
 """

@@ -3388,7 +3388,7 @@ def test_an_agent_s_thinking_is_folded_under_its_work_in_the_history_and_grows_t
     assert code == 200 and 'class="jr-think"' in frag and key in frag and "words), then answered" in frag
     assert "Thinking now" not in frag and "(5 words)" in frag
     js = call(server, "GET", "/static/app.js", tok)[1]
-    assert "data-scroll-key" in js and "details.jr-think.going" in js and "chat-think" in js and "tick=" in js
+    assert "data-scroll-key" in js and "details.jr-think.going" in js
 
 
 def test_a_keys_own_address_and_the_search_box_open_what_it_names_for_who_may_see_it(hub, server):

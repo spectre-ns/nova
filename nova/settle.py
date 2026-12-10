@@ -1,7 +1,7 @@
 """An agent that settles its own open questions before it answers (core contract 1.13).
 
-An agent whose reviewed profile says ``settle = true`` keeps a **research list** in a chat: its own words, written in the
-chat as a markdown task list, one question to settle on each line:
+An agent whose reviewed profile says ``settle = true`` keeps a **research list** in its research conversation: its own words, written
+as a markdown task list, one question to settle on each line:
 
     - [ ] a question it has not settled
     - [x] one it has settled
@@ -10,16 +10,16 @@ chat as a markdown task list, one question to settle on each line:
 Nova reads that list from what the agent wrote, never from its hidden thinking, and does two things with it:
 
 * **Settling.** When the agent gives an answer (it makes no more tool calls) while its latest list still has a question
-  open, the chat asks the model to carry on instead of ending the turn: it is told which questions are open, and to settle
+  open, the caller asks the model to carry on instead of ending the turn: it is told which questions are open, and to settle
   each or mark it ``- [-]`` with the reason. This happens at most :data:`ROUNDS` times in a turn and only while the turn
-  may still call tools (``chat.MAX_CALLS``); after that the answer stands, with the open questions shown as open.
-* **Showing.** Each message that carries a list gets a ``research`` part (the questions and whether each is settled), so the
-  chat page can show the list as it fills in. The words of the message are not changed. The list's heading counts honestly:
+  may still call tools; after that the answer stands, with the open questions shown as open.
+* **Showing.** Each message that carries a list gets a ``research`` part (the questions and whether each is settled), so a page
+  can show the list as it fills in. The words of the message are not changed. The list's heading counts honestly:
   "all 3 settled" only when every question is; a question the agent let go (``- [-]``) is "left open" ("Research: 5 settled, 1
   left open"), never counted settled.
 
 An agent that does not opt in is never read for a list, never asked to settle and is shown no part. Nothing here gives an
-agent a tool or a write: the list is words in the agent's own chat messages.
+agent a tool or a write: the list is words in the agent's own messages.
 """
 
 from __future__ import annotations
@@ -35,12 +35,12 @@ MAX_TEXT = 300         # characters of one question that are kept
 LINE = re.compile(r"^[ \t]*(?:[-*+]|\d{1,3}[.)])[ \t]+\[([ xX-])\][ \t]+(\S.*?)[ \t]*$")
 STATE = {" ": "open", "x": "settled", "X": "settled", "-": "dropped"}
 
-RULE = ("Keep a research list in this chat. When a question needs looking up, first write what you need to settle as a "
+RULE = ("Keep a research list in this conversation. When a question needs looking up, first write what you need to settle as a "
         "task list in your own words, one question to a line: `- [ ] question`. Look each one up from the best "
         "source you can read, and each time you report progress write the whole list again with `- [x]` on every "
         "question you have settled, or `- [-]` and the reason on one you cannot settle from anything you can read. The "
         "person sees this list as your progress, so keep it true and add a question the moment you find you need to "
-        "settle one. Do not answer while a question on it is open: the chat will ask you to carry on. Use a task list "
+        "settle one. Do not answer while a question on it is open: you will be asked to carry on. Use a task list "
         "only for this list, never inside the answer itself.")
 
 

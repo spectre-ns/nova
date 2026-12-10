@@ -81,7 +81,6 @@ class Skill:
     source: str = ""
     reading: dict | None = None  # how a picture its step carries is read first (``[reading]``, :func:`parse_reading`)
     organization_rules: bool = True  # False: the organization's ``agent_rules`` are not said to this skill's agent
-    chat: bool = False  # True: how the agent talks with a person; its instructions are said to it in every chat
 
 
 def taken(fn, **offered) -> dict:
@@ -318,9 +317,8 @@ def parse_skill(source: str) -> Skill:
     """A skill: what an agent is told to do, and the shape of its answer (``kind = "skill"`` under change control).
     ``organization_rules = false``: its work touches nothing the organization's own rules for its agents (``agent_rules``,
     written for its trade) are about, so they are not said to it: a module that no one trade owns says so for its
-    skills, or an agent would carry a trade's words into work that has none. ``chat = true``: this skill is how its
-    agent talks with a person, so its instructions are said to the agent in every chat (``Chat._rules``); a skill
-    that does not say so is for the steps that name it."""
+    skills, or an agent would carry a trade's words into work that has none. (A ``chat`` key an older skill carries is
+    ignored.)"""
     from .workflows import DefinitionError
 
     try:
@@ -340,13 +338,11 @@ def parse_skill(source: str) -> Skill:
     problems += more
     if not isinstance(s.get("organization_rules", True), bool):
         problems.append("organization_rules: true or false")
-    if not isinstance(s.get("chat", False), bool):
-        problems.append("chat: true or false")
     if problems:
         raise DefinitionError(problems)
     return Skill(id=sid, title=str(s.get("title", sid)), instructions=str(s.get("instructions", "")).strip(),
                  output=[normalize(f) for f in s.get("output", [])], source=source, reading=reading,
-                 organization_rules=s.get("organization_rules", True), chat=s.get("chat", False))
+                 organization_rules=s.get("organization_rules", True))
 
 
 READ_KEY = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
@@ -1464,22 +1460,16 @@ def _check_hosted_agents(pack: Pack) -> None:
 
 
 def _check_thinking(pack: Pack) -> None:
-    """An agent's ``thinking`` (how hard its model thinks on its work) and ``max_thinking`` (the most a person may choose
-    in a chat with it) are low, medium, high or max when said, and its own level is within its limit."""
+    """An agent's ``thinking`` (how hard its model thinks on its work) is low, medium, high or max when said."""
     from .models import THINKING_LEVELS as order
     for part in pack.all_parts():
         for m in part.members:
             profile = m.get("profile") or {}
-            if m.get("kind") != "agent" or not ({"thinking", "max_thinking"} & set(profile)):
+            if m.get("kind") != "agent" or "thinking" not in profile:
                 continue
-            where = f"the organization {pack.dir.name}: the agent {m.get('id')}"
-            for key in ("thinking", "max_thinking"):
-                if key in profile and profile[key] not in order:
-                    raise ValueError(f"{where}: {key} is {profile[key]!r}; it is low, medium, high or max, or left out")
-            if "thinking" in profile and "max_thinking" in profile \
-                    and order.index(profile["thinking"]) > order.index(profile["max_thinking"]):
-                raise ValueError(f"{where}: thinking is {profile['thinking']}, above its max_thinking "
-                                 f"({profile['max_thinking']})")
+            if profile["thinking"] not in order:
+                raise ValueError(f"the organization {pack.dir.name}: the agent {m.get('id')}: thinking is "
+                                 f"{profile['thinking']!r}; it is low, medium, high or max, or left out")
 
 
 REQUIRE = re.compile(r"\s*([a-z][a-z0-9-]*)\s*(?:>=\s*(\d+(?:\.\d+)*))?\s*")

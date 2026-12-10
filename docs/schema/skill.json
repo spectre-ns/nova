@@ -3,7 +3,6 @@
   "$id": "skill.json",
   "type": "object",
   "properties": {
-    "chat": {},
     "id": {
       "type": "string"
     },

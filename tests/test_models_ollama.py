@@ -27,7 +27,7 @@ def test_ollama_reads_the_whole_context_and_answers_without_thinking_first(monke
     assert sent["truncate"] is False and sent["shift"] is False  # a prompt too large is refused, never cut
     sent.clear()
     models.Ollama(url="http://ollama.invalid").chat("gemma", "sys", [{"role": "user", "text": "hi"}], [], {})
-    assert sent["options"]["num_ctx"] == 32768  # a chat turn and a mention reply get the same window
+    assert sent["options"]["num_ctx"] == 32768  # a tool-using turn and a mention reply get the same window
     assert sent["truncate"] is False and sent["shift"] is False
 
 
@@ -63,7 +63,7 @@ def test_a_files_words_a_record_beside_it_holds_are_sent_once():
 
 def test_every_local_model_answers_with_the_sampling_it_ships_with(monkeypatch):
     """The hub sets no temperature, top_p or top_k: greedy decoding (temperature 0) makes a model that thinks repeat
-    itself until its window is full, so each model keeps the settings it ships with, in a step and in a chat."""
+    itself until its window is full, so each model keeps the settings it ships with, in a step and in a tool-using turn."""
     sent = []
     post = lambda url, body, headers, timeout: sent.append(body) or {  # noqa: E731
         "message": {"content": '{"answer": {}, "escalate": false, "reason": ""}'},
@@ -235,7 +235,7 @@ def test_a_litellm_route_is_external_unless_it_goes_to_a_server_on_the_premises(
 
 
 def test_a_model_is_given_as_long_as_it_takes(monkeypatch):
-    """Agents and chats answer in the background, so no call to a model has a time limit, on any backend. Asking a
+    """Agents answer in the background, so no call to a model has a time limit, on any backend. Asking a
     server which models it has does: a page waits on that."""
     import io
     import json

@@ -81,16 +81,6 @@ def test_the_openteams_overlay_lets_only_the_sbir_analyst_comment(team):
     assert not team.web_comments(M(team, "sophie"))  # a person is not an agent
 
 
-def test_a_document_agent_is_never_one_that_comments_whatever_the_pack_lists(team):
-    ref = page(team)
-    assert mentions_of(team).answerers(ref) and ANALYST in {m["id"] for m in mentions_of(team).answerers(ref)}
-    team.db.members.set(ANALYST, {"answers_from": "documents"})  # it answers from documents now: answer-only, always
-    assert team.is_document_agent(M(team, ANALYST)) and not team.web_comments(M(team, ANALYST))
-    assert ANALYST not in {m["id"] for m in mentions_of(team).answerers(ref)}
-    assert ANALYST not in {c["id"] for c in mentions_of(team).candidates(M(team, "sophie"), ref)}
-    assert not team.web_route_ok(M(team, ANALYST), "POST", "/api/mentions/mn-abc123/reply")
-
-
 # ------------------------------------------------------------------------------------------------ who may be mentioned
 def test_the_analyst_is_offered_and_mentioned_on_a_page_it_reads_and_no_other_web_agent_is(team):
     h, ref = team, page(team)
@@ -384,7 +374,7 @@ def test_the_bottom_lets_through_only_the_events_of_answering_an_open_mention_of
             h.track.append(agent, action, ref)  # these, on this record, while it answers
         for action in ("comment.resolved", "comment.reopened", "suggestion.proposed", "mention.created",
                        "mention.refused", "record.updated", "record.created", "move.made", "item.completed",
-                       "notice.acknowledged", "outbox.queued", "run.started", "chat.answered.x"):
+                       "notice.acknowledged", "outbox.queued", "run.started"):
             with pytest.raises(Denied):
                 h.track.append(agent, action, ref)
         with pytest.raises(Denied):  # another record
@@ -780,7 +770,7 @@ def test_an_agent_that_is_not_a_web_agent_says_it_cannot_answer_exactly_as_befor
     h = team
     rows = h.records.search("WikiPage", limit=None)
     ref = f"WikiPage/{rows[0]['id']}"
-    plain = next(m for m in h.members("agent") if not h.is_web_agent(m) and not h.is_document_agent(m)
+    plain = next(m for m in h.members("agent") if not h.is_web_agent(m)
                  and m.get("status") == "active" and h.hears_mentions(m) and mentions_of(h).may_see(m, ref))
     c = live_of(h).comment(M(h, "sophie"), ref, f"@{plain['id']} look")
     row = h.db.mentions.find_one({"anchor": c["id"], "member": plain["id"]})

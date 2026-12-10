@@ -69,14 +69,12 @@ def test_the_overlay_stands_on_the_base_organization_with_the_modules_it_require
     people = [m for m in p.members if m.get("kind", "person") == "person"]
     assert sum(1 for m in people if "director" in m["roles"]) == 2 and sum(1 for m in p.members if m.get("owner")) == 1
     agents = [m for m in p.members if m.get("kind") == "agent"]
-    assert sorted(a["id"] for a in agents) == ["config-assistant", "pr-reviewer",
+    assert sorted(a["id"] for a in agents) == ["pr-reviewer",
                                                 "project-management-assistant", "projects-agent", "projects-researcher", "sbir-analyst"]
     # the projects agent is on the default model; the assistant, the researcher and the reviewer are on hosted Claude
     # (the organization's decision, in [[models.hosted]])
-    works = [a for a in agents if a["id"] not in ("projects-researcher", "pr-reviewer", "config-assistant",
+    works = [a for a in agents if a["id"] not in ("projects-researcher", "pr-reviewer",
                                                    "project-management-assistant", "sbir-analyst")]
-    (cfg,) = [a for a in agents if a["id"] == "config-assistant"]
-    assert cfg["roles"] == [] and cfg["profile"]["drafts_config"] is True
     assert all(a["sponsor"] in {m["id"] for m in people} for a in agents)
     assert all("model" not in a["profile"] for a in works) and only_project_roles(works)
     (web,) = [a for a in agents if a["id"] == "projects-researcher"]

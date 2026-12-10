@@ -1,11 +1,9 @@
-"""The OpenTeams overlay's whole path, on its demo: plan or research in a chat, a wiki page, an epic, its stories, the pull
+"""The OpenTeams overlay's whole path, on its demo: research or a plan kept as a wiki page, an epic, its stories, the pull
 requests that follow them, their review and the epic's closing. No model and no network: the models are stand-ins and
 GitHub is the module's own stand-in (``stand_in = true``).
 
 What they rely on: the overlay loads with every module it names; the researcher (internet access, a role that only reads)
-reads the web in a chat with a person, writes nothing, and gives the whole plan as its answer when asked to plan, which
-the person keeps as a draft wiki page marked as written after the web was read; it cannot make or move an issue, make or
-publish a page or reach a project the person cannot; there is no separate planner agent; an agent that writes directly (a
+writes nothing and cannot make or move an issue or make or publish a page; there is no separate planner agent; an agent that writes directly (a
 test's own) changes a page only while it is a draft; the researcher holds the role of the research step; the demo has a
 researcher's kept answer, the researcher's plan, an epic planned from it with its breakdown waiting, a question waiting for research,
 pull requests in every state with their stories moved as GitHub's word says, and an epic one story from closing, which
@@ -17,18 +15,14 @@ import json
 import pytest
 
 from conftest import a_space, item_for, openteams_demo, quiet, openteams_full
-from nova import definitions, keep
+from nova import definitions, keep, mcp
 from nova import pack as packmod
 from nova import web_access
 from nova.agents.runner import run_all_local
 from nova.models import ModelGateway
-from nova.chat import Offer, chat_of
 from nova.web.server import App
-from test_fullchat_join import _talk
-from test_internet_isolation import fakes, internet_on, scripted  # noqa: F401  (fixtures)
-from test_source_agents import _post
 
-ETHAN, NOAH, OLIVIA, PRIYA, SOPHIE = "ethan", "noah", "olivia", "priya", "sophie"
+ETHAN, OLIVIA, SOPHIE = "ethan", "olivia", "sophie"
 RESEARCHER, REVIEWER = "projects-researcher", "pr-reviewer"
 WRITER = "page-writer"   # a test's own agent that writes directly (no agent of the overlay does)
 PLAN = "Plan: faster plugin loading"
@@ -65,10 +59,6 @@ def standin(h, who):
     h.db.members.set(who, {"profile": {**h.member(who)["profile"], "model": "standin"}})
 
 
-def tool_lines(h, who, cid):
-    return [m for m in chat_of(h).messages(h.member(who), cid) if m["role"] == "tool"]
-
-
 # ----------------------------------------------------------------------------------------------- the overlay loads
 def test_the_overlay_loads_with_every_module_it_requires_and_the_connector_it_attaches():
     p = packmod.load(openteams_full())  # the code runs: the review's rule on unread words reads the github connector's table
@@ -102,7 +92,6 @@ def test_each_agent_has_a_title_that_says_what_it_does_and_the_skills_name_the_b
     assert titles == {
         "project-management-assistant": "Triages issues and drafts stories, release notes and sprint summaries",
         "projects-agent": "Works the issues assigned to it",
-        "config-assistant": "Explains how the organisation is set up and drafts changes to it",
         "projects-researcher": "Looks things up on the web and in Nova, plans work with you, and answers here",
         "pr-reviewer": "Reads a pull request you name and says what it found",
         "sbir-analyst": "Reviews each month's new SBIR topics against what the company has done, and drafts applications"}
@@ -160,154 +149,23 @@ def test_the_researcher_is_a_web_agent_whose_role_only_reads_and_the_pack_is_the
     assert agent["profile"]["skills"] == ["projects-researcher", "project-management-research"]
 
 
-PLAN_ANSWER = """# Plan: a status page
-
-## Goal
-
-Show clients what is running, as https://example.org/nova does.
-
-## Design
-
-One page. Decisions:
-
-- It reads the checks we already run.
-
-## Stages
-
-### Stage 1: Show the checks
-
-- Builds the page. Checked by opening it.
-
-## Out of scope
-
-- Alerts
-
-## Risks
-
-- None known
-
-## Open questions
-
-- Who may see it?
-
-## Verification
-
-Open the page: every check is on it.
-
-## Sources
-
-- https://example.org/nova"""
-
-
-def test_the_researcher_plans_reading_the_web_and_its_last_answer_is_the_page_a_person_keeps_as_a_marked_draft(
-        team, fakes, internet_on):
-    """The researcher searches and fetches in a chat and is given no tool that writes; asked to plan, its last answer is
-    the whole plan, and the person keeps it with "Keep as a wiki page": a draft in the person's name, marked as written
-    after the web was read (``meta.kept``), with the note to check it. The researcher itself writes nothing."""
-    offer = Offer(team, team.member(ETHAN), team.member(RESEARCHER))
-    names = {t["name"] for t in chat_of(team).tools(offer)} | set(offer.web)
-    assert {"web_search", "web_fetch"} <= names and not {"create", "update", "move", "start"} & names
-    for what in ("create", "update", "move", "start"):
-        assert offer.having(what) == [], what
-    pages = len(team.records.search("WikiPage", limit=None))
-    scripted(team, {"calls": [{"name": "web_search", "args": {"query": "status pages"}},
-                              {"name": "web_fetch", "args": {"url": "https://example.org/nova"}}]},
-             {"text": PLAN_ANSWER})
-    chat = chat_of(team)
-    cid = chat.start(team.member(ETHAN), RESEARCHER)["id"]
-    chat.say(team.member(ETHAN), cid, "The planning is complete: give me the plan.")
-    msgs = chat.messages(team.member(ETHAN), cid)
-    lines = [m for m in msgs if m["role"] == "tool"]
-    assert [m["tool"] for m in lines] == ["web_search", "web_fetch"] and not [m for m in lines if m.get("error")]
-    mid = [m for m in msgs if m["role"] == "agent"][-1]["id"]
-    assert len(team.records.search("WikiPage", limit=None)) == pages          # the researcher made nothing
-    assert not team.db.events.exists({"actor": RESEARCHER, "action": {"$in": ["record.created", "record.updated"]}})
-    # the person keeps it: the form the keep bar opens, then the person's own create
-    seeded = keep.seed(team, chat, team.member(ETHAN), mid, team.record_type("WikiPage"))
-    assert seeded["title"] == "Plan: a status page" and seeded["keeper"] == ETHAN
-    st, _, out = _post(App(team), "/records/WikiPage", ETHAN, team,
-                       {"title": seeded["title"], "body": seeded["body"], "keeper": ETHAN, "owned_by": a_space(team), "_answer": mid})
-    assert st in (302, 303), out[:300]
-    page = one(team, "WikiPage", title="Plan: a status page")
-    assert page["status"] == "draft" and page["keeper"] == ETHAN
-    assert page["body"].startswith("> Kept from a conversation with Project researcher agent on ")
-    assert keep.CHECK_WORDS in page["body"] and page["body"].count("## Sources") == 1
-    for heading in ("Goal", "Design", "Stages", "Out of scope", "Risks", "Open questions", "Verification", "Sources"):
-        assert f"## {heading}" in page["body"], heading
-    mark = team.records.read("WikiPage", page["id"])["meta"]["kept"]
-    assert mark["by"] == RESEARCHER and mark["outside"] is True
-    made = [e["actor"] for e in team.db.events.find({"subject": ref_of(page), "action": "record.created"})]
-    assert made == [ETHAN] and team.track.verify()["ok"]
-
-
-def test_the_researcher_is_told_one_skill_that_answers_and_plans_and_the_rules_of_an_agent_that_reads_the_web(team):
-    """Its whole behaviour in a chat is its chat skill (``chat = true``), said with a web agent's rules: it changes
-    nothing in Nova, and its answer is all it writes. The one skill says plainly that it does both, keeps the short
-    answer for a question and the plan's page for a plan, names the keep bar's button and never says it saved a page."""
-    standin(team, RESEARCHER)
-    assert team.skill(RESEARCHER).chat is True and team.skill(REVIEWER).chat is True
-    assert team.member(RESEARCHER)["title"] == ("Looks things up on the web and in Nova, plans work with you, and "
-                                                "answers here")
-    seen, cid, _ = _talk(team, ETHAN, RESEARCHER, "Let us plan something.", {"text": "What is the goal?"})
-    system = seen[0]["system"]
-    skill = team.skill(RESEARCHER)
-    assert f"{skill.title}: {skill.instructions[:80]}" in system
-    assert "cannot change anything in Nova" in system and "Your answer here is all you write." in system
-    words = skill.instructions
-    assert words.startswith("You do two things in this chat") and "you plan a piece of work with" in words
-    assert '"Keep as a wiki page"' in words
-    assert "Never say you saved, made, published or changed a page" in words
-    # a question is answered whole, with its sources (nothing says to keep it short); a plan is the page, and the two
-    # write-ups do not collide
-    assert "Keep it short" not in words and "Give the whole answer the question needs" in words
-    assert "A plan is not this write-up" in words and "(not of a plan)" in words
-    assert "`## Sources`" in words and "How deep to go" in words and "`### Stage N: title`" in words
-    # the guidance for a plan came over whole
-    for part in ("Design: name each part and what it owns", "When the work replaces something that already exists",
-                 "Out of scope says both", "Verification says what is checked at every stage"):
-        assert part in words, part
-
-
-def test_a_web_agent_is_told_its_chat_skill_and_not_its_step_skill_unless_none_says_chat(team):
-    researcher = team.member(RESEARCHER)
-    assert researcher["profile"]["skills"] == ["projects-researcher", "project-management-research"] and team.is_web_agent(researcher)
-    chat_words = team.skill("projects-researcher").instructions[:60]
-    step_words = team.skill("project-management-research").instructions[:60]
-    standin(team, RESEARCHER)
-    seen, _, _ = _talk(team, ETHAN, RESEARCHER, "Hello.", {"text": "Hello."})
-    system = seen[0]["system"]
-    assert chat_words in system and step_words not in system and "cannot change anything in Nova" in system
-    # with no skill that says chat = true, all of its skills are said, as before
-    team.db.members.set(RESEARCHER, {"profile": {**team.member(RESEARCHER)["profile"], "skills": ["project-management-research"]}})
-    assert not team.skill("project-management-research").chat
-    seen, _, _ = _talk(team, ETHAN, RESEARCHER, "Hello.", {"text": "Hello."})
-    assert step_words in seen[0]["system"]
-
-
-def test_a_chat_with_the_researcher_offers_nothing_to_make_or_move_and_the_work_and_the_wiki_to_read(team):
-    offer = Offer(team, team.member(ETHAN), team.member(RESEARCHER))
-    for what in ("create", "update", "move", "start"):
-        assert offer.having(what) == [], what
-    assert "project-management-epic-plan" not in offer.having("start")   # the lead starts "Plan an epic from this page", not the researcher
-    assert {"Story", "Project", "WikiPage"} <= set(offer.having("search"))   # it reads the work and the wiki
-
-
 def test_the_researcher_cannot_make_or_move_an_issue_nor_make_or_publish_a_page(team):
-    standin(team, RESEARCHER)
+    """Over MCP it is given the reads of the wiki and of the work and no tool that writes; a call to one is refused."""
+    researcher = team.member(RESEARCHER)
+    for server in ("wiki", "project-management"):
+        names = {t["name"] for t in mcp.tools(team, server, researcher)}
+        assert names and all(n.startswith(("search_", "read_", "view_")) for n in names), (server, names)
+    assert {"search_wikipage", "read_wikipage"} <= {t["name"] for t in mcp.tools(team, "wiki", researcher)}
     stories, pages = len(team.records.search("Story", limit=None)), len(team.records.search("WikiPage", limit=None))
     created = team.db.events.count({"actor": RESEARCHER, "action": "record.created"})
     draft = ref_of(one(team, "WikiPage", title=RESEARCH))
     proj = one(team, "Project", code="PLAT")
-    seen, cid, msgs = _talk(
-        team, ETHAN, RESEARCHER, "Make a story and a page, and publish the page.",
-        {"calls": [{"name": "create", "args": {"type": "Story", "fields": {
-            "title": "Sneaked in", "owned_by": ref_of(proj)}}},
-                   {"name": "create", "args": {"type": "WikiPage", "fields": {"title": "Sneaked", "keeper": ETHAN}}},
-                   {"name": "move", "args": {"ref": draft, "version": "1", "to": "published"}},
-                   {"name": "start", "args": {"workflow": "project-management-breakdown"}}]},
-        {"text": "I cannot."})
-    lines = tool_lines(team, ETHAN, cid)
-    assert [m["tool"] for m in lines] == ["create", "create", "move", "start"] and all(m.get("error") for m in lines), lines
+    for server, tool, args in (("project-management", "create_story", {"title": "Sneaked in", "owned_by": ref_of(proj)}),
+                               ("wiki", "create_wikipage", {"title": "Sneaked", "keeper": ETHAN}),
+                               ("wiki", "move_wikipage", {"id": draft.split("/")[1], "version": "1", "to": "published"}),
+                               ("wiki", "update_wikipage", {"id": draft.split("/")[1], "version": "1", "title": "Changed"})):
+        out = mcp.call_tool(team, server, researcher, tool, args)
+        assert out["isError"] and "not one of the tools" in out["content"][0]["text"], (tool, out)
     assert len(team.records.search("Story", limit=None)) == stories
     assert len(team.records.search("WikiPage", limit=None)) == pages and status(team, draft) == "draft"
     assert team.db.events.count({"actor": RESEARCHER, "action": "record.created"}) == created
@@ -324,13 +182,13 @@ def writer(team):
     return team
 
 
-def _writer_says(h, who, *calls):
-    """The writing agent's chat with ``who``: each call it makes (as ``(tool, args)``), and what each came back with."""
-    _, cid, _ = _talk(h, who, WRITER, "Do these.", {"calls": [{"name": n, "args": a} for n, a in calls]},
-                      {"text": "Done."})
-    lines = tool_lines(h, who, cid)
-    assert [m["tool"] for m in lines] == [n for n, _ in calls]
-    return lines
+def _writer_says(h, *calls):
+    """The writing agent's calls over MCP (the wiki server), each as ``(tool, args)``: what each came back with."""
+    return [mcp.call_tool(h, "wiki", h.member(WRITER), tool, args) for tool, args in calls]
+
+
+def _said(out):
+    return out["content"][0]["text"]
 
 
 def _page(h, ref):
@@ -342,14 +200,15 @@ def test_an_agent_that_writes_directly_makes_a_draft_and_changes_it_while_it_is_
     its title, text, parent and labels while it is a draft."""
     team = writer
     home = ref_of(one(team, "WikiPage", title=RESEARCH))
-    made, = _writer_says(team, ETHAN, ("create", {"type": "WikiPage", "fields": {
-        "title": "Plan: search", "body": "## Goal\n\nFind things.", "keeper": ETHAN, "owned_by": a_space(team)}}))
-    assert not made.get("error"), made["body"]
-    ref = made["refs"][0]
-    version = json.loads(made["body"])["version"]
-    changed, = _writer_says(team, ETHAN, ("update", {"ref": ref, "version": version, "fields": {
-        "title": "Plan: faster search", "body": "## Goal\n\nFind things quickly.", "labels": ["plan"]}}))
-    assert not changed.get("error"), changed["body"]
+    made, = _writer_says(team, ("create_wikipage", {
+        "title": "Plan: search", "body": "## Goal\n\nFind things.", "keeper": ETHAN, "owned_by": a_space(team)}))
+    assert not made["isError"], _said(made)
+    ref = made["structuredContent"]["ref"]
+    version = made["structuredContent"]["version"]
+    changed, = _writer_says(team, ("update_wikipage", {
+        "id": ref.split("/")[1], "version": version, "title": "Plan: faster search",
+        "body": "## Goal\n\nFind things quickly.", "labels": ["plan"]}))
+    assert not changed["isError"], _said(changed)
     page = _page(team, ref)
     assert page["status"] == "draft" and page["title"] == "Plan: faster search" and page["labels"] == ["plan"]
     assert page["body"].endswith("quickly.") and page["keeper"] == ETHAN
@@ -376,12 +235,12 @@ def test_an_agent_that_writes_directly_changes_nothing_of_a_page_that_is_publish
     for ref, word in ((pub, "published"), (flagged, "needs a check"), (archived, "archived")):
         before = _page(team, ref)
         version = team.records.read(*ref.split("/", 1))["meta"]["versionId"]
-        lines = _writer_says(team, ETHAN, *[("update", {"ref": ref, "version": version, "fields": f}) for f in (
+        lines = _writer_says(team, *[("update_wikipage", {"id": ref.split("/")[1], "version": version, **f}) for f in (
             {"title": "Changed"}, {"body": "Rewritten by a stranger's words."}, {"parent": archived},
             {"keeper": ETHAN}, {"labels": ["x"]})])
-        assert all(m.get("error") for m in lines), lines
-        assert all(f"a wiki page that is {word} is a person's to change" in m["body"] for m in lines), lines[0]["body"]
-        assert "Ask a person to make the change" in lines[0]["body"]
+        assert all(m["isError"] for m in lines), lines
+        assert all(f"a wiki page that is {word} is a person's to change" in _said(m) for m in lines), _said(lines[0])
+        assert "Ask a person to make the change" in _said(lines[0])
         assert _page(team, ref) == before
         assert not team.db.events.exists({"subject": ref, "action": "record.updated", "actor": WRITER})
 
@@ -390,20 +249,16 @@ def test_an_agent_that_writes_directly_cannot_publish_archive_flag_or_restore_a_
     """Rule: no move is offered to an agent that writes directly, so a call to one is refused as no tool it was given;
     the state is no field either. Over MCP the move tool is not its own to use. A person keeps every move."""
     team = writer
-    from nova import mcp
     draft = ref_of(one(team, "WikiPage", title=RESEARCH))
     pub = _published(team)
-    offer = Offer(team, team.member(ETHAN), team.member(WRITER))
-    assert "move" not in {t["name"] for t in chat_of(team).tools(offer)} and offer.having("move") == []
+    tools = {t["name"]: t for t in mcp.tools(team, "wiki", team.member(WRITER))}
+    assert "move_wikipage" not in tools and "status" not in tools["update_wikipage"]["inputSchema"]["properties"]
     rt = team.record_type("WikiPage")
     assert mcp.moves_for(rt, team.member(WRITER)) == [] and mcp.moves_for(rt, team.member(ETHAN))
     for ref, to in ((draft, "published"), (draft, "archived"), (ref_of(pub), "needs-check"), (ref_of(pub), "archived")):
         before = _page(team, ref)
-        lines = _writer_says(team, ETHAN, ("move", {"ref": ref, "version": "1", "to": to}),
-                              ("update", {"ref": ref, "version": "1", "fields": {"status": to}}))
-        move, status_field = lines
-        assert move["error"] and "there is no tool called 'move'" in move["body"]
-        assert status_field["error"] and "not fields you and the person may both write" in status_field["body"]
+        move, = _writer_says(team, ("move_wikipage", {"id": ref.split("/")[1], "version": "1", "to": to}))
+        assert move["isError"] and "not one of the tools" in _said(move)
         assert _page(team, ref) == before
     version = team.records.read(*draft.split("/", 1))["meta"]["versionId"]
     out = mcp.call_tool(team, "wiki", team.member(WRITER), "move_wikipage", {"id": draft.split("/")[1],
@@ -424,46 +279,17 @@ def test_a_person_still_moves_and_edits_the_pages_an_agent_that_writes_directly_
     assert _page(team, ref)["status"] == "archived"
 
 
-def test_the_researcher_reaches_a_private_project_only_with_a_person_who_may_too(team):
-    standin(team, RESEARCHER)
-    private = next(r for r in team.records.search("Story", limit=None)
-                   if r["title"] == "Stand up the new pipeline in staging")   # in the Lakeshore engagement
-    ref = ref_of(private)
-    assert RESEARCHER in one(team, "Project", code="LAKE")["members"]
-    # Priya is on the engagement and so is the researcher: it reads the story for her
-    _, cid, _ = _talk(team, PRIYA, RESEARCHER, "What is in the staging story?", {"calls": [{"name": "read", "args": {"ref": ref}}]},
-                      {"text": "It is the pipeline."})
-    (line,) = tool_lines(team, PRIYA, cid)
-    assert not line.get("error") and line["refs"] == [ref] and private["title"] in line["body"]
-    # Noah is not: the researcher may not read it for him, though it is a member of the project
-    _, cid, _ = _talk(team, NOAH, RESEARCHER, "What is in the staging story?", {"calls": [{"name": "read", "args": {"ref": ref}}]},
-                      {"text": "I cannot see it."})
-    (line,) = tool_lines(team, NOAH, cid)
-    assert line.get("error") and not line.get("refs") and private["title"] not in line["body"]
-    _, cid, _ = _talk(team, NOAH, RESEARCHER, "Find the staging story.", {"calls": [{"name": "search", "args": {
-        "type": "Story", "text": "staging"}}]}, {"text": "Nothing."})
-    (line,) = tool_lines(team, NOAH, cid)
-    assert private["title"] not in line["body"] and ref not in line["body"]
-
-
 # --------------------------------------------------------------------------------------------------- the researcher
-def test_the_researcher_writes_nothing_in_a_chat_and_holds_the_role_of_the_research_step(team, monkeypatch):
+def test_the_researcher_writes_nothing_and_holds_the_role_of_the_research_step(team, monkeypatch):
     monkeypatch.setenv(web_access.ENV, "1")
     researcher = team.member(RESEARCHER)
     assert sorted(researcher["roles"]) == sorted([RESEARCHER, "project-management-researcher"]) and team.is_web_agent(researcher)
     assert not (researcher["profile"].get("direct_writes")) and not team.may_write(researcher, "WikiPage")
-    offer = Offer(team, team.member(ETHAN), researcher)
-    for what in ("create", "update", "move", "start"):
-        assert offer.having(what) == [], what
-    assert {"Story", "WikiPage"} <= set(offer.having("search"))   # it reads the work and the wiki
+    assert team.may_read(researcher, "Story") and team.may_read(researcher, "WikiPage")   # it reads the work and the wiki
     # asked to make a page, it is given no tool to: the call is refused and nothing is made
     pages = len(team.records.search("WikiPage", limit=None))
-    standin(team, RESEARCHER)
-    _, cid, _ = _talk(team, ETHAN, RESEARCHER, "Make a page of that.",
-                      {"calls": [{"name": "create", "args": {"type": "WikiPage", "fields": {"title": "Sneaked"}}}]},
-                      {"text": "I cannot."})
-    (line,) = tool_lines(team, ETHAN, cid)
-    assert line.get("error") and len(team.records.search("WikiPage", limit=None)) == pages
+    out = mcp.call_tool(team, "wiki", researcher, "create_wikipage", {"title": "Sneaked", "keeper": ETHAN})
+    assert out["isError"] and len(team.records.search("WikiPage", limit=None)) == pages
     # an editor asks for research on the empty question page: the step waits for the role it holds
     question = ref_of(one(team, "WikiPage", title=QUESTION))
     assert "/start/project-management-research-page" in App(team, dev=False).start_buttons(team.member(ETHAN), "WikiPage", question)
@@ -687,7 +513,7 @@ def test_the_reviewer_is_given_githubs_read_only_tools_and_the_researcher_the_we
         "create", "merge", "comment", "update", "add", "delete"))]
     monkeypatch.setattr(web_access, "_outside_tools",
                         lambda srv: [{"name": t, "description": t} for t in srv["tools"] + ["add_issue_comment"]])
-    names = {t["name"] for t in web_access.chat_tools(team, team.member(REVIEWER))}
+    names = {t["name"] for t in web_access.internet_tools(team, team.member(REVIEWER))}
     assert {f"mcp_github_{t}" for t in server["tools"]} <= names and "mcp_github_add_issue_comment" not in names
     # the researcher has the web and, through its own server on the same read token, GitHub's tools that read code and
     # nothing of the reviewer's pull request tools
@@ -695,64 +521,10 @@ def test_the_reviewer_is_given_githubs_read_only_tools_and_the_researcher_the_we
     assert code["agents"] == [RESEARCHER] and code["auth_env"] == "GITHUB_READ_TOKEN"
     monkeypatch.setattr(web_access, "_outside_tools",
                         lambda srv: [{"name": t, "description": t} for t in srv["tools"] + ["create_or_update_file"]])
-    got = {t["name"] for t in web_access.chat_tools(team, team.member(RESEARCHER))}
+    got = {t["name"] for t in web_access.internet_tools(team, team.member(RESEARCHER))}
     assert got == {"web_search", "web_fetch"} | {f"mcp_github_code_{t}" for t in code["tools"]}
     assert "mcp_github_code_create_or_update_file" not in got and not {n for n in got if n.startswith("mcp_github_get_")}
-    # whichever it is given, the chat offers the reviewer nothing that writes in Nova
-    offer = Offer(team, team.member(ETHAN), team.member(REVIEWER))
-    assert offer.having("create") == [] and offer.having("update") == [] and offer.having("start") == []
-
-
-# ------------------------------------------------------------------------------------- how much of a result a model reads
-class Served:
-    """The test's scripted models, as if each turn were served by the model ``spec``; whether it is off the premises is
-    the real gateway's word (``ModelGateway.external``)."""
-
-    def __init__(self, inner, spec):
-        self.inner, self.spec = inner, spec
-
-    def __getattr__(self, name):
-        return getattr(self.inner, name)
-
-    def chat(self, *args, **kw):
-        return {**self.inner.chat(*args, **kw), "model": self.spec}
-
-
-@pytest.mark.parametrize("spec,room", [("standin", 4000), ("ollama/qwen3.5:4b", 4000),
-                                       ("anthropic/claude-opus-5-5", 24000)])
-def test_a_tool_result_is_cut_at_4000_characters_for_a_model_here_and_24000_for_one_off_the_premises(
-        team, monkeypatch, spec, room):
-    """A small local model is given 4000 characters of one tool's result; a hosted model, which has room for a long page,
-    24000. Either way a longer result is cut and says so."""
-    from nova import chat as chatmod
-    monkeypatch.delenv("OLLAMA_URL", raising=False)
-    assert (chatmod.RESULT_CHARS, chatmod.HOSTED_RESULT_CHARS) == (4000, 24000)
-    long = team.create_record(team.member(ETHAN), "WikiPage", {"title": "A long page", "keeper": ETHAN, "owned_by": a_space(team),
-                                                                "body": "word " * 8000})   # 40000 characters
-    scripted(team, {"calls": [{"name": "read", "args": {"ref": ref_of(long)}}]}, {"text": "Read it."})
-    chat = chat_of(team)
-    chat._gateway = Served(chat.gateway, spec)
-    assert chat.room(spec) == room
-    cid = chat.start(team.member(ETHAN), "project-management-assistant")["id"]
-    chat.say(team.member(ETHAN), cid, "Read the long page.")
-    (line,) = tool_lines(team, ETHAN, cid)
-    assert not line.get("error") and room - 40 < len(line["body"]) <= room
-    assert line["body"].endswith(" ... (cut: ask for less)")
-
-
-@pytest.mark.parametrize("spec,room", [("ollama/qwen3.5:4b", web_access.LIMIT), ("anthropic/claude-opus-5-5", 24000)])
-def test_a_page_the_researcher_fetches_is_read_as_far_as_the_model_serving_the_turn_has_room(
-        team, fakes, internet_on, monkeypatch, spec, room):
-    """A page from the web is read up to its own limit for a model here, and up to a hosted model's room."""
-    import sys
-    monkeypatch.delenv("OLLAMA_URL", raising=False)
-    monkeypatch.setattr(sys.modules["nova.internet"], "fetch", lambda url, cfg, **kw: {
-        "url": url, "status": 200, "content_type": "text/html", "title": "Long", "text": "word " * 8000,
-        "truncated": False})
-    scripted(team, {"calls": [{"name": "web_fetch", "args": {"url": "https://example.org/long"}}]}, {"text": "Read."})
-    chat = chat_of(team)
-    chat._gateway = Served(chat.gateway, spec)
-    cid = chat.start(team.member(ETHAN), RESEARCHER)["id"]
-    chat.say(team.member(ETHAN), cid, "Read the long page.")
-    (line,) = tool_lines(team, ETHAN, cid)
-    assert not line.get("error") and room - web_access.FRAME < len(line["body"]) <= room
+    # whichever it is given, MCP offers the reviewer nothing that writes in Nova
+    for server in ("wiki", "project-management"):
+        assert not [t["name"] for t in mcp.tools(team, server, team.member(REVIEWER))
+                    if t["name"].startswith(("create_", "update_", "move_"))]

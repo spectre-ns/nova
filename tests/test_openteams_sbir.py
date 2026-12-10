@@ -359,7 +359,7 @@ def test_the_workflows_are_the_overlay_s_own_and_listed_so(firm):
 def test_nothing_an_agent_holds_reads_the_class(firm):
     can = lambda name: firm.can(firm.member(name), "reader", "data_class:sbir")   # noqa: E731
     assert can("priya") and can("daniel") and can("ethan") and not can("jacob")
-    assert not can(AGENT) and not can("config-assistant")     # the analyst reads the wiki, never a batch or a proposal
+    assert not can(AGENT)     # the analyst reads the wiki, never a batch or a proposal
     assert firm.can(firm.member(AGENT), "reader", "data_class:wiki")
     assert not firm.can(firm.member(AGENT), "writer", "data_class:wiki")
     ref = opened(firm)
@@ -2357,7 +2357,7 @@ def test_the_shipped_overlay_is_the_wiki_document_control_its_sbir_work_and_its_
     types = {t for part in pack.all_parts() for t in part.type_sources}
     assert {"Agency", "SbirBatch", "SbirProposal", "WikiPage", "WikiSpace"} <= types
     assert not {t for t in types if t.startswith(("Issue", "Epic", "Story", "Project", "GitHub", "Interaction", "Client", "Enquiry"))}
-    assert sorted(a["id"] for a in pack.members if a.get("kind") == "agent") == ["config-assistant", "sbir-analyst"]
+    assert sorted(a["id"] for a in pack.members if a.get("kind") == "agent") == ["sbir-analyst"]
     assert pack.internet["agents"] == ["sbir-analyst"] and pack.internet["mcp"] == [] and pack.internet["search"] == {"provider": "none"}
     used = {r for m in pack.members for r in m.get("roles") or []} | {r["id"] for r in pack.roles} | set(pack.grants)
     assert not [r for r in used if r.startswith(("project-management", "github", "crm", "relationship", "enquiry"))], used

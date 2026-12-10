@@ -1,5 +1,5 @@
 """A long page is read in parts: ``web_fetch`` takes a ``start`` (a character offset into the page's text), each part
-ends saying where the next one starts while more remains, and the page is fetched once for the turn (a chat) or the
+ends saying where the next one starts while more remains, and the page is fetched once for the
 step visit (a workflow), held in memory only. The address rules are the fetch's own, so a ``start`` gets nothing past
 them. The page here is served on 127.0.0.1, reached the one way a test can (``internet._TEST_REACHABLE``)."""
 
@@ -12,11 +12,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from conftest import M
 from nova import internet, web_access
-from nova.chat import Offer, chat_of
 from nova.engine import Engine
-from test_internet_isolation import RESEARCHER, internet_on, team  # noqa: F401 - fixtures
+from test_internet_isolation import RESEARCHER, call_tool, internet_on, team  # noqa: F401 - fixtures
 from test_web_work import BOT, Items
 
 PAGE = "\n".join(f"Line {n:04d} of the long plan, which says what each stage does." for n in range(320))
@@ -58,18 +56,16 @@ def text_of(body: str) -> tuple[str, re.Match | None]:
     return inner.split("\n", 1)[1], more
 
 
-def test_a_long_page_is_read_in_order_in_parts_from_one_fetch_in_a_chat_turn(team, internet_on, site):
+def test_a_long_page_is_read_in_order_in_parts_from_one_fetch(team, internet_on, site):
     h = team
-    chat = chat_of(h)
-    cid = chat.start(M(h, "ethan"), RESEARCHER)["id"]
-    p, a = chat._pair("ethan", RESEARCHER)
-    offer = Offer(h, p, a)
-    assert offer.web["web_fetch"]["schema"]["properties"]["start"] == {"type": "integer", "minimum": 0}
-    assert "fetch the same address again" in offer.web["web_fetch"]["description"]
+    (tool,) = [t for t in web_access.internet_tools(h, h.member(RESEARCHER)) if t["name"] == "web_fetch"]
+    assert tool["schema"]["properties"]["start"] == {"type": "integer", "minimum": 0}
+    assert "fetch the same address again" in tool["description"]
+    pages = {}   # the pages read so far in the visit, as the engine holds them for a step
     parts, start, said = [], None, []
     while True:
         args = {"url": site.url} | ({"start": start} if start is not None else {})
-        got = chat.call(p, a, offer, cid, {"name": "web_fetch", "args": args}, 1)
+        got = call_tool(h, RESEARCHER, "web_fetch", args, pages=pages)
         assert not got.get("error") and len(got["body"]) <= web_access.LIMIT
         part, more = text_of(got["body"])
         parts.append(part)
@@ -85,29 +81,22 @@ def test_a_long_page_is_read_in_order_in_parts_from_one_fetch_in_a_chat_turn(tea
     assert [(d["status"], d.get("start")) for d in events] == [("ok", None), ("ok", len(parts[0])),
                                                                ("ok", len(parts[0]) + len(parts[1]))]
     assert "Line 0001" not in str(events)                            # the page itself is never on the track
-    # a new turn's offer has its own pages: nothing fetched in one turn is held for the next
-    assert Offer(h, p, a).pages == {} and offer.pages
+    assert pages   # held for the visit, in memory
 
 
 def test_a_short_page_says_nothing_of_parts(team, internet_on, site, monkeypatch):
     monkeypatch.setattr(sys.modules[__name__], "PAGE", "A short page.")
     h = team
-    chat = chat_of(h)
-    cid = chat.start(M(h, "ethan"), RESEARCHER)["id"]
-    p, a = chat._pair("ethan", RESEARCHER)
-    got = chat.call(p, a, Offer(h, p, a), cid, {"name": "web_fetch", "args": {"url": site.url}}, 1)
+    got = call_tool(h, RESEARCHER, "web_fetch", {"url": site.url}, pages={})
     assert "A short page." in got["body"] and "[characters" not in got["body"]
 
 
 def test_a_start_past_the_end_or_not_a_whole_number_is_refused_in_words(team, internet_on, site):
     h = team
-    chat = chat_of(h)
-    cid = chat.start(M(h, "ethan"), RESEARCHER)["id"]
-    p, a = chat._pair("ethan", RESEARCHER)
-    offer = Offer(h, p, a)
+    pages = {}
 
     def fetch(start):
-        return chat.call(p, a, offer, cid, {"name": "web_fetch", "args": {"url": site.url, "start": start}}, 1)
+        return call_tool(h, RESEARCHER, "web_fetch", {"url": site.url, "start": start}, pages=pages)
     past = fetch(len(PAGE))
     assert past["error"] and past["body"] == (f"the page has only {len(PAGE)} characters, so there is nothing from "
                                               f"{len(PAGE)}")
@@ -120,14 +109,11 @@ def test_a_start_past_the_end_or_not_a_whole_number_is_refused_in_words(team, in
 
 def test_a_start_on_an_address_the_agent_may_not_fetch_is_refused_as_any_fetch_is(team, internet_on, site):
     h = team
-    chat = chat_of(h)
-    cid = chat.start(M(h, "ethan"), RESEARCHER)["id"]
-    p, a = chat._pair("ethan", RESEARCHER)
-    offer = Offer(h, p, a)
+    pages = {}
     for url in ("http://10.0.0.1/plan", "http://127.0.0.1:1/long"):   # a private address; a port that is not open
-        got = chat.call(p, a, offer, cid, {"name": "web_fetch", "args": {"url": url, "start": 24000}}, 1)
+        got = call_tool(h, RESEARCHER, "web_fetch", {"url": url, "start": 24000}, pages=pages)
         assert got["error"] and got["body"].startswith("refused:")
-    assert offer.pages == {} and site.hits == []
+    assert pages == {} and site.hits == []
     events = [e["data"] for e in h.db.events.find({"actor": RESEARCHER}) if e["action"] == "agent.internet"]
     assert [(d["status"], d["start"]) for d in events] == [("blocked", 24000), ("blocked", 24000)]
 

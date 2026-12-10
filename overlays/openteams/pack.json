@@ -165,19 +165,6 @@
       "roles": ["wiki-editor", "sbir-lead", "document-author", "document-controller"]
     },
     {
-      "id": "config-assistant",
-      "kind": "agent",
-      "name": "Configuration assistant agent",
-      "title": "Explains how the organisation is set up and drafts changes to it",
-      "sponsor": "daniel",
-      "roles": [],
-      "profile": {
-        "max_risk": "low",
-        "skills": ["config-assistant", "config-drafting"],
-        "drafts_config": true
-      }
-    },
-    {
       "id": "sbir-analyst",
       "kind": "agent",
       "name": "SBIR analyst agent",

@@ -1,5 +1,5 @@
 """The editors' link box (``[[``) and selection, in headless Chrome, with the page's own script and only the hub's answers
-stubbed (as in tests/test_chat_attach_in_browser.py).
+stubbed.
 
 What it holds to: the box lists a title that starts with the words first, then other titles, then what was found by key
 or in a body, whatever order the hub found them in; Enter picks the highlighted row, also when it is pressed before the
@@ -9,8 +9,30 @@ block, so typing over it does not join the next one.
 
 Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
 
-from conftest import UNTIL_JS  # noqa: F401
-from test_chat_page_in_browser import CID, _doc, _run
+import json
+
+from conftest import UNTIL_JS, run_served_page
+from nova.web import assets
+
+# the hub's answer, in place before the app's own script runs: the records the link box asks for (CFG.suggest)
+PRE = """
+const CFG = %s;
+window.fetch = (url) => {
+  url = String(url);
+  if (url.startsWith("/api/links/suggest")) { window.asked = (window.asked || []).concat(url); return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ records: CFG.suggest || [] }) }); }
+  return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
+};
+"""
+
+
+def _doc(script: str, body: str, cfg: dict) -> str:
+    return ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width, initial-scale=1'>"
+            "<style>" + assets.CSS + "</style><body><main class=bleed>" + body + "<pre id=out></pre></main><script>"
+            "const out = {}; const say = () => { document.getElementById('out').textContent = JSON.stringify(out); };"
+            "window.onerror = (m, u, l) => { out.error = String(m) + ' @' + l; say(); };"
+            + PRE % json.dumps(cfg).replace("</", "<\\/") + "</script><script>"
+            + assets.JS.replace("</script", "<\\/script") + "</script><script>"
+            "window.addEventListener('load', () => {" + script + "});</script></body>")
 
 BODY = """
 <div id="box" style="position:relative"><input id="ask" type="text"><datalist id="own">
@@ -113,8 +135,7 @@ const row = (target, w) => ({ target, words: w, about: "x" });
 
 
 def test_the_link_box_ranks_titles_first_enter_takes_the_highlighted_row_and_a_link_goes_in_at_the_caret():
-    cfg = {"cid": CID, "messages": [], "chats": [], "agents": [], "suggest": []}
-    got = _run(_doc(SCRIPT, BODY, cfg), 1024, 768)
+    got = run_served_page(_doc(SCRIPT, BODY, {"suggest": []}), 1024, 768)
     assert got["ranked"] == ["Release plan: December 2026", "Proposal for the agency (Release plan: December 2026)",
                              "Something else", "Release plan: a plan"]
     assert got["first"] == "Release plan: December 2026"

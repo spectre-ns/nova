@@ -108,8 +108,9 @@ SHAPES = {
     # the models off the premises the organization listed for an agent itself: one policy owner's proposal of the agent's
     # profile and another's approval of it (Hub.organization_hosted), beside the pack's [[models.hosted]]
     "hosted_listings": ('"agent_id|spec"', "agent_id spec provider region version author approved_by approved_at"),
-    # custom agents on chosen documents (nova/sources.py): one document per version of an agent's instructions and
-    # sources, proposed by a policy owner and approved by another; the index of their words, rebuilt by content hash
+    # custom agents on chosen documents (removed with Nova's own chat; what they left stays here, shown by nothing): one
+    # document per version of an agent's instructions and sources. ``source_docs`` and ``source_passages`` are the index
+    # of a workflow step's documents (nova/sources.py), rebuilt by content hash
     "agent_source_versions": ('"agent_id@version"', "agent_id version status name title instructions sources "
                                                     "talk_roles model sponsor source author note created_at "
                                                     "approved_by approved_at based_on"),
@@ -136,11 +137,12 @@ SHAPES = {
     "live_ended": ("the session's", "reason at text seq"),
     "live_comments": ("id", "id ref field file quote before after body by agent at mentions replies resolved "
                                 "resolved_at resolved_by kept outside seq"),
-    # talking to an agent (chat.py): a conversation is its person's
+    # Nova's own chat with an agent was removed (Tapas is the chat); what it kept stays here untouched, shown by nothing,
+    # and copied by ``nova backup``: a conversation was its person's
     "chats": ("id", "id person agent title at updated_at busy n resources thinking thinking_level archived context"),
     "chat_messages": ("id", "id chat n role body tool args refs error at thinking parts notice"),
-    # a change to the organization's set-up an agent drafted in a chat (nova/config_chat.py): the exact text that would be
-    # proposed, kept with the conversation; nothing in force and no proposal until its person files it
+    # a change to the organization's set-up an agent drafted in that chat: the exact text that would have been
+    # proposed, kept with the conversation
     "config_drafts": ("df-<12 hex>", "id chat person agent cause what target title summary own source base_sha "
                                      "base_version problems state diff untrusted at updated_at proposal version note"),
     # work

@@ -220,8 +220,7 @@ An agent that names no `model` is given Nova's default; to run on a hosted model
 **An agent that reads the web or text strangers wrote** is named in the overlay's `internet` `agents` (member ids), and the
 server must allow it too (`NOVA_ALLOW_INTERNET=1`). `internet.only` gives one agent only the tools it names; an
 `internet.mcp` server always lists its `tools` by name. Such an agent holds only roles that read and writes nothing in
-Nova: read `tests/packs/openteams-full/pack.json` (the researcher and the reviewer), `overlays/openteams/pack.json` (the SBIR analyst) and docs/customizing.md, "Internet access". A skill that says how an agent talks
-in a chat says `"chat": true`.
+Nova: read `tests/packs/openteams-full/pack.json` (the researcher and the reviewer), `overlays/openteams/pack.json` (the SBIR analyst) and docs/customizing.md, "Internet access".
 
 ## 6. Its own definitions
 

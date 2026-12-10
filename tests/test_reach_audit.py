@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent / "nova"
 # What makes a function safe to read raw: it hands nothing to a member without one of these.
 GUARDS = {"redact", "redact_all", "kept_from", "keeps_from", "reach", "kept_by_reach", "search_records",
           "read_record", "_seen", "_require_reach", "require_reach", "reachable", "within_reach", "_reach_arg",
-          "reach_filter", "reach_of"}  # _seen: chat's reading for both the person and the agent (redact for each)
+          "reach_filter", "reach_of"}  # _seen: a page's reading of a record for the member (redact)
 
 # Modules where every raw read is the module's own business, and why.
 MODULES = {
@@ -83,16 +83,13 @@ FUNCTIONS = {
                                                     "the route's read_record (and the journey's own require_reach)",
     ("nova/web/records_pages.py", "_move_page"): "the record was opened by read_record above; the raw copy is what its "
                                                  "signature covers (never shown)",
-    ("nova/sources.py", "_record"): "the hub's own reading of a source's record, used only to resolve what a document "
-                                    "agent's sources name and to say whether a source is there: what comes of it "
-                                    "reaches a person or a model only through readable (the type, kept_from reach and "
-                                    "directive, the redacted field text, the file check), describe (a title only when "
-                                    "spec_readable), check_sources and unreadable (the proposer's and approver's own "
-                                    "reading)",
+    ("nova/sources.py", "_record"): "the hub's own reading of a source's record, used only to resolve what a "
+                                    "workflow step's sources name: what comes of it reaches a person or a model "
+                                    "only through readable (the type, kept_from reach and directive, the redacted "
+                                    "field text, the file check)",
     ("nova/sources.py", "_refs"): "the hub's own list of the records a source names (one, a tree of them, or all of "
                                   "a type), whoever may read them: only refs, never shown; each is filtered by "
-                                  "readable at answer time before a passage is ranked, read or counted, and by "
-                                  "check_sources/unreadable before a proposal or an approval stands",
+                                  "readable at answer time before a passage is ranked or read",
     ("nova/web/records_pages.py", "_record_moves"): "a card of a list or board already reached (search_records); the "
                                                    "raw copy is what the moves are worked out from, never shown",
 }

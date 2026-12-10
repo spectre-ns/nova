@@ -102,7 +102,7 @@ def _view() -> dict:
 
 
 def _skill() -> dict:
-    out = _table({"id", "title", "instructions", "output", "reading", "organization_rules", "chat"},
+    out = _table({"id", "title", "instructions", "output", "reading", "organization_rules"},
                  {**_prose("instructions"), "output": {"type": "array"}, "id": {"type": "string"}}, closed=False, top=True,
                  title="A Nova skill")
     out["required"] = ["id", "instructions"]

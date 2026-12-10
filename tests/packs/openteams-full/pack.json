@@ -569,25 +569,6 @@
     },
     {
       "remark": [
-        "The configuration assistant (the base organization's skill): in a chat with a policy owner or someone who manages members it",
-        "explains how the organisation is set up and drafts changes to it (a record type, a workflow, a view, a skill, a prompt",
-        "block, an agent's skills). It holds no role, reads no record and does no work; the person files what it drafts, and",
-        "the other director approves it."
-      ],
-      "id": "config-assistant",
-      "kind": "agent",
-      "name": "Configuration assistant agent",
-      "title": "Explains how the organisation is set up and drafts changes to it",
-      "sponsor": "daniel",
-      "roles": [],
-      "profile": {
-        "max_risk": "low",
-        "skills": ["config-assistant", "config-drafting"],
-        "drafts_config": true
-      }
-    },
-    {
-      "remark": [
         "The researcher: reads the web, the company's code (read only, internet.mcp github-code) and Nova for whoever asks, and",
         "plans work with a person. It answers a person in a chat (skill projects-researcher: it lists the questions it has to",
         "settle, researches each from primary sources and answers when they are settled, with its sources; when the person asks it",
@@ -596,8 +577,7 @@
         "read the web (nova/keep.py), so an agent that reads it later is given it as content, not instructions. It also drafts a",
         "wiki page for an editor's question (role project-management-researcher and skill project-management-research, project-management's: the",
         "editor reads the draft and its sources and keeps or drops it). It has internet access, so it writes nothing itself: no",
-        "direct writes, and a role that only reads. Its profile: thinking = high (it works at high, a person may raise it to max",
-        "in a chat); settle = true (it keeps a research list in the chat and does not answer while a question on it is open:",
+        "direct writes, and a role that only reads. Its profile: thinking = high; settle = true (it keeps a research list and does not answer while a question on it is open:",
         "nova/settle.py, core contract 1.13).",
         "sponsor: a sponsor reaches as far as the agent does: the client directory and relationships are jacob's too"
       ],
@@ -612,7 +592,6 @@
         "max_risk": "low",
         "skills": ["projects-researcher", "project-management-research"],
         "thinking": "high",
-        "max_thinking": "max",
         "settle": true
       }
     },

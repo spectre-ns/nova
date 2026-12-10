@@ -167,8 +167,9 @@ that let it do its job. A role an agent may hold reads only what its work needs 
   unpermitted link and shows each on both records. Point only at the core's types, the module's own and its requirements'.
 - Money and quantities are `decimal` with a `scale`, never `number`.
 - A document number is `number`, never a field people type.
-- A type that a person may make from a chat answer says `keep` (`text`, `title`, optionally `by`: the field the answer
-  goes in, the one its first heading names, and the member field that is the person keeping it; see the wiki's `WikiPage`).
+- A type whose records may hold an agent's kept words says `keep` (`text`, `title`, optionally `by`: the field the words
+  go in, the one a first heading names, and the member field that is the person keeping them; docs/overlays.md, `keep`).
+  Nova has no chat of its own, so a workflow that keeps an agent's draft is what writes them.
 - What must never change once done is a `final` state, corrected by a record that `reverses` it.
 - Rules every write keeps are `check` entries; rules on a move are `check` entries on a transition in `lifecycle`; who moved it and when
   is `stamp`.
@@ -204,8 +205,6 @@ The old `steps` form is abandoned. Write every workflow as the record's states a
 - A skill's output fields are asked in order: put the field the model writes from first.
 - A skill whose work is in no trade's words says `"organization_rules": false`, so the organization's own rules for its
   agents (`agent_rules` in `"organization"`, about its trade) are not put in front of it (project-management skills do).
-- A skill that says how an agent talks with a person in a chat says `"chat": true`: only those are said to an agent in a
-  chat (a web agent with none is told all its skills).
 - Every skill an agent may do needs a `STANDINS` entry: the suite and the demo's past run on stand-ins
   (`NOVA_DEFAULT_MODEL=standin`, no model server), and without one the agent's work goes to a person.
 - A module ships no members (an overlay brings its people and agents). The demo's agent is made in `demo(hub)`, as crm does: a sponsor (an active person), the

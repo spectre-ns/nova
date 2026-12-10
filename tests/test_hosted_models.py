@@ -120,7 +120,7 @@ def test_the_openteams_overlay_lists_four_agents_on_hosted_claude_all_on_opus():
     assert on["projects-researcher"] == "anthropic/claude-opus-5-5"
     assert {a: on[a] for a in got["anthropic/claude-opus-5-5"]} == {
         a: "anthropic/claude-opus-5-5" for a in got["anthropic/claude-opus-5-5"]}
-    assert not on["projects-agent"] and not on["config-assistant"]  # the others stay on the default
+    assert not on["projects-agent"]  # the others stay on the default
 
 
 def test_a_hosted_model_without_the_flag_or_the_key_is_refused_saying_what_to_set(monkeypatch):

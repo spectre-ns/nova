@@ -133,8 +133,8 @@ answer that becomes a record, an engine calling the API.
     followers = ["owner", "reviewer"]   # member fields: the people in them follow its records without asking
                                   #   (nova/following.py): a move, a comment or a change by someone else sends each
                                   #   one notice, counting repeats, naming the record by its key and never the values
-    [keep]                        # a person may keep a chat answer as a record of it (nova/keep.py): the click is
-    text = "body"                 #   the write, in their name; the markdown or text field the answer goes in,
+    [keep]                        # an agent's answer is kept as a record of this type (nova/keep.py): the markdown
+    text = "body"                 #   or text field the answer goes in, and the text an agent is given framed,
     title = "title"               #   the string field its first heading names, and (optional) the member field
     by = "owner"                  #   that is the person keeping it
     layout = "page"               # "record" (the default) or "page": its formatted text is the page, read first, with
@@ -562,7 +562,7 @@ class RecordType:
     consent: dict | None = None  # {"kind", "date", "source", "withdrawn": paths, "lasts": {kind: "2y" or ""}}
     contact: dict = field(default_factory=dict)  # {channel or "*": path}: where a message to a record of it goes
     followers: list[str] = field(default_factory=list)  # paths of the member fields whose people follow its records
-    keep: dict | None = None  # {"text", "title", "by": paths}: a person keeps a chat answer as one (_check_keep)
+    keep: dict | None = None  # {"text", "title", "by": paths}: an agent's answer is kept as one (_check_keep)
     booking: dict = field(default_factory=dict)  # a Booking type's [booking]: see _check_booking
     workflow: dict | None = None  # {"id", "when", "again", "from"}: the workflow a new record of it starts, about it
     #   (_check_workflow); with "from" ("<reference field>.<choice field>") "id" is the default, and each record
@@ -2691,7 +2691,7 @@ def _check_followers(rt: RecordType, names) -> list[str]:
 
 
 def _check_keep(rt: RecordType, raw) -> list[str]:
-    """``[keep]``: a person may keep a chat answer as a record of the type (``nova/keep.py``). ``text`` names the
+    """``[keep]``: an agent's answer may be kept as a record of the type (``nova/keep.py``). ``text`` names the
     markdown or text field the answer goes in, ``title`` the string field its first heading goes in, and ``by`` (not
     required) the member field that says who kept it. Each is a field of one value that anyone who may write the
     record may write (not one only a workflow or a move gives), and the type is one a person makes by hand. Sets

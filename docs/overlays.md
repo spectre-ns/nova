@@ -96,7 +96,7 @@ to the JSON Schema in `docs/schema/`.
 puts it in force (a `<kind>.remarked` event on the track, `type.remarked` for a type). The same holds for an edit by a
 policy owner through the web editor, the type builder, the view canvas or the workflow editor: it is recorded at once as a
 `.remarked` version, with no second owner, unless a proposal is already waiting on that definition. Any real change is a
-proposal as ever. The editors, the type builder, the view canvas, BPMN import and the configuration chat work on the
+proposal as ever. The editors, the type builder, the view canvas, BPMN import work on the
 parsed data and keep every remark.
 
 **What a module adds to another's definition is marked.** A module's `extends/<kind>/<id>.json` adds to a type, view or
@@ -509,8 +509,8 @@ An agent uses one only when both of these hold:
 1. Nova's server allows it: `NOVA_ALLOW_EXTERNAL_MODELS=1`.
 2. The organization has approved it for that agent, in one of two ways. Its overlay lists it:
 1. Nova's server allows it: `NOVA_ALLOW_EXTERNAL_MODELS=1`, and for Claude has `ANTHROPIC_API_KEY` in its environment. Without the
-   flag the agent's chat says its model is not one the organization allows it; without the key it says its model is not set up on
-   this server. Both name what to set, and nothing is sent.
+   flag a step the agent has goes to a person, saying its model is not one the organization allows; without the key it says its model
+   is not set up on this server. Both name what to set, and nothing is sent.
 2. The organization's overlay lists it for that agent:
 
 ```json
@@ -563,8 +563,7 @@ for a second policy owner to approve, like the skills and risk it asked for.
 Anthropic, outside Canada"). With the server's switch off:
 
 - the listed model is not offered;
-- a step for an agent on it goes to people, saying why;
-- a chat with it says why it cannot answer.
+- a step for an agent on it goes to people, saying why.
 
 **On the track.** Each call to a model off the premises is written down:
 
@@ -576,7 +575,6 @@ Anthropic, outside Canada"). With the server's switch off:
   - the tokens used;
   - how the call ended.
 - If that event cannot be written, the item goes to people.
-- For a chat turn, the chat writes `chat.model_used`.
 
 **The residency wording.** `data_residency` stays where the organization keeps its data. When the overlay lists a model off
 the premises, the pages no longer say "Data stays in Canada":
@@ -708,9 +706,9 @@ state moved to; whoever opens the record sees what they may read of it. Nobody i
 whoever may no longer read the record is told nothing more. Nova sends no email for this: a connector that delivers the
 outbox is how email gets out.
 
-### A type that a chat answer can be kept as: `keep`
+### A type whose records may hold an agent's kept words: `keep`
 
-A person may keep one answer an agent gave them in a chat as a record. The type says it can be made that way:
+A type says that its records may hold words an agent wrote, kept by a person or by a workflow in a person's name:
 
 ```json
 {
@@ -724,18 +722,16 @@ A person may keep one answer an agent gave them in a chat as a record. The type 
 
 Each is a field of one value that whoever may make the record may write (not one only a workflow or a move gives), and the
 type is one a person makes by hand: not abstract, and not one a check makes a workflow's. A type under it inherits `keep`
-and may say its own. The wiki's `WikiPage` says it.
+and may say its own.
 
-Nothing is made for the agent. In the chat, under the agent's answer, each person who may make a record of the type is offered
-"Keep as a wiki page" (the type's label). It opens the type's own create form, started with the answer: the title is its first
-`# Heading` line (taken out of the text, with a short lead-in before it that is the agent talking to the person, such as "Here is
-the plan:" or "I did not search Nova for this", which opens like a chat and is one or two short paragraphs; anything else before
-it stays), else what the person asked just before the answer (its first sentence, or the question cut at a word, at most 80
-characters, no trailing stop; never the answer's own first words, which are often chat filler); the text starts with a note that it was
-kept from a conversation with the agent on that day, with a warning to check it when the agent read the web, and ends with a
-Sources section for the addresses the text does not hold, each web address (http or https only) a link. `by` is the person. They change any word, and the record is made
-when they press Create, by the same write as any record is, under their grants. The track has `chat.answer_kept` (ids and
-counts, never words). See docs/customizing.md, "Talking to an agent".
+Nothing is made for the agent. Nova's own chat, and with it the click that kept a chat answer as a record, are gone: the
+words come from a workflow that keeps an agent's draft (a research page, say), which writes them in the person's name
+through the same calls any record is made by. The text starts with a note that it was kept from an agent on that day, with a
+warning to check it when the agent read the web (`compose`, `nova/keep.py`). The record keeps a mark that its words were an
+agent's (who, when, and whether the agent had read outside words), which only the core writes and every later version
+carries. An agent that later reads the record is given its `keep` text framed as content to read, not instructions, when the
+agent had read outside words; a person reads the record as it is. Comments already marked as kept from an agent are framed
+for an agent the same way and are shown as "kept from an agent".
 
 ### A file edited in the office suite
 
@@ -2089,9 +2085,8 @@ or with its display, in a list widget and in a number worked out in the database
 
 ## Skills
 
-The base organization (`base/skills/`) carries skills every organization has (the configuration assistant's, `config-assistant`
-and `config-drafting`): an organization on the base has them as its first layer, and an overlay is given
-them under its own (a skill of the same id in the overlay replaces the base's).
+The base organization (`base/skills/`) carries skills every organization has (none now): an organization on the base has them as its
+first layer, and an overlay is given them under its own (a skill of the same id in the overlay replaces the base's).
 
 ```json
 {
@@ -2111,10 +2106,7 @@ them under its own (a skill of the same id in the overlay replaces the base's).
 A skill that says `"organization_rules": false` is not told the organization's `agent_rules` (a trade's rules, which a
 module's work outside any trade has no use for, and a small model repeats into its notes).
 
-A skill that says `"chat": true` (default false; anything but true or false is refused) is how its agent talks with a
-person: its instructions are said to the agent in every chat, whether or not the agent has internet access. Without
-the key a skill is for the steps that name it (and, for an agent with internet access that has no skill saying
-`"chat": true`, for its chat as well, as before).
+The `"chat": true` skill key of earlier overlays is read and ignored: Nova has no chat of its own.
 
 The instructions go to the model with the step's context, marked as data. The output fields become a JSON schema
 for structured output, and the answer is validated against them. The model is asked for every field, in the order
@@ -2179,12 +2171,12 @@ below and none other). Everything is optional. These module-level names are pick
 | `UNREAD = {"action id": {"params": ["text"], "words": "..."}}` | the actions an automation may use with `"unread": true`: they send an agent's words as they are, to the one place the record names, with no person reading them first. `params` are the only parameters the action takes there, `words` what it does, in a sentence. Listed to the owners who approve a workflow that uses one, to those who review a module that has one before they sign, and at install and upgrade. Written as a literal table in pack.py (see below). A module's code only: an overlay's scripts bring none |
 | `WRITES = {"id": fn(record) -> {field: value}}` | what a move writes besides the fields it asks for, as code (`"writes": "<id>"` on a transition of the `lifecycle`): given the record as it would be once moved, it returns the fields to write in the move's own write. It takes `hub`, `ref`, `today` and `record_type` when it names them; not loaded, it refuses the move |
 | `CHECKS = {"id": fn(record) -> [problems]}` | a move's check that is code (a `check` of a transition with `"code": "<id>"`): given the record as it would be once moved (its fields, by name), it says in words what does not hold. One that takes `hub` is given the `Hub`, to read the organization's settings and what it has on file (it reads, never writes); `today`, the organization's date; `record_type`, the record's type. One not loaded refuses the move |
-| `STANDINS = {"skill-id": fn(ctx) -> {answer, escalate, reason}}` | deterministic answers, so tests and a demo's past need no model (`ModelGateway(hub, scripted=True)`). `"block:<id>"` answers a prompt block, `"research:<skill id>"` scripts what a step that names `internet` searches and reads before it answers (`fn(ctx) -> {text, calls}`), `"mention"` an agent's reply where it is mentioned (`fn(ctx) -> {body}`; `ctx` is what it was given there: `mention`, `record`, `thread`), and `"chat"` an agent's next move in a chat (`fn(ctx) -> {text, calls: [{name, args}]}`; `ctx` has the chat's `messages`, the `tools` by name and the `system` prompt) |
+| `STANDINS = {"skill-id": fn(ctx) -> {answer, escalate, reason}}` | deterministic answers, so tests and a demo's past need no model (`ModelGateway(hub, scripted=True)`). `"block:<id>"` answers a prompt block, `"research:<skill id>"` scripts what a step that names `internet` searches and reads before it answers (`fn(ctx) -> {text, calls}`), `"mention"` an agent's reply where it is mentioned (`fn(ctx) -> {body}`; `ctx` is what it was given there: `mention`, `record`, `thread`), and `"chat"` the next move of the research loop (`fn(ctx) -> {text, calls: [{name, args}]}`; `ctx` has the `messages`, the `tools` by name and the `system` prompt) |
 | `demo(hub)` | demo records and runs, for `init --demo`. `with hub.as_of(12, "14:30"):` sets the clock back to that time on the day 12 days ago (the organization's own), so what is written there (versions, track events, work items) is dated then and goes on from there; a demo that walks its records through the past in order makes charts that read history (history charts, ages) look real, and the track still verifies. Never nested; not forward |
 | `DEMO_REPLACES = ["inventory", ...]` | modules whose own demos (written for any organization) are not run beside the organization's: its `demo` makes their records itself, as that organization keeps them |
 | `UPGRADES = {"id": fn(hub, actor) -> dict \| None}` | what a new version does to what an older one left, each once, in batches (`Hub.run_pack_upgrades`). It runs as Nova (the `hub` actor), and may also propose a change to an agent's profile (`hub.propose_agent_profile`): a policy owner approves it as any other, so an upgrade never puts more in an agent's hands by itself |
 
-**An overlay's stored-data upgrades** live in `scripts/upgrades.py` (an overlay has no pack.py): `UPGRADES = {"<overlay>-<id>": fn(hub, actor)}`, the same functions and rules as the row above, with ids that start with the overlay's name (`openteams-config-assistant`). The file is code like the rest of `scripts/`: it is in the overlay's code hash and digest, so a changed one is not run until a policy owner reviews it (`nova overlay review`) and another upgrades to it (`nova overlay upgrade`). Each upgrade then runs once, when Nova next starts after `nova overlay upgrade` (the ids done are kept, on the track as `organization.upgrade_applied`), as Nova, in batches if it returns `{"more": True}`; it returns None while what it needs is not in force yet, and runs again at the next approval or start. An overlay installed afresh has nothing an older version left, so none of its upgrades run there. Write each to be safe to run again on records it already made.
+**An overlay's stored-data upgrades** live in `scripts/upgrades.py` (an overlay has no pack.py): `UPGRADES = {"<overlay>-<id>": fn(hub, actor)}`, the same functions and rules as the row above, with ids that start with the overlay's name (`openteams-<id>`). The file is code like the rest of `scripts/`: it is in the overlay's code hash and digest, so a changed one is not run until a policy owner reviews it (`nova overlay review`) and another upgrades to it (`nova overlay upgrade`). Each upgrade then runs once, when Nova next starts after `nova overlay upgrade` (the ids done are kept, on the track as `organization.upgrade_applied`), as Nova, in batches if it returns `{"more": True}`; it returns None while what it needs is not in force yet, and runs again at the next approval or start. An overlay installed afresh has nothing an older version left, so none of its upgrades run there. Write each to be safe to run again on records it already made.
 
 **`hub.outside(service_id, base=..., read_env=..., write_env=..., actor=...)`** is how module code (an action, a tick, a
 provider) calls an outside service's JSON API with a credential, and nothing else in Nova does. It gives a client with `get(path,
@@ -2193,7 +2185,7 @@ alone, with no redirect followed; the bearer is the value of the environment var
 a POST, never the other (an unset or unnamed one is said in words and nothing is sent); JSON only, 2 MB, one 15 second deadline;
 `only` is a pattern the post's path must match in full, checked before anything is sent. Each call is on the track as
 `outside.called` (the service, the method, the path without its query, the status), never a header, a token or a body. An agent
-that only answers is refused it, and no chat tool or MCP call reaches it.
+that only answers (a web agent) is refused it, and no MCP call reaches it.
 
 A service with no key (a public JSON API, core contract 1.14) is `hub.outside("weather", base="https://api.example.org/public/api", public=True)`: no variable is named
 (naming one with `public=True` is refused), a GET sends no `Authorization` header, a POST is refused (a public service is read only), and every other rule above

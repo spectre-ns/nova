@@ -84,7 +84,7 @@ class Track:
         self.secret = secret
         self.anchors = anchors  # a store (``anchors.py``), or a path to a file of anchors, or none
         # called with (actor, action, subject, run_id) before every append; raises to refuse the event
-        # (``Hub.web_barred``: an agent that reads outside words writes only its chat reply, and on an item it holds
+        # (``Hub.web_barred``: an agent that reads outside words writes only the draft of a step, and on an item it holds
         # the draft of its step). Every change in the hub is on the track by its actor, in
         # the transaction that makes it, so a refused event undoes the change: the one place no write goes round.
         self.barred = None

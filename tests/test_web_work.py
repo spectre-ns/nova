@@ -294,7 +294,7 @@ def _engine(hub):
 
 
 def _fit_hub(web=frozenset()):
-    return SimpleNamespace(pack=PACK, web_roles=lambda: web, takes_work=lambda m: True,
+    return SimpleNamespace(pack=PACK, web_roles=lambda: web,
                            is_web_agent=lambda m: m["id"] == "bot", can=lambda *a: True,
                            db=SimpleNamespace(members=SimpleNamespace(get=lambda i: {"id": i, "status": "active"})))
 
@@ -313,7 +313,7 @@ def test_a_plain_agent_is_not_routed_or_offered_work_that_reads_outside_words():
 def test_giving_an_agent_without_internet_access_a_role_of_outside_work_is_refused_saying_why():
     pack = SimpleNamespace(**vars(PACK), all_parts=lambda: [])
     hub = SimpleNamespace(pack=pack, web_roles=lambda: frozenset(), workflows=lambda: [{"workflow": WORDS}], record_types=lambda: {},
-                          is_document_agent=lambda m: False, is_web_agent=lambda m: m["id"] == "bot")
+                          is_web_agent=lambda m: m["id"] == "bot")
     for name in ("_refuse_web_roles", "_plain_role_problems", "_web_role_problems"):
         setattr(hub, name, types.MethodType(getattr(Hub, name), hub))
     with pytest.raises(Denied, match="Plain agent has no internet access.*step write of workflow look.*reads words written "
@@ -322,9 +322,6 @@ def test_giving_an_agent_without_internet_access_a_role_of_outside_work_is_refus
     hub._refuse_web_roles(PLAIN_AGENT, ["someone-else"])                          # a role of no outside work
     hub._refuse_web_roles({"id": "ann", "kind": "person", "name": "Ann"}, ["reader"])   # a person
     hub._refuse_web_roles({"id": "bot", "kind": "agent", "name": "Bot"}, ["reader"])    # a web agent: its own bars apply
-    hub.is_web_agent = lambda m: False
-    hub.is_document_agent = lambda m: True                                      # a document agent has its own bar
-    hub._refuse_web_roles({**PLAIN_AGENT, "answers_from": "x"}, ["reader"])
 
 
 def test_a_pack_whose_agent_without_internet_access_holds_a_role_of_outside_work_is_refused():
@@ -455,10 +452,10 @@ def _hub(only=None):
     return hub, asked
 
 
-def test_chat_and_step_tools_are_the_ones_an_agent_is_limited_to(monkeypatch):
+def test_the_internet_and_step_tools_are_the_ones_an_agent_is_limited_to(monkeypatch):
     monkeypatch.setenv(web_access.ENV, "1")
     bot = {"id": "bot", "kind": "agent"}
-    names = lambda hub, a: [t["kind"] for t in web_access.chat_tools(hub, a)]  # noqa: E731
+    names = lambda hub, a: [t["kind"] for t in web_access.internet_tools(hub, a)]  # noqa: E731
     assert names(_hub()[0], bot) == ["search", "fetch"]  # not listed: as before
     assert names(_hub({"bot": ["fetch"]})[0], bot) == ["fetch"]
     assert names(_hub({"bot": ["mcp:docs"]})[0], bot) == []  # (the server's tools are listed by its client)
@@ -490,7 +487,7 @@ def test_the_openteams_reviewer_has_no_web_search_or_fetch():
     assert web_access.tool_allowed(pack, "sbir-analyst", {"kind": "fetch"}) and not web_access.tool_allowed(pack, "sbir-analyst", {"kind": "search"})
 
 
-def test_the_reviewer_is_given_only_the_github_tools_in_a_chat(team, internet_on, fakes, monkeypatch):
+def test_the_reviewer_is_given_only_the_github_tools(team, internet_on, fakes, monkeypatch):
     h = team
     # the fake outside server (``fakes``) offers its own tool names; the real GitHub server offers the ones the pack names
     # (and others, which a web agent is never given: a pack's ``tools`` is the list)
@@ -499,10 +496,10 @@ def test_the_reviewer_is_given_only_the_github_tools_in_a_chat(team, internet_on
                [*named, "merge_pull_request"]]
     monkeypatch.setattr(sys.modules["nova.mcp_client"], "list_tools", lambda server: offered)
     web_access.forget_tools()
-    tools = web_access.chat_tools(h, M(h, "pr-reviewer"))
+    tools = web_access.internet_tools(h, M(h, "pr-reviewer"))
     assert tools and {t["kind"] for t in tools} == {"mcp"} and {t["server"] for t in tools} == {"github"}
     assert {t["tool"] for t in tools} == set(named) and "merge_pull_request" not in {t["tool"] for t in tools}
-    kinds = {t["kind"] for t in web_access.chat_tools(h, M(h, RESEARCHER))}
+    kinds = {t["kind"] for t in web_access.internet_tools(h, M(h, RESEARCHER))}
     assert {"search", "fetch"} <= kinds
 
 
@@ -546,7 +543,6 @@ def test_internet_and_unread_survive_a_round_trip_through_bpmn():
 class Held:
     """What ``Hub.web_barred`` and the routes ask of a hub, without a database."""
     is_web_agent = lambda self, m: m.get("web", True)  # noqa: E731
-    is_document_agent = lambda self, m: bool(m.get("doc"))  # noqa: E731
     answer_only_why = lambda self, m: "why"  # noqa: E731
     web_route_ok = Hub.web_route_ok
     web_barred = Hub.web_barred
@@ -564,15 +560,15 @@ class Held:
 BOT = {"id": "bot", "name": "Bot", "kind": "agent"}
 
 
-def test_a_web_agent_writes_only_its_chat_and_the_steps_it_may_draft():
-    chat_acts = web_access.ALLOWED_ACTIONS
+def test_a_web_agent_writes_only_its_reads_and_the_steps_it_may_draft():
+    reads = web_access.ALLOWED_ACTIONS
     assert not ({"record.created", "record.updated", "workflow.started", "notice.sent", "mention.sent", "gate.decided",
-                 "item.created"} & (chat_acts | web_access.WORK_ACTIONS))
+                 "item.created"} & (reads | web_access.WORK_ACTIONS))
     assert {"item.claimed", "item.completed", "item.released", "item.model_used", "agent.internet"} <= web_access.WORK_ACTIONS
     open_hub, shut_hub = Held(True), Held(False)
-    for action in chat_acts - {"agent.internet"}:
-        shut_hub.web_barred(BOT, action, "chat:1")  # the chat's own: never asked of an item
-    shut_hub.web_barred(BOT, "agent.internet", "chat:1")
+    for action in reads - {"agent.internet"}:
+        shut_hub.web_barred(BOT, action, "member:bot")  # its own reads: never asked of an item
+    shut_hub.web_barred(BOT, "agent.internet", "member:bot")
     for action in web_access.WORK_ACTIONS:
         open_hub.web_barred(BOT, action, "item:i1")  # a step it may draft
         with pytest.raises(Denied):
@@ -584,8 +580,6 @@ def test_a_web_agent_writes_only_its_chat_and_the_steps_it_may_draft():
         open_hub.web_barred(BOT, "item.completed", "record:x")
     with pytest.raises(Denied):  # the internet on an item is the step's own, checked as a step is
         shut_hub.web_barred(BOT, "agent.internet", "item:i1")
-    with pytest.raises(Denied):  # a document agent that reads the web too: no work
-        open_hub.web_barred({**BOT, "doc": True}, "item.completed", "item:i1")
     open_hub.web_barred({"id": "p", "kind": "person"}, "item.completed", "item:i1")  # people are not this guard's
 
 
@@ -596,9 +590,8 @@ def test_a_web_agent_s_token_may_call_the_routes_of_a_step_it_holds_and_no_other
     for method, path in (("POST", "/api/items/i-1/acknowledge"), ("POST", "/api/items/i-1/decide"),
                          ("POST", "/api/items/i-1/take-over"), ("POST", "/api/items/i-1/claim/more"),
                          ("PATCH", "/api/items/i-1/claim"), ("POST", "/api/records/Story"), ("POST", "/api/runs"),
-                         ("POST", "/api/chats"), ("POST", "/api/members/bot/roles")):
+                         ("POST", "/api/members/bot/roles")):
         assert not hub.web_route_ok(BOT, method, path), (method, path)
-    assert not hub.web_route_ok({**BOT, "doc": True}, "POST", "/api/items/i-1/claim")
     assert not hub.web_route_ok({**BOT, "web": False}, "POST", "/api/items/i-1/claim")
 
 
@@ -871,7 +864,7 @@ def test_the_model_reads_in_rounds_with_only_the_step_s_tools_and_its_own_words_
         ("search", {"query": "a"}), ("fetch", {"url": "https://x.example/"})]
     assert all(set(r) == {"tool", "args", "text", "error"} for r in got)  # the model's prose is in none of it
     assert [t for _, _, tools in gateway.seen for t in tools] == ["search", "fetch"] * 3
-    assert all(w["what"] == "answer" for w in client.used)  # a chat is the step's own use of a model, on the track
+    assert all(w["what"] == "answer" for w in client.used)  # the research loop is the step's own use of a model, on the track
     tool_messages = [m for m in gateway.seen[-1][1] if m["role"] == "tool"]
     assert [m["tool"] for m in tool_messages] == ["search", "fetch"]
 
@@ -946,7 +939,7 @@ def test_a_forged_work_event_on_a_step_a_web_agent_may_not_draft_is_refused(team
     assert h.db.items.get(task["id"])["status"] == "open"
     assert not h.web_route_ok(R, "POST", "/api/items/x/decide")
     assert h.web_route_ok(R, "POST", f"/api/items/{task['id']}/claim")
-    assert h.takes_work(R) and h.is_answer_only(R)
+    assert h.is_answer_only(R)
 
 
 def test_the_roles_of_the_web_agents_are_the_hub_s_not_a_member_row_s(team):

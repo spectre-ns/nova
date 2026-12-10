@@ -157,7 +157,7 @@ def test_an_error_in_the_stream_or_a_refused_request_is_a_model_error(api):
         api.claude()("claude-sonnet-5-5", "sys", "prompt", {"type": "object"}, {})
 
 
-def test_a_chat_turn_puts_a_streamed_tool_call_back_together(api):
+def test_a_tool_using_turn_puts_a_streamed_tool_call_back_together(api):
     api.said = events("Let me look that up.", tool={"id": "toolu_1", "name": "find_record",
                                                     "input": {"type": "Client", "q": "Mei Chen"}}, stop="tool_use")
     out = api.claude().chat("claude-opus-5-5", "sys", [{"role": "user", "text": "Who is TW-0004?"}],
@@ -177,8 +177,8 @@ def test_thinking_that_loops_stops_the_stream(api):
         api.claude()("claude-opus-5-5", "sys", "prompt", {"type": "object"}, {}, thinking=models.Thinking())
 
 
-def test_a_chat_answer_on_claude_has_the_room_a_step_s_answer_has(monkeypatch):
-    """A long final page given as a chat's answer, with its thinking, fits: the chat asks for as many tokens as a step
+def test_a_tool_using_answer_on_claude_has_the_room_a_step_s_answer_has(monkeypatch):
+    """A long final page given as a tool-using turn's answer, with its thinking, fits: the turn asks for as many tokens as a step
     does (sent streamed, as every call is). Nothing is sent anywhere: the call is caught before it would be."""
     sent = []
     monkeypatch.setattr(models.Anthropic, "_message", lambda self, body, thinking=None: sent.append(body) or {

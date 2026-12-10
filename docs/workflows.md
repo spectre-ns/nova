@@ -690,7 +690,7 @@ that lists no one has no team, and every reader who holds the role is offered. T
 sets going (`assignable`), for a step's own `member` field ("Who does it") and for `assign`. A member field of the
 record itself (an issue's Assignee on its New and Edit pages) follows the same rule: where the project lists its
 members it offers only them (and holders of its override role), a save naming anyone else, from the form or over the
-API or chat, is refused the same way, and someone it already names who has since left the project still shows and
+API, is refused the same way, and someone it already names who has since left the project still shows and
 does not block saving the other fields. (The New page filters once the project is known, as when it is opened from the
 project; before that a refusal on save says it. A field that starts as the person making the record, such as Reporter,
 is who raised it, not who the work goes to, so the listed members do not limit it; a private project still limits it
@@ -792,8 +792,8 @@ with a button per edge (unsigned).
   plain skill task for a role a web agent holds may say it. It is read in a first stage of at most 100 calls and 24000 characters,
   of addresses the step has already seen, before the agent answers. See "An agent that reads outside words" below.
 - `"sources": ["type:Document@in_use", "tree:WikiPage/ab12", "record:Type/id"]` (plain skill tasks): the organization's own
-  documents an agent doing this step may search and read, in the forms of a document agent's sources (`type:Type`,
-  `tree:Type/id`, `record:Type/id`, `files:Type/id`; `nova/sources.py`). See "Sources on a step" below.
+  documents an agent doing this step may search and read, in the forms `type:Type`,
+  `tree:Type/id`, `record:Type/id` and `files:Type/id` (`nova/sources.py`). See "Sources on a step" below.
 - `"sources_for": "{{record.keeper}}"`: whom the sources are read for, a template as `assign_to` (else whoever started the run).
 - `people_role`: when an agent's work here goes back to people (its sponsor rejected it, or the agent gave it up),
   it goes to this role. A step that reads the web (`internet`) goes to it (when a person holds it), for people only, while the server's internet
@@ -817,8 +817,8 @@ with a button per edge (unsigned).
 
 A step that names `sources` gives the agent doing it two tools, `sources_search` (a query: the best-ranked passages, each with
 the document's key, title and where in it) and `sources_read` (one passage and its neighbours, by the ref a search gave). They
-are the document agents' own search (BM25 over passages indexed by content hash; the first search of a visit reads what is not
-indexed yet) and they work for any agent, with or without the web: an agent without internet access is given these two tools and
+rank passages by BM25, over passages indexed by content hash (the first search of a visit reads what is not
+indexed yet), and they work for any agent, with or without the web: an agent without internet access is given these two tools and
 no internet tool, and a step that names no sources gives none.
 
 - **In force only.** A source may end `@in_use` (`"in_use": true` in the object form): only records in the state their type's
@@ -1568,7 +1568,7 @@ grants let the workflow write what it answers, and nothing else, unless its prof
 second policy owner approves.
 
 An agent works every step at its reviewed profile's `thinking` level (`low`, `medium` or `high`: Claude's effort,
-Ollama's thinking off at low and on above), and nothing else sets it: no step, run or chat changes how hard it thinks
+Ollama's thinking off at low and on above), and nothing else sets it: no step or run changes how hard it thinks
 on its work. Left out, its model thinks as it does by default. A step sent off the premises says the level on its
 `item.model_used` event. Changing `thinking` is proposed and approved by a second policy owner.
 

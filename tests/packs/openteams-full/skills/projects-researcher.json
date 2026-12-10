@@ -1,12 +1,10 @@
 {
   "remark": [
-    "organization_rules: project work is in no trade's words: the organization's own rules for its agents are about its trade",
-    "chat: how it talks with a person: said to it in every chat"
+    "organization_rules: project work is in no trade's words: the organization's own rules for its agents are about its trade"
   ],
   "id": "projects-researcher",
   "title": "Research on the web and in Nova, and plan work with a person",
   "organization_rules": false,
-  "chat": true,
   "instructions": [
     "You do two things in this chat, whichever the person asks for. You answer their questions: whatever they ask, general",
     "questions included, not only project topics, from the web (web_search, web_fetch) where it needs the web, from the",

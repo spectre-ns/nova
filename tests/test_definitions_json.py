@@ -299,16 +299,6 @@ def test_what_a_module_added_is_not_the_operations_to_change(two):
         config_ops.apply_ops("type", src, [{"op": "remove_field", "name": "extra"}])
 
 
-def test_edits_the_agent_made_on_the_text_it_read_keep_the_remarks_it_did_not_see():
-    from nova import config_chat
-    text = remarks.dumps({"id": "T", "field": [{"remark": "keep me", "name": "a", "label": "A"}, {"name": "b"}]})
-    seen = config_chat.seen_by_agent("type", text)
-    assert "keep me" not in seen
-    out = config_chat._apply_edits(text, [{"old": '"label": "A"', "new": '"label": "Aye"'}])
-    doc = remarks.raw(out)
-    assert doc["field"][0]["remark"] == "keep me" and doc["field"][0]["label"] == "Aye"
-
-
 def test_a_remark_stays_when_the_workflow_editor_writes_the_diagram_back():
     from nova.web.workflow_editor import editor_text
     model = {"id": "w", "title": "W", "remark": "why", "state": [{"id": "a", "label": "A", "remark": "first"}],

@@ -206,8 +206,8 @@ def test_the_sidebar_has_one_entry_document_spaces_and_the_documents_board_stays
     assert page[0] == 200 and not (tabs and "Controlled documents" in tabs.group(0))   # what it holds is in the tree beside it
     form = call(server, "GET", "/records/DocumentFolder/new", tok)[1]
     assert 'name="title"' in form
-    # a folder has no text of its own: its form has no body box (the chat's is the only one), as a document's has
-    assert form.count('name="body"') == 1 < call(server, "GET", "/records/Document/new", tok)[1].count('name="body"')
+    # a folder has no text of its own: its form has no body box, as a document's has
+    assert form.count('name="body"') == 0 < call(server, "GET", "/records/Document/new", tok)[1].count('name="body"')
 
 
 def test_a_controlled_document_made_from_a_wiki_page_is_kept_where_the_person_picks_not_under_the_page(wiki):

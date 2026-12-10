@@ -30,14 +30,14 @@ CORE_CONTRACT = "1.22"  # 1.1: a decimal field (exact text) and a table field (a
 # ``where`` read on the record and its scope and a run withdrawn when it no longer holds (``ends_when_not``), a history
 # chart's ``kept`` list and a window end that is a list, a key's ``adds``, and ``empty`` on a step's choice; 1.5: access
 # scoped to a record's members (``[members]`` on a scope type, ``[access] scope`` on a type under one); 1.6: a type's
-# ``[keep]`` (``text``, ``title``, ``by``: a person may keep a chat answer as a record of it), a count or chart over a
+# ``[keep]`` (``text``, ``title``, ``by``: a person may keep an agent's answer as a record of it), a count or chart over a
 # record's whole subtree (``via`` its type's own tree field), clock work a module brings (``TICKS``), a credentialed
 # outside client for module code (``Hub.outside``), the workflow action ``record.advance`` (with ``say``, the words its move's History gives), a record page's side panels a module
 # brings (``PANELS``), and work for an agent that
 # reads outside words (a step's ``internet``, an automation's ``unread``, a module's ``OUTSIDE`` and ``UNREAD``); an organization's ``[internet]`` is pinned, and a pack
 # written for an earlier core with an empty ``tools`` list on an ``[[internet.mcp]]`` must name its tools (until it does that server
 # gives none); 1.7: a workflow's ``trigger.start_guard`` (a guard that may refuse a start in its own words); 1.8: an
-# agent profile's ``thinking`` and ``max_thinking`` (low, medium or high), and a chat's thinking level; 1.9: a reference field's ``back`` (the record it names lists, under those words, the records naming it,
+# agent profile's ``thinking`` (low, medium or high) and, until Nova's own chat was removed, ``max_thinking`` and a chat's thinking level; 1.9: a reference field's ``back`` (the record it names lists, under those words, the records naming it,
 # and the record shows it beside its title), a workflow's ``[start] open`` (the person who started it lands on the
 # record it made) and a start input's default read from the record (``default = "{{record.title}}"``); 1.10: a view's stacked bar chart (``stack`` on a chart, its parts as
 # ``[[widget.column]]``), a timeline's ``progress``, a widget's ``add`` and ``empty``; a module's
@@ -53,10 +53,9 @@ CORE_CONTRACT = "1.22"  # 1.1: a decimal field (exact text) and a table field (a
 # under it only while ``adds_when`` holds, and a table's column may say ``row_key`` (a row of its grid left without it is
 # dropped, as a blank one is; each row has a Remove button), and ``record.advance`` may name the record the change that
 # started the run took its record out from under (``run.before`` holds the fields the change altered, as they were);
-# 1.13: an agent profile's ``settle`` (in a chat it keeps a research list in its own words, a markdown task list, and is asked
+# 1.13: an agent profile's ``settle`` (it keeps a research list in its own words, a markdown task list, and is asked
 # to carry on, a bounded number of times, while a question on it is open; each message holding a list carries a
-# ``research`` part the chat page draws), and a thinking level ``max`` (``thinking`` and ``max_thinking`` may be low,
-# medium, high or max);
+# ``research`` part), and a thinking level ``max`` (``thinking`` may be low, medium, high or max);
 # 1.14: ``Hub.outside(..., public=True)``, a keyless, read only client for a public JSON service;
 # 1.15: the workflow action ``record.comment`` (a comment appended to a record's thread, by the person who made the move)
 # 1.16: a core base type Page; types under a base that names a parent share one tree
