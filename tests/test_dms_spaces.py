@@ -245,8 +245,17 @@ def test_a_documents_navigator_lists_document_spaces_and_a_notes_lists_notebooks
         assert f'href="/records/{sref}"' in nav and f'href="/records/DocumentSpace/{other["id"]}"' in nav
         assert fref in nav and f"Document/{doc['id']}" in nav and f"Document/{top['id']}" in nav   # the open space's folders and documents
         assert "Notebook" not in nav and "Note/" not in nav and "Sbir" not in nav and note["title"] not in nav
-        menu = nav.split('<ul class="nav-menu">', 1)[1].split("</ul>", 1)[0]   # the top menu makes a space and nothing else
-        assert re.findall(r">(New [^<]+)</a>", menu) == ["New space"], menu
+        menu = nav.split('<ul class="nav-menu">', 1)[1].split("</ul>", 1)[0]   # the top menu makes a space, and what the open space or folder takes
+        assert re.findall(r">(New [^<]+)</a>", menu)[-1] == "New space", menu
+        if path.endswith(sref) or "DocumentFolder" in path:   # a space or a folder is open: its own "+" is in the menu, under its name
+            name = "Quality manual" if path.endswith(sref) else "Infection control"
+            assert f"In {name}</li>" in menu and "New document folder" in menu and "New controlled document" in menu, menu
+            assert menu.index(f"In {name}") < menu.index("New document folder") < menu.index("New space")
+            opened = nav.split(f'aria-label="Add to {name}"', 1)[1].split("</ul>", 1)[0]
+            links = lambda part: {(m.group(2), m.group(1)) for m in re.finditer(r'<a href="([^"]+)" data-modal>(New [^<]+)</a>', part)}
+            assert links(menu) - {("New space", "/records/DocumentSpace/new")} == links(opened) != set()   # the very links of the row's "+"
+        else:   # a document holds nothing: only a space may be made
+            assert re.findall(r">(New [^<]+)</a>", menu) == ["New space"] and "In " not in menu, menu
         mine = nav.split(f'aria-label="Add to Quality manual"', 1)[1].split("</ul>", 1)[0]   # what a space takes is its own "+"
         assert sorted(re.findall(r">(New [^<]+)</a>", mine)) == ["New controlled document", "New document folder",
                                                                  "New document package", "New template"], mine
@@ -353,3 +362,28 @@ def test_a_note_in_a_notebook_has_the_notebook_as_its_second_crumb_the_same_way(
     assert code == 200
     c = _crumb_texts(html)
     assert c[0] == "Records" and c[1].startswith("NBK-") and hub.record_type("Note").plural not in c[:2], c
+
+
+def test_a_new_folders_in_folder_choices_are_its_owner_and_what_is_inside_it_never_another_spaces_or_a_templates(dms, server):
+    hub = dms
+    rana = M(hub, "rana")
+    tok = token(hub, "rana")
+    mine, other = _space(hub, "SBIR documents"), _space(hub, "Quality manual")
+    mref, oref = f"DocumentSpace/{mine['id']}", f"DocumentSpace/{other['id']}"
+    here = _folder(hub, rana, "Monthly reviews", mref)
+    deeper = _folder(hub, rana, "June", f"DocumentFolder/{here['id']}")
+    away = _folder(hub, rana, "Procedures", oref)
+    tpl = hub.create_record(rana, "Template", {"title": "Proposal template", "owned_by": {"reference": oref}})
+    inner = _folder(hub, rana, "Template section", f"Template/{tpl['id']}")
+
+    def choices(query):
+        code, html = call(server, "GET", f"/records/DocumentFolder/new?{query}", tok)
+        assert code == 200
+        sel = html.split('<select name="parent"', 1)[1].split("</select>", 1)[0]
+        return set(re.findall(r'<option value="([^"]+)"', sel)) - {""}
+    got = choices(f"owned_by={mref}")   # made in a space: its folders and packages, none of another space's
+    assert got >= {f"DocumentFolder/{here['id']}", f"DocumentFolder/{deeper['id']}"}
+    assert not got & {f"DocumentFolder/{away['id']}", f"Template/{tpl['id']}", f"DocumentFolder/{inner['id']}"}   # nor a template, nor a folder in one
+    got = choices(f"owned_by=DocumentFolder/{here['id']}")   # made in a folder: that folder and what is inside it
+    assert got == {f"DocumentFolder/{here['id']}", f"DocumentFolder/{deeper['id']}"}
+    assert {f"DocumentFolder/{away['id']}", f"DocumentFolder/{inner['id']}", f"Template/{tpl['id']}"} <= choices("")   # no owner given: every one, as before

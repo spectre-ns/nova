@@ -1146,8 +1146,10 @@ class RecordPages:
         readable by this member: saving the form never drops a link the member did not touch. A field with ``same``
         offers only the records that share that field's value with ``rec`` (a parcel's crate at its own site);
         while ``rec`` has none yet, all of them are offered, told apart, and saving refuses one that is not of its
-        own. Records that still share a name are told apart."""
+        own. Records that still share a name are told apart. A new record that is owned and sits in a tree (its owner
+        is preset) is offered, as its parent, only its owner and what is owned inside it, down the owner chain."""
         options, many = [], False
+        within = self._within_owner(f, rec)  # the owner a new record's parent must be in, or None
         scope = None  # the value of the field ``same`` names, in the record the form is for
         if f.get("same") and rec:
             own = self.hub.record_type(rec.get("resourceType") or "")
@@ -1171,6 +1173,9 @@ class RecordPages:
                     found = [r for r in self.hub.records.search(t, limit=None, **self.hub._reach_arg(me, [t]))
                              if (schema.ref_of(schema.first(r, tsf["path"])) if tsf["type"] == "reference"
                                  else schema.first(r, tsf["path"])) == scope]
+                elif within and tt.owner:   # only the owner and what is inside it, every one asked before the cut
+                    found = [r for r in self.hub.records.search(t, limit=None, **self.hub._reach_arg(me, [t]))
+                             if f"{t}/{r['id']}" == within or within in self.hub.owner_chain(r)]
                 else:
                     found = self.hub.records.search(t, limit=PICK + 1, **self.hub._reach_arg(me, [t]))
                 many = many or len(found) > PICK
@@ -1194,6 +1199,16 @@ class RecordPages:
             names[lbl] = names.get(lbl, 0) + 1
         # records that still share a name are told apart by the end of their address
         return [(v, f"{lbl} · {v.split('/', 1)[1][-6:]}" if names[lbl] > 1 else lbl) for v, lbl in options], many
+
+    def _within_owner(self, f: dict, rec: dict | None) -> str | None:
+        """For the parent field of a type that is owned and in a tree, on a form for a record not made yet that has its
+        owner already (a "+" on a space or a folder): that owner's reference. Its parent is then the owner or a record
+        inside the owner (never a record of another owner's tree). None when any of that does not hold."""
+        rt = self.hub.record_type((rec or {}).get("resourceType") or "")
+        if rt is None or rec.get("id") or not (rt.owner and rt.parent and not rt.part_of) or rt.parent != f["path"] \
+                or rt.parent == rt.owner["field"]:
+            return None
+        return self.hub.direct_owner(rec, rt)
 
     def _with_scope(self, label: str, r: dict, sf: dict) -> str:
         """A record's label with the record it is of (``same``): Crate 1 (North site)."""
@@ -3347,7 +3362,14 @@ class RecordPages:
         makes = [t for t in spaces if self._may_create(me, t)]
         elsewhere = [f'<li><a href="/records/{e(t)}/new" data-modal aria-label="New {e(self._lower(hub.record_type(t).label))}">'
                      f'New {"space" if len(makes) == 1 else e(self._lower(hub.record_type(t).label))}</a></li>' for t in makes]
-        menu = (f'<details class="menu-pop nav-new"><summary class="btn subtle" aria-label="Add a space">+ New</summary>'
+        # the record that is open, if it takes something: what its own "+" offers, first, under its name
+        here = self._node_of(nodes, ref) if ref else None
+        inside = adds(here) if here else []
+        if inside:
+            elsewhere = [f'<li class="nav-head">In {e(hub.title(here["rec"]))}</li>'] \
+                + [f'<li><a href="{e(href)}" data-modal>{e(words)}</a></li>' for words, href in inside] \
+                + (['<li class="nav-head">Elsewhere</li>'] if elsewhere else []) + elsewhere
+        menu = (f'<details class="menu-pop nav-new"><summary class="btn subtle" aria-label="{"Add" if inside else "Add a space"}">+ New</summary>'
                 f'<ul class="nav-menu">{"".join(elsewhere)}</ul></details>') if elsewhere else ""
         some = any(n["kids"] for n in nodes)
         bar = f'<div class="ot-bar">{CONTROLS if some else ""}{menu}</div>' if some or menu else ""
@@ -3356,6 +3378,16 @@ class RecordPages:
         return (f'<nav class="subnav" aria-label="{e(label)} and pages"><div class="treenav">'
                 f'<div class="otree ot-nav ot-still" data-tree="{e(spaces[0] if spaces else "nav:" + rtype)}">{bar}'
                 f'<ul class="ot-list ot-top" aria-label="{e(label)}">{tops}</ul></div></div></nav>')
+
+    @staticmethod
+    def _node_of(nodes: list[dict], ref: str) -> dict | None:
+        """The node of a tree (``outline.Tree``'s) that is the record ``ref``, at any depth, or None."""
+        for n in nodes:
+            if n["ref"] == ref:
+                return n
+            if found := RecordPages._node_of(n["kids"], ref):
+                return found
+        return None
 
     def _owned_in(self, rt, owner: dict) -> bool:
         """Whether a record of the type ``rt`` may be owned by ``owner`` (a record): its type is, or is under, one the
