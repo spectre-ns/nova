@@ -7,6 +7,7 @@ import pytest
 from conftest import M, snapshot_onto
 from dmstree import (build_dms, decide, doc, from_folder, pdf, proposal_template, read, ref, release, space, status, tree_of, use)
 from nova.hub import Denied, Invalid
+from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 
 @pytest.fixture
@@ -78,3 +79,24 @@ def test_a_document_released_once_is_never_discarded_and_only_its_keeper_or_a_co
         h.move_record(sam, d, "discarded", {"discarded_because": "Oops"})
     assert "released once" in str(no.value) or "released once" in " ".join(getattr(no.value, "problems", []) or [])
     assert status(h, d) == "draft"
+
+
+def test_a_discarded_draft_is_not_in_the_tree_or_its_counts_on_its_own_page_either(dms, server):
+    import re
+    h = dms
+    t = proposal_template(h)
+    sam = M(h, "sam")
+    h.update_record(sam, t["notes"], {"keeper": "sam"})
+
+    def column(at):
+        code, html = call(server, "GET", f"/records/{at}", token(h, "rana"))
+        assert code == 200
+        return re.search(r'<nav class="subnav".*?</nav>', html, re.S).group(0)
+    other = column(t["cost"])
+    assert f'href="/records/{t["notes"]}"' in other
+    h.move_record(sam, t["notes"], "discarded", {"discarded_because": "Folded into the cost volume"})
+    elsewhere, own = column(t["cost"]), column(t["notes"])
+    assert f'href="/records/{t["notes"]}"' not in elsewhere and f'href="/records/{t["notes"]}"' not in own
+    assert "DISCARDED" not in own.upper() and "aria-current=page" not in own
+    folder = lambda col: re.search(rf'href="/records/{re.escape(t["vol2"])}".*?</summary>', col, re.S).group(0)
+    assert re.findall(r'class="ot-n"[^>]*>([^<]*)<', folder(own)) == re.findall(r'class="ot-n"[^>]*>([^<]*)<', folder(elsewhere))

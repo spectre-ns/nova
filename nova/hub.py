@@ -5630,7 +5630,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return None
         refof = lambda r: f"{r['resourceType']}/{r['id']}"
         above = self.ancestors(member, ref) if ref else []
-        keep = {ref} | {refof(a) for a in above}
+        keep = {refof(a) for a in above}
+        if ref and not self._open_is_gone(member, ref):   # the open record is never hidden, unless it is put aside (``is_gone``)
+            keep.add(ref)
 
         def shown(r):
             if refof(r) in keep:
@@ -5656,6 +5658,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 tree.append((d - 1, r))
         return {"label": rt.navigator["tops"], "type": rtype, "tops": tops, "top": top, "tree": tree, "open": keep,
                 "rows": rows}
+
+    def _open_is_gone(self, member: dict, ref: str) -> bool:
+        """Whether the record the navigator is opened on is put aside (``is_gone``): such a record is never listed or counted
+        in the tree, even on its own page."""
+        try:
+            rec = self.records.read(*ref.split("/", 1))
+        except Exception:  # noqa: BLE001 - not a record: nothing put aside
+            return False
+        return rec is not None and self.is_gone(rec)
 
     def _navigator_host(self, rt: schema.RecordType, hosts: list):
         """Which of the types that give a tree's tops gives them for a page of ``rt``. A tree may hold several families of
