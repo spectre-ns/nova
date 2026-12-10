@@ -1674,6 +1674,7 @@ const MD = (() => {
       if (c.nodeType !== 1) continue;
       const t = c.tagName;
       if (c.dataset && c.dataset.mention) { s += "[[" + c.dataset.mention.replace(/[\[\]\n]/g, "") + "]]"; continue; }
+      if (c.dataset && c.dataset.member) { s += "@" + c.dataset.member.replace(/[^a-z0-9_.-]/gi, ""); continue; }  // a member drawn from "@id", copied or pasted
       if (t === "BR") { s += "\n"; continue; }
       if (t === "SCRIPT" || t === "STYLE" || t === "TEMPLATE") continue;
       if (t === "CODE") { const x = c.textContent.replace(/[`\n]/g, ""); if (x) s += "`" + x + "`"; continue; }
@@ -2105,6 +2106,9 @@ function mdEditor(area) {
       if (mode === "visual") surface.focus(); else area.focus();
     }
   });
+  // "@" and a few letters offers the people the record may name (the live editor's own list, its script follows this one)
+  const mentionRef = area.dataset.mentionRef;
+  if (mentionRef && window.PH && window.PH.atPickerCE) { window.PH.atPickerCE(surface, mentionRef); window.PH.atPicker(area, mentionRef); }
   if (document.documentElement.dataset.editor === "markdown") setMode("source", true);
   try { document.execCommand("defaultParagraphSeparator", false, "p"); document.execCommand("styleWithCSS", false, false); } catch (err) { /* older browsers */ }
 }
@@ -3939,6 +3943,7 @@ LIVE_JS = r"""
 "use strict";
 const { MD, el, linkPicker, LINK_ASK, mentionHtml, freezeMentions, clampTripleClick } = window.PH || {};
 if (!MD) return;
+window.PH.atPicker = atPicker; window.PH.atPickerCE = atPickerCE;  // the page editor's text box uses the same @ list
 
 // ---- operations (nova/ot.py)
 const OT = (() => {
@@ -5341,7 +5346,7 @@ function atPickerCE(host, ref) {
   const id = "at-menu-" + (++atN);
   const menu = el("ul", { class: "live-menu at-menu at-float", role: "listbox", id, "aria-label": "Mention", hidden: true });
   const say = el("p", { class: "visually-hidden", "aria-live": "polite" });
-  document.body.append(menu, say);
+  (host.closest("dialog") || document.body).append(menu, say);  // (in a dialog, outside it the list could not be reached)
   let spot = null, idx = 0, rows = [], asked = 0;
   function close() { menu.hidden = true; spot = null; host.removeAttribute("aria-activedescendant"); }
   async function look() {

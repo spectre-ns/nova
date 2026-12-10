@@ -20,7 +20,9 @@ What it knows:
 
 Raw HTML is never passed through: every character of the text is escaped, and only the tags made here are emitted.
 A link to anything but http(s), mailto or a path is shown as text. The renderer does not look anything up: whoever
-calls it passes ``resolve(target) -> (href, words, exists) | None``, so that it shows only what the reader may see.
+calls it passes ``resolve(target) -> (href, words, exists) | None``, so that it shows only what the reader may see. A
+resolver may also carry ``member(id, plain) -> html | None``: each ``@id`` of a member in the text is then drawn as that
+member (the stored text is not changed).
 """
 
 from __future__ import annotations
@@ -38,6 +40,26 @@ _INLINE = re.compile(
     r"|(?P<strike>~~(?P<st>[^~\n]+?)~~)"
     r"|(?P<em>(?<![\w*])\*(?P<et>[^*\s][^*\n]*?)\*(?![\w*]))"
 )
+
+
+AT_MENTION = re.compile(r"(?<![\w@/])@([a-z0-9][a-z0-9_.-]*[a-z0-9])")  # "@id" of a member, as ``Mentions`` reads it
+
+
+def _words(s: str, resolve, in_link: bool = False) -> str:
+    """Plain text as HTML. A resolver that carries ``member`` (``resolve.member(id) -> html | None``, with plain words
+    when ``in_link``) has each ``@id`` of a member drawn as that member; an ``@`` of nobody stays as typed."""
+    at = getattr(resolve, "member", None)
+    if at is None or "@" not in s:
+        return _esc(s)
+    out, pos = [], 0
+    for m in AT_MENTION.finditer(s):
+        got = at(m.group(1), in_link)
+        if got is None:
+            continue
+        out += [_esc(s[pos:m.start()]), got]
+        pos = m.end()
+    out.append(_esc(s[pos:]))
+    return "".join(out)
 
 
 def mentions(text: str) -> list[tuple[str, str | None]]:
@@ -84,7 +106,7 @@ def inline(text: str, limit: int = 300) -> str:
 def _inline(s: str, resolve, in_link: bool = False) -> str:
     out, pos = [], 0
     for m in _INLINE.finditer(s):
-        out.append(_esc(s[pos:m.start()]))
+        out.append(_words(s[pos:m.start()], resolve, in_link))
         pos = m.end()
         if m.group("code"):
             out.append(f"<code>{_esc(m.group('code')[1:-1])}</code>")
@@ -117,7 +139,7 @@ def _inline(s: str, resolve, in_link: bool = False) -> str:
             out.append(f"<del>{_inline(m.group('st'), resolve, in_link)}</del>")
         else:
             out.append(f"<em>{_inline(m.group('et'), resolve, in_link)}</em>")
-    out.append(_esc(s[pos:]))
+    out.append(_words(s[pos:], resolve, in_link))
     return "".join(out)
 
 

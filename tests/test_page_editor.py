@@ -93,7 +93,7 @@ def _chrome():
     return None
 
 
-def _run_in_chrome(script: str) -> str:
+def _run_in_chrome(script: str, wait_ms: int = 0) -> str:  # wait_ms: let timers and fetches the script set run first
     exe = _chrome()
     if not exe:
         pytest.skip("no headless Chrome here")
@@ -108,6 +108,7 @@ def _run_in_chrome(script: str) -> str:
             env["LD_LIBRARY_PATH"] = os.environ["NOVA_TEST_CHROME_LIBS"]
         try:
             out = subprocess.run([exe, "--headless", "--disable-gpu", "--no-sandbox", f"--user-data-dir={tmp}/u",
+                                  *([f"--virtual-time-budget={wait_ms}"] if wait_ms else []),
                                   "--dump-dom", "file://" + path], capture_output=True, text=True, timeout=60, env=env)
         except (OSError, subprocess.TimeoutExpired) as exc:
             pytest.skip(f"Chrome did not run: {exc}")

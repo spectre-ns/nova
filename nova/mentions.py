@@ -40,7 +40,7 @@ Every step is on the track: ``mention.created``, ``mention.refused``, ``mention.
 
 from __future__ import annotations
 
-from . import filetext, visibility
+from . import filetext, markup, visibility
 
 import re
 import secrets
@@ -56,7 +56,7 @@ MENTION_SOURCE = acts_only_source(
     MENTION_WORKFLOW, "You were mentioned", "Someone named a member in a record's text or in a comment on it.",
     "look", "Read where you were mentioned")
 
-_AT = re.compile(r"(?<![\w@/])@([a-z0-9][a-z0-9_.-]*[a-z0-9])")
+_AT = markup.AT_MENTION
 
 
 def mentioned_ids(text: str) -> list[str]:
