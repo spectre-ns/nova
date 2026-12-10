@@ -189,20 +189,10 @@ box-shadow:inset 2px 0 0 var(--brand)}
 .subnav{border-right:1px solid var(--border);padding:16px 8px;position:sticky;top:56px;height:calc(100vh - 56px);
 overflow-y:auto;background:var(--bg)}
 .subnav .sec{font-size:12px;line-height:16px;font-weight:600;color:var(--subtlest);margin:12px 8px 4px;list-style:none}
-.subnav summary.sec{cursor:pointer}.subnav summary.sec::-webkit-details-marker{display:none}
-.subnav summary.sec::before{content:"\25B8";display:inline-block;width:14px}.subnav details.spaces[open]>summary.sec::before{content:"\25BE"}
 .subnav ul{list-style:none;margin:0;padding:0}.subnav ul ul{padding-left:14px}
-.subnav a{display:block;padding:4px 8px;border-radius:var(--radius-md);color:var(--subtle);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.subnav a:hover{background:var(--neutral);color:var(--fg);text-decoration:none}
-.subnav a[aria-current=page]{background:var(--selected,var(--neutral));color:var(--selected-fg,var(--brand));font-weight:600}
-.subnav a.top{font-weight:500;position:static;height:auto;display:block;border-bottom:0;background:none;padding:4px 8px}   /* not the top bar's .top */
-.subnav .pagetree li.branch{position:relative}.subnav .pagetree details{display:block}
-.subnav .pagetree details>summary{position:absolute;left:0;top:0;width:16px;padding:4px 0;cursor:pointer;
-color:var(--subtlest);list-style:none;text-align:center}
-.subnav .pagetree details>summary::-webkit-details-marker{display:none}
-.subnav .pagetree details>summary::before{content:"\25B8"}.subnav .pagetree details[open]>summary::before{content:"\25BE"}
-.subnav .pagetree a.branch,.subnav .pagetree a.leaf{margin-left:16px}
-.subnav .add{display:inline-block;margin:0 8px 8px;font-size:13px}
+.subnav a:not(.ot-name){display:block;padding:4px 8px;border-radius:var(--radius-md);color:var(--subtle);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.subnav a:not(.ot-name):hover{background:var(--neutral);color:var(--fg);text-decoration:none}
+.subnav a:not(.ot-name)[aria-current=page]{background:var(--selected,var(--neutral));color:var(--selected-fg,var(--brand));font-weight:600}
 .shell{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:calc(100vh - 56px)}
 .side{background:var(--header);border-right:1px solid var(--border);padding:16px 8px;position:sticky;top:56px;
 height:calc(100vh - 56px);overflow-y:auto}
@@ -8211,6 +8201,10 @@ COLS_CSS = r"""
 @media (min-width:901px){
   .shell{position:relative;grid-template-columns:var(--side-w,240px) minmax(0,1fr)}
   .shell.has-subnav{grid-template-columns:var(--side-w,240px) var(--nav-w,260px) minmax(0,1fr)}
+  /* the columns' backgrounds and edges run the whole height of the page, not only the height of the window */
+  .shell::before,.shell.has-subnav::after{content:"";position:absolute;top:0;bottom:0;pointer-events:none;border-right:1px solid var(--border)}
+  .shell::before{left:0;width:var(--side-w,240px);background:var(--header)}
+  .shell.has-subnav::after{left:var(--side-w,240px);width:var(--nav-w,260px)}
   .col-resizer{display:block;position:absolute;top:0;bottom:0;width:9px;z-index:6;cursor:col-resize;touch-action:none;
     outline:0;left:calc(var(--side-w,240px) - 5px)}
   .col-resizer[data-col=nav]{left:calc(var(--side-w,240px) + var(--nav-w,260px) - 5px)}

@@ -49,10 +49,49 @@ color:var(--subtle);font-size:11px;line-height:18px;font-weight:600;text-align:c
 @media (max-width:640px){
   .ot-bar{padding-left:12px}.otree .ot-top{padding:4px}
   .otree .ot-node>details>ul.ot-list{margin-left:11px;padding-left:4px}
-  .ot-row{padding-right:4px}.ot-name{padding:4px 2px}.ot-row .loz{display:none}
+  .ot-row{padding-right:4px}.ot-name{padding:4px 2px}.otree:not(.ot-nav) .ot-row .loz{display:none}
 }
+/* ---- the navigator beside a record page: the same tree in the narrow column (nova/web/records_pages.py navigator) */
+.subnav:has(.treenav){padding-top:0}
+.nav-bar{position:sticky;top:0;z-index:3;display:flex;align-items:flex-start;gap:4px;padding:12px 0 6px;background:var(--bg)}
+.nav-bar details.spaces{flex:1 1 0;min-width:0}
+.subnav .nav-bar summary.sec{display:flex;align-items:center;gap:4px;margin:0;padding:3px 4px 3px 0;min-height:28px;box-sizing:border-box;
+cursor:pointer;list-style:none;border-radius:var(--radius-sm);outline:none}
+.nav-bar summary.sec::-webkit-details-marker{display:none}
+.nav-bar summary.sec::before{content:"";flex:none;width:6px;height:6px;margin:0 7px 0 7px;box-sizing:border-box;
+border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);transition:transform .15s ease}
+.nav-bar details[open]>summary.sec::before{transform:rotate(45deg)}
+.nav-bar summary.sec:hover{color:var(--fg)}
+.nav-bar summary.sec:focus-visible{box-shadow:inset 0 0 0 2px var(--focus)}
+.nav-bar details.spaces[open]>.otree{max-height:50vh;overflow-y:auto}
+.nav-bar details.nav-new{flex:none}
+.nav-bar details.nav-new>summary.btn{height:28px;padding:0 8px;font-size:13px;white-space:nowrap}
+.subnav .nav-menu{right:0;left:auto;width:220px;min-width:0;padding:4px}
+.subnav .nav-menu li{list-style:none}
+.subnav .nav-menu .sec{margin:6px 8px 2px}
+.subnav .nav-menu a{white-space:nowrap}
+.otree.ot-nav{max-width:none;border:0;border-radius:0;background:transparent;overflow:visible}
+.ot-nav .ot-top{padding:0}
+.ot-nav .ot-top>.ot-node+.ot-node{margin-top:0}
+.otree.ot-nav .ot-node>details>ul.ot-list{margin-left:9px;padding-left:6px}
+.ot-nav .ot-row{min-height:30px;padding-right:4px}
+.ot-nav .ot-flat .ot-row,.ot-flat .ot-row{padding-left:6px}
+.ot-flat .ot-chev{display:none}
+.ot-nav .ot-name{padding:3px 4px}
+.ot-nav .ot-key{display:none;position:absolute;right:4px;top:50%;transform:translateY(-50%);padding:0 4px;border-radius:var(--radius-sm);
+background:var(--neutral);font-size:11px;line-height:16px;color:var(--subtle);font-weight:600}   /* over the end of the title, never taking its room */
+.ot-nav .ot-row.on .ot-key{background:var(--selected-bg);color:var(--selected-fg)}
+.ot-nav .ot-row:hover .ot-key,.ot-nav .ot-row:focus-within .ot-key{display:inline}
+.ot-nav .ot-row .loz{flex:none;width:8px;height:8px;margin:0 4px 0 0;padding:0;border-radius:50%;background:currentColor;
+overflow:hidden;font-size:0;line-height:0;color:var(--loz-default-fg)}   /* the state is a dot here: its words are in the tooltip and read aloud */
+.ot-nav .ot-row .loz.inprogress{color:var(--loz-inprogress-fg)}.ot-nav .ot-row .loz.success{color:var(--loz-success-fg)}
+.ot-nav .ot-row .loz.removed{color:var(--loz-removed-fg)}.ot-nav .ot-row .loz.moved{color:var(--loz-moved-fg)}
+.ot-nav .ot-row .loz.new{color:var(--loz-new-fg)}
+.ot-nav .ot-row .ot-name+.loz{margin-left:auto}
+.nav-none{margin:4px 8px;font-size:13px}
+.subnav .ot-nav a.ot-name{color:var(--fg);padding:3px 4px}
 .ot-still .ot-chev::before{transition:none}
-@media (prefers-reduced-motion:reduce){.ot-chev::before{transition:none}}
+@media (prefers-reduced-motion:reduce){.ot-chev::before,.nav-bar summary.sec::before{transition:none}}
 """
 
 OUTLINE_JS = r"""
@@ -82,11 +121,11 @@ OUTLINE_JS = r"""
     }));
     const links = () => Array.from(tree.querySelectorAll("a.ot-name"));
     const shown = (a) => {
-      for (let d = a.closest("ul").closest("details"); d; d = d.parentElement.closest("details")) if (!d.open) return false;
+      for (let d = a.closest("ul").closest("details[data-id]"); d; d = d.parentElement.closest("details[data-id]")) if (!d.open) return false;
       return true;
     };
     const detail = (a) => { const li = a.closest("li"); return li && li.firstElementChild && li.firstElementChild.tagName === "DETAILS" ? li.firstElementChild : null; };
-    const parentLink = (a) => { const d = a.closest("ul").closest("details"); return d ? d.querySelector("a.ot-name") : null; };
+    const parentLink = (a) => { const d = a.closest("ul").closest("details[data-id]"); return d ? d.querySelector("a.ot-name") : null; };
     let stop = tree.querySelector("a.ot-name[aria-current]") || tree.querySelector("a.ot-name");
     const mark = (a) => { if (stop) stop.tabIndex = -1; stop = a; if (a) a.tabIndex = 0; };
     function fit() {   // the tab stop is on a link that can be seen
@@ -96,6 +135,11 @@ OUTLINE_JS = r"""
       if (stop) stop.tabIndex = 0;
     }
     fit();
+    const here = tree.querySelector("a.ot-name[aria-current]"), box = here && tree.closest(".subnav");
+    if (box) {   // a column beside a record: the current record is in view, in the column only (never the page)
+      const r = here.getBoundingClientRect(), b = box.getBoundingClientRect();
+      if (r.top < b.top + 56 || r.bottom > b.bottom - 16) box.scrollTop += r.top - b.top - box.clientHeight / 3;
+    }
     requestAnimationFrame(() => requestAnimationFrame(() => tree.classList.remove("ot-still")));   // what was restored does not animate
     tree.addEventListener("toggle", fit, true);
     tree.addEventListener("focusin", (ev) => { if (ev.target.matches && ev.target.matches("a.ot-name")) mark(ev.target); });
@@ -115,7 +159,15 @@ OUTLINE_JS = r"""
       if (to) to.focus();
     });
   }
-  function start() { document.querySelectorAll(".otree").forEach(init); }
+  function menus() {   // the "+ New" menu of the column beside a record closes on a choice, an outside click or Escape
+    const open = () => Array.from(document.querySelectorAll("details.nav-new[open]"));
+    document.addEventListener("click", (ev) => { open().forEach((d) => { if (!d.contains(ev.target) || ev.target.closest("a")) d.open = false; }); });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Escape") return;
+      open().forEach((d) => { d.open = false; const s = d.querySelector("summary"); if (s) s.focus(); });
+    });
+  }
+  function start() { document.querySelectorAll(".otree").forEach(init); menus(); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 })();
 """
