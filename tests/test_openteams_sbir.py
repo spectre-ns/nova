@@ -2116,22 +2116,22 @@ def status_of_work(web, h, who, ref):
 
 
 def test_the_status_follows_the_record_through_the_moves_the_workflow_makes_itself(firm, web):
-    """A stop only the run keeps ("To keep or drop": the record's status does not take it) is told while the run is
+    """A stop only the run keeps ("To keep or drop": the record's status does not take it) is told, after the status, while the run is
     there, and no longer once an automation has moved the record on: the lozenge beside the key, and Your work's Status."""
     proposed(firm)
     ref = pref(firm, "DEMO-C01-01")
     page = lambda who: call(web, "GET", f"/records/{ref}", token(firm, who))[1]
-    assert lozenges(page("ethan"))[0] == "To keep or drop"                       # a stop the run keeps
-    assert status_of_work(web, firm, "ethan", ref) == ["To keep or drop"]          # told in Your work as on the page
+    assert lozenges(page("ethan"))[0] == "Draft · To keep or drop"                       # a stop the run keeps
+    assert status_of_work(web, firm, "ethan", ref) == ["Draft · To keep or drop"]          # told in Your work as on the page
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "read", "keep")                    # an automation moves it on
     assert read(firm, ref)["status"] == "draft"
-    assert lozenges(page("ethan"))[0] == "SME review"                             # not the stop the run left
-    assert status_of_work(web, firm, "ethan", ref) == ["SME review"]
+    assert lozenges(page("ethan"))[0] == "Draft · SME review"                             # not the stop the run left
+    assert status_of_work(web, firm, "ethan", ref) == ["Draft · SME review"]
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "sme", "to-management", assign={"openteams-sbir-proposal/manage": "daniel"})
-    assert lozenges(page("daniel"))[0] == "Management review" and read(firm, ref)["status"] == "review"
-    assert status_of_work(web, firm, "daniel", ref) == ["Management review"]
+    assert lozenges(page("daniel"))[0] == "In review · Management review" and read(firm, ref)["status"] == "review"
+    assert status_of_work(web, firm, "daniel", ref) == ["In review · Management review"]
     decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-1")
-    assert lozenges(page("ethan"))[0] == "Submitted"
+    assert lozenges(page("ethan"))[0] == "Released · Submitted"
 
 
 def _strip_now(page: str) -> str:
@@ -2147,11 +2147,11 @@ def test_the_strip_rings_the_stop_the_badge_names_while_a_person_keeps_or_drops_
     ref = pref(firm, "DEMO-C01-01")
     page = lambda who: call(web, "GET", f"/records/{ref}", token(firm, who))[1]
     got = page("ethan")
-    assert read(firm, ref)["status"] == "draft" and lozenges(got)[0] == "To keep or drop"
-    assert _strip_now(got) == "To keep or drop"
+    assert read(firm, ref)["status"] == "draft" and lozenges(got)[0] == "Draft · To keep or drop"
+    assert _strip_now(got) == "Draft · To keep or drop"
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "read", "keep")                    # the record moves on: both say it
     got = page("ethan")
-    assert lozenges(got)[0] == "SME review" and _strip_now(got) == "SME review"
+    assert lozenges(got)[0] == "Draft · SME review" and _strip_now(got) == "Draft · SME review"
 
 
 def test_the_tree_row_of_a_batch_says_the_stop_its_page_does_while_the_lead_keeps_or_drops_the_review(firm, web):
@@ -2164,18 +2164,18 @@ def test_the_tree_row_of_a_batch_says_the_stop_its_page_does_while_the_lead_keep
         mine = [x for x in rows if f'>{html.escape(title)}</span>' in x]
         assert mine, "the batch has a row in the tree"
         return re.findall(r'<span class="loz[^"]*">([^<]*)</span>', mine[0])
-    assert read(firm, ref)["status"] != "assigning" and row() == ["To keep or drop"]
+    assert read(firm, ref)["status"] != "assigning" and row() == ["Draft · To keep or drop"]
     decide(firm, "priya", ref, "openteams-sbir-batch", "look", "keep")
-    assert row() == ["Assigning topics"]
+    assert row() == ["Draft · Assigning topics"]
 
 
 def test_the_batch_strip_rings_the_stop_the_badge_names_while_the_lead_keeps_or_drops_the_review(firm, web):
     ref = reviewed(firm)
     page = lambda: call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]
-    assert read(firm, ref)["status"] != "assigning" and lozenges(page())[0] == "To keep or drop"
-    assert _strip_now(page()) == "To keep or drop"
+    assert read(firm, ref)["status"] != "assigning" and lozenges(page())[0] == "Draft · To keep or drop"
+    assert _strip_now(page()) == "Draft · To keep or drop"
     decide(firm, "priya", ref, "openteams-sbir-batch", "look", "keep")
-    assert lozenges(page())[0] == "Assigning topics" and _strip_now(page()) == "Assigning topics"
+    assert lozenges(page())[0] == "Draft · Assigning topics" and _strip_now(page()) == "Draft · Assigning topics"
 
 
 def test_the_batch_page_hides_the_collectors_bookkeeping_until_a_read_has_failed(firm, web, monkeypatch):
@@ -2205,11 +2205,95 @@ def test_a_collected_batch_page_shows_the_month_and_the_narrowing_but_not_the_bo
 
 def test_the_batch_status_is_told_the_same_way(firm, web):
     ref = reviewed(firm)
-    assert lozenges(call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1])[0] == "To keep or drop"
-    assert status_of_work(web, firm, "priya", ref) == ["To keep or drop"]
+    assert lozenges(call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1])[0] == "Draft · To keep or drop"
+    assert status_of_work(web, firm, "priya", ref) == ["Draft · To keep or drop"]
     decide(firm, "priya", ref, "openteams-sbir-batch", "look", "keep")
-    assert lozenges(call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1])[0] == "Assigning topics"
-    assert status_of_work(web, firm, "priya", ref) == ["Assigning topics"]
+    assert lozenges(call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1])[0] == "Draft · Assigning topics"
+    assert status_of_work(web, firm, "priya", ref) == ["Draft · Assigning topics"]
+
+
+def _strip_next(page: str) -> list[str]:
+    """The words of the states the workflow strip offers under Next."""
+    strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
+    nxt = strip.split('class="wfs-next"', 1)[1].split("</ul>", 1)[0] if 'class="wfs-next"' in strip else ""
+    return re.findall(r'<span class="loz[^"]*">([^<]*)</span>', nxt)
+
+
+def _board(web, h, who, view):
+    """A board's columns (``data-col``) and, by card, where it may be moved (``data-moves``)."""
+    page = call(web, "GET", f"/views/{view}", token(h, who))[1]
+    cols = re.findall(r'<section[^>]*\bdata-col="([^"]+)"', page)
+    moves = {k: json.loads(html.unescape(m)) for k, m in re.findall(r'data-card="([^"]+)" data-moves="([^"]*)"', page)}
+    return cols, moves
+
+
+def test_a_released_batch_and_proposal_offer_no_move_their_kind_never_makes_on_the_page_or_the_board(firm, web):
+    """A kind narrows the document's moves (``lifecycle.transition`` by label): a batch is never sent for review,
+    revised, discarded or proposed for superseding, a proposal never revised, released with a package or proposed for
+    superseding. So no page, card or line offers them, and the line under a released record's status says it is kept."""
+    moves = lambda t: {x["label"] for x in firm.record_type(t).lifecycle["transition"]}       # noqa: E731
+    assert not moves("SbirBatch") & {"Send for review", "Revise", "Discard draft", "Propose superseding it"}
+    assert not moves("SbirProposal") & {"Revise", "Release with its package", "Propose superseding it"}
+    assert next(t for t in firm.record_type("SbirProposal").lifecycle["transition"]
+                if t["label"] == "Discard draft")["by"] == "workflow"               # a withdrawal, which asks why
+    assert {"Send for review", "Revise", "Propose superseding it"} <= moves("Document")    # the document keeps them
+    batch = proposed(firm, ("DEMO-C01-01",), ("ethan",))
+    prop = to_management(firm, "DEMO-C01-01")
+    decide(firm, "daniel", prop, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-1")
+    for ref, who in ((batch, "priya"), (prop, "ethan"), (prop, "priya")):
+        assert read(firm, ref)["status"] == "released"
+        page = call(web, "GET", f"/records/{ref}", token(firm, who))[1]
+        assert "Revise" not in page and "Propose superseding" not in page and "superseding" not in page, (ref, who)
+        assert "is not edited. It is kept as it is." in page, (ref, who)
+        rt = firm.record_type(ref.split("/")[0])
+        assert not [o for o in firm.move_options(firm.member(who), rt, ref, read(firm, ref)) if o["why"] is None]
+    for view, ref in (("openteams-sbir-batches", batch), ("openteams-sbir-proposals", prop)):
+        cols, cards = _board(web, firm, "priya", view)
+        assert not [m for k, m in cards.items() if ref.split("/")[1] in k], view   # its card is moved nowhere
+
+
+def test_a_batch_names_next_only_the_state_its_work_reaches_and_its_board_has_no_column_it_never_takes(firm, web):
+    """The batch goes from draft to released by its own workflow, never to review: the strip's Next and the board's
+    columns say only that (a board keeps the column a new card starts in, with no card there)."""
+    from nova import views as viewmod
+    ref = reviewed(firm)
+    page = call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]
+    assert read(firm, ref)["status"] == "draft" and _strip_next(page) == ["Released"]
+    assert "by its workflow" in page.split('class="wfs-next"', 1)[1].split("</ul>", 1)[0]
+    rt = firm.record_type("SbirBatch")
+    assert viewmod.card_states(firm, rt, []) == ["draft", "released"]
+    assert viewmod.card_states(firm, rt, [read(firm, ref)]) == ["draft", "released"]
+    assert _board(web, firm, "priya", "openteams-sbir-batches")[0] == ["draft", "released"]
+    assert viewmod.card_states(firm, firm.record_type("SbirProposal"), []) == ["draft", "review", "released", "discarded"]
+
+
+def test_the_header_says_the_status_with_the_stop_and_the_outcome_and_the_locked_line_says_the_status_s_words(firm, web):
+    """Where a kind's workflow names a state in its own words (Management review, Submitted), the status's own words lead
+    (In review, Released); a stop only the run keeps comes after the status (Draft · SME review); and the answer the
+    agency gave, a stop the record's status does not take, is told on the header, the strip and the list once recorded."""
+    proposed(firm)
+    ref = to_management(firm, "DEMO-C01-01")
+    page = lambda who: call(web, "GET", f"/records/{ref}", token(firm, who))[1]                # noqa: E731
+    got = page("daniel")
+    assert lozenges(got)[0] == "In review · Management review"
+    assert "that is <b>In review</b> is not edited." in got and "Management review</b>" not in got
+    assert firm.record_type("SbirProposal").status_label("review") == "In review"
+    assert firm.record_type("SbirProposal").state_label("review") == "Management review"   # the workflow's words stay
+    assert firm.record_type("Document").status_label("review") == firm.record_type("Document").state_label("review")
+    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-1")
+    assert lozenges(page("ethan"))[0] == "Released · Submitted"
+    decide(firm, "ethan", ref, "openteams-sbir-proposal", "answer", "accept", result_on="2027-02-01")
+    assert read(firm, ref)["status"] == "released" and read(firm, ref)["result"] == "selected"
+    got = page("ethan")
+    assert lozenges(got)[0] == "Released · Selected for award" and _strip_now(got) == "Released · Selected for award"
+    listed = call(web, "GET", "/records/SbirProposal?as=list", token(firm, "ethan"))[1]
+    title = html.escape(firm.title(read(firm, ref)))
+    row = next(r.split("</tr>", 1)[0] for r in listed.split("<tr")[1:] if f">{title}</a>" in r)
+    assert lozenges(row) == ["Released · Selected for award"]                     # the list row, as the page says it
+    tree = next(r.split("</summary>")[0] for r in listed.split('class="ot-row')[1:] if f">{title}</span>" in r)
+    assert lozenges(tree) == ["Released · Selected for award"]                    # and the tree beside it
+    other = pref(firm, "DEMO-N02-01")                                              # still at its first stop
+    assert lozenges(call(web, "GET", f"/records/{other}", token(firm, "chloe"))[1])[0] == "Draft · To keep or drop"
 
 
 def test_a_decision_s_dialog_tells_what_follows_from_where_the_record_is_and_no_further_back(firm, web):

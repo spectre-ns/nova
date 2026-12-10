@@ -2329,12 +2329,14 @@ class RecordPages:
         return self.TONE_CLASS[declared] if declared else self._state_tone(v, rt)
 
     def _state_loz(self, st, rt=None) -> str:
-        """A status lozenge, in words (the lifecycle's label for it), in its state's tone."""
+        """A status lozenge, in words (the lifecycle's label for it), in its state's tone. Where a kind's workflow
+        names the state in words of its own, the status's own words lead (``In review · Management review``)."""
         if st is None:
             return ""
         tone = self._state_tone(st, rt)
         words = rt.state_label(st) if rt is not None else schema.state_words(st)
-        return f'<span class="loz {tone}">{e(words)}</span>'
+        status = rt.status_label(st) if isinstance(rt, schema.RecordType) else words
+        return f'<span class="loz {tone}">{e(status if status == words else f"{status} · {words}")}</span>'
 
     @staticmethod
     def _group_words(rt, w, k) -> str:
@@ -3058,7 +3060,7 @@ class RecordPages:
                        f'{e(urllib.parse.quote(ref, safe=""))}" data-modal>Reverse it</a>'
                        if rt.reverses and rt.is_final(st) and self._may_create(me, rtype) else "")
             notes.append(f'<div class="flash info"><p>{e(a_an(rt.label)[0].upper() + a_an(rt.label)[1:])} that is '
-                         f'<b>{e(rt.state_label(st))}</b> is '
+                         f'<b>{e(rt.status_label(st))}</b> is '
                          + ("final: nothing changes it." + (" A record that reverses it corrects it." if rt.reverses
                                                             else "")
                             if rt.is_final(st) else "closing a period: a signed move reopens it.")
@@ -3066,7 +3068,7 @@ class RecordPages:
         elif locked and not editing:  # what really changes it: a move that reopens it, not one that only moves it on
             how = schema.reopened_words(rt, st)
             notes.append(f'<div class="flash info"><p>{e(a_an(rt.label)[0].upper() + a_an(rt.label)[1:])} that is '
-                         f'<b>{e(rt.state_label(st))}</b> is not edited. {e(how)}</p></div>')
+                         f'<b>{e(rt.status_label(st))}</b> is not edited. {e(how)}</p></div>')  # the status's words
         said = hub.package_words(me, ref, hub.records.read(rtype, rid) or rec, rt) if not editing else None  # the package it is in, or what it holds
         if said:
             notes.append(f'<div class="flash info"><p>{e(said)}</p></div>')

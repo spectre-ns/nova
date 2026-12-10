@@ -54,10 +54,11 @@ class RecordWork:
         """The running work walking this record (its ``record``), each with the workflow the member sees it by."""
         return [(run, wf) for run, wf in self.open_runs(me, ref) if run.get("record") == ref]
 
-    def stop_loz(self, run: dict, wf, rt) -> str | None:
+    def stop_loz(self, run: dict, wf, rt, st=None) -> str | None:
         """The lozenge of the stop a record's own workflow keeps where the record's state field has no value for it
         (a decision stop where a person reads an agent's draft): where the run is, as the record's page says the
-        record is. None when the run is at a state of the record (its own state field says it) or at none."""
+        record is, after the record's status ``st`` when it is given (``Draft · SME review``: the status is never
+        hidden by the stop). None when the run is at a state of the record (its own state field says it) or at none."""
         at = run.get("at")
         if not at or rt is None or not rt.lifecycle or wf.id not in self.hub.own_workflows(rt) or at in rt.states():
             return None
@@ -65,12 +66,39 @@ class RecordWork:
         if here is None:
             return None
         tone = self.TONE_CLASS.get(here.get("tone") or "", "default")
-        return f'<span class="loz {tone}">{e(here.get("label") or at)}</span>'
+        words = here.get("label") or at
+        status = rt.status_label(st) if st is not None and st in rt.states() else None
+        return f'<span class="loz {tone}">{e(f"{status} · {words}" if status and status != words else words)}</span>'
+
+    def ended_loz(self, run: dict, wf, rt, st) -> str | None:
+        """The lozenge of the stop a record's own workflow ended at, when that stop is no state of the record (an
+        outcome its work wrote down: Selected for award) and the record is still in the state the edge into it left
+        (``Released · Selected for award``), as ``stop_loz`` says a stop. None for work that did not complete there,
+        or a record moved on since."""
+        at = run.get("at")
+        if run.get("status") != "completed" or not at or st is None:
+            return None
+        if not any(x.get("from") == st and at in (x.get("lands") or ()) for x in wf.shape["edges"]):
+            return None
+        return self.stop_loz(run, wf, rt, st)
+
+    def _ended_stop(self, me, ref: str, rt, st) -> str | None:
+        """``ended_loz`` of the record's newest work of its own workflows, when that work is done (none runs now)."""
+        viewer = Viewer(self.hub, me)
+        own = self.hub.own_workflows(rt)
+        for run in self.hub.db.runs.find({"record": ref}, sort=[("created_at", -1)], limit=20):
+            run = dict(run, id=run.get("id") or run.get("_id"))
+            wf = viewer.workflow_of_run(run["id"])
+            if wf is None or wf.id not in own:
+                continue
+            return self.ended_loz(run, wf, rt, st)
+        return None
 
     def stop_lozenges(self, me, recs) -> dict[str, str]:
         """The stop lozenge (``stop_loz``) of each of ``recs`` whose own workflow's run waits at a stop that is not one
         of its states, by reference, as the record's page says it, for the rows of a tree or a list. What the member
-        sees is what ``own_runs`` gives (the record is in their reach; the run's workflow is one they may see). Cheap:
+        sees is what ``own_runs`` gives (the record is in their reach; the run's workflow is one they may see). A
+        record whose own work ended at such a stop (an outcome) says it as its page does (``ended_loz``). Cheap:
         the types that have such a stop are worked out once; only their records' runs are read, in one query."""
         hub, kinds = self.hub, {}
         refs: dict[str, tuple[dict, object]] = {}
@@ -85,19 +113,28 @@ class RecordWork:
             return {}
         viewer = Viewer(hub, me)
         out: dict[str, str] = {}
-        for run in self._running_on(list(refs), me):
+        told: set[str] = set()  # each record by its newest work of its own workflows (cancelled work: nothing)
+        for run in self._running_on(list(refs), me, ended=True):
             ref = run.get("record")
-            if ref not in refs:
+            if ref not in refs or ref in told:
                 continue
             wf = viewer.workflow_of_run(run["id"])
-            if wf is not None and (loz := self.stop_loz(run, wf, refs[ref][1])):
+            rec, rt = refs[ref]
+            if wf is None or wf.id not in hub.own_workflows(rt):
+                continue
+            told.add(ref)
+            st = schema.first(rec, rt.lifecycle["path"])
+            loz = self.stop_loz(run, wf, rt, st) if run["status"] == "running" else self.ended_loz(run, wf, rt, st)
+            if loz:
                 out[ref] = loz
         return out
 
-    def _running_on(self, refs: list[str], me) -> list[dict]:
-        """The running runs about these records (newest first) that ``me`` reaches, in one read of the store."""
+    def _running_on(self, refs: list[str], me, *, ended: bool = False) -> list[dict]:
+        """The running runs about these records (newest first) that ``me`` reaches, in one read of the store; with
+        ``ended``, those that ended too (whatever ended them)."""
         reach = self.hub.reach(me)
-        rows = self.hub.db.runs.find({"status": "running", "record": {"$in": refs}}, sort=[("created_at", -1)])
+        flt = {"record": {"$in": refs}} if ended else {"status": "running", "record": {"$in": refs}}
+        rows = self.hub.db.runs.find(flt, sort=[("created_at", -1)])
         return [dict(r, id=r.get("id") or r.get("_id")) for r in rows
                 if reach.sees_all or not reach.keeps_from(r["record"])]
 
@@ -159,7 +196,7 @@ class RecordWork:
                 # record's status, which only the type's own workflow says
                 status.append(f'<span class="rs-item" title="{e(wf.title)}"><span class="muted">{e(wf.title)}:</span> '
                               f'<b>{e(here.get("label") or run["at"])}</b></span>')
-            elif here and status and rt.lifecycle and (stop := self.stop_loz(run, wf, rt)):  # a stop only the run keeps
+            elif here and status and rt.lifecycle and (stop := self.stop_loz(run, wf, rt, st)):  # a stop only the run keeps
                 status[0] = stopped = stop
             n = self._pass_number(run)
             if n > 1:  # walked again: in words, and how the time before ended
@@ -264,6 +301,9 @@ class RecordWork:
                                 f'<input type="hidden" name="_back" value="{e(back)}"><label>Why it is cancelled '
                                 f'<input name="reason" required></label> <button class="danger">Cancel this work'
                                 f'</button></form></details>')
+        if stopped is None and status and rt is not None and rt.lifecycle and self._has_outside_stop(rt):
+            if (ended := self._ended_stop(me, ref, rt, st)):  # its work ended at an outcome the status does not take
+                status[0] = stopped = ended
         for m in screen["may_not"]:  # a refusal that leads with what cannot be done is said as the dialog says it
             quiet.append(f"<li>{e(m['why'])}</li>" if m["why"].startswith("Can't ")
                          else f"<li><b>{e(m['label'])}</b>: {e(m['why'])}</li>")

@@ -367,7 +367,8 @@ class CatalogMixin:
         says: its active version's edges are the type's moves by the workflow (each from the state it leaves to
         every state it can land in, each in its own words, so two edges between the same states are two moves; the
         entry from any state; the type's own move in an edge's words is that edge's, and says so: ``edge``), and its
-        states' labels and tones are the type's.
+        states' labels and tones are the type's. A kind (a type under another with the same states) keeps its family's
+        words for a state its workflow names otherwise (``statuses``: ``RecordType.status_label``).
         The type says which values its state field takes, the moves people make by hand and where a record goes
         when its work is cancelled (``abandoned``); the workflow, the rest."""
         wf = self._own_workflow(rt)
@@ -431,6 +432,13 @@ class CatalogMixin:
             if frm:  # named by its target's words, as its workflow has them
                 moves.append({**t, "from": frm, "label": labels.get(t["to"]) or t["label"]})
         edge_moves(wf.shape["start"])
+        # a kind's workflow may name a state of its family's in its own words (a proposal's Management review is a
+        # document In review): the status keeps its family's words, said beside them (``RecordType.status_label``)
+        family = self.record_type(rt.chain[1][0]) if len(rt.chain) > 1 and rt.chain[1][0] != rt.id else None
+        if family is not None and family.lifecycle and family.states() == states:
+            named = {st["id"] for st in wf.shape["states"] if st.get("label")}  # in the kind's workflow's own words
+            lc["statuses"] = {s: family.status_label(s) for s in states
+                              if s in named and family.status_label(s) != labels.get(s)}
         lc.update(transition=moves, labels=labels, tones=tones,
                   # a workflow starting on the record again (its entry) is no way back into use
                   revising=schema.revising_states(states, [t for t in moves if not t.get("entry")], lc.get("in_use"),

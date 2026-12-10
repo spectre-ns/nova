@@ -592,6 +592,57 @@ def test_a_type_under_another_narrows_and_never_changes_it(src, want):
     assert any(want in p for p in under_problems(src)), under_problems(src)
 
 
+SHELF = PARENT.replace(STATUS.replace("draft", "open").replace("final", "shut"), (
+    '[[field]]\nname = "status"\ntype = "choice"\nchoices = ["open", "review", "shut", "gone"]\n'
+    '[lifecycle]\nfield = "status"\ninitial = "open"\ngone = ["gone"]\nabandoned = { review = "open" }\n'
+    '[[lifecycle.transition]]\nfrom = ["open"]\nto = "review"\nlabel = "Send for review"\n'
+    '[[lifecycle.transition]]\nfrom = ["review"]\nto = "shut"\nlabel = "Close"\nby = "workflow"\n'
+    '[[lifecycle.transition]]\nfrom = ["review", "shut"]\nto = "open"\nlabel = "Reopen"\n'
+    '[[lifecycle.transition]]\nfrom = ["open"]\nto = "gone"\nlabel = "Throw away"\n'))
+
+
+def shelf_kind(src: str) -> schema.RecordType:
+    return schema.parse(UNDER + src, parent=schema.parse(SHELF))
+
+
+def moves_of(rt) -> list[tuple]:
+    return [(t["label"], t["from"], t["to"], t["by"]) for t in rt.lifecycle["transition"] if not t.get("abandon")]
+
+
+def test_a_kind_narrows_its_parent_s_moves_by_their_labels_and_its_states_and_words_stay_the_parent_s():
+    """A kind whose records never make one of its family's moves drops it, so nothing offers it; one only its
+    workflow makes is left to it; one made from fewer states says which. Named by the labels the parent's page gives."""
+    parent = schema.parse(SHELF)
+    rt = shelf_kind('[lifecycle]\ntransition = [{ label = "Reopen", from = ["shut"] }, '
+                    '{ label = "Throw away", by = "workflow" }, { label = "Send for review", drop = true }]\n'
+                    'abandoned = { open = "open" }\n')
+    assert moves_of(rt) == [("Close", ["review"], "shut", "workflow"), ("Reopen", ["shut"], "open", "anyone"),
+                            ("Throw away", ["open"], "gone", "workflow")]
+    assert rt.lifecycle["states"] == parent.lifecycle["states"] and rt.lifecycle["initial"] == "open"
+    assert rt.lifecycle["abandoned"] == {"review": "open", "open": "open"}       # the parent's, and the one it adds
+    assert len(moves_of(parent)) == 4                                               # the parent is as it was
+    dropped = shelf_kind('[lifecycle]\ntransition = [{ label = "Reopen", drop = true }]\n')
+    assert "open" not in [t["to"] for t in dropped.lifecycle["transition"] if not t.get("abandon")]
+
+
+@pytest.mark.parametrize("src, want", [
+    ('[lifecycle]\ntransition = [{ label = "Revise", drop = true }]\n', "Kit has no move of that name ('Send for review'"),
+    ('[lifecycle]\ntransition = [{ label = "Close", to = "gone" }]\n', "never changes its to"),
+    ('[lifecycle]\ntransition = [{ label = "Close", drop = false }]\n', "drop is true"),
+    ('[lifecycle]\ntransition = [{ label = "Close", by = "anyone" }]\n', "never a move made by more"),
+    ('[lifecycle]\ntransition = [{ label = "Reopen", from = ["open"] }]\n', "from is some of the states"),
+    ('[lifecycle]\ntransition = [{ label = "Close", drop = true }]\nabandoned = { review = "review" }\n',
+     "'review' is Kit's"),
+    ('[lifecycle]\ntransition = [{ label = "Send for review", by = "workflow" }, { label = "Throw away", drop = true }]\n',
+     'only workflows move a record out of "open"'),
+    ('[lifecycle]\ninitial = "review"\n', "lifecycle is Kit's"),               # more than its moves: still the parent's
+])
+def test_a_kind_narrows_its_parent_s_moves_and_never_changes_or_widens_them(src, want):
+    with pytest.raises(DefinitionError) as e:
+        shelf_kind(src)
+    assert any(want in p for p in e.value.problems), e.value.problems
+
+
 def test_narrowing_a_field_keeps_what_it_does_not_say():
     """A field named again gives only what it changes: the rest is its parent's. Fewer choices keep their labels and
     their tones."""

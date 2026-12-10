@@ -29,6 +29,31 @@
     "id": "openteams-sbir-proposal",
     "when": "record.status == 'draft'"
   },
+  "lifecycle": {
+    "remark": [
+      "A document's moves a proposal never makes, so its page and boards never offer or name them: it is released only when management",
+      "submits it (its workflow's edge from review), never with a package, revised or proposed for superseding; it is discarded only by its",
+      "workflow's withdrawal, which asks why (the check below refuses the rest too)."
+    ],
+    "transition": [
+      {
+        "label": "Revise",
+        "drop": true
+      },
+      {
+        "label": "Release with its package",
+        "drop": true
+      },
+      {
+        "label": "Propose superseding it",
+        "drop": true
+      },
+      {
+        "label": "Discard draft",
+        "by": "workflow"
+      }
+    ]
+  },
   "summary": "A proposal for one SBIR topic: its application, SME and management review, submission and the agency's answer.",
   "check": [
     {

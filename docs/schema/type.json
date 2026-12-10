@@ -210,6 +210,9 @@
               "check": {},
               "comment": {},
               "confirm": {},
+              "drop": {
+                "type": "boolean"
+              },
               "from": {
                 "type": [
                   "string",

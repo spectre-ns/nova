@@ -586,6 +586,7 @@ def card_states(hub, rt, cards, scope: dict | None = None) -> list[str]:
     if not by_flow:
         by_flow[(rt.workflow or {}).get("id")] = rt  # no card (or one workflow for all): the type's own
     keep = {str(v) for v in (_value(r, lc["path"]) for r in cards) if v}
+    keep |= {s for s in (lc.get("initial"), *(lc.get("starts") or [])) if s}  # where a new card starts
     walked = False
     for trt in by_flow.values():
         wf = hub._own_workflow(trt)

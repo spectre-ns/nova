@@ -53,7 +53,9 @@ def _prose(*names: str) -> dict:
 # ------------------------------------------------------------------------------------------------ the record type
 def _type() -> dict:
     k = schema.KEYS
-    transition = _table(k["transition"], {"from": {"type": ["string", "array"]}, "label": TEXT}, closed=True)
+    # ``drop``: a type under another drops one of its parent's moves (``schema._lifecycle_narrowed``)
+    transition = _table(k["transition"], {"from": {"type": ["string", "array"]}, "label": TEXT,
+                                          "drop": {"type": "boolean"}}, closed=True)
     lifecycle = _table(k["lifecycle"], {"transition": _list(transition), "final": _list({"type": "string"}),
                                         "gone": _list({"type": "string"}),
                                         "states": _list({"type": "string"}), "labels": {"type": "object"},

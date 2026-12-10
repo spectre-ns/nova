@@ -855,6 +855,12 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   `covers`, `package`, `period`, `closing`, `members`, `access`, `part_of`, `hidden`, `parent`, `consent`, `booking`, `standard`, `strict`,
   `subject`, `active`, `date`, `flag` and `version` are the parent's; saying another is refused. A signature or link meaning what
   one of the parent's means is refused.
+- **Its lifecycle's moves may be narrowed.** A kind whose records never make one of the parent's moves says so in a
+  `lifecycle` of only `transition` (and `abandoned`): each row names a parent's move by its label and drops it
+  (`{"label": "Revise", "drop": true}`), leaves it to the workflow (`"by": "workflow"`) or makes it from fewer states
+  (`"from"`). Its pages, boards and the strip's Next then never offer or name it. A state only its workflow leaves once
+  its moves by hand are dropped says where cancelled work leaves it (`"abandoned": {"draft": "draft"}`). The states,
+  locks and words stay the parent's.
 - **Its owner is inherited and may be narrowed.** `"owner": "..."` (a type or a list) is its parent's unless it names some of
   the parent's owners (a subset), never others; its `owned_by` reference narrows with it.
   A family may make its owners its tree (`"parent": "owned_by"` on the type that every kind of the family extends): an epic's stories and

@@ -1625,10 +1625,10 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         about = self._about_state(me, item, reach) if item["kind"] != "hold" else None
         if about is None:
             return self._item_loz(item)
-        stop = self._run_stop_loz(item, about[0])
+        stop = self._run_stop_loz(item, about[0], about[1])
         return stop or self._state_loz(about[1], about[0])
 
-    def _run_stop_loz(self, item, rt) -> str | None:
+    def _run_stop_loz(self, item, rt, st=None) -> str | None:
         """The stop its record's own workflow keeps, when the work's run is at one (``stop_loz``): the same words the
         record's page gives the record, not the state of its field, which a stop of the run's does not change."""
         run = self.hub.db.runs.get(item["run_id"]) if item.get("run_id") else None
@@ -1638,7 +1638,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
         except Exception:  # noqa: BLE001 - a workflow that cannot be read says no stop
             return None
-        return self.stop_loz(run, wf, rt)
+        return self.stop_loz(run, wf, rt, st)
 
     def _item_rows(self, items, show_reason=False, me=None):
         """Rows of work: Work says what to do (``Engine.what``: the step it is at, else its own title, a notice's

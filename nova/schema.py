@@ -398,6 +398,10 @@ definition is its parent's as in force, with what it says itself merged in.
   fields it adds) and key. A type that sets no key shares its parent's, and so
   the counter its records' keys are given from.
 - Narrowed: ``owner``: a type under it names some of its parent's owners (a subset), never others.
+- Narrowed: the lifecycle's moves (``_lifecycle_narrowed``). A ``[lifecycle]`` of only ``transition`` and
+  ``abandoned`` names moves of its parent's by their labels: a move it drops (``drop = true``), leaves to its workflow
+  (``by = "workflow"``) or makes from fewer states (``from``) is so for its records, on their pages and boards; it may
+  say where cancelled work leaves a state the parent's ``abandoned`` leaves out. The states, locks and words stay.
 - Never inherited: id, label, plural and slug (each from its own id when it says none), and abstract.
 
 A tree of kinds. A base that names a ``parent`` (``Page``) makes one tree of every type under it. Each type keeps its
@@ -682,6 +686,12 @@ class RecordType:
             return ""
         return ((self.lifecycle or {}).get("labels") or {}).get(st) or state_words(st)
 
+    def status_label(self, st) -> str:
+        """A state in the words of the status itself: where a kind's own workflow names a state of its family's in
+        words of its own (``Management review`` for a document's ``In review``), the family's (``statuses``, set by
+        ``Catalog._with_workflow_moves``); else ``state_label``."""
+        return ((self.lifecycle or {}).get("statuses") or {}).get(st) or self.state_label(st)
+
     def transition(self, old, new) -> dict | None:
         for t in (self.lifecycle or {}).get("transition", []):
             if new == t["to"] and leaves(self.lifecycle, t, old):
@@ -717,7 +727,7 @@ KEYS = {
     "lifecycle": {"field", "states", "initial", "starts", "transition", "locked", "final", "gone", "abandoned", "in_use",
                   "labels", "tones"},
     "transition": {"from", "to", "by", "label", "screen", "comment", "asks", "requires", "sign", "opens", "confirm",
-                   "check", "stamp", "today", "writes", "only_by"},
+                   "check", "stamp", "today", "writes", "only_by", "drop"},
     "check": {"when", "must", "message", "code"},
     "signature": {"meaning", "roles", "states", "moves_to", "readers", "not_by"},
     "link": {"rel", "label", "to", "many", "help", "back"},
@@ -1410,6 +1420,9 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
             to = t.get("to")
             where = f"lifecycle.transition to {to!r}"
             problems += _unknown(where, t, "transition")
+            if "drop" in t:  # read only where a type under another narrows its parent's moves (``_lifecycle_narrowed``)
+                problems.append(f"{where}: drop is for a type under another, naming a move of its parent's by its label "
+                                f"that its records never make")
             if not _strings(frm) or not isinstance(to, str):
                 problems.append(f"{where}: from is a state or a list of them, and to is one state")
                 continue
@@ -1600,6 +1613,8 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
     screens = _screens(doc, fields, base_map, lc, problems)
     moved = {f["name"] for f in fields if f.get("by") == "move"}  # a later step's: given only by its move
     asked = {n for t in (lc or {}).get("transition", []) for n in t["asks"]}
+    if parent is not None:  # its parent's, which a move it drops asked for (``_lifecycle_narrowed``): a field stays
+        asked |= {n for t in (parent.lifecycle or {}).get("transition", []) for n in t.get("asks") or []}
     for n in sorted(moved - asked):
         problems.append(f"field {n}: by = \"move\" is for a field a lifecycle move asks for (its asks, requires or "
                         f"screen); no move of the type does")
@@ -3113,7 +3128,10 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
     out = {k: v for k, v in pdoc.items() if k not in NEVER_INHERITED and k not in ADDED_KEYS}
     out["key"] = pdoc["key"] if parent.key_from else parent.key  # shared, unless it sets its own
     for k, v in own.items():
-        if k in FIXED_KEYS:
+        if k == "lifecycle" and v != pdoc.get(k) and _narrows_lifecycle(v) and isinstance(pdoc.get(k), dict):
+            out[k], more = _lifecycle_narrowed(parent, pdoc[k], v)  # fewer of its parent's moves: its own
+            problems += more
+        elif k in FIXED_KEYS:
             if v != pdoc.get(k) and not (k in ("subject", "strict") and v == getattr(parent, k)):
                 problems.append(f"{k} is {parent.id}'s: a type under it adds to it, never changes it")
         elif k not in ADDED_KEYS and k != "extends":
@@ -3164,6 +3182,83 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
         out["screen"] = [{**sc, "tab": [*sc.get("tab", []), tab]}
                          if isinstance(sc, dict) and sc.get("id") not in mine and isinstance(sc.get("tab", []), list)
                          else sc for sc in out["screen"]]
+    return out, problems
+
+
+NARROWS_LIFECYCLE = ("transition", "abandoned")  # what a type under another says of its parent's lifecycle
+NARROWS_MOVE = ("label", "drop", "by", "from")  # what it says of one of its parent's moves
+
+
+def _narrows_lifecycle(v) -> bool:
+    """Whether a type under another says a lifecycle that narrows its parent's (``_lifecycle_narrowed``), not one of
+    its own: only its moves and where cancelled work leaves a record."""
+    return isinstance(v, dict) and bool(v) and all(k in NARROWS_LIFECYCLE for k in v)
+
+
+def _lifecycle_narrowed(parent: RecordType, theirs: dict, mine: dict) -> tuple[dict, list[str]]:
+    """A kind's lifecycle: its parent's (``theirs``, as written), with fewer of the moves in it. Its states, initial
+    state, locks and words stay the parent's; of each move it names by its label (as the parent's page says it), it
+    may drop it (``drop``: true: a kind whose records never make that move is not offered it), leave it to its
+    workflow (``by``: "workflow": no person makes it by hand) or make it from fewer of the states (``from``). It may
+    say where cancelled work leaves a record in a state the parent's ``abandoned`` does not name (one only a
+    workflow leaves once its moves by hand are dropped); never another place for one the parent names."""
+    who, problems = parent.id, []
+    labels = theirs.get("labels") if isinstance(theirs.get("labels"), dict) else {}
+    rows = [dict(t) if isinstance(t, dict) else t for t in theirs.get("transition") or []]
+
+    def named(t) -> str:
+        return str(t.get("label") or labels.get(t.get("to")) or state_words(t.get("to"))) if isinstance(t, dict) else ""
+    mine_rows = mine.get("transition", [])
+    if not isinstance(mine_rows, list):
+        problems.append(f"lifecycle.transition: a list of {who}'s moves, each named by its label, that it narrows")
+        mine_rows = []
+    for x in mine_rows:
+        if not isinstance(x, dict) or not isinstance(x.get("label"), str):
+            problems.append(f"lifecycle.transition: a type under {who} names each move of {who}'s it narrows by its "
+                            f"label, e.g. {{\"label\": \"Revise\", \"drop\": true}}")
+            continue
+        where = f"lifecycle.transition {x['label']!r}"
+        i = next((j for j, t in enumerate(rows) if t is not None and named(t) == x["label"]), None)
+        if i is None:
+            problems.append(f"{where}: {who} has no move of that name "
+                            f"({', '.join(repr(named(t)) for t in rows if t is not None) or 'none'})")
+            continue
+        other = [k for k in x if k not in NARROWS_MOVE]
+        if other:
+            problems.append(f"{where}: a type under {who} narrows a move (drop, by = \"workflow\", from fewer states), "
+                            f"never changes its {', '.join(other)}")
+        if "drop" in x and x["drop"] is not True:
+            problems.append(f"{where}: drop is true (the move is not made of it), or left out")
+        if x.get("drop") is True:
+            rows[i] = None
+            continue
+        if "by" in x:
+            if x["by"] != "workflow":
+                problems.append(f"{where}: by is \"workflow\" (a type under {who} leaves a move to its workflow), never "
+                                f"a move made by more")
+            else:
+                rows[i]["by"] = "workflow"
+        if "from" in x:
+            frm = [x["from"]] if isinstance(x["from"], str) else x["from"]
+            was = rows[i].get("from", ["*"])
+            was = [was] if isinstance(was, str) else was
+            if not _strings(frm) or not frm or "*" in frm or ("*" not in was and not set(frm) <= set(was)):
+                problems.append(f"{where}: from is some of the states {who}'s move is made from "
+                                f"({', '.join(map(str, was))}), never others")
+            else:
+                rows[i]["from"] = list(frm)
+    out = {**theirs, "transition": [t for t in rows if t is not None]}
+    ab = mine.get("abandoned")
+    if ab is not None:
+        had = theirs.get("abandoned") if isinstance(theirs.get("abandoned"), dict) else {}
+        if not isinstance(ab, dict):
+            problems.append("lifecycle.abandoned: a table of state = the state it goes to")
+        else:
+            for st, to in ab.items():
+                if st in had and had[st] != to:
+                    problems.append(f"lifecycle.abandoned: {st!r} is {who}'s ({st!r} = {had[st]!r}): a type under it "
+                                    f"names a state it leaves out, never another place for one")
+            out["abandoned"] = {**had, **{st: to for st, to in ab.items() if st not in had}}
     return out, problems
 
 
