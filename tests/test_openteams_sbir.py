@@ -168,6 +168,10 @@ def assign_on_page(h, ref, who, by="priya"):
     return pref_
 
 
+ACCEPT_MAKES = ("Make a proposal for each topic assigned on this page, each with a copy of the released proposal template's documents, "
+                "given to its assignee")
+
+
 def accept(h, ref, who="priya"):
     return decide(h, who, ref, "openteams-sbir-batch", "assign", "accept")
 
@@ -2330,7 +2334,7 @@ def test_the_words_on_screen_are_the_video_script_s_and_the_statuses_read_as_the
     assert [edges[e]["label"] for e in ("keep", "keep-again")] == ["Keep it", "Keep it"]
     assert dos["keep"] == dos["keep-again"] == ["Write the review on this page, with the topics table"]
     assert works["assign"]["title"] == "Assign the topics on this page, then accept the batch"
-    assert dos["accept"] == ["Make a proposal for each topic assigned on this page", "Say what the batch came to"]
+    assert dos["accept"] == [ACCEPT_MAKES, "Say what the batch came to"]
     assert works["look"]["title"] == "Read the review, then keep it, ask for another draft, or drop it"
     assert edges["redraft"]["label"] == "Ask for another draft" and edges["drop"]["label"] == "Drop it" and edges["accept"]["label"] == "Accept the batch"
     lb = firm._lib.assign
@@ -2457,6 +2461,19 @@ def test_the_sidebar_s_views_are_the_modules_and_the_overlay_s_and_no_generated_
     assert firm.view("dms-training") is None and firm.view("base-trainingrecord-list") is None
     assert 'href="/records/DocumentSpace"' in side and 'href="/records/Document"' not in side    # one entry for the documents: its spaces
     assert call(web, "GET", "/records/Document", tok)[0] == 200 and call(web, "GET", "/views/base-document-list", tok)[0] == 200
+
+
+def test_the_accept_dialog_says_what_the_move_makes_and_a_submitted_form_says_it_is_working(firm, web):
+    """F12: the lead is told, before accepting, what the move makes (a proposal for each assigned topic, each with its documents
+    from the released template, each given to its assignee); and the dialog's button says it is working once pressed."""
+    from nova.web.assets import JS
+    ref = kept(firm)
+    run = run_of(firm, ref, "openteams-sbir-batch", status="running")
+    code, page = call(web, "GET", f"/items/{item_for(firm, run, 'assign')}/answer?outcome=accept", token(firm, "priya"))
+    assert code == 200
+    assert "What follows" in page and "Make a proposal for each topic assigned on this page" in page
+    assert "copy of the released proposal template" in page and "documents, given to its assignee" in page
+    assert "function sayWorking" in JS and "Working…" in JS and "aria-busy" in JS
 
 
 # ------------------------------------------------------------------------------------------------------- starting it by hand
