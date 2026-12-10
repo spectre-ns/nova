@@ -2740,8 +2740,23 @@ class Engine:
             people = kept
         if not people:
             return None
+        last = self.last_doer(about, wid, s.id)  # whoever did this work before on the record: offered first
         return {"key": f"{wid}/{s.id}", "title": s.title, "workflow": wtitle, "role": s.role, "people": people,
-                "barred": barred, "unreached": unreached}
+                "barred": barred, "unreached": unreached,
+                "last": last if last in {m["id"] for m in people} else None}
+
+    def last_doer(self, about: str | None, wid: str, step_id: str) -> str | None:
+        """The person who last did step ``step_id`` of workflow ``wid`` in a run about the record ``about`` (the newest
+        run that has an answer for it), or None: a move back to the work's state offers them again."""
+        if not about:
+            return None
+        for r in self.runs(record=about, limit=30):
+            if r["workflow_id"] != wid:
+                continue
+            done = (r.get("ctx") or {}).get(step_id)
+            if isinstance(done, dict) and done.get("by_kind") == "person" and done.get("by"):
+                return str(done["by"])
+        return None
 
     def holding(self, picks: dict):
         """While a transition is made: ``picks`` (checked) are who its new work goes to (``_route``)."""

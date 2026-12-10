@@ -1333,7 +1333,7 @@ def test_management_sends_it_back_with_a_note_that_is_a_comment_and_the_next_pas
     first = run_of(firm, ref, "openteams-sbir-proposal")
     assert refused(lambda: decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "send-back"))      # say what to change
     assert not comments_on(firm, ref)
-    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "send-back", note="The work plan has no test step; add one.")
+    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "send-back", comment="The work plan has no test step; add one.")
     p = read(firm, ref)
     assert p["status"] == "sme-review" and p["manager"] == "daniel" and "sent_back_note" not in p       # no field: a comment
     assert "sent_back_note" not in [f["name"] for f in firm.record_type("SbirProposal").fields]
@@ -1346,6 +1346,8 @@ def test_management_sends_it_back_with_a_note_that_is_a_comment_and_the_next_pas
     sme = firm.db.items.get(item_for(firm, second, "sme"))
     assert sme["assignee"] == "ethan" and not firm.db.items.find_one({"run_id": second["id"], "step_id": "draft"})   # in SME review, not drafting again
     assert "comments on the proposal" in firm.workflow("openteams-sbir-proposal")[0].step("sme").instructions
+    # the note is on the SME's new task too, as a move's Note is: who wrote it and what it said
+    assert sme["note"] == "Note from Daniel MacDonald: The work plan has no test step; add one."
     # the SME fixes it and sends it again; the note stays on the thread (nothing is cleared)
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "sme", "to-management", assign={"openteams-sbir-proposal/manage": "daniel"})
     assert len(comments_on(firm, ref)) == 1
@@ -1355,12 +1357,35 @@ def test_management_sends_it_back_with_a_note_that_is_a_comment_and_the_next_pas
     assert "sent back" in note.lower() or "send back" in note.lower() or "Sent back" in note
 
 
+def test_sending_it_to_management_again_offers_the_manager_who_sent_it_back_chosen_first(firm):
+    proposed(firm)
+    ref = to_management(firm, "DEMO-C01-01", manager="sophie")
+    decide(firm, "sophie", ref, "openteams-sbir-proposal", "manage", "send-back", comment="Add a test step.")
+    run = run_of(firm, ref, "openteams-sbir-proposal", status="running")
+    wf = firm.workflow("openteams-sbir-proposal")[0]
+    ask = firm.engine.assignments_needed(run, wf.step("sme"), "to-management", firm.member("ethan"))
+    assert [(n["key"], n["last"]) for n in ask] == [("openteams-sbir-proposal/manage", "sophie")]
+    # the record page's move dialog says the same, and the picker starts on her
+    (n,) = firm.move_assignments(ref, "management-review", firm.member("ethan"))
+    assert n["last"] == "sophie"
+    html = App._assign_selects(SimpleNamespace(hub=firm, human=App.human), [n], {}, here="openteams-sbir-proposal")
+    assert re.search(r'<option value="sophie" selected>', html) and html.count(" selected") == 1
+    # what was typed wins over the earlier manager
+    typed = App._assign_selects(SimpleNamespace(hub=firm, human=App.human), [n],
+                                {"assign:openteams-sbir-proposal/manage": "daniel"}, here="openteams-sbir-proposal")
+    assert '<option value="daniel" selected>' in typed and 'value="sophie" selected' not in typed
+    # the first time it goes to management, no one has held that work: nobody is preselected
+    other = keep_application(firm, "DEMO-N02-01", "chloe")
+    (m,) = firm.move_assignments(other, "management-review", firm.member("chloe"))
+    assert m["last"] is None
+
+
 def test_two_send_back_cycles_leave_two_comments_in_order_each_by_the_manager_who_sent_it(firm):
     proposed(firm)
     ref = to_management(firm, "DEMO-C01-01")
-    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "send-back", note="First: add a test step.")
+    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "send-back", comment="First: add a test step.")
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "sme", "to-management", assign={"openteams-sbir-proposal/manage": "sophie"})
-    decide(firm, "sophie", ref, "openteams-sbir-proposal", "manage", "send-back", note="Second: cite the past project.")
+    decide(firm, "sophie", ref, "openteams-sbir-proposal", "manage", "send-back", comment="Second: cite the past project.")
     got = [(c["by"], c["body"]) for c in comments_on(firm, ref)]
     assert got == [("daniel", "Sent back to the SME: First: add a test step."), ("sophie", "Sent back to the SME: Second: cite the past project.")]
     assert read(firm, ref)["manager"] == "sophie" and read(firm, ref)["status"] == "sme-review"
@@ -1979,7 +2004,7 @@ def test_the_dialogs_of_the_answer_and_of_a_withdrawal_list_the_telling_in_the_a
 def test_the_pass_that_starts_again_after_a_send_back_is_named_for_the_send_back(firm, web):
     proposed(firm)
     ref = to_management(firm, "DEMO-C01-01")
-    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "send-back", note="The work plan has no test step; add one.")
+    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "send-back", comment="The work plan has no test step; add one.")
     moves = firm.record_activity(firm.member("priya"), ref)
     restart = [m for m in moves if m["edge"] == "start" and m["run"] == run_of(firm, ref, "openteams-sbir-proposal", status="running")["id"]]
     assert [(m["label"], m["to"]) for m in restart] == [("Sent back to the SME", "sme-review")]
@@ -1997,7 +2022,7 @@ def test_the_comments_below_the_page_list_the_comments_on_the_whole_page_too(fir
     page = lambda: call(web, "GET", f"/records/{ref}", token(firm, "ethan"))[1]
     section = lambda html: re.search(r'<section class="page-comments".*?</section>', html, re.S).group(0)
     assert "comments-side" not in page() and "No comments yet" in section(page())
-    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "send-back", note="The work plan has no test step; add one.")
+    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "send-back", comment="The work plan has no test step; add one.")
     html = page()
     assert "Sent back to the SME: The work plan has no test step; add one." in section(html)    # below the text, in the one section
     assert "comments-side" not in html and "No comments yet" not in section(html)
@@ -2008,7 +2033,7 @@ def test_the_comments_below_the_page_list_the_comments_on_the_whole_page_too(fir
 def test_history_tells_the_next_pass_after_a_send_back_before_the_work_done_in_it(firm, web):
     proposed(firm)
     ref = to_management(firm, "DEMO-C01-01")
-    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "send-back", note="The work plan has no test step; add one.")
+    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "send-back", comment="The work plan has no test step; add one.")
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "sme", "to-management", assign={"openteams-sbir-proposal/manage": "daniel"})
     stages = firm.record_journey(firm.member("priya"), ref)["stages"]
     assert [st["state"] for st in stages] == ["open", "to-keep", "sme-review", "management-review", "sme-review", "management-review"]
@@ -2046,7 +2071,7 @@ def test_a_moves_note_is_in_history_under_the_move_and_on_the_work_it_hands_on(f
     assert f"Note from " in mine and words in mine and "Note: Note from" not in mine
     assert words in call(web, "GET", f"/records/{ref}", token(firm, "daniel"))[1]               # on the record's page too
     # an answer with no Note leaves none on the next work, and the next pass keeps the chain: Ethan's answer on it names her
-    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "send-back", note="Add a test step.")
+    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "send-back", comment="Add a test step.")
     run = run_of(firm, ref, "openteams-sbir-proposal", status="running")
     assert firm.db.items.get(item_for(firm, run, "sme"))["note"] == ""
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "sme", "to-management", assign={"openteams-sbir-proposal/manage": "daniel"}, comment="Added it.")

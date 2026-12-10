@@ -190,7 +190,7 @@
           "escalate_to": "sbir-manager",
           "instructions": [
             "Improve the application on this page until you would put your name to it, then send it to management: you pick the",
-            "manager. If management sent it back, their notes are in the comments on the proposal (the latest is the last). Or withdraw the proposal, with a reason."
+            "manager. If management sent it back, their note is at the top of this task and in the comments on the proposal (the latest is the last). Or withdraw the proposal, with a reason."
           ],
           "fields": [
             {
@@ -242,12 +242,12 @@
               "help": "the confirmation number or note the agency's portal gave"
             },
             {
-              "name": "note",
+              "name": "comment",
               "label": "What to change",
               "type": "text",
               "required": true,
               "outcomes": ["send-back"],
-              "help": "added as a comment on the proposal for the SME"
+              "help": "shown on the SME's task, and added as a comment on the proposal"
             },
             {
               "name": "reason",
@@ -575,7 +575,7 @@
           "action": "record.comment",
           "params": {
             "by": "{{manage.by}}",
-            "body": "Sent back to the SME: {{manage.note}}"
+            "body": "Sent back to the SME: {{manage.comment}}"
           }
         },
         {

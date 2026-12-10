@@ -2718,7 +2718,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         out = []
         for n in needed:
             name = f"assign:{n['key']}"
-            chosen = str(kept.get(name) or "")
+            chosen = str(kept.get(name) or n.get("last") or "")  # what was typed, else whoever did it last
             opts = "".join(f'<option value="{e(m["id"])}"{" selected" if m["id"] == chosen else ""}>{e(m["name"])}</option>'
                            for m in sorted(n["people"], key=lambda m: m["name"]))
             where = ("" if here and n["key"].startswith(f"{here}/")  # in a record it starts: which
