@@ -22,9 +22,13 @@ def test_every_file_the_core_reads_from_beside_its_code_is_installed_with_it():
     files = [p for p in (ROOT / "nova").rglob("*") if p.is_file() and p.suffix not in (".py", ".pyc")]
     assert {p.name for p in files} >= {"Booking.json", "Page.json", "Restriction.json", "Subject.json"}
     for p in files:
-        package = ".".join(p.parent.relative_to(ROOT).parts)
-        assert any(fnmatch.fnmatch(p.name, pat) for pat in declared.get(package, [])), \
-            f"{p.relative_to(ROOT)} is not declared as package data of {package}"
+        # a package's pattern may reach into a folder of it ("nova.web" = ["fonts/*"]), as setuptools allows; its
+        # "*" stays within one folder, so a pattern counts only with as many folders as the file's path under it
+        parts = p.relative_to(ROOT).parts
+        under = [(".".join(parts[:i]), "/".join(parts[i:])) for i in range(1, len(parts))]
+        assert any(fnmatch.fnmatch(rest, pat) and rest.count("/") == pat.count("/")
+                   for package, rest in under for pat in declared.get(package, [])), \
+            f"{p.relative_to(ROOT)} is not declared as package data of {'.'.join(parts[:-1])}"
 
 
 # ------------------------------------------------------------------------------------------- a lockbox holds in the outbox

@@ -45,7 +45,7 @@ _DARK = """color-scheme:dark;
 --danger:#f46f63;--danger-hover:#f29e93;--danger-on:#1a1a1c;--danger-bg:#490e0c;--danger-fg:#f9c6bf;--danger-icon:#f77c71;
 --success:#28bc5c;--success-bg:#0a2f15;--success-fg:#afe4b8;--success-icon:#28bc5c;
 --warning:#faa944;--warning-bg:#302501;--warning-fg:#f2d26e;--warning-icon:#dcb314;
---info-bg:#122154;--info-fg:#9ab5fc;--info-icon:#7498ff;
+--info-bg:#122154;--info-fg:#9ab5fc;--info-icon:#7a9dff;
 --discovery:#45b2a9;--discovery-bg:#0a2d2a;--discovery-fg:#a1e3dc;
 --loz-default-bg:#3d4956;--loz-default-fg:#cfd5db;--loz-inprogress-bg:#122154;--loz-inprogress-fg:#9ab5fc;
 --loz-success-bg:#0a2f15;--loz-success-fg:#afe4b8;--loz-removed-bg:#490e0c;--loz-removed-fg:#f9c6bf;
