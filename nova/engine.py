@@ -4698,20 +4698,24 @@ class Engine:
         base["person"] = person["id"]
         if name == "sources_read":
             got = srcs.step_read(hub, person, member, step.sources, str(args["ref"]), int(args["part"]))
+            read = got["got"] if got else None
             hub.track.append(member, srcs.TALK, subject, run_id=run["id"], cause=item.get("cause"), data={
-                **base, "status": "ok" if got else "empty", "ref": str(args["ref"])[:200], "found": bool(got),
-                "refs": [got["got"]["ref"]] if got else []})
+                **base, "status": "ok" if read else ("withheld" if got else "empty"), "ref": str(args["ref"])[:200],
+                "found": bool(read), "refs": [read["ref"]] if read else []})
             if got is None:
                 return {"body": "there is no such document among this step's that you may read for this person",
                         "error": True}
-            self._sources_keep(item, [got["got"]], state)
+            if read is None:  # a file its model keeps from it: said in words, so it can tell people why
+                return {"body": got["body"], "error": False}
+            self._sources_keep(item, [read], state)
             return {"body": got["body"], "error": False}
         got = srcs.step_search(hub, person, member, step.sources, str(args["query"]), args.get("limit"),
                                warmed=state["warmed"])
         hub.track.append(member, srcs.TALK, subject, run_id=run["id"], cause=item.get("cause"), data={
             **base, "status": "ok" if got["hits"] else "empty", "query": str(args["query"])[:300],
-            "found": len(got["hits"]), "documents": got["documents"], "refs": sorted({h["ref"] for h in got["hits"]}),
-            "passages": sorted({h["doc"] for h in got["hits"]})})
+            "found": len(got["hits"]), "documents": got["documents"],
+            **({"files_withheld": got["files_withheld"]} if got.get("files_withheld") else {}),
+            "refs": sorted({h["ref"] for h in got["hits"]}), "passages": sorted({h["doc"] for h in got["hits"]})})
         self._sources_keep(item, got["hits"], state, warmed=True)
         return {"body": got["body"], "error": False}
 
@@ -4775,7 +4779,7 @@ class Engine:
         it is, its words (``filetext.text_of``), whether it is a picture a model that can see is shown, and, for a
         scan (a PDF with no words), how many of its pages are pictures (``pages``: a model that can see is shown
         each, ``filetext.page_pictures``). No bytes: an agent fetches those through the record (``Hub.read_file``),
-        on the track. For an agent answered off the premises, what the file is and nothing it says
+        on the track. For an agent kept from files (``Hub.kept_from_files``), what the file is and nothing it says
         (``models.files_withheld``). Only a record of a data class the step reads (``record:<class>`` beside it):
         what the step's answer carries stays what the workflow says. None: no such file."""
         from . import filetext
@@ -4794,7 +4798,7 @@ class Engine:
         ctype = att.get("contentType") or meta.get("contentType") or ""
         facts = {"ref": ref, "field": name, "blob": att["blob"], "name": att.get("name") or "", "contentType": ctype,
                  "size": len(data)}
-        if hub.answers_off_premises(member):
+        if hub.kept_from_files(member):
             from .models import WITHHELD
             return {**facts, "withheld": WITHHELD}
         hub.note_view(member, ref, how="file")

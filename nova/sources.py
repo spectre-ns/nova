@@ -326,11 +326,12 @@ def resolve(hub, specs: list[dict], memo: dict | None = None) -> list[dict]:
     return out
 
 
-def readable(hub, person: dict, d: dict, memo: dict, reach=None) -> bool:
+def readable(hub, person: dict, d: dict, memo: dict, reach=None, *, but_model: bool = False) -> bool:
     """Whether ``person`` may be shown this document now. Asked of the hub's own checks, every time: the record's type
     must be one they read, the record in their reach and out of no directive's, and for a field the text they are
     shown must be the text that was indexed (a field their data class hides, or one a restriction masks, is not);
-    for a file, the hub's read check of a file through its record."""
+    for a file, the hub's read check of a file through its record. ``but_model``: leaving aside that their model is off the
+    premises and the organization has not let it read files (``Hub.kept_from_files``), for what that alone withholds."""
     ref = d["ref"]
     rtype = ref.split("/", 1)[0]
     ok = memo.setdefault("ok", {})
@@ -344,7 +345,7 @@ def readable(hub, person: dict, d: dict, memo: dict, reach=None) -> bool:
         return False
     rec = _record(hub, ref, memo["rec"])
     if d["kind"] == "file":
-        return hub.may_read_file(person, ref, d["blob"])
+        return hub.may_read_file(person, ref, d["blob"], but_model=but_model)
     seen = visibility.redact(hub, person, rec, reach=reach)
     if not seen or visibility.withheld(seen):
         return False
@@ -500,6 +501,7 @@ def search_specs(hub, person: dict, specs: list[dict], query: str, limit: int = 
     areach = hub.reach(also) if also else None
     mine = [d for d in docs if readable(hub, person, d, memo, reach)
             and (also is None or readable(hub, also, d, memo, areach))]
+    kept = _kept_files(hub, person, also, docs, memo, reach, areach)
     rows, late = {}, 0
     for d in mine:
         row = _fresh(hub, d) if stop is not None and time.monotonic() > stop else index_doc(hub, d)
@@ -509,14 +511,31 @@ def search_specs(hub, person: dict, specs: list[dict], query: str, limit: int = 
             rows[d["key"]] = row
     qterms = list(dict.fromkeys(tokens(query)))
     if not qterms or not rows:
-        return {"hits": [], "documents": len(mine), "late": late}
+        return {"hits": [], "documents": len(mine), "late": late, **({"files_withheld": kept} if kept else {})}
     hits = []
     for score, p in _rank(hub, list(rows.values()), qterms)[:max(1, min(int(limit or 6), 10))]:
         r = rows[p["doc"]]
         hits.append({"doc": p["doc"], "ref": p["ref"], "title": r["title"], "where": p["where"], "n": p["n"],
                      "text": p["text"], "score": round(score, 3), "of": r["n"], "name": r.get("name"),
                      "cite": cite_of(hub, p["ref"], memo)})
-    return {"hits": hits, "documents": len(mine), "late": late}
+    return {"hits": hits, "documents": len(mine), "late": late, **({"files_withheld": kept} if kept else {})}
+
+
+def _kept_files(hub, person: dict, also: dict | None, docs: list[dict], memo: dict, reach, areach) -> int:
+    """How many of the files among ``docs`` the agent ``also`` is not shown only because its model is off the premises and
+    the organization has not let it read files (``Hub.kept_from_files``): ones the person and the agent may read by every
+    other rule. A count, never a name."""
+    if also is None or not hub.kept_from_files(also):
+        return 0
+    return sum(1 for d in docs if d["kind"] == "file" and readable(hub, person, d, memo, reach)
+               and readable(hub, also, d, memo, areach, but_model=True))
+
+
+def kept_note(n: int) -> str:
+    """What an agent is told when ``n`` files among its sources are kept from it for its model's sake, so it can say the real
+    reason a document seems to have no words."""
+    return (f"{n} file(s) among these sources are not shown to you: your model runs off the premises and the organization has "
+            "not let it read files. Their records' other fields are shown.")
 
 
 def cite_of(hub, ref: str, memo: dict | None = None) -> dict:
@@ -545,6 +564,16 @@ def read_specs(hub, person: dict, specs: list[dict], key: str, part: int, *, als
     return {"doc": key, "ref": d["ref"], "title": row["title"], "part": part, "parts": row["n"], "cut": row["cut"],
             "where": next((p["where"] for p in near if p["n"] == part), ""), "cite": cite_of(hub, d["ref"], memo),
             "text": "\n\n".join(p["text"] for p in near)}
+
+
+def kept_doc(hub, person: dict, agent: dict, specs: list[dict], key: str) -> bool:
+    """Whether the document ``key`` of the sources is a file the person may read and the agent is kept from only for its
+    model's sake (:func:`_kept_files`): what ``sources_read`` says in words rather than "no such document"."""
+    if not hub.kept_from_files(agent):
+        return False
+    memo: dict = {}
+    d = next((x for x in resolve(hub, specs, memo) if x["key"] == key), None)
+    return bool(d is not None and _kept_files(hub, person, agent, [d], memo, hub.reach(person), hub.reach(agent)))
 
 
 # ------------------------------------------------------------------------------------------------ what the model is told
@@ -599,9 +628,14 @@ def step_search(hub, person: dict, agent: dict, specs: list[dict], query: str, l
     if not warmed:
         warm(hub, specs, WARM_BUDGET)
     got = search_specs(hub, person, specs, query, limit or 6, also=agent, budget=WARM_BUDGET)
-    hits = got["hits"]
+    hits, kept = got["hits"], got.get("files_withheld") or 0
+    note = kept_note(kept) + "\n\n" if kept else ""
     if not hits:
         late = (f" ({got['late']} document(s) are still being read: ask again in a moment)" if got.get("late") else "")
+        if kept:
+            return {**got, "body": note + "No passage in the documents you may read matches this question. The files you "
+                                           "are not shown may cover it: say that you could not read them, and why, and "
+                                           "do not answer it from anything else" + late + "."}
         return {**got, "body": "No passage in these documents matches this question. They do not cover it: say so, and "
                                "do not answer it from anything else" + late + "."}
     blocks = []
@@ -609,14 +643,17 @@ def step_search(hub, person: dict, agent: dict, specs: list[dict], query: str, l
         where = f", {h['where']}" if h["where"] else ""
         blocks.append(f"Document: {cite_words(h['cite'], h['title'])} {h['title']}{where}\n(cite it as written above; for "
                       f"sources_read: ref {h['doc']}, passage {h['n']} of {h['of']})\n{h['text']}")
-    return {**got, "body": framed("\n\n---\n\n".join(blocks))[:LIMIT]}
+    return {**got, "body": note + framed("\n\n---\n\n".join(blocks))[:LIMIT]}
 
 
 def step_read(hub, person: dict, agent: dict, specs: list[dict], key: str, part: int) -> dict | None:
     """One ``sources_read`` of a step: ``{"body", "got"}``, or None when the document is not among the step's sources or
-    the person or the agent may not read it (nothing is said of which)."""
+    the person or the agent may not read it (nothing is said of which). ``got`` is None, and ``body`` says why, for a file
+    the agent is kept from only because its model is off the premises (:func:`kept_note`)."""
     got = read_specs(hub, person, specs, key, part, also=agent)
     if got is None:
+        if kept_doc(hub, person, agent, specs, key):
+            return {"body": kept_note(1), "got": None}
         return None
     where = f", {got['where']}" if got["where"] else ""
     more = f" (passage {got['part']} of {got['parts']}; the passages beside it are shown too)"

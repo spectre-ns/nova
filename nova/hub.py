@@ -3238,10 +3238,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except Exception:  # noqa: BLE001 - what cannot be read is not allowed
             return False
 
-    def may_read_file(self, member: dict, ref: str, blob: str) -> bool:
+    def may_read_file(self, member: dict, ref: str, blob: str, *, but_model: bool = False) -> bool:
         """Whether the member may be shown this file through the record ``ref`` now (``read_file``'s own rule, without
-        reading it)."""
-        return self._reads_file_in(member, ref, blob)
+        reading it). ``but_model``: leaving aside that their model is off the premises and the organization has not let
+        it read files (:meth:`kept_from_files`)."""
+        return self._reads_file_in(member, ref, blob, but_model=but_model)
 
     def _refuse_web_roles(self, target: dict, roles) -> None:
         try:
@@ -4139,9 +4140,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def answers_off_premises(self, member: dict | None) -> bool:
         """Whether what this member is given goes to a model off the premises: an agent whose profile's ``model`` is
-        one. Such an agent is given no file: not its bytes (:meth:`read_file`), not its words or pictures (a step's
-        ``file:<field>`` entry names it alone), not a field filled from it (``from_file``: ``visibility.redact``).
-        It answers from the values an agent on the premises read from the file."""
+        one. This is about where its answers are made. Whether it is given files is :meth:`kept_from_files`."""
         if not member or member.get("kind") != "agent":
             return False
         spec = str((member.get("profile") or {}).get("model") or "")
@@ -4152,6 +4151,24 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if got is None or time.monotonic() - got[0] >= self.OFF_PREMISES_FOR:  # asked again now and then (DNS)
             got = cache[spec] = (time.monotonic(), self.off_premises(spec))
         return got[1]
+
+    def files_allowed(self, mid: str, spec: str) -> bool:
+        """Whether the organization's pack lets agent ``mid``, on the model ``spec``, be given files though the model is
+        off the premises: a ``[[models.hosted]]`` entry that lists both and says ``"files": true``. Only the pack says
+        so (changed by a reviewed upgrade): what a second policy owner's approval lists (:meth:`organization_hosted`)
+        never carries it."""
+        from .pack import hosted_for
+        return bool(hosted_for(getattr(self.pack, "models", None), mid).get(spec, {}).get("files"))
+
+    def kept_from_files(self, member: dict | None) -> bool:
+        """Whether this member is kept from files because its model is off the premises and no ``[[models.hosted]]``
+        entry lets it be given them (:meth:`files_allowed`): not their bytes (:meth:`read_file`), not their words or
+        pictures (a step's ``file:<field>`` entry, a mention's file), not a field filled from one (``from_file``:
+        ``visibility.redact``). It answers from the values an agent on the premises read from the file. This is
+        the one place that says so; a file is still given only to one the member may read by every other rule. The
+        model in force is the profile's now, so a change of model takes the allowance away with it."""
+        return self.answers_off_premises(member) and not self.files_allowed(
+            member["id"], str((member.get("profile") or {}).get("model") or ""))
 
     def _check_profile(self, profile: dict, mid: str | None = None) -> dict:
         """A profile as it is kept, checked. For an agent (``mid``), each model it names off the premises is one
@@ -4976,15 +4993,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def read_file(self, member: dict, ref: str, blob: str) -> tuple[bytes, dict]:
         """A file a record names (now or in an earlier version), for a member who may read that record. Reading it
         is a view of the record, on the track like opening it. An agent answered off the premises reads no file
-        (:meth:`answers_off_premises`)."""
+        unless the organization's pack lets it (:meth:`kept_from_files`)."""
         rtype, _, rid = ref.partition("/")
         self.require(member, "reader", f"data_class:{self.class_of(rtype)}", f"read {self.records_words(rtype)}")
         self.require_reach(member, ref)  # before the file is looked up: out of reach is refused as the record is
-        if self.answers_off_premises(member):
+        if self.kept_from_files(member):
             self.track.append(member, "access.denied", ref, data={
                 "relation": "reader", "what": "read a file: its model is off the premises, and a file stays here"})
-            raise Denied(f"{member.get('name') or member['id']} answers with a model off the premises: a file stays "
-                         f"on the premises, read here by an agent whose models are")
+            raise Denied(f"{member.get('name') or member['id']} answers with a model off the premises, and the "
+                         f"organization has not let it read files: a file stays on the premises, read here by an agent "
+                         f"whose models are")
         if not _SHA256.fullmatch(blob or ""):
             raise NotFound("there is no such file")
         named = None
@@ -5003,13 +5021,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return data, {"name": named.get("name") or blob[:12], "contentType": meta.get("contentType")
                       or "application/octet-stream", "size": len(data)}
 
-    def _reads_file_in(self, member: dict, ref: str, blob: str) -> bool:
+    def _reads_file_in(self, member: dict, ref: str, blob: str, *, but_model: bool = False) -> bool:
         """Whether the member may read the file through the record ``ref``: they read that record's class, and some
-        version of it, as a subject's directive lets them see it, names the file (``read_file``'s rule)."""
+        version of it, as a subject's directive lets them see it, names the file (``read_file``'s rule). ``but_model``:
+        leaving aside that their model is off the premises (:meth:`kept_from_files`), to ask whether that alone keeps the
+        file from them."""
         rtype, _, rid = ref.partition("/")
         dc = self.class_or_none(rtype)
         if not rid or dc is None or not self.can(member, "reader", f"data_class:{dc}") \
-                or self.answers_off_premises(member) or self.reach(member).keeps_from(ref):
+                or (not but_model and self.kept_from_files(member)) or self.reach(member).keeps_from(ref):
             return False
         cur = self.records.read(rtype, rid)
         if cur is None:

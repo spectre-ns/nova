@@ -305,7 +305,7 @@ Nova has no chat of its own. To talk with an agent, use Tapas's chat: it reaches
 (`direct_writes`) and the lifecycle's `by` allow over MCP. To change how an agent behaves, change its profile or skills,
 which are reviewed and approved.
 
-**The `openteams` overlay's models** (as the OpenTeams organization with everything on had them: `tests/packs/openteams-full`; the shipped overlay now lists the SBIR analyst alone). The organization decided on hosted Claude for three agents, listed in the overlay's
+**The `openteams` overlay's models** (as the OpenTeams organization with everything on had them: `tests/packs/openteams-full`; the shipped overlay now lists the SBIR analyst alone, and says `"files": true` for it: by the owner's decision of 2026-12-10 it reads the company's released documents through Anthropic, so their words go there; without that line a hosted agent is given no file, and says so when its sources hold some). The organization decided on hosted Claude for three agents, listed in the overlay's
 `models.hosted` table: the researcher (`projects-researcher`, which plans as well), the assistant and the pull request
 reviewer, all on `anthropic/claude-opus-5-5`. The project agent stays on Nova's
 default model. The server must allow it too. The demo builds with no key (it needs no model), but to run these agents,

@@ -106,11 +106,12 @@ def strip(rec: dict, fields: list[dict]) -> dict:
 
 def from_files(hub, member: dict | None, rt) -> list[dict]:
     """The fields of ``rt`` filled with a file's words (``from_file``) when the member is an agent answered by a model
-    off the premises (``Hub.answers_off_premises``): a file's words stay here, as the file does."""
+    off the premises that the organization has not let read files (``Hub.kept_from_files``): a file's words stay here,
+    as the file does."""
     if rt is None or not member or member.get("kind") != "agent":
         return []
     got = [f for f in rt.fields if f.get("from_file")]
-    return got if got and hub.answers_off_premises(member) else []
+    return got if got and hub.kept_from_files(member) else []
 
 
 def redact(hub, member: dict | None, rec: dict | None, *, reach=None) -> dict | None:

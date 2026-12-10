@@ -1455,8 +1455,9 @@ Ollama is asked to refuse one its window does not hold, and the work goes to a p
   a gray, colour, palette or mask picture as a PNG), and each page is a picture, as above, named `<file>, page <n>`.
   A page whose picture cannot be taken out here (a fax's, JBIG2, JPEG 2000 or CMYK) is named as one the model cannot
   see, and the runner says so.
-- **Models off the premises.** A model off the premises is shown no file, and nothing is read for it: it is given
-  what each file is (name, type, size) and works from the record's values ([overlays.md](overlays.md#models-off-the-premises-modelshosted)).
+- **Models off the premises.** Unless the overlay's `models.hosted` entry says `"files": true` for it, a model off the
+  premises is shown no file, and nothing is read for it: it is given what each file is (name, type, size) and works
+  from the record's values ([overlays.md](overlays.md#models-off-the-premises-modelshosted)).
 
 A picture can be read first instead, by a model made to read documents: the one the agent's profile names as
 `reading_model` (GLM-OCR through Ollama, `ollama/glm-ocr`, for one), where the step's skill says how (`[reading]`, in
