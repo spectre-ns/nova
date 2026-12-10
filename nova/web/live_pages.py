@@ -255,7 +255,7 @@ class LivePages:
         """The comments on a page-layout record, all in one section below its text: the open threads on words (each
         shows its words, and links up to them), then those on the whole page (a workflow's send-back note is one),
         those resolved folded away, and the box to start one. Nothing stands beside the text."""
-        cs = self.live.comments(me, ref, file="")  # threads on a file are shown beside that file
+        cs = self.live.comments(me, ref)  # a thread stored on a file reads as a comment on the record
         plain = " ".join(markup.plain(v, 10 ** 7) for f in rt.fields if f["type"] == "markdown"
                          for v in schema.get(rec, f["path"]) if isinstance(v, str))
         url = f"/records/{e(rt.id)}/{e(rec['id'])}"
@@ -266,8 +266,8 @@ class LivePages:
                 self._thread_html(me, c, ref=ref, url=url, may_write=may_write, plain=plain) for c in some) + "</ul>")
         opened = [c for c in cs if not c["resolved"]]
         done = [c for c in cs if c["resolved"]]
-        on_text = [c for c in opened if c["quote"]]
-        on_page = [c for c in opened if not c["quote"]]
+        on_text = [c for c in opened if c["quote"] and not c.get("file")]
+        on_page = [c for c in opened if not (c["quote"] and not c.get("file"))]
         new = (f'<form method="post" action="{url}/comments" class="stack c-new" id="c-new">'
                f'<input type="hidden" name="quote" value=""><input type="hidden" name="before" value="">'
                f'<input type="hidden" name="after" value="">'
@@ -285,67 +285,36 @@ class LivePages:
                 + (f'<details><summary>Resolved ({len(done)})</summary>{threads(done)}</details>' if done else "")
                 + new + '</section>')
 
-    def comments_section(self, me, rt, rec, ref, only=None, back="") -> str:
+    def comments_section(self, me, rt, rec, ref) -> str:
         """The comments on any record's page that has no live text, all in one section headed "Comments": the open
-        threads on the record and on each of its documents together, oldest first (a thread on a document says which
-        and quotes its words if it has them), those resolved folded away, and one form to start one. The form asks
-        what the comment is about when the record holds documents (``office_documents``). For a person who may read
-        the record: anyone who reads it may comment, and mention a person or an agent.
-        ``only``: one document ``(field, attachment)``, as on its editor's page: its threads and a form on it alone,
-        returning to ``back``."""
+        threads on the record, oldest first, those resolved folded away, and one form to start one. A comment is
+        always on the record, never on a file it holds, so the form asks nothing but the words (and ``@``). A thread
+        stored before that, on a file, is shown as a comment on the record with a muted line saying which file it was
+        about. For a person who may read the record: anyone who reads it may comment, and mention a person or an agent."""
         from .. import visibility
-        if not only and (me.get("kind") != "person" or (visibility.withheld(rec) or {}).get("whole")):
+        if me.get("kind") != "person" or (visibility.withheld(rec) or {}).get("whole"):
             return ""
-        docs = [only] if only else (self.office_documents(rt, rec) if hasattr(self, "office_documents") else [])
         try:
-            items = [] if only else [(c, "") for c in self.live.comments(me, ref, file="")]
-            for f, a in docs:
-                items += [(c, str(a["name"])) for c in self.live.comments(me, ref, field=f["name"], file=str(a["name"]))]
+            items = self.live.comments(me, ref)
         except (Denied, NotFound):
             return ""
-        items.sort(key=lambda it: str(it[0]["at"]))
         plain = " ".join(markup.plain(v, 10 ** 7) for f in rt.fields if f["type"] == "markdown"
                          for v in schema.get(rec, f["path"]) if isinstance(v, str))
         url = f"/records/{e(rt.id)}/{e(rec['id'])}"
         may_write = self.hub.may_write(me, rt.id)
-        nxt = f'<input type="hidden" name="next" value="{e(back)}">' if back else ""
 
         def threads(some):
             return ('<ul class="plain threads">' + "".join(
-                self._thread_html(me, c, ref=ref, url=url, may_write=may_write, plain=plain, back=back, on=on)
-                for c, on in some) + "</ul>")
-        opened = [it for it in items if not it[0]["resolved"]]
-        done = [it for it in items if it[0]["resolved"]]
-        if docs:  # an agent answers here only where one may read the record (Mentions.answerers): else people alone
-            note = ("Write @ to ask a person or an agent: they are told in their inbox. An agent answers here and may "
-                    "suggest a change as words; it never edits, saves, signs or approves the document."
-                    if self.mentions.answerers(ref) else "Write @ to ask a person: they are told in their inbox.")
-        else:
-            note = self.mention_help(ref, "record")
-        about, first = "", ("", "")  # the document the comment is on, to begin with: (field, file)
-        if only:
-            first = (only[0]["name"], str(only[1]["name"]))
-        elif docs:
-            # one document: it is what the comment is on, to begin with; several: the record, till one is picked
-            opts = [(f["name"], str(a["name"]), str(a["name"])) for f, a in docs] + [("", "", "the record itself")]
-            pick = 0 if len(docs) == 1 else len(opts) - 1
-            first = opts[pick][:2]
-            about = ('<label>About<select class="c-about">' + "".join(
-                f'<option data-field="{e(fl)}" data-file="{e(fi)}"{" selected" if i == pick else ""}>{e(label)}</option>'
-                for i, (fl, fi, label) in enumerate(opts)) + '</select></label>')
-        quote_in = ('<details class="c-quote-in"' + ("" if first[1] else " hidden") + '><summary>Quote words '
-                    'from the document (optional)</summary><label>Words from the document<textarea name="quote" rows="2" '
-                    'maxlength="500" placeholder="Paste or type the words the comment is about"></textarea></label>'
-                    '</details>') if docs else ""
-        form = (f'<form method="post" action="{url}/comments" class="stack c-new">{nxt}'
-                f'<input type="hidden" name="field" value="{e(first[0])}">'
-                f'<input type="hidden" name="file" value="{e(first[1])}">'
-                f'{about}{quote_in}'
+                self._thread_html(me, c, ref=ref, url=url, may_write=may_write, plain=plain) for c in some) + "</ul>")
+        opened = [c for c in items if not c["resolved"]]
+        done = [c for c in items if c["resolved"]]
+        form = (f'<form method="post" action="{url}/comments" class="stack c-new">'
                 f'<label>Comment<textarea name="body" rows="3" required data-at="{e(ref)}" '
-                f'aria-describedby="c-rec-help"></textarea></label><small id="c-rec-help">{e(note)}</small>'
+                f'aria-describedby="c-rec-help"></textarea></label><small id="c-rec-help">'
+                f'{e(self.mention_help(ref, "record"))}</small>'
                 f'<div class="filters"><button class="primary">Comment</button></div></form>')
-        return (f'<section class="page-comments record-comments{" doc-comments" if only else ""}" '
-                f'aria-labelledby="c-rec-h"><h2 id="c-rec-h">Comments</h2>'
+        return ('<section class="page-comments record-comments" id="comments" '
+                'aria-labelledby="c-rec-h"><h2 id="c-rec-h">Comments</h2>'
                 + (threads(opened) if opened else "")
                 + ('<p class="muted c-none">No comments yet. Write one below.</p>' if not items else "")
                 + (f'<details><summary>Resolved ({len(done)})</summary>{threads(done)}</details>' if done else "")
@@ -382,13 +351,17 @@ class LivePages:
             head = '<p class="muted">Suggested change to the text, waiting for a person to accept it:</p>'
         return f'<div class="c-sug" aria-label="Suggested change">{head}{change}{act}</div>'
 
-    def _thread_html(self, me, c, *, ref, url, may_write, plain="", back="", on="") -> str:
+    def _thread_html(self, me, c, *, ref, url, may_write, plain="", back="") -> str:
         """One comment thread: its quote, the comment, replies (an agent's marked), suggestions and the forms.
-        ``back``: where its forms return to (the record page when empty). ``on``: the document it is on, said first."""
+        ``back``: where its forms return to (the record page when empty). A thread stored on a file (before a comment
+        was always on the record) says which file it was about, in a muted line first, and its quote is only words."""
         nxt = f'<input type="hidden" name="next" value="{e(back)}">' if back else ""
-        gone = c["quote"] and not c.get("file") and not self.live.anchored(c, plain)
+        on = str(c.get("file") or "")
+        gone = c["quote"] and not on and not self.live.anchored(c, plain)
         quote = ""
-        if c["quote"]:
+        if c["quote"] and on:
+            quote = f'<blockquote class="c-quote">{e(c["quote"])}</blockquote>'
+        elif c["quote"]:
             quote = (f'<blockquote class="c-quote{" gone" if gone else ""}" data-quote="{e(c["quote"])}" '
                      f'data-before="{e(c.get("before") or "")}" data-after="{e(c.get("after") or "")}">'
                      f'{e(c["quote"])}</blockquote>'
@@ -406,7 +379,7 @@ class LivePages:
                if may_resolve else "")
         return (f'<li class="thread{" resolved" if c["resolved"] else ""}{" by-agent" if c.get("agent") else ""}" '
                 f'id="{e(c["id"])}" data-comment="{e(c["id"])}">'
-                f'{f"<p class=\"muted c-on-file\">On {e(on)}</p>" if on else ""}'
+                f'{f"<p class=\"muted c-on-file\">About the file {e(on)}</p>" if on else ""}'
                 f'{quote}<p class="c-by">{self.who(c["by"])}{self._agent_mark(c)} <span class="muted">'
                 f'{self._at(c["at"])}</span>'
                 f'{" <span class=loz>resolved</span>" if c["resolved"] else ""}'
@@ -445,7 +418,7 @@ class LivePages:
         f = self.form(req)
         c = self.live.comment(req["me"], f"{rtype}/{rid}", str(f.get("body", "")), quote=str(f.get("quote", "")),
                               before=str(f.get("before", "")), after=str(f.get("after", "")),
-                              field=str(f.get("field", "")), file=str(f.get("file", "")))
+                              field=str(f.get("field", "")))
         self._back(rtype, rid, c["id"], req)
 
     def post_suggestion(self, req, rtype, rid, cid, sid, verb):

@@ -1,11 +1,11 @@
 """Office documents in Collabora Online: the record page's Open and Edit together buttons, the editor page, blank
 documents, and the WOPI endpoints Collabora calls (``integrations/wopi.py`` does the work).
 
-Nothing here shows unless ``NOVA_COLLABORA_URL`` is set and Collabora's discovery answers, except the
-comments on a document (:meth:`OfficePages.office_comments_html`): threads on the file as a whole, with an optional
-quote of its words, beside the editor and in the one comments section of the record page whether or not Collabora is set up. They are the hub's
-comments (``nova.live``) with an ``@`` to mention a person or an agent (``nova.mentions``); an agent
-answers in the thread and may suggest a change as words, which a person makes in the document themselves.
+Nothing here shows unless ``NOVA_COLLABORA_URL`` is set and Collabora's discovery answers.
+
+A comment is always on the record, never on a file it holds: the editor's page has no comments of its own (it links back
+to the record, where its one comments section is, ``LivePages.comments_section``), and Collabora's own comment commands
+are restricted (``wopi.py`` says the user is restricted; ``scripts/tapas_cool_setup.py`` lists the commands).
 """
 
 from __future__ import annotations
@@ -39,10 +39,6 @@ EDITOR_JS = r"""(() => {
     const list = [...views.values()];
     users.textContent = list.length ? 'Open now: ' + list.map(v => v.UserName + ([true, 'true', '1', 1].includes(v.ReadOnly) ? ' (reading)' : '')).join(', ') : '';
   };
-  const side = document.getElementById('office-side'), toggle = document.getElementById('office-side-toggle');
-  if (side && toggle) toggle.addEventListener('click', () => {
-    side.hidden = !side.hidden; toggle.setAttribute('aria-expanded', String(!side.hidden));
-  });
   window.addEventListener('message', ev => {
     if (ev.origin !== origin || ev.source !== frame.contentWindow) return;
     let msg; try { msg = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data; } catch (_) { return; }
@@ -74,12 +70,7 @@ background:var(--surface);min-height:44px;flex-wrap:wrap}
 .office-note{font-size:12px;padding:2px 8px;border-radius:var(--radius-sm);background:var(--warning-bg)}
 #office-frame{flex:1;border:0;width:100%;min-width:0;background:var(--bg)}
 .office-main{flex:1;display:flex;min-height:0}
-.office-main .office-side{flex:0 0 340px;border-left:1px solid var(--border);background:var(--surface);overflow:auto;
-padding:12px}
-.office-side[hidden]{display:none}
 
-@media (max-width:760px){.office-main{flex-direction:column;overflow:auto}#office-frame{flex:0 0 70vh}
-.office-main .office-side{flex:none;border-left:0;border-top:1px solid var(--border)}}
 body.embed #office-frame{background:var(--surface)}
 @media (max-width:760px){body.embed .office-main{flex-direction:row;overflow:hidden}body.embed #office-frame{flex:1}}
 """
@@ -215,28 +206,6 @@ class OfficePages:
         hub.update_record(me, ref, {path: value}, comment=f"New {cool.BLANK_KINDS[kind].lower()}: {name}")
         raise self._redirect(f"/records/{rtype}/{rid}/office/{field}/{att['blob']}")
 
-    # ------------------------------------------------------------------------------------------ comments on a document
-    def office_documents(self, rt, rec: dict) -> list[tuple[dict, dict]]:
-        """The documents a record holds (field, attachment), as the member reads it: the kinds an office suite opens
-        and plain text. They are commented on whether or not Collabora is set up."""
-        out = []
-        for f in rt.fields:
-            if f["type"] != "attachment" or f.get("show", True) is False:
-                continue
-            now = rec.get(f["path"].removesuffix(".*"))
-            for a in (now if isinstance(now, list) else [now]):
-                if (isinstance(a, dict) and isinstance(a.get("blob"), str) and a.get("name")
-                        and cool.extension(str(a["name"]), str(a.get("contentType") or ""))):
-                    out.append((f, a))
-        return out
-
-    def office_comments_html(self, me, rt, rec: dict, only: tuple[dict, dict], back: str = "") -> str:
-        """The comments on one document, as its editor's page shows them: its threads and a form on it, returning
-        to ``back``. A record's own page has one section for the record and all its documents (``comments_section``)."""
-        if not me or not rec.get("id"):
-            return ""
-        return self.comments_section(me, rt, rec, f"{rt.id}/{rec['id']}", only=only, back=back)
-
     # ------------------------------------------------------------------------------------------ the editor page
     def _origin(self, req) -> str:
         h = req.get("headers") or {}
@@ -287,10 +256,6 @@ class OfficePages:
             notes.append("This version is signed. Saving a change makes a new version, which is not signed.")
         theme = f' data-theme="{e(prefs["theme"])}"' if prefs.get("theme") in ("light", "dark") else ""
         title = hub.short_title(rec)
-        rt = hub.record_type(rtype)
-        a = self.wopi.attachment(rec, field, blob) or {"blob": blob, "name": sess["name"]}
-        here = req.get("path") or f"{back}/office/{field}/{blob}"
-        here += "?view=1" if want_view else ""
         if embed:
             page = (f'<!doctype html><html lang="en"{theme}><head><meta charset="utf-8">'
                     f'<meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -304,9 +269,6 @@ class OfficePages:
                     f'<iframe id="office-frame" name="office-frame" title="{e(sess["name"])}" '
                     f'allow="clipboard-read *; clipboard-write *; fullscreen"></iframe></div></body></html>')
             return self._office_response(page, pfx)
-        panel = self.office_comments_html(me, rt, rec, only=(rt.field(field), {**a, "name": sess["name"]}),
-                                          back=here)
-        n = len([c for c in self.live.comments(me, ref, field=field, file=sess["name"]) if not c["resolved"]])
         page = (f'<!doctype html><html lang="en"{theme}><head><meta charset="utf-8">'
                 f'<meta name="viewport" content="width=device-width, initial-scale=1">'
                 f'<title>{e(sess["name"])} · {e(title)}</title><link rel="icon" type="image/svg+xml" href="/static/nova.svg">'
@@ -319,15 +281,13 @@ class OfficePages:
                 f'<span class="lozenge">{"Editing together" if write else "Reading"}</span>'
                 + "".join(f'<span class="office-note" role="status">{e(n)}</span>' for n in notes)
                 + '<span id="office-users" aria-live="polite"></span>'
-                f'<button type="button" class="secondary" id="office-side-toggle" aria-controls="office-side" '
-                f'aria-expanded="true">Comments <span class="muted">{n}</span></button></header>'
+                f'<a class="btn secondary" href="{e(back)}#comments">Comments on the record</a></header>'
                 f'<div class="office-main">'
                 f'<form id="office-form" method="post" target="office-frame" action="{e(action_url)}">'
                 f'<input type="hidden" name="access_token" value="{e(token)}">'
                 f'<input type="hidden" name="access_token_ttl" value="{ttl}"></form>'
                 f'<iframe id="office-frame" name="office-frame" title="{e(sess["name"])}" '
-                f'allow="clipboard-read *; clipboard-write *; fullscreen"></iframe>'
-                f'<aside class="office-side" id="office-side" aria-label="Comments">{panel}</aside></div>'
+                f'allow="clipboard-read *; clipboard-write *; fullscreen"></iframe></div>'
                 f'</body></html>')
         return self._office_response(page, pfx)
 

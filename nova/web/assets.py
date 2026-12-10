@@ -5436,16 +5436,6 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   const page = document.querySelector("article.page-body");
   if (page) comments(page);
-  // a record's comment form that asks what the comment is about: the file it names (and its words) follow the choice
-  for (const sel of document.querySelectorAll("select.c-about")) {
-    const f = sel.form, q = f.querySelector(".c-quote-in");
-    const sync = () => {
-      const o = sel.selectedOptions[0];
-      f.elements.field.value = o.dataset.field || ""; f.elements.file.value = o.dataset.file || "";
-      if (q) q.hidden = !o.dataset.file;
-    };
-    sel.addEventListener("change", sync); sync();
-  }
   for (const t of document.querySelectorAll("textarea[data-at]")) atPicker(t, t.dataset.at);
 });
 })();
@@ -5575,13 +5565,8 @@ border-radius:var(--radius);box-shadow:var(--shadow-overlay)}
 .at-menu li.off{opacity:.65;cursor:not-allowed}.at-menu .badge{margin-left:6px}.at-menu .at-why{display:block}
 .c-sug{margin:6px 0;padding:8px;border:1px dashed var(--border-bold);border-radius:var(--radius-md)}
 .c-sug .c-change{margin:4px 0}
-/* comments on a document (a file the record holds), beside its editor or on the record page */
-.doc-comments{font-size:13px;max-width:780px}.doc-comments h2,.doc-comments h3{font-size:14px;margin:0 0 8px}
-.doc-comments .c-new textarea{width:100%}
-ul.threads li.thread{padding:8px 10px}.doc-comments .replies li.by-agent{border-left:3px solid var(--discovery);padding-left:8px}
-.doc-comments .thread.by-agent{border-left:3px solid var(--discovery)}
-.doc-comments .c-quote-in summary{cursor:pointer;color:var(--link);font-size:12px}
-.c-quote-in[hidden]{display:none}.c-on-file{margin:0 0 4px;font-size:12px}
+/* a thread stored on a file reads as a comment on the record, with a muted line naming the file */
+ul.threads li.thread{padding:8px 10px}.c-on-file{margin:0 0 4px;font-size:12px}
 .live-menu li{padding:6px 12px;cursor:pointer}.live-menu li[aria-selected=true]{background:var(--selected-bg);color:var(--selected-fg)}
 .diff-text{white-space:pre-wrap;font-size:14px;line-height:22px;padding:12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--raised)}
 .diff ins,.diff-key ins{background:var(--success-bg);color:var(--success-fg);text-decoration:none;border-bottom:1px solid var(--success-icon)}

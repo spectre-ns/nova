@@ -135,6 +135,7 @@ def test_check_file_info_for_a_writer_a_reader_and_a_locked_record(wopi):
     assert info["UserFriendlyName"] == "Rana Haddad" and "@" not in json.dumps(info)  # a name, never an email
     assert info["PostMessageOrigin"] == "http://hub.test" and info["HidePrintOption"] is False
     assert info["OwnerId"] and info["LastModifiedTime"]
+    assert info["IsUserRestricted"] is True  # with restricted_commands (tapas_cool_setup.py): no comments in the document
 
     fid, jo = _open(w, hub, ref, blob, "jo")  # front desk reads documents, does not write them
     assert json.loads(_call(w, "GET", fid, jo)[2])["UserCanWrite"] is False
@@ -424,3 +425,17 @@ def test_only_an_attachment_field_that_says_office_is_edited_in_the_office_suite
     bad = 'id = "Thing"\ndata_class = "clinical"\n[[field]]\nname = "title"\noffice = true\n'
     with pytest.raises(Exception, match="office is for an attachment field"):
         hub.check_definition("type", bad)
+
+
+def test_the_pod_restricts_collaboras_own_comment_commands(tmp_path):
+    import importlib.util
+    import xml.etree.ElementTree as ET
+    spec = importlib.util.spec_from_file_location("tapas_cool_setup", "scripts/tapas_cool_setup.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    src = tmp_path / "in.xml"
+    src.write_text("<config><net><post_allow/><lok_allow/></net><storage><wopi><alias_groups/></wopi></storage>"
+                   "<restricted_commands>old</restricted_commands></config>")
+    mod.main(str(src), str(tmp_path / "out.xml"), "http://127.0.0.1:8200")
+    cmds = ET.parse(tmp_path / "out.xml").getroot().findall("restricted_commands")
+    assert len(cmds) == 1 and ".uno:InsertAnnotation" in cmds[0].text.split() and "old" not in cmds[0].text

@@ -4,9 +4,11 @@ A mention names a member by id (``@noor``, ``@scribe-agent``): it is stored as t
 record, where in it (a quote and the comment thread, the *anchor*), the words around it, and who wrote it. Nothing
 here knows what kind of record it is on: a page, a document, anything with text.
 
-An anchor is one of two kinds. *Text*: a passage of a field of the record (``field``, with the ``quote``). *File*: a
-file the record holds in an attachment field (``field`` and the file's name, ``file``), with an optional quote of its
-words; the mentioned member is given the file's text (:func:`nova.filetext.text_of`), read as they may read it.
+An anchor is one of two kinds. *Text*: a passage of a field of the record (``field``, with the ``quote``), or the record
+as a whole. *File*: a file the record holds in an attachment field (``field`` and the file's name, ``file``), with an
+optional quote of its words; the mentioned member is given the file's text (:func:`nova.filetext.text_of`), read as they
+may read it. Nothing writes a file anchor now (a comment is always on the record); the ones stored before are kept and
+read as before.
 
 Mentioning someone gives them a notice in their inbox, on a run of its own (the built-in ``mention`` workflow), so a
 person sees it where they see the rest of their work and an agent finds it through ``/api/inbox``. What the notice

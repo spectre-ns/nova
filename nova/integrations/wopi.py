@@ -300,6 +300,9 @@ class Wopi:
             "DisablePrint": False, "DisableExport": False, "DisableCopy": False, "HidePrintOption": False,
             "HideExportOption": False, "HideSaveOption": False, "EnableShare": False, "IsAdminUser": False,
             "UserExtraInfo": {},
+            # a comment is always on the record (``LivePages.comments_section``), never in the document: Collabora
+            # refuses the commands ``restricted_commands`` lists (``scripts/tapas_cool_setup.py``) to a restricted user
+            "IsUserRestricted": True,
         }
 
     def get_file(self, member: dict, sess: dict):

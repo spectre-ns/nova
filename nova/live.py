@@ -554,18 +554,13 @@ class Live:
         return t
 
     # ------------------------------------------------------------------ comments
-    def comments(self, member: dict, ref: str, *, field: str | None = None, file: str | None = None) -> list[dict]:
-        """The record's threads. ``file``: only those on that file (in ``field``); "": only those on its text."""
+    def comments(self, member: dict, ref: str) -> list[dict]:
+        """The record's threads, oldest first. A thread stored before a comment was always on the record may carry the
+        ``file`` it was about (never written now): it is a comment on the record that says which file it was about."""
         rtype = ref.split("/", 1)[0]
         self.hub.require(member, "reader", f"data_class:{self.hub.class_of(rtype)}", f"read {self.hub.records_words(rtype)}")
         self._reached(member, ref, "read its comments")
         cs = self.db.live_comments.find({"ref": ref}, sort=[("at", 1), ("seq", 1)])
-        if file is None:
-            pass
-        elif not file:
-            cs = [c for c in cs if not c.get("file")]
-        else:
-            cs = [c for c in cs if c.get("file") == file and (field is None or c.get("field") == field)]
         if cs and self._framed(member, ref):  # the words a comment quotes are the page's: an agent is given them framed
             rec = self._record(ref)
             cs = [{**c, "quote": keep.framed_words(member, rec, c["quote"])} if c.get("quote") and not c.get("file")
@@ -578,19 +573,15 @@ class Live:
         return mentions_of(self.hub)
 
     def comment(self, member: dict, ref: str, body: str, *, quote: str = "", before: str = "", after: str = "",
-                field: str = "", file: str = "") -> dict:
+                field: str = "") -> dict:
         """A comment on the record: on a quoted piece of its text (with a little of the text either side, to find it
-        again after edits), or on the whole page. Anyone who may read the record may comment.
-
-        With ``file``: on the file of that name the record holds in the attachment field ``field`` (a document as a
-        whole), with an optional ``quote`` of its words the commenter pastes or types."""
+        again after edits), or on the whole page. Anyone who may read the record may comment. A comment is never on
+        a file the record holds: a person comments on the record, in words (a thread stored before that, on a file, is
+        read as a comment on the record that names the file)."""
         rtype, rid = ref.split("/", 1)
         self.hub.require(member, "reader", f"data_class:{self.hub.class_of(rtype)}", f"read {self.hub.records_words(rtype)}")
         self._record(ref)
         self._reached(member, ref, "comment on it")
-        file = (file or "").strip()
-        if file:
-            self._file_of(member, ref, field, file)
         if member.get("kind") not in ("person", "agent"):
             raise Denied("only people and agents comment")
         body = (body or "").strip()
@@ -601,32 +592,19 @@ class Live:
         quote = (quote or "").strip()[:500]
         who = self.mentions.check(member, ref, body)  # who may not read the record is not mentioned
         cid = "c-" + secrets.token_hex(6)
-        doc = {"_id": cid, "id": cid, "ref": ref, "field": field or "", "file": file, "quote": quote,
+        doc = {"_id": cid, "id": cid, "ref": ref, "field": field or "", "file": "", "quote": quote,
                "before": (before or "")[-60:], "after": (after or "")[:60], "body": body, "by": member["id"],
                "agent": member["kind"] == "agent", "at": utcnow(), "replies": [], "resolved": False,
                "mentions": [m["id"] for m in who],
                **({"outside": True} if self.hub.is_web_agent(member) else {})}
         with self.db:
             seq = self.hub.track.append(member, "comment.added", ref, data={
-                "comment": cid, "on": "file" if file else "text" if quote else "page",
-                **({"field": field, "file": file} if file else {})})
+                "comment": cid, "on": "text" if quote else "page"})
             doc["seq"] = seq        # "at" is to the second: two comments in one second keep the order they were made in
             self.db.live_comments.insert(doc)
-            self.mentions.mention(member, ref, body, anchor=cid, quote=quote, field=field or "", file=file, cause=seq)
+            self.mentions.mention(member, ref, body, anchor=cid, quote=quote, field=field or "", cause=seq)
             self.hub.following.commented(member, ref, cause=seq)
         return doc
-
-    def _file_of(self, member: dict, ref: str, field: str, name: str) -> dict:
-        """The attachment called ``name`` in ``field``, as ``member`` reads the record (a field of a class they may
-        not read holds nothing for them)."""
-        rt = self.hub.record_type(ref.split("/", 1)[0])
-        f = rt.field(field) if rt and field else None
-        if not f or f["type"] != "attachment":
-            raise Invalid("say which file field the comment is on")
-        a = self.mentions.attachment_named(self.hub.read_record(member, ref), f["path"], name)
-        if not a:
-            raise NotFound(f"the record holds no file called {name!r} now")
-        return a
 
     def reply(self, member: dict, ref: str, cid: str, body: str) -> dict:
         c = self._comment(member, ref, cid)

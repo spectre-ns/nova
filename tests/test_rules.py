@@ -7306,7 +7306,9 @@ def test_a_suggestion_on_a_file_is_never_applied_by_the_hub(quality):
     att = hub.add_file(rana, "Document", b"Visitors sign in at the desk.", "Visitors.txt", "text/plain")
     rec = make_doc(hub, rana, {"title": "Visitors", "status": "draft", "file": att})
     ref = f"Document/{rec['id']}"
-    c = lv.comment(M(hub, "jo"), ref, "@scribe-agent clearer?", field="file", file="Visitors.txt")
+    c = lv.comment(M(hub, "jo"), ref, "@scribe-agent clearer?")
+    hub.db.live_comments.update({"_id": c["id"]}, {"$set": {"field": "file", "file": "Visitors.txt"}})  # a thread stored on a file
+    c = hub.db.live_comments.get(c["id"])
     s = lv.suggest(agent, ref, c["id"], "", "at the desk", "at the front desk")["replies"][-1]
     with pytest.raises(Denied):
         lv.decide_suggestion(agent, ref, c["id"], s["id"], True)

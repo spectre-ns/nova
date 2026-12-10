@@ -253,7 +253,8 @@ def test_an_office_file_is_framed_read_only_when_collabora_is_set_up(docs, mock_
     assert f"frame-src {mock_cool}" in headers["Content-Security-Policy"] and headers["Referrer-Policy"] == "same-origin"
     assert "frame-ancestors 'self'" in headers["Content-Security-Policy"]  # only Nova's own page may frame it
     full = _page(app, f"/records/{ref}/office/file/{blob}?view=1")[2].decode()
-    assert "office-side" in full and "closebutton=1" in full  # the editor's own page is as it was
+    assert "office-side" not in full and "closebutton=1" in full  # no comments beside the editor: they are on the record
+    assert f'href="/records/{ref}#comments"' in full and "Back to the record" in full
     # one who may only read it sees it framed too, without the editing button
     reader = _page(app, f"/records/{ref}", "jo")[2].decode()
     assert "doc-office" in _content(reader) and "Edit together" not in _content(reader)

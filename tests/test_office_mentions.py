@@ -1,6 +1,6 @@
-"""@-mentions on office documents: threads on a file a record holds, an agent asked in them, its reply and its
-suggested change (words a person makes in the document themselves). No Collabora runs: the panel is on the record
-page when Collabora is not set up."""
+"""@-mentions where a record holds an office document: a comment is always on the record (never on a file), an agent
+asked in a thread, its reply and its suggested change (words a person makes in the document themselves). Threads
+stored on a file before that stay readable as comments on the record. No Collabora runs."""
 
 import io
 import json
@@ -56,6 +56,15 @@ READ = ("data_class:documents", "reader", member_ref(AGENT))
 
 def _let_read(hub):
     hub.authz.write([READ])
+
+
+def _legacy(hub, ref, who, body, file="Visitors.odt", quote=""):
+    """A thread stored before a comment was always on the record: it names a file (and may quote its words). Nothing now
+    writes one, so the test writes it as it was stored."""
+    c = hub._live.comment(who, ref, body)
+    hub.db.live_comments.update({"_id": c["id"]}, {"$set": {"field": "file", "file": file, "quote": quote}})
+    hub.db.mentions.update({"anchor": c["id"]}, {"$set": {"field": "file", "file": file, "quote": quote}})
+    return hub.db.live_comments.get(c["id"])
 
 
 def _mention_item(hub, mid):
@@ -118,8 +127,7 @@ def test_mentioning_an_agent_on_a_document_gives_it_the_files_text_the_quote_and
     hub, ref, att = doc
     _let_read(hub)
     jo = M(hub, "jo")
-    c = hub._live.comment(jo, ref, f"@{AGENT} is the time right?", field="file", file="Visitors.odt",
-                          quote="before 17:00")
+    c = _legacy(hub, ref, jo, f"@{AGENT} is the time right?", quote="before 17:00")
     assert c["file"] == "Visitors.odt" and c["mentions"] == [AGENT]
     row = hub.db.mentions.find_one({"anchor": c["id"]})
     assert row["file"] == "Visitors.odt" and row["field"] == "file" and row["kind"] == "agent"
@@ -130,8 +138,8 @@ def test_mentioning_an_agent_on_a_document_gives_it_the_files_text_the_quote_and
     assert ctx["mention"]["quote"] == "before 17:00" and ctx["mention"]["file"] == "Visitors.odt"
     assert ctx["thread"]["id"] == c["id"] and "time right" in ctx["thread"]["body"]
     ev = hub.db.events.find_one({"action": "mention.created", "data.who": AGENT})
-    assert ev and ev["data"]["file"] == "Visitors.odt"
-    assert hub.db.events.find_one({"action": "comment.added", "data.on": "file"})
+    assert ev  # the notice was made when the thread was written
+    assert not hub.db.events.find_one({"action": "comment.added", "data.on": "file"})  # nothing writes one now
     # a file that has no text here says so
     png = hub.add_file(M(hub, "rana"), "Document", b"\x89PNG\r\n\x1a\n", "scan.png", "image/png")
     assert mentions_of(hub).file_text(M(hub, AGENT), ref, "file", "scan.png")["why"]  # not held: said
@@ -143,7 +151,7 @@ def test_mentioning_an_agent_on_a_document_gives_it_the_files_text_the_quote_and
 def test_the_agents_context_asks_again_whether_it_may_read_the_document(doc):
     hub, ref, _ = doc
     _let_read(hub)
-    hub._live.comment(M(hub, "jo"), ref, f"@{AGENT} please check", field="file", file="Visitors.odt")
+    _legacy(hub, ref, M(hub, "jo"), f"@{AGENT} please check")
     item = _mention_item(hub, AGENT)
     hub.authz.delete([READ])  # its grant is taken away after it was asked
     with pytest.raises(Denied):
@@ -156,7 +164,7 @@ def test_an_agent_that_may_not_read_the_document_is_not_mentioned(doc, monkeypat
     hub, ref, _ = doc
     jo = M(hub, "jo")
     with pytest.raises(Invalid) as exc:
-        hub._live.comment(jo, ref, f"@{AGENT} what do you think?", field="file", file="Visitors.odt")
+        hub._live.comment(jo, ref, f"@{AGENT} what do you think?")
     assert "may not read this" in str(exc.value)
     assert not hub.db.live_comments.count({"ref": ref})
     assert not [i for i in hub.engine.inbox(M(hub, AGENT)) if (i.get("output") or {}).get("mention")]
@@ -166,14 +174,14 @@ def test_an_agent_that_may_not_read_the_document_is_not_mentioned(doc, monkeypat
     # the record page refuses it the same way: 422, and nothing is saved
     monkeypatch.delenv("NOVA_COLLABORA_URL", raising=False)
     code = _page(App(hub, dev=True), f"/records/{ref}/comments", "jo", "POST",
-                 _form(body=f"@{AGENT} hello", field="file", file="Visitors.odt"))[0]
+                 _form(body=f"@{AGENT} hello"))[0]
     assert code == 422 and not hub.db.live_comments.count({"ref": ref})
 
 
 def test_an_agent_replies_in_the_thread_marked_as_an_agents(doc, monkeypatch):
     hub, ref, _ = doc
     _let_read(hub)
-    c = hub._live.comment(M(hub, "jo"), ref, f"@{AGENT} is this still right?", field="file", file="Visitors.odt")
+    c = _legacy(hub, ref, M(hub, "jo"), f"@{AGENT} is this still right?")
     item = _mention_item(hub, AGENT)
     monkeypatch.delenv("NOVA_COLLABORA_URL", raising=False)
     app = App(hub, dev=True)
@@ -185,35 +193,45 @@ def test_an_agent_replies_in_the_thread_marked_as_an_agents(doc, monkeypatch):
     assert hub.engine.item(item["id"])["status"] == "done"
     assert hub.db.events.find_one({"action": "mention.answered", "data.anchor": c["id"]})
     page = _page(app, f"/records/{ref}", "jo")[2].decode()
-    assert "On Visitors.odt" in page and "17:00 matches the rota" in page and "by-agent" in page
+    assert "About the file Visitors.odt" in page and "17:00 matches the rota" in page and "by-agent" in page
 
 
-def test_a_document_has_one_comments_section_holding_a_thread_on_its_file_and_one_on_the_record(doc, monkeypatch):
+def test_a_comment_is_always_on_the_record_and_a_stored_file_thread_reads_as_one(doc, monkeypatch):
     import re
     hub, ref, att = doc
     _let_read(hub)
     monkeypatch.delenv("NOVA_COLLABORA_URL", raising=False)
     jo = M(hub, "jo")
     hub._live.comment(jo, ref, "Is the record number right?")
-    hub._live.comment(jo, ref, "Is 17:00 right?", field="file", file="Visitors.odt", quote="before 17:00")
-    page = _page(App(hub, dev=True), f"/records/{ref}", "jo")[2].decode()
+    old = _legacy(hub, ref, jo, "Is 17:00 right?", quote="before 17:00")  # stored before: never lost, never deleted
+    with pytest.raises(TypeError):  # nothing writes a comment on a file now
+        hub._live.comment(jo, ref, "On the file", file="Visitors.odt")
+    app = App(hub, dev=True)
+    # a posted form that still names a file is a comment on the record, nothing more
+    assert _page(app, f"/records/{ref}/comments", "jo", "POST", _form(body="Posted", field="file", file="Visitors.odt"))[0] == 303
+    posted = [c for c in hub._live.comments(jo, ref) if c["body"] == "Posted"][0]
+    assert posted["file"] == "" and hub.db.live_comments.get(old["id"])["file"] == "Visitors.odt"
+    page = _page(app, f"/records/{ref}", "jo")[2].decode()
     assert page.count('aria-labelledby="c-rec-h"') == 1 and "doc-comments" not in page and "Comments on " not in page
     assert page.count('class="stack c-new"') == 1 and page.count('<h2 id="c-rec-h">Comments</h2>') == 1
     sec = re.search(r'<section class="page-comments record-comments".*?</section>', page, re.S).group(0)
-    assert "Is the record number right?" in sec and "Is 17:00 right?" in sec and "On Visitors.odt" in sec
+    assert "Is the record number right?" in sec and "Is 17:00 right?" in sec and "Posted" in sec
     assert sec.index("Is the record number right?") < sec.index("Is 17:00 right?")          # oldest first
+    assert 'class="muted c-on-file">About the file Visitors.odt</p>' in sec and sec.count("c-on-file") == 1
     assert "No comments yet" not in sec and "Comments <span" not in sec
-    # the form asks what it is about: the one file, chosen first, then the record itself; the posted fields stay
-    assert '<select class="c-about">' in sec and 'data-file="Visitors.odt" selected' in sec and "the record itself" in sec
-    assert 'name="field" value="file"' in sec and 'name="file" value="Visitors.odt"' in sec and 'name="quote"' in sec
-    assert sec.count("Write @ to ask a person") == 1
+    # the form asks for the words alone: no file to pick, no quote of the file's words
+    assert "c-about" not in sec and 'name="file"' not in sec and 'name="quote"' not in sec and 'name="field"' not in sec
+    assert sec.count("Write @ to mention a person") == 1
+    # an @ in a record comment keeps working
+    c = hub._live.comment(jo, ref, f"@{AGENT} is this still right?")
+    assert c["mentions"] == [AGENT] and c["file"] == "" and _mention_item(hub, AGENT)["record"] == ref
 
 
 def test_a_suggestion_on_a_file_is_made_by_a_person_accepted_or_rejected(doc, monkeypatch):
     hub, ref, att = doc
     _let_read(hub)
     agent, rana = M(hub, AGENT), M(hub, "rana")
-    c = hub._live.comment(M(hub, "jo"), ref, f"@{AGENT} tidy the times?", field="file", file="Visitors.odt")
+    c = _legacy(hub, ref, M(hub, "jo"), f"@{AGENT} tidy the times?")
     with pytest.raises(Invalid):  # the words it replaces must be in the file
         hub._live.suggest(agent, ref, c["id"], "", "before 18:00", "by 18:00")
     sug = hub._live.suggest(agent, ref, c["id"], "", "before 17:00", "by 17:00", "Shorter.")["replies"][-1]
