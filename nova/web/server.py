@@ -2323,11 +2323,21 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         return f'<div class="flash warning" role="alert"><p>{what}{e(more)}</p></div>'
 
     def _opened_href(self, me, wf, run) -> str | None:
-        """Where a person who started the work by hand goes next, when its ``[start]`` says so (``open``): the page of
-        the record that automation made, once made and when they may read it; else None."""
+        """Where a person who started the work by hand goes next, when it made or opened a record: that record's page,
+        once made and when they may read it. In this order: the record its ``[start] open`` names; else, for work about
+        no record, the one record the run's actions named in their output (a ``reference``, say), when they named
+        exactly one. Else None: ``run_href`` takes them to the record the run is about, or to the run's page."""
+        row = self.hub.db.runs.get(run["id"]) or {}
+        ctx = row.get("ctx") or {}
         sid = ((getattr(wf, "shape", None) or {}).get("start") or {}).get("open")
-        row = self.hub.db.runs.get(run["id"]) if sid else None
-        made = schema.ref_of((((row or {}).get("ctx") or {}).get(sid) or {}).get("reference")) if row else None
+        made = schema.ref_of((ctx.get(sid) or {}).get("reference")) if sid else None
+        if not made and not (run.get("record") or row.get("record")):
+            from ..engine import refs_in
+            named = set()
+            for step in wf.steps:
+                if step.action and isinstance(ctx.get(step.id), dict):
+                    named |= refs_in(ctx[step.id])
+            made = next(iter(named)) if len(named) == 1 else None
         if made and "/" in made and self._may_read(me, made.split("/", 1)[0]) and self._seen(me, made):
             return self.record_href(made)
         return None

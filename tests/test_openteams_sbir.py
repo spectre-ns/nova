@@ -2414,3 +2414,41 @@ def test_the_sidebar_s_views_are_the_modules_and_the_overlay_s_and_no_generated_
     assert firm.view("dms-training") is None and firm.view("base-trainingrecord-list") is None
     assert 'href="/records/DocumentSpace"' in side and 'href="/records/Document"' not in side    # one entry for the documents: its spaces
     assert call(web, "GET", "/records/Document", tok)[0] == 200 and call(web, "GET", "/views/base-document-list", tok)[0] == 200
+
+
+# ------------------------------------------------------------------------------------------------------- starting it by hand
+def _start_by_hand(web, firm, who, wid):
+    """POST the start form as a browser's dialog would; the address the person is sent to (a 303's Location), or the code."""
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+    from test_web import opener
+    req = urllib.request.Request(web + "/start", method="POST", data=urllib.parse.urlencode({"_workflow": wid}).encode(),
+                                 headers={"Authorization": f"Bearer {token(firm, who)}", "Content-Type": "application/x-www-form-urlencoded"})
+    try:
+        with opener.open(req) as r:
+            return r.status, ""
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.headers.get("Location", "")
+
+
+def test_starting_the_monthly_check_by_hand_lands_on_the_batch_it_opened_and_the_dialog_says_what_start_does(firm, web):
+    from test_web import call
+    firm.engine._now = NOON
+    code, dialog = call(web, "GET", "/start/openteams-sbir-monthly", token(firm, "priya"))
+    assert code == 200
+    first = re.search(r'<p class="muted">(.*?)</p>', dialog, re.S).group(1)
+    assert first.startswith("Start opens this month&#x27;s batch now, unless it is already open; the clock also opens it on the first of each month.")
+    code, where = _start_by_hand(web, firm, "priya", "openteams-sbir-monthly")
+    (b,) = batches(firm)
+    assert code == 303 and where == f"/records/SbirBatch/{b['id']}"        # the batch's page (no prefix: the gateway adds it), not the run's
+    # it is the one record the run's actions named: with two named (or none), the run's own page is where they go
+    app, priya = App(firm, dev=False), firm.member("priya")
+    run = next(r for r in firm.engine.runs(limit=20) if r["workflow_id"] == "openteams-sbir-monthly")
+    wf = firm.workflow("openteams-sbir-monthly")[0]
+    assert app._opened_href(priya, wf, run) == f"/records/SbirBatch/{b['id']}"
+    ctx = firm.db.runs.get(run["id"])["ctx"]
+    firm.db.runs.set(run["id"], {"ctx": {**ctx, "open": {**ctx["open"], "other": "SbirProposal/abc123"}}})
+    assert app._opened_href(priya, wf, run) is None
+    firm.db.runs.set(run["id"], {"ctx": {**ctx, "open": {"summary": "Nothing was made."}}})
+    assert app._opened_href(priya, wf, run) is None
