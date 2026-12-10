@@ -1,0 +1,24 @@
+{
+  "remark": "A client that is a business. It is a kind of Client, so it has everything a client has and its CLI key; it adds what only a business has.",
+  "id": "Business",
+  "extends": "Client",
+  "label": "Business",
+  "plural": "Businesses",
+  "title": "{name}[ · {identifier}]",
+  "short_title": "{name}",
+  "order": 0,
+  "summary": "A business the office works for.",
+  "field": [
+    {
+      "name": "business_type",
+      "label": "Business type",
+      "type": "choice",
+      "choices": ["corporation", "partnership", "sole-proprietor", "non-profit"],
+      "labels": {
+        "sole-proprietor": "Sole proprietor",
+        "non-profit": "Not-for-profit"
+      },
+      "fact": true
+    }
+  ]
+}

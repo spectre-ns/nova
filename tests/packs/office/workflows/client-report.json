@@ -1,0 +1,133 @@
+{
+  "id": "client-report",
+  "title": "Client report",
+  "record": "Client",
+  "summary": "The agent prepares the report from the time entries; a partner reviews and signs it; the client is invoiced.",
+  "trigger": {
+    "starters": ["partner", "reception"]
+  },
+  "input": [
+    {
+      "name": "year",
+      "type": "number",
+      "required": true
+    }
+  ],
+  "start": {
+    "remark": "Written as states and edges (see nova/states.py). A client has no state field: the run keeps where it is.",
+    "to": "preparing"
+  },
+  "state": [
+    {
+      "id": "preparing",
+      "label": "Preparing",
+      "tone": "active",
+      "work": [
+        {
+          "id": "prepare",
+          "title": "Prepare the report",
+          "kind": "task",
+          "role": "analyst",
+          "skill": "office-report-prep",
+          "risk": "medium",
+          "context": ["record:work", "record:profile", "input"]
+        }
+      ]
+    },
+    {
+      "id": "in-review",
+      "label": "In review",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "review",
+          "title": "Review the report",
+          "kind": "task",
+          "role": "partner",
+          "review_of": "prepare",
+          "persons_only": true,
+          "context": ["record:work"],
+          "fields": [
+            {
+              "name": "hours",
+              "type": "number",
+              "required": true
+            },
+            {
+              "name": "summary",
+              "type": "text",
+              "required": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "signing",
+      "label": "To sign",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "sign",
+          "title": "Sign and issue",
+          "kind": "gate",
+          "role": "partner",
+          "signer": "person",
+          "meaning": "I have reviewed this report and it is complete and accurate",
+          "context": ["review"]
+        }
+      ]
+    },
+    {
+      "id": "issued",
+      "label": "Issued",
+      "tone": "done"
+    },
+    {
+      "id": "returned",
+      "label": "Returned to the analyst",
+      "tone": "ended"
+    }
+  ],
+  "edge": [
+    {
+      "id": "prepared",
+      "from": "preparing",
+      "to": "in-review"
+    },
+    {
+      "id": "reviewed",
+      "from": "in-review",
+      "to": "signing"
+    },
+    {
+      "id": "issue",
+      "label": "Issue",
+      "from": "signing",
+      "to": "issued",
+      "do": [
+        {
+          "id": "invoice",
+          "title": "Invoice the client",
+          "action": "record.create",
+          "params": {
+            "type": "Invoice",
+            "data": {
+              "subject": {
+                "reference": "{{run.record}}"
+              },
+              "description": "Report {{input.year}}",
+              "amount": 150
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "return-to-analyst",
+      "label": "Return to the analyst",
+      "from": "signing",
+      "to": "returned"
+    }
+  ]
+}

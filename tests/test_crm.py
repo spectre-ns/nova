@@ -1,5 +1,5 @@
-"""The relationships module (CRM), installed in an organization that is not a clinic: the accounting firm of
-tests/packs/accounting. Organisations and contacts, their interactions, enquiries, follow-ups and consent (CASL)."""
+"""The relationships module (CRM), installed in an organization that is not a clinic: the consulting office of
+tests/packs/office (and, for what a won enquiry opens, tests/packs/crm-office). Organisations and contacts, their interactions, enquiries, follow-ups and consent (CASL)."""
 
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -14,7 +14,7 @@ from nova.expr import shift_date
 from nova.hub import Denied, Invalid, member_ref
 
 ROOT = Path(__file__).parent.parent
-PACK = str(Path(__file__).parent / "packs" / "accounting-crm")   # the accounting fixture, with crm installed with it
+PACK = str(Path(__file__).parent / "packs" / "office")   # the consulting office, with crm installed with it
 INSTALLER = {"id": "installer", "kind": "installer", "name": "Installer", "status": "active"}
 
 
@@ -28,12 +28,12 @@ def firm(monkeypatch):
     return snapshot_hub("crm:firm", PACK, build)
 
 
-OFFICE = str(ROOT / "overlays" / "tidewater")   # the accounting office, which runs crm
+OFFICE = str(Path(__file__).parent / "packs" / "crm-office")   # the consulting office that sets crm up: services, what Won opens
 
 
 @pytest.fixture
 def office(monkeypatch):
-    """The accounting office with crm: its [organization.crm] names its services, and what a won enquiry opens (a client,
+    """The consulting office with crm: its [organization.crm] names its services, and what a won enquiry opens (a client,
     and the engagement for the service they asked about). Anne is a relationship manager."""
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
 
@@ -121,9 +121,9 @@ def reader(h, sponsor="lee"):
 def enquiry(h, actor, **values):
     """An enquiry as one comes in, with who asked, how to reach them, what they asked, when, and their consent."""
     t = today(h)
-    return make(h, actor, "Enquiry", {"title": "Bookkeeping for a café", "name": "Avery Boudreau",
+    return make(h, actor, "Enquiry", {"title": "A question about the café", "name": "Avery Boudreau",
                                       "email": "avery@example.org", "received": t, "source": "A call",
-                                      "message": "We open a café in the spring. Can you keep our books?",
+                                      "message": "We open a café in the spring. Can you help us get ready?",
                                       "consent": "implied", "consent_date": t, "consent_source": "They called",
                                       **values})
 
@@ -167,17 +167,17 @@ def test_an_enquiry_is_read_answered_qualified_and_won_and_a_lost_one_says_why(f
     assert run["status"] == "completed" and run["ctx"]["opened"] == {
         "made": [], "became": f"Client/{client['id']}", "how": "given by hand"}
     # won with nothing picked, where nothing is set up: nothing is opened, and Became stays empty
-    other = enquiry(firm, lee, title="Payroll for a shop")
+    other = enquiry(firm, lee, title="Training for a shop")
     run = walk_to(firm, lee, other, "won")
     assert run["status"] == "completed" and run["ctx"]["opened"]["how"] == "nothing set up"
     assert not firm.read_record(lee, other).get("became") and len(firm.records.search("Client", limit=None)) == 1
-    lost = enquiry(firm, lee, title="Audit of a charity")
+    lost = enquiry(firm, lee, title="Help for a charity")
     with pytest.raises(Denied, match="is for the enquiry reader role"):  # not yet on its page: the agent reads it first
-        firm.move_record(lee, lost, "lost", {"lost_reason": "Needs an auditor licensed elsewhere."})
+        firm.move_record(lee, lost, "lost", {"lost_reason": "Needs a specialist licensed elsewhere."})
     run_all_local(firm, log=quiet)
     with pytest.raises(Invalid):
         firm.move_record(lee, lost, "lost", {})  # Lost says why
-    firm.move_record(lee, lost, "lost", {"lost_reason": "Needs an auditor licensed elsewhere."})
+    firm.move_record(lee, lost, "lost", {"lost_reason": "Needs a specialist licensed elsewhere."})
     assert enquiry_run(firm, lost)["status"] == "cancelled"  # Lost ends its work
     board = next(w for w in viewmod.compute(firm, lee, firm.view("crm-pipeline")) if w["kind"] == "board")
     assert board["counts"] == {"lost": 1, "won": 2}
@@ -222,19 +222,19 @@ def test_the_agent_reads_kind_service_urgency_spam_and_a_match_and_drafts_a_repl
     anne = office.member("anne")
     reader(office, "anne")
     on_file = make(office, anne, "Person", {"name": "Owen Fraser", "email": "owen@fraserjoinery.example"})
-    tax = enquiry(office, anne, title="A new business", name="Owen Fraser", email="owen@fraserjoinery.example",
-                  message="I started a joinery business and need my personal tax return done. Call me, urgent.")
+    review = enquiry(office, anne, title="A new business", name="Owen Fraser", email="owen@fraserjoinery.example",
+                     message="I started a joinery business and need a strategy review. Call me, urgent.")
     spam = enquiry(office, anne, title="Grow your firm", name="Sam Promo", email="sam@promo.example",
                    message="We can boost your SEO ranking with quality backlinks. Click here.")
     run_all_local(office, log=quiet)
-    rec = office.read_record(anne, tax)
+    rec = office.read_record(anne, review)
     assert (rec["status"], rec["kind"], rec["service"], rec["urgency"], rec["spam"]) == (
-        "to-answer", "new-work", "t1", "today", False)
+        "to-answer", "new-work", "strategy", "today", False)
     assert schema.ref_of(rec["match"]) == on_file and not rec.get("from")  # a suggestion: From is a person's
-    run = enquiry_run(office, tax)
+    run = enquiry_run(office, review)
     assert run["steps"]["read"]["by"] == "enquiry-agent"
     draft = run["ctx"]["read"]
-    assert draft["subject"] == "Re: A new business" and "personal tax" in draft["body"]
+    assert draft["subject"] == "Re: A new business" and "strategy review" in draft["body"]
     assert office.engine.context(anne, item_for(office, run, "reply"))["draft"]["body"] == draft["body"]
     rec = office.read_record(anne, spam)
     assert (rec["status"], rec["kind"], rec["spam"]) == ("to-answer", "supplier", True)
@@ -251,43 +251,43 @@ def test_what_an_enquiry_is_about_is_said_in_words_wherever_it_shows(office):
     anne = office.member("anne")
     reader(office, "anne")
     service = office.record_type("Enquiry").field("service")
-    assert service["choices"] == ["t1", "bookkeeping", "t2", "gst-hst", "payroll", "other"]
-    assert (service["labels"]["bookkeeping"], service["labels"]["other"]) == ("Monthly bookkeeping", "Something else")
+    assert service["choices"] == ["strategy", "research", "training", "workshop", "coaching", "other"]
+    assert (service["labels"]["research"], service["labels"]["other"]) == ("Market research", "Something else")
     with pytest.raises(Invalid) as exc:
         enquiry(office, anne, service="tarot")
-    assert any("'tarot' is not one of t1, bookkeeping" in p for p in exc.value.problems), exc.value.problems
-    cafe = enquiry(office, anne, title="Bookkeeping for a new café", name="Marisol Vega",
+    assert any("'tarot' is not one of strategy, research" in p for p in exc.value.problems), exc.value.problems
+    cafe = enquiry(office, anne, title="Market research for a new café", name="Marisol Vega",
                    organisation="Driftwood Café", email="marisol@driftwood.example",
-                   message="We open a café in the spring and need monthly bookkeeping soon. Can we talk?")
+                   message="We open a café in the spring and need market research on the neighbourhood soon. Can we talk?")
     run_all_local(office, log=quiet)
     rec = office.read_record(anne, cafe)
-    assert (rec["service"], rec["kind"], rec["urgency"]) == ("bookkeeping", "new-work", "soon")
+    assert (rec["service"], rec["kind"], rec["urgency"]) == ("research", "new-work", "soon")
     app = App(office, dev=False)
     ctx = office.engine.context(anne, item_for(office, enquiry_run(office, cafe), "reply"))
     draft = app._values(ctx["draft"], anne, ctx["draft_fields"])
-    for said in ("<th>Kind of enquiry</th><td>New work</td>", "<th>Service</th><td>Monthly bookkeeping</td>",
+    for said in ("<th>Kind of enquiry</th><td>New work</td>", "<th>Service</th><td>Market research</td>",
                  "<th>Urgency</th><td>This week</td>"):
         assert said in draft, draft
-    assert "new-work" not in draft and ">bookkeeping<" not in draft and ">soon<" not in draft
+    assert "new-work" not in draft and ">research<" not in draft and ">soon<" not in draft
     # and the agent's answer, where the reply step reads it, in the same words
     iid = item_for(office, enquiry_run(office, cafe), "reply")
     item = office.engine.item(iid)
     form = app._work_form(anne, item, iid, office.engine.step_of(item)[2])
     reads = form[form.index("What this step reads"):form.index("Draft by")]
-    assert "<th>Kind of enquiry</th><td>New work</td>" in reads and "<th>Service</th><td>Monthly bookkeeping</td>" \
+    assert "<th>Kind of enquiry</th><td>New work</td>" in reads and "<th>Service</th><td>Market research</td>" \
         in reads, reads
-    assert "<td>new-work</td>" not in reads and "<td>bookkeeping</td>" not in reads
+    assert "<td>new-work</td>" not in reads and "<td>research</td>" not in reads
     board = next(w for w in viewmod.compute(office, anne, office.view("crm-pipeline")) if w["kind"] == "board")
     (card,) = [r for rows in board["groups"].values() for r in rows if r["id"] == cafe.split("/")[1]]
     assert "service" in [c["path"] for c in board["columns"]]
-    assert (board["value"](card, "service"), board["value"](card, "urgency")) == ("Monthly bookkeeping", "This week")
+    assert (board["value"](card, "service"), board["value"](card, "urgency")) == ("Market research", "This week")
     run = walk_to(office, anne, cafe, "won")
     client, engagement = run["ctx"]["opened"]["made"]
     biz = office.read_record(anne, client)
-    assert biz["services"] == ["bookkeeping"] and office.facts(biz)["Services"] == "Monthly bookkeeping"
+    assert biz["services"] == ["research"] and office.facts(biz)["Services"] == "Market research"
     eng = office.read_record(anne, engagement)
-    assert eng["service"] == "bookkeeping"  # kept as its code; its title (made when it is read) says its words
-    assert office.title(eng) == f"Bookkeeping {office.engine.now().year} · Driftwood Café"
+    assert eng["service"] == "research"  # kept as its code; its title (made when it is read) says its words
+    assert office.title(eng) == f"Market research {office.engine.now().year} · Driftwood Café"
 
 
 def test_more_work_from_a_client_names_the_client_or_goes_to_a_person(office):
@@ -314,7 +314,7 @@ def test_more_work_from_a_client_names_the_client_or_goes_to_a_person(office):
 
     # nobody on file: asked once, then a person's
     lone = enquiry(office, anne, title="More books", name="Gus Pyke", email="gus@example.org",
-                   message="We are already a client: please add payroll to our work.")
+                   message="We are already a client: please add training to our work.")
     run_all_local(office, answering(), log=quiet)
     assert len(asked) == 1
     item = read_item(lone)
@@ -324,15 +324,15 @@ def test_more_work_from_a_client_names_the_client_or_goes_to_a_person(office):
     asked.clear()
     make(office, anne, "Person", {"name": "Ada Pyke", "email": "ada@example.org"})
     ada = enquiry(office, anne, title="More books", name="Ada Pyke", email="ada@example.org",
-                  message="We are already a client: please add payroll to our work.")
+                  message="We are already a client: please add training to our work.")
     run_all_local(office, answering({}, {"kind": "new-work"}), log=quiet)
     assert len(asked) == 2 and "match names nobody" in asked[1]["step"]["instructions"]
     assert (office.read_record(anne, ada)["status"], office.read_record(anne, ada)["kind"]) == ("to-answer",
                                                                                               "new-work")
     # refused twice: a person's
     asked.clear()
-    again = enquiry(office, anne, title="Payroll too", name="Ada Pyke", email="ada@example.org",
-                    message="We are already a client: please add payroll to our work.")
+    again = enquiry(office, anne, title="Training too", name="Ada Pyke", email="ada@example.org",
+                    message="We are already a client: please add training to our work.")
     run_all_local(office, answering(), log=quiet)
     assert len(asked) == 2
     item = read_item(again)
@@ -340,7 +340,7 @@ def test_more_work_from_a_client_names_the_client_or_goes_to_a_person(office):
     # a person may say it (they find the client on its page); the stand-in says it only naming whom on file
     code = crm_code(office)
     assert code.guard_enquiry_read({"kind": "more-work"}, {"by": {"kind": "person"}}) == []
-    enq = {"resourceType": "Enquiry", "email": "gus@example.org", "message": "We are already a client: add payroll."}
+    enq = {"resourceType": "Enquiry", "email": "gus@example.org", "message": "We are already a client: add training."}
     for on_file, kind in (([], "new-work"), ([{"value": "Person/p1", "label": "Gus Pyke <gus@example.org> (Person)"}],
                                              "more-work")):
         got = code.standin_enquiry_read({"context": {"record:relationships": [enq], "provider:crm-on-file": on_file,
@@ -355,14 +355,14 @@ def test_more_work_from_a_client_names_the_client_or_goes_to_a_person(office):
     ("Someone will call you on Friday.", "date"),
     ("We will be in touch within 2 business days.", "date"),
     ("We guarantee you a bigger refund.", "outcome"),
-    ("We will save you money on your taxes.", "outcome"),
-    ("We have sent you our engagement letter.", "sent"),
+    ("We will save you money on your costs.", "outcome"),
+    ("We have sent you our proposal.", "sent"),
     ("Please find our price list attached.", "sent"),
     ("We have closed your enquiry.", "only suggested"),
 ])
 def test_a_draft_reply_promising_a_price_a_date_or_an_outcome_or_saying_it_was_sent_is_refused(firm, body, says):
     guard = firm.pack.guards["crm-enquiry-read"]
-    ok = {"kind": "new-work", "service": "t1", "urgency": "routine", "spam": False, "subject": "Re: your enquiry",
+    ok = {"kind": "new-work", "service": "other", "urgency": "routine", "spam": False, "subject": "Re: your enquiry",
           "body": "Hello Avery,\n\nThank you for getting in touch. Someone from our team will contact you.\n"}
     assert guard(ok, {}) == []
     problems = guard({**ok, "body": body}, {})
@@ -387,7 +387,7 @@ def test_the_guard_refuses_an_agent_s_reading_and_the_agent_never_decides_lost_o
     run = enquiry_run(firm, e)
     item = item_for(firm, run, "read")
     answer = {"kind": "new-work", "service": "other", "urgency": "routine", "spam": False,
-              "subject": "Re: your café", "body": "Bookkeeping is $200 a month."}
+              "subject": "Re: your café", "body": "Coaching is $200 a month."}
     with pytest.raises(Invalid) as exc:
         firm.engine.complete(agent, item, answer)
     assert any("price" in p for p in exc.value.problems)
@@ -411,7 +411,7 @@ def test_the_reply_goes_through_the_outbox_only_if_they_may_be_written_to(firm):
     lee = firm.member("lee")
     reader(firm)
     e = enquiry(firm, lee)
-    no = enquiry(firm, lee, title="Payroll", email="nomail@example.org", consent="none")
+    no = enquiry(firm, lee, title="Training", email="nomail@example.org", consent="none")
     run_all_local(firm, log=quiet)
     for ref in (e, no):
         firm.engine.complete(lee, item_for(firm, enquiry_run(firm, ref), "reply"),
@@ -448,7 +448,7 @@ def test_an_enquiry_comes_in_from_the_website_as_an_event_by_a_service_with_a_to
     token = firm.issue_token(lee, "web-form", "website")
     data = {"name": "Priya Nair", "email": "priya@example.org", "phone": "902-555-0101", "organisation": "",
             "consent": "express", "source": "The organization's website",
-            "message": "I moved here this year. Can you do my tax return?"}
+            "message": "I moved here this year. Can you do a strategy review?"}
     status, _, body = App(firm, dev=False).handle("POST", "/api/events", {
         "authorization": f"Bearer {token}", "content-type": "application/json"},
         json.dumps({"type": "crm.enquiry", "data": data}).encode())
@@ -466,14 +466,14 @@ def test_an_enquiry_comes_in_from_the_website_as_an_event_by_a_service_with_a_to
     assert len(firm.records.search("Enquiry", limit=None)) == 1
 
 
-# ------------------------------------------------------------------------------- in the accounting office: Won opens
+# ------------------------------------------------------------------------------- in the consulting office: Won opens
 def crm_code(h):
     """The module's own code (its pack.py), as the hub loaded it."""
     return next(p for p in h.pack.modules if p.id == "crm").module
 
 
 def test_won_opens_the_client_and_the_engagement_the_organization_sets_up(office):
-    """tidewater's [organization.crm] won: an enquiry for a business opens a Business with its name, how to reach
+    """The office's [organization.crm] won: an enquiry for a business opens a Business with its name, how to reach
     them and their consent, and the engagement for the service they asked about, whose own workflow starts (a partner
     accepts it); Became points at the client. One from a person opens an Individual; one about no service the
     organization offers opens the client only. crm names none of these types: the organization's setting does."""
@@ -482,27 +482,27 @@ def test_won_opens_the_client_and_the_engagement_the_organization_sets_up(office
     reader(office, "anne")
     assert crm_code(office).won_problems(office) == []
     year = office.engine.now().year
-    cafe = enquiry(office, anne, title="Bookkeeping for a new café", name="Marisol Vega",
+    cafe = enquiry(office, anne, title="Market research for a new café", name="Marisol Vega",
                    organisation="Driftwood Café", email="marisol@driftwood.example", phone="902-555-0123",
-                   message="We open a café in the spring and need monthly bookkeeping. Can we talk?")
+                   message="We open a café in the spring and need market research. Can we talk?")
     run = walk_to(office, anne, cafe, "won")
     assert run["status"] == "completed"
     rec = office.read_record(anne, cafe)
     made = run["ctx"]["opened"]["made"]
-    assert rec["status"] == "won" and rec["service"] == "bookkeeping" and len(made) == 2
+    assert rec["status"] == "won" and rec["service"] == "research" and len(made) == 2
     client, engagement = made
     assert schema.ref_of(rec["became"]) == client and client.startswith("Business/")
     biz = office.read_record(anne, client)
     said = json.dumps(biz)
-    assert office.title(biz).startswith("Driftwood Café") and biz["services"] == ["bookkeeping"]
+    assert office.title(biz).startswith("Driftwood Café") and biz["services"] == ["research"]
     assert "marisol@driftwood.example" in said and "902-555-0123" in said
     assert cafe.split("/")[1] in said or "ENQ-" in said  # the note says which enquiry it came from
     assert "Consent to messages: A reply only (implied)" in said and "Marisol Vega" in said
     eng = office.read_record(anne, engagement)
     assert (schema.ref_of(eng["client"]), eng["service"], eng["year"], eng["status"]) == (
-        client, "bookkeeping", year, "acceptance")
+        client, "research", year, "acceptance")
     (erun,) = [r for r in office.engine.runs() if r["record"] == engagement]
-    assert erun["workflow_id"] == "accounting-engagement" and erun["status"] == "running"
+    assert erun["workflow_id"] == "office-engagement" and erun["status"] == "running"
     # the enquiry's page says what Won opened: the client and the engagement, each a link, not only "done"
     from nova.web.server import App
     app = App(office, dev=False)
@@ -514,12 +514,12 @@ def test_won_opens_the_client_and_the_engagement_the_organization_sets_up(office
     for ref in (client, engagement):
         assert f'href="{app.record_href(ref)}"' in block
     # a person, for a service the organization offers: an Individual, and its engagement
-    t1 = enquiry(office, anne, title="My tax return", name="Owen Fraser", email="owen@example.org",
-                 message="I need my personal tax return done this spring.")
-    made = walk_to(office, anne, t1, "won")["ctx"]["opened"]["made"]
+    review = enquiry(office, anne, title="My strategy review", name="Owen Fraser", email="owen@example.org",
+                     message="I need a strategy review done this spring.")
+    made = walk_to(office, anne, review, "won")["ctx"]["opened"]["made"]
     assert [m.split("/")[0] for m in made] == ["Individual", "Engagement"]
     assert office.title(office.read_record(anne, made[0])).startswith("Owen Fraser")
-    assert office.read_record(anne, made[1])["service"] == "t1"
+    assert office.read_record(anne, made[1])["service"] == "strategy"
     # about something the organization does not offer: the client alone
     talk = enquiry(office, anne, title="A talk for our members", organisation="Harbour Credit Union",
                    message="Would you give an evening talk on budgets?")
@@ -533,8 +533,8 @@ def test_won_with_what_it_became_picked_opens_nothing(office):
     reader(office, "anne")
     known = make(office, anne, "Business", {"name": "Fraser Joinery"})
     before = len(office.records.search("Engagement", limit=None))
-    e = enquiry(office, anne, title="More bookkeeping", organisation="Fraser Joinery",
-                message="We need monthly bookkeeping as well.")
+    e = enquiry(office, anne, title="More research", organisation="Fraser Joinery",
+                message="We need market research as well.")
     run = walk_to(office, anne, e, "won", became=known)
     assert run["ctx"]["opened"] == {"made": [], "became": known, "how": "given by hand"}
     assert schema.ref_of(office.read_record(anne, e)["became"]) == known
@@ -560,7 +560,7 @@ def test_a_won_setting_that_cannot_be_used_says_why(office, rules, says):
     assert problems and any(says in p for p in problems), problems
 
 
-# ----------------------------------------------------------------------------- in the accounting office: the portal
+# ----------------------------------------------------------------------------- in the consulting office: the portal
 def intake(h):
     """The organization turns on its portal's enquiry form: the portal's member files enquiries, so its sponsor (who
     issues its token) is a relationship manager, who reaches them; a member admin (the partner) names him."""
@@ -574,7 +574,7 @@ def intake(h):
 def _sent(**values):
     return {"name": "Owen Fraser", "email": "owen@fraserjoinery.example", "phone": "902-555-0199",
             "organisation": "Fraser Joinery", "consent": "implied",
-            "message": "I started a joinery business and need my personal tax return done. Could someone call me?",
+            "message": "I started a joinery business and need a strategy review. Could someone call me?",
             **values}
 
 
@@ -617,7 +617,7 @@ def test_the_portal_s_enquiry_form_files_an_enquiry_with_their_consent_once_its_
     reader(office, "anne")
     run_all_local(office, log=quiet)
     rec = office.read_record(anne, got["record"])
-    assert (rec["status"], rec["service"]) == ("to-answer", "t1")
+    assert (rec["status"], rec["service"]) == ("to-answer", "strategy")
 
 
 def test_the_portal_s_pages_offer_the_enquiry_form_and_send_it(office):
@@ -712,7 +712,7 @@ def test_a_new_enquiry_asks_what_is_known_and_won_picks_what_it_became(firm):
 def test_reception_reads_the_directory_and_not_the_pipeline(firm):
     lee, kim = firm.member("lee"), firm.member("kim")
     org = make(firm, lee, "Organization", {"name": "Maritime Mutual", "kind": "insurer", "crm_status": "prospect"})
-    e = make(firm, lee, "Enquiry", {"title": "Payroll", "from": org})
+    e = make(firm, lee, "Enquiry", {"title": "Training", "from": org})
     assert firm.read_record(kim, org)["name"] == "Maritime Mutual"
     with pytest.raises(Denied):
         firm.read_record(kim, e)
@@ -992,36 +992,35 @@ def test_the_demo_s_refused_follow_up_is_to_someone_with_no_consent_anywhere(off
         "steps"]["email"]["error"]
 
 
-def test_tidewater_says_what_is_true_of_it_on_its_portal():
-    """The overlay's own portal says what an enquiry is used for (a reply and, with consent, the firm's news) and that
-    its agents run on the firm's own model in Canada; it names no company it does not use (it sends nothing off the
+def test_the_office_says_what_is_true_of_it_on_its_portal():
+    """The overlay's own portal says what an enquiry is used for (a reply and, with consent, the office's news) and that
+    its agents run on the office's own model in Canada; it names no company it does not use (it sends nothing off the
     premises: no [[models.hosted]])."""
     from nova.pack import load
-    mine = load(str(ROOT / "overlays" / "tidewater"))
+    mine = load(OFFICE)
     assert (mine.models or {}).get("hosted", []) == []
-    text = (ROOT / "overlays" / "tidewater" / "pack.json").read_text()
+    text = (Path(OFFICE) / "pack.json").read_text()
     for name in ("Anthropic", "Claude", "OpenAI", "Google", "Microsoft", "Amazon", "AWS"):
         assert name not in text, name
     privacy = mine.portal["privacy"]
     assert "to reply to it" in privacy and "our news, if you ask for it" in privacy
-    assert "the firm's own model, in Canada" in privacy and "PIPEDA" in privacy
-    assert "the firm's own model, in Canada" in mine.portal["uploads"]["slips"]["notice"]
+    assert "the office's own model, in Canada" in privacy and "PIPEDA" in privacy
 
 
-def test_tidewater_s_hub_says_its_data_stays_in_canada():
+def test_the_office_s_hub_says_its_data_stays_in_canada():
     """Beside the hub (the sidebar's legal line, from the pack's [[models.hosted]]): with no model off the premises,
     its data stays in Canada; an organization whose agents run on a hosted model says by whom its values are worked on."""
     from types import SimpleNamespace
     from nova.pack import load
     from nova.web.server import App
-    for name, says, not_said in (("tidewater", "data stays in Canada", "worked on by"),
-                                 ("openteams", "some values are worked on by", "data stays in")):
-        pack = load(str(ROOT / "overlays" / name))
+    for path, says, not_said in ((OFFICE, "data stays in Canada", "worked on by"),
+                                 (str(ROOT / "overlays" / "openteams"), "some values are worked on by", "data stays in")):
+        pack = load(path)
         app = App.__new__(App)  # the line is the policy's, which the hub (the one place that knows the pack's list and
         # what a second policy owner approved) hands over: the stub's is the pack's alone, and the line does not guess
         app.hub = SimpleNamespace(pack=pack, hosted_policy=lambda: list((pack.models or {}).get("hosted") or []))
         line = app._residency_line(pack.organization)
-        assert says in line and not_said not in line, (name, line)
+        assert says in line and not_said not in line, (path, line)
 
 
 def test_a_condition_moves_a_date_by_days_weeks_months_or_years():

@@ -22,7 +22,7 @@ from test_github import INSTALLER, OPS, SETTINGS, T0, TOKENS, WEB, page_of, prs,
 from test_projects import project
 
 ROOT = Path(__file__).parent.parent
-ACCOUNTING = ROOT / "tests" / "packs" / "accounting"
+OFFICE = ROOT / "tests" / "packs" / "office"
 AGENT = "reviewer-bot"
 AGENT_PACK = '''
 [[members]]
@@ -44,8 +44,8 @@ SETTINGS_REVIEW = {"github": {**SETTINGS["github"], "repo": [{"name": WEB, "proj
 
 @pytest.fixture(scope="module")
 def review_pack_dir(tmp_path_factory):
-    copy = tmp_path_factory.mktemp("github_review") / "accounting"
-    shutil.copytree(ACCOUNTING, copy, ignore=shutil.ignore_patterns("__pycache__"))
+    copy = tmp_path_factory.mktemp("github_review") / "office"
+    shutil.copytree(OFFICE, copy, ignore=shutil.ignore_patterns("__pycache__"))
     add = tomllib.loads(AGENT_PACK)
     defs.edit(copy / "pack", lambda d: d["members"].extend(add["members"]) or d.update(internet=add["internet"]))
     return str(copy)
@@ -618,7 +618,7 @@ def test_a_lead_sends_the_findings_as_their_own_comment_with_the_write_token_and
     gh.engine.complete(gh.member("lee"), item["id"], {"outcome": "send", "note": "worth sending"})
     (path, body), = gh._fake.posted
     assert path == f"/repos/{OPS}/issues/7/comments" and gh._fake.tokens == ["review", "write"]
-    assert "sent on by a person" in body["body"] and body["body"].rstrip().endswith("-- sent from Nova by Lee Marsh, CPA") or \
+    assert "sent on by a person" in body["body"] and body["body"].rstrip().endswith("-- sent from Nova by Lee Marsh") or \
         "-- sent from Nova by" in body["body"]
     assert "\n> " in body["body"]                                                             # quoted, as the agent's own are
     got = read(gh, ref)
@@ -765,7 +765,7 @@ def test_a_review_a_person_wrote_is_posted_in_her_name_and_never_under_the_agent
     (path, body), = gh._fake.posted
     assert path == f"/repos/{OPS}/issues/7/comments" and gh._fake.tokens == ["write"]       # a person's comment: the write token
     text = body["body"]
-    assert "The totals are wrong for a zero quantity." in text and "-- sent from Nova by Lee Marsh, CPA" in text
+    assert "The totals are wrong for a zero quantity." in text and "-- sent from Nova by Lee Marsh" in text
     assert "review agent" not in text.lower() and "not a person" not in text and "\n> " not in text
     got = read(gh, ref)
     assert got["reviews"] == 1 and got["reviewed_sha"] == sha_of(OPS, 7) and not got["review_wanted"]
@@ -780,7 +780,7 @@ def test_in_a_demo_a_review_a_person_wrote_is_kept_under_her_name_marked_not_sen
     assert not gh._fake.posted
     row, = read(gh, ref)["comments_sent"]
     assert row["by"] == "lee" and row["sent"] is False and row["note"] == "Not sent: GitHub is not connected here."
-    assert "The totals are wrong for a zero quantity." in row["text"] and row["text"].endswith("-- sent from Nova by Lee Marsh, CPA")
+    assert "The totals are wrong for a zero quantity." in row["text"] and row["text"].endswith("-- sent from Nova by Lee Marsh")
     assert "review agent" not in (row["text"] + row["note"]).lower()
     assert read(gh, ref)["reviews"] == 1
 
@@ -790,7 +790,7 @@ def test_a_person_who_reviews_a_change_the_agent_never_read_posts_at_the_live_he
     sync(gh)
     person_review(gh, agent_looked=False)
     (_, body), = gh._fake.posted
-    assert "-- sent from Nova by Lee Marsh, CPA" in body["body"] and gh._fake.tokens == ["write"]
+    assert "-- sent from Nova by Lee Marsh" in body["body"] and gh._fake.tokens == ["write"]
     assert read(gh, pr_ref(gh))["reviewed_sha"] == sha_of(OPS, 7)
 
 
@@ -820,7 +820,7 @@ def test_a_persons_review_that_could_not_be_posted_goes_to_the_lead_in_her_words
     gh._fake.fail.clear()
     gh.engine.complete(gh.member("lee"), item["id"], {"outcome": "send", "note": "worth sending"})
     (_, body), = gh._fake.posted
-    assert "The totals are wrong for a zero quantity." in body["body"] and "-- sent from Nova by Lee Marsh, CPA" in body["body"]
+    assert "The totals are wrong for a zero quantity." in body["body"] and "-- sent from Nova by Lee Marsh" in body["body"]
     assert "review agent" not in body["body"].lower() and "\n> " not in body["body"]     # nothing claims it as the agent's
 
 

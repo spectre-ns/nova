@@ -1,0 +1,20 @@
+{
+  "remark": "A client who is a person. It is a kind of Client, so it has everything a client has and its CLI key; it adds what only a person has.",
+  "id": "Individual",
+  "extends": "Client",
+  "label": "Individual",
+  "plural": "Individuals",
+  "title": "{name}[ · {identifier}]",
+  "short_title": "{name}",
+  "order": 0,
+  "summary": "A person the office works for.",
+  "field": [
+    {
+      "name": "birth_date",
+      "label": "Date of birth",
+      "type": "date",
+      "match": true,
+      "help": "How they sign in to the portal"
+    }
+  ]
+}

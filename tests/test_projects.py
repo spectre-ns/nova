@@ -1,4 +1,4 @@
-"""The project-management module, installed in an organization that is not a clinic: the accounting firm of tests/packs/accounting.
+"""The project-management module, installed in an organization that is not a clinic: the consulting office of tests/packs/office.
 Projects keyed by a code (WEB-1, OPS-1), issues that walk the workflow their project chooses, components, releases
 signed by the project lead, work logs, the daily due sweep and the demo. Issues walk a simple workflow or one with a
 review; each project picks."""
@@ -27,14 +27,14 @@ from nova.web.server import App, make_handler
 from test_web import call, token
 
 ROOT = Path(__file__).parent.parent
-PACK = str(Path(__file__).parent / "packs" / "accounting")
+PACK = str(Path(__file__).parent / "packs" / "office")
 INSTALLER = {"id": "installer", "kind": "installer", "name": "Installer", "status": "active"}
 RELEASED = "I release this version: nothing open is left in it"
 
 
 @pytest.fixture
 def firm(monkeypatch):
-    """The accounting firm with projects. Lee leads and works; Kim and Ana work issues; Pat holds no project role."""
+    """The consulting office with projects. Lee leads and works; Kim and Ana work issues; Pat holds no project role."""
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
 
     def build(h):
@@ -1326,7 +1326,7 @@ def test_the_record_form_refuses_a_move_that_keeps_a_component_or_release_of_the
     web_p, ops = project(firm, lee, "WEB"), project(firm, lee, "OPS")
     comp = f"Component/{firm.create_record(lee, 'Component', {'owned_by': {'reference': web_p}, 'name': 'Checkout'})['id']}"
     rel = f"Release/{firm.create_record(lee, 'Release', {'owned_by': {'reference': web_p}, 'name': '2.0'})['id']}"
-    ops_comp = f"Component/{firm.create_record(lee, 'Component', {'owned_by': {'reference': ops}, 'name': 'Payroll'})['id']}"
+    ops_comp = f"Component/{firm.create_record(lee, 'Component', {'owned_by': {'reference': ops}, 'name': 'Billing'})['id']}"
     ops_rel = f"Release/{firm.create_record(lee, 'Release', {'owned_by': {'reference': ops}, 'name': '1.0'})['id']}"
     a = issue(firm, lee, web_p, "Alpha", kind="ProjectTask", component={"reference": comp}, release={"reference": rel})
     tok = token(firm, "lee")
@@ -1358,7 +1358,7 @@ def test_the_record_form_moves_an_issue_clearing_its_component_and_release_in_th
     web_p, ops = project(firm, lee, "WEB"), project(firm, lee, "OPS")
     comp = f"Component/{firm.create_record(lee, 'Component', {'owned_by': {'reference': web_p}, 'name': 'Checkout'})['id']}"
     rel = f"Release/{firm.create_record(lee, 'Release', {'owned_by': {'reference': web_p}, 'name': '2.0'})['id']}"
-    ops_comp = f"Component/{firm.create_record(lee, 'Component', {'owned_by': {'reference': ops}, 'name': 'Payroll'})['id']}"
+    ops_comp = f"Component/{firm.create_record(lee, 'Component', {'owned_by': {'reference': ops}, 'name': 'Billing'})['id']}"
     ops_rel = f"Release/{firm.create_record(lee, 'Release', {'owned_by': {'reference': ops}, 'name': '1.0'})['id']}"
     a = issue(firm, lee, web_p, "Alpha", kind="ProjectTask", component={"reference": comp}, release={"reference": rel})
     tok = token(firm, "lee")
