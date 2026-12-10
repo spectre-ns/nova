@@ -2121,10 +2121,11 @@ def test_a_moves_note_is_in_history_under_the_move_and_on_the_work_it_hands_on(f
     mine = call(web, "GET", f"/items/{item['id']}", token(firm, "daniel"))[1]
     assert f"Note from " in mine and words in mine and "Note: Note from" not in mine
     assert words in call(web, "GET", f"/records/{ref}", token(firm, "daniel"))[1]               # on the record's page too
-    # an answer with no Note leaves none on the next work, and the next pass keeps the chain: Ethan's answer on it names her
+    # the manager's send-back note is the move's Note: it is on the SME's next work, and the next pass keeps the chain
     decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "send-back", comment="Add a test step.")
     run = run_of(firm, ref, "openteams-sbir-proposal", status="running")
-    assert firm.db.items.get(item_for(firm, run, "sme"))["note"] == ""
+    back = firm.db.items.get(item_for(firm, run, "sme"))["note"]
+    assert back.startswith("Note from ") and back.endswith(": Add a test step.") and "Daniel" in back
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "sme", "to-management", assign={"openteams-sbir-proposal/manage": "daniel"}, comment="Added it.")
     item = firm.db.items.get(item_for(firm, run_of(firm, ref, "openteams-sbir-proposal", status="running"), "manage"))
     assert item["note"].endswith(": Added it.") and "Ethan" in item["note"]

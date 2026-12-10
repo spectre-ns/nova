@@ -3092,9 +3092,7 @@ class RecordPages:
             if rt.parent and not drawn:
                 kids = hub.children(me, ref)
                 first = list(rt.doc.get("adds") or [])  # the kinds its type puts first, in its order; the rest by label
-                open_to_add = not schema.sealed(rt, st) and (  # a sealed record (final, or closing a period) is offered no new work under it
-                    not rt.doc.get("adds_when") or schema.expr.holds(  # nor a closed one
-                        rt.doc["adds_when"], schema.check_context(rt, rec, hub.engine.now().date().isoformat())))
+                open_to_add = self.open_to_add(rt, rec)
                 kinds = sorted((t for t in hub.tree_types(rtype) if open_to_add
                                 and not hub.record_type(t).abstract and self._may_create(me, t)
                                 and any(rt.is_a(x) for x in hub.record_type(t).field(hub.record_type(t).parent)["target"])),
@@ -3369,6 +3367,15 @@ class RecordPages:
         prt = self.hub.record_type(parent.get("resourceType") or "")
         f = rt.field(rt.parent) if rt is not None and rt.parent else None
         return bool(f and prt is not None and any(prt.is_a(x) for x in f["target"]))
+
+    def open_to_add(self, rt, rec: dict) -> bool:
+        """Whether a record takes new work under it or in it: not a sealed one (final, or closing a period), nor one its
+        type's ``adds_when`` says is closed. The record page's own buttons and every "+" of a tree ask this."""
+        lc = rt.lifecycle
+        if schema.sealed(rt, schema.first(rec, lc["path"]) if lc else None):
+            return False
+        return not rt.doc.get("adds_when") or schema.expr.holds(
+            rt.doc["adds_when"], schema.check_context(rt, rec, self.hub.engine.now().date().isoformat()))
 
     def _tree_nodes(self, me, nav: dict) -> tuple[list[dict], object, list[str]]:
         """The nodes of a navigator's tree (``outline.Tree``'s shape, counted), what the "+" of a node offers (``adds``) and the

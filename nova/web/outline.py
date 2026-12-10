@@ -147,12 +147,16 @@ class Tree:
 def adder(pages, me, kinds: list[str], *, by_owner: bool = True):
     """What ``Tree`` offers on a row: ``adds(node)`` gives ``(words, address)`` for each of ``kinds`` the member may make
     in that node, so the new record lands there: owned by it (``?<owner field>=<ref>``, in a tree of spaces) or under
-    it (``?parent=<ref>``, in a tree of pages). The same links the record page's own buttons make."""
+    it (``?parent=<ref>``, in a tree of pages), but none in a record sealed or closed (``open_to_add``). The same links
+    the record page's own buttons make."""
     hub = pages.hub
     makers: dict[str, bool] = {}   # whether the member may make a record of a type, asked once
 
     def adds(node: dict) -> list[tuple[str, str]]:
         out = []
+        host = hub.type_for(hub.record_type(node["rec"]["resourceType"]), node["rec"])
+        if host is not None and not pages.open_to_add(host, node["rec"]):  # a sealed or closed record takes nothing new
+            return out
         for t in kinds:
             rt = hub.record_type(t)
             if rt is None or not (pages._owned_in(rt, node["rec"]) if by_owner else pages._sits_under(rt, node["rec"])):
