@@ -1707,6 +1707,8 @@ class RecordPages:
         def fields_of(r):
             return {f["path"] for f in own(r).fields}
 
+        stops = self.stop_lozenges(me, recs) if lc else {}  # a stop only a record's own run keeps, as its page says it
+
         def kind(r):
             k = hub.record_type(r.get("resourceType") or rtype)
             return f"<td>{e(k.label if k else r.get('resourceType') or '')}</td>" if kinds else ""
@@ -1714,7 +1716,7 @@ class RecordPages:
             "<tr>" + (f'<td class="key">{e((r.get("meta") or {}).get("key") or "")}</td>' if keyed else "")
             + f'<td><a href="{e(self.record_href(f"{r.get("resourceType") or rtype}/{r["id"]}"))}">{e(hub.title(r))}</a></td>'
             + kind(r)
-            + (f'<td>{self._state_loz(schema.first(r, lc["path"]), own(r))}</td>' if lc else "")
+            + (f'<td>{stops.get(f"{r.get("resourceType") or rtype}/{r["id"]}") or self._state_loz(schema.first(r, lc["path"]), own(r))}</td>' if lc else "")
             + "".join(f"<td>{self._value_html(f, r) if schema.shows(own(r), f, r) and (own(r).id == rt.id or f['path'] in fields_of(r)) else ''}</td>"
                       for f in heads)
             + "</tr>" for r in recs)
@@ -3412,7 +3414,7 @@ class RecordPages:
                 f'<ul class="nav-menu">{"".join(elsewhere)}</ul></details>') if elsewhere else ""
         some = any(n["kids"] for n in nodes)
         bar = f'<div class="ot-bar">{CONTROLS if some else ""}{menu}</div>' if some or menu else ""
-        tree = Tree(self, nodes, current=ref, adds=adds, opened=(nav["top"],) if nav["top"] else ())
+        tree = Tree(self, nodes, current=ref, adds=adds, opened=(nav["top"],) if nav["top"] else (), me=me)
         tops = "".join(tree.draw(n) for n in nodes) or '<li class="ot-empty">None yet</li>'
         return (f'<nav class="subnav" aria-label="{e(label)} and pages"><div class="treenav">'
                 f'<div class="otree ot-nav ot-still" data-tree="{e(spaces[0] if spaces else "nav:" + rtype)}">{bar}'

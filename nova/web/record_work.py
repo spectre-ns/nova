@@ -67,6 +67,51 @@ class RecordWork:
         tone = self.TONE_CLASS.get(here.get("tone") or "", "default")
         return f'<span class="loz {tone}">{e(here.get("label") or at)}</span>'
 
+    def stop_lozenges(self, me, recs) -> dict[str, str]:
+        """The stop lozenge (``stop_loz``) of each of ``recs`` whose own workflow's run waits at a stop that is not one
+        of its states, by reference, as the record's page says it, for the rows of a tree or a list. What the member
+        sees is what ``own_runs`` gives (the record is in their reach; the run's workflow is one they may see). Cheap:
+        the types that have such a stop are worked out once; only their records' runs are read, in one query."""
+        hub, kinds = self.hub, {}
+        refs: dict[str, tuple[dict, object]] = {}
+        for r in recs:
+            t = r.get("resourceType")
+            if t not in kinds:
+                rt = hub.record_type(t) if t else None
+                kinds[t] = rt if rt is not None and rt.lifecycle and self._has_outside_stop(rt) else None
+            if kinds[t] is not None and r.get("id"):
+                refs[f"{t}/{r['id']}"] = (r, kinds[t])
+        if not refs:
+            return {}
+        viewer = Viewer(hub, me)
+        out: dict[str, str] = {}
+        for run in self._running_on(list(refs), me):
+            ref = run.get("record")
+            if ref not in refs:
+                continue
+            wf = viewer.workflow_of_run(run["id"])
+            if wf is not None and (loz := self.stop_loz(run, wf, refs[ref][1])):
+                out[ref] = loz
+        return out
+
+    def _running_on(self, refs: list[str], me) -> list[dict]:
+        """The running runs about these records (newest first) that ``me`` reaches, in one read of the store."""
+        reach = self.hub.reach(me)
+        rows = self.hub.db.runs.find({"status": "running", "record": {"$in": refs}}, sort=[("created_at", -1)])
+        return [dict(r, id=r.get("id") or r.get("_id")) for r in rows
+                if reach.sees_all or not reach.keeps_from(r["record"])]
+
+    def _has_outside_stop(self, rt) -> bool:
+        """Whether one of the type's own workflows has a state that is not a state of the type (a stop only the run keeps)."""
+        for wid in self.hub.own_workflows(rt):
+            try:
+                wf = self.hub.workflow(wid)[0]
+            except Exception:  # noqa: BLE001 - a workflow that cannot be read has no stop to show
+                continue
+            if any(x["id"] not in rt.states() for x in wf.shape["states"]):
+                return True
+        return False
+
     # ------------------------------------------------------------------------------------------ the header
     def record_work(self, req, ref: str, rt, rec: dict | None, st, url: str, *, editing: bool = False
                     ) -> tuple[str, str]:

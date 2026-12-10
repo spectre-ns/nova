@@ -10,6 +10,7 @@ a fake client: nothing leaves this machine."""
 import csv
 import io
 import json
+import html
 import re
 import threading
 from datetime import date, datetime, timedelta
@@ -1971,6 +1972,21 @@ def test_the_strip_rings_the_stop_the_badge_names_while_a_person_keeps_or_drops_
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "read", "keep")                    # the record moves on: both say it
     got = page("ethan")
     assert lozenges(got)[0] == "SME review" and _strip_now(got) == "SME review"
+
+
+def test_the_tree_row_of_a_batch_says_the_stop_its_page_does_while_the_lead_keeps_or_drops_the_review(firm, web):
+    ref = reviewed(firm)
+    title = firm.title(read(firm, ref))
+
+    def row():  # the batch's row in the tree beside its page: its lozenge
+        page = call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]
+        rows = [x.split("</summary>")[0] for x in page.split('class="ot-row')[1:]]
+        mine = [x for x in rows if f'>{html.escape(title)}</span>' in x]
+        assert mine, "the batch has a row in the tree"
+        return re.findall(r'<span class="loz[^"]*">([^<]*)</span>', mine[0])
+    assert read(firm, ref)["status"] != "assigning" and row() == ["To keep or drop"]
+    decide(firm, "priya", ref, "openteams-sbir-batch", "look", "keep")
+    assert row() == ["Assigning topics"]
 
 
 def test_the_batch_strip_rings_the_stop_the_badge_names_while_the_lead_keeps_or_drops_the_review(firm, web):

@@ -39,9 +39,12 @@ def _kind(pages, spaces: set[str], t: str, cache: dict) -> str:
     return cache[t]
 
 
-def _lozenge(pages, rec: dict, rt) -> str:
+def _lozenge(pages, rec: dict, rt, stop: str | None = None) -> str:
     """The state, only where it helps: a record that is not yet what its readers may rely on. A type that says which
-    state is in use (``in_use``) shows every other state; any other type shows what is not settled (done)."""
+    state is in use (``in_use``) shows every other state; any other type shows what is not settled (done). ``stop``:
+    the lozenge of a stop only the record's own run keeps (``RecordPages.stop_loz``), shown as its page shows it."""
+    if stop:
+        return stop
     lc = getattr(rt, "lifecycle", None)
     if not lc:
         return ""
@@ -76,8 +79,16 @@ class Tree:
     (``(words, address)``), drawn as one "+" menu on the row that has any; ``opened``: references open whether or not the
     current one is under them."""
 
-    def __init__(self, pages, nodes: list[dict], *, current: str | None = None, adds=None, opened: tuple = ()):
+    def __init__(self, pages, nodes: list[dict], *, current: str | None = None, adds=None, opened: tuple = (),
+                 me=None):
         self.pages, self.hub = pages, pages.hub
+
+        def flat(ns):
+            for n in ns:
+                yield n["rec"]
+                yield from flat(n["kids"])
+        # the stops only a record's own run keeps, for the rows that have one (one read, for the types that can)
+        self.stops = pages.stop_lozenges(me, list(flat(nodes))) if me is not None else {}
         self.spaces, self.kinds = set(self.hub.space_types()), {}
         self.current, self.adds = current, adds
         self.keep: set[str] = set(opened)   # the nodes above the current one, and the current one
@@ -118,7 +129,7 @@ class Tree:
                 f'<a class="ot-name ot-{kind}" href="{e(pages.record_href(node["ref"]))}"{tip}'
                 f'{" aria-current=page" if here else ""}><svg class="ot-ico" viewBox="0 0 24 24" aria-hidden="true">'
                 f'{ICON[kind]}</svg>{key}<span class="ot-title">{e(title)}</span></a>'
-                f'{_lozenge(pages, rec, rt)}{_hold_mark(gov)}{count}</{tag}>')
+                f'{_lozenge(pages, rec, rt, self.stops.get(node['ref']))}{_hold_mark(gov)}{count}</{tag}>')
 
     def plus(self, node: dict) -> str:
         """The row's "+": one small menu of what may be made in this node, beside (not inside) the row, so the row's own
@@ -206,7 +217,7 @@ def outline_html(pages, me, nodes: list[dict], space_type: str, *, current: str 
     label = hub.record_type(space_type).plural or space_type
     if not nodes:
         return f'<p class="muted">No {e(pages._lower(label))} yet.</p>'
-    tree = Tree(pages, nodes, current=current, adds=adder(pages, me, hub.outline_kinds(space_type)))
+    tree = Tree(pages, nodes, current=current, adds=adder(pages, me, hub.outline_kinds(space_type)), me=me)
     some = any(n["kids"] or tree.kind(n["rec"]) in ("space", "folder") for n in nodes)
     bar = ('<div class="ot-bar"><span class="ot-sum">'
            f'{len(nodes)} {e(pages._lower(label if len(nodes) != 1 else (hub.record_type(space_type).label or label)))}'
