@@ -954,6 +954,16 @@ class RecordPages:
                 return "", target, False
             r = hub.records.read(*ref.split("/", 1))
             return (self.record_href(ref), hub.title(r), True) if r else None
+        members: dict = {}
+
+        def member(mid, plain=False):  # an ``@id`` of a member shows as that member; the text keeps the id
+            if mid not in members:
+                try:
+                    members[mid] = hub.member(mid)
+                except NotFound:
+                    members[mid] = None
+            return None if members[mid] is None else self.member_at(members[mid], plain)
+        resolve.member = member
         return f'<div class="prose">{markup.render(text, resolve)}</div>'
 
     @staticmethod
@@ -1339,6 +1349,8 @@ class RecordPages:
             spec["_start"] = self.markdown_html(str(val or ""), rec if rt else None, me)
             if rt:
                 spec["_type"] = rt.id
+                if rec.get("id"):
+                    spec["_ref"] = f"{rec['resourceType']}/{rec['id']}"  # the @ list asks who may be mentioned on this record
             if rt and self._may_read(me, rt.id):
                 spec["_titles"] = sorted({self.hub.title(r) for r in self.hub.records.search(rt.id, limit=300, **self.hub._reach_arg(me, [rt.id]))})
         return self._field(spec, choices, val)

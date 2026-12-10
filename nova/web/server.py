@@ -1491,6 +1491,14 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             return ""
         return f' <span class="badge {e(kind)}">{e(kind)}</span>'
 
+    def member_at(self, mem: dict, plain: bool = False) -> str:
+        """A member named by ``@id`` in a text: avatar, name (a link to their page) and the agent badge; only the name
+        (``plain``) where a link or a button already holds it."""
+        if plain:
+            return e(mem["name"])
+        return (f'<span class="at who" data-member="{e(mem["id"])}">{self._av(mem)}'
+                f'<a href="/team/{e(mem["id"])}">{e(mem["name"])}</a>{self._kind_tag(mem)}</span>')
+
     def mention_text(self, text: str) -> str:
         """Text someone wrote (a comment, a reply), escaped, with each ``@id`` of a member shown as that member: avatar,
         name (a link to their page) and the agent badge. The stored text keeps the id; an ``@`` of nobody stays as written."""
@@ -1504,10 +1512,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 except NotFound:
                     cache[mid] = None
             mem = cache[mid]
-            if mem is None:
-                return m.group(0)
-            return (f'<span class="at who" data-member="{e(mid)}">{self._av(mem)}'
-                    f'<a href="/team/{e(mid)}">{e(mem["name"])}</a>{self._kind_tag(mem)}</span>')
+            return m.group(0) if mem is None else self.member_at(mem)
         out = e(text or "").replace("\n", "<br>")
         return re.sub(r"(?<![\w@/&#;])@([a-z0-9][a-z0-9_.-]*[a-z0-9])", one, out)
 
@@ -4032,6 +4037,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             hid = "md-" + re.sub(r"[^A-Za-z0-9_-]", "-", name)
             titles = "".join(f'<option value="{e(t)}">' for t in f.get("_titles", []))
             kind = f' data-type="{e(f["_type"])}"' if f.get("_type") else ""  # what its link box suggests among
+            kind += f' data-mention-ref="{e(f["_ref"])}"' if f.get("_ref") else ""  # what its @ list is for
             ctl = (f'<textarea name="{e(name)}" id="{hid}" class="markdown" rows="16" '
                    f'aria-describedby="{hid}-help"{kind}{req}>{e(str(val or ""))}</textarea>'
                    f'<template class="md-start" data-for="{hid}">{f.get("_start", "")}</template>'
