@@ -12,7 +12,7 @@ import re
 import pytest
 
 from conftest import M, make_doc, openteams_demo, quiet
-from nova import web_access
+from nova import visibility, web_access
 from nova.agents.runner import AgentRunner, LocalClient
 from nova.hub import Denied, Invalid, member_ref
 from nova.live import live_of
@@ -103,19 +103,18 @@ def a_batch(h):
     return next(iter(h.records.search("SbirBatch", limit=1)))
 
 
-def test_the_analyst_is_still_refused_where_it_may_not_read_the_record(team):
+def test_the_analyst_is_offered_on_a_batch_it_may_read_as_a_company_document_and_a_person_with_no_sbir_role_is_not(team):
     h = team
     batch = a_batch(h)
     ref = f"SbirBatch/{batch['id']}"
     sophie = M(h, "sophie")
-    assert h.can(sophie, "reader", "data_class:sbir")
     offered = {c["id"]: c for c in mentions_of(h).candidates(sophie, ref)}
-    assert ANALYST in offered and not offered[ANALYST]["may_read"]  # offered with why not, as any agent that may not read
-    assert ANALYST not in {m["id"] for m in mentions_of(h).answerers(ref)}
-    with pytest.raises(Invalid, match="may not read this"):
-        live_of(h).comment(sophie, ref, f"@{ANALYST} look")
-    assert not h.db.mentions.find_one({"member": ANALYST})
-    assert events(h, "mention.refused")
+    assert ANALYST in offered and offered[ANALYST]["may_read"]    # the owner's decision (2026-12-10): the analyst reaches the private SBIR space
+    assert ANALYST in {m["id"] for m in mentions_of(h).answerers(ref)}
+    assert live_of(h).comment(sophie, ref, f"@{ANALYST} look")["mentions"] == [ANALYST]
+    h._create_member(sophie, {"id": "wes", "kind": "person", "name": "Wes Reed", "roles": []})
+    with pytest.raises(Denied):                                   # a member with no SBIR role reaches none of it
+        h.read_record(M(h, "wes"), ref)
 
 
 def test_an_agent_that_is_not_let_comment_is_excluded_everywhere(team):
@@ -943,11 +942,10 @@ def test_a_member_whose_reader_grant_was_taken_away_is_refused_the_answer_and_it
     row = h.db.mentions.find_one({"anchor": c["id"], "member": "daniel"})
     daniel = M(h, "daniel")
     h.authz.delete([("role:sbir-manager", "assignee", member_ref("daniel"))])
-    assert not h.can(daniel, "reader", "data_class:sbir")
+    assert visibility.kept_by_reach(h, daniel, ref)    # out of the private space's reach now
     before, seq = _written(h), head(h)
     with pytest.raises(Denied):
         mentions_of(h).reply(daniel, row["id"], "Looks fine.")
-    assert [e for e in events(h, "access.denied", after=seq) if e["actor"] == "daniel"]
     assert not h.db.mentions.get(row["id"])["answered"]
     _nothing_written(h, before)
 

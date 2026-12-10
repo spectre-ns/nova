@@ -43,7 +43,8 @@ COMPANY_DOCUMENTS = {
     'Past performance: Machine learning for sensor and image data (invented)': "The client and the project are invented.\n\n**Client:** a regional environmental monitoring network (invented). **Length:** nine months.\n\nWe applied machine learning in Python to noisy sensor readings and to archives of images. The sensor work cleaned missing and\nnoisy readings and flagged faults early; the imaging work searched an archive for faint changes between years and explained each\none it found. Models were tested on public data and released with their code, with a report saying where they fail.\n\n**Results:** faults were found days earlier than by the network's own checks, and the archive became searchable by what it shows.",
 }
 
-HANDBOOK = "Team handbook"      # an ordinary document in the SBIR space, so its tree and search have something besides the batches
+HANDBOOK = "Team handbook"      # an ordinary document in an open space, so the tree and search have something besides the SBIR records
+COMPANY = "Company documents"
 SETTINGS = {"sbir": {"name": "SBIR", "stand_in": True, "programs": ["SBIR", "STTR"], "keywords": KEYWORDS, "max_topics": 30, "lead": "priya",
                      "space": "SBIR documents"}}
 
@@ -68,7 +69,8 @@ def firm(monkeypatch):
             raise AssertionError(f"{exc}: {exc.problems}") from None
         h._create_member(h.member("priya"), {"id": "jacob", "kind": "person", "name": "Jacob Martin", "roles": []})   # holds nothing of it
         h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["openteams-sbir-review", "openteams-sbir-application"]}})
-        home = h.create_record(h.member("priya"), "DocumentSpace", {"name": "SBIR documents"})
+        h.create_record(h.member("priya"), "DocumentSpace", {"name": "SBIR documents", "private": True})   # the private space the SBIR records live in
+        home = h.create_record(h.member("priya"), "DocumentSpace", {"name": COMPANY})   # an open space, with the company's own document
         make_doc(h, h.member("priya"), {"title": HANDBOOK, "body": "How the team works: weekly planning, review before release.",
                                         "keeper": "priya", "owned_by": {"reference": f"DocumentSpace/{home['id']}"}})
     h = snapshot_hub("openteams:sbir", "openteams", build)
@@ -92,6 +94,13 @@ def read(h, ref):
     return h.records.read(*ref.split("/", 1))
 
 
+def stop(h, ref):
+    """Where the record's own SBIR workflow has it: the stop or the state it waits at (a controlled document's status is only draft, review,
+    released or discarded; the stops between are the workflow's)."""
+    wf = "openteams-sbir-batch" if ref.startswith("SbirBatch/") else "openteams-sbir-proposal"
+    return run_of(h, ref, wf)["at"] or read(h, ref)["status"]    # a run that has no stop of its own is where the record's status is
+
+
 def ref_of(rtype, rec):
     return f"{rtype}/{rec['id']}"
 
@@ -113,8 +122,14 @@ def opened(h, who="priya"):
 
 
 def decide(h, who, ref, workflow, step, outcome, assign=None, **answer):
+    """A person's answer to the open work of ``step``: a task is completed with its fields, a decision (a gate) is signed with the person's
+    comment (the words of ``comment``, ``reason`` or ``changes``, whichever the answer has)."""
     run = run_of(h, ref, workflow, status="running")
-    return h.engine.complete(h.member(who), item_for(h, run, step), {"outcome": outcome, **answer}, assign=assign)
+    iid = item_for(h, run, step)
+    if h.db.items.get(iid)["kind"] == "gate":
+        words = answer.get("comment") or answer.get("reason") or answer.get("confirmation") or ""
+        return h.engine.decide(h.member(who), iid, outcome, words, assign=assign)
+    return h.engine.complete(h.member(who), iid, {"outcome": outcome, **answer}, assign=assign)
 
 
 def write_doc(h, by, title, body, number=None):
@@ -271,15 +286,16 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
     assert {"SbirBatch", "SbirProposal"} <= set(m.type_sources) and {"openteams-sbir-batches", "openteams-sbir-proposals"} <= set(m.view_sources)
     sbir = {a for a in m.actions if a.startswith("openteams.sbir-")}
     assert sbir == {"openteams.sbir-open-batch", "openteams.sbir-load-export", "openteams.sbir-stop-collecting", "openteams.sbir-keep-review",
-                    "openteams.sbir-keep-application", "openteams.sbir-accept-batch", "openteams.sbir-tell", "openteams.sbir-fill-summary"}
+                    "openteams.sbir-keep-application", "openteams.sbir-accept-batch", "openteams.sbir-tell", "openteams.sbir-write-summary",
+                    "openteams.sbir-release-package"}
     assert {"openteams-sbir-review", "openteams-sbir-application", "openteams.sbir-start"} <= set(m.guards)
     assert {"openteams-sbir-review", "openteams-sbir-application"} <= set(m.standins)
     assert "openteams.sbir-collect" in m.ticks and m.ticks["openteams.sbir-collect"]["every"] >= 30
     assert {"openteams-sbir-batch", "openteams-sbir-topic", "openteams-sbir-kept-review"} <= set(m.outside_read)
     pack = SimpleNamespace(outside_read={k: "x" for k in ("openteams-sbir-batch", "openteams-sbir-topic", "openteams-sbir-kept-review")}, outside={}, unread={},
                            unread_read={}, internet={"agents": ["x"], "mcp": []})
-    life = {"openteams-sbir-batch": {"pending", "to-load", "drafting", "redrafting", "under-review", "closed"},
-            "openteams-sbir-proposal": {"open", "redrafting", "sme-review", "management-review", "submitted", "accepted", "rejected", "withdrawn"}}
+    life = {"openteams-sbir-batch": {"draft", "review", "released", "retiring", "superseded", "discarded"},   # the controlled document's statuses
+            "openteams-sbir-proposal": {"draft", "review", "released", "retiring", "superseded", "discarded"}}
     for wid in ("openteams-sbir-batch", "openteams-sbir-proposal"):
         wf = workflows.parse(m.workflow_sources[wid])
         assert web_access.work_problems(wf, frozenset({"sbir-analyst"}), pack, frozenset(life[wid])) == [], wid
@@ -287,18 +303,23 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
         assert web_access.has_outside_work(wf, frozenset({"sbir-analyst"}), pack)
 
 
-def test_the_class_is_read_by_people_s_roles_and_never_by_the_role_an_agent_holds():
+def test_the_sbir_class_is_the_agencies_alone_and_the_batches_and_proposals_are_controlled_documents_in_a_private_space():
     doc = defs.meaning(OVERLAY / "pack")
     readers = sorted(r for r, g in doc["grants"].items() if "sbir" in g.get("read", []) + g.get("write", []))
-    assert readers == ["sbir-lead", "sbir-manager", "sbir-sme"]
-    assert doc["grants"]["sbir-analyst"]["read"] == ["documents"]   # the company's own controlled documents, and nothing of a batch or a proposal
+    assert readers == ["sbir-lead", "sbir-manager", "sbir-sme"]            # the class sbir is the agencies' now
+    assert doc["grants"]["sbir-analyst"]["read"] == ["documents"]          # the company's own controlled documents
     assert {r["id"] for r in doc["roles"]} >= {"sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"}
     assert [d["id"] for d in doc["data_classes"]] == ["sbir"]
+    space = defs.meaning(OVERLAY / "types" / "DocumentSpace")
+    assert space["members"] == {"field": "people", "override": ["sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"], "restricted": "private"}
+    for tid in ("SbirBatch", "SbirProposal"):
+        t = defs.meaning(OVERLAY / "types" / tid)
+        assert t["extends"] == "Document" and "data_class" not in t and t["layout"] == "page"
 
 
 def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     overlay = defs.meaning(OVERLAY / "pack")
-    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=20"]
+    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=21"]
     members = {m["id"]: m for m in overlay["members"]}
     agent = members["sbir-analyst"]
     assert agent["kind"] == "agent" and agent["roles"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-opus-5-5"
@@ -323,12 +344,15 @@ def test_the_overlay_names_its_roles_and_types_in_the_organization_s_own_words()
 
 
 # --------------------------------------------------------------------------------------------- the overlay installs
-def test_the_types_are_the_overlay_s_own_kinds_of_page_with_their_own_keys(firm):
+def test_the_types_are_the_overlay_s_own_kinds_of_controlled_document_with_their_own_keys(firm):
     assert [(firm.record_type(t).key, firm.record_type(t).label) for t in ("SbirBatch", "SbirProposal")] == [
         ("SBIRB", "SBIR batch"), ("SBIR", "SBIR proposal")]
-    assert firm.record_type("SbirBatch").extends == "Page" and firm.record_type("SbirProposal").extends == "Page"
+    for t in ("SbirBatch", "SbirProposal"):
+        rt = firm.record_type(t)
+        assert rt.extends == "Document" and rt.data_class == "documents" and rt.layout == "page" and rt.states() == firm.record_type("Document").states()
+        assert firm.is_a(t, "Document") and firm.is_a(t, "Page")
     assert set(firm.tree_types("Document")) >= {"Document", "DocumentFolder", "SbirBatch", "SbirProposal"}
-    assert firm.overlay_overrides() == []   # nothing of a module's is replaced
+    assert [o["id"] for o in firm.overlay_overrides()] == ["DocumentSpace"]   # the one thing of a module's replaced: its space may be private
     assert firm._lib.config.settings(firm)["name"] == "SBIR"
     firm.db.set_setting("organization_local", {"sbir": {k: v for k, v in SETTINGS["sbir"].items() if k not in ("name", "space")}})
     cfg = firm._lib.config.settings(firm)
@@ -361,15 +385,12 @@ def test_the_workflows_are_the_overlay_s_own_and_listed_so(firm):
     assert firm.pack.ticks["openteams.sbir-collect"] and firm.workflow("openteams-sbir-monthly")[0].id == "openteams-sbir-monthly"
 
 
-def test_nothing_an_agent_holds_reads_the_class(firm):
+def test_the_class_sbir_is_the_agencies_and_no_agent_holds_it(firm):
     can = lambda name: firm.can(firm.member(name), "reader", "data_class:sbir")   # noqa: E731
     assert can("priya") and can("daniel") and can("ethan") and not can("jacob")
-    assert not can(AGENT)     # the analyst reads the documents, never a batch or a proposal
+    assert not can(AGENT)     # the analyst reads the agencies' class no more than it did
     assert firm.can(firm.member(AGENT), "reader", "data_class:documents")
     assert not firm.can(firm.member(AGENT), "writer", "data_class:documents")
-    ref = opened(firm)
-    with pytest.raises(Denied):
-        firm.read_record(firm.member(AGENT), ref)
 
 
 # ------------------------------------------------------------------------------------------------------- the schedule
@@ -377,7 +398,7 @@ def test_the_clock_opens_one_batch_a_month_and_a_start_by_hand_in_the_same_month
     firm.engine._now = NOON
     firm.engine.tick(NOON)
     (b,) = batches(firm)
-    assert b["period"] == "2026-12" and b["keeper"] == "priya" and b["status"] in ("pending", "drafting")
+    assert b["period"] == "2026-12" and b["keeper"] == "priya" and b["status"] == "draft"
     firm.engine.tick(NOON + timedelta(hours=3))                 # the same slot: nothing more
     assert len(batches(firm)) == 1
     why = refused(lambda: firm.engine.start(firm.member("priya"), "openteams-sbir-monthly"))
@@ -540,7 +561,7 @@ def test_a_second_month_leaves_out_what_an_earlier_batch_held_and_an_empty_month
     for _ in range(2):
         firm._lib.collect.collect(firm, NOON)
     third = batches(firm)[2]
-    assert third["topic_count"] == 0 and third["status"] == "closed" and third["outcome"] == "No new topics"
+    assert third["topic_count"] == 0 and third["status"] == "released" and third["outcome"] == "No new topics"
     assert run_of(firm, ref_of("SbirBatch", third), "openteams-sbir-batch")["status"] == "completed"
 
 
@@ -562,7 +583,7 @@ def test_three_failed_reads_in_a_row_say_so_on_the_batch_and_ask_the_lead_for_th
     assert len(fake.calls) == 3                                                         # it stopped asking
     run = run_of(firm, ref, "openteams-sbir-batch")
     assert run["status"] == "running" and item_for(firm, run, "load")                 # the wait ended: to-load, for the lead
-    assert read(firm, ref)["status"] == "to-load"                                       # and the batch says so
+    assert read(firm, ref)["status"] == "draft" and stop(firm, ref) == "to-load"                                       # and the batch says so
     assert firm.db.items.get(item_for(firm, run, "load"))["assignee"] == "priya"
 
 
@@ -648,7 +669,7 @@ def test_loading_is_refused_in_words_with_no_export_or_one_that_is_not_one_or_ha
     assert read(firm, ref).get("topic_count") is None and run_of(firm, ref, "openteams-sbir-batch")["status"] == "running"   # nothing was written
     decide(firm, "priya", ref, "openteams-sbir-batch", "load", "close", reason="Nothing to read this month.")
     b = read(firm, ref)
-    assert b["status"] == "closed" and b["outcome"] == "Closed without topics: Nothing to read this month."
+    assert b["status"] == "released" and b["outcome"] == "Closed without topics: Nothing to read this month."
 
 
 def timed_out(h, monkeypatch, fake=None):
@@ -681,7 +702,7 @@ def test_a_batch_closed_without_review_holds_nothing_back_from_next_month(firm, 
     attach(firm, ref, json.dumps(standin_solicitations(firm)).encode())
     decide(firm, "priya", ref, "openteams-sbir-batch", "load", "close", reason="Nobody can look at it this month.")
     b = read(firm, ref)
-    assert b["status"] == "closed" and not b["topics"] and b["topic_count"] == 0
+    assert b["status"] == "released" and not b["topics"] and b["topic_count"] == 0
     firm.engine._now = datetime(2027, 1, 1, 9, 0)
     firm.engine.start(firm.member("priya"), "openteams-sbir-monthly")
     firm._lib.collect.collect(firm, datetime(2027, 1, 1, 9, 5))
@@ -732,18 +753,18 @@ def test_the_batch_s_status_is_true_while_it_is_collected_drafted_and_read(firm,
     firm.engine.start(firm.member("priya"), "openteams-sbir-monthly")
     (b,) = batches(firm)
     ref = ref_of("SbirBatch", b)
-    assert read(firm, ref)["status"] == "pending"                           # collecting topics
+    assert read(firm, ref)["status"] == "draft" and stop(firm, ref) == "pending"      # collecting topics
     firm._lib.collect.collect(firm, NOON)
-    assert read(firm, ref)["status"] == "drafting"                          # the analyst drafts
+    assert read(firm, ref)["status"] == "draft" and stop(firm, ref) == "drafting"     # the analyst drafts
     run_all_local(firm, log=quiet)
-    assert read(firm, ref)["status"] == "drafting"                          # the lead reads the draft
+    assert stop(firm, ref) == "to-keep"                                               # the lead reads the draft: still a draft of a controlled document
     labels = {s["id"]: s["label"] for s in firm.workflow("openteams-sbir-batch")[0].shape["states"]}
     assert labels["pending"] == "Collecting topics" and labels["drafting"] == "Being reviewed"
     decide(firm, "priya", ref, "openteams-sbir-batch", "look", "redraft", changes="x")
-    assert read(firm, ref)["status"] == "redrafting" and labels["redrafting"] == "Being redrafted"
+    assert stop(firm, ref) == "redrafting" and labels["redrafting"] == "Being redrafted"
     run_all_local(firm, log=quiet)
     decide(firm, "priya", ref, "openteams-sbir-batch", "look-again", "keep-again")
-    assert read(firm, ref)["status"] == "under-review"
+    assert read(firm, ref)["status"] == "draft" and stop(firm, ref) == "under-review"
 
 
 def test_the_analyst_is_shown_the_topics_framed_and_no_company_page_and_reads_no_record(firm):
@@ -774,7 +795,7 @@ def test_keeping_the_review_writes_the_batch_s_own_body_marked_as_outside_words_
     docs_before = {p["title"] for p in firm.records.search("Document", limit=None)}
     ref = kept(firm)
     b = read(firm, ref)
-    assert b["title"] == "SBIR topics: December 2026" and b["keeper"] == "priya" and b["status"] == "under-review"
+    assert b["title"] == "SBIR topics: December 2026" and b["keeper"] == "priya" and stop(firm, ref) == "under-review"
     assert {p["title"] for p in firm.records.search("Document", limit=None)} == docs_before     # no document is made for the review
     assert b["meta"]["kept"]["outside"] is True and b["meta"]["kept"]["by"] == "SBIR analyst agent"
     assert "Drafted by SBIR analyst agent" in b["body"] and "kept by Priya Singh" in b["body"] and "check what it says" in b["body"]
@@ -835,7 +856,7 @@ def test_the_review_is_dropped_for_the_topics_table_alone_and_the_lead_goes_on(f
     ref = reviewed(firm)
     decide(firm, "priya", ref, "openteams-sbir-batch", "look", "drop")
     b = read(firm, ref)
-    assert b["status"] == "under-review" and all(r.get("fit") is None for r in b["topics"])
+    assert stop(firm, ref) == "under-review" and all(r.get("fit") is None for r in b["topics"])
     assert {p["title"] for p in firm.records.search("Document", limit=None)} == docs_before
     assert item_for(firm, run_of(firm, ref, "openteams-sbir-batch"), "assign")
     # the body holds the "Assign the topics" part alone, with an empty Assignee column, so the lead can still assign
@@ -847,7 +868,7 @@ def test_the_review_is_dropped_for_the_topics_table_alone_and_the_lead_goes_on(f
     assert "No topic is assigned yet" in refused(lambda: accept(firm, ref))[0]
     assign_on_page(firm, ref, {"DEMO-C01-01": "ethan"})
     accept(firm, ref)
-    assert [p["topic_number"] for p in proposals(firm)] == ["DEMO-C01-01"] and read(firm, ref)["status"] == "closed"
+    assert [p["topic_number"] for p in proposals(firm)] == ["DEMO-C01-01"] and read(firm, ref)["status"] == "released"
 
 
 def test_the_lead_asks_for_one_more_draft_and_the_analyst_is_not_shown_the_first(firm):
@@ -855,7 +876,7 @@ def test_the_lead_asks_for_one_more_draft_and_the_analyst_is_not_shown_the_first
     first = run_of(firm, ref, "openteams-sbir-batch")["ctx"]["review"]
     assert refused(lambda: decide(firm, "priya", ref, "openteams-sbir-batch", "look", "redraft"))      # say what to change
     decide(firm, "priya", ref, "openteams-sbir-batch", "look", "redraft", changes="Shorter, and lead with the open-source topics.")
-    assert read(firm, ref)["status"] == "redrafting" and not read(firm, ref).get("body")
+    assert stop(firm, ref) == "redrafting" and not read(firm, ref).get("body")
     run = run_of(firm, ref, "openteams-sbir-batch")
     seen = firm.engine.context(firm.member(AGENT), item_for(firm, run, "redo"))["context"]
     assert seen["look.changes"] == "Shorter, and lead with the open-source topics." and "review" not in seen
@@ -866,7 +887,7 @@ def test_the_lead_asks_for_one_more_draft_and_the_analyst_is_not_shown_the_first
     assert [e for e in firm.engine.context(firm.member("priya"), item_for(firm, run, "look-again"))["step"]["outcomes"]] == ["keep-again", "drop-again"]
     decide(firm, "priya", ref, "openteams-sbir-batch", "look-again", "keep-again")
     b = read(firm, ref)
-    assert b["status"] == "under-review" and b["meta"]["kept"]["outside"] and "## Assign the topics" in b["body"]
+    assert stop(firm, ref) == "under-review" and b["meta"]["kept"]["outside"] and "## Assign the topics" in b["body"]
 
 
 def test_the_second_draft_may_be_dropped_and_there_is_no_third(firm):
@@ -875,7 +896,7 @@ def test_the_second_draft_may_be_dropped_and_there_is_no_third(firm):
     run_all_local(firm, log=quiet)
     decide(firm, "priya", ref, "openteams-sbir-batch", "look-again", "drop-again")
     b = read(firm, ref)
-    assert b["status"] == "under-review" and b["body"].startswith("## Assign the topics") and not (b.get("meta") or {}).get("kept")
+    assert stop(firm, ref) == "under-review" and b["body"].startswith("## Assign the topics") and not (b.get("meta") or {}).get("kept")
 
 
 def test_the_hard_rules_on_the_review_refuse_an_unknown_topic_an_address_it_was_not_given_and_the_rest(firm):
@@ -952,7 +973,7 @@ def test_accepting_is_refused_in_words_when_nothing_is_assigned_or_an_assignee_i
     # no table at all
     firm.update_record(firm.member("priya"), pg, {"body": "A page with no table."})
     assert "no topics table" in say()[0]
-    assert not proposals(firm) and read(firm, ref)["status"] == "under-review"
+    assert not proposals(firm) and stop(firm, ref) == "under-review"
     # a mention of nobody, or of a person who is not an SME, or one that is no id at all, is a clean refusal naming the row, never an error
     firm.update_record(firm.member("priya"), pg, {"body": clean})
     assign_on_page(firm, ref, {"DEMO-N02-01": "daniel"})                      # a manager, not an SME
@@ -962,12 +983,12 @@ def test_accepting_is_refused_in_words_when_nothing_is_assigned_or_an_assignee_i
 def test_accept_makes_a_proposal_for_each_assigned_topic_with_its_sme_and_the_batch_closes(firm):
     ref = proposed(firm, ("DEMO-C01-01", "DEMO-N02-01"), ("ethan", "chloe"))
     b = read(firm, ref)
-    assert b["status"] == "closed" and b["outcome"] == "Proposals made for the topics assigned on this page."
+    assert b["status"] == "released" and b["outcome"] == "Proposals made for the topics assigned on this page."
     one, two = proposal(firm, "DEMO-C01-01"), proposal(firm, "DEMO-N02-01")
     assert len(proposals(firm)) == 2 and one["sme"] == "ethan" and two["sme"] == "chloe"
     assert not one.get("package") and "SBIR proposal template" in one["package_note"]   # no proposal template: a note, and the proposal goes on
     from nova import schema
-    assert schema.ref_of(one["batch"]) == ref and one["status"] == "open" and one["fit"] == "strong"
+    assert schema.ref_of(one["batch"]) == ref and one["status"] == "draft" and one["fit"] == "strong"
     assert one["title"] == "Open-source workflow tools for reproducible scientific computing" and one["agency"] == "Department of Energy"
     assert one["solicitation_number"] == "DEMO-DOE-2027-01" and one["close_date"] and one["link"].startswith("https://topics.example/")
     assert firm.key_of(ref_of("SbirProposal", one)).startswith("SBIR-")
@@ -977,55 +998,53 @@ def test_accept_makes_a_proposal_for_each_assigned_topic_with_its_sme_and_the_ba
     # each proposal's own workflow started on create, and it sits under the batch in the tree
     run = run_of(firm, ref_of("SbirProposal", one), "openteams-sbir-proposal")
     assert run["status"] == "running" and run["ctx"]["draft"]["by"] == AGENT                  # the analyst drafted it on create
-    assert one["status"] == "open" and not one.get("body")
-    kids = firm.children(firm.member("priya"), ref)
+    assert stop(firm, ref_of("SbirProposal", one)) == "to-keep" and not one.get("body")        # the analyst drafted it; the SME decides
+    kids = firm.children(firm.member("priya"), ref_of("DocumentFolder", proposals_folder(firm)))
     assert sorted(k["id"] for k in kids) == sorted([one["id"], two["id"]]) and {k["resourceType"] for k in kids} == {"SbirProposal"}
 
 
-def _released_proposal_template(firm, lb) -> str:
-    """A released template titled "SBIR proposal template" (the workflow finds it by that title): written by Priya, released by Ethan."""
-    made = lb.templates.ensure_batch_template(firm, firm.member("priya"))["template"]
-    firm.update_record(firm.member("priya"), made, {"title": "SBIR proposal template"})
-    assert lb.templates._walk(firm, made, firm.member("priya"), firm.member("ethan")) == "released"
-    return made
+def released_proposal_template(h) -> str:
+    """A released template titled "SBIR proposal template" (the proposal's start edge finds it by that title) in the SBIR space, with one
+    document in it: written by Priya, released by Ethan, who wrote none of it."""
+    from dmstree import doc, ref as ref_of_record, release, template
+    space = ref_of("DocumentSpace", space_page(h))
+    t = template(h, "priya", "SBIR proposal template", space)
+    doc(h, "priya", "Technical volume", t, body="Technical objectives.")
+    ref = ref_of_record(t)
+    release(h, ref, who="priya", controller="ethan")
+    return ref
 
 
-def test_a_released_template_makes_the_batch_s_and_each_proposal_s_package_in_their_folders_once_and_the_record_links_it(firm):
+def signed_meanings(h, ref: str) -> list[tuple[str, str]]:
+    """Who signed the record, and the meaning, in the order they did."""
+    return [(g["by"], g["meaning"]) for g in reversed(h.signatures(h.member("priya"), ref))]
+
+
+def test_a_released_template_makes_each_proposal_s_package_in_the_proposals_folder_once_and_the_record_links_it(firm):
     from nova import schema
-    lb = firm._lib
-    proposal_tpl = _released_proposal_template(firm, lb)
-    tpl = lb.templates.ensure_batch_template(firm, firm.member("priya"), firm.member("ethan"))["template"]   # "SBIR monthly batch": written by Priya, released by Ethan
-    assert tpl != proposal_tpl
-    space = lb.demo.ensure_document_space(firm, firm.member("ethan"))
-    assert firm.records.read(*space.split("/", 1))["name"] == "SBIR documents"
-    folders = {r["title"]: f"DocumentFolder/{r['id']}" for r in firm.records.search("DocumentFolder", limit=None)}
-    assert set(folders) == {"Monthly reviews", "Proposals"}
+    tpl = released_proposal_template(firm)
     ref = proposed(firm, ("DEMO-C01-01", "DEMO-N02-01"), ("ethan", "chloe"))
-    b = read(firm, ref)
-    assert not b.get("package_note"), b.get("package_note")
-    pkg = schema.ref_of(b["package"])
-    made = read(firm, pkg)
-    assert b["status"] == "closed" and not b.get("package_note") and made["title"] == b["title"] and made["keeper"] == "priya"
-    assert schema.ref_of(made["made_from"]) == tpl and schema.ref_of(made["owned_by"]) == folders["Monthly reviews"]
+    folder = ref_of("DocumentFolder", proposals_folder(firm))
+    assert not read(firm, ref).get("package")                      # the batch has no package: its summary is in its own body
     one, two = proposal(firm, "DEMO-C01-01"), proposal(firm, "DEMO-N02-01")
     for rec, sme in ((one, "ethan"), (two, "chloe")):
+        assert not rec.get("package_note"), rec.get("package_note")
         mine = read(firm, schema.ref_of(rec["package"]))
-        assert mine["title"] == firm.title(rec) and mine["keeper"] == sme and not rec.get("package_note")
-        assert schema.ref_of(mine["made_from"]) == proposal_tpl and schema.ref_of(mine["owned_by"]) == folders["Proposals"]   # beside the batch's, never inside it
-    assert len({pkg, schema.ref_of(one["package"]), schema.ref_of(two["package"])}) == 3
-    assert len(firm.records.search("DocumentPackage", limit=None)) == 3
-    # run again, as a retry or a restart of the batch's run does: the record names its package, so nothing more is made
-    run = run_of(firm, ref, "openteams-sbir-batch")
-    params = {"template": "SBIR monthly batch", "into": "SBIR documents/Monthly reviews", "keeper": "priya", "link": "package", "note": "package_note"}
+        assert mine["title"] == firm.title(rec) and mine["keeper"] == sme and mine["status"] == "drafting"
+        assert schema.ref_of(mine["made_from"]) == tpl and schema.ref_of(mine["owned_by"]) == folder   # beside the proposals, in their folder
+    assert len({schema.ref_of(one["package"]), schema.ref_of(two["package"])}) == 2 and len(firm.records.search("DocumentPackage", limit=None)) == 2
+    # run again, as a retry of the proposal's run does: the record names its package, so nothing more is made
+    pr = ref_of("SbirProposal", one)
+    run = run_of(firm, pr, "openteams-sbir-proposal")
+    params = {"template": "SBIR proposal template", "into": "SBIR documents/Proposals", "keeper": "ethan", "link": "package", "note": "package_note"}
     out = firm.pack.actions["dms.make-package"](firm.engine, run, SimpleNamespace(id="package"), params, firm.engine.automation_actor(run))
-    assert out["made"] is False and out["package"] == pkg and len(firm.records.search("DocumentPackage", limit=None)) == 3
+    assert out["made"] is False and len(firm.records.search("DocumentPackage", limit=None)) == 2
 
 
 def test_each_proposal_s_package_task_goes_to_its_sme_who_may_edit_the_package_s_documents(firm):
     """The SMEs hold document-author as well as sbir-sme, so the package workflow's prepare task is theirs by name, not left to the role's pool."""
     from nova import schema
-    _released_proposal_template(firm, firm._lib)
-    firm._lib.demo.ensure_document_space(firm, firm.member("ethan"))
+    released_proposal_template(firm)
     assert {"sbir-sme", "document-author"} <= set(firm.member("chloe")["roles"])
     proposed(firm, ("DEMO-C01-01", "DEMO-N02-01"), ("ethan", "chloe"))
     for number, sme in (("DEMO-C01-01", "ethan"), ("DEMO-N02-01", "chloe")):
@@ -1039,99 +1058,71 @@ def test_each_proposal_s_package_task_goes_to_its_sme_who_may_edit_the_package_s
         assert edited["body"] == "Edited by the SME."
 
 
-def test_a_missing_or_unreleased_template_or_space_leaves_a_note_and_the_batch_and_its_proposals_go_on(firm):
-    lb = firm._lib
-    ref = opened(firm)       # no template, and no document space: the batch goes on
-    b = read(firm, ref)
-    assert b["status"] == "drafting" and not b.get("package") and run_of(firm, ref, "openteams-sbir-batch")["status"] == "running"
-    assert b["package_note"].startswith("No document package was made") and "SBIR monthly batch" in b["package_note"]
-    assert not firm.records.search("DocumentPackage", limit=None)
-    # a template that is only a draft is not made from; the note says so
+def test_a_missing_or_unreleased_template_leaves_a_note_and_the_proposal_goes_on(firm):
+    ref = proposed(firm, ("DEMO-C01-01",), ("ethan",))           # no template: a note, and the proposal is still made and walked
+    p = proposal(firm, "DEMO-C01-01")
+    assert not p.get("package") and "SBIR proposal template" in p["package_note"] and p["status"] == "draft"
+    assert stop(firm, pref(firm, "DEMO-C01-01")) == "to-keep" and not firm.records.search("DocumentPackage", limit=None)
+    from dmstree import doc, template
+    space = ref_of("DocumentSpace", space_page(firm))
+    template(firm, "priya", "SBIR proposal template", space)       # a template that is only a draft is not made from either
     firm.engine._now = datetime(2027, 1, 1, 9, 0)
-    lb.templates.ensure_batch_template(firm, firm.member("priya"))
-    lb.demo.ensure_document_space(firm, firm.member("ethan"))
     firm.engine.start(firm.member("priya"), "openteams-sbir-monthly")
-    second = [x for x in batches(firm) if x["period"] == "2027-01"][0]
-    assert not second.get("package") and "no released revision" in second["package_note"] and second["status"] == "pending"
     assert not firm.records.search("DocumentPackage", limit=None)
 
-def summary_ready(h):
-    """The released template "SBIR monthly batch" and the SBIR document space with its folders: each batch opened now gets a package with a
-    Monthly summary in it."""
-    h._lib.templates.ensure_batch_template(h, h.member("priya"), h.member("ethan"))
-    h._lib.demo.ensure_document_space(h, h.member("ethan"))
 
-
-def monthly_summary(h, ref: str) -> tuple[dict, dict]:
-    """The batch's Monthly summary document and what each of its four fill-in fields shows now ({tag: words})."""
-    from nova import schema
-    wc = next(m for m in h.pack.modules if m.id == "dms").module.lib.word_controls
-    pkg = schema.ref_of(read(h, ref)["package"])
-    (d,) = [read(h, r) for r in h.owned_below(pkg) if r.startswith("Document/") and read(h, r)["title"] == "Monthly summary"]
-    data, _ = h.read_file(h.member("priya"), f"Document/{d['id']}", d["file"]["blob"])
-    import zipfile
-    xml = zipfile.ZipFile(io.BytesIO(data)).read("word/document.xml").decode()
-    return d, {c.tag: html.unescape(c.shown) for c in wc.scan(xml)}
-
-
-def test_accepting_fills_the_batch_s_monthly_summary_with_the_month_the_topics_and_what_the_lead_decided(firm, collabora):
-    collabora()
-    summary_ready(firm)
+def test_accepting_writes_the_monthly_summary_first_in_the_body_with_the_month_the_topics_and_what_the_lead_decided(firm):
     ref = reviewed(firm)
     decide(firm, "priya", ref, "openteams-sbir-batch", "look", "keep", comment="Start with the DOE topics")
     assign_on_page(firm, ref, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
     accept(firm, ref)
     b = read(firm, ref)
-    d, shown = monthly_summary(firm, ref)
-    assert b["status"] == "closed" and d["status"] == "draft" and d["to_fill"] is False          # every field holds words
-    assert shown["month"] == "December 2026" and shown["topic_count"] == str(b["topic_count"])
-    assert shown["programs"] == ", ".join(dict.fromkeys(r["program"] for r in b["topics"])) and shown["programs"]
+    assert b["status"] == "released"
+    body = b["body"]
+    assert body.startswith("# Monthly summary\n\n- Month: December 2026\n- New topics: " + str(b["topic_count"]) + "\n- Programs: ")
+    programs = ", ".join(dict.fromkeys(r["program"] for r in b["topics"]))
+    assert programs and f"- Programs: {programs}\n" in body and b["programs"] == programs
     keys = {n: firm.key_of(pref(firm, n)) for n in ("DEMO-C01-01", "DEMO-N02-01")}
-    text = shown["summary"]
-    rows = [[c.strip() for c in line.strip().strip("|").split(" | ")] for line in b["body"].splitlines() if line.startswith("| DEMO-")]
+    rows = [[c.strip() for c in line.strip().strip("|").split(" | ")] for line in body.splitlines() if line.startswith("| DEMO-")]
     recommended = sum(1 for cells in rows if cells[5] == "yes")                                  # the page's Recommended column
-    assert text == (f"The analyst recommended {recommended} of the {b['topic_count']} topics it assessed, and Priya Singh kept the review, "
-                    f"noting: “Start with the DOE topics”. Priya Singh accepted the batch and assigned 2 topics: "
-                    f"{keys['DEMO-C01-01']} (DEMO-C01-01) to Ethan Bouchard; {keys['DEMO-N02-01']} (DEMO-N02-01) to Chloe Campbell.")
     assert recommended == 3
-    assert not any(r["reason"] and r["reason"] in text for r in b["topics"])                     # never the analyst's own words
-    assert "UNTRUSTED" not in text and "Drafted by" not in text
+    summary = body.split("\n\n")[2]
+    assert summary == (f"The analyst recommended {recommended} of the {b['topic_count']} topics it assessed, and Priya Singh kept the review, "
+                       f"noting: “Start with the DOE topics”. Priya Singh accepted the batch and assigned 2 topics: "
+                       f"{keys['DEMO-C01-01']} (DEMO-C01-01) to Ethan Bouchard; {keys['DEMO-N02-01']} (DEMO-N02-01) to Chloe Campbell.")
+    assert not any(r["reason"] and r["reason"] in summary for r in b["topics"])                  # never the analyst's own words
+    assert "UNTRUSTED" not in summary and "Drafted by" not in summary
+    assert body.index("# Monthly summary") < body.index("| Topic |")                           # the review and the table follow it
+    assert body.count("# Monthly summary") == 1
 
 
-def test_rejecting_fills_the_batch_s_monthly_summary_with_who_rejected_it_and_why(firm, collabora):
-    collabora()
-    summary_ready(firm)
+def test_rejecting_writes_who_rejected_the_batch_and_why_in_its_summary(firm):
     ref = reviewed(firm)
     decide(firm, "priya", ref, "openteams-sbir-batch", "look", "drop")
     decide(firm, "priya", ref, "openteams-sbir-batch", "assign", "reject-all", reason="None of it is our work this year.")
     b = read(firm, ref)
-    d, shown = monthly_summary(firm, ref)
-    assert b["status"] == "closed" and not proposals(firm) and d["to_fill"] is False
-    assert shown["month"] == "December 2026" and shown["topic_count"] == str(b["topic_count"]) and shown["programs"]
-    assert shown["summary"] == ("Priya Singh dropped the analyst's review and went on with the topics table alone. "
-                                "Priya Singh rejected the whole batch, so no topic became a proposal; the lead gave this reason: "
-                                "“None of it is our work this year”.")
+    assert b["status"] == "released" and not proposals(firm) and b["body"].startswith("# Monthly summary\n\n- Month: December 2026\n")
+    assert ("Priya Singh dropped the analyst's review and went on with the topics table alone. "
+            "Priya Singh rejected the whole batch, so no topic became a proposal; the lead gave this reason: “None of it is our work this year”.") in b["body"]
 
 
-def test_a_batch_with_no_topics_says_so_in_its_monthly_summary(firm, monkeypatch, collabora):
-    collabora()
-    summary_ready(firm)
+def test_a_batch_with_no_topics_says_so_in_its_summary_and_is_released_with_no_one_signing(firm, monkeypatch):
     sbir_gov(firm, monkeypatch, FakeSbir({}), agencies=["DOE"])
     firm.engine._now = NOON
     firm.engine.start(firm.member("priya"), "openteams-sbir-monthly")
     for _ in range(2):
         firm._lib.collect.collect(firm, NOON)
     (b,) = batches(firm)
-    d, shown = monthly_summary(firm, ref_of("SbirBatch", b))
-    assert b["status"] == "closed" and b["topic_count"] == 0 and d["to_fill"] is False
-    assert shown == {"month": "December 2026", "topic_count": "0", "programs": "None",
-                     "summary": "No new topics were found this month, so there was nothing to review or assign."}
+    ref = ref_of("SbirBatch", b)
+    b = read(firm, ref)
+    assert b["status"] == "released" and b["topic_count"] == 0 and b["effective"]
+    assert b["body"].startswith("# Monthly summary\n\n- Month: December 2026\n- New topics: 0\n- Programs: None\n\n"
+                                "No new topics were found this month, so there was nothing to review or assign.")
+    assert signed_meanings(firm, ref) == []             # no one decided anything, so no one signed
 
 
-def test_a_batch_closed_without_topics_names_who_closed_it_and_why_in_its_monthly_summary(firm, monkeypatch, collabora):
+def test_a_batch_released_without_topics_names_who_released_it_and_why_in_its_summary(firm, monkeypatch):
     from nova import outside
-    collabora()
-    summary_ready(firm)
     fake = sbir_gov(firm, monkeypatch)
     fake.fail = outside.Refused(403, "Forbidden")
     firm.engine._now = NOON
@@ -1141,9 +1132,10 @@ def test_a_batch_closed_without_topics_names_who_closed_it_and_why_in_its_monthl
     for n in (1, 2, 3):
         firm._lib.collect.collect(firm, NOON + timedelta(hours=n))
     decide(firm, "priya", ref, "openteams-sbir-batch", "load", "close", reason="SBIR.gov is down all week.")
-    d, shown = monthly_summary(firm, ref)
-    assert read(firm, ref)["status"] == "closed" and shown["topic_count"] == "0" and d["to_fill"] is False
-    assert shown["summary"] == "The month's topics could not be read from SBIR.gov. Priya Singh closed the batch without topics: SBIR.gov is down all week."
+    b = read(firm, ref)
+    assert b["status"] == "released" and b["topic_count"] == 0
+    assert ("The month's topics could not be read from SBIR.gov. Priya Singh closed the batch without topics: SBIR.gov is down all week.") in b["body"]
+    assert [who for who, _ in signed_meanings(firm, ref)] == ["priya"]
 
 
 def said_by(h, ref: str, step: str) -> str:
@@ -1154,39 +1146,39 @@ def said_by(h, ref: str, step: str) -> str:
     return got[0]
 
 
-def test_a_batch_with_no_package_still_closes_and_the_run_says_nothing_was_filled(firm, collabora):
-    collabora()
-    ref = kept(firm)                                                  # no template, no space: the batch has no package
-    assert not read(firm, ref).get("package")
+def test_the_batch_is_released_with_the_lead_s_signature_at_every_close_the_lead_decides(firm):
+    ref = kept(firm)
+    assert read(firm, ref)["status"] == "draft" and not read(firm, ref).get("effective")      # a draft while the analyst and the lead work
     assign_on_page(firm, ref, {"DEMO-C01-01": "ethan"})
     accept(firm, ref)
-    assert read(firm, ref)["status"] == "closed" and len(proposals(firm)) == 1
-    assert "not filled in: no document package was made for this batch" in said_by(firm, ref, "accept-summary")
+    b = read(firm, ref)
+    assert b["status"] == "released" and b["effective"] and stop(firm, ref) == "released"
+    got = signed_meanings(firm, ref)
+    assert [who for who, _ in got] == ["priya"] and got[0][1]               # the lead's, with the meaning the gate says
+    assert said_by(firm, ref, "accept-summary").startswith("Wrote the month's summary")
 
 
-def test_a_batch_whose_summary_fill_is_refused_still_closes_and_the_run_says_why(firm):
-    summary_ready(firm)                                                   # a package with its document, but Collabora is not set up
+def test_a_summary_that_cannot_be_written_never_stops_the_batch_from_closing(firm, monkeypatch):
+    lb = firm._lib
+    monkeypatch.setattr(lb.summary, "values_for", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no words today")))
     ref = kept(firm)
     assign_on_page(firm, ref, {"DEMO-C01-01": "ethan"})
     accept(firm, ref)
-    assert read(firm, ref)["status"] == "closed" and len(proposals(firm)) == 1
-    d, shown = monthly_summary(firm, ref)
-    assert d["to_fill"] is True and shown["month"] == "The month, such as December 2026"           # the template's guidance, as it was
-    said = said_by(firm, ref, "accept-summary")
-    assert said.startswith("The Monthly summary was not filled in") and "not set up" in said
+    b = read(firm, ref)
+    assert b["status"] == "released" and len(proposals(firm)) == 1 and not b["body"].startswith("# Monthly summary")
+    assert said_by(firm, ref, "accept-summary").startswith("The month's summary was not written") and "no words today" in said_by(firm, ref, "accept-summary")
 
 
-def test_a_batch_whose_package_has_no_monthly_summary_still_closes_and_the_run_says_why(firm, collabora):
-    from nova import schema
-    collabora()
-    summary_ready(firm)
+def test_the_summary_written_again_replaces_the_section_and_leaves_the_rest_of_the_page_as_it_was(firm):
     ref = kept(firm)
-    (d, _) = monthly_summary(firm, ref)
-    firm.update_record(firm.member("priya"), f"Document/{d['id']}", {"title": "Something else"})
     assign_on_page(firm, ref, {"DEMO-C01-01": "ethan"})
     accept(firm, ref)
-    assert read(firm, ref)["status"] == "closed" and schema.ref_of(read(firm, ref)["package"])
-    assert "has no document of that name" in said_by(firm, ref, "accept-summary")
+    first = read(firm, ref)["body"]
+    lb = firm._lib
+    values = {"month": "December 2026", "topic_count": "9", "programs": "SBIR", "summary": "Again."}
+    again = lb.summary.put_first(first, lb.summary.section(values))
+    assert again.count("# Monthly summary") == 1 and "- New topics: 9\n" in again and again.split("\n\n", 3)[2].strip() == "Again."
+    assert again.split("\n\n", 3)[3:] == first.split("\n\n", 3)[3:]
 
 
 def test_accept_reads_the_body_as_it_stands_and_leaves_out_the_rows_with_no_assignee(firm):
@@ -1211,9 +1203,11 @@ def test_the_proposals_keys_are_written_back_into_the_body_s_table_and_the_batch
     assert row("DEMO-C01-01").endswith(f"| @ethan | [[{one}|{one}]] |") and row("DEMO-N02-01").endswith(f"| @chloe | [[{two}|{two}]] |")
     assert row("DEMO-C01-03").rstrip().endswith("|  |  |")                          # a topic not pursued has no proposal
     # nothing else on the page changed, and the batch is as it was: its lead, its title, its place and its mark as made of an agent's words
-    assert page["keeper"] == before["keeper"] == "priya" and page["status"] == "closed" and page["title"] == before["title"]
+    assert page["keeper"] == before["keeper"] == "priya" and page["status"] == "released" and page["title"] == before["title"]
     assert page["meta"]["kept"] == before["meta"]["kept"] and page.get("parent") == before.get("parent") and page["owned_by"] == before["owned_by"]
-    assert [ln for ln in lines if not ln.startswith("|")] == [ln for ln in before["body"].splitlines() if not ln.startswith("|")]
+    first = before["body"].splitlines()[0]
+    after_summary = page["body"][page["body"].index(first):].splitlines()      # the summary is first; the review and the table follow it as they were
+    assert [ln for ln in after_summary if not ln.startswith("|")] == [ln for ln in before["body"].splitlines() if not ln.startswith("|")]
     # the page links to each proposal, and each proposal names its batch; the write is a version of its own, in the History
     assert proposal(firm, "DEMO-C01-01")["batch"]
     versions = firm.db.record_versions.find({"type": "SbirBatch", "id": pg.split("/")[1]})
@@ -1230,7 +1224,7 @@ def test_a_closed_batch_is_sealed_with_its_body_and_a_live_session_on_it_ends(fi
     st = live.join(lee, ref, "body")                                         # the lead has the page open in the editor
     assert st["mode"] == "edit"
     accept(firm, ref)
-    assert read(firm, ref)["status"] == "closed"
+    assert read(firm, ref)["status"] == "released"
     ended_for(live, lee, ref, st)                                             # the open session ends with the seal
     assert refused(lambda: firm.update_record(lee, ref, {"body": "Changed after closing."}), Exception)
     assert "Changed after closing." not in read(firm, ref)["body"]
@@ -1267,7 +1261,7 @@ def _fails_at_the_action(firm, monkeypatch):
 def _comes_back(firm, ref, words):
     """The accept did not go through: the batch is still where the lead assigns, with its task open for the lead again, nothing was
     made, and the lead is told in words (the move's History line, and a notice to the lead)."""
-    assert read(firm, ref)["status"] == "under-review" and not proposals(firm)
+    assert stop(firm, ref) == "under-review" and not proposals(firm)
     run = run_of(firm, ref, "openteams-sbir-batch", status="running")
     assert run["steps"]["assign"]["state"] == "active"                          # asked again, from where it is, not from the collecting
     assert firm.db.items.get(run["steps"]["assign"]["item"])["assignee"] == "priya"
@@ -1288,7 +1282,7 @@ def test_a_table_refused_at_the_accept_comes_back_to_the_lead_in_words_and_a_cor
     monkeypatch.undo()                                                                    # the guard is back
     assign_on_page(firm, ref, {"DEMO-C01-01": "ethan"})
     accept(firm, ref)
-    assert read(firm, ref)["status"] == "closed" and [p["sme"] for p in proposals(firm)] == ["ethan", "chloe"]
+    assert read(firm, ref)["status"] == "released" and [p["sme"] for p in proposals(firm)] == ["ethan", "chloe"]
 
 
 def test_each_refused_row_is_named_at_the_accept_too(firm, monkeypatch):
@@ -1296,7 +1290,7 @@ def test_each_refused_row_is_named_at_the_accept_too(firm, monkeypatch):
     assign_on_page(firm, ref, {"DEMO-C01-01": "nobody-here", "DEMO-N02-01": "daniel"})
     _fails_at_the_action(firm, monkeypatch)
     accept(firm, ref)
-    assert read(firm, ref)["status"] == "under-review" and not proposals(firm)
+    assert stop(firm, ref) == "under-review" and not proposals(firm)
     error = firm.record_activity(firm.member("priya"), ref)[-1]["ran"][0]["error"]
     assert "@nobody-here (for DEMO-C01-01) is not an active member of the organization: assign a person who is." in error
     assert "@daniel (for DEMO-N02-01) does not hold the subject-matter expert role" in error
@@ -1343,14 +1337,14 @@ def test_reject_all_closes_the_batch_with_the_reason_and_makes_nothing(firm):
     assert refused(lambda: decide(firm, "priya", ref, "openteams-sbir-batch", "assign", "reject-all"))      # a reason is asked
     decide(firm, "priya", ref, "openteams-sbir-batch", "assign", "reject-all", reason="None of it is our work this year.")
     b = read(firm, ref)
-    assert b["status"] == "closed" and b["outcome"] == "Rejected: None of it is our work this year." and not proposals(firm)
+    assert b["status"] == "released" and b["outcome"] == "Rejected: None of it is our work this year." and not proposals(firm)
 
 
 def test_only_the_batch_s_lead_assigns(firm):
     ref = kept(firm)
     item = item_for(firm, run_of(firm, ref, "openteams-sbir-batch"), "assign")
     assert firm.db.items.get(item)["assignee"] == "priya"
-    assert refused(lambda: firm.engine.complete(firm.member("ethan"), item, {"outcome": "reject-all", "reason": "x"}), Denied)
+    assert refused(lambda: firm.engine.decide(firm.member("ethan"), item, "reject-all", "x"), Denied)
 
 
 # ------------------------------------------------------------------------------------------------------- a proposal
@@ -1358,7 +1352,7 @@ def test_the_analyst_is_shown_the_topic_in_full_and_the_batch_s_kept_review_and_
     proposed(firm)
     ref = pref(firm, "DEMO-C01-01")
     run = run_of(firm, ref, "openteams-sbir-proposal")
-    assert proposal(firm, "DEMO-C01-01")["status"] == "open"
+    assert proposal(firm, "DEMO-C01-01")["status"] == "draft" and stop(firm, ref) == "to-keep"
     draft = run["ctx"]["draft"]
     assert draft["by"] == AGENT and draft["outside"]["kind"] == "words" and "## Technical objectives" in draft["body"]
     assert "## Compliance checklist" in draft["body"] and "## Relevant capability and past performance" in draft["body"]
@@ -1384,7 +1378,7 @@ def test_the_draft_application_is_kept_as_the_proposal_s_own_body_under_the_batc
     keep_application(firm, "DEMO-C01-01")
     prop = read(firm, ref)
     from nova import schema
-    assert prop["status"] == "sme-review" and prop["sme"] == "ethan"
+    assert prop["status"] == "draft" and stop(firm, ref) == "sme-review" and prop["sme"] == "ethan"
     assert {p["title"] for p in firm.records.search("Document", limit=None)} == docs_before   # no document is made for it
     assert schema.ref_of(prop["batch"]).startswith("SbirBatch/") and "application_page" not in prop
     assert prop["meta"]["kept"]["outside"] is True and "Drafted by SBIR analyst agent" in prop["body"] and "kept by Ethan Bouchard" in prop["body"]
@@ -1398,21 +1392,21 @@ def test_the_application_is_dropped_for_an_outline_the_sme_writes_in(firm):
     ref = pref(firm, "DEMO-C01-01")
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "read", "drop")
     prop = read(firm, ref)
-    assert prop["status"] == "sme-review" and prop["sme"] == "ethan" and "## Technical objectives" in prop["body"]
+    assert prop["status"] == "draft" and stop(firm, ref) == "sme-review" and prop["sme"] == "ethan" and "## Technical objectives" in prop["body"]
     assert "## Compliance checklist" in prop["body"] and "## Open questions" in prop["body"]
     assert "meta" not in prop or not (prop.get("meta") or {}).get("kept")                  # the SME's own words: not marked
     assert "Analyst" not in prop["body"] and "no draft kept" in prop["body"]
 
 
-def test_the_open_proposals_count_includes_a_proposal_being_redrafted(firm):
+def test_the_proposals_being_written_count_includes_a_proposal_being_redrafted(firm):
     from nova import views as viewmod
     proposed(firm)
     view = firm.view("openteams-sbir-proposals")
     assert firm.check_view(view) == []
-    count = lambda: {w["title"]: w for w in viewmod.compute(firm, firm.member("priya"), view)}["Open proposals"]["total"]
+    count = lambda: {w["title"]: w for w in viewmod.compute(firm, firm.member("priya"), view)}["Proposals being written or reviewed"]["total"]
     assert count() == 2
     decide(firm, "ethan", pref(firm, "DEMO-C01-01"), "openteams-sbir-proposal", "read", "redraft", changes="Say more.")
-    assert proposal(firm, "DEMO-C01-01")["status"] == "redrafting" and count() == 2          # still open while it is redrafted
+    assert stop(firm, pref(firm, "DEMO-C01-01")) == "redrafting" and proposal(firm, "DEMO-C01-01")["status"] == "draft" and count() == 2   # still a draft while it is redrafted
 
 
 def test_the_sme_asks_for_one_more_draft_and_keeps_or_drops_it(firm):
@@ -1420,18 +1414,18 @@ def test_the_sme_asks_for_one_more_draft_and_keeps_or_drops_it(firm):
     ref = pref(firm, "DEMO-C01-01")
     first = run_of(firm, ref, "openteams-sbir-proposal")["ctx"]["draft"]
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "read", "redraft", changes="Say more about the test plan.")
-    assert read(firm, ref)["status"] == "redrafting"
+    assert stop(firm, ref) == "redrafting"
     run = run_of(firm, ref, "openteams-sbir-proposal")
     seen = firm.engine.context(firm.member(AGENT), item_for(firm, run, "redo"))["context"]
     assert seen["read.changes"] == "Say more about the test plan." and "draft" not in seen and first["body"] not in json.dumps(seen, default=str)
     run_all_local(firm, log=quiet)
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "read-again", "keep-again")
-    assert read(firm, ref)["status"] == "sme-review" and read(firm, ref)["meta"]["kept"]["outside"]
+    assert stop(firm, ref) == "sme-review" and read(firm, ref)["status"] == "draft" and read(firm, ref)["meta"]["kept"]["outside"]
     ref2 = pref(firm, "DEMO-N02-01")
     decide(firm, "chloe", ref2, "openteams-sbir-proposal", "read", "redraft", changes="Again.")
     run_all_local(firm, log=quiet)
     decide(firm, "chloe", ref2, "openteams-sbir-proposal", "read-again", "drop-again")
-    assert read(firm, ref2)["status"] == "sme-review" and "no draft kept" in read(firm, ref2)["body"]
+    assert stop(firm, ref2) == "sme-review" and "no draft kept" in read(firm, ref2)["body"]
 
 
 def test_the_hard_rules_on_the_application_and_on_keeping_it_twice(firm):
@@ -1457,16 +1451,18 @@ def test_sme_to_management_with_the_manager_picked_then_submitted_then_accepted(
     ref = to_management(firm, "DEMO-C01-01", manager="daniel")
     run = run_of(firm, ref, "openteams-sbir-proposal")
     manage = firm.db.items.get(item_for(firm, run, "manage"))
-    assert read(firm, ref)["status"] == "management-review" and manage["assignee"] == "daniel"      # the manager picked, no one else's
-    assert refused(lambda: decide(firm, "ethan", ref, "openteams-sbir-proposal", "manage", "submitted", submitted_on="2026-12-20"), Denied)
-    assert refused(lambda: decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted"))      # when it went is asked
-    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", submitted_on="2026-12-20", confirmation="CONF-DEMO-1")
+    assert read(firm, ref)["status"] == "review" and stop(firm, ref) == "review" and manage["assignee"] == "daniel"      # the manager picked, no one else's
+    assert refused(lambda: decide(firm, "ethan", ref, "openteams-sbir-proposal", "manage", "submitted"), Denied)
+    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-1")
     p = read(firm, ref)
-    assert p["status"] == "submitted" and p["submitted_on"] == "2026-12-20" and p["confirmation"] == "CONF-DEMO-1" and p["manager"] == "daniel"
+    assert p["status"] == "released" and not p.get("result") and stop(firm, ref) == "released"      # submitted: released, waiting for the agency
+    assert p["submitted_on"] == firm.engine.now().date().isoformat() and p["confirmation"] == "CONF-DEMO-1" and p["manager"] == "daniel"
+    assert signed_meanings(firm, ref)[-1][0] == "daniel" and "approve this proposal" in signed_meanings(firm, ref)[-1][1]   # the manager's sign-off is its signature
     assert firm.db.items.get(item_for(firm, run_of(firm, ref, "openteams-sbir-proposal"), "answer"))["assignee"] == "ethan"
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "answer", "accept", result_on="2027-02-10", result_note="Awarded: a Phase I (invented).")
     p = read(firm, ref)
-    assert p["status"] == "accepted" and p["result_on"] == "2027-02-10" and "invented" in p["result_note"]
+    assert p["status"] == "released" and p["result"] == "selected" and p["result_on"] == "2027-02-10" and "invented" in p["result_note"]   # the answer is recorded while it stays released
+    assert stop(firm, ref) == "selected"
     assert run_of(firm, ref, "openteams-sbir-proposal")["status"] == "completed"
     assert refused(lambda: firm.update_record(firm.member("priya"), ref, {**p, "result_note": "x"}), Exception)   # an answer is final
 
@@ -1474,11 +1470,11 @@ def test_sme_to_management_with_the_manager_picked_then_submitted_then_accepted(
 def test_the_agency_s_answer_may_be_a_rejection(firm):
     proposed(firm)
     ref = to_management(firm, "DEMO-N02-01", who="chloe", manager="sophie")
-    decide(firm, "sophie", ref, "openteams-sbir-proposal", "manage", "submitted", submitted_on="2026-12-22")
+    decide(firm, "sophie", ref, "openteams-sbir-proposal", "manage", "submitted")
     assert refused(lambda: decide(firm, "chloe", ref, "openteams-sbir-proposal", "answer", "reject"))          # the day is asked
     decide(firm, "chloe", ref, "openteams-sbir-proposal", "answer", "reject", result_on="2027-02-12", result_note="Not selected.")
     p = read(firm, ref)
-    assert p["status"] == "rejected" and p["result_note"] == "Not selected." and p["manager"] == "sophie"
+    assert p["status"] == "released" and p["result"] == "not-selected" and p["result_note"] == "Not selected." and p["manager"] == "sophie"
 
 
 def comments_on(h, ref):
@@ -1493,7 +1489,7 @@ def test_management_sends_it_back_with_a_note_that_is_a_comment_and_the_next_pas
     assert not comments_on(firm, ref)
     decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "send-back", comment="The work plan has no test step; add one.")
     p = read(firm, ref)
-    assert p["status"] == "sme-review" and p["manager"] == "daniel" and "sent_back_note" not in p       # no field: a comment
+    assert p["status"] == "draft" and stop(firm, ref) == "sme-review" and p["manager"] == "daniel" and "sent_back_note" not in p       # no field: a comment
     assert "sent_back_note" not in [f["name"] for f in firm.record_type("SbirProposal").fields]
     (c,) = comments_on(firm, ref)
     assert c["by"] == "daniel" and c["body"] == "Sent back to the SME: The work plan has no test step; add one." and c["agent"] is False
@@ -1509,8 +1505,8 @@ def test_management_sends_it_back_with_a_note_that_is_a_comment_and_the_next_pas
     # the SME fixes it and sends it again; the note stays on the thread (nothing is cleared)
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "sme", "to-management", assign={"openteams-sbir-proposal/manage": "daniel"})
     assert len(comments_on(firm, ref)) == 1
-    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", submitted_on="2026-12-21")
-    assert read(firm, ref)["status"] == "submitted"
+    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted")
+    assert read(firm, ref)["status"] == "released" and not read(firm, ref).get("result")
     note = " ".join(str(e) for e in firm.record_timeline(firm.member("priya"), ref))
     assert "sent back" in note.lower() or "send back" in note.lower() or "Sent back" in note
 
@@ -1524,7 +1520,7 @@ def test_sending_it_to_management_again_offers_the_manager_who_sent_it_back_chos
     ask = firm.engine.assignments_needed(run, wf.step("sme"), "to-management", firm.member("ethan"))
     assert [(n["key"], n["last"]) for n in ask] == [("openteams-sbir-proposal/manage", "sophie")]
     # the record page's move dialog says the same, and the picker starts on her
-    (n,) = firm.move_assignments(ref, "management-review", firm.member("ethan"))
+    (n,) = firm.move_assignments(ref, "review", firm.member("ethan"))
     assert n["last"] == "sophie"
     html = App._assign_selects(SimpleNamespace(hub=firm, human=App.human), [n], {}, here="openteams-sbir-proposal")
     assert re.search(r'<option value="sophie" selected>', html) and html.count(" selected") == 1
@@ -1534,7 +1530,7 @@ def test_sending_it_to_management_again_offers_the_manager_who_sent_it_back_chos
     assert '<option value="daniel" selected>' in typed and 'value="sophie" selected' not in typed
     # the first time it goes to management, no one has held that work: nobody is preselected
     other = keep_application(firm, "DEMO-N02-01", "chloe")
-    (m,) = firm.move_assignments(other, "management-review", firm.member("chloe"))
+    (m,) = firm.move_assignments(other, "review", firm.member("chloe"))
     assert m["last"] is None
 
 
@@ -1546,7 +1542,7 @@ def test_two_send_back_cycles_leave_two_comments_in_order_each_by_the_manager_wh
     decide(firm, "sophie", ref, "openteams-sbir-proposal", "manage", "send-back", comment="Second: cite the past project.")
     got = [(c["by"], c["body"]) for c in comments_on(firm, ref)]
     assert got == [("daniel", "Sent back to the SME: First: add a test step."), ("sophie", "Sent back to the SME: Second: cite the past project.")]
-    assert read(firm, ref)["manager"] == "sophie" and read(firm, ref)["status"] == "sme-review"
+    assert read(firm, ref)["manager"] == "sophie" and stop(firm, ref) == "sme-review"
 
 
 @pytest.mark.parametrize("stage", ["to-keep", "to-keep-again", "sme-review", "management-review", "submitted"])
@@ -1568,14 +1564,18 @@ def test_it_may_be_withdrawn_with_a_reason_at_every_stage(firm, stage):
         decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "withdraw-mgmt", reason=why)
     else:
         to_management(firm, "DEMO-C01-01")
-        decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", submitted_on="2026-12-21")
+        decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-2")
         decide(firm, "ethan", ref, "openteams-sbir-proposal", "answer", "withdraw-submitted", reason=why)
     p = read(firm, ref)
-    assert p["status"] == "withdrawn" and p["withdrawn_reason"] == why
+    if stage == "submitted":     # withdrawn after it was submitted: it stays released, and says how it ended
+        assert p["status"] == "released" and p["result"] == "withdrawn" and stop(firm, ref) == "withdrawn-after"
+    else:                        # withdrawn before it was submitted: discarded
+        assert p["status"] == "discarded" and stop(firm, ref) in ("discarded",) and p["discarded_because"] == why
+    assert p["withdrawn_reason"] == why
     if stage == "management-review":   # the manager who withdrew it is written down, as for a submission or a send-back
         assert p["manager"] == "daniel"
     assert run_of(firm, ref, "openteams-sbir-proposal")["status"] == "completed"
-    assert read(firm, pref(firm, "DEMO-N02-01"))["status"] == "open"                                # the other proposal goes on
+    assert read(firm, pref(firm, "DEMO-N02-01"))["status"] == "draft"                                # the other proposal goes on
 
 
 def notices(h, since=None):
@@ -1613,7 +1613,7 @@ def test_the_configured_lead_is_told_which_proposal_was_withdrawn_and_why_at_eve
         decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "withdraw-mgmt", reason=why)
     else:
         to_management(firm, "DEMO-C01-01")
-        decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", submitted_on="2026-12-21")
+        decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-2")
         decide(firm, "ethan", ref, "openteams-sbir-proposal", "answer", "withdraw-submitted", reason=why)
     told = told_about(firm, ref)
     title = read(firm, ref)["title"]
@@ -1645,7 +1645,7 @@ def test_a_proposal_withdrawn_before_its_draft_was_kept_holds_the_draft_marked_a
         run_all_local(firm, log=quiet)
         decide(firm, "ethan", ref, "openteams-sbir-proposal", "read-again", "withdraw-again", reason="Not for us.")
     p = read(firm, ref)
-    assert p["status"] == "withdrawn" and p["withdrawn_reason"] == "Not for us."
+    assert p["status"] == "discarded" and p["withdrawn_reason"] == "Not for us."
     body = p["body"]
     assert "never kept" in body.splitlines()[0] and "withdrawn by" in body and "## Technical objectives" in body
     assert len(body) > 400                                   # the draft itself, not only the line
@@ -1679,16 +1679,16 @@ def test_a_lead_who_is_not_an_active_person_falls_back_to_the_lead_role_holders(
     assert list(told_about(firm, ref)) == ["priya"]
 
 
-@pytest.mark.parametrize("outcome,answer,status", [("accept", "Selected for award", "accepted"), ("reject", "Not selected", "rejected")])
+@pytest.mark.parametrize("outcome,answer,status", [("accept", "Selected for award", "selected"), ("reject", "Not selected", "not-selected")])
 def test_the_agency_s_answer_tells_the_lead_and_every_manager_and_no_agent(firm, outcome, answer, status):
     proposed(firm)
     firm.authz.write([("role:sbir-manager", "assignee", member_ref(AGENT)), ("role:sbir-manager", "assignee", member_ref("jacob"))])
     firm.db.members.set("jacob", {"status": "inactive"})        # an inactive manager is not told
     ref = to_management(firm, "DEMO-C01-01", manager="daniel")
-    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", submitted_on="2026-12-20")
+    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-1")
     assert not told_about(firm, ref)                            # nothing to say before the answer
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "answer", outcome, result_on="2027-02-10", result_note="Said so.")
-    assert read(firm, ref)["status"] == status
+    assert read(firm, ref)["status"] == "released" and read(firm, ref)["result"] == status
     told = told_about(firm, ref)
     assert sorted(told) == ["daniel", "priya", "sophie"]            # the lead and each manager, each told once
     for words in told.values():
@@ -1698,14 +1698,15 @@ def test_the_agency_s_answer_tells_the_lead_and_every_manager_and_no_agent(firm,
 
 def test_the_outcome_words_are_the_agencies_and_the_ids_stay(firm):
     rt = firm.record_type("SbirProposal")
-    assert rt.state_label("accepted") == "Selected for award" and rt.state_label("rejected") == "Not selected"
-    assert {"accepted", "rejected"} <= set(rt.lifecycle["final"])
+    assert rt.field("result")["choices"] == ["selected", "not-selected", "withdrawn"]
+    assert rt.state_label("released") == "Submitted"       # the document's released is a submitted proposal
     src = defs.meaning(OVERLAY / "workflows" / "openteams-sbir-proposal")
     edges = {e["id"]: e for e in src["edge"]}
-    assert edges["accept"]["label"] == "Selected for award" and edges["accept"]["to"] == "accepted"
-    assert edges["reject"]["label"] == "Not selected" and edges["reject"]["to"] == "rejected"
+    assert edges["accept"]["label"] == "Selected for award" and edges["accept"]["to"] == "selected"
+    assert edges["reject"]["label"] == "Not selected" and edges["reject"]["to"] == "not-selected"
     states = {s["id"]: s["label"] for s in src["state"]}
-    assert states["accepted"] == "Selected for award" and states["rejected"] == "Not selected"
+    assert states["selected"] == "Selected for award" and states["not-selected"] == "Not selected" and states["released"] == "Submitted"
+    assert states["discarded"] == "Withdrawn" and states["withdrawn-after"] == "Withdrawn after it was submitted"
     # the move dialog reads each automation's title before the person confirms
     titles = {e["id"]: [d["title"] for d in e.get("do", [])] for e in edges.values()}
     for eid in ("withdraw-draft", "withdraw-again", "withdraw-sme", "withdraw-mgmt", "withdraw-submitted"):
@@ -1783,15 +1784,16 @@ def test_the_openteams_demo_makes_no_batch_and_the_lead_starts_the_month_from_sc
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     team = snapshot_hub("openteams:sbir-demo", "openteams", lambda h: h.install("openteams", demo=True))
     assert not batches(team) and not proposals(team)       # nothing seeded: the month is run for real
-    assert [d["title"] for d in team.records.search("Document", limit=None)] == ["Monthly summary"]  # nor a controlled document but the invented batch template's file: the organization's are its own files
-    assert {s["name"] for s in team.records.search("DocumentSpace", limit=None)} == {"SBIR documents", "Templates"}  # the SBIR process alone: its space, and the one the invented template is in
+    assert not team.records.search("Document", limit=None)  # nor a controlled document: the organization's are its own files
+    spaces = team.records.search("DocumentSpace", limit=None)
+    assert [s["name"] for s in spaces] == ["SBIR documents"] and spaces[0]["private"] is True  # the SBIR process alone: its private space
     lb, priya = _lib(team), team.member("priya")
     team.engine.start(priya, "openteams-sbir-monthly")     # as the lead does, from the SBIR space
     [b] = batches(team)
-    assert b["period"] == lb.config.month_of(team) and b["keeper"] == "priya" and b["status"] == "pending"
+    assert b["period"] == lb.config.month_of(team) and b["keeper"] == "priya" and stop(team, ref_of("SbirBatch", b)) == "pending"
     lb.collect.collect(team, team.engine.now())            # the clock's collection, as the server's tick runs it
     [b] = batches(team)
-    assert b["status"] == "drafting" and b["topic_count"] == 10 and not b.get("left_out")   # no earlier month: nothing left out
+    assert stop(team, ref_of("SbirBatch", b)) == "drafting" and b["topic_count"] == 10 and not b.get("left_out")   # no earlier month: nothing left out
     assert {"DEMO-C00-01", "DEMO-C00-02"} <= {r["topic_number"] for r in b["topics"]}
     assert b["narrowed_to"] == ("Agencies: DOE, NSF, NASA · Programs: SBIR, STTR · Keywords: open-source, python, machine learning, "
                                 "cloud, scientific, sensor, software, simulation")
@@ -1813,7 +1815,7 @@ def test_the_demo_makes_the_space_and_no_batch_and_no_company_material_and_does_
     lb.demo.make(firm)
     assert not batches(firm) and [s["name"] for s in firm.records.search("DocumentSpace", limit=None)].count("SBIR documents") == 1
     # the demo makes no company material: no capability or past-performance document, no controlled document of the company's, no setting that names pages
-    assert sorted(d["title"] for d in firm.records.search("Document", limit=None)) == sorted([HANDBOOK, "Monthly summary"]) and had == 1   # the firm's own document, and the invented template's file
+    assert sorted(d["title"] for d in firm.records.search("Document", limit=None)) == [HANDBOOK] and had == 1   # the firm's own document, and nothing of the demo's
     assert not hasattr(lb.demo, "SAMPLE_PAGES") and not hasattr(lb.demo, "pages_as") and "company_pages" not in lb.config.settings(firm)
     assert not firm.db.events.find_one({"action": "outside.called"})
 
@@ -2045,8 +2047,8 @@ def test_a_page_s_history_work_and_linked_tabs_sit_under_its_body_and_a_sealed_o
     tok = token(firm, "priya")
     page = call(web, "GET", f"/records/{ref}", tok)[1]
     assert 'class="page-body"' in page and "Put an @person in Assignee" in page      # its body is the page's content
-    assert "final: nothing changes it." in page
-    assert page.index("final: nothing changes it.") < page.index('class="page-body"')   # said under the status, before the body
+    assert "is not edited." in page and "Released</b>" in page
+    assert page.index("is not edited.") < page.index('class="page-body"')   # said under the status, before the body
     assert "under this one" not in page and "child-add" not in page         # a sealed page is offered no work under it
     for tab in ("history", "work", "links"):
         other = call(web, "GET", f"/records/{ref}?tab={tab}", tok)[1]
@@ -2078,14 +2080,13 @@ def test_the_status_follows_the_record_through_the_moves_the_workflow_makes_itse
     assert lozenges(page("ethan"))[0] == "To keep or drop"                       # a stop the run keeps
     assert status_of_work(web, firm, "ethan", ref) == ["To keep or drop"]          # told in Your work as on the page
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "read", "keep")                    # an automation moves it on
-    assert read(firm, ref)["status"] == "sme-review"
-    assert run_of(firm, ref, "openteams-sbir-proposal", status="running")["at"] is None             # the record says where it is
+    assert read(firm, ref)["status"] == "draft"
     assert lozenges(page("ethan"))[0] == "SME review"                             # not the stop the run left
     assert status_of_work(web, firm, "ethan", ref) == ["SME review"]
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "sme", "to-management", assign={"openteams-sbir-proposal/manage": "daniel"})
-    assert lozenges(page("daniel"))[0] == "Management review"
+    assert lozenges(page("daniel"))[0] == "Management review" and read(firm, ref)["status"] == "review"
     assert status_of_work(web, firm, "daniel", ref) == ["Management review"]
-    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", submitted_on="2026-12-20")
+    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-1")
     assert lozenges(page("ethan"))[0] == "Submitted"
 
 
@@ -2102,7 +2103,7 @@ def test_the_strip_rings_the_stop_the_badge_names_while_a_person_keeps_or_drops_
     ref = pref(firm, "DEMO-C01-01")
     page = lambda who: call(web, "GET", f"/records/{ref}", token(firm, who))[1]
     got = page("ethan")
-    assert read(firm, ref)["status"] == "open" and lozenges(got)[0] == "To keep or drop"
+    assert read(firm, ref)["status"] == "draft" and lozenges(got)[0] == "To keep or drop"
     assert _strip_now(got) == "To keep or drop"
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "read", "keep")                    # the record moves on: both say it
     got = page("ethan")
@@ -2178,14 +2179,14 @@ def test_a_decision_s_dialog_tells_what_follows_from_where_the_record_is_and_no_
     iid = item_for(firm, run, "manage")
     tok = token(firm, "daniel")
     asked = lambda dlg: re.findall(r"Who does [^<*]*", dlg)
-    code, dlg = call(web, "GET", f"/items/{iid}/answer?outcome=send-back", tok)
+    code, dlg = call(web, "GET", f"/items/{iid}/decide?outcome=send-back", tok)
     assert code == 200
     assert re.findall(r"<li>(.*?)</li>", dlg) == ["Write the note as a comment on the proposal", "Write who sent it back", "Move to SME review",
                                                   "Improve the application, then send it to management"]
     assert asked(dlg) == []                                  # the SME is given it (assign_to), management picks no one
-    code, dlg = call(web, "GET", f"/items/{iid}/answer?outcome=submitted", tok)
-    assert re.findall(r"<li>(.*?)</li>", dlg) == ["Write down the submission", "Move to Submitted",
-                                                  "Record the result when the agency tells you"]
+    code, dlg = call(web, "GET", f"/items/{iid}/decide?outcome=submitted", tok)
+    assert re.findall(r"<li>(.*?)</li>", dlg) == ["Write down the submission", "Send the proposal&#x27;s package of documents for review, to be released with it",
+                                                  "Move to Submitted", "Record the result when the agency tells you"]
     assert asked(dlg) == []
     follows = lambda o: [s.id for s in firm.engine.outcome_follows(run, firm.workflow("openteams-sbir-proposal")[0].step("manage"), o)]
     assert "send-back--to" not in follows("submitted") and "to-management--to" not in follows("send-back")
@@ -2194,13 +2195,13 @@ def test_a_decision_s_dialog_tells_what_follows_from_where_the_record_is_and_no_
 def test_the_dialogs_of_the_answer_and_of_a_withdrawal_list_the_telling_in_the_agency_s_words(firm, web):
     proposed(firm)
     ref = to_management(firm, "DEMO-C01-01")
-    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", submitted_on="2026-12-20")
+    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-1")
     iid = item_for(firm, run_of(firm, ref, "openteams-sbir-proposal", status="running"), "answer")
     tok = token(firm, "ethan")
     lis = lambda o: re.findall(r"<li>(.*?)</li>", call(web, "GET", f"/items/{iid}/answer?outcome={o}", tok)[1])
     assert lis("accept") == ["Write down the answer", "Tell the lead and managers the answer", "Move to Selected for award"]
     assert lis("reject") == ["Write down the answer", "Tell the lead and managers the answer", "Move to Not selected"]
-    assert lis("withdraw-submitted") == ["Say why it was withdrawn", "Tell the lead it was withdrawn", "Move to Withdrawn"]
+    assert lis("withdraw-submitted") == ["Say why it was withdrawn", "Tell the lead it was withdrawn", "Move to Withdrawn after it was submitted"]
 
 
 def test_the_pass_that_starts_again_after_a_send_back_is_named_for_the_send_back(firm, web):
@@ -2238,16 +2239,12 @@ def test_history_tells_the_next_pass_after_a_send_back_before_the_work_done_in_i
     decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "send-back", comment="The work plan has no test step; add one.")
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "sme", "to-management", assign={"openteams-sbir-proposal/manage": "daniel"})
     stages = firm.record_journey(firm.member("priya"), ref)["stages"]
-    assert [st["state"] for st in stages] == ["open", "to-keep", "sme-review", "management-review", "sme-review", "management-review"]
-    again = stages[4]
-    (restart,) = [m for m in again["moves"] if m["label"] == "Sent back to the SME"]
-    (leave,) = [m for m in again["moves"] if m["label"] == "Send to management"]
-    work = next(i for i, ln in enumerate(again["lines"]) if ln.get("title") == "Improve the application, then send it to management")
-    assert restart["place"] is not None and restart["place"] <= work and leave["place"] is None   # before the work; the one that ended it last
+    labels = [m["label"] for st in stages for m in st["moves"] if m["label"]]
+    assert labels == ["Picked from a batch", "Drafted", "Keep it", "Send to management", "Send back to the SME", "Sent back to the SME", "Send to management"]
+    assert [st["state"] for st in stages][-3:] == ["draft", "sme-review", "review"]    # the pass after the send-back is told before the work done in it
     page = call(web, "GET", f"/records/{ref}/journey", token(firm, "priya"))[1]
-    last = page.split('id="jr-s4"', 1)[1].split("</details>", 1)[0]
-    assert last.index("Sent back to the SME") < last.index("Improve the application, then send it to management") \
-        < last.index("Send to management")
+    last = page.split("Sent back to the SME", 1)[1]
+    assert last.index("Improve the application, then send it to management") < last.index("Send to management")
 
 
 def test_a_moves_note_is_in_history_under_the_move_and_on_the_work_it_hands_on(firm, web):
@@ -2304,51 +2301,96 @@ def doc_reader(h, who="wes"):
     return h.member(who)
 
 
-def test_the_batch_and_each_proposal_sit_in_the_document_tree_owned_by_the_space_and_the_batch(firm):
+def proposals_folder(h):
+    """The Proposals folder of the SBIR document space, which accepting a batch makes when it is not there."""
+    return next(f for f in h.records.search("DocumentFolder", limit=None) if f["title"] == "Proposals")
+
+
+def test_the_batch_and_each_proposal_sit_in_the_document_tree_the_batch_in_the_space_and_the_proposals_in_its_proposals_folder(firm):
     proposed(firm)
     lee = firm.member("priya")
     space = space_page(firm)
     ref = ref_of("SbirBatch", batches(firm)[0])
+    folder = ref_of("DocumentFolder", proposals_folder(firm))
     from nova import schema
-    assert firm.record_type("SbirBatch").extends == "Page" and firm.record_type("SbirProposal").extends == "Page"
-    assert set(firm.tree_types("Document")) == set(firm.tree_types("SbirBatch")) == set(firm.tree_types("SbirProposal")) >= {"SbirBatch", "SbirProposal", "Document", "DocumentFolder"}   # a controlled document and its folder are pages too
+    assert firm.record_type("SbirBatch").extends == "Document" and firm.record_type("SbirProposal").extends == "Document"
+    assert set(firm.tree_types("Document")) == set(firm.tree_types("SbirBatch")) == set(firm.tree_types("SbirProposal")) >= {"SbirBatch", "SbirProposal", "Document", "DocumentFolder"}
     assert schema.ref_of(read(firm, ref)["owned_by"]) == ref_of("DocumentSpace", space) and not read(firm, ref).get("parent")
-    assert {schema.ref_of(read(firm, p)["owned_by"]) for p in map(lambda r: ref_of("SbirProposal", r), proposals(firm))} == {ref}
+    assert schema.ref_of(read(firm, folder)["owned_by"]) == ref_of("DocumentSpace", space)
+    for p in proposals(firm):   # each proposal is in the Proposals folder, owned by it, and linked to the batch it was picked from
+        assert schema.ref_of(p["parent"]) == schema.ref_of(p["owned_by"]) == folder and schema.ref_of(p["batch"]) == ref
     got = [(d, firm.title(r)) for d, r in firm.tree(lee, "Document")]
     batch_title = "SBIR topics: December 2026"
-    assert (0, batch_title) in got and (0, HANDBOOK) in got     # the space's top pages
-    assert sorted(t for d, t in got if d == 1) == sorted(firm.title(p) for p in proposals(firm))     # each proposal one level under the batch
-    up = firm.ancestors(lee, pref(firm, "DEMO-C01-01"))   # the way up: the space, then the batch
-    assert [r["resourceType"] for r in up] == ["DocumentSpace", "SbirBatch"] and up[-1]["title"] == batch_title
-    assert set(firm.owned_directly(ref_of("DocumentSpace", space))) >= {ref}
-    assert firm.owner_chain(read(firm, pref(firm, "DEMO-C01-01"))) == [ref, ref_of("DocumentSpace", space)]
-    assert sorted(r["resourceType"] for r in firm.children(lee, ref)) == ["SbirProposal", "SbirProposal"]
+    assert (0, batch_title) in got and (0, HANDBOOK) in got and (0, "Proposals") in got     # the space's top pages
+    assert sorted(firm.title(p) for p in proposals(firm)) == sorted(t for d, t in got if d == 1 and t.startswith("DEMO-"))   # each proposal one level under its folder
+    up = firm.ancestors(lee, pref(firm, "DEMO-C01-01"))   # the way up: the space, then the folder
+    assert [r["resourceType"] for r in up] == ["DocumentSpace", "DocumentFolder"] and up[-1]["title"] == "Proposals"
+    assert set(firm.owned_directly(ref_of("DocumentSpace", space))) >= {ref, folder}
+    assert firm.owner_chain(read(firm, pref(firm, "DEMO-C01-01"))) == [folder, ref_of("DocumentSpace", space)]
+    back = {x["ref"] for x in firm.linked(lee, ref)}   # the batch's page lists its proposals (Linked): the proposals picked from it
+    assert {pref(firm, "DEMO-C01-01"), pref(firm, "DEMO-N02-01")} <= back
     # a [[Title]] in a page reaches the batch, and the key names it
     assert firm.mention_ref(firm.record_type("Document"), batch_title) == ref and firm.find_key(lee, "SBIRB-1")["ref"] == ref
 
 
-def test_a_documents_only_reader_and_the_analyst_agent_see_neither_the_batch_nor_its_proposals(firm):
+def test_a_member_without_an_sbir_role_sees_neither_the_space_nor_the_batch_nor_its_proposals(firm):
     proposed(firm)
-    wes, agent = doc_reader(firm), firm.member(AGENT)
+    wes, jacob = doc_reader(firm), firm.member("jacob")   # Wes holds nothing, Jacob holds nothing of it: both read the controlled documents
     ref = ref_of("SbirBatch", batches(firm)[0])
     prop = pref(firm, "DEMO-C01-01")
     space = ref_of("DocumentSpace", space_page(firm))
-    for who in (wes, agent):
+    folder = ref_of("DocumentFolder", proposals_folder(firm))
+    for who in (wes, jacob):
         assert firm.can(who, "reader", "data_class:documents") and not firm.can(who, "reader", "data_class:sbir")
         shown = [r["title"] for _, r in firm.tree(who, "Document")]
-        assert HANDBOOK in shown       # the company's documents
-        assert not any(t.startswith("SBIR topics") or t.startswith("DEMO-") for t in shown)
+        assert not any(t.startswith("SBIR topics") or t.startswith("DEMO-") or t == "Proposals" for t in shown)
         top = [r for d, r in firm.tree(who, "Document") if d == 0]
-        assert HANDBOOK in [r["title"] for r in top] and {r["resourceType"] for r in top} <= {"DocumentFolder", "Document"}   # the controlled documents, no SBIR page
-        assert firm.children(who, ref) == [] and firm.ancestors(who, prop) == []
+        assert {r["resourceType"] for r in top} <= {"DocumentFolder", "Document"}   # no SBIR page
+        assert firm.children(who, folder) == [] and firm.ancestors(who, prop) == []
         assert firm.find_key(who, "SBIRB-1") is None and firm.find_key(who, "SBIR-1") is None
         assert firm.find_key(firm.member("priya"), "SBIRB-1")["ref"] == ref
-        assert {r["resourceType"] for r in firm.search_records(who, "Page", limit=None)} <= {"DocumentFolder", "Document"}
+        assert not [r for r in firm.search_records(who, "Page", limit=None) if r["resourceType"] in ("SbirBatch", "SbirProposal")]
         assert firm.count_records(who, "Page") == len(firm.search_records(who, "Page", limit=None))
         assert not [x for x in firm.linked(who, space) if x["ref"].startswith("Sbir")]
-        for target in (ref, prop):
+        assert space not in [f"DocumentSpace/{r['id']}" for r in firm.search_records(who, "DocumentSpace", limit=None)]
+        for target in (ref, prop, folder, space):
             with pytest.raises(Denied):
                 firm.read_record(who, target)
+    for who in ("priya", "daniel", "ethan", "chloe"):    # the lead, a manager and the SMEs reach all of it
+        assert firm.read_record(firm.member(who), ref)["id"] and firm.read_record(firm.member(who), space)["name"] == "SBIR documents"
+    assert HANDBOOK in [r["title"] for _, r in firm.tree(wes, "Document")]   # the company's other documents are still theirs, in a space that is open
+
+
+def test_the_analyst_reaches_the_private_space_and_does_its_batch_and_proposal_work_and_reads_what_is_released(firm):
+    ref = proposed(firm)       # the analyst drafted the review and each application, as the engine gave it the work
+    agent = firm.member(AGENT)
+    prop = pref(firm, "DEMO-C01-01")
+    assert run_of(firm, ref, "openteams-sbir-batch")["ctx"]["review"]["by"] == AGENT
+    assert run_of(firm, prop, "openteams-sbir-proposal")["ctx"]["draft"]["by"] == AGENT
+    assert not firm.reach(agent).keeps_from(ref) and not firm.reach(agent).keeps_from(prop)    # it reaches them (a role of the space's scope)
+    assert firm.can(agent, "reader", "data_class:documents") and not firm.can(agent, "writer", "data_class:documents")   # it reads, never writes
+    assert firm.read_record(agent, ref)["id"]            # the released batch is a company document to it
+    # what it is shown as the company's documents: only what is released, never a draft
+    released = {d["key"] for d in __import__("nova.sources", fromlist=["x"]).resolve(firm, [{"kind": "type", "type": "Document", "in_use": True}])}
+    assert any(k.startswith(ref + "#") for k in released) and not any(k.startswith(prop + "#") for k in released)   # the batch is released; its proposals are drafts
+
+
+def test_an_agent_other_than_the_analyst_cannot_reach_the_private_space(firm):
+    proposed(firm)
+    firm._create_member(firm.member("priya"), {"id": "other-agent", "kind": "agent", "name": "Other agent", "sponsor": "priya", "roles": ["document-author"],
+                                               "profile": {"model": "standin", "max_risk": "low", "skills": []}})
+    other = firm.member("other-agent")
+    ref = ref_of("SbirBatch", batches(firm)[0])
+    prop = pref(firm, "DEMO-C01-01")
+    space = ref_of("DocumentSpace", space_page(firm))
+    assert firm.can(other, "reader", "data_class:documents")              # it reads the controlled documents, as any holder of the role does
+    assert firm.reach(other).keeps_from(ref) and firm.reach(other).keeps_from(prop) and firm.reach(other).keeps_from(space)
+    for target in (ref, prop, space):
+        with pytest.raises(Denied):
+            firm.read_record(other, target)
+    assert not [r for r in firm.search_records(other, "Page", limit=None) if r["resourceType"] in ("SbirBatch", "SbirProposal")]
+    with pytest.raises(Denied):   # nor may it be given the analyst's role: only a web agent the overlay lists holds it
+        firm.set_roles(firm.member("sophie"), "other-agent", ["document-author", "sbir-analyst"])
 
 
 HOME = {"id": "test-pages-home", "title": "Pages", "widget": [
@@ -2385,7 +2427,7 @@ def test_the_home_view_lists_every_kind_of_page_the_reader_may_read_each_marked_
         assert HANDBOOK in shown
         if who is lee:
             assert batch_titles <= set(shown) and {p["title"] for p in proposals(firm)} <= set(shown)
-            assert {r["resourceType"] for _, r in tree["tree"]} == {"SbirBatch", "SbirProposal", "Document"}
+            assert {r["resourceType"] for _, r in tree["tree"]} == {"SbirBatch", "SbirProposal", "Document", "DocumentFolder"}
         else:                                  # a reader of documents only: no SBIR page in the tree, the count or the list
             assert not (batch_titles & set(shown)) and {r["resourceType"] for _, r in tree["tree"]} <= {"DocumentFolder", "Document"}
             assert {r["resourceType"] for r in recent["rows"]} <= {"DocumentFolder", "Document"}
@@ -2412,26 +2454,30 @@ def test_the_search_finds_every_kind_of_page_the_reader_may_read(firm, web):
         assert "/records/SbirBatch/" not in got and "/records/SbirProposal/" not in got and "SBIRB" not in got
     assert "No controlled documents match" in call(web, "GET", "/records/Document?q=December", wes_tok)[1]
     assert HANDBOOK in call(web, "GET", "/records/Document?q=handbook", wes_tok)[1]
-    # the list as it was without words: documents only, as the type's own list (the bare address is the tree, as a record's page has it)
+    # the list as it was without words: the controlled documents, the batches and proposals among them (the bare address is the tree, as a record's page has it)
     listed = call(web, "GET", "/records/Document?as=list", lee_tok)[1]
-    assert "<table" in listed and "SBIR topics" not in listed[listed.index('<main id="main"'):]   # the navigator beside it holds the whole tree
+    assert "<table" in listed and "SBIR topics" in listed[listed.index('<main id="main"'):]
+    only = call(web, "GET", "/records/Document?as=list", wes_tok)[1]
+    assert "<table" in only and "SBIR topics" not in only[only.index('<main id="main"'):]   # none of it in the list of one who holds no SBIR role
 
 
 def test_a_tree_item_says_its_full_title_and_where_it_stands_to_whoever_may_read_it(firm, web):
     proposed(firm)
     doc_reader(firm)
     space = "DocumentSpace/" + space_page(firm)["id"]
+    open_space = "DocumentSpace/" + space_page(firm, COMPANY)["id"]
     lee_tok, wes_tok = token(firm, "priya"), token(firm, "wes")
     page = call(web, "GET", f"/records/{space}", lee_tok)[1]
     for b in batches(firm):
         state = firm.record_type("SbirBatch").state_label(b["status"])
         assert f'{b["title"]} ({state})' in page and f'title="{firm.key_shown(b)} {b["title"]} ({state})' in page   # in the page's tree
-    assert re.search(r'title="[^"]*Team handbook \(Draft\)', page)
+    assert re.search(r'title="[^"]*Team handbook \(Draft\)', call(web, "GET", f"/records/{open_space}", lee_tok)[1])
     prop = proposals(firm)[0]
     assert f'{firm.title(prop)} (' in call(web, "GET", f"/records/SbirBatch/{batches(firm)[-1]['id']}", lee_tok)[1]
-    only = call(web, "GET", f"/records/{space}", wes_tok)[1]
+    only = call(web, "GET", f"/records/{open_space}", wes_tok)[1]
     assert re.search(r'title="[^"]*Team handbook \(Draft\)', only)
     assert "SBIR topics" not in only and "DEMO-" not in only
+    assert "SBIR topics" not in call(web, "GET", f"/records/{space}", wes_tok)[1]   # the private space itself is not his to open
 
 
 def test_every_kind_is_for_a_widget_of_records_of_a_type_in_a_tree_of_kinds(firm):
@@ -2489,16 +2535,19 @@ def test_the_batch_s_collected_topics_are_not_shown_a_second_time_once_the_page_
 def test_a_proposal_that_reaches_a_final_state_is_sealed_with_its_body_and_a_live_session_ends(firm, path):
     from nova.live import live_of
     proposed(firm)
-    ref = to_management(firm, "DEMO-C01-01")
+    ref = keep_application(firm, "DEMO-C01-01")
     live, kim = live_of(firm), firm.member("ethan")
-    st = live.join(kim, ref, "body")                                                 # the SME has the page open in the editor
+    st = live.join(kim, ref, "body")                                                 # the SME has the page open in the editor, while it is a draft
     assert st["mode"] == "edit"
+    decide(firm, "ethan", ref, "openteams-sbir-proposal", "sme", "to-management", assign={"openteams-sbir-proposal/manage": "daniel"})
+    assert live.join(kim, ref, "body")["mode"] == "watch"                            # in review, the words are only read
     if path == "withdrawn":
         decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "withdraw-mgmt", reason="Not this year.")
     else:
-        decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", submitted_on="2026-12-20")
+        decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-1")
         decide(firm, "ethan", ref, "openteams-sbir-proposal", "answer", {"accepted": "accept", "rejected": "reject"}[path], result_on="2027-02-01")
-    assert read(firm, ref)["status"] == path
+    got = read(firm, ref)
+    assert got["status"] == ("discarded" if path == "withdrawn" else "released") and got.get("result") == {"accepted": "selected", "rejected": "not-selected"}.get(path)
     ended_for(live, kim, ref, st)
     body = read(firm, ref)["body"]
     assert refused(lambda: firm.update_record(kim, ref, {"body": body + "\nAnd more."}), Exception)
@@ -2515,7 +2564,8 @@ def test_the_words_on_screen_are_the_video_script_s_and_the_statuses_read_as_the
     assert [edges[e]["label"] for e in ("keep", "keep-again")] == ["Keep it", "Keep it"]
     assert dos["keep"] == dos["keep-again"] == ["Write the review on this page, with the topics table"]
     assert works["assign"]["title"] == "Assign the topics on this page, then accept the batch"
-    assert dos["accept"] == [ACCEPT_MAKES, "Say what the batch came to"]
+    assert dos["accept"] == [ACCEPT_MAKES, "Say what the batch came to", "Write the month's summary at the top of the batch's page: "
+                             "what the analyst recommended, what the lead kept, and who was given which topic"]
     assert works["look"]["title"] == "Read the review, then keep it, ask for another draft, or drop it"
     assert edges["redraft"]["label"] == "Ask for another draft" and edges["drop"]["label"] == "Drop it" and edges["accept"]["label"] == "Accept the batch"
     lb = firm._lib.assign
@@ -2529,16 +2579,18 @@ def test_the_words_on_screen_are_the_video_script_s_and_the_statuses_read_as_the
     assert works["sme"]["title"] == "Improve the application, then send it to management" and edges["to-management"]["label"] == "Send to management"
     assert works["manage"]["title"] == "Review the proposal for management, then submit it or send it back"
     assert edges["send-back"]["label"] == "Send back to the SME" and dos["send-back"][0] == "Write the note as a comment on the proposal"
-    assert edges["submitted"]["label"] == "Submitted to the agency" and works["answer"]["title"] == "Record the result when the agency tells you"
+    assert edges["submitted"]["label"] == "Submit it to the agency" and works["answer"]["title"] == "Record the result when the agency tells you"
     assert [edges[e]["label"] for e in ("accept", "reject")] == ["Selected for award", "Not selected"]
     assert all(dos[e] == ["Say why it was withdrawn", "Tell the lead it was withdrawn"] or dos[e][-1] == "Tell the lead it was withdrawn"
                for e in ("withdraw-draft", "withdraw-sme", "withdraw-mgmt", "withdraw-submitted"))
-    words = lambda t, ids: [firm.record_type(t).state_label(i) for i in ids]   # noqa: E731
-    assert words("SbirProposal", ["open", "redrafting", "sme-review", "management-review", "submitted", "accepted", "rejected", "withdrawn"]) == [
+    def stops(wid, ids):
+        labels = {st["id"]: st["label"] for st in defs.meaning(OVERLAY / "workflows" / wid)["state"]}
+        return [labels[i] for i in ids]
+    assert stops("openteams-sbir-proposal", ["open", "redrafting", "sme-review", "review", "released", "selected", "not-selected", "discarded"]) == [
         "Drafting", "Being redrafted", "SME review", "Management review", "Submitted", "Selected for award", "Not selected", "Withdrawn"]
-    assert words("SbirBatch", ["pending", "drafting", "redrafting", "to-load", "under-review", "closed"]) == [
-        "Collecting topics", "Being reviewed", "Being redrafted", "Waiting for the export", "Assigning topics", "Closed"]
-    assert firm.record_type("SbirProposal").field("body")["label"] == "Application" and firm.record_type("SbirBatch").field("body")["label"] == "Review"
+    assert stops("openteams-sbir-batch", ["pending", "drafting", "redrafting", "to-load", "under-review", "released"]) == [
+        "Collecting topics", "Being reviewed", "Being redrafted", "Waiting for the export", "Assigning topics", "Released"]
+    assert firm.record_type("SbirProposal").field("body")["label"] == "Application" and firm.record_type("SbirBatch").field("body")["label"] == "Summary and review"
     assert firm.record_type("SbirBatch").field("keeper")["label"] == "Lead"
 
 
@@ -2555,7 +2607,7 @@ def test_a_changed_sbir_workflow_and_script_go_through_the_overlay_s_review_and_
     state = tmp_path / "state"
     hub = Hub(state, pack=str(copy))
     hub.install(str(copy))
-    assert hub.pack_problem is None and "openteams.sbir-collect" in hub.pack.ticks and not hub.overlay_overrides()
+    assert hub.pack_problem is None and "openteams.sbir-collect" in hub.pack.ticks and [o["id"] for o in hub.overlay_overrides()] == ["DocumentSpace"]
     assert hub._active_row("workflow", "openteams-sbir-monthly") and hub._owner_of("workflow", "openteams-sbir-monthly") == ""
     defs.edit(copy / "workflows" / "openteams-sbir-monthly", lambda d: d.update(title="Open each month's SBIR batch"))
     (copy / "scripts" / "sbir_tell.py").write_text((copy / "scripts" / "sbir_tell.py").read_text() + "\n# reviewed change\n")
@@ -2650,7 +2702,7 @@ def test_the_accept_dialog_says_what_the_move_makes_and_a_submitted_form_says_it
     from nova.web.assets import JS
     ref = kept(firm)
     run = run_of(firm, ref, "openteams-sbir-batch", status="running")
-    code, page = call(web, "GET", f"/items/{item_for(firm, run, 'assign')}/answer?outcome=accept", token(firm, "priya"))
+    code, page = call(web, "GET", f"/items/{item_for(firm, run, 'assign')}/decide?outcome=accept", token(firm, "priya"))
     assert code == 200
     assert "What follows" in page and "Make a proposal for each topic assigned on this page" in page
     assert "copy of the released proposal template" in page and "documents, given to its assignee" in page
@@ -2693,3 +2745,84 @@ def test_starting_the_monthly_check_by_hand_lands_on_the_batch_it_opened_and_the
     assert app._opened_href(priya, wf, run) is None
     firm.db.runs.set(run["id"], {"ctx": {**ctx, "open": {"summary": "Nothing was made."}}})
     assert app._opened_href(priya, wf, run) is None
+
+
+# ------------------------------------------------------------------------------ the package is released with the proposal
+def test_submitting_a_proposal_sends_its_package_for_review_and_a_controller_s_approval_releases_the_package_and_its_documents(firm):
+    from nova import schema
+    released_proposal_template(firm)
+    proposed(firm, ("DEMO-C01-01",), ("ethan",))
+    ref = to_management(firm, "DEMO-C01-01")
+    pkg = schema.ref_of(read(firm, ref)["package"])
+    docs = [f"Document/{d['id']}" for d in firm.records.search("Document", limit=None) if schema.ref_of(d.get("owned_by") or {}) == pkg]
+    assert docs and read(firm, pkg)["status"] == "drafting" and all(read(firm, d)["status"] == "draft" for d in docs)
+    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-1")
+    assert read(firm, ref)["status"] == "released"                               # the manager's sign-off released the proposal
+    assert read(firm, pkg)["status"] == "review"                                 # and sent its package for its own review
+    assert said_by_proposal(firm, ref, "release-package").startswith("Sent the proposal's package")
+    run = run_of(firm, pkg, "dms-package", status="running")
+    assert run["at"] == "review" or read(firm, pkg)["status"] == "review"
+    gate = item_for(firm, run, "approve")
+    assert refused(lambda: firm.engine.decide(firm.member("chloe"), gate, "approve", "ok"), Denied)   # another SME is no controller
+    firm.engine.decide(firm.member("priya"), gate, "approve", "Looks complete.")  # a document controller who wrote none of it
+    assert read(firm, pkg)["status"] == "released" and all(read(firm, d)["status"] == "released" for d in docs)
+    assert read(firm, ref)["status"] == "released"                               # the proposal itself was not moved by it
+
+
+def said_by_proposal(h, ref: str, step: str) -> str:
+    got = [e["data"]["output"]["summary"] for e in h.db.events.find({"run_id": run_of(h, ref, "openteams-sbir-proposal")["id"], "action": "action.ran"})
+           if e["data"].get("step") == step]
+    assert got, f"{step} did not run"
+    return got[0]
+
+
+def test_a_proposal_with_no_package_is_still_submitted_and_says_nothing_was_sent(firm):
+    proposed(firm, ("DEMO-C01-01",), ("ethan",))
+    ref = to_management(firm, "DEMO-C01-01")
+    assert not read(firm, ref).get("package")
+    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-1")
+    assert read(firm, ref)["status"] == "released"
+    assert said_by_proposal(firm, ref, "release-package").startswith("The proposal has no package of documents")
+
+
+# --------------------------------------------------------------------------------- released records are final, withdrawals discard
+def test_a_released_batch_and_a_released_proposal_are_never_revised_retired_or_discarded_by_hand(firm):
+    ref = proposed(firm, ("DEMO-C01-01",), ("ethan",))
+    lee = firm.member("priya")
+    assert read(firm, ref)["status"] == "released"
+    for to in ("review", "draft", "retiring", "discarded", "superseded"):          # the batch, released with the lead's signature
+        assert refused(lambda to=to: firm.update_record(lee, ref, {"status": to}), Exception), to
+    assert read(firm, ref)["status"] == "released"
+    prop = to_management(firm, "DEMO-C01-01")
+    decide(firm, "daniel", prop, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-1")
+    for to in ("draft", "review", "retiring", "discarded", "superseded"):
+        assert refused(lambda to=to: firm.update_record(lee, prop, {"status": to}), Exception), to
+    assert read(firm, prop)["status"] == "released"
+
+
+def test_a_hand_discard_of_a_proposal_in_the_middle_of_its_run_is_refused_because_a_withdrawal_is_a_decision_with_a_reason(firm):
+    proposed(firm, ("DEMO-C01-01",), ("ethan",))
+    ref = pref(firm, "DEMO-C01-01")
+    ethan = firm.member("ethan")
+    assert refused(lambda: firm.update_record(ethan, ref, {"status": "discarded"}), Exception)       # no reason: refused
+    assert read(firm, ref)["status"] == "draft" and run_of(firm, ref, "openteams-sbir-proposal")["status"] == "running"
+    assert refused(lambda: firm.update_record(ethan, ref, {"withdrawn_reason": "Not for us."}), Exception)   # the reason is the workflow's to write
+    decide(firm, "ethan", ref, "openteams-sbir-proposal", "read", "withdraw-draft", reason="Not for us.")      # the way to withdraw: a decision
+    assert read(firm, ref)["status"] == "discarded" and read(firm, ref)["discarded_because"] == "Not for us."
+
+
+def test_a_batch_discarded_by_hand_in_the_middle_of_its_run_is_refused_and_the_run_goes_on(firm):
+    ref = kept(firm)
+    assert refused(lambda: firm.update_record(firm.member("priya"), ref, {"status": "discarded"}), Exception)
+    assert read(firm, ref)["status"] == "draft" and run_of(firm, ref, "openteams-sbir-batch")["status"] == "running"
+    assert refused(lambda: firm.update_record(firm.member("priya"), ref, {"status": "review"}), Exception)   # a batch is not sent for review: it is released by its lead's decision
+
+
+def test_the_dms_hand_moves_do_not_start_dms_work_for_a_released_sbir_record(firm):
+    proposed(firm, ("DEMO-C01-01",), ("ethan",))
+    ref = to_management(firm, "DEMO-C01-01")
+    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-1")
+    for wid in ("dms-document", "dms-read-and-sign", "dms-training", "dms-periodic-review"):
+        assert not [r for r in firm.engine.runs(record=ref, limit=50) if r["workflow_id"] == wid], wid
+    assert not read(firm, ref).get("number")
+    assert not firm.db.items.find_one({"kind": {"$ne": "notice"}, "status": {"$in": ["open", "claimed"]}, "title": {"$regex": "read and sign|training", "$options": "i"}})

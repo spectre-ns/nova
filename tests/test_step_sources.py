@@ -141,7 +141,7 @@ def test_the_analyst_s_drafting_steps_name_the_controlled_documents_in_force_and
     assert {t["kind"] for t in web_access.internet_tools(h, analyst)} <= {"fetch"}
     for wf in (batch, proposal):
         assert all(web_access.step_tools(h, analyst, s) == [] for s in wf.steps if s.role == "sbir-analyst")
-    assert h.may_read(analyst, "Document") and not h.may_read(analyst, "SbirBatch")   # documents, as a grant, and no batch
+    assert h.may_read(analyst, "Document") and h.may_read(analyst, "SbirBatch")   # documents, as a grant: the batches are company documents too (owner's decision 2026-12-10)
 
 
 def test_every_analyst_drafting_step_is_given_the_two_tools_for_the_person_it_is_for_and_none_of_them_reads_the_web(firm):
@@ -305,16 +305,20 @@ def test_a_person_who_may_not_read_a_document_is_shown_none_of_it_and_nor_is_an_
     h.update_record(h.member("priya"), ref, {"body": "The quokka migration review is kept here, with the cosmos notes."})
     spec = sources.parse_source("type:SbirBatch")
     priya, jacob, analyst = h.member("priya"), h.member("jacob"), h.member(AGENT)
-    assert h.may_read(priya, "SbirBatch") and not h.may_read(jacob, "SbirBatch") and not h.may_read(analyst, "SbirBatch")
+    h._create_member(priya, {"id": "other-agent", "kind": "agent", "name": "Other agent", "sponsor": "priya", "roles": ["document-author"],
+                             "profile": {"model": "standin", "max_risk": "low", "skills": []}})
+    other = h.member("other-agent")
+    assert h.may_read(priya, "SbirBatch") and h.may_read(jacob, "SbirBatch")          # everyone reads documents, but the SBIR space is private
     got = sources.search_specs(h, priya, [spec], "quokka migration cosmos")
     assert got["hits"] and got["hits"][0]["ref"] == ref and "quokka" in got["hits"][0]["text"]
-    for who in (jacob, analyst):
-        assert sources.search_specs(h, who, [spec], "quokka migration cosmos") == {"hits": [], "documents": 0, "late": 0}
-    # the agent works for the lead and may not read the class itself: nothing is shown to it either
-    assert sources.search_specs(h, priya, [spec], "quokka migration cosmos", also=analyst)["hits"] == []
+    assert sources.search_specs(h, jacob, [spec], "quokka migration cosmos") == {"hits": [], "documents": 0, "late": 0}   # no SBIR role: no reach
+    # an agent that has no reach into the space is shown nothing either, whoever it works for
+    assert sources.search_specs(h, priya, [spec], "quokka migration cosmos", also=other)["hits"] == []
     assert sources.read_specs(h, priya, [spec], f"{ref}#body", 0) is not None
     assert sources.read_specs(h, jacob, [spec], f"{ref}#body", 0) is None
-    assert sources.read_specs(h, priya, [spec], f"{ref}#body", 0, also=analyst) is None
+    assert sources.read_specs(h, priya, [spec], f"{ref}#body", 0, also=other) is None
+    # the analyst reaches the space (owner's decision 2026-12-10): it is shown what the person it works for may read there
+    assert sources.search_specs(h, priya, [spec], "quokka migration cosmos", also=analyst)["hits"]
     # in a step: the person it is for is the one the step names (else who started the run), and with none nothing is read
     wf = h.workflow("openteams-sbir-batch")[0]
     step = wf.step("review")

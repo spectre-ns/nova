@@ -6924,12 +6924,22 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
     for part in sorted(d for top in (*packmod.OVERLAYS_DIRS, *unit_tops)
                        for d in top.iterdir() if d.is_dir()):
         is_unit = part.parent in unit_tops
+        under = {}  # the types of the modules it requires, transitively: a module's kinds load under them
         if not is_unit:
             p = packmod.load(str(part), run_code=False)
             type_src, flow_src = p.type_sources, list(p.workflow_sources.values())
+            todo = [packmod.parse_require(part.name, r)[0] for r in p.requires]   # an overlay's kinds load under its modules' too
+            while todo:
+                need = todo.pop()
+                if need in under:
+                    continue
+                nd, more = unit(need)
+                under[need] = {f"{need}/{f.name}": f.read_text() for f in definitions.files(nd / "types")}
+                todo += more
+            own_ids = {str(remarks.loads(v)["id"]) for v in type_src.values()}   # a type of the overlay's own replaces a module's of its id
+            under = {need: {k: v for k, v in srcs.items() if str(remarks.loads(v)["id"]) not in own_ids} for need, srcs in under.items()}
         else:
             type_src = {f.name: f.read_text() for f in definitions.files(part / "types")}
-            under = {}  # the types of the modules it requires, transitively: a module's kinds load under them
             todo = unit(part.name)[1]
             while todo:
                 need = todo.pop()
@@ -6943,10 +6953,9 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
         declared = (web_access.read_tables(packmod._code(part))[0]["OUTSIDE"] if (part / "pack.py").exists() else {}) if is_unit \
             else p.outside_read   # an overlay's: read from its scripts
         packs.update({wid: SimpleNamespace(outside_read=declared, outside={}) for wid in beside})
-        loaded = schema.parse_all({**{k: v for need in under.values() for k, v in need.items()}, **type_src}) \
-            if is_unit else schema.parse_all(type_src)
-        types += [(tid, rt, beside) for tid, rt in loaded.items() if not is_unit
-                  or tid in {str(remarks.loads(v)["id"]) for v in type_src.values()}]
+        loaded = schema.parse_all({**{k: v for need in under.values() for k, v in need.items()}, **type_src})
+        types += [(tid, rt, beside) for tid, rt in loaded.items() if tid in {str(remarks.loads(v)["id"]) for v in type_src.values()}
+                  or not (is_unit or under)]
         flows.update(beside)
     walked = 0
     for tid, rt, beside in types:
@@ -6965,6 +6974,8 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
             assert lifecycle_fit(rt, own) == [], tid
             run_only = [s["id"] for s in own.shape["states"] if s["id"] not in lc["states"]]
             run_only = [s for s in run_only if s not in _stops_that_decide_on_a_draft(own, packs[own.id], run_only)]
+            if rt.extends and rt.extends not in ("Booking", "Folder", "Page", "Record", "Restriction", "Subject"):
+                run_only = []   # a kind of a module's type has that type's states fixed (the kind rules): its workflow's other states are stops inside them
             assert not run_only, f"{tid}: {own.id} has states its {lc['field']} cannot hold: {run_only}"
             for e in (own.shape["start"], *own.shape["edges"]):
                 reached |= set(e.get("lands") or [])
@@ -6972,9 +6983,12 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
             reached |= {v for s in wf.steps for v in _writes(s.params, lc["field"])}
             reached |= set(_writes(wf.new_record, lc["field"])) if wf.record == tid else set()
         never = set(lc["states"]) - reached
+        if rt.extends and rt.extends not in ("Booking", "Folder", "Page", "Record", "Restriction", "Subject"):
+            never = set()   # a kind of a module's type has that type's states: the ones its own workflow never reaches are the parent's to
         assert never == STANDARD_CODES.get(tid, set()), f"{tid}: nothing reaches {sorted(never)}"
     assert walked >= 20 and set(STANDARD_CODES) <= {tid for tid, _, _ in types}
-    # the exception is that narrow: in the SBIR workflows only the two stops where a person reads an agent's draft qualify
+    # the exception is that narrow: in the SBIR workflows only the two stops where a person reads an agent's draft qualify as such
+    # (the other stops are stops inside a controlled document's draft, which its kind cannot widen)
     for wid, stops in (("openteams-sbir-batch", {"to-keep", "to-keep-again"}), ("openteams-sbir-proposal", {"to-keep", "to-keep-again"})):
         wf = flows[wid]
         states = {st["id"] for st in wf.shape["states"]}

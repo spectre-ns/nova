@@ -39,7 +39,7 @@ def _demo(h):
     items = [i["id"] for i in h.db.items.find({"status": {"$in": ["open", "claimed"]}}, limit=2)]
     run = h.db.runs.find_one({})
     return {"Agency": agency["id"], "Job": agency["id"],
-            "run": run["id"] if run else "", "items": items or ["i-none"], "key": (agency.get("meta") or {}).get("key", "AGY-1"),
+            "run": run["id"] if run else "run-none", "items": items or ["i-none"], "key": (agency.get("meta") or {}).get("key", "AGY-1"),
             "seq": h.track.list(limit=1)[0]["seq"], "me": me["id"]}
 
 
