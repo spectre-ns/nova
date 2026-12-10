@@ -415,7 +415,8 @@ class AgentRunner:
         step, skill = ctx["step"], ctx.get("skill") or {}
         back = ctx.get("sent_back") or {}
         spec = "standin" if getattr(self.gateway, "scripted", False) else (me.get("profile") or {}).get("model") or "standin"
-        shown = files_withheld(ctx) if self.gateway.external(spec) else ctx
+        shown = (files_withheld(ctx) if self.gateway.external(spec) and not self.gateway.files_allowed(me, spec)
+                 else ctx)
         where = ("in the organization's documents" + (" and on the web" if web else "")) if docs else "on the web"
         ask = "\n\n".join(p for p in (
             f"Step: {step['title']} (for {ctx['run']['title']})",

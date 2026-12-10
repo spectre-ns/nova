@@ -23,13 +23,16 @@ when it is proposed. The profile form offers every model such a provider's own l
 cannot be picked (:meth:`ModelGateway.offered`). Each call that sends a step off the premises is written on the track (``item.model_used``: the
 model, who served it and where, the tokens it used), so the organization can say what went where.
 
-What goes off the premises is a record's values, never a file. Documents are read here, by models on the premises:
+What goes off the premises is a record's values, never a file, unless the pack says otherwise below. Documents are read here, by models on the premises:
 an agent whose profile's ``model`` is off the premises names no ``vision_model`` or ``reading_model`` (one that does
-is refused when it is proposed), and the hub gives it no file's words or pictures (``Hub.answers_off_premises``: no
-file to fetch, no words in a ``file:<field>`` entry, no field filled from a file). A model off the premises answers
+is refused when it is proposed), and the hub gives it no file's words or pictures (``Hub.kept_from_files``: no
+file to fetch, no words in a ``file:<field>`` entry, no field filled from a file), unless the organization's pack lets
+that agent, on that model, be given files (``"files": true`` in its ``[[models.hosted]]`` entry; default off: then
+what the file says goes to the provider, and the pack's review is the organization's decision). A model off the premises answers
 from the figures an agent on the premises read from the documents (a slip's type, year, issuer and boxes), never the
 documents themselves. The gateway holds to the same rule on its own side: a model off the premises is shown no
-picture and reads none (:meth:`ModelGateway.takes` is empty for it), and a step's files reach it as names alone.
+picture and reads none (:meth:`ModelGateway.takes` is empty for it), and a step's files reach it as names alone (unless the pack lets it be
+given files: then their words reach it, still no picture).
 
 An agent added without a model is given the hub's default, ``NOVA_DEFAULT_MODEL``
 (``ollama/qwen3.5:4b`` when unset), written into its profile when it is added: what an agent answers with is
@@ -526,7 +529,8 @@ def files_withheld(ctx: dict) -> dict:
                                if k.startswith("file:") and isinstance(v, dict) else v for k, v in got.items()}}
 
 
-WITHHELD = "what it says stays on the premises: answer from the record's values, read from it here"
+WITHHELD = ("what it says stays on the premises: your model runs off the premises and the organization has not let it read "
+            "files. Answer from the record's values, read from it here")
 
 
 def read_files(ctx: dict) -> dict:
@@ -1280,6 +1284,11 @@ class ModelGateway:
             return hosted_for({"hosted": self.policy()}, (agent or {}).get("id", ""))
         return {k: v for k, v in ((agent or {}).get("hosted_models") or {}).items() if isinstance(v, dict)}
 
+    def files_allowed(self, agent: dict | None, spec: str) -> bool:
+        """Whether the organization's pack lets this agent, on this model off the premises, be given files
+        (``"files": true`` in the ``[[models.hosted]]`` entry: :meth:`hosted`)."""
+        return bool(self.hosted(agent).get(spec, {}).get("files"))
+
     def takes(self, spec: str) -> frozenset:
         """The kinds of picture (content types) a model may be shown: none for a model off the premises, whatever its
         backend could take (a file is read on the premises)."""
@@ -1460,12 +1469,13 @@ class ModelGateway:
 
         The vision model is shown what it takes (:meth:`takes`), up to :data:`MAX_SHOWN` bytes in all; a picture
         beyond that is one it is told it cannot see. A model off the premises is shown nothing and given nothing read
-        from a file: the step's files reach it as their names alone (:func:`files_withheld`)."""
+        from a file: the step's files reach it as their names alone (:func:`files_withheld`), unless the pack lets it
+        be given files (:meth:`files_allowed`)."""
         profile = agent.get("profile") or {}
         # a profile that names no model is an agent added before the hub gave one: it answers as it always did
         spec = profile.get("model") or "standin"
-        if self.external(spec):  # the hub gives such an agent no file's words; nor does the gateway, whatever it has
-            ctx, pictures = files_withheld(ctx), ()
+        if self.external(spec) and not self.files_allowed(agent, spec):  # the hub gives such an agent no file's words;
+            ctx, pictures = files_withheld(ctx), ()  # nor does the gateway, whatever it has
         shown, room = [], MAX_SHOWN
         if profile.get("vision_model"):
             took = self.takes("standin" if self.scripted else profile["vision_model"])

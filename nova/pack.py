@@ -1396,8 +1396,11 @@ def _models(doc, where: str) -> dict:
     agents that may use each. Each names its ``provider`` and ``region`` (shown wherever the model is picked), its
     ``models`` (``backend/name``, as a profile names them) and its ``agents`` (member ids). A model off the premises
     that no entry lists for an agent is refused for it, in its profile and when it is used, whatever the hub's
-    ``NOVA_ALLOW_EXTERNAL_MODELS`` says: both must allow it. It is pinned with the pack's other settings, so
-    it changes only by a reviewed pack upgrade."""
+    ``NOVA_ALLOW_EXTERNAL_MODELS`` says: both must allow it. An entry may also say ``"files": true``: the agents it
+    lists, on a model it lists, are then given files as an agent on the premises is (their bytes, words and pictures),
+    still only those they may read by every other rule; left out, such an agent is given none. It is pinned with the
+    pack's other settings, so it changes only by a reviewed pack upgrade (a person's approval of an agent's profile
+    lists a model, never files)."""
     if doc is None:
         return {}
     if not isinstance(doc, dict) or set(doc) - {"hosted"}:
@@ -1405,8 +1408,11 @@ def _models(doc, where: str) -> dict:
     hosted, seen = [], {}
     for n, e in enumerate(doc.get("hosted") or [], 1):
         at = f"{where}: models.hosted entry {n}"
-        if not isinstance(e, dict) or set(e) - {"provider", "region", "models", "agents"}:
-            raise ValueError(f"{at}: an entry names provider, region, models and agents, nothing else")
+        if not isinstance(e, dict) or set(e) - {"provider", "region", "models", "agents", "files"}:
+            raise ValueError(f"{at}: an entry names provider, region, models and agents, and may say files, nothing else")
+        if "files" in e and e["files"] is not True:
+            raise ValueError(f"{at}: files is true (the agents it lists may be given files on those models), or "
+                             "left out (they are given none)")
         provider, region = str(e.get("provider") or "").strip(), str(e.get("region") or "").strip()
         if not provider or not region:
             raise ValueError(f"{at}: say who the provider is and where it reads the data (provider, region)")
@@ -1424,15 +1430,26 @@ def _models(doc, where: str) -> dict:
                 raise ValueError(f"{at}: {spec} is listed already, in entry {seen[spec]}")
             seen[spec] = n
         hosted.append({"provider": provider, "region": region, "models": list(specs),
-                       "agents": sorted({a.strip() for a in agents})})
+                       "agents": sorted({a.strip() for a in agents}),
+                       **({"files": True} if e.get("files") else {})})
     return {"hosted": hosted} if hosted else {}
 
 
 def hosted_for(models: dict | None, agent_id: str) -> dict[str, dict]:
     """The models off the premises an agent may use, by the organization's ``[[models.hosted]]``: ``{spec: {provider,
-    region}}``. None for one it does not list."""
-    return {spec: {"provider": e["provider"], "region": e["region"]}
-            for e in (models or {}).get("hosted") or [] if agent_id in e["agents"] for spec in e["models"]}
+    region}}``, and ``"files": True`` on one an entry lets the agent be given files on (:func:`_models`). None for one it
+    does not list. Where a model is listed more than once for the agent (the pack's, and one a second policy owner's
+    approval added), it is files-allowed if the pack's entry says so: an approval never takes that away."""
+    out: dict[str, dict] = {}
+    for e in (models or {}).get("hosted") or []:
+        if agent_id not in e["agents"]:
+            continue
+        for spec in e["models"]:
+            got = out.setdefault(spec, {})
+            got.update(provider=e["provider"], region=e["region"])
+            if e.get("files"):
+                got["files"] = True
+    return out
 
 
 def _check_hosted_agents(pack: Pack) -> None:

@@ -534,14 +534,26 @@ beside the overlay's, as Anthropic in region `us` (the API does not say where it
 (`agent.hosted_listed`: the agent, the model, who asked and who approved; never a key). An overlay's own listing needs no
 such approval and is never lost.
 
-**A file stays on the premises.** What goes off the premises is a record's values, never a file. An agent answered by
-a model off the premises:
+**A file stays on the premises.** By default, what goes off the premises is a record's values, never a file. An agent
+answered by a model off the premises:
 
 - is given, for each file its step carries, what the file is (its name, type and size) and nothing it says: no
   bytes, no words, no picture, nothing read from it;
 - reads no field filled from a file (`from_file`), on a record or in a step;
 - is refused a file's bytes, through the API too (`access.denied` on the track), and a mention gives it no file's
   words.
+
+When a step's sources leave files out of what such an agent is shown, the tool's answer says how many and why (your
+model runs off the premises and the organization has not let it read files), so the agent can tell people the real
+reason; their records' other fields are still shown.
+
+**Letting an agent read files (`"files": true`).** An entry may say `"files": true`. The agents it lists, on a model it
+lists, are then given files as an agent on the premises is: their bytes, their words in a step's `file:` entry or a
+mention, and the fields filled from them. What those files say then goes to the provider. It is still only the files
+the agent may read by every other rule (grants, reach, directives, restrictions), and a step's pictures still go only to
+a vision model on the premises. Leave `files` out and nothing changes: no file. Only the overlay says it (a reviewed
+upgrade); a second policy owner's approval of a profile lists a model, never files. An agent moved to a model the entry
+does not list is kept from files again.
 
 A document is read here: an agent whose models are on the premises (its `reading_model`, then its `model`) reads it,
 and writes what it read into the record's fields; the agent off the premises works from those values. So a vision or
