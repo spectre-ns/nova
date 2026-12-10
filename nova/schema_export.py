@@ -121,7 +121,7 @@ COMMON = {"roles", "data_classes", "grants", "events", "portal", "calendar", "me
 
 
 def _pack() -> dict:
-    keys = (packmod.BASE_KEYS | COMMON | {"organization", "subjects", "types", "role_words", "connectors", "modules",
+    keys = (packmod.BASE_KEYS | COMMON | {"organization", "subjects", "types", "role_words", "connectors", "modules", "leave_out",
                                           "requires", "base", "version"})
     return _table(keys, {"requires": _list({"type": "string"}), "organization": {"type": "object"},
                          "subjects": _list(_table(packmod.SUBJECT_KEYS, closed=True)), "roles": {"type": "array"},

@@ -135,6 +135,13 @@ def _asked_words(people: dict[str, str], documents: int, readings: int, withdraw
     return words + "."
 
 
+def _training_run(hub) -> bool:
+    """Whether this organization runs training at all: the dms-training workflow is in force, and so is the record type it is
+    about. An organization may leave them out (``leave_out`` in its pack.json); then nobody is asked to read anything, and
+    what the training records hold from before is left as it was."""
+    return hub._active_workflow("dms-training") is not None and hub.record_type("TrainingRecord") is not None
+
+
 def act_ask_trainees(engine, run, step, params, actor):
     """dms.ask-trainees: ask the people a document names to read its revision in force (``document``: the run's own
     record when it is a document, as on dms-document's approve edge, where it is still in review until the edge's move);
@@ -143,6 +150,8 @@ def act_ask_trainees(engine, run, step, params, actor):
     output lists the training records made and says how many were withdrawn (a revision replaced before it was read);
     its summary says whom it asked to read what (``_asked_words``), never the documents that asked nobody."""
     hub = engine.hub
+    if not _training_run(hub):
+        return {"asked": [], "withdrawn": 0, "summary": "Training is not run in this organization: nobody was asked."}
     try:
         days = int(params.get("days") or DAYS)
     except (TypeError, ValueError):
@@ -174,6 +183,8 @@ def act_withdraw_training(engine, run, step, params, actor):
     """dms.withdraw-training: withdraw every training record on the document that is still waiting to be read
     (``document``: the run's record), saying ``reason`` (the document was superseded)."""
     hub = engine.hub
+    if not _training_run(hub):
+        return {"withdrawn": 0, "summary": "Training is not run in this organization: nothing to withdraw."}
     one = _ref(params.get("document")) or str(run.get("record") or "")
     why = str(params.get("reason") or "").strip() or "the document is no longer in force"
     done = 0

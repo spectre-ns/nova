@@ -1873,15 +1873,16 @@ class CatalogMixin:
             self.db.del_setting(f"retire_request:{kind}:{did}")
             self.track.append(actor, f"{kind}.retire_withdrawn", f"{kind}:{did}", data={"version": req["version"]})
 
-    def _retirable(self, kind: str, did: str) -> dict:
-        """The active row of a definition nothing active still uses."""
+    def _retirable(self, kind: str, did: str, in_flight: bool = False) -> dict:
+        """The active row of a definition nothing active still uses. ``in_flight``: records that follow a workflow, and the
+        types whose scope lists it, do not keep it (they are named by the caller): only another active definition does."""
         from .hub import Invalid, NotFound
         table, col = self.KINDS[kind]
         row = self.db[table].find_one({col: did, "status": "active"})
         if not row:
             raise NotFound(f"there is no active {kind} {did!r}")
         users = []
-        if kind == "workflow":
+        if kind == "workflow" and not in_flight:
             users += self._followed_by(did)
         for w in self.workflows():
             wf = w["workflow"]
@@ -1935,11 +1936,13 @@ class CatalogMixin:
             out.append(f"{n} record{'s' if n != 1 else ''} follow{'' if n != 1 else 's'} it")
         return out
 
-    def _retire_now(self, actor: dict, kind: str, did: str, reason: str = "", proposed_by: str | None = None) -> None:
+    def _retire_now(self, actor: dict, kind: str, did: str, reason: str = "", proposed_by: str | None = None,
+                    in_flight: bool = False) -> None:
         """Retire at once: after a second policy owner approved it, or when a module that brought it is removed or
-        upgraded (the module change itself was reviewed by two people)."""
+        upgraded (the module change itself was reviewed by two people). ``in_flight``: the organization's own upgrade
+        leaves it out (``Pack.left_out``), and what still follows it (records, runs under way) goes on as it is."""
         table, col = self.KINDS[kind]
-        row = self._retirable(kind, did)
+        row = self._retirable(kind, did, in_flight=in_flight)
         with self.db:
             self.db[table].update({col: did, "status": "active"}, {"$set": {"status": "retired"}}, many=True)
             self.db.del_setting(f"retire_request:{kind}:{did}")

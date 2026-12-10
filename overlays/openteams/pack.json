@@ -1,6 +1,25 @@
 {
   "base": "base",
-  "requires": ["wiki>=14", "dms>=11"],
+  "requires": ["wiki>=14", "dms>=14"],
+  "leave_out": {
+    "remark": [
+      "What this organization does not run of the modules it uses: never installed (not active, not offered, started by nothing),",
+      "and retired by an upgrade of an organization that had them. It keeps document control's review and release (dms-document),",
+      "and leaves out the rest of it: reading and signing as training (the workflows, the training records and the Training view),",
+      "the yearly review of a document, and filling a Word template (folder templates come later). The documents' own fields for who",
+      "must read them, and the signature that says so, stay on the document and do nothing here."
+    ],
+    "workflows": [
+      "dms-training",
+      "dms-training-ask",
+      "dms-training-due",
+      "dms-read-signed",
+      "dms-periodic-review",
+      "dms-template-fill"
+    ],
+    "types": ["TrainingRecord"],
+    "views": ["dms-training"]
+  },
   "models": {
     "hosted": [
       {
@@ -15,7 +34,7 @@
     "id": "openteams",
     "name": "OpenTeams",
     "escalation_role": "director",
-    "requires_core": "1.19",
+    "requires_core": "1.21",
     "timezone": "America/Toronto",
     "jurisdiction": "",
     "data_residency": "",

@@ -110,9 +110,9 @@ def test_the_new_space_buttons_are_for_whoever_may_make_one_and_a_space_offers_w
     assert "No wiki" not in html and 'href="/records/WikiPage/new?owned_by=' not in html   # a document space offers no wiki page
     liam = _page(server, hub, "dr-liam", "/records/DocumentSpace")   # who may write no documents is offered no way to make one
     assert "/new?owned_by=" not in liam and "Nothing here yet" in liam
-    # the navigator beside a page: a compact + New space, for whoever may
+    # the navigator beside a page: one "+ New" menu, with New space in it, for whoever may
     page = hub.records.search("WikiPage", limit=1)[0]
     nav = lambda who: re.search(r'<nav class="subnav".*?</nav>', _page(server, hub, who, f"/records/WikiPage/{page['id']}"), re.S).group(0)
-    assert '>+ New space</a>' in nav("rana") and '>+ New space</a>' in nav("dr-liam")   # both may make a wiki space
+    assert '>New space</a>' in nav("rana") and '>New space</a>' in nav("dr-liam")   # both may make a wiki space
     docnav = lambda who: re.search(r'<nav class="subnav".*?</nav>', _page(server, hub, who, f"/records/{ref_of(doc)}"), re.S).group(0)
-    assert 'href="/records/DocumentSpace/new"' in docnav("rana") and "+ New space" not in docnav("dr-liam")   # only a controller makes a document space
+    assert 'href="/records/DocumentSpace/new"' in docnav("rana") and "New space" not in docnav("dr-liam")   # only a controller makes a document space

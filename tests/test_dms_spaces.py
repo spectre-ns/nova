@@ -3,6 +3,8 @@ A document controller makes a space, whoever may write documents makes folders (
 signature and no text of their own), the upgrade moves what an older version left, and wiki-sop asks where the
 document it makes is kept."""
 
+import re
+
 import pytest
 
 from conftest import M, a_document_space, make_doc
@@ -262,11 +264,60 @@ def test_a_documents_navigator_lists_document_spaces_and_a_wiki_pages_lists_wiki
         assert f'href="/records/{sref}"' in nav and f'href="/records/DocumentSpace/{other["id"]}"' in nav
         assert fref in nav and f"Document/{doc['id']}" in nav and f"Document/{top['id']}" in nav   # the open space's folders and documents
         assert "WikiSpace" not in nav and "WikiPage" not in nav and "Sbir" not in nav and wiki_page["title"] not in nav
-        news = sorted(n.split("<")[0] for n in nav.split("+ New ")[1:] if not n.startswith("space<"))   # + New space is the spaces' own
-        assert news == ["Controlled document"] and "+ Add under Quality manual" in nav, news   # a folder is the add; no other kind
+        menu = nav.split('<ul class="nav-menu">', 1)[1].split("</ul>", 1)[0]   # the ways to make one: one menu, no row of buttons
+        news = sorted(re.findall(r">(New [^<]+)</a>", menu))
+        assert news == ["New controlled document", "New document folder", "New space"], news   # a folder or a document; no other kind
+        assert "In Quality manual" in menu and nav.count("data-modal") == 3 and "pagetree" not in nav and "+ Add under" not in nav
     nav = column(f"/records/WikiPage/{wiki_page['id']}")      # and a wiki page's lists wiki spaces and pages only
     assert f"WikiSpace/{wspace['id']}" in nav and wiki_page["title"] in nav
     assert "DocumentSpace" not in nav and "DocumentFolder" not in nav and "Document/" not in nav
     assert "Quality manual" not in nav and "Infection control" not in nav and "Hand hygiene policy" not in nav
-    assert "+ New Controlled document" not in nav and "+ New Document folder" not in nav
+    assert "New controlled document" not in nav and "New document folder" not in nav
     assert "Document spaces" not in nav
+
+
+def test_the_navigator_beside_a_record_draws_the_same_tree_as_the_outline_with_the_current_record_marked(wiki, server):
+    """One tree style: the record page's column draws with the outline's classes (``ot-*``), the way down to the open
+    record is open, the record is marked, titles come first with the key quiet (hover, tooltip), the state is a dot with
+    its words, and the whole column reads with no script (``<details>``)."""
+    hub = wiki
+    rana = M(hub, "rana")
+    tok = token(hub, "rana")
+    sref = f"DocumentSpace/{_space(hub, 'Quality manual')['id']}"
+    a = _folder(hub, rana, "Procedures", sref)
+    aref = f"DocumentFolder/{a['id']}"
+    b = _folder(hub, rana, "Infection control", aref, aref)
+    bref = f"DocumentFolder/{b['id']}"
+    other = _folder(hub, rana, "Forms", sref)
+    doc = make_doc(hub, rana, {"title": "Hand hygiene policy and the long title of it that a narrow column must cut", "parent": bref})
+    code, html = call(server, "GET", f"/records/Document/{doc['id']}", tok)
+    assert code == 200
+    nav = _nav(html)
+    assert 'class="subnav"' in nav and "pagetree" not in nav and 'class="branch"' not in nav
+    assert nav.count("<script") == 0 and nav.count("<details") >= 5   # a toggle for the spaces list, the space, two folders, one more
+    # the way to the open record is open, the record is the one marked, and a folder beside the path stays folded
+    for ref in (sref, aref, bref):
+        assert f'<details data-id="{ref}" open>' in nav, ref
+    assert f'<details data-id="DocumentFolder/{other["id"]}">' in nav
+    marked = re.findall(r'<div class="ot-row on">.*?</div>', nav, re.S)
+    assert len(marked) == 2 and "ot-space" in marked[0]   # the open space in the list of spaces, then the record in the tree
+    here = marked[1]
+    assert f'href="/records/Document/{doc["id"]}"' in here and "aria-current=page" in here and "Hand hygiene policy" in here
+    assert nav.count("aria-current=page") == 2   # in the tree, and in the list of spaces (the open space)
+    # the title is first; the key follows it (shown on hover), and the tooltip has the whole title with the key and state
+    key = hub.key_shown(hub.records.read("Document", doc["id"]))
+    assert f'<span class="ot-title">Hand hygiene policy' in nav and f'<span class="key ot-key">{key}</span>' in nav
+    assert f'title="{key} · ' in nav and "Hand hygiene policy and the long title of it that a narrow column must cut" in nav
+    assert nav.index("ot-title") < nav.index("ot-key")
+    # a draft is a dot that says draft; no kind badge on a row of another type, no count
+    assert re.search(r'<span title="Draft" class="loz [a-z]+">Draft</span>', nav) and "badge" not in nav and 'class="ot-n"' not in nav
+    # the same pieces as the outline: its icons and row classes, so one stylesheet draws both
+    assert 'class="ot-name ot-document"' in nav and 'class="ot-name ot-folder"' in nav and 'class="ot-name ot-space"' in nav
+    # folders before documents in a folder, as the outline has them
+    top = make_doc(hub, rana, {"title": "Aardvark policy", "parent": aref})
+    code, html = call(server, "GET", f"/records/Document/{doc['id']}", tok)
+    inside = _nav(html).split(f'data-id="{aref}"', 1)[1]
+    assert inside.index("Infection control") < inside.index("Aardvark policy")
+    # the "+ New" menu is the one control to make a record; links go through record_href (the app's prefix)
+    assert nav.count('class="menu-pop nav-new"') == 1 and nav.count("<summary class=\"btn subtle\"") == 1
+    assert f'href="/records/Document/new?owned_by={sref}"' in nav

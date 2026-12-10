@@ -149,6 +149,8 @@ What an overlay says:
   itself; it requires the module.
 - **Settings and people**: `organization`, `subjects` (one or more, or none), roles, data classes, grants, members and agents, the calendar.
 - **Words for a module**: `types.<TypeId>`, `role_words.<role id>` (below).
+- **Leaving out of a module**: `leave_out` names workflows (and the types and views that exist only for them) of the modules it
+  uses that this organization never installs (below).
 - **Connectors**: `"connectors": ["github"]`, or `"connectors": {"github": {...}}` with the connector's settings (below).
 - **Replacements by id**: a type, workflow, skill, block or view the overlay defines with the id of one a module or the
   base has, replaces it for this organization. The module's later upgrades then leave it alone and `nova overlay status`
@@ -250,7 +252,7 @@ What the lines say:
 - A member that is an agent needs a `sponsor`: an active person.
 
 A key the overlay says replaces the base's whole (`roles`, `members`...), except `organization`, which is said a key at a
-time, and `types.X` and `role_words.X`, which are said a type or a role at a time.
+time, and `types.X` and `role_words.X`, which are said a type or a role at a time. `leave_out` is the overlay's alone.
 
 A module or overlay names an event it declares (an `events` list of objects with an `id`, a `label` and the `fields` it carries). The
 track names the event by that label, so a module's own events (`github.stand_in.merge`: "GitHub stand-in: pull request
@@ -412,6 +414,50 @@ with the words at once. Refused in words: a role no module (or connector) the or
 offered), a role the overlay defines itself in `roles` (change it there), and a word other than those two. The key
 is `role_words` and not a `roles` object because `roles` is already the list of the roles the overlay defines itself: an overlay with roles of its own
 (the openteams one has some) could not say both.
+
+### Leaving out what a module brings (`leave_out`)
+
+A module installs everything it ships in every organization that uses it. An organization that does not run part of it says so
+in its overlay's `pack.json`, and the module itself is unchanged for everyone else:
+
+```json
+{
+  "requires": ["dms>=14"],
+  "leave_out": {
+    "remark": "This organization releases documents but does not run reading as training, the yearly review or templates.",
+    "workflows": ["dms-training", "dms-training-ask", "dms-training-due", "dms-read-signed", "dms-periodic-review",
+                  "dms-template-fill"],
+    "types": ["TrainingRecord"],
+    "views": ["dms-training"]
+  }
+}
+```
+
+`workflows`, `types` and `views` are lists of ids. What is left out is never installed: not active, not offered on any
+page, not started by a record, a listener or the clock. A type or a view left out takes its generated list out of the
+navigation with it, which is why a workflow's own type and view are named beside it. `requires_core` is 1.21 or later, so
+a core that does not read the key refuses the overlay rather than installing everything.
+
+What still names something left out is checked when the overlay is read, and refused in words naming it:
+
+- a record type that is walked by a workflow left out (leave the type out too, or keep the workflow);
+- a workflow step with `action = workflow.start` of one left out. A step that says `"optional": true` in its params is
+  skipped quietly when the workflow is not in force (its output says it was not started), so a module can start a workflow
+  that some organizations leave out;
+- a view that lists a workflow left out, or a type, workflow or view that names a type left out;
+- an id no module or connector the organization uses brings (a near id is offered), one the overlay defines itself, and a
+  key other than `workflows`, `types` and `views`.
+
+A module's own code is not read here. Its actions ask the hub whether a workflow is in force and do nothing, saying so, when it
+is not (document control's `dms.ask-trainees` and `dms.withdraw-training` do).
+
+`leave_out` is pinned with the rest of the overlay (`Hub.PACK_CONFIG`). On an organization that already runs what an upgrade now
+leaves out, `nova overlay status` lists what the upgrade would retire (`would retire workflow dms-training (3 runs under
+way and 12 records following it: kept as they are)`), and `nova overlay review` and `upgrade`, by two policy owners, retire the
+active version of each (`workflow.retired` on the track, signed, with the reason): workflows first, then views, then types.
+Nothing is deleted: the retired versions, the runs under way (which finish on the version they started on), the
+records and every event stay, and a retired type's records stay readable. A later module upgrade does not propose what is
+left out again. Taking an id out of the list brings it back through the module's upgrade, as a change a policy owner approves.
 
 ### A module renames one of its types (`replaces_types`)
 
