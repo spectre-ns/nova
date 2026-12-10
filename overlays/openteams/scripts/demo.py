@@ -1,6 +1,6 @@
-"""OpenTeams' demo: the SBIR process alone (sbir_demo.py: the agencies, and the company's capability and past-performance
-pages in the SBIR space). It makes no batch: the lead starts the month's. It makes no controlled document: an
-organization's are its own files, loaded into its Nova, never a demo's. The wiki and document control modules' own demos
+"""OpenTeams' demo: the SBIR process alone (sbir_demo.py: the agencies and the SBIR space). It makes no batch: the lead starts the
+month's. It makes no company material and no controlled document: an organization's are its own files, loaded into its Nova,
+never a demo's, and the analyst draws on them there (a fresh demo has none, and the analyst says so). The wiki and document control modules' own demos
 are left out (``DEMO_REPLACES``): they are written for any organization, and the document control one is a clinic's
 procedure.
 

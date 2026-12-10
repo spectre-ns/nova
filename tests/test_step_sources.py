@@ -5,7 +5,7 @@ controlled document, never a draft, one in review or a superseded one). Each cal
 was asked and which documents it came from and never a passage.
 
 Two organizations here: the shipped openteams overlay (its SBIR analyst, a web agent that may only ``fetch``, drafts from the
-controlled documents beside the wiki's company pages), and a small desk of invented documents whose agent has no internet access.
+controlled documents in force: there is no company page and no setting that names one), and a small desk of invented documents whose agent has no internet access.
 Every document is a small invented one made in the test; the model is a stand-in."""
 
 import json
@@ -16,11 +16,11 @@ from pathlib import Path
 
 import pytest
 
-from conftest import item_for, make_doc, quiet, snapshot_hub
+from conftest import item_for, quiet, snapshot_hub
 from nova import sources, web_access, workflows as wfmod
 from nova.agents.runner import SOURCE_TOOLS, run_all_local
 from nova.hub import Denied, Hub, Invalid
-from test_openteams_sbir import AGENT, firm, opened, run_of  # noqa: F401 - the fixture
+from test_openteams_sbir import AGENT, accept, assign_on_page, firm, kept, opened, proposed, pref, release, run_of, write_doc  # noqa: F401 - the fixture
 from test_web_work import Client, _ctx, _runner, call
 
 DOC = "type:Document@in_use"
@@ -35,22 +35,6 @@ OLD_TEXT = "# Old template\n\nThe obsolete grant template mentions the marmalade
 
 
 # ------------------------------------------------------------------------------------------------------------ helpers
-def write_doc(h, by, title, body, number=None):
-    d = make_doc(h, h.member(by), {"title": title, "body": body, "keeper": by,
-                                                   **({"number": number} if number else {})})
-    return f"Document/{d['id']}"
-
-
-def release(h, ref, author, controller):
-    """The document sent for review by its author and approved (signed) by someone else: in force."""
-    run = run_of(h, ref, "dms-document", status="running")
-    h.update_record(h.member(author), ref, {"status": "review"})
-    i = item_for(h, run, "approve")
-    h.engine.claim(h.member(controller), i)
-    h.engine.decide(h.member(controller), i, "approve")
-    assert h.records.read(*ref.split("/", 1))["status"] == "released"
-
-
 def supersede(h, ref, by, controller):
     h.update_record(h.member(by), ref, {"status": "retiring", "obsolete_reason": "replaced by the new template"})
     run = run_of(h, ref, "dms-document", status="running")
@@ -158,6 +142,68 @@ def test_the_analyst_s_drafting_steps_name_the_controlled_documents_in_force_and
     for wf in (batch, proposal):
         assert all(web_access.step_tools(h, analyst, s) == [] for s in wf.steps if s.role == "sbir-analyst")
     assert h.may_read(analyst, "Document") and not h.may_read(analyst, "SbirBatch")   # documents, as a grant, and no batch
+
+
+def test_every_analyst_drafting_step_is_given_the_two_tools_for_the_person_it_is_for_and_none_of_them_reads_the_web(firm):
+    """The company's own words reach the analyst only through the step's sources, as the person the step is for may read them,
+    and never through a web tool: no step of the overlay lists an internet tool, the analyst has no search, and the steps people take
+    name no sources (nothing of the documents is offered to anyone who is not the agent)."""
+    h = firm
+    ref = kept(h)                                 # a batch kept, two topics assigned, the batch accepted: the drafts not yet made
+    assign_on_page(h, ref, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
+    accept(h, ref)
+    analyst = h.member(AGENT)
+    by_step = {}
+    for wid, steps in (("openteams-sbir-batch", ("review", "redo")), ("openteams-sbir-proposal", ("draft", "redo"))):
+        for sid in steps:
+            by_step[(wid, sid)] = h.workflow(wid)[0].step(sid)
+    for wid, wf in (("openteams-sbir-batch", h.workflow("openteams-sbir-batch")[0]), ("openteams-sbir-proposal", h.workflow("openteams-sbir-proposal")[0])):
+        for st in wf.steps:
+            assert not st.internet, (wid, st.id)           # no step lists search or fetch: nothing goes to the web
+            assert bool(st.sources) == (st.role == "sbir-analyst"), (wid, st.id)
+    assert all(st.sources == [{"kind": "type", "type": "Document", "in_use": True}] for st in by_step.values())
+    # a live item of each kind of drafting step: the proposal's draft, and the batch's review (made again by a redraft)
+    run = run_of(h, pref(h, "DEMO-C01-01"), "openteams-sbir-proposal")
+    draft = item_for(h, run, "draft")
+    h.engine.claim(analyst, draft)
+    view = h.engine.context(analyst, draft)
+    assert [t["name"] for t in view["sources"]["tools"]] == ["sources_search", "sources_read"] and view["sources"]["of"] == [DOC]
+    assert "internet" not in view
+    assert "provider:openteams-sbir-pages" not in view["context"]
+    assert "provider:openteams-sbir-kept-review" in view["context"] and "provider:openteams-sbir-topic" in view["context"]
+    assert h.engine.sources_person(h.db.runs.get(run["id"]), h.workflow("openteams-sbir-proposal")[0].step("draft"))["id"] in ("ethan", "chloe")
+    # the overlay's setting no longer names pages, and the company's words are no provider's: a provider gives topics or the kept review
+    assert "company_pages" not in h._lib.config.settings(h) and set(h.pack.providers) >= {"openteams-sbir-batch", "openteams-sbir-topic", "openteams-sbir-kept-review"}
+    assert "openteams-sbir-pages" not in h.pack.providers
+
+
+def test_a_fresh_demo_has_no_documents_and_the_analyst_says_so_and_cites_nothing(firm):
+    h = firm
+    assert not h.records.search("Document", limit=None)
+    run, item = analyst_item(h)
+    run_all_local(h, log=quiet)
+    answer = h.db.items.get(item)["output"]
+    assert "[[DOC" not in json.dumps(answer) and all("| weak |" in ln for ln in answer["assessments"])
+    assert "No controlled document in force was found" in answer["gaps"] and "None in force was found" in answer["body"]
+    ev = [e["data"] for e in events(h)]
+    assert ev and all(e["status"] == "empty" for e in ev if e["tool"] == "sources_search")   # it searched, and the documents held nothing
+
+
+def test_the_stand_in_analyst_draws_each_application_on_the_documents_in_force_for_the_person_it_is_for_and_cites_no_other(firm):
+    h = firm
+    refs = library(h)
+    in_force = {h.key_of(refs[k]) for k in ("past", "guide")}
+    not_in_force = {h.key_of(refs[k]) for k in ("draft", "review", "old")}
+    proposed(h)
+    seen = set()
+    for number, sme in (("DEMO-C01-01", "ethan"), ("DEMO-N02-01", "chloe")):
+        run = run_of(h, pref(h, number), "openteams-sbir-proposal")
+        out = run["ctx"]["draft"]
+        seen |= set(re.findall(r"DOC-\d+", json.dumps(out)))
+    assert seen <= in_force and not seen & not_in_force
+    searches = [e["data"] for e in events(h) if e["data"]["tool"] == "sources_search" and e["data"]["step"] == "draft"]
+    assert searches and {e["person"] for e in searches} == {"ethan", "chloe"}      # as the SME each proposal is for
+    assert not [e for e in h.db.events.find({"actor": AGENT}) if e["action"] == "agent.internet"]
 
 
 def test_the_demo_gives_the_dms_roles_to_the_lead_and_a_senior_engineer_and_not_to_the_policy_owners(firm):

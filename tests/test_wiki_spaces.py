@@ -36,7 +36,8 @@ def test_every_demo_page_is_owned_a_top_page_by_its_space_and_the_others_by_the_
             assert owner_of(h, page) == up, page["title"]
         else:
             assert owner_of(h, page) in spaces, page["title"]
-    assert h.owner_chain(pages(h)["Capability statement"])[-1] in spaces
+    top = next(p for p in h.records.search("WikiPage", limit=None) if not p.get("parent"))
+    assert h.owner_chain(top)[-1] in spaces
 
 
 def test_a_page_under_a_page_is_owned_by_it_and_one_owned_by_a_page_sits_under_it(team):
