@@ -289,6 +289,9 @@ class Step:
     instructions: str = ""
     context: list[str] = field(default_factory=list)
     own_record_only: bool = False  # record:<class> gives the run's record and its subject only, not the others
+    # a person's step: the short line its "What this step reads" box says in place of the earlier work's answers it
+    # reads (that work is the record's own file, say); the rest of what it reads, and any outside-words callout, stay
+    context_note: str = ""
     fields: list[dict] = field(default_factory=list)
     review_of: str | None = None
     not_by: list[str] = field(default_factory=list)
@@ -540,6 +543,7 @@ def parse(source: str, catalog=None) -> Workflow:
             after=list(raw.get("after", []) or []), when=raw.get("when"), risk=raw.get("risk", "low"),
             skill=raw.get("skill"), instructions=str(raw.get("instructions", "")).strip(),
             context=list(raw.get("context", []) or []), own_record_only=bool(raw.get("own_record_only", False)),
+            context_note=raw["context_note"].strip() if isinstance(raw.get("context_note"), str) else "",
             fields=flds, review_of=raw.get("review_of"),
             not_by=list(raw.get("not_by", []) or []), outcomes=list(raw.get("outcomes", []) or []),
             signer=raw.get("signer", "any"), meaning=str(raw.get("meaning", "")).strip(),
@@ -679,6 +683,11 @@ def parse(source: str, catalog=None) -> Workflow:
                             f"date or a time, optionally moved by a duration, e.g. \"{{{{record.due}}}} - 2d\"")
         if (step.due or step.escalate_to or step.assign_to) and kind in ("automation", "wait"):
             problems.append(f"{where}: due, escalate_to and assign_to are for tasks and decisions")
+        if "context_note" in raw and (not step.context_note or "\n" in step.context_note):
+            problems.append(f"{where}: context_note is one short line of words")
+        elif step.context_note and (kind == "automation" or not step.context):
+            problems.append(f"{where}: context_note is said on a person's step in place of the earlier work it reads; "
+                            f"this step " + ("is an automation" if kind == "automation" else "reads none"))
         if step.own_record_only and not any(c.startswith("record:") for c in step.context):
             problems.append(f"{where}: own_record_only is about a step's record: context, and it has none")
         if step.people_role and kind != "task":

@@ -5831,9 +5831,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return set(self.db.members.distinct("_id"))
 
     def _role_problems(self, rt: schema.RecordType, rec: dict, before: dict | None) -> list[str]:
-        """A field with ``roles`` (a member field, or a reference to members) names only members holding one of them.
-        Checked for the members a write adds: a record kept from before (someone who has since left the role) still
-        saves."""
+        """A field with ``roles`` (a member field, or a reference to members, or a table's column of either) names only
+        members holding one of them. Checked for the members a write adds: a record kept from before (someone who has
+        since left the role) still saves."""
         out, members = [], self.member_types()
 
         def named(f, r) -> list[str]:  # the members the field names, by id
@@ -5846,7 +5846,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         t, _, mid = (schema.ref_of(x) or "").partition("/")
                         ids += [mid] if t in members and mid else []
             return ids
-        for f in rt.fields:
+        for f in [*rt.fields, *rt.cells()]:
             if f["type"] not in ("reference", "member") or not f.get("roles"):
                 continue
             had = set(named(f, before))

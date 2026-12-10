@@ -1439,6 +1439,13 @@ A `block` that is a python or engine block is an automation. A prompt block is a
 | `provider:<name>` | computed data: `free-slots`, `members`, or a provider a module adds |
 | `file:<field>` | the file in that attachment field of the run's record: its name, type, size and words (none for a scan or a photo), and whether it is a picture; never its bytes. It needs a `record:<class>` entry beside it, the run's record's class |
 
+**What a person's step shows of it.** A person's step shows what it reads in a "What this step reads" box: each
+earlier work's answer, field by field. When that work went somewhere a person reads better (an automation wrote it
+into the record's own file, say), the step's `"context_note"` is one short line said in the box in place of those
+answers, such as "The draft is this record's Word document: read it, edit it if needed, then keep it." The rest of
+what the step reads is still shown, and so is the callout over words an agent wrote after reading outside words.
+The note changes only the page: the step still reads the answers, and the automations on its edges still may.
+
 A step whose `file:` entry is a picture (a PNG, JPEG or WebP photo of a document) is answered by the model the
 agent's profile names as `vision_model`, which is shown the picture (fetched as the agent: reading it is a view of
 the record, on the track). That model is given what the step asks (its instructions, its skill, the fields to fill)

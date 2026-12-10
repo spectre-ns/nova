@@ -176,6 +176,7 @@
                 "block": {},
                 "checked": {},
                 "context": {},
+                "context_note": {},
                 "due": {},
                 "escalate_to": {},
                 "fields": {

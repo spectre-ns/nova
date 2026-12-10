@@ -454,3 +454,12 @@ def test_a_key_a_workflow_does_not_have_is_refused_not_ignored():
     with pytest.raises(wfmod.DefinitionError) as bad:  # a trigger that is no table is said so, not an error
         wfmod.parse('id = "w"\ntitle = "W"\ntrigger = "daily"\n[start]\n[[start.do]]\nid = "n"\naction = "context.set"\n')
     assert any(p.startswith("trigger: a table") for p in bad.value.problems)
+
+
+def test_a_person_s_step_may_say_in_a_line_where_the_earlier_work_it_reads_is():
+    said = PICK.replace('meaning = "I decided"', 'meaning = "I decided"\ncontext = ["record"]\n'
+                        'context_note = "The draft is this record\'s own file."')
+    assert parse(said).step("decide").context_note == "The draft is this record's own file."
+    assert "one short line" in problems(said.replace("own file.", "own\\nfile."))
+    assert "one short line" in problems(said.replace('"The draft is this record\'s own file."', '"  "'))
+    assert "reads none" in problems(said.replace('context = ["record"]\n', ""))
