@@ -324,3 +324,14 @@ def test_the_navigator_beside_a_record_draws_the_same_tree_as_the_outline_with_t
     # the top "+ New" menu makes a space; each row that takes something has its own "+"; links go through record_href (the prefix)
     assert nav.count('class="menu-pop nav-new"') == 1 and f'href="/records/Document/new?owned_by={sref}"' in nav
     assert f'href="/records/DocumentFolder/new?owned_by={bref}" data-modal' in nav
+
+
+def test_the_way_up_from_a_folder_at_the_top_of_its_space_reaches_the_space(wiki):
+    hub = wiki
+    rana = M(hub, "rana")
+    space = _space(hub, "Breadcrumbs")
+    sref = f"DocumentSpace/{space['id']}"
+    top = _folder(hub, rana, "Top", sref)
+    inner = _folder(hub, rana, "Inner", f"DocumentFolder/{top['id']}", parent=f"DocumentFolder/{top['id']}")
+    up = [(r["resourceType"], r["id"]) for r in hub.ancestors(rana, f"DocumentFolder/{inner['id']}")]
+    assert up == [("DocumentSpace", space["id"]), ("DocumentFolder", top["id"])]

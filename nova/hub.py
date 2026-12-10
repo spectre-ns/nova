@@ -5755,6 +5755,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         while rec:
             rrt = self._rt_of(rec)
             up = self.parent_of(rrt, rec) if rrt else None
+            if not up and rrt and rrt.owner:  # at the top of its owner (a folder at the top of its space): the owner
+                up = schema.ref_of(schema.first(rec, rrt.owner["path"]))
             if not up or up in seen or len(out) > 50:
                 break
             seen.add(up)
