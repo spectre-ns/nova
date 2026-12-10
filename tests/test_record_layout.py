@@ -260,6 +260,18 @@ def test_an_office_file_is_framed_read_only_when_collabora_is_set_up(docs, mock_
     assert "doc-office" in _content(reader) and "Edit together" not in _content(reader)
 
 
+def test_a_page_with_the_viewer_frame_has_the_script_that_keeps_it_from_scrolling_the_page(docs, mock_cool, monkeypatch):
+    """Collabora takes focus a moment after it loads and the browser scrolls the page to it; the page's script holds the
+    scroll (checked in a real browser against a real Collabora: the page stays where the person put it)."""
+    from nova.web import assets
+    hub, ref, blob = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    monkeypatch.setenv("NOVA_WOPI_BASE", "http://172.17.0.1:8204")
+    page = _page(App(hub, dev=True), f"/records/{ref}")[2].decode()
+    assert 'class="doc-frame doc-office"' in page and "/static/app.js" in page
+    assert 'document.querySelectorAll("iframe.doc-office")' in assets.JS and "holdOfficeScroll();" in assets.JS
+
+
 def test_an_office_file_without_collabora_is_a_box_with_its_name_its_size_and_a_download(docs, monkeypatch):
     hub, ref, blob = docs
     monkeypatch.delenv("NOVA_COLLABORA_URL", raising=False)

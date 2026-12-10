@@ -3906,6 +3906,27 @@ function wideTables() {
   new MutationObserver(later).observe(art, { childList: true, subtree: true });
 }
 
+// A record page that embeds Collabora's viewer (iframe.doc-office) stays where the person put it. Collabora takes
+// keyboard focus about a second after it loads, and the browser then scrolls the page to show the frame, which cuts the
+// record's title and workflow strip off the top. Until the person first touches the page (pointer, key, wheel, or the
+// pointer over a viewer), a scroll that comes while a viewer holds focus is undone, back to where the page was last
+// scrolled by the person or by the browser (an anchor, or the back button's restore), not to the top. A person who
+// clicks into a viewer is not hindered: the pointer over it counts as touching.
+function holdOfficeScroll() {
+  const frames = [...document.querySelectorAll("iframe.doc-office")];
+  if (!frames.length) return;
+  let held = window.scrollY, touched = false;
+  const touch = () => { touched = true; };
+  ["pointerdown", "keydown", "wheel", "touchstart"].forEach((t) => window.addEventListener(t, touch, { passive: true, capture: true }));
+  frames.forEach((f) => f.addEventListener("pointerover", touch, { once: true }));
+  window.addEventListener("hashchange", touch);  // a jump to an anchor is the person's own
+  window.addEventListener("scroll", () => {
+    const inFrame = frames.includes(document.activeElement);
+    if (touched || !inFrame) held = window.scrollY;
+    else if (window.scrollY !== held) window.scrollTo(window.scrollX, held);
+  }, { passive: true });
+}
+
 window.PH = { MD, el, linkPicker, LINK_ASK, mentionHtml, freezeMentions, clampTripleClick };  // for the live editor's script, which follows
 document.addEventListener("DOMContentLoaded", () => {
   wideTables();
@@ -3914,6 +3935,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if (document.querySelector(".board [data-moves]")) boards(modal);
   if (document.querySelector("[data-ranked] [data-place]")) ranked(modal);
   liveSections();
+  holdOfficeScroll();
   document.querySelectorAll("textarea.markdown[id]").forEach(mdEditor);
   formTabs(document);
   kindFields(document);
