@@ -123,6 +123,16 @@ an Excel copy keeps its mark.
 approval releases it with the template's guidance in those fields. Its approval says so above the decision, and a package's
 approval lists the documents in it still to fill, by key and title (the gate's `warn`, the provider `dms-still-to-fill`).
 
+## Withdraw a package from a workflow (version 24)
+
+When the work a package was made for is withdrawn, the edge that withdraws it calls `dms.withdraw-package` with `package`
+(`{{record.<field>}}`, the field naming the package) and `reason` (written on the package as **Withdrawn because**). A package
+still drafting or in review is withdrawn by the calling run: any other workflow's work open on a document in it (a fill-in)
+is stopped first, and the package's own run stops with the move, so its keeper's task and its approval are closed and nobody
+is left with work on it. A package already approved, released or withdrawn is left as it is, and the action's summary says
+so in the history of the work that called it. No package, or a move that is refused, is said in words too, and never fails
+the calling workflow. The approval of a package lets a package in review be withdrawn (its `moves`), as its lifecycle says.
+
 ## Version 11 (from 10)
 
 | Before | Now |

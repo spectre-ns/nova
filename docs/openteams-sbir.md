@@ -48,6 +48,9 @@ approval releases the proposal, and `openteams.sbir-release-package` sends the p
 who wrote none of it approves it and the package and its documents are released through the document control module's own path.
 A proposal with no package, or whose package is no longer a draft, is still submitted and released, and its documents are not sent. The
 proposal then says so in a comment by the manager who submitted it, naming its SME.
+Withdrawing a proposal, at any stage, withdraws its package too (`dms.withdraw-package`, with the same reason): the SME's task to
+prepare it, or a controller's approval of it after submission, is closed, so nobody is left with work on a withdrawn proposal. A
+package already released is left as it is, and the proposal's history says so under the withdrawal.
 
 The SBIR space is private. Only the lead, the managers, the SMEs and the analyst agent reach it and everything in it (its folders,
 batches and proposals); reading and writing still need the document grants (`documents`), so a person who holds none of the SBIR roles
@@ -158,7 +161,8 @@ its row's Proposal column and releases the batch with the lead's signature. It i
 assigned or an assignee is no longer an active person holding the SME role; the batch then goes back to assigning. The SME improves the application and sends it to management; the manager
 approves it for submission (the comment is the agency's confirmation, and the day is the day submitted) or sends it back with a note (added as a
 comment on the proposal); the SME records the agency's answer in `result` (selected, not selected or withdrawn, with the agency's own words in
-`result_note`). The lead and each manager are sent a notice with the answer, and the lead is told of a withdrawal and why.
+`result_note`). **Answer received on** starts as today, in the organization's time zone, and the SME may change it. The lead and
+each manager are sent a notice with the answer, and the lead is told of a withdrawal and why.
 
 ## Known limits
 
@@ -180,6 +184,9 @@ without them.
 
 ## Changes
 
+- 2026-12-10 (later): withdrawing a proposal withdraws its document package with the same reason and closes the work on it (the
+  SME's task to prepare it, a controller's approval of it); a package already released is left as it is, and the history says so.
+  The answer's **Answer received on** starts as today in the organization's time zone. Needs the dms module at version 24.
 - 2026-12-10: a batch and a proposal are no longer pages. Their words are their own Word file: the analyst agent's draft is
   written into it as a draft no person has checked, the person keeps, sends back or drops it, and the monthly summary is put in
   after the note when the batch closes. Topics are assigned in the topics table's Assignee column (a person holding `sbir-sme`),

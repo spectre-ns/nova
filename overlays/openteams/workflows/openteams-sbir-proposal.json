@@ -266,6 +266,7 @@
               "label": "Answer received on",
               "type": "date",
               "required": true,
+              "default": "{{run.today}}",
               "outcomes": ["accept", "reject"]
             },
             {
@@ -405,6 +406,16 @@
           }
         },
         {
+          "remark": "on every withdrawal: nobody is left with work on a withdrawn proposal's documents; a package already released is left as it is, said in the history",
+          "id": "package-withdrawn-draft",
+          "title": "Withdraw its document package and close the work on it",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{record.package}}",
+            "reason": "{{read.reason}}"
+          }
+        },
+        {
           "id": "lead-told-withdrawn-draft",
           "title": "Tell the lead it was withdrawn",
           "action": "openteams.sbir-tell",
@@ -507,6 +518,15 @@
           }
         },
         {
+          "id": "package-withdrawn-again",
+          "title": "Withdraw its document package and close the work on it",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{record.package}}",
+            "reason": "{{read-again.reason}}"
+          }
+        },
+        {
           "id": "lead-told-withdrawn-again",
           "title": "Tell the lead it was withdrawn",
           "action": "openteams.sbir-tell",
@@ -539,6 +559,15 @@
               "withdrawn_reason": "{{sme.reason}}",
               "discarded_because": "{{sme.reason}}"
             }
+          }
+        },
+        {
+          "id": "package-withdrawn-sme",
+          "title": "Withdraw its document package and close the work on it",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{record.package}}",
+            "reason": "{{sme.reason}}"
           }
         },
         {
@@ -631,6 +660,15 @@
           }
         },
         {
+          "id": "package-withdrawn-mgmt",
+          "title": "Withdraw its document package and close the work on it",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{record.package}}",
+            "reason": "{{manage.comment}}"
+          }
+        },
+        {
           "id": "lead-told-withdrawn-mgmt",
           "title": "Tell the lead it was withdrawn",
           "action": "openteams.sbir-tell",
@@ -719,6 +757,15 @@
               "withdrawn_reason": "{{answer.reason}}",
               "result": "withdrawn"
             }
+          }
+        },
+        {
+          "id": "package-withdrawn-submitted",
+          "title": "Withdraw its document package and close the work on it",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{record.package}}",
+            "reason": "{{answer.reason}}"
           }
         },
         {

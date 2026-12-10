@@ -144,6 +144,45 @@ def test_withdrawing_a_package_needs_a_reason_and_freezes_it(dms):
     assert [s for s in h.engine.runs(record=p["package"], status="running")] == []
 
 
+def test_dms_withdraw_package_closes_a_package_in_review_and_its_approval_and_leaves_a_released_one_as_it_is(dms):
+    """dms.withdraw-package, called by another workflow's run (as an edge does): a package in review is withdrawn with the reason,
+    its own run stops and its approval is closed; a released one, one already withdrawn and none at all are said, not changed."""
+    h = dms
+    act = h.pack.actions["dms.withdraw-package"]
+    caller = open_run(h, "dms-document", ref(doc(h, "sam", "Elsewhere", space(h, "Plain"), ("Else.pdf", pdf("else")))))
+    actor = h.engine.automation_actor(caller)
+    p = a_package(h)
+    send(h, p)
+    walk = open_run(h, "dms-package", p["package"])
+    approval = item_for(h, walk, "approve")
+    key = h.key_of(p["package"])
+    out = act(h.engine, caller, None, {"package": {"reference": p["package"]}, "reason": "Not needed  this month"}, actor)
+    assert out["withdrawn"] and out["summary"] == f"Withdrew the document package {key} (Not needed this month): its open tasks were closed."
+    assert status(h, p["package"]) == "withdrawn" and read(h, p["package"])["withdrawn_because"] == "Not needed this month"
+    assert h.engine.run(walk["id"])["status"] == "cancelled"
+    assert h.db.items.get(approval)["status"] == "cancelled"
+    again = act(h.engine, caller, None, {"package": p["package"], "reason": "x"}, actor)
+    assert not again["withdrawn"] and again["summary"] == f"The document package {key} was already withdrawn."
+    q = package(h, "April review", space(h, "Later"))
+    doc(h, "sam", "April summary", q, ("April.pdf", pdf("april")))
+    send(h, {"package": ref(q)})
+    decide(h, ref(q), "approve", workflow="dms-package")
+    assert status(h, ref(q)) == "released"
+    kept = act(h.engine, caller, None, {"package": ref(q), "reason": "Too late"}, actor)
+    assert not kept["withdrawn"] and status(h, ref(q)) == "released"
+    assert kept["summary"] == f"The document package {h.key_of(ref(q))} was already released: it was left as it is."
+    assert act(h.engine, caller, None, {"package": "", "reason": "x"}, actor)["summary"] == "There was no document package to withdraw."
+
+
+def test_a_person_may_withdraw_a_package_in_review_with_a_reason(dms):
+    h = dms
+    p = a_package(h)
+    send(h, p)
+    walk = open_run(h, "dms-package", p["package"])
+    h.update_record(M(h, "sam"), p["package"], {"status": "withdrawn", "withdrawn_because": "Wrong month"})
+    assert status(h, p["package"]) == "withdrawn" and h.engine.run(walk["id"])["status"] == "cancelled"
+
+
 def test_a_package_made_from_a_template_is_released_with_its_documents_and_says_where_it_came_from(dms):
     h = dms
     t = proposal_template(h)

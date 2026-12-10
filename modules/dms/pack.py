@@ -244,6 +244,50 @@ def act_release_package(engine, run, step, params, actor):
             "summary": f"Released {len(done)} document{'' if len(done) == 1 else 's'} in {hub.key_of(pkg) or pkg}."}
 
 
+def act_withdraw_package(engine, run, step, params, actor):
+    """dms.withdraw-package: close a package and its open work, with a reason, for work that no longer needs it (what it
+    was made for was withdrawn). ``package``: its reference (or ``{{record.<field>}}``); ``reason``: why, written on it as
+    ``withdrawn_because``. A package still drafting or in review is withdrawn, as the calling run: any other workflow's work
+    open on what it holds (a fill) is stopped first, and the package's own run stops with the move, its keeper's and its
+    approver's tasks cancelled. One approved or released is left as it is, and so is one already withdrawn: the summary
+    says so in words, in the history of the work that called it. Never raises: no package, or a refusal, is said too, and
+    a refusal leaves everything as it was."""
+    hub = engine.hub
+    ref = _ref(params.get("package"))
+    why = " ".join(str(params.get("reason") or "").split()) or "the work it was made for was withdrawn"
+    if "/" not in ref:
+        return {"withdrawn": False, "summary": "There was no document package to withdraw."}
+    rec = hub.records.read(*ref.split("/", 1))
+    if rec is None or not hub.is_a(ref.split("/", 1)[0], "DocumentPackage"):
+        return {"withdrawn": False, "summary": f"There is no document package {ref}: nothing was withdrawn."}
+    name = hub.key_of(ref) or hub.title(rec) or ref
+    status = rec.get("status")
+    if status == "withdrawn":
+        return {"withdrawn": False, "package": ref, "summary": f"The document package {name} was already withdrawn."}
+    if status not in ("drafting", "review"):
+        said = {"approved": "approved for release", "released": "released"}.get(status, str(status))
+        return {"withdrawn": False, "package": ref,
+                "summary": f"The document package {name} was already {said}: it was left as it is."}
+    stopped = []
+    try:
+        with hub.db:   # a refusal leaves the package, and the work on it, as they were
+            contents = hub.package_contents(ref)
+            for r in (hub.db.runs.find({"record": {"$in": contents}, "status": "running"},
+                                       fields=["id", "record", "workflow_id"]) if contents else []):
+                crt = hub.record_type_for_reading(r["record"].split("/", 1)[0])
+                if crt is not None and r["workflow_id"] in hub.own_workflows(crt):
+                    continue   # the package suspends their own walk; it is not work anyone is given
+                engine.stop(actor, r["id"], f"{name} was withdrawn: {why}", None)
+                stopped.append(r["id"])
+            hub.update_record(actor, ref, {**rec, "status": "withdrawn", "withdrawn_because": why}, run_id=run["id"])
+    except Exception as exc:  # noqa: BLE001 - the calling work goes on; what stopped this is said
+        said = " ".join(" ".join(getattr(exc, "problems", None) or [str(exc)]).split())
+        return {"withdrawn": False, "package": ref, "summary": f"The document package {name} was not withdrawn: {said[:300]}"}
+    more = f", and {len(stopped)} other piece{'' if len(stopped) == 1 else 's'} of work on it stopped" if stopped else ""
+    return {"withdrawn": True, "package": ref, "stopped": stopped,
+            "summary": f"Withdrew the document package {name} ({why}): its open tasks were closed{more}."}
+
+
 def provide_still_to_fill(engine, run, step, member) -> list[str]:
     """The ``warn`` of an approval (``dms-still-to-fill``): the documents it would release whose fields are still to fill
     (``to_fill``: made from a template, with the template's guidance still in some of its fields). For a package, a line that
@@ -509,7 +553,7 @@ UPGRADES = {"dms-documents-are-pages": upgrade_documents_to_pages, "dms-13-space
 
 ACTIONS = {"dms.ask-trainees": act_ask_trainees, "dms.withdraw-training": act_withdraw_training,
            "dms.training-overdue": act_training_overdue, "dms.open-training": act_open_training,
-           "dms.release-package": act_release_package}
+           "dms.release-package": act_release_package, "dms.withdraw-package": act_withdraw_package}
 ACTIONS.update(lib.templates.ACTIONS)   # noqa: F821 - templates: filling a released Word template (lib/templates.py, run first)
 ACTIONS.update(lib.folders.ACTIONS)   # noqa: F821 - folders: a template used, a template made from a folder (lib/folders.py)
 GUARDS = dict(lib.templates.GUARDS)   # noqa: F821
@@ -534,6 +578,12 @@ ACTION_PARAMS = {
          "help": "the run's record's reference field the package is written to; a record that already names one is left as it is"},
         {"name": "note", "label": "Record field for the note", "type": "string",
          "help": "the run's record's text field that says 'No document package was made: <why>' (or what the making left out); empty when all went well"},
+    ],
+    "dms.withdraw-package": [
+        {"name": "package", "label": "Package", "type": "string", "required": True,
+         "help": "the package to withdraw: DocumentPackage/<id>, or {{record.<field>}} (the record field naming it); none is said, not failed"},
+        {"name": "reason", "label": "Why", "type": "text",
+         "help": "written on the package as why it was withdrawn; or {{<step>.<field>}}"},
     ],
     "dms.fill-document": [
         {"name": "document", "label": "Document", "type": "string",

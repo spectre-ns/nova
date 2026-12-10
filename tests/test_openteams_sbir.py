@@ -367,7 +367,7 @@ def test_the_sbir_class_is_the_agencies_alone_and_the_batches_and_proposals_are_
 
 def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     overlay = defs.meaning(OVERLAY / "pack")
-    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=21"]
+    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=24"]
     members = {m["id"]: m for m in overlay["members"]}
     agent = members["sbir-analyst"]
     assert agent["kind"] == "agent" and agent["roles"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-opus-5-5"
@@ -1590,7 +1590,7 @@ def test_the_agency_s_answer_may_be_a_rejection(firm):
     proposed(firm)
     ref = to_management(firm, "DEMO-N02-01", who="chloe", manager="sophie")
     decide(firm, "sophie", ref, "openteams-sbir-proposal", "manage", "submitted")
-    assert refused(lambda: decide(firm, "chloe", ref, "openteams-sbir-proposal", "answer", "reject"))          # the day is asked
+    assert refused(lambda: decide(firm, "chloe", ref, "openteams-sbir-proposal", "answer", "reject", result_on=""))   # the day is asked: cleared, refused
     decide(firm, "chloe", ref, "openteams-sbir-proposal", "answer", "reject", result_on="2027-02-12", result_note="Not selected.")
     p = read(firm, ref)
     assert p["status"] == "released" and p["result"] == "not-selected" and p["result_note"] == "Not selected." and p["manager"] == "sophie"
@@ -1708,6 +1708,96 @@ def test_it_may_be_withdrawn_with_a_reason_at_every_stage(firm, stage):
         assert p["manager"] == "daniel"
     assert run_of(firm, ref, "openteams-sbir-proposal")["status"] == "completed"
     assert read(firm, pref(firm, "DEMO-N02-01"))["status"] == "draft"                                # the other proposal goes on
+
+
+WITHDRAW_EDGE = {"to-keep": ("read", "withdraw-draft", "draft"), "sme-review": ("sme", "withdraw-sme", "sme"),
+                 "management-review": ("manage", "withdraw-mgmt", "mgmt"), "submitted": ("answer", "withdraw-submitted", "submitted")}
+
+
+def _withdrawn_at(h, stage, why):
+    """The proposal for DEMO-C01-01 (Ethan's, with a package) taken to ``stage`` and withdrawn there: its ref and its package's."""
+    released_proposal_template(h)
+    proposed(h, ("DEMO-C01-01",), ("ethan",))
+    ref = pref(h, "DEMO-C01-01")
+    pkg = schema.ref_of(read(h, ref)["package"])
+    if stage in ("sme-review", "management-review", "submitted"):
+        keep_application(h, "DEMO-C01-01")
+    if stage in ("management-review", "submitted"):
+        decide(h, "ethan", ref, "openteams-sbir-proposal", "sme", "to-management", assign={"openteams-sbir-proposal/manage": "daniel"})
+    if stage == "submitted":
+        decide(h, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-3")
+        assert read(h, pkg)["status"] == "review"                       # sent for its own review: a controller's approval is open
+    step, edge, _ = WITHDRAW_EDGE[stage]
+    who = "daniel" if stage == "management-review" else "ethan"
+    decide(h, who, ref, "openteams-sbir-proposal", step, edge, reason=why)
+    return ref, pkg
+
+
+def open_work_about(h, refs) -> list[dict]:
+    """The tasks and decisions still open (not notices) of any run about one of ``refs``."""
+    runs = [r["id"] for r in h.db.runs.find({"record": {"$in": list(refs)}}, fields=["id"])]
+    return [i for i in h.db.items.find({"run_id": {"$in": runs}, "status": {"$in": ["open", "claimed", "held", "waiting"]}})
+            if i.get("kind") != "notice"]
+
+
+@pytest.mark.parametrize("stage", ["to-keep", "sme-review", "management-review", "submitted"])
+def test_withdrawing_it_withdraws_its_package_and_closes_the_sme_s_task(firm, stage):
+    """Before it is kept, after, in management's review, and after submission (its package then in review): the package is
+    withdrawn with the reason, its own run stops, and nobody is left with a task on the withdrawn proposal or its documents."""
+    why = "The topic no longer fits our plan."
+    ref, pkg = _withdrawn_at(firm, stage, why)
+    docs = firm.package_contents(pkg)
+    assert docs
+    p, package = read(firm, ref), read(firm, pkg)
+    assert p["withdrawn_reason"] == why and package["status"] == "withdrawn" and package["withdrawn_because"] == why
+    walk = run_of(firm, pkg, "dms-package")
+    assert walk["status"] == "cancelled"                                           # its own run stopped with the move
+    closed = firm.db.items.find({"run_id": walk["id"], "kind": {"$ne": "notice"}})
+    assert closed and all(i["status"] == "cancelled" for i in closed)               # the SME's prepare task (and an approval) closed
+    assert ("approve" if stage == "submitted" else "prepare") in {i["step_id"] for i in closed}   # sent for review, its approval
+    assert open_work_about(firm, [ref, pkg, *docs]) == []
+    assert not [i for i in firm.db.items.find({"assignee": "ethan", "status": {"$in": ["open", "claimed"]}}) if i.get("kind") != "notice"]
+    said = said_by_proposal(firm, ref, f"package-withdrawn-{WITHDRAW_EDGE[stage][2]}")
+    assert said.startswith(f"Withdrew the document package {firm.key_of(pkg)} ({why})")
+
+
+def test_withdrawing_it_after_its_package_was_released_leaves_the_package_as_it_is_and_says_so(firm):
+    released_proposal_template(firm)
+    proposed(firm, ("DEMO-C01-01",), ("ethan",))
+    ref = to_management(firm, "DEMO-C01-01")
+    pkg = schema.ref_of(read(firm, ref)["package"])
+    decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-4")
+    firm.engine.decide(firm.member("priya"), item_for(firm, run_of(firm, pkg, "dms-package", status="running"), "approve"), "approve", "Complete.")
+    assert read(firm, pkg)["status"] == "released"
+    decide(firm, "ethan", ref, "openteams-sbir-proposal", "answer", "withdraw-submitted", reason="The agency closed the topic.")
+    assert read(firm, ref)["result"] == "withdrawn" and read(firm, pkg)["status"] == "released"      # the package was not changed
+    assert said_by_proposal(firm, ref, "package-withdrawn-submitted") == \
+        f"The document package {firm.key_of(pkg)} was already released: it was left as it is."
+    assert open_work_about(firm, [ref, pkg]) == []
+
+
+def test_withdrawing_a_proposal_with_no_package_says_so_and_goes_on(firm):
+    proposed(firm, ("DEMO-C01-01",), ("ethan",))                              # no template: no package
+    ref = pref(firm, "DEMO-C01-01")
+    decide(firm, "ethan", ref, "openteams-sbir-proposal", "read", "withdraw-draft", reason="Not ours.")
+    assert read(firm, ref)["status"] == "discarded"
+    assert said_by_proposal(firm, ref, "package-withdrawn-draft") == "There was no document package to withdraw."
+
+
+def test_the_answer_date_starts_as_today_in_the_organization_s_time_zone_and_may_be_changed(firm):
+    from datetime import timezone
+    proposed(firm, ("DEMO-C01-01", "DEMO-N02-01"), ("ethan", "chloe"))
+    one, two = to_management(firm, "DEMO-C01-01"), to_management(firm, "DEMO-N02-01", who="chloe")
+    for r in (one, two):
+        decide(firm, "daniel", r, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-5")
+    firm.engine._now = datetime(2027, 2, 12, 3, 30, tzinfo=timezone.utc)      # already the 12th in UTC, still the 11th in Toronto
+    item = item_for(firm, run_of(firm, one, "openteams-sbir-proposal", status="running"), "answer")
+    (day,) = [f for f in firm.engine.context(firm.member("ethan"), item)["fields"] if f["name"] == "result_on"]
+    assert day["default"] == "2027-02-11"                                       # the organization's date, shown in the form
+    decide(firm, "ethan", one, "openteams-sbir-proposal", "answer", "reject", result_note="Not selected.")
+    assert read(firm, one)["result_on"] == "2027-02-11"                         # left as it starts: today
+    decide(firm, "chloe", two, "openteams-sbir-proposal", "answer", "accept", result_on="2027-02-09")
+    assert read(firm, two)["result_on"] == "2027-02-09"                         # changed by the person: as they wrote it
 
 
 def notices(h, since=None):
@@ -2426,7 +2516,8 @@ def test_the_dialogs_of_the_answer_and_of_a_withdrawal_list_the_telling_in_the_a
     lis = lambda o: re.findall(r"<li>(.*?)</li>", call(web, "GET", f"/items/{iid}/answer?outcome={o}", tok)[1])
     assert lis("accept") == ["Write down the answer", "Tell the lead and managers the answer", "Move to Selected for award"]
     assert lis("reject") == ["Write down the answer", "Tell the lead and managers the answer", "Move to Not selected"]
-    assert lis("withdraw-submitted") == ["Say why it was withdrawn", "Tell the lead it was withdrawn", "Move to Withdrawn after it was submitted"]
+    assert lis("withdraw-submitted") == ["Say why it was withdrawn", "Withdraw its document package and close the work on it",
+                                         "Tell the lead it was withdrawn", "Move to Withdrawn after it was submitted"]
 
 
 def test_a_send_back_starts_no_new_pass_so_the_proposal_is_picked_from_its_batch_once(firm, web):
@@ -2786,8 +2877,8 @@ def test_the_words_on_screen_are_the_video_script_s_and_the_statuses_read_as_the
     assert edges["send-back"]["label"] == "Send back to the SME" and dos["send-back"][0] == "Write the note as a comment on the proposal"
     assert edges["submitted"]["label"] == "Submit it to the agency" and works["answer"]["title"] == "Record the result when the agency tells you"
     assert [edges[e]["label"] for e in ("accept", "reject")] == ["Selected for award", "Not selected"]
-    assert all(dos[e] == ["Say why it was withdrawn", "Tell the lead it was withdrawn"] or dos[e][-1] == "Tell the lead it was withdrawn"
-               for e in ("withdraw-draft", "withdraw-sme", "withdraw-mgmt", "withdraw-submitted"))
+    assert all(dos[e][-2:] == ["Withdraw its document package and close the work on it", "Tell the lead it was withdrawn"]
+               for e in ("withdraw-draft", "withdraw-again", "withdraw-sme", "withdraw-mgmt", "withdraw-submitted"))
     def stops(wid, ids):
         labels = {st["id"]: st["label"] for st in defs.meaning(OVERLAY / "workflows" / wid)["state"]}
         return [labels[i] for i in ids]

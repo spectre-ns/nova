@@ -75,7 +75,8 @@
         {
           "remark": [
             "not_by: whoever wrote a document in the package never approves it (record.editors reads Hub.package_writers too).",
-            "warn: the documents it holds whose fields are still to fill are listed above the decision; they do not stop it."
+            "warn: the documents it holds whose fields are still to fill are listed above the decision; they do not stop it.",
+            "moves: a package in review may still be withdrawn (by a person, or by work that no longer needs it: dms.withdraw-package)."
           ],
           "id": "approve",
           "title": "Approve the documents for release",
@@ -83,6 +84,7 @@
           "role": "document-controller",
           "signer": "person",
           "not_by": ["record.editors"],
+          "moves": ["withdrawn"],
           "meaning": "I approve these documents for release",
           "meanings": {
             "return": "I return these documents to their keeper unapproved"

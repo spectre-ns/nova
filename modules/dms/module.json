@@ -90,14 +90,20 @@
       " with a tag) is refused in words before it starts. The approval of a package lists the documents in it whose fields are",
       " still to fill, and the approval of a single document says so of it (the gate's warn, the provider dms-still-to-fill); a",
       " warning only, it stops nothing. The skills' examples name no field of any one template. New: the provider",
-      " dms-still-to-fill, the answer param of both fill actions. No stored data changes."
+      " dms-still-to-fill, the answer param of both fill actions. No stored data changes.",
+      "24: dms.withdraw-package closes a package and its open work, with a reason, from any workflow's edge (package, reason):",
+      " one drafting or in review is withdrawn as the calling run (withdrawn_because), any other workflow's work on what it holds",
+      " is stopped and the package's own run stops with the move, its tasks cancelled; one approved, released or already withdrawn",
+      " is left as it is, said in the action's summary. The approval of a package lets it be withdrawn while in review (moves),",
+      " as the lifecycle already allowed. No stored data changes."
     ],
     "requires_core": "1.23",
     "id": "dms",
     "name": "Document control",
-    "version": "23",
+    "version": "24",
     "replaces": ["dms-review"],
     "changes": [
+      "24: a new action, dms.withdraw-package, closes a document package and its open work, with a reason, from any workflow's edge (package, reason), for work that no longer needs it: a package still drafting or in review is withdrawn with the reason written on it, its keeper's and its approver's tasks are closed, and other work open on its documents (a fill-in) is stopped. A package already approved, released or withdrawn is left as it is, and the action says so in the history of the work that called it. A package in review may now be withdrawn on its page as well, as its lifecycle already said. No stored data changes.",
       "23: new code, lib/word_write.py (standard library only, run once reviewed): markdown written as a Word file (.docx) in the house style (headings, paragraphs, bold and italic, bullet and numbered lists with one nested level, tables, links, and [[KEY]] written as the key, a link to the record's page when Nova's address is known), beginning with a note Nova finds again and rewrites (a content control tagged nova_note, kept by Collabora), and a section written right after that note, leaving the rest of the file as it was. An overlay's or another module's code calls it to keep a record's words in the record's own Word file. Nothing else changes; no stored data changes.",
       "22: the fill-in asks for each of a document's fields on its own, by its title in the document, with its tag below it, instead of one JSON object of values; Fill a document template asks the same way. A draft with no fill-in fields is refused in words before its fill-in starts. Approving a package says which of its documents still have fields to fill, and approving a document still to fill says so; a warning, it stops nothing. No stored data changes.",
       "21: a controlled document's text (its body) can be edited together, live, with the @ list, whatever its layout: a kind of document laid out as a page (layout = \"page\") shows the shared editor on its page, as any page does, and a kind laid out as a record keeps its form, and its body is still edited live through the live editing endpoints (an agent, a script). A document in review, released, being retired or superseded, or below a package that holds it (in review, approved or withdrawn), is not edited live, in the editor or anywhere, and the editor says why in the save's own words. Nothing else changes; no stored data changes.",
