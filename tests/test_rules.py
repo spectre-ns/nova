@@ -6893,6 +6893,35 @@ def _stops_that_decide_on_a_draft(wf, pack, stops) -> set:
     return out
 
 
+def _a_stop_inside_a_status(wf, lc, stop) -> bool:
+    """Whether ``stop`` (a state of ``wf`` that is no value of its record's status) is a stop inside a status, as the engine
+    keeps one for a kind whose states its parent fixes: reached from the start, the status a record holds there being the last
+    status the walk passed (the record's first one before any); not a near miss of a status's spelling (a typo of one is
+    refused); and, when the run ends there (no edge out), not inside a status that only a running workflow holds (one that
+    ``abandoned`` sends a record out of when its work is cancelled: the record would be left in it)."""
+    import difflib
+    statuses = set(lc["states"])
+    if difflib.get_close_matches(stop, statuses, n=1, cutoff=0.8):
+        return False
+    start = wf.shape["start"]
+    held: dict[str, set] = {}
+    for to in start.get("lands") or [start["to"]]:
+        held.setdefault(to, set()).add(to if to in statuses else lc["initial"])
+    grew = True
+    while grew:
+        grew = False
+        for e in wf.shape["edges"]:
+            for to in e.get("lands") or [e["to"]]:
+                got = {to} if to in statuses else set(held.get(e["from"], ()))
+                if got - held.get(to, set()):
+                    held.setdefault(to, set()).update(got)
+                    grew = True
+    if not held.get(stop):
+        return False
+    ends = not any(e["from"] == stop for e in wf.shape["edges"])
+    return not (ends and held[stop] & set(lc.get("abandoned") or {}))
+
+
 def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can_be_in():
     """Rule, over every pack and module the hub ships. A type that names its own workflow fits it
     (``catalog.lifecycle_fit``: a state's words said once, no move of the workflow's written again, a state only the
@@ -6901,10 +6930,13 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
     own outside-work rule needs it (``web_access.work_problems``): the state where a person decides on an agent's draft of
     words from outside is no status, for the edge out of the agent's work may not move the record, so it stays a stop of the
     run (``_stops_that_decide_on_a_draft``: reached only by that one bare edge, all its work a person's alone and reading the
-    draft); any other stop that is no status still fails. And every
+    draft); and a kind whose states its parent fixes (it cannot widen them) may keep stops inside its parent's statuses
+    (``_a_stop_inside_a_status``: reached, no near miss of a status's spelling, and a run that ends there does not leave the
+    record in a status only a running workflow holds); any other stop that is no status still fails. And every
     value a state field lists is one a record can come to be in: where it starts, where a move, an edge, a signature
     or ``abandoned`` puts it, or what a workflow writes; a standard's own codes aside (``STANDARD_CODES``). A pack is
-    read as the hub reads it, so a custom overlay's types and workflows are read with its base's."""
+    read as the hub reads it, so a custom overlay's types and workflows are read with its base's. For such a kind, a status its
+    parent's own workflow reaches counts as reached."""
     from types import SimpleNamespace
 
     from nova import definitions, pack as packmod, schema, web_access
@@ -6957,7 +6989,12 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
         types += [(tid, rt, beside) for tid, rt in loaded.items() if tid in {str(remarks.loads(v)["id"]) for v in type_src.values()}
                   or not (is_unit or under)]
         flows.update(beside)
-    walked = 0
+    walked, unreached, parents = 0, {}, {tid: rt for tid, rt, _ in types}
+
+    def fixed_by_parent(tid, rt):  # a kind whose states are its parent's, as the kind rules keep them (none of its own)
+        parent = parents.get(rt.extends or "")
+        return parent is not None and parent.lifecycle is not None and parent.lifecycle["states"] == rt.lifecycle["states"]
+
     for tid, rt, beside in types:
         lc = rt.lifecycle
         if not lc:
@@ -6974,17 +7011,21 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
             assert lifecycle_fit(rt, own) == [], tid
             run_only = [s["id"] for s in own.shape["states"] if s["id"] not in lc["states"]]
             run_only = [s for s in run_only if s not in _stops_that_decide_on_a_draft(own, packs[own.id], run_only)]
-            if rt.extends and rt.extends not in ("Booking", "Folder", "Page", "Record", "Restriction", "Subject"):
-                run_only = []   # a kind of a module's type has that type's states fixed (the kind rules): its workflow's other states are stops inside them
+            if fixed_by_parent(tid, rt):   # a kind cannot widen its parent's states: its workflow's other states are stops inside them
+                run_only = [s for s in run_only if not _a_stop_inside_a_status(own, lc, s)]
             assert not run_only, f"{tid}: {own.id} has states its {lc['field']} cannot hold: {run_only}"
             for e in (own.shape["start"], *own.shape["edges"]):
                 reached |= set(e.get("lands") or [])
         for wf in flows.values():
             reached |= {v for s in wf.steps for v in _writes(s.params, lc["field"])}
             reached |= set(_writes(wf.new_record, lc["field"])) if wf.record == tid else set()
-        never = set(lc["states"]) - reached
-        if rt.extends and rt.extends not in ("Booking", "Folder", "Page", "Record", "Restriction", "Subject"):
-            never = set()   # a kind of a module's type has that type's states: the ones its own workflow never reaches are the parent's to
+        unreached[tid] = set(lc["states"]) - reached
+    for tid, rt, _ in types:
+        if tid not in unreached:
+            continue
+        never = unreached[tid]
+        if fixed_by_parent(tid, rt):   # its parent's states: a status the parent's own workflow reaches is reached for its kinds too
+            never &= unreached.get(rt.extends, never)
         assert never == STANDARD_CODES.get(tid, set()), f"{tid}: nothing reaches {sorted(never)}"
     assert walked >= 20 and set(STANDARD_CODES) <= {tid for tid, _, _ in types}
     # the exception is that narrow: in the SBIR workflows only the two stops where a person reads an agent's draft qualify as such
