@@ -3891,12 +3891,11 @@ function liveSections() {
   });
 }
 
-// A page's tables. One wider than the page's column takes the margin's width as well when no comment sits there (the margin
-// goes under the page), so a table of many columns shows them all; one still wider than the room scrolls, and says so.
+// A page's tables. One wider than the page's column takes the whole width of the window's content, so a table of many
+// columns shows them all; one still wider than the room scrolls, and says so.
 function wideTables() {
   const art = document.querySelector("article.page-body");
   if (!art) return;
-  const side = art.parentElement && art.parentElement.classList.contains("page-with-side") ? art.parentElement : null;
   const wraps = () => [...art.querySelectorAll(".tablewrap")];
   const more = (w) => w.scrollWidth > w.clientWidth + 1;
   let queued = false;
@@ -3904,10 +3903,8 @@ function wideTables() {
     queued = false;
     const all = wraps();
     if (!all.length) return;
-    art.classList.remove("wide"); if (side) side.classList.remove("wide");
-    if (all.some(more) && !(side && side.querySelector(".comments-side .thread"))) {
-      art.classList.add("wide"); if (side) side.classList.add("wide");
-    }
+    art.classList.remove("wide");
+    if (all.some(more)) art.classList.add("wide");
     for (const w of all) {
       const n = w.nextElementSibling, has = n && n.classList.contains("table-hint");
       if (more(w) && !has) w.insertAdjacentHTML("afterend", '<p class="table-hint" role="note">This table is wider than the page: scroll it sideways to see the rest.</p>');
@@ -5228,14 +5225,28 @@ function comments(article) {
   if (!form) return;
   const plainOf = () => article.textContent.replace(/\s+/g, " ");
   // mark what each open comment is about, where it still is
-  const marks = [...document.querySelectorAll(".comments-side .thread:not(.resolved) .c-quote:not(.gone)")];
-  for (const q of marks) highlight(article, q.dataset.quote, q.dataset.before, q.closest("[data-comment]").dataset.comment);
+  const marks = [...document.querySelectorAll(".page-comments .thread:not(.resolved) .c-quote:not(.gone)")];
+  const flash = (el) => { el.classList.add("active"); setTimeout(() => el.classList.remove("active"), 2000); };
+  for (const q of marks) {
+    const id = q.closest("[data-comment]").dataset.comment;
+    highlight(article, q.dataset.quote, q.dataset.before, id);
+    // the words a comment is on link up to where they stand in the text
+    const up = () => {
+      const m = article.querySelector('mark.c-mark[data-for="' + id + '"]');
+      if (m) { m.scrollIntoView({ block: "center", behavior: "smooth" }); flash(m); }
+    };
+    if (article.querySelector('mark.c-mark[data-for="' + id + '"]')) {
+      q.classList.add("up"); q.tabIndex = 0; q.setAttribute("role", "link"); q.title = "Show these words in the text";
+      q.addEventListener("click", up);
+      q.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); up(); } });
+    }
+  }
+  // a marked passage, clicked, takes you to its comment below the text
   article.addEventListener("click", (ev) => {
     const m = ev.target.closest("mark.c-mark");
     if (!m) return;
     const t = document.getElementById(m.dataset.for);
-    if (t) { t.scrollIntoView({ block: "nearest", behavior: "smooth" }); t.classList.add("active"); t.querySelector("summary, button")?.focus();
-      setTimeout(() => t.classList.remove("active"), 2000); }
+    if (t) { t.scrollIntoView({ block: "center", behavior: "smooth" }); flash(t); t.querySelector("summary, button")?.focus({ preventScroll: true }); }
   });
   const pop = el("button", { type: "button", class: "c-pop primary", hidden: true }, "Comment");
   document.body.append(pop);
@@ -5265,6 +5276,7 @@ function comments(article) {
     on.textContent = "On: “" + pending.quote + "”"; on.hidden = false;
     form.querySelector("label").firstChild.nodeValue = "Your comment";
     form.querySelector("[data-c-cancel]").hidden = false;
+    for (const n of document.querySelectorAll(".page-comments .c-none")) n.hidden = true;  // it is being done
     pop.hidden = true;
     form.scrollIntoView({ block: "center" });
     form.elements.body.focus();
@@ -5272,6 +5284,7 @@ function comments(article) {
   form.querySelector("[data-c-cancel]").addEventListener("click", (ev) => {
     for (const k of ["quote", "before", "after"]) form.elements[k].value = "";
     form.querySelector(".c-on").hidden = true; ev.target.hidden = true;
+    for (const n of document.querySelectorAll(".page-comments .c-none")) n.hidden = false;
     form.querySelector("label").firstChild.nodeValue = "Comment on the page";
   });
 }
@@ -5439,6 +5452,16 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   const page = document.querySelector("article.page-body");
   if (page) comments(page);
+  // a record's comment form that asks what the comment is about: the file it names (and its words) follow the choice
+  for (const sel of document.querySelectorAll("select.c-about")) {
+    const f = sel.form, q = f.querySelector(".c-quote-in");
+    const sync = () => {
+      const o = sel.selectedOptions[0];
+      f.elements.field.value = o.dataset.field || ""; f.elements.file.value = o.dataset.file || "";
+      if (q) q.hidden = !o.dataset.file;
+    };
+    sel.addEventListener("change", sync); sync();
+  }
   for (const t of document.querySelectorAll("textarea[data-at]")) atPicker(t, t.dataset.at);
 });
 })();
@@ -5475,17 +5498,16 @@ display:flex;flex-direction:column;gap:6px}
 .live-now{max-width:780px;margin:0 0 12px;display:flex;align-items:center;gap:6px;font-size:13px}
 .live-now[hidden]{display:none}
 .live-now .av{width:20px;height:20px;font-size:10px;margin-right:-4px;box-shadow:0 0 0 2px var(--sunken)}
-.page-with-side{display:grid;grid-template-columns:minmax(0,780px) minmax(220px,300px);gap:32px;align-items:start}
-.page-with-side.wide{grid-template-columns:minmax(0,1fr);gap:16px}
-.page-with-side.wide .comments-side{position:static;max-height:none}
-.comments-side{position:sticky;top:72px;max-height:calc(100vh - 96px);overflow:auto;font-size:13px}
-.comments-side h2,.page-comments h2{font-size:14px;margin:0 0 8px}
+.page-comments h2{font-size:14px;margin:0 0 8px}
+.page-comments .c-none{margin:0 0 12px}.page-comments .c-none[hidden]{display:none}
+.page-comments .c-on{margin:0;padding-left:8px;border-left:3px solid var(--warning-icon);font-style:italic}
 ul.threads{display:flex;flex-direction:column;gap:8px;margin:0 0 12px}
 .thread{padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius);background:var(--raised)}
 .thread.active{outline:2px solid var(--brand)}.thread.resolved{opacity:.75}
 .thread p{margin:0 0 4px}.thread .c-by{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px}
 .thread .c-by .av{width:20px;height:20px;font-size:10px}
 .c-quote{margin:0 0 6px;padding:0 0 0 8px;border-left:3px solid var(--warning-icon);color:var(--subtle);font-style:italic}
+.c-quote.up{cursor:pointer}.c-quote.up:hover{color:var(--fg)}
 .c-quote.gone{text-decoration:line-through;border-color:var(--border-bold)}
 .c-gone{font-size:12px}
 .thread .replies{margin:6px 0 0 12px;padding-left:8px;border-left:1px solid var(--border)}
@@ -5493,6 +5515,7 @@ ul.threads{display:flex;flex-direction:column;gap:8px;margin:0 0 12px}
 .thread form.inline{display:inline}
 .at{font-weight:600;gap:4px}.at .av{width:18px;height:18px;font-size:9px}.at .badge{font-size:10px}
 mark.c-mark{background:var(--warning-bg);color:inherit;border-bottom:2px solid var(--warning-icon);cursor:pointer}
+mark.c-mark.active{outline:2px solid var(--brand);outline-offset:1px}
 .page-comments{max-width:780px;margin-top:32px;padding-top:16px;border-top:1px solid var(--border)}
 .c-pop{position:absolute;z-index:30;box-shadow:var(--shadow-overlay)}
 .live-people{display:inline-flex;margin-right:4px}.live-people .av{margin-left:-4px;box-shadow:0 0 0 2px var(--raised)}
@@ -5570,19 +5593,15 @@ border-radius:var(--radius);box-shadow:var(--shadow-overlay)}
 .c-sug .c-change{margin:4px 0}
 /* comments on a document (a file the record holds), beside its editor or on the record page */
 .doc-comments{font-size:13px;max-width:780px}.doc-comments h2,.doc-comments h3{font-size:14px;margin:0 0 8px}
-.doc-comments .c-new textarea{width:100%}.doc-comments .doc-note{margin:0 0 8px;font-size:12px}
+.doc-comments .c-new textarea{width:100%}
 ul.threads li.thread{padding:8px 10px}.doc-comments .replies li.by-agent{border-left:3px solid var(--discovery);padding-left:8px}
 .doc-comments .thread.by-agent{border-left:3px solid var(--discovery)}
 .doc-comments .c-quote-in summary{cursor:pointer;color:var(--link);font-size:12px}
-.doc-comments+.doc-comments{margin-top:16px}
+.c-quote-in[hidden]{display:none}.c-on-file{margin:0 0 4px;font-size:12px}
 .live-menu li{padding:6px 12px;cursor:pointer}.live-menu li[aria-selected=true]{background:var(--selected-bg);color:var(--selected-fg)}
 .diff-text{white-space:pre-wrap;font-size:14px;line-height:22px;padding:12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--raised)}
 .diff ins,.diff-key ins{background:var(--success-bg);color:var(--success-fg);text-decoration:none;border-bottom:1px solid var(--success-icon)}
 .diff del,.diff-key del{background:var(--danger-bg);color:var(--danger-fg)}
-@media (max-width:1000px){
-  .page-with-side{grid-template-columns:minmax(0,1fr)}
-  .comments-side{position:static;max-height:none}
-}
 """
 
 CSS = CSS + LIVE_CSS

@@ -3,7 +3,7 @@ documents, and the WOPI endpoints Collabora calls (``integrations/wopi.py`` does
 
 Nothing here shows unless ``NOVA_COLLABORA_URL`` is set and Collabora's discovery answers, except the
 comments on a document (:meth:`OfficePages.office_comments_html`): threads on the file as a whole, with an optional
-quote of its words, beside the editor and on the record page whether or not Collabora is set up. They are the hub's
+quote of its words, beside the editor and in the one comments section of the record page whether or not Collabora is set up. They are the hub's
 comments (``nova.live``) with an ``@`` to mention a person or an agent (``nova.mentions``); an agent
 answers in the thread and may suggest a change as words, which a person makes in the document themselves.
 """
@@ -223,48 +223,12 @@ class OfficePages:
                     out.append((f, a))
         return out
 
-    def office_comments_html(self, me, rt, rec: dict, only: tuple[dict, dict] | None = None, back: str = "") -> str:
-        """Threads on each document of the record (or ``only`` one), and a form to start one: on the document as a
-        whole, with words of it quoted if the writer wants. ``back``: the page the forms return to."""
+    def office_comments_html(self, me, rt, rec: dict, only: tuple[dict, dict], back: str = "") -> str:
+        """The comments on one document, as its editor's page shows them: its threads and a form on it, returning
+        to ``back``. A record's own page has one section for the record and all its documents (``comments_section``)."""
         if not me or not rec.get("id"):
             return ""
-        ref = f"{rt.id}/{rec['id']}"
-        docs = [only] if only else self.office_documents(rt, rec)
-        if not docs:
-            return ""
-        live = self.live
-        url = f"/records/{e(rt.id)}/{e(rec['id'])}"
-        may_write = self.hub.may_write(me, rt.id)
-        nxt = f'<input type="hidden" name="next" value="{e(back)}">' if back else ""
-        # an agent answers here only where one may read the record (Mentions.answerers): else people alone are offered
-        note = ("Write @ to ask a person or an agent: they are told in their inbox. An agent answers here and may "
-                "suggest a change as words; it never edits, saves, signs or approves the document."
-                if self.mentions.answerers(ref) else "Write @ to ask a person: they are told in their inbox.")
-        out = []
-        for f, a in docs:
-            name = str(a["name"])
-            cs = live.comments(me, ref, field=f["name"], file=name)
-            opened = [c for c in cs if not c["resolved"]]
-            done = [c for c in cs if c["resolved"]]
-            th = lambda c: self._thread_html(me, c, ref=ref, url=url, may_write=may_write, back=back)  # noqa: E731
-            hid = "dc-" + __import__("hashlib").sha1(f"{f['name']}|{name}".encode()).hexdigest()[:8]
-            out.append(
-                f'<section class="doc-comments" aria-labelledby="{hid}"><h2 id="{hid}">Comments on {e(name)} '
-                f'<span class="muted">{len(opened)}</span></h2>'
-                f'<p class="muted doc-note">On the document as a whole. {note} A person makes any change in the '
-                f'document.</p>'
-                + (f'<ul class="plain threads">{"".join(th(c) for c in opened)}</ul>' if opened else "")
-                + (f'<details><summary>Resolved ({len(done)})</summary><ul class="plain threads">'
-                   f'{"".join(th(c) for c in done)}</ul></details>' if done else "")
-                + f'<form method="post" action="{url}/comments" class="stack c-new">{nxt}'
-                  f'<input type="hidden" name="field" value="{e(f["name"])}">'
-                  f'<input type="hidden" name="file" value="{e(name)}">'
-                  f'<details class="c-quote-in"><summary>Quote words from the document (optional)</summary>'
-                  f'<label>Words from the document<textarea name="quote" rows="2" maxlength="500" '
-                  f'placeholder="Paste or type the words the comment is about"></textarea></label></details>'
-                  f'<label>Comment<textarea name="body" rows="3" required data-at="{e(ref)}"></textarea></label>'
-                  f'<div class="filters"><button class="primary">Comment</button></div></form></section>')
-        return "".join(out)
+        return self.comments_section(me, rt, rec, f"{rt.id}/{rec['id']}", only=only, back=back)
 
     # ------------------------------------------------------------------------------------------ the editor page
     def _origin(self, req) -> str:

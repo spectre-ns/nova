@@ -122,6 +122,29 @@ def test_a_comment_is_made_on_words_and_resolved(wiki):
     assert "Resolved (1)" in call(srv, "GET", url, jo)[1]
 
 
+def test_a_wiki_page_has_no_comments_column_and_lists_its_comments_below_its_text(wiki):
+    hub, srv = wiki
+    p = _page(hub, "On-call guide")
+    url = f"/records/WikiPage/{p['id']}"
+    jo = token(hub, "jo")
+    section = lambda html: re.search(r'<section class="page-comments".*?</section>', html, re.S).group(0)
+    page = call(srv, "GET", url, jo)[1]
+    assert "comments-side" not in page and "page-with-side" not in page and "c-side-h" not in page
+    empty = section(page)
+    assert "<h2 id=\"c-page-h\">Comments</h2>" in empty and "No comments yet" in empty and 'id="c-new"' in empty
+    assert page.index('class="page-body"') < page.index('class="page-comments"')       # below the text
+    call(srv, "POST", url + "/comments", jo, form={"body": "On the whole page.", "quote": ""})
+    call(srv, "POST", url + "/comments", jo, form={"body": "Still right?", "quote": "17:00"})
+    call(srv, "POST", url + "/comments", jo, form={"body": "Done with this.", "quote": "17:00"})
+    done = hub.db.live_comments.find_one({"ref": f"WikiPage/{p['id']}", "body": "Done with this."})
+    call(srv, "POST", f"{url}/comments/{done['id']}/resolve", jo, form={})
+    page = call(srv, "GET", url, jo)[1]
+    got = section(page)
+    assert "comments-side" not in page and "No comments yet" not in got and "Comments <span" not in got
+    assert got.index('data-quote="17:00"') < got.index("On the whole page.") < got.index("Resolved (1)") < got.index('id="c-new"')
+    assert "&ldquo;" in got or ">17:00</blockquote>" in got                            # the thread shows its words
+
+
 def test_versions_are_compared_word_by_word_and_one_is_restored(wiki):
     hub, srv = wiki
     p = _page(hub, "Backups")
