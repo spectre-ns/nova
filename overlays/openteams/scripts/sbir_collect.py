@@ -255,14 +255,14 @@ def _step(hub, cfg: dict, batch: dict, now) -> dict:
 
 
 def collect(hub, now) -> dict:
-    """``TICKS["openteams.sbir-collect"]``: for the oldest batch that is waiting (pending, nothing read, no error), the next page from
+    """``TICKS["openteams.sbir-collect"]``: for the oldest batch that is waiting (a draft, nothing read, no error), the next page from
     SBIR.gov, or (a demo's ``stand_in``) the invented topics at once."""
     try:
         cfg = _lb().config.settings(hub)
     except ValueError:
         return {}   # the settings say what is wrong where they are used; a tick with nothing to do stays quiet
     waiting = sorted((b for b in hub.records.search("SbirBatch", limit=None)
-                      if b.get("status") == "pending" and not b.get("snapshot") and not b.get("fetch_error")),
+                      if b.get("status") == "draft" and not b.get("snapshot") and not b.get("fetch_error")),
                      key=lambda b: (str(b.get("period") or ""), b["id"]))
     if not waiting:
         return {}
@@ -302,7 +302,7 @@ def act_open_batch(engine, run, step, params, actor):
 
 def act_stop_collecting(engine, run, step, params, actor):
     """``openteams.sbir-stop-collecting``: the batch's ``unread`` edge (the wait ended with nothing read, or with an error). The clock's
-    collection works on a pending batch with no snapshot and no error, so a batch with none of those is given a true one: it
+    collection works on a draft batch with no snapshot and no error, so a batch with none of those is given a true one: it
     stops asking, and a page that comes in late can no longer write topics on a batch the lead is about to load or close."""
     hub, cf = engine.hub, _lb().config
     ref = str(run.get("record") or "")

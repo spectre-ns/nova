@@ -3,7 +3,7 @@ from an export a person attaches), an analyst agent's review of them against the
 person picks from it, taken through SME and management review to the agency's answer. Which agencies, programs and words, who
 leads, and the space the batches sit in are the overlay's settings (``[organization.sbir]``).
 
-What it holds: ``ACTIONS`` (open the month's batch, read an export, keep a review or an application as the record's own body, accept a batch (one proposal for each topic the lead assigned on its page), fill the closed batch's Monthly summary, tell the lead and the managers of a withdrawal or the agency's answer),
+What it holds: ``ACTIONS`` (open the month's batch, read an export, keep a review or an application as the record's own body, accept a batch (one proposal for each topic the lead assigned on its page), write the closed batch's summary at the top of its page, send a submitted proposal's package for release, tell the lead and the managers of a withdrawal or the agency's answer),
 ``PROVIDERS`` (what the analyst is shown: the topics, framed as words from outside, and a proposal's kept review), ``GUARDS`` (the hard
 rules on its drafts and on a person's decisions on them, and the monthly start's own words), ``STANDINS`` (the model-free analyst),
 ``TICKS`` (the collection, every 60 seconds, one page at a time), ``OUTSIDE`` and ``UNREAD``. The other ``sbir_*.py`` scripts
@@ -25,7 +25,8 @@ ACTIONS = {"openteams.sbir-open-batch": _act("collect", "act_open_batch"), "open
            "openteams.sbir-stop-collecting": _act("collect", "act_stop_collecting"),
            "openteams.sbir-keep-review": _act("pages", "act_keep_review"), "openteams.sbir-keep-application": _act("pages", "act_keep_application"),
            "openteams.sbir-accept-batch": _act("assign", "act_accept_batch"), "openteams.sbir-tell": _act("tell", "act_tell"),
-           "openteams.sbir-fill-summary": _act("summary", "act_fill_summary")}
+           "openteams.sbir-write-summary": _act("summary", "act_write_summary"),
+           "openteams.sbir-release-package": _act("release", "act_release_package")}
 
 
 # --------------------------------------------------------------------------------------------------------- providers
@@ -90,23 +91,29 @@ def _ref(v):
     return v if isinstance(v, str) and "/" in v else None
 
 
-def check_owned_in_tree(record: dict, hub, before=None) -> list[str]:
-    """openteams.sbir-owned-in-tree, a rule of every write of a batch or a proposal: it is owned by the record it sits under (a
-    batch in a document folder is owned by that folder; a proposal by its batch), and a batch at the top of the tree is owned by a
-    document space. The write of a record fills the owner from the parent (``Hub.owner_follows_parent``), so only a disagreement
-    reaches here."""
-    owner, kind = _ref(record.get("owned_by")), record.get("resourceType")
-    if kind == "SbirProposal":
-        return [] if owner == _ref(record.get("batch")) else ["A proposal is owned by the batch it sits under: change its Batch, not only its owner."]
-    up = _ref(record.get("parent"))
-    if up:
-        return [] if owner == up else ["A batch in a document folder is owned by that folder: change its Under, not only its owner."]
-    if owner and not owner.startswith("DocumentSpace/"):
-        return ["A batch at the top of the tree is owned by a document space: pick the space, or the folder it is in."]
+def check_final_once_released(record: dict, hub, before=None) -> list[str]:
+    """openteams.sbir-final-once-released, a rule of every write of a batch or a proposal. They are controlled documents that sit in
+    their own workflow's hands: a released one is the record of what was decided and stays released (it is never revised, sent back or
+    superseded), none is proposed for superseding, a batch is released by the lead's decision (never sent for review by hand) and is never
+    discarded, and a proposal is discarded only by the workflow's withdrawal (which says why)."""
+    now, was = record.get("status"), (before or {}).get("status")
+    kind = "batch" if record.get("resourceType") == "SbirBatch" else "proposal"
+    if was == "released" and now != "released":
+        return [f"A released {kind} is the record of what was decided: it stays released, and is never revised or superseded."]
+    if now == was:
+        return []
+    if now == "retiring":
+        return [f"A {kind} is never proposed for superseding: it is released, and stays so."]
+    if kind == "batch" and now == "review":
+        return ["A batch is released by the lead's decision, never sent for review."]
+    if kind == "batch" and now == "discarded":
+        return ["A batch is never discarded: it is released when its month closes, even with no new topics."]
+    if kind == "proposal" and now == "discarded" and not str(record.get("withdrawn_reason") or "").strip():
+        return ["Withdraw a proposal from its work (Withdraw the proposal), which asks why: it is not discarded by hand."]
     return []
 
 
-CHECKS = {"openteams.sbir-owned-in-tree": check_owned_in_tree}
+CHECKS = {"openteams.sbir-final-once-released": check_final_once_released}
 
 
 # -------------------------------------------------------------------------------------------------------------- clock

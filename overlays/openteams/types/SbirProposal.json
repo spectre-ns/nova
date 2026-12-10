@@ -1,44 +1,125 @@
 {
   "remark": [
-    "A proposal for one solicitation topic (an SBIR or STTR one, for instance) the lead picked from a batch, a page in the document tree under that batch. Its application is",
-    "drafted by the analyst agent, kept by its SME as the page's own body, reviewed by the SME and a manager, submitted to the",
-    "agency and closed by the agency's answer, or withdrawn. Its status is where the proposal's own workflow, openteams-sbir-proposal, has it. The",
-    "topic's words are copied from the batch's row as they were read: written by a stranger, shown to people, and to an agent only",
-    "through the overlay's provider. Its class is sbir, so a reader who may not read the sbir class sees it nowhere in the tree.",
-    "extends: a kind of Page: it keeps its own class, states and workflow",
-    "owner: the batch it was picked from owns it; it sits under it",
-    "parent: it sits under the batch it was picked from"
+    "A proposal for one solicitation topic (an SBIR or STTR one, for instance) the lead picked from a batch: a controlled document, in the",
+    "Proposals folder of the SBIR document space, beside its package of Word documents, and linked to its batch (Batch). Its application is",
+    "drafted by the analyst agent, kept by its SME as the page's own body, improved by the SME and reviewed by a manager, then submitted to",
+    "the agency. It is a draft while the SME writes (the analyst's drafting, the SME keeping or dropping the draft, the SME's review), in",
+    "review for the management review, and released when the manager submits it (the manager's decision signs it). Where it is in that work is",
+    "the step or task that is open, not a status: its status is the controlled document's. The agency's answer is written on it while it stays",
+    "released: Selected for award or Not selected, the day it was heard and what the agency said; a proposal withdrawn after it was",
+    "submitted says so there too. A proposal withdrawn before it was submitted is discarded (a draft never released), with the reason.",
+    "The topic's words are copied from the batch's row as they were read: written by a stranger, shown to people, and to an agent only",
+    "through the overlay's provider. Its data class is documents, and the SBIR document space is private (see DocumentSpace): only the SBIR",
+    "roles and who the space lists see a proposal, in the tree, in a search or by key.",
+    "extends: a kind of Document: its lifecycle, data class and access are the document's; it names its own workflow, over the same states",
+    "owner: the folder it sits in (its parent), the space's Proposals folder; the batch it was picked from is Batch, a link",
+    "show: the document's file, number, revision, training and review fields do nothing here",
+    "layout: a page, as the document control module's body is live for a kind of document laid out so: the page is edited together, with the @ list, while the batch or proposal is a draft, and is read only once it is in review or released"
   ],
   "id": "SbirProposal",
-  "extends": "Page",
-  "owner": "SbirBatch",
+  "extends": "Document",
+  "owner": ["DocumentFolder"],
   "key": "SBIR",
   "label": "SBIR proposal",
   "plural": "SBIR proposals",
-  "data_class": "sbir",
-  "flag": "status",
   "order": 51,
+  "layout": "page",
   "title": "{topic_number} {title}",
-  "parent": "batch",
   "workflow": {
-    "id": "openteams-sbir-proposal"
+    "id": "openteams-sbir-proposal",
+    "when": "record.status == 'draft'"
   },
   "summary": "A proposal for one SBIR topic: its application, SME and management review, submission and the agency's answer.",
-  "base": {
-    "parent": "batch",
-    "keeper": "sme"
-  },
-  "navigator": {
-    "remark": "hide: its own states only: the document spaces give the tops",
-    "hide": ["withdrawn"]
-  },
   "check": [
     {
-      "remark": "code: owned by the batch it sits under",
-      "code": "openteams.sbir-owned-in-tree"
+      "remark": "code: a released proposal is the agency's record: it is never revised, sent back or superseded",
+      "code": "openteams.sbir-final-once-released"
     }
   ],
   "field": [
+    {
+      "name": "parent",
+      "target": ["DocumentFolder"],
+      "required": true,
+      "help": "the Proposals folder of the SBIR document space, where the proposal is kept beside its package of documents"
+    },
+    {
+      "name": "body",
+      "label": "Application",
+      "help": "the application as the SME kept it, then wrote it on this page"
+    },
+    {
+      "name": "number",
+      "show": false
+    },
+    {
+      "name": "revision",
+      "show": false
+    },
+    {
+      "name": "effective",
+      "show": false
+    },
+    {
+      "name": "file",
+      "show": false
+    },
+    {
+      "name": "template",
+      "show": false
+    },
+    {
+      "name": "change_summary",
+      "show": false
+    },
+    {
+      "name": "trainees",
+      "show": false
+    },
+    {
+      "name": "training_days",
+      "show": false
+    },
+    {
+      "name": "review_by",
+      "show": false
+    },
+    {
+      "name": "review_asked",
+      "show": false
+    },
+    {
+      "name": "revise_asked",
+      "show": false
+    },
+    {
+      "name": "returned_because",
+      "show": false
+    },
+    {
+      "name": "obsolete_reason",
+      "show": false
+    },
+    {
+      "name": "discarded_because",
+      "show": false
+    },
+    {
+      "name": "made_from",
+      "show": false
+    },
+    {
+      "name": "made_from_version",
+      "show": false
+    },
+    {
+      "name": "to_fill",
+      "show": false
+    },
+    {
+      "name": "keeper",
+      "show": false
+    },
     {
       "name": "batch",
       "label": "Batch",
@@ -49,22 +130,10 @@
       "back": "Proposals picked from it"
     },
     {
-      "name": "body",
-      "label": "Application",
-      "type": "markdown",
-      "live": true,
-      "help": "the application as the SME kept it, then wrote it on this page"
-    },
-    {
       "name": "topic_number",
       "label": "Topic",
       "required": true,
       "max_length": 60
-    },
-    {
-      "name": "title",
-      "required": true,
-      "max_length": 300
     },
     {
       "name": "solicitation_number",
@@ -149,20 +218,6 @@
       "help": "who reviewed it for management: the one picked when it was sent to management review"
     },
     {
-      "name": "status",
-      "type": "choice",
-      "choices": [
-        "open",
-        "redrafting",
-        "sme-review",
-        "management-review",
-        "submitted",
-        "accepted",
-        "rejected",
-        "withdrawn"
-      ]
-    },
-    {
       "name": "submitted_on",
       "label": "Submitted on",
       "type": "date",
@@ -176,6 +231,20 @@
       "help": "the confirmation number or note the agency's portal gave"
     },
     {
+      "name": "result",
+      "label": "How it ended",
+      "type": "choice",
+      "choices": ["selected", "not-selected", "withdrawn"],
+      "labels": {
+        "selected": "Selected for award",
+        "not-selected": "Not selected",
+        "withdrawn": "Withdrawn after it was submitted"
+      },
+      "by": "workflow",
+      "show": "record.result != null and record.result != ''",
+      "help": "how the proposal ended once it was submitted: the agency selected it or did not, or it was withdrawn; empty until then"
+    },
+    {
       "name": "result_on",
       "label": "Answer received on",
       "type": "date",
@@ -183,7 +252,7 @@
     },
     {
       "name": "result_note",
-      "label": "The agency's answer",
+      "label": "What the agency said",
       "type": "text",
       "by": "workflow",
       "show": true
@@ -193,45 +262,8 @@
       "label": "Why it was withdrawn",
       "type": "text",
       "by": "workflow",
-      "show": true
+      "show": true,
+      "help": "why the proposal was withdrawn, before it was submitted (it is then discarded) or after"
     }
-  ],
-  "lifecycle": {
-    "remark": "The ids stay (accepted, rejected), so data and expressions keep working; the words are the agency's and the owner's.",
-    "field": "status",
-    "initial": "open",
-    "final": ["accepted", "rejected", "withdrawn"],
-    "abandoned": {
-      "open": "open",
-      "redrafting": "redrafting",
-      "sme-review": "sme-review",
-      "management-review": "management-review",
-      "submitted": "submitted"
-    },
-    "transition": [
-      {
-        "remark": [
-          "Every stop of the proposal's workflow is a status but the two where the SME reads an agent's draft (to-keep, to-keep-again), which",
-          "must not be one (web_access.work_problems: the edge out of the agent's work may not move the record). The proposal stays Open or",
-          "Being redrafted while the SME reads, and the edges out of those stops are made by the workflow from where it is."
-        ],
-        "from": ["open"],
-        "to": "redrafting",
-        "by": "workflow",
-        "label": "Another draft asked for"
-      },
-      {
-        "from": ["open", "redrafting"],
-        "to": "sme-review",
-        "by": "workflow",
-        "label": "Application kept or dropped"
-      },
-      {
-        "from": ["open", "redrafting"],
-        "to": "withdrawn",
-        "by": "workflow",
-        "label": "Withdraw the proposal"
-      }
-    ]
-  }
+  ]
 }

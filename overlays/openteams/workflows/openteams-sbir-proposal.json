@@ -5,9 +5,11 @@
     "A proposal for one solicitation topic, from picked to the agency's answer. The analyst agent drafts the application from the topic,",
     "the month's review and the company's own controlled documents; the SME reads it and keeps it (written on the proposal's own page; or has it redrafted once, or drops",
     "it for an outline to write in); the SME reviews and improves it and sends it to management; a manager (picked when it is sent)",
-    "submits it or sends it back to the SME with a note (a comment on the proposal, one for each time it is sent back); the SME records the agency's answer, selected for award or not selected. It may be",
-    "withdrawn, with a reason, at any of those stages. The proposal's status is where this work is. The agent only drafts: its words are",
-    "text a stranger wrote, so nothing is written or moved before the SME decides."
+    "submits it, which releases it and signs it, or sends it back to the SME with a note (a comment on the proposal, one for each time it is sent back); the SME records the agency's answer, selected for award or not selected, on the",
+    "released proposal. It may be withdrawn, with a reason, at any of those stages: before it was submitted it is discarded, after, it stays",
+    "released and says it was withdrawn. The proposal is a controlled document: a draft while the SME writes, in review for management, released",
+    "when submitted. Where the work is now is the step or task that is open (the states other than draft, review, released and discarded are",
+    "stops of this workflow, not statuses). The agent only drafts: its words are text a stranger wrote, so nothing is written or moved before the SME decides."
   ],
   "record": "SbirProposal",
   "start": {
@@ -30,7 +32,7 @@
       {
         "id": "from-sme-review",
         "title": "Sent back to the SME",
-        "when": "record.status == 'sme-review'",
+        "when": "record.manager != null and record.manager != ''",
         "to": "sme-review"
       }
     ]
@@ -210,58 +212,34 @@
       ]
     },
     {
-      "id": "management-review",
+      "id": "review",
       "label": "Management review",
       "tone": "attention",
       "work": [
         {
           "id": "manage",
           "title": "Review the proposal for management, then submit it or send it back",
-          "kind": "task",
+          "kind": "gate",
           "role": "sbir-manager",
-          "persons_only": true,
           "due": "{{record.close_date}} - 3d",
           "escalate_to": "sbir-lead",
           "instructions": [
-            "Read the application on this page. Submit it to the agency (then say when and the confirmation the agency's portal gave),",
-            "or send it back to the SME with a note saying what to change, or withdraw the proposal, with a reason."
+            "Read the application on this page. Submit it to the agency and say the confirmation the agency's portal gave in your comment: your decision",
+            "signs it, and the proposal is released (the day you decide is the day it is submitted). Or send it back to the SME and say what to change in",
+            "your comment (shown on the SME's task, and added as a comment on the proposal), or withdraw the proposal and say why in your comment."
           ],
-          "fields": [
-            {
-              "name": "submitted_on",
-              "label": "Submitted on",
-              "type": "date",
-              "required": true,
-              "outcomes": ["submitted"]
-            },
-            {
-              "name": "confirmation",
-              "label": "Confirmation",
-              "type": "string",
-              "outcomes": ["submitted"],
-              "help": "the confirmation number or note the agency's portal gave"
-            },
-            {
-              "name": "comment",
-              "label": "What to change",
-              "type": "text",
-              "required": true,
-              "outcomes": ["send-back"],
-              "help": "shown on the SME's task, and added as a comment on the proposal"
-            },
-            {
-              "name": "reason",
-              "label": "Why it is withdrawn",
-              "type": "text",
-              "required": true,
-              "outcomes": ["withdraw-mgmt"]
-            }
-          ]
+          "signer": "person",
+          "meaning": "I approve this proposal for submission to the agency",
+          "meanings": {
+            "send-back": "I send this proposal back to the SME",
+            "withdraw-mgmt": "I withdraw this proposal"
+          },
+          "say_why": ["send-back", "withdraw-mgmt"]
         }
       ]
     },
     {
-      "id": "submitted",
+      "id": "released",
       "label": "Submitted",
       "tone": "waiting",
       "work": [
@@ -302,19 +280,24 @@
       ]
     },
     {
-      "id": "accepted",
+      "id": "selected",
       "label": "Selected for award",
       "tone": "done"
     },
     {
-      "id": "rejected",
+      "id": "not-selected",
       "label": "Not selected",
       "tone": "done"
     },
     {
-      "id": "withdrawn",
-      "label": "Withdrawn",
+      "id": "withdrawn-after",
+      "label": "Withdrawn after it was submitted",
       "tone": "done"
+    },
+    {
+      "id": "discarded",
+      "label": "Withdrawn",
+      "tone": "ended"
     }
   ],
   "edge": [
@@ -376,7 +359,7 @@
       "id": "withdraw-draft",
       "label": "Withdraw the proposal",
       "from": "to-keep",
-      "to": "withdrawn",
+      "to": "discarded",
       "do": [
         {
           "id": "unkept-draft",
@@ -401,7 +384,8 @@
           "params": {
             "ref": "{{run.record}}",
             "set": {
-              "withdrawn_reason": "{{read.reason}}"
+              "withdrawn_reason": "{{read.reason}}",
+              "discarded_because": "{{read.reason}}"
             }
           }
         },
@@ -468,7 +452,7 @@
       "id": "withdraw-again",
       "label": "Withdraw the proposal",
       "from": "to-keep-again",
-      "to": "withdrawn",
+      "to": "discarded",
       "do": [
         {
           "id": "unkept-draft-again",
@@ -493,7 +477,8 @@
           "params": {
             "ref": "{{run.record}}",
             "set": {
-              "withdrawn_reason": "{{read-again.reason}}"
+              "withdrawn_reason": "{{read-again.reason}}",
+              "discarded_because": "{{read-again.reason}}"
             }
           }
         },
@@ -512,13 +497,13 @@
       "id": "to-management",
       "label": "Send to management",
       "from": "sme-review",
-      "to": "management-review"
+      "to": "review"
     },
     {
       "id": "withdraw-sme",
       "label": "Withdraw the proposal",
       "from": "sme-review",
-      "to": "withdrawn",
+      "to": "discarded",
       "do": [
         {
           "id": "withdrawn-sme-said",
@@ -527,7 +512,8 @@
           "params": {
             "ref": "{{run.record}}",
             "set": {
-              "withdrawn_reason": "{{sme.reason}}"
+              "withdrawn_reason": "{{sme.reason}}",
+              "discarded_because": "{{sme.reason}}"
             }
           }
         },
@@ -544,9 +530,9 @@
     },
     {
       "id": "submitted",
-      "label": "Submitted to the agency",
-      "from": "management-review",
-      "to": "submitted",
+      "label": "Submit it to the agency",
+      "from": "review",
+      "to": "released",
       "do": [
         {
           "id": "submitted-said",
@@ -555,18 +541,27 @@
           "params": {
             "ref": "{{run.record}}",
             "set": {
-              "submitted_on": "{{manage.submitted_on}}",
-              "confirmation": "{{manage.confirmation}}",
+              "submitted_on": "{{run.today}}",
+              "confirmation": "{{manage.comment}}",
               "manager": "{{manage.by}}"
             }
           }
+        },
+        {
+          "id": "release-package",
+          "title": "Send the proposal's package of documents for review, to be released with it",
+          "action": "openteams.sbir-release-package",
+          "params": {
+            "package": "{{record.package}}"
+          }
         }
-      ]
+      ],
+      "help": "Releases the proposal, signed by the manager, and sends its package of documents for review, so the package's own release lets them go with it"
     },
     {
       "id": "send-back",
       "label": "Send back to the SME",
-      "from": "management-review",
+      "from": "review",
       "to": "sme-review",
       "do": [
         {
@@ -594,8 +589,8 @@
     {
       "id": "withdraw-mgmt",
       "label": "Withdraw the proposal",
-      "from": "management-review",
-      "to": "withdrawn",
+      "from": "review",
+      "to": "discarded",
       "do": [
         {
           "id": "withdrawn-mgmt-said",
@@ -604,8 +599,9 @@
           "params": {
             "ref": "{{run.record}}",
             "set": {
-              "withdrawn_reason": "{{manage.reason}}",
-              "manager": "{{manage.by}}"
+              "withdrawn_reason": "{{manage.comment}}",
+              "manager": "{{manage.by}}",
+              "discarded_because": "{{manage.comment}}"
             }
           }
         },
@@ -615,7 +611,7 @@
           "action": "openteams.sbir-tell",
           "params": {
             "ref": "{{run.record}}",
-            "reason": "{{manage.reason}}"
+            "reason": "{{manage.comment}}"
           }
         }
       ]
@@ -623,8 +619,8 @@
     {
       "id": "accept",
       "label": "Selected for award",
-      "from": "submitted",
-      "to": "accepted",
+      "from": "released",
+      "to": "selected",
       "do": [
         {
           "id": "accepted-said",
@@ -634,7 +630,8 @@
             "ref": "{{run.record}}",
             "set": {
               "result_on": "{{answer.result_on}}",
-              "result_note": "{{answer.result_note}}"
+              "result_note": "{{answer.result_note}}",
+              "result": "selected"
             }
           }
         },
@@ -653,8 +650,8 @@
     {
       "id": "reject",
       "label": "Not selected",
-      "from": "submitted",
-      "to": "rejected",
+      "from": "released",
+      "to": "not-selected",
       "do": [
         {
           "id": "rejected-said",
@@ -664,7 +661,8 @@
             "ref": "{{run.record}}",
             "set": {
               "result_on": "{{answer.result_on}}",
-              "result_note": "{{answer.result_note}}"
+              "result_note": "{{answer.result_note}}",
+              "result": "not-selected"
             }
           }
         },
@@ -683,8 +681,8 @@
     {
       "id": "withdraw-submitted",
       "label": "Withdraw the proposal",
-      "from": "submitted",
-      "to": "withdrawn",
+      "from": "released",
+      "to": "withdrawn-after",
       "do": [
         {
           "id": "withdrawn-submitted-said",
@@ -693,7 +691,8 @@
           "params": {
             "ref": "{{run.record}}",
             "set": {
-              "withdrawn_reason": "{{answer.reason}}"
+              "withdrawn_reason": "{{answer.reason}}",
+              "result": "withdrawn"
             }
           }
         },
@@ -708,5 +707,11 @@
         }
       ]
     }
+  ],
+  "remark": [
+    "The stops (open, to-keep, redrafting, to-keep-again; selected, not-selected, withdrawn-after) are not values of a controlled document's",
+    "status. draft is the SME's own review, where a proposal sent back by management comes again (an edge back to it ends the pass, and the",
+    "next pass starts there: the start's diversion). Withdrawn before submission is discarded (a draft that was never released); a withdrawal",
+    "after submission leaves it released, and its answer says it was withdrawn."
   ]
 }

@@ -210,11 +210,42 @@ def find_agency(hub, said) -> str | None:
     return None
 
 
+FOLDER = "Proposals"   # the folder of the batch's document space where every proposal is kept, beside its package of documents
+
+
+def _ref(v) -> str:
+    v = v.get("reference") if isinstance(v, dict) else v
+    return v if isinstance(v, str) and "/" in v else ""
+
+
+def space_ref(hub, batch: dict) -> str:
+    """The document space the batch is kept in: its owner, or, for a batch in a folder, the space the folder is kept in."""
+    ref, seen = _ref(batch.get("owned_by")), set()
+    while ref.startswith("DocumentFolder/") and ref not in seen:
+        seen.add(ref)
+        up = hub.records.read(*ref.split("/", 1))
+        ref = _ref((up or {}).get("owned_by"))
+    return ref if ref.startswith("DocumentSpace/") else ""
+
+
+def proposals_folder(hub, actor: dict, batch: dict, run_id=None) -> str:
+    """``DocumentFolder/<id>``: the folder called Proposals at the top of the batch's document space, made when the space has none.
+    Every proposal of the space is kept in it, beside its package of documents."""
+    space = space_ref(hub, batch)
+    if not space:
+        raise ValueError("the batch is not kept in a document space, so there is no Proposals folder to keep its proposals in")
+    for r in sorted(hub.records.search("DocumentFolder", limit=None), key=lambda r: str(r["id"])):
+        if _ref(r.get("owned_by")) == space and not _ref(r.get("parent")) and " ".join(str(r.get("title") or "").split()).casefold() == FOLDER.casefold():
+            return f"DocumentFolder/{r['id']}"
+    made = hub.create_record(actor, "DocumentFolder", {"title": FOLDER, "owned_by": {"reference": space}}, run_id=run_id)
+    return f"DocumentFolder/{made['id']}"
+
+
 def act_accept_batch(engine, run, step, params, actor):
     """``openteams.sbir-accept-batch``: the accept edge of the batch. Reads the batch's own body as it stands now (what is being typed
     is saved first), refuses in words what the rules above refuse, makes one proposal for each assigned topic (its topic, fit and
     reason from the batch's row, ``sme`` the assignee, ``batch`` this batch: the proposal's own workflow starts as for any
-    proposal, and each sits under the batch), and writes the proposals' keys back into the body's table as a Proposal column,
+    proposal, and each is kept in the space's Proposals folder, linked to the batch), and writes the proposals' keys back into the body's table as a Proposal column,
     so the page links to each."""
     from nova.hub import Denied, Invalid, NotFound
     hub = engine.hub
@@ -231,10 +262,11 @@ def act_accept_batch(engine, run, step, params, actor):
     if bad:
         raise ValueError(f"{NOT_ACCEPTED} {' '.join(bad)} {FIX}")
     origin = {"step": step.id, "edge": getattr(step, "on_edge", None)}
+    folder = proposals_folder(hub, actor, batch, run.get("id"))
     made, keys = [], {}
     for row, sme, ident in picks:
         data = {k: row[k] for k in PROPOSAL_FIELDS if row.get(k) not in (None, "")}
-        data.update({"batch": {"reference": ref}, "sme": sme})
+        data.update({"batch": {"reference": ref}, "sme": sme, "keeper": sme, "parent": {"reference": folder}})
         agency = find_agency(hub, row.get("agency"))
         if agency:
             data["agency_record"] = {"reference": agency}

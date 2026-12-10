@@ -1,58 +1,126 @@
 {
   "remark": [
-    "One month's batch of new solicitation topics (SBIR and STTR ones, for instance), a page in the document tree, owned by the organization's SBIR document space ([organization.sbir] space)",
-    "or by a document folder of it.",
+    "One month's batch of new solicitation topics (SBIR and STTR ones, for instance): a controlled document of the organization's SBIR",
+    "document space (or of a folder of it), and the month's summary. Its page opens with the summary (the month, how many new topics,",
+    "their programs and what people decided), written when the batch closes, then the analyst's review and the topics table, where",
+    "the lead assigns each topic to pursue (an @person in its Assignee; each becomes a proposal).",
     "The batch is made by the monthly workflow (openteams-sbir-monthly), filled by the clock's collection (or from an export a person",
-    "attaches), reviewed by the analyst agent and the lead, and closed once the lead has assigned the topics to pursue on the",
-    "batch's own page (an @person in each topic's Assignee; each is a proposal of its own) and accepted the batch, or rejected it.",
-    "Its status is where the batch's own workflow, openteams-sbir-batch, has it. Every word a solicitation says in it is written by a",
-    "stranger: people read it, an agent is only ever shown it through the overlay's provider. Its class is sbir, so a reader who",
-    "may not read the sbir class sees it nowhere in the tree.",
-    "extends: a kind of Page: it keeps its own class, key, statuses and workflow, and sits in the document spaces' tree beside folders and documents",
-    "owner: a document space, or the document folder it sits in (its parent): the same owners as a document"
+    "attaches), reviewed by the analyst agent and the lead, and released, signed by the lead, when the batch closes: accepted, rejected,",
+    "with no new topics, or closed without topics. It is a draft while the analyst and the lead work, and nothing leaves released.",
+    "Where it is in that work is the step or task that is open (the workflow's stops), not a status: its status is the controlled",
+    "document's, draft or released. Every word a solicitation says in it is written by a stranger: people read it, an agent is only ever",
+    "shown it through the overlay's provider. Its data class is documents, as every controlled document's, and the SBIR document space is",
+    "private (see DocumentSpace): only the SBIR roles and who the space lists see a batch, in the tree, in a search or by key.",
+    "extends: a kind of Document: its lifecycle, data class and access are the document's; it names its own workflow, over the same states",
+    "owner: a document space, or the document folder it sits in (its parent): the document's owners it keeps",
+    "show: the document's file, number, revision, training and review fields do nothing here: a batch has the page alone",
+    "layout: a page, as the document control module's body is live for a kind of document laid out so: the page is edited together, with the @ list, while the batch or proposal is a draft, and is read only once it is in review or released"
   ],
   "id": "SbirBatch",
-  "extends": "Page",
+  "extends": "Document",
   "owner": ["DocumentSpace", "DocumentFolder"],
   "key": "SBIRB",
   "label": "SBIR batch",
   "plural": "SBIR batches",
-  "data_class": "sbir",
-  "flag": "status",
   "order": 50,
+  "layout": "page",
   "title": "{title}",
   "workflow": {
-    "id": "openteams-sbir-batch"
+    "id": "openteams-sbir-batch",
+    "when": "record.status == 'draft'"
   },
-  "summary": "A month's new solicitation topics: the analyst's review and the topics table, where the lead assigns each topic.",
+  "summary": "A month's new solicitation topics: the month's summary, the analyst's review and the topics table, where the lead assigns each topic.",
   "check": [
     {
-      "remark": "code: owned by the folder it sits in, or by a document space at the top",
-      "code": "openteams.sbir-owned-in-tree"
+      "remark": "code: a released batch is the month's record: it is never revised, sent back or superseded, and a draft one is never discarded",
+      "code": "openteams.sbir-final-once-released"
     }
   ],
   "field": [
     {
-      "name": "title",
-      "by": "workflow",
-      "max_length": 200,
-      "help": "SBIR topics: December 2026 (the organization's own name for its SBIR work, then the month), written when the batch is made"
-    },
-    {
       "name": "parent",
-      "label": "Under",
-      "type": "reference",
       "target": ["DocumentFolder"],
-      "rel": "parent",
-      "by": "workflow",
       "help": "the document folder the batch is in (its owner); empty when it is at the top of its space"
     },
     {
       "name": "body",
-      "label": "Review",
-      "type": "markdown",
-      "live": true,
-      "help": "the review as the lead kept it, with the table where each topic to pursue gets an @person in Assignee"
+      "label": "Summary and review",
+      "help": "the month's summary first, then the review as the lead kept it, with the table where each topic to pursue gets an @person in Assignee"
+    },
+    {
+      "name": "keeper",
+      "label": "Lead",
+      "roles": ["sbir-lead"],
+      "help": "who keeps the review and assigns the topics: taken from the organization's settings when the batch is made"
+    },
+    {
+      "name": "effective",
+      "label": "Released on",
+      "help": "the day the batch closed"
+    },
+    {
+      "name": "number",
+      "show": false
+    },
+    {
+      "name": "revision",
+      "show": false
+    },
+    {
+      "name": "file",
+      "show": false
+    },
+    {
+      "name": "template",
+      "show": false
+    },
+    {
+      "name": "change_summary",
+      "show": false
+    },
+    {
+      "name": "trainees",
+      "show": false
+    },
+    {
+      "name": "training_days",
+      "show": false
+    },
+    {
+      "name": "review_by",
+      "show": false
+    },
+    {
+      "name": "review_asked",
+      "show": false
+    },
+    {
+      "name": "revise_asked",
+      "show": false
+    },
+    {
+      "name": "returned_because",
+      "show": false
+    },
+    {
+      "name": "obsolete_reason",
+      "show": false
+    },
+    {
+      "name": "discarded_because",
+      "show": false
+    },
+    {
+      "name": "made_from",
+      "show": false
+    },
+    {
+      "name": "made_from_version",
+      "show": false
+    },
+    {
+      "name": "to_fill",
+      "show": false
     },
     {
       "name": "period",
@@ -60,19 +128,6 @@
       "by": "workflow",
       "max_length": 7,
       "help": "the month the batch was opened for (2026-12)"
-    },
-    {
-      "name": "keeper",
-      "label": "Lead",
-      "type": "member",
-      "by": "workflow",
-      "roles": ["sbir-lead"],
-      "help": "who keeps the review and assigns the topics: taken from the organization's settings when the batch is made"
-    },
-    {
-      "name": "status",
-      "type": "choice",
-      "choices": ["pending", "to-load", "drafting", "redrafting", "under-review", "closed"]
     },
     {
       "name": "narrowed_to",
@@ -88,6 +143,15 @@
       "type": "number",
       "min": 0,
       "by": "workflow"
+    },
+    {
+      "name": "programs",
+      "label": "Programs",
+      "type": "string",
+      "by": "workflow",
+      "max_length": 120,
+      "show": "record.programs != null and record.programs != ''",
+      "help": "the programs the topics belong to (SBIR, STTR), written when the batch closes"
     },
     {
       "name": "left_out",
@@ -211,61 +275,11 @@
       "help": "the solicitations and topics kept, as they were read, so the month can be checked later"
     },
     {
-      "name": "package",
-      "label": "Document package",
-      "type": "reference",
-      "target": ["DocumentPackage"],
-      "by": "workflow",
-      "rel": "documents for",
-      "back": "Made for the SBIR batch",
-      "help": "the document package made from the released SBIR monthly batch template when the batch was opened, kept in the SBIR document space and held by the lead; empty when none was made (the note says why)"
-    },
-    {
-      "name": "package_note",
-      "label": "About the document package",
-      "type": "text",
-      "by": "workflow",
-      "help": "said in words when no document package was made (no released template, no document space) or the making left something out; the batch goes on either way"
-    },
-    {
       "name": "outcome",
       "label": "What the batch ended with",
       "type": "text",
       "by": "workflow",
       "show": true
     }
-  ],
-  "lifecycle": {
-    "remark": "a batch's moves are its workflow's edges; a run stopped leaves the batch where it is",
-    "field": "status",
-    "initial": "pending",
-    "final": ["closed"],
-    "abandoned": {
-      "pending": "pending",
-      "to-load": "to-load",
-      "drafting": "drafting",
-      "redrafting": "redrafting",
-      "under-review": "under-review"
-    },
-    "transition": [
-      {
-        "remark": [
-          "Every stop of the batch's workflow is a status but one kind: the two where the lead reads an agent's draft (to-keep, to-keep-again).",
-          "Those must not be a status (web_access.work_problems: the edge out of the agent's work may not move the record), so the batch",
-          "stays in Being reviewed (drafting) or Being redrafted (redrafting) while the lead reads, and the edges out of them are made by the",
-          "workflow from where the batch is."
-        ],
-        "from": ["drafting"],
-        "to": "redrafting",
-        "by": "workflow",
-        "label": "Another draft asked for"
-      },
-      {
-        "from": ["drafting", "redrafting"],
-        "to": "under-review",
-        "by": "workflow",
-        "label": "Review kept or dropped"
-      }
-    ]
-  }
+  ]
 }

@@ -2,32 +2,20 @@
   "id": "openteams-sbir-batch",
   "title": "Review a month's new topics",
   "summary": [
-    "A month's batch of new topics, from collected to closed. The clock collects the topics (or, when SBIR.gov does not",
+    "A month's batch of new topics, from collected to released. The clock collects the topics (or, when SBIR.gov does not",
     "answer, the lead attaches the month's export and loads it); the analyst agent drafts a review of them against what the company",
     "has done (its own controlled documents); the lead reads it and keeps it (written on the batch's own page), has it redrafted once, or drops it; then the lead assigns the topics to pursue",
-    "on that page (an @person in each topic's Assignee, in the page's editor) and accepts the batch, which makes a proposal for each assigned",
-    "topic; or rejects the whole batch. The batch's status is where this",
-    "work is. The agent only drafts: its words are text a stranger wrote, so nothing is written, made or moved before the lead decides."
+    "on that page (an @person in each topic's Assignee, in the page's table) and accepts the batch, which makes a proposal for each assigned",
+    "topic; or rejects the whole batch. Every way the batch ends releases it, signed by the lead (accepted, rejected, or closed without",
+    "topics), or by the workflow when a month found no new topics, and writes the month's summary as the first part of its page. The batch is",
+    "a controlled document: it is a draft while the analyst and the lead work and released when it closes, and where the work is now is the",
+    "step or task that is open (the states between draft and released are stops of this workflow, not statuses). The agent only drafts: its",
+    "words are text a stranger wrote, so nothing is written, made or moved before the lead decides."
   ],
   "record": "SbirBatch",
   "start": {
     "to": "pending",
-    "label": "Batch opened",
-    "do": [
-      {
-        "id": "package",
-        "title": "Make the batch's document package from its released template",
-        "action": "dms.make-package",
-        "params": {
-          "template": "SBIR monthly batch",
-          "into": "SBIR documents/Monthly reviews",
-          "keeper": "{{record.keeper}}",
-          "title": "{{record.title}}",
-          "link": "package",
-          "note": "package_note"
-        }
-      }
-    ]
+    "label": "Batch opened"
   },
   "state": [
     {
@@ -52,9 +40,8 @@
         {
           "id": "load",
           "title": "Attach the month's export to the batch, then load it",
-          "kind": "task",
+          "kind": "gate",
           "role": "sbir-lead",
-          "persons_only": true,
           "assign_to": "{{record.keeper}}",
           "skill": "openteams-sbir-review",
           "due": "3d",
@@ -62,22 +49,15 @@
           "instructions": [
             "SBIR.gov could not be read by the clock (the batch says why). Export the month's open solicitations from SBIR.gov",
             "(JSON, or a CSV with a topic on each row), attach the file in the batch's Export field, then choose Load the export. Or choose",
-            "Close without topics."
+            "Release without topics, and say why in your comment: your decision signs the batch's release."
           ],
-          "fields": [
-            {
-              "name": "reason",
-              "label": "Why it is closed",
-              "type": "text",
-              "required": true,
-              "outcomes": ["close"]
-            },
-            {
-              "name": "comment",
-              "label": "Note",
-              "type": "text"
-            }
-          ]
+          "signer": "person",
+          "meaning": "I attached this month's export for the batch to be reviewed",
+          "meanings": {
+            "close": "I release this month's batch without topics"
+          },
+          "say_why": ["close"],
+          "checked": true
         }
       ]
     },
@@ -207,38 +187,30 @@
         {
           "id": "assign",
           "title": "Assign the topics on this page, then accept the batch",
-          "kind": "task",
+          "kind": "gate",
           "role": "sbir-lead",
-          "persons_only": true,
           "assign_to": "{{record.keeper}}",
           "skill": "openteams-sbir-review",
           "due": "7d",
           "escalate_to": "sbir-manager",
           "instructions": [
             "In the table at the end of this page (\"Assign the topics\"), type an @person in Assignee for each topic worth a proposal (an SME). Then",
-            "Accept the batch: each assigned topic becomes a proposal of its own, with that person as its SME, and the analyst drafts its",
-            "application. Or reject the whole batch and say why."
+            "accept the batch: each assigned topic becomes a proposal of its own, with that person as its SME, and the analyst drafts its",
+            "application. Or reject the whole batch, and say why in your comment. Either way your decision signs the batch's release."
           ],
-          "fields": [
-            {
-              "name": "reason",
-              "label": "Why none is pursued",
-              "type": "text",
-              "required": true,
-              "outcomes": ["reject-all"]
-            },
-            {
-              "name": "comment",
-              "label": "Note",
-              "type": "text"
-            }
-          ]
+          "signer": "person",
+          "meaning": "I release this month's batch: the topics assigned on its page are the ones to pursue",
+          "meanings": {
+            "reject-all": "I release this month's batch with no topic pursued"
+          },
+          "say_why": ["reject-all"],
+          "checked": true
         }
       ]
     },
     {
-      "id": "closed",
-      "label": "Closed",
+      "id": "released",
+      "label": "Released",
       "tone": "done"
     }
   ],
@@ -261,7 +233,7 @@
       "id": "none",
       "label": "No new topics",
       "from": "pending",
-      "to": "closed",
+      "to": "released",
       "when": "record.topic_count == 0",
       "do": [
         {
@@ -271,14 +243,15 @@
           "params": {
             "ref": "{{run.record}}",
             "set": {
-              "outcome": "No new topics"
+              "outcome": "No new topics",
+              "effective": "{{run.today}}"
             }
           }
         },
         {
           "id": "none-summary",
-          "title": "Fill in the batch's Monthly summary",
-          "action": "openteams.sbir-fill-summary",
+          "title": "Write the month's summary at the top of the batch's page",
+          "action": "openteams.sbir-write-summary",
           "after": ["none-said"],
           "params": {
             "how": "nothing"
@@ -301,15 +274,16 @@
         {
           "id": "load-export",
           "title": "Read the export attached to the batch",
-          "action": "openteams.sbir-load-export"
+          "action": "openteams.sbir-load-export",
+          "on_fail": "to-load"
         }
       ]
     },
     {
       "id": "close",
-      "label": "Close without topics",
+      "label": "Release without topics",
       "from": "to-load",
-      "to": "closed",
+      "to": "released",
       "do": [
         {
           "id": "close-said",
@@ -318,21 +292,22 @@
           "params": {
             "ref": "{{run.record}}",
             "set": {
-              "outcome": "Closed without topics: {{load.reason}}",
+              "outcome": "Closed without topics: {{load.comment}}",
               "topics": [],
-              "topic_count": 0
+              "topic_count": 0,
+              "effective": "{{run.today}}"
             }
           }
         },
         {
           "id": "close-summary",
-          "title": "Fill in the batch's Monthly summary",
-          "action": "openteams.sbir-fill-summary",
+          "title": "Write the month's summary at the top of the batch's page",
+          "action": "openteams.sbir-write-summary",
           "after": ["close-said"],
           "params": {
             "how": "closed",
             "by": "{{load.by_name}}",
-            "reason": "{{load.reason}}"
+            "reason": "{{load.comment}}"
           }
         }
       ]
@@ -439,7 +414,7 @@
       "id": "accept",
       "label": "Accept the batch",
       "from": "under-review",
-      "to": "closed",
+      "to": "released",
       "do": [
         {
           "id": "make",
@@ -455,14 +430,15 @@
           "params": {
             "ref": "{{run.record}}",
             "set": {
-              "outcome": "Proposals made for the topics assigned on this page."
+              "outcome": "Proposals made for the topics assigned on this page.",
+              "effective": "{{run.today}}"
             }
           }
         },
         {
           "id": "accept-summary",
-          "title": "Fill in the batch's Monthly summary: what the analyst recommended, what the lead kept, and who was given which topic",
-          "action": "openteams.sbir-fill-summary",
+          "title": "Write the month's summary at the top of the batch's page: what the analyst recommended, what the lead kept, and who was given which topic",
+          "action": "openteams.sbir-write-summary",
           "after": ["make"],
           "params": {
             "how": "accepted",
@@ -475,7 +451,7 @@
       "id": "reject-all",
       "label": "Reject the whole batch",
       "from": "under-review",
-      "to": "closed",
+      "to": "released",
       "do": [
         {
           "id": "rejected-said",
@@ -484,22 +460,27 @@
           "params": {
             "ref": "{{run.record}}",
             "set": {
-              "outcome": "Rejected: {{assign.reason}}"
+              "outcome": "Rejected: {{assign.comment}}",
+              "effective": "{{run.today}}"
             }
           }
         },
         {
           "id": "reject-summary",
-          "title": "Fill in the batch's Monthly summary, with who rejected it and why",
-          "action": "openteams.sbir-fill-summary",
+          "title": "Write the month's summary at the top of the batch's page, with who rejected it and why",
+          "action": "openteams.sbir-write-summary",
           "after": ["rejected-said"],
           "params": {
             "how": "rejected",
             "by": "{{assign.by_name}}",
-            "reason": "{{assign.reason}}"
+            "reason": "{{assign.comment}}"
           }
         }
       ]
     }
+  ],
+  "remark": [
+    "The stops (pending, to-load, drafting, to-keep, redrafting, to-keep-again, under-review) are not values of a controlled document's status:",
+    "the batch is a draft through all of them, and the edges that close it move it to released. The record page's strip shows the open stop."
   ]
 }

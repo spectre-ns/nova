@@ -1,7 +1,7 @@
 {
   "id": "openteams-sbir-proposals",
   "title": "SBIR proposals",
-  "summary": "The proposals picked from the month's batches, by status: drafting, being redrafted, in SME review, in management review, submitted, the agency's answer (selected for award or not selected), or withdrawn.",
+  "summary": "The proposals picked from the month's batches, by status: a draft while the SME writes, in review for management, released once submitted (the agency's answer, selected for award or not selected, is recorded on it), or discarded when withdrawn before submission.",
   "roles": ["sbir-lead", "sbir-manager", "sbir-sme"],
   "widget": [
     {
@@ -25,9 +25,9 @@
     },
     {
       "kind": "count",
-      "title": "Open proposals",
+      "title": "Proposals being written or reviewed",
       "type": "SbirProposal",
-      "where": "record.status in ['open', 'redrafting', 'sme-review', 'management-review', 'submitted']",
+      "where": "record.status in ['draft', 'review']",
       "grid": {
         "x": 0,
         "y": 7,
@@ -37,11 +37,23 @@
     },
     {
       "kind": "count",
-      "title": "Selected for award",
+      "title": "Submitted, waiting for the agency",
       "type": "SbirProposal",
-      "where": "record.status == 'accepted'",
+      "where": "record.status == 'released' and (record.result == null or record.result == '')",
       "grid": {
         "x": 4,
+        "y": 7,
+        "w": 4,
+        "h": 2
+      }
+    },
+    {
+      "kind": "count",
+      "title": "Selected for award",
+      "type": "SbirProposal",
+      "where": "record.result == 'selected'",
+      "grid": {
+        "x": 8,
         "y": 7,
         "w": 4,
         "h": 2

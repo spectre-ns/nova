@@ -1,19 +1,18 @@
-"""The batch's Monthly summary: when a batch closes, the document of that name in the batch's own document package is filled in.
+"""The batch's summary of the month: when a batch closes, the first part of its own page is the month's summary.
 
-The package is made from the released template "SBIR monthly batch" when the batch opens (``dms.make-package``), and its
-"Monthly summary" is a Word document with four fill-in fields (``month``, ``topic_count``, ``programs`` and ``summary``; see
-``sbir_templates.py``). Each edge of the batch's workflow that closes it calls ``openteams.sbir-fill-summary``, which writes the
-four values into that document through document control's own ``dms.fill-document``.
+The batch is a controlled document, and its page opens with a section, "Monthly summary", written at each edge of its workflow that
+closes it (accepted, rejected, no new topics found, closed without topics; ``openteams.sbir-write-summary``): the month, how many new
+topics there are, their programs, and two or three plain sentences about what people decided. The analyst's review and the topics
+table follow it on the page, as the lead kept them. The month's programs are also written on the batch's Programs field.
 
 The words of the summary are made only of what people decided on the batch (who kept or dropped the review and what they wrote
 when they did, who assigned which topic, who rejected the batch and why) and of counts and keys the hub wrote. The analyst
 agent's prose is never copied into it: those words are text from outside the organization. Its recommendations reach the summary
 as a number only, counted from the Recommended column of the batch's page.
 
-Filling the summary never stops a batch from closing: a missing package or document, a document control without the action, or
-anything the fill is refused for is said in the action's answer (the run's note) and the batch closes as it would have."""
+Writing the summary never stops a batch from closing: anything it is refused for is said in the action's answer (the run's note) and
+the batch closes as it would have. Writing it again replaces the section, so a retried step leaves one."""
 
-import json
 import re
 
 CAP = 300   # characters of a person's own note or reason quoted in the summary
@@ -140,45 +139,42 @@ def values_for(hub, batch: dict, how: str, params: dict, ctx: dict) -> dict:
             "programs": programs_of(batch.get("topics") or []) or "None", "summary": sentences(hub, batch, how, params, ctx)}
 
 
-def summary_document(hub, batch: dict, title: str) -> str:
-    """The reference of the document called ``title`` in the batch's package (the first by id when several share the name, none
-    discarded); "" when there is no package or no such document in it."""
-    package = _ref(batch.get("package"))
-    if not package or hub.records.read(*package.split("/", 1)) is None:
-        return ""
-    found = []
-    for ref in hub.owned_below(package):
-        if not str(ref).startswith("Document/"):
-            continue
-        d = hub.records.read(*str(ref).split("/", 1))
-        if d and d.get("status") != "discarded" and _same(d.get("title"), title):
-            found.append(d)
-    return f"Document/{sorted(found, key=lambda d: str(d['id']))[0]['id']}" if found else ""
+HEADING = "# Monthly summary"
 
 
-def act_fill_summary(engine, run, step, params, actor):
-    """``openteams.sbir-fill-summary``: on each edge that closes the batch, fill its package's "Monthly summary" through ``dms.fill-document``.
+def section(values: dict) -> str:
+    """The summary's section of the page: its heading, the month, the number of new topics and the programs, then the sentences."""
+    return (f"{HEADING}\n\n- Month: {values['month']}\n- New topics: {values['topic_count']}\n- Programs: {values['programs']}\n\n"
+            f"{values['summary']}")
+
+
+def put_first(body: str, text: str) -> str:
+    """The page's words with the summary section first: a summary already there (a step tried again) is replaced, and the rest of the
+    page, the analyst's review and the topics table, follows as it was."""
+    rest = str(body or "")
+    if rest.lstrip().startswith(HEADING):   # the section is three paragraphs: the heading, the three facts, the sentences
+        parts = rest.lstrip().split("\n\n", 3)
+        rest = parts[3] if len(parts) > 3 else ""
+    rest = rest.lstrip("\n")
+    return text + ("\n\n" + rest if rest else "\n")
+
+
+def act_write_summary(engine, run, step, params, actor):
+    """``openteams.sbir-write-summary``: on each edge that closes the batch, write the month's summary as the first part of its page.
     ``how`` says which edge: ``accepted``, ``rejected``, ``nothing`` (no topics found) or ``closed`` (closed without topics); ``by`` is
-    the name of the person who decided it, ``reason`` the reason they gave. It never fails: what stopped the fill is said in the answer."""
+    the name of the person who decided it, ``reason`` the reason they gave. It never fails: what stopped it is said in the answer."""
     hub, lb = engine.hub, _lb()
     ref = str(run.get("record") or "")
     batch = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirBatch/") else None
     if batch is None:
-        return {"filled": False, "summary": "Nothing was filled in: the run is not about a batch."}
+        return {"written": False, "summary": "No summary was written: the run is not about a batch."}
     try:
-        title = lb.templates.DOCUMENT_TITLE
-        if not _ref(batch.get("package")):
-            return {"filled": False, "summary": f"The {title} was not filled in: no document package was made for this batch."}
-        doc = summary_document(hub, batch, title)
-        if not doc:
-            return {"filled": False, "summary": f"The {title} was not filled in: the batch's document package has no document of that name."}
-        fill = hub.pack.actions.get("dms.fill-document") if hub.pack else None
-        if fill is None:
-            return {"filled": False, "summary": f"The {title} was not filled in: document control here cannot fill a document's fields (dms 20)."}
         values = values_for(hub, batch, str(params.get("how") or "accepted"), params, run.get("ctx") or {})
-        with hub.db:   # a fill refused halfway leaves nothing behind
-            done = fill(engine, run, step, {"document": doc, "values": json.dumps(values, ensure_ascii=False)}, actor)
-        return {"filled": True, "document": doc, "left": done.get("left") or [], "summary": f"Filled in the {title}. {done.get('summary', '')}".strip()}
+        text = put_first(str(batch.get("body") or ""), section(values))
+        with hub.db:   # a write refused halfway leaves nothing behind
+            hub.update_record(actor, ref, {"body": text, "programs": values["programs"][:120]}, run_id=run.get("id"))
+        return {"written": True, "summary": f"Wrote the month's summary at the top of the batch's page: {values['topic_count']} new topics, "
+                                            f"programs {values['programs']}."}
     except Exception as exc:  # noqa: BLE001 - the batch closes whatever happens here
         why = " ".join(" ".join(getattr(exc, "problems", None) or [str(exc)]).split())
-        return {"filled": False, "summary": f"The Monthly summary was not filled in: {why[:300]}"}
+        return {"written": False, "summary": f"The month's summary was not written: {why[:300]}"}

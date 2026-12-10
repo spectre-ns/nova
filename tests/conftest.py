@@ -550,9 +550,9 @@ def M(hub, mid):
 
 
 def a_document_space(hub) -> str:
-    """The reference (``DocumentSpace/<id>``) of a document space for a controlled document to be kept in: the first one
-    there is, or one made."""
-    found = hub.records.search("DocumentSpace", limit=1)
+    """The reference (``DocumentSpace/<id>``) of a document space for a controlled document to be kept in: the first open one
+    there is (a private space, such as the SBIR one, is not everyone's), or one made."""
+    found = [sp for sp in hub.records.search("DocumentSpace", limit=None) if not sp.get("private")][:1]
     if found:
         return f"DocumentSpace/{found[0]['id']}"
     made = hub.create_record({"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}, "DocumentSpace",
