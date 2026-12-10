@@ -1637,12 +1637,15 @@ class RecordPages:
                                             "or sorted here."])
         listed = {"match": lst.match, "order": lst.order}
         outline = None   # a space type's list is its spaces as a folded tree, unless searched, filtered or asked as a list
+        navdata = None   # a tree type's page is its record page's layout: the navigator, and the content pane empty
         if not (q or lst.active or linked or req["query"].get("as") == "list"):
-            outline = hub.outline(me, rtype)
+            navdata = hub.navigator(me, rtype, req["query"].get("at") or None)   # ?at=Type/id: the tree open to that record
+            if not navdata:
+                outline = hub.outline(me, rtype)
         # a booked thing (a visit): in time order, and Today, the day's in the order they come
         timed = bool(rt.date and "start" in (rt.base_map or {}))
         today = timed and req["query"].get("when") == "today"
-        if outline is not None:
+        if outline is not None or navdata:
             recs, more = [], False
         elif linked:  # every one linked to a record ("Show all" under its links): the record's page shows 50
             recs, more = self._linked_records(me, rtype, rt, linked), False
@@ -1663,6 +1666,8 @@ class RecordPages:
                 recs.sort(key=lambda r: schema.record_date(rt, r), reverse=True)
         hub.note_list(me, recs, how="search" if q else "list", what=f"records:{rtype}", text=q or None)
         lc = rt.lifecycle
+        if navdata:
+            return self._tree_page(req, rt, navdata)
         if outline is not None:
             return self._outline_page(req, rt, outline)
         heads = visibility.shown(hub, me, rt, schema.list_columns(rt))  # a part: which record it is part of, first; the export has the same
@@ -1736,6 +1741,23 @@ class RecordPages:
         return self.layout(req, rt.plural, search + table + note,
                            crumbs=[("/records", "Records"), (None, rt.plural)], subnav=self.navigator(me, rtype),
                            actions=export + create)
+
+    def _tree_page(self, req, rt, navdata: dict) -> str:
+        """A tree type's page (``/records/<Type>``): the layout of a record of the tree, so opening one only fills the content
+        pane. The navigator is the record page's (``navigator``, the tree of every top, folded), the content pane holds a
+        quiet line, the way to the table (``?as=list``) and, for whoever may make one, "New <type>": unless the navigator's
+        own "+ New" makes it (a new space)."""
+        me, hub = req["me"], self.hub
+        rtype = rt.id
+        nrt = hub.record_type(navdata["type"])
+        covered = set(hub._navigator_spaces(nrt, navdata["type"])) if navdata.get("spaces") else set()
+        make = (f'<a class="btn primary" href="/records/{e(rtype)}/new" data-modal>New {e(self._lower(rt.label))}</a>'
+                if rtype not in covered and self._may_create(me, rtype) and not self.is_subject_type(rtype) and not rt.part_of
+                else "")
+        body = (f'<div class="tree-empty"><p class="muted">Pick something in the tree.</p>'
+                f'<p class="filters"><a class="muted" href="/records/{e(rtype)}?as=list">As a list</a>{make}</p></div>')
+        return self.layout(req, rt.plural, body, heading=False,
+                           crumbs=[("/records", "Records"), (None, rt.plural)], subnav=self.navigator(me, rtype, req["query"].get("at") or None, data=navdata))
 
     def _outline_page(self, req, rt, nodes: list[dict]) -> str:
         """A space type's page: its spaces as a folded tree (``outline.py``), each opening to what it holds. The button

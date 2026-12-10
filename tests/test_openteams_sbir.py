@@ -2172,8 +2172,9 @@ def test_the_wiki_s_own_search_finds_every_kind_of_page_the_reader_may_read(firm
         assert "/records/SbirBatch/" not in got and "/records/SbirProposal/" not in got and "SBIRB" not in got
     assert "No wiki pages match" in call(web, "GET", "/records/WikiPage?q=December", wes_tok)[1]
     assert HANDBOOK in call(web, "GET", "/records/WikiPage?q=handbook", wes_tok)[1]
-    # the list as it was without words: wiki pages only, as the type's own list
-    assert "SBIR topics" not in call(web, "GET", "/records/WikiPage", lee_tok)[1]
+    # the list as it was without words: wiki pages only, as the type's own list (the bare address is the tree, as a record's page has it)
+    listed = call(web, "GET", "/records/WikiPage?as=list", lee_tok)[1]
+    assert "<table" in listed and "SBIR topics" not in listed[listed.index('<main id="main"'):]   # the navigator beside it holds the whole tree
 
 
 def test_a_tree_item_says_its_full_title_and_where_it_stands_to_whoever_may_read_it(firm, web):

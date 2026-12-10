@@ -73,7 +73,7 @@ def test_the_sidebar_entries_open_the_trees_with_spaces_folded_and_what_they_hol
     side = _page(server, hub, "rana", "/")
     assert 'href="/records/DocumentSpace"' in side and 'href="/records/WikiSpace"' in side
     html = _page(server, hub, "rana", "/records/DocumentSpace")
-    assert 'class="otree ot-still" data-tree="DocumentSpace"' in html and "<table" not in html
+    assert 'class="otree ot-nav ot-still" data-tree="DocumentSpace"' in html and "<table" not in html   # the record page's navigator
     toggles = len(hub.records.search("DocumentSpace", limit=None)) + len(hub.records.search("DocumentFolder", limit=None))
     assert html.count("<details data-id") == toggles   # every space and folder, and no document: it holds nothing
     assert not re.search(r'<details data-id="[^"]*" open', html)   # every space starts folded
@@ -98,8 +98,9 @@ def test_the_new_space_buttons_are_for_whoever_may_make_one_and_a_space_offers_w
     for who, wiki_btn, docs_btn in (("rana", True, True), ("dr-liam", True, False)):   # a controller makes both, an editor a wiki space only
         w = _page(server, hub, who, "/records/WikiSpace")
         d = _page(server, hub, who, "/records/DocumentSpace")
-        assert ('<a class="btn primary" href="/records/WikiSpace/new" data-modal>New wiki space</a>' in w) is wiki_btn, who
-        assert ('<a class="btn primary" href="/records/DocumentSpace/new" data-modal>New document space</a>' in d) is docs_btn, who
+        assert ('<a href="/records/WikiSpace/new" data-modal aria-label="New wiki space">' in w) is wiki_btn, who   # the bar's "+ New"
+        assert ('<a href="/records/DocumentSpace/new" data-modal aria-label="New document space">' in d) is docs_btn, who
+        assert 'class="btn primary" href=' not in w and 'class="btn primary" href=' not in d   # no second button in the content pane
         assert "Create</a>" not in w and "Create</a>" not in d
     html = _page(server, hub, "rana", "/records/DocumentSpace")
     sref = ref_of(space)
@@ -175,3 +176,23 @@ def test_a_folder_in_a_space_does_not_list_its_children_in_its_body_and_the_two_
     assert len(re.findall(r"ul\.ot-list\{[^}]*margin:0 0 0 8px;padding:0 0 0 4px", OUTLINE_CSS)) == 1
     assert not re.search(r"\.ot-nav[^{]*ul\.ot-list\{[^}]*(margin|padding)", OUTLINE_CSS)
     assert "--nav-w,340px" in COLS_CSS and "def:340" in COLS_BOOT
+
+
+def test_a_tree_types_page_is_its_record_pages_layout_with_the_content_pane_empty(wiki, server):
+    hub = wiki
+    space, other, procedures, nested, doc, top = _tree(hub)
+    page = _page(server, hub, "rana", "/records/DocumentSpace")
+    record = _page(server, hub, "rana", f"/records/{ref_of(space)}")
+    nav = lambda h: re.search(r'<nav class="subnav"[^>]* id="subnav">.*?</nav>', h, re.S)
+    bar = lambda h: re.search(r'<div class="ot-bar">.*?</div>\s*<ul', h, re.S).group(0)
+    assert nav(page) and 'class="shell has-subnav"' in page and 'data-col="nav"' in page   # a navigator and its hide button
+    assert bar(page) == bar(record) and "Expand all" in bar(page) and "Collapse all" in bar(page) and "+ New" in bar(page)
+    assert 'href="/records/DocumentSpace/new"' in nav(page).group(0)   # the bar's "+ New" makes a space ...
+    assert "New document space</a>" not in page.replace(nav(page).group(0), "")   # ... so no second button in the content
+    assert not re.search(r'<details data-id="[^"]*" open', page)   # every space starts folded
+    main = page[page.index('<main id="main"'):]
+    assert "Pick something in the tree" in main and "<table" not in main
+    assert 'href="/records/DocumentSpace?as=list"' in main and "<table" in _page(server, hub, "rana", "/records/DocumentSpace", "?as=list")
+    assert "Document spaces" in re.search(r'<h1 class=visually-hidden>(.*?)</h1>', main).group(1)   # titled for readers of screens, not drawn
+    folders = _page(server, hub, "rana", "/records/DocumentFolder")   # a type inside the tree: the same layout, and may make its own
+    assert nav(folders) and "Pick something in the tree" in folders and "<table" not in folders
