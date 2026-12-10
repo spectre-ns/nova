@@ -441,6 +441,12 @@ def build_prompt(agent: dict, ctx: dict, organization: str = "the organization",
     parts.append("Fields to fill:\n" + fields)
     if ctx.get("choices"):
         parts.append("Allowed values:\n" + json.dumps(ctx["choices"], indent=1, default=str))
+    back = ctx.get("sent_back")
+    if back and back.get("note"):  # a person sent the work back to the agents after one passed it up
+        earlier = (f" You passed it up earlier, saying: {json.dumps(back['agent_note'], ensure_ascii=False)}."
+                   if back.get("agent_note") else "")
+        parts.append(f"{back.get('by') or 'A person'} sent this work back to you.{earlier} They said: "
+                     f"{json.dumps(back['note'], ensure_ascii=False)}. Try again with that in mind.")
     parts.append("<context>\n" + json.dumps(_said_once(ctx.get("context") or {}), indent=1, default=str)
                  + "\n</context>")
     if ctx.get("draft") is not None:

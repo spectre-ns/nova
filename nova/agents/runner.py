@@ -413,6 +413,7 @@ class AgentRunner:
         if not tools:
             return []
         step, skill = ctx["step"], ctx.get("skill") or {}
+        back = ctx.get("sent_back") or {}
         spec = "standin" if getattr(self.gateway, "scripted", False) else (me.get("profile") or {}).get("model") or "standin"
         shown = files_withheld(ctx) if self.gateway.external(spec) else ctx
         where = ("in the organization's documents" + (" and on the web" if web else "")) if docs else "on the web"
@@ -420,6 +421,8 @@ class AgentRunner:
             f"Step: {step['title']} (for {ctx['run']['title']})",
             ("How to do it:\n" + skill["instructions"]) if skill.get("instructions") else "",
             ("For this step:\n" + step["instructions"]) if step.get("instructions") else "",
+            (f"{back.get('by') or 'A person'} sent this work back to you after you passed it up, and said: "
+             f"{json.dumps(back['note'], ensure_ascii=False)}") if back.get("note") else "",
             "What the step is given:\n" + json.dumps(shown.get("context") or {}, default=str, ensure_ascii=False)[:12000],
             f"Find what it needs {where} with your tools ({', '.join(t['name'] for t in tools)}).") if p)
         messages = [{"role": "person", "body": ask}]

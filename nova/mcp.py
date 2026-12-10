@@ -668,6 +668,13 @@ def _core_tools(member: dict) -> list[dict]:
                                  "seen": {"type": "string", "description": "seen, from read_item"}},
                                 ["item", "outcome", "seen"]),
             "annotations": {**WRITE, "title": "Propose a decision"}, "_call": ("propose", None)})
+    else:  # a person sends work an agent passed up back to the agents
+        out.insert(5, {
+            "name": "ask_agent_again", "title": "Ask the agent again",
+            "description": "Send work an agent passed up to people back to the agents, with a note: what changed, or "
+                           "what the agent should do differently.",
+            "inputSchema": _obj({**item, "note": {"type": "string"}}, ["item", "note"]),
+            "annotations": {**WRITE, "title": "Ask the agent again"}, "_call": ("ask_again", None)})
     return out
 
 
@@ -860,6 +867,9 @@ def _run(hub, sid, member, what, target, a, seq, how) -> dict:
             raise Refused("people decide on the item's page")
         it = eng.decide(member, a["item"], a["outcome"], a.get("comment") or "", seen=a["seen"], propose=True)
         return {"item": it, "_text": "proposed: it waits for your sponsor to approve it"}
+    if what == "ask_again":
+        it = eng.ask_agent_again(member, a["item"], a.get("note") or "")
+        return {"item": it, "_text": "sent back to the agents"}
     if what == "release":
         it = eng.release(member, a["item"], a.get("note") or "", escalate=bool(a.get("escalate")))
         return {"item": it, "_text": "given back"}

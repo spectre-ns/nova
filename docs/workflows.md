@@ -1579,6 +1579,13 @@ from documents is given no work.
 An agent that is unsure, or whose answer fails validation, gives the item back with a reason. The item is then for
 people only.
 
+A person who holds the item then may send it back (**Ask the agent again…** on the record's page or the item's page;
+`POST /api/items/{id}/ask-again` with a `note`; the `ask_agent_again` MCP tool), for instance after fixing what the agent
+said was missing. The note is required: what changed, or what the agent should do differently. The item goes back as the
+step made it (its role, and people only only if the step says), the track has `item.asked_again`, and the agent's next try
+is given the person's words and its own earlier reason. Only a person the item reaches may do it, only for an item an agent
+passed up, and only while an active agent holds the step's role and could take it.
+
 ## Change control
 
 1. Propose a change: **Workflows → (workflow) → Edit workflow**, or `POST /api/workflows` with `{source, note}`.

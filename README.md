@@ -791,7 +791,7 @@ servers (JSON-RPC 2.0, revision 2025-06-18 and later, negotiated at `initialize`
 
 | server     | tools |
 |------------|-------|
-| `core`     | `list_inbox`, `read_item`, `claim_item`, `complete_item`, `release_item`, `find_by_key`, and for agents `propose_decision` |
+| `core`     | `list_inbox`, `read_item`, `claim_item`, `complete_item`, `release_item`, `find_by_key`, for agents `propose_decision`, and for people `ask_agent_again` |
 | `organization` | the overlay's own record types, workflows and views |
 | `<module>` | each installed module's (`/mcp/dms`, `/mcp/qms`, ...) |
 

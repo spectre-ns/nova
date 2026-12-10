@@ -164,7 +164,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         R("GET", r"/api/inbox", self.api_inbox)
         R("GET", r"/api/queue", self.api_queue)
         R("GET", r"/api/items/(?P<iid>[\w-]+)/context", self.api_context)
-        R("POST", r"/api/items/(?P<iid>[\w-]+)/(?P<verb>claim|complete|decide|release|ack|take-over)", self.api_item_verb)
+        R("POST", r"/api/items/(?P<iid>[\w-]+)/(?P<verb>claim|complete|decide|release|ask-again|ack|take-over)", self.api_item_verb)
         R("POST", r"/api/items/(?P<iid>[\w-]+)/thinking", self.api_item_thinking)
         R("POST", r"/api/items/(?P<iid>[\w-]+)/model", self.api_item_model)
         R("POST", r"/api/items/(?P<iid>[\w-]+)/internet", self.api_item_internet)
@@ -228,7 +228,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         R("GET", r"/items/(?P<iid>[\w-]+)", self.page_item_or_its_record)
         R("GET", r"/items/(?P<iid>[\w-]+)/decide", self.page_decide)
         R("GET", r"/items/(?P<iid>[\w-]+)/answer", self.page_answer)
-        R("POST", r"/items/(?P<iid>[\w-]+)/(?P<verb>claim|complete|decide|release|ack|take-over)", self.post_item)
+        R("GET", r"/items/(?P<iid>[\w-]+)/ask-again", self.page_ask_again)
+        R("POST", r"/items/(?P<iid>[\w-]+)/(?P<verb>claim|complete|decide|release|ask-again|ack|take-over)", self.post_item)
         R("POST", r"/notices/ack", self.post_notices_ack)
         if self.subjects:  # an empty alternation would match "/": a subject's pages are routed only where there are some
             sp = "(?P<sp>" + "|".join(re.escape(sd["path"]) for sd in self.subjects) + ")"
@@ -626,6 +627,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                               assign=b.get("assign") or None)
         if verb == "release":
             return eng.release(me, iid, b.get("note", ""), escalate=bool(b.get("escalate")))
+        if verb == "ask-again":
+            return eng.ask_agent_again(me, iid, b.get("note", ""))
         if verb == "take-over":
             return eng.take_over(me, iid, b.get("note", ""), to=b.get("to") or None)
         return eng.acknowledge(me, iid)
@@ -2502,6 +2505,9 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                        f'<option value="queue">Anyone who can</option></select></label>'
                        f'<label>Why <span class="muted">(they will see it)</span> <input name="note" required></label>'
                        f'<button>{"Take over" if item["escalated"] else "Reassign"}</button></form>')
+        if item["persons_only"] and not eng.ask_again_refusal(me, item):  # an agent passed it up: it may be sent back
+            q = f"?_back={e(urllib.parse.quote(back, safe=''))}" if back else ""
+            actions += f'<a class="btn secondary" href="/items/{iid}/ask-again{q}" data-modal>Ask the agent again…</a>'
         return actions
 
     def _item_family(self, me, item) -> str:
@@ -2786,6 +2792,34 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 f'<div class="filters"><button class="primary">{e(label)}</button>'
                 f'<a class="btn secondary" href="{e(cancel)}" data-modal-close>Cancel</a></div></form></div>')
         return self.layout(req, label, body, crumbs=[(cancel, about), (None, label)])
+
+    def page_ask_again(self, req, iid, *, kept: dict | None = None, error=None):
+        """The dialog for sending work an agent passed up to people back to the agents: what changed, or what the agent
+        should do differently (required). Posts to the item's ask-again."""
+        me, eng = req["me"], self.hub.engine
+        item = eng.item(iid)
+        kept = kept or {}
+        back = self.safe_back(kept.get("_back") or req["query"].get("_back"))
+        refused = eng.ask_again_refusal(me, item)
+        if refused and error is None:
+            raise refused[0](refused[1])
+        said = eng.what(item)
+        before = eng._agent_escalation(item)
+        told = str(((before or {}).get("data") or {}).get("note") or "")
+        err = (f'<div class="flash error" role="alert">{self.refusal_html(error, "That did not go through: ")}</div>'
+               if error is not None else "")
+        hidden = f'<input type="hidden" name="_back" value="{e(back)}">' if back else ""
+        cancel = back or f"/items/{iid}"
+        passed = (f'<div class="card"><p class="muted">What the agent said when it passed this up</p>'
+                  f'<p>{e(told)}</p></div>' if told else "")
+        body = (f'<div data-modal-body>{err}<p><b>{e(said)}</b></p>{passed}'
+                f'<form method="post" action="/items/{e(iid)}/ask-again" class="card stack">{hidden}'
+                f'<label>What changed, or what the agent should do differently '
+                f'<textarea name="note" rows="4" required>{e(kept.get("note", ""))}</textarea></label>'
+                f'<p class="muted">The work goes back to the agent, which is given your words with it.</p>'
+                f'<div class="filters"><button class="primary">Ask the agent again</button>'
+                f'<a class="btn secondary" href="{e(cancel)}" data-modal-close>Cancel</a></div></form></div>')
+        return self.layout(req, "Ask the agent again", body, crumbs=[(cancel, said), (None, "Ask the agent again")])
 
     @staticmethod
     def _with_agents(eng, run: dict, step, f: dict) -> dict:
@@ -4138,6 +4172,14 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         if verb == "release":
             eng.release(me, iid, f.get("note", ""))
             raise Redirect(back or "/")
+        if verb == "ask-again":
+            try:
+                eng.ask_agent_again(me, iid, f.get("note", ""))
+            except (Denied, Invalid) as exc:  # the dialog again, saying what went wrong, with what was typed kept
+                raise Rendered(403 if isinstance(exc, Denied) else 422,
+                               self.page_ask_again(req, iid, kept={"note": f.get("note", ""), "_back": back},
+                                                   error=exc)) from None
+            raise Redirect(back or self.run_href(item["run_id"]))
         if verb == "take-over":  # from an overdue notice, the work taken opens
             to = f.get("to") or None
             if f.get("pick") and not to:  # the reassign form with nobody chosen (its "Me" is "me")
