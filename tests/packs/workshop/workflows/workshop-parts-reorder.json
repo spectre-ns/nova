@@ -1,0 +1,564 @@
+{
+  "id": "workshop-parts-reorder",
+  "title": "Parts reorder",
+  "record": "PartsOrder",
+  "summary": [
+    "One reorder request, from asked for to closed: the request is a parts order proposal on the customer's history, this",
+    "workflow's record. While it is worked its status says where it is: preparing, to decide, issuing, not on the history,",
+    "writing, to sign. Ordered, the same record becomes the active order (active); declined, or a visit booked instead,",
+    "it is closed (cancelled). Nobody issues it by hand while it is walked.",
+    "",
+    "A customer (or their supplier) asks for a reorder. The service admin agent prepares it from the history (the current",
+    "order, its setting, quantity and repeats), a technician decides and signs, the new parts order replaces the current one",
+    "(which is marked completed, so the history never shows two active orders), and the parts order goes to the supplier",
+    "with the customer's name, date of birth and customer card. A customer who is due for a visit is booked instead. A",
+    "part that is not on the history is never reordered automatically: the technician writes the new parts order",
+    "(part, directions, quantity, repeats, days supply) and signs it as written; it goes to the supplier and the customer",
+    "is told, as for a reorder. Every way a request ends tells the customer.",
+    ""
+  ],
+  "trigger": {
+    "remark": [
+      "one_open_per: the same submission twice (a double press, the supplier faxing twice)...",
+      "one_open_same: ...for the same part...",
+      "one_open_within: ...a moment ago starts one; any other request is its own",
+      "one_open_while: ...while that one is still open"
+    ],
+    "starters": [
+      "workshop-front-desk",
+      "workshop-assistant",
+      "workshop-technician",
+      "workshop-service-assistant",
+      "workshop-customer-portal"
+    ],
+    "event": "reorder.requested",
+    "one_open_per": "subject",
+    "one_open_same": ["input.part"],
+    "one_open_within": "10m",
+    "one_open_while": "not record.status in ['active', 'cancelled', 'entered-in-error']"
+  },
+  "new_record": {
+    "remark": [
+      "Started on the customer (the portal, the supplier's fax, the desk), the run makes the request: a proposal for the",
+      "part asked for, on the customer's history, and this run works it from then on."
+    ],
+    "status": "draft",
+    "intent": "proposal",
+    "part": "{{input.part}}",
+    "note_text": "Reorder requested. Supplier: {{input.supplier}}"
+  },
+  "input": [
+    {
+      "name": "part",
+      "label": "Part asked for",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "supplier",
+      "label": "Supplier",
+      "type": "string",
+      "help": "name and fax of the supplier"
+    }
+  ],
+  "start": {
+    "remark": [
+      "Written as the request's states (where it stops, and the work done there) and the edges between them (what the",
+      "person working it chose, with the automations that run on the way). See nova/states.py. Preparing, To",
+      "decide, Issuing, Not on the history, Writing and To sign are stops FHIR's status has no code for: the request's type",
+      "lists them as values of its status all the same, so the record says where it is until an edge makes it the active",
+      "order or closes it (cancelled)."
+    ],
+    "to": "preparing",
+    "label": "Asked for"
+  },
+  "state": [
+    {
+      "id": "preparing",
+      "label": "Preparing",
+      "tone": "active",
+      "work": [
+        {
+          "id": "prepare",
+          "kind": "task",
+          "title": "Prepare the reorder",
+          "role": "workshop-service-assistant",
+          "due": "1d",
+          "escalate_to": "workshop-assistant",
+          "skill": "workshop-reorder-prep",
+          "risk": "medium",
+          "context": [
+            "record:workshop-service",
+            "record:workshop-demographics",
+            "record:workshop-visits",
+            "input.part"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "deciding",
+      "label": "To decide",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "decide",
+          "kind": "gate",
+          "title": "Decide on the reorder",
+          "role": "workshop-technician",
+          "due": "2d",
+          "escalate_to": "workshop-director",
+          "signer": "person",
+          "meaning": "I authorize this parts reorder as prepared: part, setting, quantity and repeats",
+          "meanings": {
+            "book-visit": "I do not reorder this parts order without a visit",
+            "decline": "I decline this parts reorder"
+          },
+          "context": ["input.part", "input.supplier", "prepare", "record:workshop-service"],
+          "instructions": [
+            "Check the part, setting, quantity and repeats the assistant copied from the current order. Reorder only",
+            "if they are right; otherwise decline with a comment, or book a visit."
+          ]
+        }
+      ]
+    },
+    {
+      "remark": [
+        "Reordered: the customer's details for the supplier are looked up, and the part is reordered only if its current",
+        "order is on the history; otherwise the technician writes one."
+      ],
+      "id": "issuing",
+      "label": "Issuing",
+      "tone": "active",
+      "work": [
+        {
+          "id": "details",
+          "kind": "automation",
+          "title": "Look up the customer's details for the supplier",
+          "action": "workshop.customer-details",
+          "params": {
+            "customer": "{{run.subject}}",
+            "technician": "{{decide.by}}",
+            "valid_days": 365
+          }
+        }
+      ]
+    },
+    {
+      "id": "not-on-history",
+      "label": "Not on the history",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "not-on-history",
+          "kind": "task",
+          "title": "Write a new parts order (not on the history)",
+          "role": "workshop-technician",
+          "due": "2d",
+          "escalate_to": "workshop-director",
+          "persons_only": true,
+          "context": ["input.part", "input.supplier", "prepare", "record:workshop-service"],
+          "instructions": [
+            "The requested part has no current order on the history, so it cannot be reordered automatically.",
+            "Choose Write it to write the parts order (you fill it in next and sign it as written, and it goes to the supplier),",
+            "or Not written and say why: the customer is told."
+          ],
+          "fields": [
+            {
+              "name": "notes",
+              "type": "text",
+              "required": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "writing",
+      "label": "Writing",
+      "tone": "active",
+      "work": [
+        {
+          "id": "write-rx",
+          "kind": "task",
+          "title": "Write the new parts order",
+          "role": "workshop-technician",
+          "due": "2d",
+          "escalate_to": "workshop-director",
+          "persons_only": true,
+          "context": ["input.part", "input.supplier", "not-on-history", "record:workshop-service"],
+          "instructions": "Write the parts order as it goes to the supplier. You sign it as written next.",
+          "fields": [
+            {
+              "name": "part",
+              "label": "Part",
+              "type": "string",
+              "required": true,
+              "help": "the part, strength and form, e.g. Gasket kit 5 mm"
+            },
+            {
+              "name": "directions",
+              "type": "text",
+              "required": true,
+              "help": "e.g. 1 piece per service"
+            },
+            {
+              "name": "quantity",
+              "type": "number",
+              "required": true
+            },
+            {
+              "name": "unit",
+              "type": "string",
+              "required": true,
+              "help": "piece, piece, mL..."
+            },
+            {
+              "name": "repeats",
+              "type": "number",
+              "required": true
+            },
+            {
+              "name": "days_supply",
+              "label": "Days supply",
+              "type": "number",
+              "required": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "remark": [
+        "The parts order written here is signed as written by the technician who orders it: that signature, not the",
+        "reorder's \"as prepared\", covers what is issued."
+      ],
+      "id": "signing",
+      "label": "To sign",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "sign-new",
+          "kind": "gate",
+          "title": "Sign the new parts order",
+          "role": "workshop-technician",
+          "due": "2d",
+          "escalate_to": "workshop-director",
+          "signer": "person",
+          "meaning": "I order this part as written",
+          "meanings": {
+            "not-written": "I do not issue this parts order"
+          },
+          "context": ["write-rx", "not-on-history", "input.supplier"]
+        }
+      ]
+    },
+    {
+      "id": "active",
+      "label": "Ordered",
+      "tone": "done"
+    },
+    {
+      "id": "cancelled",
+      "label": "Closed",
+      "tone": "done"
+    }
+  ],
+  "edge": [
+    {
+      "id": "prepared",
+      "label": "Prepared",
+      "from": "preparing",
+      "to": "deciding"
+    },
+    {
+      "id": "reorder",
+      "label": "Reorder",
+      "from": "deciding",
+      "to": "issuing"
+    },
+    {
+      "id": "book-visit",
+      "label": "Book a visit",
+      "from": "deciding",
+      "to": "cancelled",
+      "do": [
+        {
+          "id": "book",
+          "title": "Book a visit",
+          "action": "workflow.start",
+          "params": {
+            "workflow": "workshop-appointment-request",
+            "record": "{{run.subject}}",
+            "input": {
+              "remark": "because_of: the request: not held, the visit goes back to the technician who asked for it",
+              "reason": "Parts review ({{input.part}})",
+              "urgency": "soon",
+              "because_of": "{{run.record}}",
+              "asked_by": "{{decide.by}}"
+            }
+          }
+        },
+        {
+          "id": "tell-customer",
+          "title": "Tell the customer a visit is needed",
+          "action": "message.send",
+          "params": {
+            "channel": "customer-portal",
+            "to": "{{run.subject}}",
+            "subject": "Your reorder request",
+            "body": "Your technician would like to see you before reordering {{input.part}}. We will contact you with an appointment."
+          }
+        }
+      ]
+    },
+    {
+      "id": "decline",
+      "label": "Decline",
+      "from": "deciding",
+      "to": "cancelled",
+      "do": [
+        {
+          "id": "tell-declined",
+          "title": "Tell the customer the reorder was not done",
+          "action": "message.send",
+          "params": {
+            "channel": "customer-portal",
+            "to": "{{run.subject}}",
+            "subject": "Your reorder request",
+            "body": "Your technician has not reordered {{input.part}}. Please call the office to talk about your part."
+          }
+        }
+      ]
+    },
+    {
+      "id": "on-history",
+      "label": "Reordered",
+      "from": "issuing",
+      "to": "active",
+      "when": "prepare.found_in_history == true and prepare.current_order != null and prepare.current_order != ''",
+      "do": [
+        {
+          "id": "order",
+          "title": "Write the parts order",
+          "action": "record.update",
+          "params": {
+            "set": {
+              "intent": "order",
+              "authoredOn": "{{details.now}}",
+              "medicationCodeableConcept": {
+                "text": "{{prepare.part}}"
+              },
+              "dosageInstruction": [
+                {
+                  "text": "{{prepare.dosage}}"
+                }
+              ],
+              "dispenseRequest": {
+                "validityPeriod": {
+                  "start": "{{details.today}}",
+                  "end": "{{details.valid_until}}"
+                },
+                "numberOfRepeatsAllowed": "{{prepare.repeats}}",
+                "quantity": {
+                  "value": "{{prepare.quantity}}",
+                  "unit": "{{prepare.unit}}"
+                },
+                "expectedSupplyDuration": {
+                  "value": "{{prepare.days_supply}}",
+                  "unit": "days"
+                }
+              },
+              "priorPrescription": {
+                "reference": "{{prepare.current_order}}"
+              },
+              "requester": {
+                "reference": "Practitioner/{{decide.by}}"
+              },
+              "note": [
+                {
+                  "text": "Reorder of {{prepare.current_order}}. {{decide.comment}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "remark": "after: only once the reorder is the order: the history never shows the customer without one",
+          "id": "replace-prior",
+          "title": "Mark the previous order completed",
+          "after": ["order"],
+          "action": "record.update",
+          "params": {
+            "ref": "{{prepare.current_order}}",
+            "set": {
+              "status": "completed"
+            }
+          }
+        },
+        {
+          "id": "send-to-supplier",
+          "title": "Send to the supplier",
+          "action": "message.send",
+          "params": {
+            "channel": "fax",
+            "to": "{{input.supplier}}",
+            "subject": "Parts reorder: {{details.name}}",
+            "body": [
+              "Parts reorder from Harbourview Repair Workshop.",
+              "Customer: {{details.name}}, date of birth {{details.birth_date}}, NS customer card {{details.customer_card}}.",
+              "Part: {{prepare.part}}. Directions: {{prepare.dosage}}.",
+              "Dispense: {{prepare.quantity}} {{prepare.unit}} ({{prepare.days_supply}} days), {{prepare.repeats}} repeat(s). Valid until {{details.valid_until}}.",
+              "Authorized by {{details.technician_name}} on {{details.today}}. Parts order {{run.record}}."
+            ]
+          }
+        },
+        {
+          "id": "tell-ordered",
+          "title": "Tell the customer the parts order went to the supplier",
+          "action": "message.send",
+          "params": {
+            "channel": "customer-portal",
+            "to": "{{run.subject}}",
+            "subject": "Your reorder request",
+            "body": "Your parts order for {{input.part}} was sent to your supplier ({{input.supplier}})."
+          }
+        }
+      ]
+    },
+    {
+      "id": "not-on-history",
+      "label": "Not on the history",
+      "from": "issuing",
+      "to": "not-on-history"
+    },
+    {
+      "id": "write-it",
+      "label": "Write it",
+      "from": "not-on-history",
+      "to": "writing"
+    },
+    {
+      "id": "not-writing",
+      "label": "Not written",
+      "from": "not-on-history",
+      "to": "cancelled",
+      "do": [
+        {
+          "id": "tell-not-written",
+          "title": "Tell the customer no parts order was written",
+          "action": "message.send",
+          "params": {
+            "channel": "customer-portal",
+            "to": "{{run.subject}}",
+            "subject": "Your reorder request",
+            "body": "Your technician has not written a parts order for {{input.part}}. Please call the office to talk about your part."
+          }
+        }
+      ]
+    },
+    {
+      "id": "written",
+      "label": "Written",
+      "from": "writing",
+      "to": "signing"
+    },
+    {
+      "id": "order",
+      "label": "Order",
+      "from": "signing",
+      "to": "active",
+      "do": [
+        {
+          "id": "write-new",
+          "title": "Issue the new parts order",
+          "action": "record.update",
+          "params": {
+            "set": {
+              "intent": "order",
+              "authoredOn": "{{details.now}}",
+              "medicationCodeableConcept": {
+                "text": "{{write-rx.part}}"
+              },
+              "dosageInstruction": [
+                {
+                  "text": "{{write-rx.directions}}"
+                }
+              ],
+              "dispenseRequest": {
+                "validityPeriod": {
+                  "start": "{{details.today}}",
+                  "end": "{{details.valid_until}}"
+                },
+                "numberOfRepeatsAllowed": "{{write-rx.repeats}}",
+                "quantity": {
+                  "value": "{{write-rx.quantity}}",
+                  "unit": "{{write-rx.unit}}"
+                },
+                "expectedSupplyDuration": {
+                  "value": "{{write-rx.days_supply}}",
+                  "unit": "days"
+                }
+              },
+              "requester": {
+                "reference": "Practitioner/{{sign-new.by}}"
+              },
+              "note": [
+                {
+                  "text": "New parts order (not on the history). {{not-on-history.notes}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "send-new-to-supplier",
+          "title": "Send the new parts order to the supplier",
+          "action": "message.send",
+          "params": {
+            "channel": "fax",
+            "to": "{{input.supplier}}",
+            "subject": "New parts order: {{details.name}}",
+            "body": [
+              "New parts order from Harbourview Repair Workshop.",
+              "Customer: {{details.name}}, date of birth {{details.birth_date}}, NS customer card {{details.customer_card}}.",
+              "Part: {{write-rx.part}}. Directions: {{write-rx.directions}}.",
+              "Dispense: {{write-rx.quantity}} {{write-rx.unit}} ({{write-rx.days_supply}} days), {{write-rx.repeats}} repeat(s). Valid until {{details.valid_until}}.",
+              "Signed by {{details.technician_name}} on {{details.today}}. Parts order {{run.record}}."
+            ]
+          }
+        },
+        {
+          "id": "tell-new-ordered",
+          "title": "Tell the customer the parts order went to the supplier",
+          "action": "message.send",
+          "params": {
+            "channel": "customer-portal",
+            "to": "{{run.subject}}",
+            "subject": "Your reorder request",
+            "body": "Your parts order for {{input.part}} was sent to your supplier ({{input.supplier}})."
+          }
+        }
+      ]
+    },
+    {
+      "id": "not-written",
+      "label": "Not written",
+      "from": "signing",
+      "to": "cancelled",
+      "do": [
+        {
+          "id": "tell-not-signed",
+          "title": "Tell the customer no parts order was written",
+          "action": "message.send",
+          "params": {
+            "channel": "customer-portal",
+            "to": "{{run.subject}}",
+            "subject": "Your reorder request",
+            "body": "Your technician has not written a parts order for {{input.part}}. Please call the office to talk about your part."
+          }
+        }
+      ]
+    }
+  ]
+}

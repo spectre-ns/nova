@@ -1,0 +1,38 @@
+{
+  "id": "workshop-visit-note-draft",
+  "title": "Draft a visit note",
+  "instructions": [
+    "Draft a SOAP note from the visit transcript, for the technician to edit and sign. Write only what was said or observed",
+    "in the visit; use the history (parts, hazards, earlier results) to get names and settings right, never to add",
+    "findings. Where the transcript is unclear, write [unclear] rather than guess. Do not add a fault or a plan the",
+    "technician did not state. This is a draft: the technician is its author.",
+    ""
+  ],
+  "output": [
+    {
+      "name": "subjective",
+      "type": "text",
+      "required": true
+    },
+    {
+      "name": "objective",
+      "type": "text"
+    },
+    {
+      "name": "assessment",
+      "type": "text",
+      "help": "only what the technician said"
+    },
+    {
+      "name": "plan",
+      "type": "text",
+      "required": true,
+      "help": "only what the technician said"
+    },
+    {
+      "name": "follow_up",
+      "type": "string",
+      "help": "when to come back, if the technician said"
+    }
+  ]
+}

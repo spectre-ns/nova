@@ -1,0 +1,229 @@
+{
+  "remark": [
+    "A customer of the organization: who the organization's work is about.",
+    "extends: the core's subject: work, calendars and modules (a CAPA, a document) point at it",
+    "short_title: tab, breadcrumbs, headings, tooltips: the card number stays on the history"
+  ],
+  "id": "Customer",
+  "key": "CUS",
+  "label": "Customer",
+  "plural": "Customers",
+  "data_class": "workshop-demographics",
+  "extends": "Subject",
+  "title": "{name}[ (born {birthDate})][ · card {customer_card}]",
+  "short_title": "{name}[ (born {birthDate})]",
+  "strict": true,
+  "date": "birthDate",
+  "active": "record.active != false",
+  "order": 0,
+  "summary": "A person registered with the organization.",
+  "base": {
+    "remark": "where a customer keeps what the core's Subject has",
+    "name": ["given", "family"],
+    "identifier": "customer_card",
+    "contact": "phone",
+    "responsible": "generalPractitioner"
+  },
+  "field": [
+    {
+      "name": "given",
+      "path": "name.0.given.0",
+      "label": "Given name",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "family",
+      "path": "name.0.family",
+      "label": "Family name",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "name",
+      "label": "Names",
+      "type": "list",
+      "required": true,
+      "advanced": true,
+      "help": "FHIR HumanName list: [{given: [...], family}]"
+    },
+    {
+      "remark": "match: with the name, how a second registration of the same person is noticed",
+      "name": "birthDate",
+      "label": "Date of birth",
+      "type": "date",
+      "required": true,
+      "match": true
+    },
+    {
+      "name": "gender",
+      "type": "choice",
+      "choices": ["male", "female", "other", "unknown"]
+    },
+    {
+      "name": "active",
+      "type": "boolean",
+      "help": "false once the customer has left the organization"
+    },
+    {
+      "name": "customer_card",
+      "path": "identifier.0.value",
+      "label": "Customer card number",
+      "type": "string",
+      "with": {
+        "system": "https://novascotia.ca/customer-card"
+      }
+    },
+    {
+      "name": "phone",
+      "path": "telecom.0.value",
+      "label": "Phone",
+      "type": "string",
+      "with": {
+        "system": "phone"
+      }
+    },
+    {
+      "name": "street",
+      "path": "address.0.line.0",
+      "label": "Street address",
+      "type": "string"
+    },
+    {
+      "name": "city",
+      "path": "address.0.city",
+      "label": "City or town",
+      "type": "string",
+      "with": {
+        "use": "home",
+        "country": "CA"
+      }
+    },
+    {
+      "name": "province",
+      "path": "address.0.state",
+      "label": "Province",
+      "type": "string"
+    },
+    {
+      "name": "postal_code",
+      "path": "address.0.postalCode",
+      "label": "Postal code",
+      "type": "string"
+    },
+    {
+      "name": "contact_name",
+      "path": "contact.0.name.text",
+      "label": "Emergency contact",
+      "type": "string"
+    },
+    {
+      "name": "contact_relationship",
+      "path": "contact.0.relationship.0.text",
+      "label": "Their relationship to the customer",
+      "type": "string"
+    },
+    {
+      "name": "contact_phone",
+      "path": "contact.0.telecom.0.value",
+      "label": "Emergency contact's phone",
+      "type": "string",
+      "with": {
+        "system": "phone"
+      }
+    },
+    {
+      "name": "identifier",
+      "label": "Identifiers",
+      "type": "list",
+      "advanced": true,
+      "help": "the Nova Scotia customer card: {system: https://novascotia.ca/customer-card, value}"
+    },
+    {
+      "name": "telecom",
+      "label": "Phones and email",
+      "type": "list",
+      "advanced": true
+    },
+    {
+      "name": "address",
+      "label": "Addresses",
+      "type": "list",
+      "advanced": true,
+      "help": "FHIR Address list: [{line, city, state, postalCode, country}]"
+    },
+    {
+      "name": "contact",
+      "label": "Emergency contacts",
+      "type": "list",
+      "advanced": true,
+      "help": "[{relationship: [{text}], name: {text}, telecom: [...]}]"
+    },
+    {
+      "name": "communication",
+      "label": "Languages",
+      "type": "list",
+      "advanced": true
+    },
+    {
+      "name": "generalPractitioner",
+      "label": "Technician",
+      "path": "generalPractitioner.0",
+      "type": "reference",
+      "target": ["Practitioner"],
+      "roles": ["workshop-technician"],
+      "rel": "technician",
+      "help": "the customer's own technician at the organization"
+    }
+  ],
+  "screen": [
+    {
+      "remark": [
+        "Screens: which fields each form shows, in what parts and order. What a field is (required, help, choices) stays",
+        "with the field above. Registration is the create screen; a module adds a part with extends/types/Customer.json."
+      ],
+      "id": "register",
+      "on": ["create"],
+      "tab": [
+        {
+          "label": "Who",
+          "fields": ["given", "family", "birthDate", "gender"]
+        },
+        {
+          "label": "How to reach them",
+          "fields": ["phone", "street", "city", "province", "postal_code"]
+        },
+        {
+          "label": "Emergency contact",
+          "fields": ["contact_name", "contact_relationship", "contact_phone"]
+        },
+        {
+          "label": "Care",
+          "fields": ["customer_card", "generalPractitioner"]
+        }
+      ]
+    },
+    {
+      "id": "history",
+      "on": ["edit", "view"],
+      "tab": [
+        {
+          "label": "Who",
+          "fields": ["given", "family", "birthDate", "gender", "active"]
+        },
+        {
+          "label": "How to reach them",
+          "fields": ["phone", "street", "city", "province", "postal_code"]
+        },
+        {
+          "label": "Emergency contact",
+          "fields": ["contact_name", "contact_relationship", "contact_phone"]
+        },
+        {
+          "label": "Care",
+          "fields": ["customer_card", "generalPractitioner"]
+        }
+      ]
+    }
+  ]
+}

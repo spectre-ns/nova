@@ -1,0 +1,275 @@
+{
+  "remark": [
+    "A parts order. A reorder request is a proposal (draft) that its workflow walks: ordered, it becomes the active",
+    "order and the one it replaces is marked completed; declined, or a visit booked instead, it is cancelled.",
+    "A reorder request (a proposal, made as a draft) is walked by its own workflow from asked for to ordered or closed:",
+    "the request made, from the portal, the supplier or a person at the desk, is this record, and its status is where the",
+    "work is (preparing, deciding, issuing, not-on-history, writing, signing: stops of the reorder that FHIR's status has no",
+    "code for, kept here as a visit keeps its own). A parts order a technician writes by hand (an order, not a proposal)",
+    "starts no workflow: it is issued (made active) only by a technician's signature, \"I order this part as",
+    "written\", with its directions and quantity."
+  ],
+  "id": "PartsOrder",
+  "key": "PO",
+  "label": "Parts order",
+  "plural": "Parts orders",
+  "data_class": "workshop-service",
+  "strict": true,
+  "date": "authoredOn",
+  "active": "record.status == 'active'",
+  "part_of": "subject",
+  "order": 30,
+  "summary": "A parts order. A reorder request is a proposal its workflow orders or closes.",
+  "workflow": {
+    "id": "workshop-parts-reorder",
+    "when": "record.status == 'draft' and record.intent == 'proposal'"
+  },
+  "field": [
+    {
+      "remark": "choices: ...and a reorder's stops",
+      "name": "status",
+      "type": "choice",
+      "choices": [
+        "active",
+        "on-hold",
+        "cancelled",
+        "completed",
+        "entered-in-error",
+        "stopped",
+        "draft",
+        "unknown",
+        "preparing",
+        "deciding",
+        "issuing",
+        "not-on-history",
+        "writing",
+        "signing"
+      ],
+      "required": true
+    },
+    {
+      "name": "intent",
+      "type": "choice",
+      "choices": [
+        "proposal",
+        "plan",
+        "order",
+        "original-order",
+        "reflex-order",
+        "filler-order",
+        "instance-order",
+        "option"
+      ],
+      "required": true,
+      "help": "order, for a parts order the technician writes"
+    },
+    {
+      "name": "medicationCodeableConcept",
+      "label": "Part (coded)",
+      "type": "object",
+      "required": true,
+      "advanced": true
+    },
+    {
+      "name": "part",
+      "label": "Part",
+      "path": "medicationCodeableConcept.text",
+      "type": "string",
+      "help": "the part, strength and form, e.g. Gasket kit 5 mm"
+    },
+    {
+      "name": "subject",
+      "label": "Customer",
+      "type": "reference",
+      "target": ["Customer"],
+      "rel": "subject",
+      "required": true
+    },
+    {
+      "name": "encounter",
+      "label": "Visit",
+      "type": "reference",
+      "target": ["Visit"],
+      "rel": "encounter"
+    },
+    {
+      "name": "authoredOn",
+      "label": "Ordered",
+      "type": "datetime"
+    },
+    {
+      "name": "requester",
+      "label": "Orderer",
+      "type": "reference",
+      "target": ["Practitioner"],
+      "rel": "requester"
+    },
+    {
+      "name": "dosageInstruction",
+      "label": "Directions (as JSON)",
+      "type": "list",
+      "advanced": true
+    },
+    {
+      "name": "directions",
+      "label": "Directions",
+      "path": "dosageInstruction.0.text",
+      "type": "text",
+      "help": "e.g. 1 piece per service"
+    },
+    {
+      "name": "dispenseRequest",
+      "label": "Dispense (as JSON)",
+      "type": "object",
+      "advanced": true,
+      "help": "{quantity: {value, unit}, numberOfRepeatsAllowed, expectedSupplyDuration: {value, unit: days}, validityPeriod}"
+    },
+    {
+      "name": "quantity",
+      "path": "dispenseRequest.quantity.value",
+      "type": "number"
+    },
+    {
+      "name": "quantity_unit",
+      "label": "Quantity unit",
+      "path": "dispenseRequest.quantity.unit",
+      "type": "string",
+      "help": "piece, piece, mL..."
+    },
+    {
+      "name": "repeats",
+      "path": "dispenseRequest.numberOfRepeatsAllowed",
+      "type": "number"
+    },
+    {
+      "name": "supply_days",
+      "label": "Days supply",
+      "path": "dispenseRequest.expectedSupplyDuration.value",
+      "type": "number",
+      "with": {
+        "unit": "days"
+      }
+    },
+    {
+      "name": "priorPrescription",
+      "label": "Replaces",
+      "path": "priorPrescription.reference",
+      "type": "reference",
+      "target": ["PartsOrder"],
+      "rel": "replaces"
+    },
+    {
+      "name": "reasonCode",
+      "label": "Reason codes (as JSON)",
+      "type": "list",
+      "advanced": true
+    },
+    {
+      "name": "reason_text",
+      "label": "Reason",
+      "path": "reasonCode.0.text",
+      "type": "string"
+    },
+    {
+      "name": "note",
+      "label": "Notes",
+      "type": "list",
+      "advanced": true
+    },
+    {
+      "name": "note_text",
+      "label": "Note",
+      "path": "note.0.text",
+      "type": "text"
+    }
+  ],
+  "screen": [
+    {
+      "id": "parts-order",
+      "on": ["create"],
+      "fields": [
+        "subject",
+        "part",
+        "directions",
+        "quantity",
+        "quantity_unit",
+        "repeats",
+        "supply_days",
+        "intent",
+        "requester",
+        "authoredOn",
+        "reason_text",
+        "encounter",
+        "priorPrescription",
+        "note_text"
+      ]
+    }
+  ],
+  "lifecycle": {
+    "remark": "Its reorder cancelled, wherever it had got to, the request is closed.",
+    "field": "status",
+    "initial": "draft",
+    "abandoned": {
+      "draft": "cancelled",
+      "preparing": "cancelled",
+      "deciding": "cancelled",
+      "issuing": "cancelled",
+      "not-on-history": "cancelled",
+      "writing": "cancelled",
+      "signing": "cancelled"
+    },
+    "transition": [
+      {
+        "remark": [
+          "Issued only by the reorder workflow (its orderer signed for it: the edges out of issuing and signing) or by a",
+          "technician signing the order (a draft): never moved to active by hand, by an assistant or a service that writes service",
+          "records. However it is issued, it says what is ordered."
+        ],
+        "from": ["draft", "issuing", "signing"],
+        "to": "active",
+        "by": "workflow",
+        "label": "Issued",
+        "requires": ["part", "directions", "quantity"]
+      },
+      {
+        "from": ["active"],
+        "to": "completed",
+        "label": "Replaced by a reorder, or finished"
+      },
+      {
+        "from": ["active", "on-hold"],
+        "to": "stopped"
+      },
+      {
+        "from": ["active"],
+        "to": "on-hold"
+      },
+      {
+        "from": ["on-hold"],
+        "to": "active",
+        "by": "workflow",
+        "label": "Back in force"
+      },
+      {
+        "from": ["draft"],
+        "to": "cancelled"
+      },
+      {
+        "from": ["*"],
+        "to": "entered-in-error"
+      }
+    ]
+  },
+  "signature": [
+    {
+      "remark": [
+        "A parts order written by hand is issued by its orderer's signature: a technician signs the draft order and it is",
+        "active. On hold, the technician who signs it again puts it back in force."
+      ],
+      "meaning": "I order this part as written",
+      "roles": ["workshop-technician"],
+      "states": ["draft", "on-hold"],
+      "moves_to": "active"
+    }
+  ]
+}

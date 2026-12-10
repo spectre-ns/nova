@@ -82,9 +82,10 @@ def vocabulary() -> dict[str, str]:
     out: dict[str, str] = {}
     places = [(d, "organization") for d in sorted((ROOT / "overlays").iterdir()) if (d / "pack.json").exists()]
     places += [(d, "module") for d in sorted((ROOT / "modules").iterdir()) if (d / "module.json").exists()]
-    # thin-root is a loader fixture: the module it requires is found only by tests/test_thin_root.py
+    # thin-root is a loader fixture: the module it requires is found only by tests/test_thin_root.py; workshop is the
+    # test-only organization that copies a clinic's shapes under a neutral trade (its words are the tests', not a trade's)
     places += [(d, "organization") for d in sorted((Path(__file__).parent / "packs").iterdir())
-               if (d / "pack.json").exists() and str(d) != NEUTRAL and d.name != "thin-root"]
+               if (d / "pack.json").exists() and str(d) != NEUTRAL and d.name not in ("thin-root", "workshop")]
     for d, kind in places:
         for part in _load(d, kind):
             for w, why in _words_of(part).items():

@@ -1,0 +1,43 @@
+{
+  "id": "workshop-customer-reply-draft",
+  "title": "Draft a reply to a customer",
+  "runtime": "prompt",
+  "summary": [
+    "An injected prompt: an agent drafts a reply to a customer's administrative question (hours, forms, booking, fees).",
+    "The tone is a parameter. Anything service goes to a person.",
+    ""
+  ],
+  "prompt": [
+    "Draft a {{input.tone}} reply to the customer's question in {{input.question}}. Answer only administrative questions:",
+    "opening hours, forms, booking, fees and directions. If the question is about signs, results, part or",
+    "anything service, do not answer it: set needs_technician to true and write a one-line holding reply that says a",
+    "member of the care team will be in touch.",
+    ""
+  ],
+  "input": [
+    {
+      "name": "question",
+      "type": "text",
+      "required": true,
+      "help": "what the customer wrote"
+    },
+    {
+      "name": "tone",
+      "type": "choice",
+      "choices": ["warm", "brief", "formal"],
+      "default": "warm"
+    }
+  ],
+  "output": [
+    {
+      "name": "reply",
+      "type": "text",
+      "required": true
+    },
+    {
+      "name": "needs_technician",
+      "type": "boolean",
+      "required": true
+    }
+  ]
+}

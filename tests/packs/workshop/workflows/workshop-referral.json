@@ -1,0 +1,391 @@
+{
+  "id": "workshop-referral",
+  "title": "Referral to a specialist",
+  "record": "ServiceRequest",
+  "summary": [
+    "One referral, from asked for to closed: the referral is this workflow's record, about the customer, and its stage is",
+    "where the work is: being written, the letter to finalize, to sign, sent (waiting for the specialist to book), booked",
+    "(waiting for the report), declined by the specialist, then the report received or cancelled. Its FHIR status says the",
+    "same in the standard's words, set on the way: draft, active once signed and sent, completed with the report, revoked",
+    "when not sent or declined. Asked for on the customer's history, the run makes the referral; written at a visit, the",
+    "visit makes it (a sub-record of the visit) and this workflow walks it.",
+    "",
+    "A technician refers a customer. The service admin agent drafts the letter from the history; the technician corrects and",
+    "signs it; the referral is sent and the customer is told. The front desk notes when the specialist books the customer,",
+    "and the specialist's report closes the referral.",
+    ""
+  ],
+  "trigger": {
+    "starters": ["workshop-technician"]
+  },
+  "new_record": {
+    "remark": "Started on the customer, the run makes the referral: a draft order for the specialty asked for.",
+    "status": "draft",
+    "intent": "order",
+    "priority": "{{input.urgency}}",
+    "referral_to": "{{input.specialty}}",
+    "specialist": "{{input.specialist}}",
+    "reason_text": "{{input.reason}}"
+  },
+  "input": [
+    {
+      "name": "specialty",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "specialist",
+      "type": "string",
+      "help": "name and fax, if known"
+    },
+    {
+      "name": "reason",
+      "type": "text",
+      "required": true
+    },
+    {
+      "name": "urgency",
+      "type": "choice",
+      "choices": ["routine", "urgent"],
+      "default": "routine"
+    }
+  ],
+  "start": {
+    "remark": [
+      "Written as the referral's stages (where it waits, and the work done there) and the edges between them (what the",
+      "person working it chose, with the automations that run on the way). See nova/states.py."
+    ],
+    "to": "drafting",
+    "label": "Asked for"
+  },
+  "state": [
+    {
+      "id": "drafting",
+      "label": "Being written",
+      "tone": "active",
+      "work": [
+        {
+          "id": "draft",
+          "title": "Draft the letter",
+          "kind": "task",
+          "role": "workshop-service-assistant",
+          "due": "2d",
+          "escalate_to": "workshop-manager",
+          "skill": "workshop-referral-letter",
+          "risk": "medium",
+          "context": ["record:workshop-service", "record:workshop-demographics", "input"]
+        }
+      ]
+    },
+    {
+      "id": "finalizing",
+      "label": "Letter to finalize",
+      "tone": "active",
+      "work": [
+        {
+          "id": "finalize",
+          "title": "Finalize the letter",
+          "kind": "task",
+          "role": "workshop-technician",
+          "due": "3d",
+          "escalate_to": "workshop-director",
+          "review_of": "draft",
+          "persons_only": true,
+          "context": ["record:workshop-service", "input"],
+          "fields": [
+            {
+              "name": "letter",
+              "type": "text",
+              "required": true
+            },
+            {
+              "name": "attachments",
+              "type": "list",
+              "help": "history items to send with the letter, as Type/id"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "signing",
+      "label": "To sign",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "sign",
+          "title": "Sign the referral",
+          "kind": "gate",
+          "role": "workshop-technician",
+          "due": "3d",
+          "escalate_to": "workshop-director",
+          "signer": "person",
+          "meaning": "I am referring this customer and the letter is accurate",
+          "meanings": {
+            "cancel": "I cancel this referral"
+          },
+          "not_by": [],
+          "context": ["finalize"]
+        }
+      ]
+    },
+    {
+      "id": "sent",
+      "label": "Sent",
+      "tone": "waiting",
+      "work": [
+        {
+          "id": "booked",
+          "title": "Note the specialist's appointment",
+          "kind": "task",
+          "role": "workshop-front-desk",
+          "due": "30d",
+          "escalate_to": "workshop-technician",
+          "persons_only": true,
+          "context": ["record:workshop-demographics", "input.specialty", "input.specialist"],
+          "instructions": [
+            "When the specialist's office books the customer (or says it will not see them), note it here. Not",
+            "seen: say why; the referring technician decides what to do next. No specialist named on the referral: find one for the",
+            "specialty, fax them the signed letter on the referral, and note who in the notes."
+          ],
+          "fields": [
+            {
+              "name": "appointment",
+              "type": "datetime",
+              "help": "when the customer is booked with the specialist"
+            },
+            {
+              "name": "notes",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "booked",
+      "label": "Booked with the specialist",
+      "tone": "waiting",
+      "work": [
+        {
+          "remark": "requires_links: the referral is closed only with the specialist's report linked to it",
+          "id": "report",
+          "title": "File the specialist's report",
+          "kind": "task",
+          "role": "workshop-assistant",
+          "due": "90d",
+          "escalate_to": "workshop-technician",
+          "persons_only": true,
+          "context": ["record:workshop-service", "input", "booked"],
+          "instructions": "When the specialist's report arrives, file it on the history, link it to the referral as its report, and summarize it here; this closes the referral.",
+          "requires_links": ["report"],
+          "fields": [
+            {
+              "name": "summary",
+              "type": "text",
+              "required": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "declined",
+      "label": "Declined by the specialist",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "declined",
+          "title": "The specialist will not see the customer",
+          "kind": "task",
+          "role": "workshop-technician",
+          "due": "2d",
+          "escalate_to": "workshop-director",
+          "persons_only": true,
+          "context": ["record:workshop-service", "input", "booked"],
+          "instructions": "The specialist declined this referral. Close it; refer the customer again (a new referral) if they need one.",
+          "fields": [
+            {
+              "name": "notes",
+              "type": "text",
+              "required": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "report-received",
+      "label": "Report received",
+      "tone": "done"
+    },
+    {
+      "id": "cancelled",
+      "label": "Cancelled",
+      "tone": "ended"
+    }
+  ],
+  "edge": [
+    {
+      "id": "drafted",
+      "label": "Drafted",
+      "from": "drafting",
+      "to": "finalizing"
+    },
+    {
+      "id": "finalized",
+      "label": "Finalized",
+      "from": "finalizing",
+      "to": "signing"
+    },
+    {
+      "remark": "Signed: the referral is the order sent, with the signed letter on it, and the customer is told.",
+      "id": "send",
+      "label": "Send",
+      "from": "signing",
+      "to": "sent",
+      "do": [
+        {
+          "id": "timing",
+          "title": "Note the date of the referral",
+          "action": "workshop.clock-now"
+        },
+        {
+          "id": "file",
+          "title": "File the referral",
+          "action": "record.update",
+          "params": {
+            "set": {
+              "status": "active",
+              "intent": "order",
+              "priority": "{{input.urgency}}",
+              "authoredOn": "{{timing.now}}",
+              "requester": {
+                "reference": "Practitioner/{{sign.by}}"
+              },
+              "note": [
+                {
+                  "text": "{{finalize.letter}}"
+                },
+                {
+                  "text": "Sent with: {{finalize.attachments}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "remark": [
+            "Sent by fax when the specialist was named; a referral made from a visit note names only the specialty, and the",
+            "front desk finds the specialist and sends the signed letter itself (the booked work says so)."
+          ],
+          "id": "send",
+          "title": "Send to the specialist",
+          "when": "input.specialist != null and input.specialist != ''",
+          "action": "message.send",
+          "params": {
+            "channel": "fax",
+            "to": "{{input.specialist}}",
+            "subject": "Referral: {{input.specialty}}",
+            "body": [
+              "{{finalize.letter}}",
+              "",
+              "Enclosed: {{finalize.attachments}}"
+            ]
+          }
+        },
+        {
+          "id": "tell-customer",
+          "title": "Tell the customer",
+          "action": "message.send",
+          "params": {
+            "channel": "customer-portal",
+            "to": "{{run.subject}}",
+            "subject": "Your referral",
+            "body": "Your technician has referred you to {{input.specialty}}. Their office will contact you with an appointment."
+          }
+        }
+      ]
+    },
+    {
+      "id": "cancel",
+      "label": "Cancel",
+      "from": "signing",
+      "to": "cancelled",
+      "do": [
+        {
+          "id": "not-sent",
+          "title": "Close the referral (not sent)",
+          "action": "record.update",
+          "params": {
+            "set": {
+              "status": "revoked"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "booked",
+      "label": "Booked",
+      "from": "sent",
+      "to": "booked"
+    },
+    {
+      "id": "declined",
+      "label": "Will not see the customer",
+      "from": "sent",
+      "to": "declined"
+    },
+    {
+      "id": "report-filed",
+      "label": "Report filed",
+      "from": "booked",
+      "to": "report-received",
+      "do": [
+        {
+          "id": "completed",
+          "title": "Close the referral (report received)",
+          "action": "record.update",
+          "params": {
+            "set": {
+              "status": "completed"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "close",
+      "label": "Close",
+      "from": "declined",
+      "to": "cancelled",
+      "do": [
+        {
+          "id": "revoke",
+          "title": "Close the referral (declined)",
+          "action": "record.update",
+          "params": {
+            "set": {
+              "status": "revoked"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "on_cancel": [
+    {
+      "remark": "Its work cancelled, a referral not yet sent is revoked; one already sent stays sent (the specialist has it).",
+      "id": "revoke-unsent",
+      "title": "Close the referral (not sent)",
+      "when": "record.status == 'draft'",
+      "action": "record.update",
+      "params": {
+        "set": {
+          "status": "revoked"
+        }
+      }
+    }
+  ]
+}

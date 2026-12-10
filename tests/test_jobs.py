@@ -8,7 +8,7 @@ import pytest
 
 from conftest import M, item_for
 from nova import backends
-from test_clinic_records import LAB, _pat
+from workshop_shapes import LAB, _pat
 
 
 def _lab(hub, **more):

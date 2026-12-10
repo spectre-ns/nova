@@ -1,0 +1,75 @@
+{
+  "remark": "A part the customer says they take (over the counter, from another orderer).",
+  "id": "InstalledPart",
+  "key": "PART",
+  "label": "Installed part",
+  "plural": "Installed parts",
+  "data_class": "workshop-service",
+  "strict": true,
+  "date": "effectiveDateTime",
+  "active": "record.status in ['active', 'intended', 'on-hold']",
+  "order": 35,
+  "summary": "A part the customer says they take (over the counter, from another orderer).",
+  "part_of": "subject",
+  "field": [
+    {
+      "name": "status",
+      "type": "choice",
+      "choices": [
+        "active",
+        "completed",
+        "entered-in-error",
+        "intended",
+        "stopped",
+        "on-hold",
+        "unknown",
+        "not-taken"
+      ],
+      "required": true
+    },
+    {
+      "name": "medicationCodeableConcept",
+      "label": "Part",
+      "type": "object",
+      "required": true
+    },
+    {
+      "name": "subject",
+      "label": "Customer",
+      "type": "reference",
+      "target": ["Customer"],
+      "rel": "subject",
+      "required": true
+    },
+    {
+      "name": "effectiveDateTime",
+      "label": "Taken since",
+      "type": "datetime"
+    },
+    {
+      "name": "effectivePeriod",
+      "label": "Taking period",
+      "type": "object"
+    },
+    {
+      "name": "dateAsserted",
+      "label": "Recorded",
+      "type": "datetime"
+    },
+    {
+      "name": "informationSource",
+      "label": "Told by",
+      "type": "reference",
+      "target": ["Customer", "RelatedPerson", "Practitioner"],
+      "rel": "source"
+    },
+    {
+      "name": "dosage",
+      "type": "list"
+    },
+    {
+      "name": "note",
+      "type": "list"
+    }
+  ]
+}

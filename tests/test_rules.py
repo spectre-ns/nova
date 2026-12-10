@@ -1111,7 +1111,7 @@ def test_a_block_is_a_job_where_a_worker_runs_and_no_transaction_waits_on_its_en
     finished there is not known, so a person decides. With no worker (a command, a test) a block runs where it
     becomes ready, as it always did."""
     from nova import backends
-    from test_clinic_records import LAB
+    from workshop_shapes import LAB
     lab = M(hub, "lab-feed")
     inline = hub.engine.run(hub.engine.start(lab, "clinic-lab-result-review", record=_patient(hub), inputs=dict(LAB))["id"])
     assert inline["steps"]["check"]["state"] == "done" and not hub.jobs_async  # no worker: where it became ready

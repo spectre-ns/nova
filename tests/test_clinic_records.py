@@ -7,11 +7,7 @@ import pytest
 
 from nova.hub import Denied, Invalid
 from tests.conftest import M, item_for, quiet, run_all_local, run_of
-
-
-def _pat(hub, family="MacLeod"):
-    pat = next(p for p in hub.records.search("Patient", limit=None) if p["name"][0]["family"] == family)
-    return f"Patient/{pat['id']}"
+from tests.workshop_shapes import LAB, _pat  # noqa: F401  (also imported from here by other files, until they move)
 
 
 def _read(hub, ref):
@@ -183,7 +179,6 @@ def test_a_new_renewal_request_made_by_hand_starts_its_workflow(hub):
 
 
 # ------------------------------------------------------------------------------------------------ lab result review
-LAB = {"test": "Sodium", "value": "139", "unit": "mmol/L", "range": "135-145", "flag": "normal"}
 
 
 def _lab_obs(hub, pat, **extra):
