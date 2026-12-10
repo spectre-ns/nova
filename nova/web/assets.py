@@ -8210,29 +8210,61 @@ COLS_CSS = r"""
   .col-resizer:focus-visible::after,.col-resizer.dragging::after{left:3px;width:3px;background:var(--brand)}
   .col-resizer:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
   html.col-resizing,html.col-resizing *{cursor:col-resize!important;user-select:none!important;-webkit-user-select:none!important}
+  /* hiding a pane: a round button on the pane's edge (it follows the page down, under the top bar); a hidden pane stays as
+     a thin strip (--strip-w, the same number as ``S`` in COLS_BOOT) that holds the button to bring it back */
+  .pane-tab{display:block;position:absolute;top:0;bottom:0;width:24px;z-index:7;pointer-events:none;
+    left:calc(var(--side-w,240px) - 12px)}
+  .pane-tab[data-col=nav]{left:calc(var(--side-w,240px) + var(--nav-w,340px) - 12px)}
+  .pane-toggle{pointer-events:auto;position:sticky;top:68px;display:grid;place-items:center;width:24px;height:24px;padding:0;
+    border-radius:50%;border:1px solid var(--border-bold,var(--border));background:var(--raised,var(--bg));color:var(--subtle);
+    cursor:pointer;box-shadow:var(--shadow-raised);opacity:.75;transition:opacity .12s,background .12s,color .12s}
+  .pane-toggle:hover,.pane-toggle:focus-visible,.side:hover~.pane-tab[data-col=side] .pane-toggle,
+  .subnav:hover~.pane-tab[data-col=nav] .pane-toggle{opacity:1}
+  .pane-toggle:hover{background:var(--neutral);color:var(--fg)}
+  .pane-toggle:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+  .pane-toggle svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  html.side-hidden .pane-tab[data-col=side] svg,html.nav-hidden .pane-tab[data-col=nav] svg{transform:rotate(180deg)}
+  html.side-hidden .side,html.nav-hidden .subnav{overflow:hidden;padding:0}
+  html.side-hidden .side>*,html.nav-hidden .subnav>*{display:none}
+  html.side-hidden .col-resizer[data-col=side],html.nav-hidden .col-resizer[data-col=nav]{display:none}
+  html.side-hidden .pane-tab[data-col=side]{left:2px}
+  html.nav-hidden .pane-tab[data-col=nav]{left:calc(var(--side-w,240px) + 2px)}
+  /* the sidebar's button sits on its border: the navigator's, on the strip beside it, goes lower, not on top of it */
+  html.nav-hidden:not(.side-hidden) .pane-tab[data-col=nav] .pane-toggle{top:104px}
 }
+@media (max-width:900px){.pane-tab{display:none}}
 """
 CSS = CSS + COLS_CSS
 
 COLS_BOOT = r"""(function(){
 var P=(window.NovaPrefix&&window.NovaPrefix.prefix)||"",root=document.documentElement,HAS_NAV=@HASNAV@;
-var D={side:{def:240,min:180,max:480,v:"--side-w"},nav:{def:340,min:160,max:640,v:"--nav-w"}},CONTENT=360;
+var D={side:{def:240,min:180,max:480,v:"--side-w"},nav:{def:340,min:160,max:640,v:"--nav-w"}},CONTENT=360,S=28;
 function key(c){return"nova.cols."+(P||"/")+"."+c}
 function get(c){try{var n=parseInt(localStorage.getItem(key(c)),10);return n>0?n:D[c].def}catch(e){return D[c].def}}
 function put(c,n){try{if(n===D[c].def)localStorage.removeItem(key(c));else localStorage.setItem(key(c),String(n))}catch(e){}}
+function got(c){try{return localStorage.getItem(key(c)+".hidden")==="1"}catch(e){return false}}
 function cl(c,n,max){return Math.max(D[c].min,Math.min(max==null?D[c].max:Math.min(D[c].max,max),Math.round(n)))}
 function room(){return(root.clientWidth||innerWidth)-CONTENT}
-var want={side:get("side"),nav:get("nav")},now={};
+var want={side:get("side"),nav:get("nav")},now={},hid={side:got("side"),nav:HAS_NAV&&got("nav")};
+function eff(c){return hid[c]?S:now[c]}
 function fit(){
-  now.nav=HAS_NAV?cl("nav",want.nav,room()-D.side.min):want.nav;
-  now.side=cl("side",want.side,room()-(HAS_NAV?now.nav:0));
-  if(HAS_NAV)now.nav=cl("nav",want.nav,room()-now.side);
-  root.style.setProperty(D.side.v,now.side+"px");
-  root.style.setProperty(D.nav.v,now.nav+"px");
+  now.nav=HAS_NAV?cl("nav",want.nav,room()-(hid.side?S:D.side.min)):want.nav;
+  now.side=cl("side",want.side,room()-(HAS_NAV?eff("nav"):0));
+  if(HAS_NAV)now.nav=cl("nav",want.nav,room()-eff("side"));
+  root.style.setProperty(D.side.v,eff("side")+"px");
+  root.style.setProperty(D.nav.v,eff("nav")+"px");
+  root.classList.toggle("side-hidden",hid.side);
+  root.classList.toggle("nav-hidden",hid.nav);
 }
-function maxOf(c){return c==="side"?Math.min(D.side.max,Math.max(D.side.min,room()-(HAS_NAV?now.nav:0))):
-  Math.min(D.nav.max,Math.max(D.nav.min,room()-now.side))}
-window.NovaCols={D:D,want:want,now:now,fit:fit,put:put,maxOf:maxOf,hasNav:HAS_NAV};
+function hide(c,v){
+  if(c==="nav"&&!HAS_NAV)return;
+  hid[c]=!!v;
+  try{if(v)localStorage.setItem(key(c)+".hidden","1");else localStorage.removeItem(key(c)+".hidden")}catch(e){}
+  fit();
+}
+function maxOf(c){return c==="side"?Math.min(D.side.max,Math.max(D.side.min,room()-(HAS_NAV?eff("nav"):0))):
+  Math.min(D.nav.max,Math.max(D.nav.min,room()-eff("side")))}
+window.NovaCols={D:D,want:want,now:now,hid:hid,eff:eff,hide:hide,fit:fit,put:put,maxOf:maxOf,hasNav:HAS_NAV};
 fit();
 })();"""
 
@@ -8270,7 +8302,7 @@ COLS_JS = r"""
     h.addEventListener("pointermove", (ev) => {
       if (!h.hasPointerCapture(ev.pointerId)) return;
       const x = ev.clientX - origin(h);
-      set(c, c === "side" ? x : x - C.now.side, false);
+      set(c, c === "side" ? x : x - C.eff("side"), false);
     });
     const end = (ev) => {
       if (!h.classList.contains("dragging")) return;
@@ -8298,6 +8330,34 @@ COLS_JS = r"""
   });
   window.addEventListener("resize", show);
   show();
+})();
+// Hiding a pane: the round button on its edge (and, for the sidebar, the "[" key). The state is saved the way the widths are
+// (NovaCols, in the page before the shell is drawn), so the next page is drawn that way from its first paint.
+(function () {
+  const C = window.NovaCols;
+  const buttons = document.querySelectorAll(".pane-toggle");
+  if (!C || !buttons.length) return;
+  const narrow = window.matchMedia("(max-width:900px)");
+  const name = { side: "sidebar", nav: "navigator" };
+  function sync() {
+    buttons.forEach((b) => {
+      const c = b.dataset.col, hidden = !!C.hid[c];
+      const say = (hidden ? "Show the " : "Hide the ") + name[c] + (c === "side" ? " ([)" : "");
+      b.setAttribute("aria-expanded", String(!hidden));
+      b.setAttribute("aria-label", (hidden ? "Show the " : "Hide the ") + name[c]);
+      b.setAttribute("title", say);
+    });
+  }
+  function toggle(c) { C.hide(c, !C.hid[c]); sync(); }
+  buttons.forEach((b) => b.addEventListener("click", () => toggle(b.dataset.col)));
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key !== "[" || ev.ctrlKey || ev.metaKey || ev.altKey || ev.defaultPrevented || narrow.matches) return;
+    const t = ev.target;
+    if (t && t.closest && t.closest("input,textarea,select,[contenteditable],[role=textbox],.cm-editor,.ProseMirror")) return;
+    ev.preventDefault();
+    toggle("side");
+  });
+  sync();
 })();
 """
 JS = JS + COLS_JS

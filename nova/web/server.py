@@ -923,8 +923,17 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                  + ('<div class="col-resizer" data-col="nav" role="separator" aria-orientation="vertical" '
                     'aria-label="Resize the navigator" aria-valuenow="340" aria-valuemin="160" aria-valuemax="640" tabindex="0"></div>'
                     if subnav else ""))
+        chev = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>'
+        tabs = ('<div class="pane-tab" data-col="side"><button type="button" class="pane-toggle" data-col="side" '
+                'aria-label="Hide the sidebar" title="Hide the sidebar ([)" aria-expanded="true" aria-controls="side" '
+                f'aria-keyshortcuts="[">{chev}</button></div>'
+                + ('<div class="pane-tab" data-col="nav"><button type="button" class="pane-toggle" data-col="nav" '
+                   'aria-label="Hide the navigator" title="Hide the navigator" aria-expanded="true" aria-controls="subnav">'
+                   f'{chev}</button></div>' if subnav else ""))
+        if subnav.startswith("<nav "):   # the navigator's id, at the end of its tag: what the button controls
+            subnav = subnav.replace(">", ' id="subnav">', 1)
         boot = "<script>" + COLS_BOOT.replace("@HASNAV@", "true" if subnav else "false") + "</script>"
-        return (f'{head}{top}{boot}<div class="{shell}">{side}{subnav}{grips}'
+        return (f'{head}{top}{boot}<div class="{shell}">{side}{subnav}{grips}{tabs}'
                 f'<main id="main" tabindex="-1"{" class=bleed" if bleed else ""}>{page}</main></div>'
                 f'{self.chat_dock(me) if dock else ""}</body></html>')
 
