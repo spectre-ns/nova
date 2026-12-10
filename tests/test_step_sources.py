@@ -179,7 +179,7 @@ def test_every_analyst_drafting_step_is_given_the_two_tools_for_the_person_it_is
 
 def test_a_fresh_demo_has_no_documents_and_the_analyst_says_so_and_cites_nothing(firm):
     h = firm
-    assert not h.records.search("Document", limit=None)
+    assert not [d for d in h.records.search("Document", limit=None) if d.get("status") == "released"]   # none in force (the firm's one document is a draft)
     run, item = analyst_item(h)
     run_all_local(h, log=quiet)
     answer = h.db.items.get(item)["output"]

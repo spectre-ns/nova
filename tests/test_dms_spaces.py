@@ -306,8 +306,8 @@ def test_the_navigator_beside_a_record_draws_the_same_tree_as_the_outline_with_t
     assert f'href="/records/DocumentFolder/new?owned_by={bref}" data-modal' in nav
 
 
-def test_the_way_up_from_a_folder_at_the_top_of_its_space_reaches_the_space(wiki):
-    hub = wiki
+def test_the_way_up_from_a_folder_at_the_top_of_its_space_reaches_the_space(dms):
+    hub = dms
     rana = M(hub, "rana")
     space = _space(hub, "Breadcrumbs")
     sref = f"DocumentSpace/{space['id']}"

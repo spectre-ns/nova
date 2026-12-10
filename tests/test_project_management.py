@@ -52,7 +52,7 @@ def test_the_overlay_stands_on_the_base_organization_with_the_modules_it_require
     assert p.base == "base" and p.requires == ["project-management", "dms", "crm"]
     assert [m.id for m in p.modules] == ["project-management", "dms", "crm"]
     assert [c.id for c in p.connectors] == ["github"] and set(p.connector_settings) == {"github"}  # from outside, not a module
-    assert p.requires_version == {"project-management": "15", "dms": "11", "crm": "14"}
+    assert p.requires_version == {"project-management": "16", "dms": "18", "crm": "14"}
     assert p.id == OVERLAY and p.organization["name"] == "OpenTeams" and p.organization["timezone"] == "America/Toronto"
     assert p.subject["type"] == "Client" and p.organization["escalation_role"] == "director"
     # the company's own roles and grants, with two more, each read-only: the researcher's (the work
@@ -77,9 +77,9 @@ def test_the_overlay_stands_on_the_base_organization_with_the_modules_it_require
     assert all(a["sponsor"] in {m["id"] for m in people} for a in agents)
     assert all("model" not in a["profile"] for a in works) and only_project_roles(works)
     (web,) = [a for a in agents if a["id"] == "projects-researcher"]
-    assert web["profile"]["model"] == "anthropic/claude-opus-5-5" and sorted(web["roles"]) == ["project-management-researcher", "projects-researcher"]
+    assert web["profile"]["model"] == "anthropic/claude-opus-5-5" and web["roles"] == ["projects-researcher"]
     # the researcher has internet access and so no direct writes (no agent here has them); the reviewer reads
-    assert "direct_writes" not in web["profile"] and web["profile"]["skills"] == ["projects-researcher", "project-management-research"]
+    assert "direct_writes" not in web["profile"] and web["profile"]["skills"] == ["projects-researcher"]
     assert not [a for a in agents if a["profile"].get("direct_writes")]
     (reviewer,) = [a for a in agents if a["id"] == "pr-reviewer"]
     assert reviewer["roles"] == ["pr-reviewer", "github-reviewer"] and "direct_writes" not in reviewer["profile"]

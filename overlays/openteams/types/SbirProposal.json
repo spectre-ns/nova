@@ -1,11 +1,11 @@
 {
   "remark": [
-    "A proposal for one solicitation topic (an SBIR or STTR one, for instance) the lead picked from a batch, a page in the wiki tree under that batch. Its application is",
+    "A proposal for one solicitation topic (an SBIR or STTR one, for instance) the lead picked from a batch, a page in the document tree under that batch. Its application is",
     "drafted by the analyst agent, kept by its SME as the page's own body, reviewed by the SME and a manager, submitted to the",
     "agency and closed by the agency's answer, or withdrawn. Its status is where the proposal's own workflow, openteams-sbir-proposal, has it. The",
     "topic's words are copied from the batch's row as they were read: written by a stranger, shown to people, and to an agent only",
     "through the overlay's provider. Its class is sbir, so a reader who may not read the sbir class sees it nowhere in the tree.",
-    "extends: a kind of Page, not of WikiPage: it keeps its own class, states and workflow",
+    "extends: a kind of Page: it keeps its own class, states and workflow",
     "owner: the batch it was picked from owns it; it sits under it",
     "parent: it sits under the batch it was picked from"
   ],
@@ -29,7 +29,7 @@
     "keeper": "sme"
   },
   "navigator": {
-    "remark": "hide: its own states only: the wiki gives the tops",
+    "remark": "hide: its own states only: the document spaces give the tops",
     "hide": ["withdrawn"]
   },
   "check": [

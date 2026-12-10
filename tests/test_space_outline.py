@@ -188,8 +188,8 @@ def test_a_folder_in_a_space_does_not_list_its_children_in_its_body_and_the_two_
     assert "--nav-w,340px" in COLS_CSS and "def:340" in COLS_BOOT
 
 
-def test_a_tree_types_page_is_its_record_pages_layout_with_the_content_pane_empty(wiki, server):
-    hub = wiki
+def test_a_tree_types_page_is_its_record_pages_layout_with_the_content_pane_empty(dms, server):
+    hub = dms
     space, other, procedures, nested, doc, top = _tree(hub)
     page = _page(server, hub, "rana", "/records/DocumentSpace")
     record = _page(server, hub, "rana", f"/records/{ref_of(space)}")

@@ -278,7 +278,7 @@ def collect(hub, now) -> dict:
 def act_open_batch(engine, run, step, params, actor):
     """``openteams.sbir-open-batch``: the monthly workflow's one automation. Makes this month's batch ("SBIR topics: December 2026", the organization's ``name`` first, keeper:
     the lead the organization's settings name, when they hold the lead role; else whoever started the run, when that is a lead; else a
-    lead) in the organization's SBIR space (a wiki space found by its name or key, or made when it is not there), and does
+    lead) in the organization's SBIR space (a document space found by its name or key, or made when it is not there), and does
     nothing when the month already has one. The batch's own workflow starts with it, and the clock's collection fills it."""
     hub, cf = engine.hub, _lb().config
     cfg = cf.settings(hub)

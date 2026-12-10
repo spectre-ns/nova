@@ -78,9 +78,10 @@
     "requires_core": "1.22",
     "id": "dms",
     "name": "Document control",
-    "version": "17",
+    "version": "18",
     "replaces": ["dms-review"],
     "changes": [
+      "18: the wiki module is gone, and the words that named it are out of this module (wording only): a document is linked by [[SOP-014]] in any formatted text, and its parent is a folder, never another kind of page. No stored data changes.",
       "17: a new action, dms.make-package, makes a document package from a released template from any workflow's edge, with its template, place, holder, title and the record fields it writes given as params (template, into, make_folders, keeper, title, link, note) instead of decided in code. The place is a space, a folder or a path such as SBIR documents/Proposals; a folder of the path that is not there is made only with make_folders; the holder may be a list tried in order. It never fails the workflow: what stops it is said in a note on the record. It leaves a package a record already names alone and finds one of the same template, title and place. Use this template is as it was. No stored data changes.",
       "16: a draft that was never released can be discarded (Discard draft): its keeper or a document controller says why, and it is put aside: locked, out of the tree, the navigator and a package's contents and counts, and not made again from a template. It stays on record and opens by its link. A document that was released once is superseded instead, never discarded.",
       "15: new kinds of folder, Template and Document package. A template is a folder of documents released as one by a document controller who wrote none of it, revised in place like a document, and used to make a new document package (Use this template) from its last released revision; a folder can be made a template (Make a template from this folder) and is left as it was. What is made is new documents, each saying what it was made from, with no document number. A document package is approved once and releases every document in it together.",

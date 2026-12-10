@@ -11,7 +11,7 @@ The organization's table, as an overlay sets it::
     keywords = ["open-source", "python", "machine learning"]   # a topic must name one of them; empty: every topic
     max_topics = 30                                   # the most a batch holds
     lead = "priya"                                    # the member who leads each month's review (a person who holds sbir-lead)
-    space = "SBIR opportunities"                      # the wiki page (title or key) each month's batch goes under; made, published, when not there
+    space = "SBIR documents"                          # the document space (name or key) each month's batch goes in, and its packages are kept in; made when not there
 
 Nothing here reads the network or the database beyond ``hub.organization``."""
 
@@ -23,7 +23,7 @@ DEFAULT_API = "https://api.www.sbir.gov/public/api"
 MAX_TOPICS = 200            # the topics table holds at most this many rows
 DEFAULT_TOPICS = 30
 NAME = "SBIR"               # begins each batch's title, when the setting names none
-SPACE = "{name} opportunities"   # the wiki page the batches sit under, when the organization names none
+SPACE = "{name} documents"   # the document space the batches sit in, when the organization names none
 PAGE_ROWS = 25              # solicitations asked for at a time (the API allows up to 50)
 MIN_ROWS = 5
 MAX_PAGES = 40              # pages read for one agency: a loop that never ends is no month's work

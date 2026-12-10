@@ -1,10 +1,10 @@
 # SBIR in the openteams overlay
 
-The openteams overlay (`overlays/openteams`) is for now the wiki, its SBIR work and the agencies the topics come from, and nothing else (project management, document control, relationships and the github connector were left out of it; the tests keep the organization with them in `tests/packs/openteams-full`). It runs its SBIR work itself, on top of the wiki module: it checks the US
+The openteams overlay (`overlays/openteams`) is for now document control, its SBIR work and the agencies the topics come from, and nothing else (project management, relationships and the github connector were left out of it; the tests keep the organization with them in `tests/packs/openteams-full`). It runs its SBIR work itself, on top of the document control module: it checks the US
 government's open SBIR and STTR solicitations once a month, has an analyst agent measure each new topic against what the
 company has already done, and walks the topics a person picks through proposal, review and submission to the agency's
 answer. It is the overlay's own: its types, workflows, skills, views, roles, data class and code are files of the overlay
-(`types/`, `workflows/`, `skills/`, `views/`, `scripts/`, `pack.json`), not a module's, and the overlay requires the wiki
+(`types/`, `workflows/`, `skills/`, `views/`, `scripts/`, `pack.json`), not a module's, and the overlay requires document control (`dms`)
 and nothing else for it. Another organization that wants the same copies the files into its own overlay and changes the
 settings. The code is the overlay's `scripts/sbir_*.py`, held to the same review as a module's (docs/overlays.md, "Code of
 its own: `scripts/`"); the three `openteams-sbir-` workflows are the organization's, changed through change control.
@@ -13,21 +13,22 @@ its own: `scripts/`"); the three `openteams-sbir-` workflows are the organizatio
 
 | What | Is |
 |---|---|
-| SBIR batch (`SbirBatch`, key `SBIRB`), a kind of the core's `Page`, owned by a wiki space or wiki page | "SBIR topics: December 2026": one month's new topics (a table, one row a topic), who leads the review, the page itself (the kept review, ending with the table where the topics are assigned) and how the month ended. Collecting topics, Waiting for the export, Being reviewed, Being redrafted, Assigning topics, Closed |
+| SBIR batch (`SbirBatch`, key `SBIRB`), a kind of the core's `Page`, owned by a document space or a document folder | "SBIR topics: December 2026": one month's new topics (a table, one row a topic), who leads the review, the page itself (the kept review, ending with the table where the topics are assigned) and how the month ended. Collecting topics, Waiting for the export, Being reviewed, Being redrafted, Assigning topics, Closed |
 | SBIR proposal (`SbirProposal`, key `SBIR`), a kind of `Page`, owned by its batch | The proposal for one topic, a page under its batch: its SME, the application (its own body), its manager, when it was submitted and the agency's answer. Drafting, Being redrafted, SME review, Management review, Submitted, then Selected for award, Not selected or Withdrawn |
 | `openteams-sbir-monthly` | The clock opens the month's batch on the first (a lead may also start it by hand; a second batch in a month is refused, in words) |
 | `openteams-sbir-batch` | Collecting, the analyst's review, the lead keeping it, the lead assigning the topics on the batch's page and accepting the batch (a proposal for each assigned topic) or rejecting it |
 | `openteams-sbir-proposal` | The analyst's application draft, the SME keeping it on the proposal's page, SME review, management review (send back with a note that becomes a comment, or submit), the agency's answer, withdrawal |
 | `sbir-lead`, `sbir-manager`, `sbir-sme` | The people's roles. They read and write the class `sbir`; give them to people only |
-| `sbir-analyst`, `openteams-sbir-review`, `openteams-sbir-application` | The agent's role and skills. The role reads the wiki and nothing of a batch or a proposal |
+| `sbir-analyst`, `openteams-sbir-review`, `openteams-sbir-application` | The agent's role and skills. The role reads the controlled documents and nothing of a batch or a proposal |
 | `openteams-sbir-batches`, `openteams-sbir-proposals` | The views of each |
 | Agency (`Agency`, key `AGY`), a kind of the core's `Subject` | The agency a solicitation comes from (name; code: DOE, NSF, NASA), the one thing the organization's work is about, as every organization names one. The demo makes one for each code `organization.sbir.agencies` lists, and a proposal links to its agency (`agency_record`) when its topic's agency matches one by name or code, and leaves it blank when none does |
 
-The batch and each proposal are kinds of `Page`, not of `WikiPage` (a type under another keeps its parent's class, states
-and workflow, and these keep their own): they sit in the wiki's tree beside wiki pages and link to them by title, and the
-wiki's owners are said on them (`"owner": ["WikiSpace", "WikiPage"]` on a batch, `"owner": "SbirBatch"` on a proposal).
-Everyone who reads the wiki sees the SBIR space; only someone who may read the class `sbir` (the lead, managers and SMEs)
-sees the batches and proposals in it, in the tree, in a search, in a title link or by key.
+The batch and each proposal are kinds of `Page` with their own class, states and workflow: they sit in the document spaces'
+tree beside folders and documents (the navigator draws them there) and link to them by title, and the document spaces' owners
+are said on them (`"owner": ["DocumentSpace", "DocumentFolder"]` on a batch, `"owner": "SbirBatch"` on a proposal). A batch is
+at the top of the SBIR document space, and its proposals are under it. Everyone who reads documents sees the SBIR document
+space; only someone who may read the class `sbir` (the lead, managers and SMEs) sees the batches and proposals in it, in the
+tree, in a search, in a title link or by key.
 
 ## Settings: `organization.sbir`
 
@@ -43,13 +44,13 @@ sees the batches and proposals in it, in the tree, in a search, in a title link 
       "keywords": ["open-source", "python", "machine learning"],
       "max_topics": 30,
       "lead": "priya",
-      "space": "SBIR opportunities"
+      "space": "SBIR documents"
     }
   }
 }
 ```
 
-- `name` begins each batch's title; `space` is a wiki space (name or key) each month's batch goes in, made when it is not there.
+- `name` begins each batch's title; `space` is the document space (name or key) each month's batch goes in, made when it is not there; it is the space the batches' packages are kept in (`SBIR documents` is what the workflows' `into` names).
 - Document packages are not a setting. The start edge of `openteams-sbir-batch` and of `openteams-sbir-proposal` runs the document control
   module's `dms.make-package` with params that say what is made, where and for whom: the batch's from the Template "SBIR monthly batch" into
   `SBIR documents/Monthly reviews`, held by the batch's keeper; the proposal's from "SBIR proposal template" into `SBIR documents/Proposals`,
@@ -86,7 +87,7 @@ other, only addresses the solicitations gave, only documents it found (and, for 
 
 What the company has done (its capability statements, past performance, past proposals, capture material, CVs, templates and
 guidance) is its controlled documents, the ones a person loaded into the dms module and released. The overlay requires `dms`.
-There is no wiki page, no demo text and no setting that stands in for them. The analyst's drafting steps (the month's review
+There is no page, no demo text and no setting that stands in for them. The analyst's drafting steps (the month's review
 and the redraft in the batch workflow, the application and its redraft in the proposal workflow) name
 `"sources": ["type:Document@in_use"]`: only the controlled documents that are released and in force, never a draft, one in
 review or a superseded one. The analyst searches them for each topic with `sources_search` and reads more of one with
@@ -115,9 +116,9 @@ of a withdrawal and why.
 
 ## The demo
 
-`nova init --overlay openteams --demo` makes the SBIR space and the agencies (`scripts/sbir_demo.py`, last of the demo), and no company
+`nova init --overlay openteams --demo` makes the SBIR document space (with its folders Monthly reviews and Proposals) and the agencies (`scripts/sbir_demo.py`, last of the demo), and no company
 material. It makes no batch: the lead (Priya)
-starts the month's from the SBIR space, and it runs as a real month does, collected from the stand-in. It needs
+starts the month's, and it runs as a real month does, collected from the stand-in. It needs
 `NOVA_ALLOW_EXTERNAL_MODELS=1` and the key in the server's environment only for the analyst to answer; the demo builds
 without them.
 

@@ -35,12 +35,9 @@ def web(team):
 
 
 HOME = {"id": "test-pages-home", "title": "Pages", "widget": [
-    {"kind": "tree", "title": "Folders and documents", "type": "DocumentFolder", "every_kind": True,
-     "where": "record.status != 'archived'", "columns": ["status"]},
-    {"kind": "table", "title": "Recently changed", "type": "DocumentFolder", "every_kind": True,
-     "where": "record.status != 'archived'", "limit": 10,
-     "columns": [{"label": "Page", "path": "title"}, {"label": "Status", "path": "status"},
-                 {"label": "Changed", "path": "meta.lastUpdated"}]}]}
+    {"kind": "tree", "title": "Folders and documents", "type": "DocumentFolder", "every_kind": True},
+    {"kind": "table", "title": "Recently changed", "type": "DocumentFolder", "every_kind": True, "limit": 10,
+     "columns": [{"label": "Page", "path": "title"}, {"label": "Changed", "path": "meta.lastUpdated"}]}]}
 
 
 def home(h):
@@ -85,7 +82,8 @@ def test_a_type_s_own_search_finds_every_kind_of_page_the_reader_may_read(team, 
     got = call(web, "GET", "/records/DocumentFolder?q=Handling", other)[1]
     assert "/records/Document/" not in got and "Handling client data" not in got
     # the list as it was without words: folders only, as the type's own list
-    assert "Handling client data" not in call(web, "GET", "/records/DocumentFolder", tok)[1]
+    listed = call(web, "GET", "/records/DocumentFolder?as=list", tok)[1]
+    assert "Handling client data" not in listed[listed.index('<main id="main"'):]   # the navigator beside it holds the whole tree
 
 
 def test_every_kind_is_for_a_widget_of_records_of_a_type_in_a_tree_of_kinds(team):

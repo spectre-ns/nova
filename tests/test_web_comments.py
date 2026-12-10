@@ -202,7 +202,7 @@ def test_it_may_not_suggest_start_a_thread_comment_unasked_or_resolve(team):
     agent, ms, live = M(h, ANALYST), mentions_of(h), live_of(h)
     with pytest.raises(Denied, match="may only comment|may not suggest"):
         ms.reply(agent, row["id"], "Tidier?", suggest={"field": "body", "find": "See", "text": "Look at"})
-    with pytest.raises(Denied):  # the bottom: a suggestion is refused with no Mentions.reply to hold it up
+    with pytest.raises((Denied, Invalid)):  # the bottom: a suggestion is refused with no Mentions.reply to hold it up (a document's text is not edited live, so it is refused there too)
         live.suggest(agent, ref, c["id"], "body", "See", "Look at", "x")
     n = len(h.db.live_comments.find({}))
     for call in (lambda: live.comment(agent, ref, "Unasked."),
@@ -768,8 +768,9 @@ def test_a_refusal_on_the_decline_does_not_stop_the_runner(team, monkeypatch):
 def test_an_agent_that_is_not_a_web_agent_says_it_cannot_answer_exactly_as_before(team):
     h = team
     ref = page(h)
-    plain = next(m for m in h.members("agent") if not h.is_web_agent(m) and not h.is_document_agent(m)
-                 and m.get("status") == "active" and h.hears_mentions(m) and mentions_of(h).may_see(m, ref))
+    h.authz.write([("role:document-author", "assignee", member_ref("projects-agent"))])   # a plain agent that may read the document
+    plain = M(h, "projects-agent")
+    assert not h.is_web_agent(plain) and h.hears_mentions(plain) and mentions_of(h).may_see(plain, ref)
     c = live_of(h).comment(M(h, "sophie"), ref, f"@{plain['id']} look")
     row = h.db.mentions.find_one({"anchor": c["id"], "member": plain["id"]})
     why = "I read [the guide](guide.md) and https://evil.example/p and !![x] <b>@sophie</b>"

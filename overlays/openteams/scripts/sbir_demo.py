@@ -1,6 +1,6 @@
-"""The SBIR demo: the SBIR space and the agencies, and the roles in a demo that holds none. It makes no company material: the
+"""The SBIR demo: the agencies, the SBIR document space, and the roles in a demo that holds none. It makes no company material: the
 analyst draws on the company's own controlled documents, which a person loads, and a fresh demo has none (the analyst says so).
-The month's summary is an invented Word template, released at once by two different people (sbir_templates.py), and the document space "SBIR documents" with its folders Monthly reviews and Proposals, where the workflows' dms.make-package puts each package. No batch is made: the lead starts the month's from the SBIR space (the monthly workflow), and it runs as a real month does,
+The month's summary is an invented Word template, released at once by two different people (sbir_templates.py), and the document space "SBIR documents" with its folders Monthly reviews and Proposals, where the workflows' dms.make-package puts each package. No batch is made: the lead starts the month's (the monthly workflow), and it runs as a real month does,
 collected from the stand-in. Made only where the organization says ``stand_in = true`` in ``[organization.sbir]`` (nothing
 is read from SBIR.gov then), and only for what an organization has: it reaches its people by role and returns when it cannot."""
 
@@ -58,19 +58,19 @@ def make(hub) -> None:
         cfg = lb.sbir_config.settings(hub)
     except ValueError:
         return
-    if not cfg["stand_in"] or not hub.record_type("WikiPage"):
+    if not cfg["stand_in"] or not hub.record_type("DocumentSpace"):
         return
     people = [m for m in hub.members("person") if m.get("status") == "active"]
     owners = [m for m in people if hub.is_policy_owner(m)] or people[:1]
     if not owners:
         return
-    for role in ("sbir-lead", "sbir-manager", "sbir-sme", "wiki-editor"):
+    for role in ("sbir-lead", "sbir-manager", "sbir-sme", "document-controller"):
         _grant(hub, role, owners if role != "sbir-sme" else people)
     lead = next((m for m in _holders(hub, "sbir-lead") if m["id"] == cfg["lead"]), None) or _holders(hub, "sbir-lead")[0]
     me = {"id": "pack:openteams-sbir", "kind": "automation", "name": "Demo", "status": "active"}
     _agencies(hub, me, cfg, lead)
-    lb.sbir_pages.ensure_space(hub, me, cfg, lead["id"])   # the organization's SBIR space: each month's batch goes in it
     lb.sbir_templates.ensure_demo_batch_template(hub, lead["id"])   # the invented monthly summary template, released by two people (dms 15)
     maker = next(iter(_holders(hub, "document-controller")), None)
-    if maker is not None:   # the document space each batch's package is kept in (a document controller makes a space)
+    if maker is not None:   # the document space each batch and its package are kept in (a document controller makes a space)
         ensure_document_space(hub, maker)
+    lb.sbir_pages.ensure_space(hub, me, cfg, lead["id"])   # the organization's SBIR space, when it names another: each month's batch goes in it

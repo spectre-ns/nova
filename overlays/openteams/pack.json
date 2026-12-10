@@ -1,6 +1,6 @@
 {
   "base": "base",
-  "requires": ["wiki>=14", "dms>=17"],
+  "requires": ["dms>=18"],
   "leave_out": {
     "remark": [
       "What this organization does not run of the modules it uses: never installed (not active, not offered, started by nothing),",
@@ -57,7 +57,7 @@
       ],
       "max_topics": 30,
       "lead": "priya",
-      "space": "SBIR opportunities"
+      "space": "SBIR documents"
     }
   },
   "internet": {
@@ -94,7 +94,7 @@
     {
       "id": "sbir-analyst",
       "name": "SBIR analyst",
-      "description": "For the agent that drafts a month's review and an application. It reads the company's released controlled documents (its capability statements, past performance, past proposals and the like, searched through the step's sources, as the person the step is for may read them) and the wiki, and, through the overlay's provider, a topic's words framed as untrusted; it reads no batch or proposal record and writes nothing: a person reads each draft and decides. Give it only to an agent that is listed in [internet] agents (a role whose steps read an OUTSIDE provider's words may be held only by a web agent: nova/web_access.py plain_role_problems), never to a person's account. [internet.only] limits its tools to fetch: it cannot search with words from the company's documents."
+      "description": "For the agent that drafts a month's review and an application. It reads the company's released controlled documents (its capability statements, past performance, past proposals and the like, searched through the step's sources, as the person the step is for may read them) and, through the overlay's provider, a topic's words framed as untrusted; it reads no batch or proposal record and writes nothing: a person reads each draft and decides. Give it only to an agent that is listed in [internet] agents (a role whose steps read an OUTSIDE provider's words may be held only by a web agent: nova/web_access.py plain_role_problems), never to a person's account. [internet.only] limits its tools to fetch: it cannot search with words from the company's documents."
     }
   ],
   "grants": {
@@ -116,8 +116,8 @@
       "write": ["sbir"]
     },
     "sbir-analyst": {
-      "remark": "documents: the company's own controlled documents, which it draws on for what the company has done (the dms grants give `everyone` the documents, and `everyone` is for people: an agent reads them only through a grant like this one). It is shown only the released ones, as the person its step is for may read them (the steps' sources). wiki: the pages its comments answer",
-      "read": ["wiki", "documents"]
+      "remark": "documents: the company's own controlled documents, which it draws on for what the company has done (the dms grants give `everyone` the documents, and `everyone` is for people: an agent reads them only through a grant like this one). It is shown only the released ones, as the person its step is for may read them (the steps' sources)",
+      "read": ["documents"]
     }
   },
   "members": [
@@ -125,44 +125,44 @@
       "id": "sophie",
       "name": "Sophie Tremblay",
       "title": "Managing director",
-      "roles": ["director", "wiki-owner", "sbir-manager"],
+      "roles": ["director", "sbir-manager"],
       "owner": true
     },
     {
       "id": "ethan",
       "name": "Ethan Bouchard",
       "title": "Senior engineer",
-      "roles": ["wiki-editor", "sbir-sme", "document-author", "document-controller"]
+      "roles": ["sbir-sme", "document-author", "document-controller"]
     },
     {
       "id": "chloe",
       "name": "Chloe Campbell",
       "title": "Engineer",
-      "roles": ["wiki-editor", "sbir-sme"]
+      "roles": ["sbir-sme"]
     },
     {
       "id": "noah",
       "name": "Noah Wilson",
       "title": "Engineer",
-      "roles": ["wiki-editor", "sbir-sme"]
+      "roles": ["sbir-sme"]
     },
     {
       "id": "hannah",
       "name": "Hannah Roy",
       "title": "Engineer",
-      "roles": ["wiki-editor", "sbir-sme"]
+      "roles": ["sbir-sme"]
     },
     {
       "id": "daniel",
       "name": "Daniel MacDonald",
       "title": "Director of delivery",
-      "roles": ["director", "wiki-owner", "wiki-editor", "sbir-manager"]
+      "roles": ["director", "sbir-manager"]
     },
     {
       "id": "priya",
       "name": "Priya Singh",
       "title": "Engagement lead",
-      "roles": ["wiki-editor", "sbir-lead", "document-author", "document-controller"]
+      "roles": ["sbir-lead", "document-author", "document-controller"]
     },
     {
       "id": "sbir-analyst",

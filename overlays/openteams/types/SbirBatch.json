@@ -1,20 +1,19 @@
 {
   "remark": [
-    "One month's batch of new solicitation topics (SBIR and STTR ones, for instance), a page in the wiki tree, owned by the organization's SBIR space ([organization.sbir] space, a",
-    "wiki space) or by a wiki page it sits under.",
+    "One month's batch of new solicitation topics (SBIR and STTR ones, for instance), a page in the document tree, owned by the organization's SBIR document space ([organization.sbir] space)",
+    "or by a document folder of it.",
     "The batch is made by the monthly workflow (openteams-sbir-monthly), filled by the clock's collection (or from an export a person",
     "attaches), reviewed by the analyst agent and the lead, and closed once the lead has assigned the topics to pursue on the",
     "batch's own page (an @person in each topic's Assignee; each is a proposal of its own) and accepted the batch, or rejected it.",
     "Its status is where the batch's own workflow, openteams-sbir-batch, has it. Every word a solicitation says in it is written by a",
     "stranger: people read it, an agent is only ever shown it through the overlay's provider. Its class is sbir, so a reader who",
     "may not read the sbir class sees it nowhere in the tree.",
-    "extends: a page in the wiki tree, with its own class, key, statuses and workflow (a kind of Page, not of WikiPage: a",
-    "batch keeps its class, its states and its workflow, which a type under WikiPage could not)",
-    "owner: a space, or the wiki page it sits under (its parent): the same owners as a wiki page"
+    "extends: a kind of Page: it keeps its own class, key, statuses and workflow, and sits in the document spaces' tree beside folders and documents",
+    "owner: a document space, or the document folder it sits in (its parent): the same owners as a document"
   ],
   "id": "SbirBatch",
   "extends": "Page",
-  "owner": ["WikiSpace", "WikiPage"],
+  "owner": ["DocumentSpace", "DocumentFolder"],
   "key": "SBIRB",
   "label": "SBIR batch",
   "plural": "SBIR batches",
@@ -28,7 +27,7 @@
   "summary": "A month's new solicitation topics: the analyst's review and the topics table, where the lead assigns each topic.",
   "check": [
     {
-      "remark": "code: owned by the page or the batch it sits under, or by a wiki space at the top",
+      "remark": "code: owned by the folder it sits in, or by a document space at the top",
       "code": "openteams.sbir-owned-in-tree"
     }
   ],
@@ -43,10 +42,10 @@
       "name": "parent",
       "label": "Under",
       "type": "reference",
-      "target": ["WikiPage"],
+      "target": ["DocumentFolder"],
       "rel": "parent",
       "by": "workflow",
-      "help": "the wiki page the batch sits under (its owner); empty when it is at the top of its space"
+      "help": "the document folder the batch is in (its owner); empty when it is at the top of its space"
     },
     {
       "name": "body",

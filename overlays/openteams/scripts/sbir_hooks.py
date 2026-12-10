@@ -91,17 +91,17 @@ def _ref(v):
 
 def check_owned_in_tree(record: dict, hub, before=None) -> list[str]:
     """openteams.sbir-owned-in-tree, a rule of every write of a batch or a proposal: it is owned by the record it sits under (a
-    batch under a wiki page is owned by that page; a proposal by its batch), and a batch at the top of the tree is owned by a
-    wiki space. The write of a record fills the owner from the parent (``Hub.owner_follows_parent``), so only a disagreement
+    batch in a document folder is owned by that folder; a proposal by its batch), and a batch at the top of the tree is owned by a
+    document space. The write of a record fills the owner from the parent (``Hub.owner_follows_parent``), so only a disagreement
     reaches here."""
     owner, kind = _ref(record.get("owned_by")), record.get("resourceType")
     if kind == "SbirProposal":
         return [] if owner == _ref(record.get("batch")) else ["A proposal is owned by the batch it sits under: change its Batch, not only its owner."]
     up = _ref(record.get("parent"))
     if up:
-        return [] if owner == up else ["A batch under a wiki page is owned by that page: change its Under, not only its owner."]
-    if owner and not owner.startswith("WikiSpace/"):
-        return ["A batch at the top of the tree is owned by a wiki space: pick the space, or the page it sits under."]
+        return [] if owner == up else ["A batch in a document folder is owned by that folder: change its Under, not only its owner."]
+    if owner and not owner.startswith("DocumentSpace/"):
+        return ["A batch at the top of the tree is owned by a document space: pick the space, or the folder it is in."]
     return []
 
 

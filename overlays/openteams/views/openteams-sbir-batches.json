@@ -1,7 +1,7 @@
 {
   "id": "openteams-sbir-batches",
   "title": "SBIR batches",
-  "summary": "The month's batches of new SBIR topics: where each is, how many topics it found, and the page in the wiki tree where its review and topics table are.",
+  "summary": "The month's batches of new SBIR topics: where each is, how many topics it found, and the page in the SBIR document space where its review and topics table are.",
   "roles": ["sbir-lead", "sbir-manager", "sbir-sme"],
   "widget": [
     {

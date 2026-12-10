@@ -499,7 +499,7 @@ def run_served_page(doc: str, width: int, height: int, path: str = "/") -> dict:
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-    from test_wiki_editor import _chrome
+    from test_page_editor import _chrome
     exe = _chrome()
     if not exe:
         pytest.skip("no headless Chrome here")

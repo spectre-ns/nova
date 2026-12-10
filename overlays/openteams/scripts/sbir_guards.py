@@ -11,7 +11,7 @@ MAX_GAPS = 4000
 MAX_REASON = 600
 ADDRESS = re.compile(r"""\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\s<>"'\[\]`]+""")
 LINK_TARGET = re.compile(r"\]\(\s*<?([^)\s>]+)")
-WIKI_LINK = re.compile(r"\[\[([^\]\n]+)\]\]")
+DOC_LINK = re.compile(r"\[\[([^\]\n]+)\]\]")
 HTML = re.compile(r"</?[A-Za-z!?][^>]*>")
 IMAGE = re.compile(r"!\[")
 
@@ -57,7 +57,7 @@ def _record(hub, ctx, rtype: str):
 
 
 def _text_problems(body: str, allowed: set, pages: list[dict], limit: int, what: str) -> list[str]:
-    """The rules on the words of a draft: no picture, no raw HTML, no address the agency did not give, no wiki link to a page
+    """The rules on the words of a draft: no picture, no raw HTML, no address the agency did not give, no [[link]] to a document
     the agent was not shown, and not too long."""
     problems = []
     if len(body) > limit:
@@ -73,7 +73,7 @@ def _text_problems(body: str, allowed: set, pages: list[dict], limit: int, what:
         if not re.match(r"^https?://", target, re.I) and not target.startswith("#"):
             problems.append(f"a link in {what} points to {target!r}: link only to the addresses the topics gave")
     held = {x.casefold() for p in pages for x in (p.get("key"), p.get("title")) if x}
-    for target in dict.fromkeys(m.strip() for m in WIKI_LINK.findall(body)):
+    for target in dict.fromkeys(m.strip() for m in DOC_LINK.findall(body)):
         if target.casefold() not in held:
             problems.append(f"{what} cites [[{target}]], which is not one of the controlled documents you found with "
                             f"your tools, or the month's review you were given: cite one only by the key or title it was given with")

@@ -283,7 +283,7 @@ def test_a_real_overlay_that_gives_the_web_agent_a_write_role_is_not_loaded(tmp_
     pack = defs.load(Path(openteams_full()) / "pack")
     (researcher,) = [m for m in pack["members"] if m["id"] == "projects-researcher"]
     good_roles = researcher["roles"]
-    assert good_roles == ["projects-researcher", "project-management-researcher"]
+    assert good_roles == ["projects-researcher"]
     researcher["roles"] = ["projects-researcher", "director"]
     defs.write(d / "pack", pack)
     (d / "skills").mkdir()
@@ -323,7 +323,7 @@ def test_a_web_agent_is_given_no_write_role_by_the_team_page_nor_when_it_is_made
         with pytest.raises(Denied, match="has internet access, so it cannot hold a role that writes project-management-work"):
             h.set_roles(M(h, owner), RESEARCHER, [RESEARCHER, "project-management-member"])
     assert M(h, RESEARCHER)["roles"] == held and "project-management-member" not in held
-    h.set_roles(M(h, "sophie"), RESEARCHER, [*held, "enquiry-reader"])  # a read-only role: fine
+    h.set_roles(M(h, "sophie"), RESEARCHER, [*held, "team-member"])  # a read-only role: fine
     with pytest.raises(Invalid, match="write directly"):
         h.propose_agent_profile(M(h, "daniel"), RESEARCHER, {"direct_writes": True})
     assert h.is_web_agent(M(h, RESEARCHER)) and not h.is_web_agent(M(h, "projects-agent"))

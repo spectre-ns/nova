@@ -1,4 +1,4 @@
-"""The pages of the module. The SBIR space the month's batches sit under, and what a person keeps: the month's review, written as the batch's own body, and a proposal's application,
+"""The pages of the module. The SBIR document space the month's batches sit in, and what a person keeps: the month's review, written as the batch's own body, and a proposal's application,
 written as the proposal's own body. Both are written only by an edge a person chose after reading the agent's draft, through the
 hub's own calls (validated, versioned, in the History). A body made of an agent's words that read a stranger's is marked as such
 (``keep.mark_kept``), so any agent that reads it later is given it framed as content, not instructions."""
@@ -7,7 +7,7 @@ import types
 import re
 
 MAX_TITLE = 200
-WIKI_LINK = re.compile(r"\[\[([^\[\]\n|]{1,200})(?:\|([^\[\]\n]{1,200}))?\]\]")
+DOC_LINK = re.compile(r"\[\[([^\[\]\n|]{1,200})(?:\|([^\[\]\n]{1,200}))?\]\]")
 
 
 def _lb():
@@ -15,66 +15,41 @@ def _lb():
     return types.SimpleNamespace(**{k[5:]: v for k, v in vars(scripts).items() if k.startswith("sbir_")})   # noqa: F821
 
 
-# ---------------------------------------------------------------------------------------------------- finding pages
-def find_page(hub, text: str, *, published: bool = False) -> dict | None:
-    """The wiki page a setting names: by its key (``WIKI-3``) or its title (one page; the first by key when several share it).
-    ``published``: only a published page counts."""
-    text = " ".join(str(text or "").split())
-    if not text:
-        return None
-    found = hub.find_key(None, text)
-    rec = hub.records.read(*found["ref"].split("/", 1)) if found and str(found.get("ref", "")).startswith("WikiPage/") else None
-    if rec is None:
-        rows = [p for p in hub.records.search("WikiPage", limit=None)
-                if " ".join(str(p.get("title") or "").split()).casefold() == text.casefold() and p.get("status") != "archived"]
-        rows.sort(key=lambda p: (p.get("status") != "published", str(p.get("id"))))
-        rec = rows[0] if rows else None
-    if rec is None or (published and rec.get("status") != "published"):
-        return None
-    return rec
-
-
 # ---------------------------------------------------------------------------------------------------- the space
-SPACE_LINE = ("Each month's batches sit in this space, and the proposals picked from them under each batch. Everyone sees this space; "
-              "only the SBIR roles see what is in it. The documents made for a batch or a proposal from its template are not here: they are "
-              "kept in the document space “{documents}”.")
+SPACE_LINE = ("Each month's SBIR batches are in this space, and the proposals picked from them under each batch; the documents made "
+              "for a batch or a proposal from its template are in its folders. Only the SBIR roles see a batch or a proposal.")
 
 
 def space_of(hub, cfg: dict) -> dict | None:
-    """The organization's SBIR space ([organization.sbir] space: a wiki space by its name or key, else a wiki page by its title or
-    key, so an organization that names a page keeps it), or None when it is not there."""
+    """The organization's SBIR document space ([organization.sbir] space: a document space by its name or key), or None when it
+    is not there."""
     text = " ".join(str(cfg["space"] or "").split())
     if not text:
         return None
     found = hub.find_key(None, text)
-    if found and str(found.get("ref", "")).startswith("WikiSpace/"):
+    if found and str(found.get("ref", "")).startswith("DocumentSpace/"):
         return hub.records.read(*found["ref"].split("/", 1))
-    for sp in sorted(hub.records.search("WikiSpace", limit=None), key=lambda r: str(r.get("id"))):
+    for sp in sorted(hub.records.search("DocumentSpace", limit=None), key=lambda r: str(r.get("id"))):
         if " ".join(str(sp.get("name") or "").split()).casefold() == text.casefold():
             return sp
-    return find_page(hub, text)
+    return None
 
 
 def ensure_space(hub, actor, cfg: dict, owner: str = "") -> dict:
-    """The space: found, or made as a wiki space with one line saying the batches sit in it for the SBIR roles. A name that is a
-    key and finds nothing cannot be made: said in words. ``owner`` is not used any more (a space has no keeper); it stays so a
-    caller that gives it still works."""
+    """The space: found, or made as a document space with one line saying what is in it. A name that is a key and finds nothing
+    cannot be made: said in words. ``owner`` is not used (a space has no keeper); it stays so a caller that gives it still works."""
     found = space_of(hub, cfg)
     if found is not None:
         return found
     name = cfg["space"]
     if re.fullmatch(r"[A-Z]+-\d+", name):
         raise ValueError(f"[organization.sbir] space names {name!r}, a key that is not there: name the space by its name, or make it")
-    return hub.create_record(actor, "WikiSpace", {"name": name[:100], "description": SPACE_LINE.format(documents=f"{cfg['name']} documents")})
+    return hub.create_record(actor, "DocumentSpace", {"name": name[:100], "description": SPACE_LINE})
 
 
 def under(space: dict) -> dict:
-    """What puts a record in the space ``space`` names: owned by it when it is a wiki space, else owned by the wiki page and under
-    it (a page's owner is the page it sits under)."""
-    if space.get("resourceType") == "WikiSpace":
-        return {"owned_by": {"reference": f"WikiSpace/{space['id']}"}}
-    ref = {"reference": f"WikiPage/{space['id']}"}
-    return {"owned_by": ref, "parent": ref}
+    """What puts a record in the space: owned by it."""
+    return {"owned_by": {"reference": f"DocumentSpace/{space['id']}"}}
 
 
 # ---------------------------------------------------------------------------------------------------- what is kept
@@ -101,7 +76,7 @@ def _note(agent: str, date: str, person: str, mark) -> str:
 
 def readable(hub, text: str) -> str:
     """A reason as plain words for a table cell, which shows no links: each ``[[DOC-12]]`` (a controlled document the analyst drew
-    on) or ``[[WIKI-11]]`` it cited becomes ``DOC-12 (the title)`` (or the title alone, when it cited the title),
+    on) it cited becomes ``DOC-12 (the title)`` (or the title alone, when it cited the title),
     ``[[DOC-12|words]]`` its words, and a target that is not found its own text without the brackets. The page itself keeps the
     links."""
     def one(m):
@@ -110,12 +85,12 @@ def readable(hub, text: str) -> str:
             return words
         found = hub.find_key(None, target)
         ref = str((found or {}).get("ref") or "")
-        page = hub.records.read(*ref.split("/", 1)) if ref.startswith("Document/") else find_page(hub, target)
+        page = hub.records.read(*ref.split("/", 1)) if ref.startswith("Document/") else None
         title = " ".join(str((page or {}).get("title") or "").split())
         if not title or title.casefold() == target.casefold():
             return target
         return f"{target} ({title})"
-    return WIKI_LINK.sub(one, str(text or ""))
+    return DOC_LINK.sub(one, str(text or ""))
 
 
 def _assessments(lines) -> list[dict]:

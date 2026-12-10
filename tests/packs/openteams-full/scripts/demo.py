@@ -1,12 +1,10 @@
 """OpenTeams' demo: the company's own invented data, made after the modules' demos and in place of the ones named in
 ``DEMO_REPLACES`` (written for any organization: a clinic's handbook, a lab result's procedure, a tax enquiry). A client
 engagement (private to the people on it), an internal platform and a community release, as projects with a sprint, epics,
-stories and bugs; a handbook, a statement of work and a few client contacts; and the whole path from an idea to finished
-work with no model and no network: a researcher's kept answer and a plan made with it as draft wiki pages, an epic planned
-from the plan, an epic whose stories are followed by pull requests in every state (GitHub is the connector's stand-in),
-and an epic one story from closing.
+stories and bugs; a statement of work and a few client contacts; and, with no model and no network, an epic whose stories are
+followed by pull requests in every state (GitHub is the connector's stand-in), and an epic one story from closing.
 
-The SBIR opportunities have their demo in sbir_demo.py (the agencies and the SBIR space), made last.
+The SBIR opportunities have their demo in sbir_demo.py (the agencies and the SBIR document space), made last.
 
 It names no member: the demo reaches the people by their roles, and makes only what the modules and connectors the
 overlay requires and attaches can hold."""
@@ -16,7 +14,7 @@ from nova.expr import shift_date
 from nova.hub import member_ref
 
 # the modules' own demos are generic; this organization's demo makes its own, for the modules it runs
-DEMO_REPLACES = ["project-management", "wiki", "dms", "crm"]
+DEMO_REPLACES = ["project-management", "dms", "crm"]
 ACTOR = {"id": "overlay:openteams", "kind": "automation", "name": "Demo", "status": "active"}
 
 
@@ -75,14 +73,11 @@ def demo(hub) -> None:
     made = {}
     if _runs(hub, "project-management"):
         made = _projects(hub, make, people, owners, client)
-    if _runs(hub, "wiki"):
-        _wiki(hub, people, owners)
-        _path(hub, owners, made)
     if _runs(hub, "dms"):
         _documents(hub, owners)
     if _runs(hub, "crm"):
         _contacts(hub, make, owners, keeper)
-    if _runs(hub, "wiki"):  # the SBIR opportunities (scripts/sbir_demo.py), last: they sit in a wiki space of their own
+    if _runs(hub, "dms"):  # the SBIR opportunities (scripts/sbir_demo.py), last: they sit in a document space of their own
         scripts.sbir_demo.make(hub)  # noqa: F821
 
 
@@ -460,221 +455,6 @@ def _count_open_work_from_now(hub) -> None:
         hub.db.items.set(row["id"], {"due_at": clock.stamp(real + (due - began), zone), "escalated": 0,
                                      "escalate_next": None})
         hub.engine._hist_update(row["id"], row["step_id"], due_at=clock.stamp(real + (due - began), zone))
-
-
-# ----------------------------------------------------------------------------------------- wiki, documents, contacts
-def _wiki(hub, people, owners) -> None:
-    _grant(hub, "wiki-owner", owners)
-    _grant(hub, "wiki-editor", people)
-    me = ACTOR
-    owner = owners[0]["id"]
-
-    handbook = hub.create_record(me, "WikiSpace", {"name": "Delivery", "description": "How we deliver, for everyone who works here."})
-
-    def page(title, body, parent=None, status="published", labels=()):
-        data = {"title": title, "body": body.strip(), "status": status, "keeper": owner, "labels": list(labels)}
-        if parent:
-            data["parent"] = {"reference": f"WikiPage/{parent['id']}"}   # the page it sits under owns it
-        else:
-            data["owned_by"] = {"reference": f"WikiSpace/{handbook['id']}"}
-        return hub.create_record(me, "WikiPage", data)
-
-    home = page("Delivery handbook", """
-How we deliver, for everyone who works here. Start with [[Onboarding]] if you are new.
-
-## In this space
-
-- [[Onboarding]]: your first week
-- [[Support rota]]: who answers client questions, and when
-- [[Release checklist]]: what a release needs before it goes out
-""", labels=["handbook"])
-    page("Onboarding", """
-Welcome. In your first week:
-
-1. Get your account and sign in to Nova with your own name.
-2. Read the open projects on the **Projects** page, and ask to join the ones you will work on.
-3. Pair with a colleague on one issue from start to done.
-
-## Who to ask
-
-| About | Ask |
-|---|---|
-| Accounts and devices | the platform group |
-| A client | its account manager |
-| A project | its lead |
-""", home, labels=["onboarding"])
-    page("Support rota", """
-## Weekdays
-
-One engineer answers client questions from 09:00 to 17:00, and hands over at the end of the day with a note on what is
-still open.
-
-## Out of hours
-
-Clients with an out-of-hours agreement have a number for the engineer on call. Write what you did on the issue, so the
-next person starts from it.
-
-> Never leave a client's question unanswered overnight without telling them when to expect a reply.
-""", home, labels=["support"])
-    release = page("Release checklist", """
-Before a release goes out:
-
-- [x] every issue that names it is done or closed as won't do
-- [x] the release notes are read by the project lead
-- [ ] the upgrade steps are tried on a clean environment
-
-A release is signed by the project lead, once nothing in it is open.
-""", home, labels=["release"])
-    hub.update_record(me, f"WikiPage/{release['id']}", {"status": "needs-check"})  # a wiki owner checks it
-
-
-# ---------------------------------------------------------------------------------- from an idea to finished work
-def _path(hub, owners, made) -> None:
-    """The start of the path the organization's modules walk: a researcher's kept answer, a plan made with the researcher, an
-    epic planned from it, and a question waiting for research, each only where the module that makes it is run. All
-    draft wiki pages, made with no model and no network. The work that follows the epic (its stories, their pull requests, the epic one
-    story from closing) is the projects demo's, above."""
-    from nova import keep
-    me = ACTOR
-    pages = {p["title"]: p for p in hub.records.search("WikiPage", limit=None)}
-    home = pages.get("Delivery handbook")
-    lead = made.get("lead") or owners[0]["id"]
-    keeper = hub.member(lead)   # a person who leads a project keeps the researcher's answer and plans with the researcher
-    today = hub.engine.now().date().isoformat()
-
-    def page(actor, title, body, **more):
-        data = {"title": title, "status": "draft", "keeper": lead, **more}
-        if body:
-            data["body"] = body
-        if home:
-            data["parent"] = {"reference": f"WikiPage/{home['id']}"}   # the page it sits under owns it
-        else:
-            data["owned_by"] = {"reference": f"WikiSpace/{hub.records.search('WikiSpace', limit=1)[0]['id']}"}
-        return hub.create_record(actor, "WikiPage", data)
-
-    research = None
-    if _runs(hub, "project-management"):
-        # what the project researcher answered, as a person kept it ("Keep as a wiki page"): its note, the answer, the
-        # sources the answer used, all built by the keep code, a draft until someone publishes it
-        researcher = hub.db.members.get("projects-researcher")
-        answer = """# How other libraries load plugins
-
-Three ways are common. A library looks in a folder and loads every file it finds there. Or it reads a list of names
-from its settings and loads those, in that order. Or the plugins announce themselves when they are installed, and the
-library asks the packaging tools which are present.
-
-Loading from a folder is the simplest and the slowest to start: every file is read to find out what it is. Announcing at
-install time is the quickest to start, and the hardest for a person to see why a plugin did not load.
-
-Most of the libraries read agree on two points: a plugin that fails to load is named in the error, and loads are in a
-fixed order so two runs behave alike. None of the pages said how to load plugins in parallel safely, so that is not
-settled here."""
-        title, body = keep.compose(answer, agent_name=(researcher or {}).get("name") or "Project researcher agent",
-                                   date=shift_date(today, "-", 3, "d"), outside=True,
-                                   sources=["https://docs.example.org/plugins/loading-by-folder",
-                                            "https://docs.example.org/plugins/entry-points",
-                                            "https://notes.example.net/plugin-load-order"])
-        with hub.as_of(3, "10:00"):
-            research = page(keeper, title, body)
-        # marked as the agent's kept words that read the web, as the plan page is: agents that read it are given it framed
-        keep.mark_kept(hub, f"WikiPage/{research['id']}", by=(researcher or {}).get("id") or "projects-researcher",
-                       outside=True)
-        # a question for "Research this page": an empty draft page, titled as the question
-        page(me, "Which licences do plugin authors usually choose?", "")
-
-    if _runs(hub, "project-management") and made.get("comm"):
-        # the plan a person made with the project researcher: its last answer is the whole page, and the person kept it
-        # (kept as a wiki page), built by the keep code, a draft in the person's name
-        # marked as written after the researcher read the web (it reads the web, so it writes nothing itself). Where the
-        # organization has no researcher, a person makes the page and says so
-        found = hub.key_of(f"WikiPage/{research['id']}") if research else None
-        entry_points = "https://docs.example.org/plugins/entry-points"   # a page the researcher read on the web
-        sources = "\n".join([f"- [[{found}]]"] * bool(found) + [f"- {entry_points}"])
-        plan = f"""# Plan: faster plugin loading
-
-## Goal
-
-Sandpiper starts quickly with ten plugins and slowly with fifty. Plugin authors and the people who run the library
-should not wait on loading, and a plugin that fails to load should be named. This matters now because the next release
-adds a dozen plugins.
-
-## Design
-
-Plugins are loaded from an ordered list of names in the settings, not found by looking through a folder. The loader reads
-the list, loads each plugin in turn, times it, and says which one failed and why. Plugins that announce themselves at
-install time start quickest but are the hardest to see why one did not load ({entry_points}), so the list is kept.
-
-Decisions:
-
-- The list in the settings is the one source of truth: a plugin that is installed and not in the list is not loaded.
-- Loading stays one plugin after another: the order is fixed, so two runs behave alike.
-- A plugin that fails to load stops the start and is named in the error.
-
-## Stages
-
-### Stage 1: Load plugins from the settings' list
-
-- Builds the loader that reads the list of names in the settings and loads each plugin in that order.
-- Checked by a test that loads three plugins and sees them in the order of the list.
-
-### Stage 2: Name the plugin that failed to load
-
-- Builds the error that names the plugin that failed and says why it failed.
-- Checked by a test with one broken plugin: the error names it, and the ones before it are loaded.
-
-### Stage 3: Show the load time of each plugin
-
-- Builds a line in the start-up log for each plugin, with the time it took to load.
-- Checked by a test that a slow plugin shows its time.
-
-### Stage 4: Document the load order for plugin authors
-
-- Builds a page for plugin authors on how the list is read and what the order means.
-- Checked by following the page with a new plugin, from an empty settings file.
-
-## Out of scope
-
-- Loading plugins in parallel
-- A plugin store
-
-## Risks
-
-- A plugin that depends on another may be loaded before it
-- The settings' list can drift from what is installed
-
-## Open questions
-
-- Should a plugin that is installed and not in the list be loaded?
-- How long is too long to load, for the people who run it?
-
-## Verification
-
-Start Sandpiper with fifty plugins: it starts in the time the settings allow, every plugin is in the log with its time,
-and a plugin taken out of the list is not loaded.
-
-## Sources
-
-{sources}
-"""
-        keeper_agent = hub.db.members.get("projects-researcher")
-        with hub.as_of(2, "11:00"):
-            if keeper_agent and keeper_agent.get("status") == "active":
-                title, body = keep.compose(plan, agent_name=keeper_agent.get("name") or "Project researcher agent",
-                                           date=shift_date(today, "-", 2, "d"), outside=True, sources=[])
-                plan_page = page(keeper, title, body)
-                keep.mark_kept(hub, f"WikiPage/{plan_page['id']}", by=keeper_agent["id"], outside=True)
-            else:
-                title, _, rest = plan.strip().partition("\n")
-                plan_page = page(keeper, title[2:], "> Written with a person's help, as the project researcher would.\n\n"
-                                 + rest.strip())
-        # an epic is planned only from a published page: the person who kept the plan, its owner, publishes it first
-        hub.move_record(keeper, f"WikiPage/{plan_page['id']}", "published")
-        # the lead makes an epic from it: the plan is the epic's source, and the assistant drafts the stories, which wait
-        # for the lead to keep, change or drop them
-        hub.engine.start(keeper, "project-management-epic-plan", record=f"WikiPage/{plan_page['id']}",
-                         inputs={"project": made["comm"], "title": "Faster plugin loading",
-                                 "goal": "Sandpiper loads its plugins quickly and says which one failed.",
-                                 "stories": True})
 
 
 # ----------------------------------------------------------------------------------------- documents

@@ -154,8 +154,7 @@ def test_a_source_that_is_gone_or_retired_drops_out(team):
     b = page(h, "Kept rota", "The support escalation list is kept by the account manager.")
     specs = specs_of(a, b)
     assert finds(h, CHLOE, specs, "support rota Tuesday")[0]["ref"] == a
-    h.move_record(h.member(SOPHIE), a, "published")
-    h.move_record(h.member(SOPHIE), a, "archived")  # retired
+    h.move_record(h.member(SOPHIE), a, "discarded", {"discarded_because": "Folded into another"})  # put aside
     assert [x["ref"] for x in finds(h, CHLOE, specs, "support rota")] == [b]
     h.db.records.delete({"_id": b})  # gone
     assert finds(h, CHLOE, specs, "support rota") == []
