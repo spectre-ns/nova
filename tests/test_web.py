@@ -2297,8 +2297,8 @@ def test_a_move_from_a_board_applies_the_same_rules_and_a_refused_one_says_why(h
     ver = str(doc["meta"]["versionId"])
     # refused: not a move a person may make from here; the reason, in the dialog, and nothing moved
     code, page = call(server, "POST", url, rana, form={"to": "released", "_version": ver, "_back": back, "_ask": "1"})
-    assert code == 422 and "does not move from" in page and "data-modal-body" in page and 'role="alert"' in page
-    assert hub.records.read("Document", doc["id"])["status"] == "draft"
+    assert code == 403 and "only its workflow moves it to released" in page and "data-modal-body" in page
+    assert 'role="alert"' in page and hub.records.read("Document", doc["id"])["status"] == "draft"
     # a move that sets people's work going opens its screen first, to choose who does it
     code, _ = call(server, "POST", url, rana, form={"to": "review", "_version": ver, "_back": back, "_ask": "1"})
     assert code == 303 and hub.records.read("Document", doc["id"])["status"] == "draft"
