@@ -1015,6 +1015,24 @@ def test_a_released_template_makes_the_batch_s_and_each_proposal_s_package_in_th
     assert out["made"] is False and out["package"] == pkg and len(firm.records.search("DocumentPackage", limit=None)) == 3
 
 
+def test_each_proposal_s_package_task_goes_to_its_sme_who_may_edit_the_package_s_documents(firm):
+    """The SMEs hold document-author as well as sbir-sme, so the package workflow's prepare task is theirs by name, not left to the role's pool."""
+    from nova import schema
+    _released_proposal_template(firm, firm._lib)
+    firm._lib.demo.ensure_document_space(firm, firm.member("ethan"))
+    assert {"sbir-sme", "document-author"} <= set(firm.member("chloe")["roles"])
+    proposed(firm, ("DEMO-C01-01", "DEMO-N02-01"), ("ethan", "chloe"))
+    for number, sme in (("DEMO-C01-01", "ethan"), ("DEMO-N02-01", "chloe")):
+        pkg = schema.ref_of(proposal(firm, number)["package"])
+        prepare = firm.db.items.find_one({"run_id": run_of(firm, pkg, "dms-package")["id"], "step_id": "prepare", "kind": {"$ne": "notice"}})
+        assert prepare and prepare["status"] in ("open", "claimed") and prepare["assignee"] == sme, prepare
+        docs = [d for d in firm.records.search("Document", limit=None) if schema.ref_of(d.get("owned_by") or {}) == pkg]
+        assert docs, "the package holds the documents made from the template"
+        draft = next(d for d in docs if d["status"] == "draft")
+        edited = firm.update_record(firm.member(sme), f"Document/{draft['id']}", {"body": "Edited by the SME."})
+        assert edited["body"] == "Edited by the SME."
+
+
 def test_a_missing_or_unreleased_template_or_space_leaves_a_note_and_the_batch_and_its_proposals_go_on(firm):
     lb = firm._lib
     ref = opened(firm)       # no template, and no document space: the batch goes on

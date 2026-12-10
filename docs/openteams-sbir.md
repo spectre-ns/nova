@@ -101,7 +101,10 @@ Nothing of these documents reaches a web search: the analyst has `fetch` only (n
 internet tool, and the people's steps name no sources. The month's topics are public text; the company's words stay inside
 Nova. A fresh demo has no controlled documents (they are the organization's own files, never a demo's): the analyst finds none,
 rates every topic weak and says so in gaps. In the demo, Priya and Ethan hold `document-author` and `document-controller` (the
-policy owners hold neither, as the roles are privileged), so one writes a document and the other approves it.
+policy owners hold neither, as the roles are privileged), so one writes a document and the other approves it. The other SMEs
+(Chloe, Hannah and Noah) hold `document-author` too: each keeps the document package made for their proposal, and the package's
+first task (prepare the documents) goes to its keeper only when the keeper holds that role (owner decision 2026-12-10). The role
+stays apart from `sbir-sme`: people hold both.
 
 ## Assigning the topics, and from a proposal to the answer
 
