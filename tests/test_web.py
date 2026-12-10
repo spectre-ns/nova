@@ -1388,20 +1388,22 @@ def test_a_wiki_has_a_second_column_of_spaces_and_the_open_spaces_page_tree(hub,
     page = call(server, "GET", f"/records/WikiPage/{oncall['id']}", sam)[1]
     nav = re.search(r'<nav class="subnav".*?</nav>', page, re.S).group(0)
     assert 'class="shell has-subnav"' in page and 'aria-label="Spaces and pages"' in nav
-    assert ">Clinic</a>" in nav and ">Meetings</a>" in nav and ">IT</a>" in nav            # every space
-    assert f'href="/records/WikiPage/{oncall["id"]}" aria-current="page"' in nav  # this page, in its space's tree
-    assert '<ul class="pagetree">' in nav and "Add under Clinic" in nav
+    title = lambda t: f'<span class="ot-title">{t}</span>'
+    assert title("Clinic") in nav and title("Meetings") in nav and title("IT") in nav            # every space
+    assert re.search(rf'href="/records/WikiPage/{oncall["id"]}"[^>]* aria-current=page>', nav)  # this page, in its space's tree
+    assert '<ul class="ot-list ot-top"' in nav and "In Clinic" in nav and "pagetree" not in nav
     # a page with pages under it is listed by its title, folded or not: only what is under it folds away
     how = pages["How we work"]
-    key = r'<span class="key">[A-Z]+-\d+</span> '  # a page in the tree is keyed, so it can be told apart and found again
-    assert re.search(rf'<li class="branch"><a class="branch" href="/records/WikiPage/{how["id"]}"[^>]*>{key}How we work</a>'
-                     rf'<details><summary>', nav)
-    assert "Hand hygiene</a>" in nav.split(" How we work</a>", 1)[1].split("</details>", 1)[0]
-    assert not re.search(rf'class="top"[^>]*>{key}', nav)  # a space is named by its title alone
+    folded = nav.split(f'<details data-id="WikiPage/{how["id"]}"', 1)[1].split("</details>", 1)[0]
+    assert re.search(r'<summary class="ot-row">.*?<span class="ot-title">How we work</span>', folded, re.S)
+    assert title("Hand hygiene") in folded.split("</summary>", 1)[1]
+    # the key follows the title and shows on hover, so a page can still be told apart and found again; a space has none
+    assert re.search(r'<span class="ot-title">How we work</span><span class="key ot-key">[A-Z]+-\d+</span>', nav)
+    assert not any('class="key' in a for a in re.findall(r'<a class="ot-name ot-space".*?</a>', nav, re.S))
     assert "Old rota" not in nav                                              # archived pages are left out
     archived = call(server, "GET", f"/records/WikiPage/{old['id']}", sam)[1]  # unless it is the one open
-    assert re.search(r'aria-current="page"[^>]*><span class="key">[A-Z]+-\d+</span> Old rota</a>',
-                     re.search(r'<nav class="subnav".*?</nav>', archived, re.S).group(0))
+    assert re.search(r'aria-current=page>.*?<span class="ot-title">Old rota</span><span class="key ot-key">[A-Z]+-\d+</span>',
+                     re.search(r'<nav class="subnav".*?</nav>', archived, re.S).group(0), re.S)
     # the list of pages and the wiki's home show the spaces too; a type without a navigator has none
     assert '<nav class="subnav"' in call(server, "GET", "/records/WikiPage", sam)[1]
     assert '<nav class="subnav"' in call(server, "GET", "/views/base-page-tree", sam)[1]
