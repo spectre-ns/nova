@@ -644,7 +644,7 @@ class MovesMixin:
             if e["action"] == "record.converted":  # its kind changed: said first, then any field it changed with it
                 was = self.record_type_for_reading(str((e.get("data") or {}).get("from") or "").split("/", 1)[0])
                 row.update(kind="edit", comment=(e.get("data") or {}).get("comment") or row["comment"],
-                           changed=[f"its kind (from {was.label.lower() if was else 'another kind'} to {rt.label.lower()})",
+                           changed=[f"its kind (from {schema.mid_sentence(was.label) if was else 'another kind'} to {schema.mid_sentence(rt.label)})",
                                     *[f["label"] for f in seen_]])
                 out.append(row)
                 prev = data

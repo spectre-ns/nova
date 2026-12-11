@@ -1321,7 +1321,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         organization, a module or a connector (a type under one is covered by it, as the subject's page lists its
         whole family); a list of a tree that hangs under a type with its entry (documents under their space: that record's
         page and its navigator browse it); a list whose types a written view the person sees already shows (the type
-        or a kind of it, in any widget). Left out of the sidebar, a generated view still opens by its address and by its id, and is a tab
+        or a kind of it, in any widget); a list of records of a type the person's access never reads. Left out of the sidebar, a generated view still opens by its address and by its id, and is a tab
         on a record's page where it applies."""
         if not me:
             return []
@@ -1345,7 +1345,15 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             types = {w.get("type") for w in v.widgets if w.get("kind") == "table"}
             return bool(types) and all(t and (any(self.hub.is_a(t, h) for h in have) or hangs(t)
                                               or any(self.hub.is_a(s, t) for s in shown)) for t in types)
-        return [v for v in views if not covered(v)]
+
+        def unreadable(v) -> bool:
+            """Every widget lists records of one type the person's access never reads (its data class): the view
+            could only ever say "needs access", so the sidebar leaves it out. Decided by access to the type, not by
+            whether the view has rows today. A view with any other widget (links, work, another type) stays."""
+            return bool(v.widgets) and all(
+                w.get("source", "records") == "records" and isinstance(w.get("type"), str) and w.get("kind") != "links"
+                and not self._may_read(me, w["type"]) for w in v.widgets)
+        return [v for v in views if not covered(v) and not unreadable(v)]
 
     def _legal_html(self) -> str:
         """The law line and the data-residency notice the sidebar and (in its rail) the page's foot carry, as HTML."""

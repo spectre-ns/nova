@@ -441,7 +441,7 @@ class _Cells:
         if not hits:
             raise Invalid(f"{f['label']}: no {schema.mid_sentence(target.label)} has {bf['label'].lower()} {text[:40]!r}{inside}")
         if len(hits) > 1:
-            raise Invalid(f"{f['label']}: {len(hits)} {target.plural.lower()} have {bf['label'].lower()} "
+            raise Invalid(f"{f['label']}: {len(hits)} {schema.mid_sentence(target.plural)} have {bf['label'].lower()} "
                           f"{text[:40]!r}{inside} ({', '.join(hits[:3])})")
         return hits[0]
 

@@ -253,7 +253,7 @@ class _Reader:
         kinds = {t for t in targets if t != "*"}
         one = hub.record_type(next(iter(kinds))) if len(kinds) == 1 else None
         what = schema.mid_sentence(one.label) if one is not None else "record"
-        many = one.plural.lower() if one is not None else "records"
+        many = schema.mid_sentence(one.plural) if one is not None else "records"
         if not hits:
             raise _Bad(f"no {what} is called {text!r}: write its name, its key or its code, or pick one from the list")
         if len(hits) > 1:
@@ -531,7 +531,7 @@ def save(hub, actor: dict, name: str, rtype: str, query: dict) -> dict:
     if rt is None:
         raise Invalid(f"there is no record type {rtype}")
     if not hub.may_read(actor, rt.id):
-        raise Denied(f"{actor['name']} may not read {rt.plural.lower()}, so cannot keep a filter of them")
+        raise Denied(f"{actor['name']} may not read {schema.mid_sentence(rt.plural)}, so cannot keep a filter of them")
     rows = saved(hub, actor["id"])
     if len(rows) >= MAX_SAVED:
         raise Invalid(f"You already have {MAX_SAVED} saved filters, the most there can be: delete one to save another.")

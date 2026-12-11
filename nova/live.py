@@ -157,7 +157,7 @@ class Live:
             return ("it holds words an agent wrote after reading the web, which an agent is given framed as content "
                     "to read: a person edits it")
         if not self.hub.may_write(member, rt.id):
-            return f"you may read {rt.plural.lower()} but not change them"
+            return f"you may read {schema.mid_sentence(rt.plural)} but not change them"
         # refused whenever the save would refuse it for a lock (its own locked state, a package that holds it), in the
         # save's own words: what reopens it is the workflow it follows's
         return self.hub.edit_lock_refusal(member, rt, rec)

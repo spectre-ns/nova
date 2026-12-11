@@ -299,7 +299,7 @@ def test_a_move_the_member_may_not_make_opens_a_page_that_says_why_and_a_refused
     assert "<h1>Can&#x27;t approve Job</h1>" in page
     alert = html.unescape(page.split('role="alert">', 1)[1].split("</div>", 1)[0])
     assert alert == "<p>Signing 'Approved' needs the workshop director role.</p>"
-    assert 'Job is <span class="loz success">Done</span>.' in page
+    assert 'Job is done.' in page
     assert f'<a class="btn secondary" href="/records/{ref}" data-modal-close>Back</a>' in page
     assert "<form" not in page.split("data-modal-body", 1)[1]  # no form to fill in
     # the same page after a post: the hub's reason is the page's, said once

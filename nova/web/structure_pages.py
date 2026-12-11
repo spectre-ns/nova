@@ -194,11 +194,11 @@ class StructurePages:
                + "</p>"]
         editable = sel in st["defined"]
         if sel in st["pending"]:
-            out.append(f'<p class="muted">A change to {e(rt.plural.lower())} waits for approval '
+            out.append(f'<p class="muted">A change to {e(schema.mid_sentence(rt.plural))} waits for approval '
                        f'(<a href="/define/types/{e(sel)}">see it</a>). A change made here is added on top of it, '
                        f'so approving the newer version carries both.</p>')
         if not editable:
-            out.append(f'<p class="muted">The organization has not defined {e(rt.plural.lower())} itself yet (its records '
+            out.append(f'<p class="muted">The organization has not defined {e(schema.mid_sentence(rt.plural))} itself yet (its records '
                        f'are kept as they come). <a href="/define/types/new">Define it</a> to give it a structure.</p>')
         owner = st["owner"].get(sel)
         under = self._under(st, sel)
@@ -327,26 +327,26 @@ class StructurePages:
             if str(one("back")).strip():
                 link["back"] = str(one("back")).strip()
             doc["link"] = [*(doc.get("link") or []), link]   # added at the end: the rest of the text stays as it was
-            return json_dumps(doc), f"Add the link {label} to {rt.plural.lower()}{on_top}"
+            return json_dumps(doc), f"Add the link {label} to {schema.mid_sentence(rt.plural)}{on_top}"
         if op == "drop-link":
             rel = str(one("rel"))
             links = [x for x in doc.get("link", []) if x.get("rel") != rel]
             if len(links) == len(doc.get("link", [])):
-                raise Invalid(f"{rt.plural.lower()} have no link {rel!r} to remove")
+                raise Invalid(f"{schema.mid_sentence(rt.plural)} have no link {rel!r} to remove")
             if links:
                 doc["link"] = links
             else:
                 doc.pop("link", None)
-            return json_dumps(doc), f"Remove the link {rel} from {rt.plural.lower()}{on_top}"
+            return json_dumps(doc), f"Remove the link {rel} from {schema.mid_sentence(rt.plural)}{on_top}"
         if op == "owner":
             new = str(one("owner"))
             if new and new not in rts:
                 raise Invalid(f"there is no record type {new}")
             if new and new in self._under(st, t):
-                raise Invalid(f"{rts[new].plural} are part of {rt.plural.lower()}: a type is never part of its own "
+                raise Invalid(f"{rts[new].plural} are part of {schema.mid_sentence(rt.plural)}: a type is never part of its own "
                               f"part")
             if new == (st["owner"].get(t) or ""):
-                raise Invalid(f"{rt.plural} are already {'part of ' + rts[new].plural.lower() if new else 'top level'}")
+                raise Invalid(f"{rt.plural} are already {'part of ' + schema.mid_sentence(rts[new].plural) if new else 'top level'}")
             fields = doc.setdefault("field", [])
             if not new:
                 doc.pop("part_of", None)
@@ -372,5 +372,5 @@ class StructurePages:
                     if fd["name"] not in names:
                         at = names.index(old_part) + 1 if old_part in names else 0
                         names.insert(at, fd["name"])
-            return json_dumps(doc), f"{rt.plural} are part of {rts[new].plural.lower()}{on_top}"
+            return json_dumps(doc), f"{rt.plural} are part of {schema.mid_sentence(rts[new].plural)}{on_top}"
         raise Invalid(f"there is no change {op!r}")

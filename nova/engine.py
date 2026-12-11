@@ -1150,7 +1150,7 @@ class Engine:
             named = [t for t in ([f.get("target")] if isinstance(f.get("target"), str) else f.get("target") or [])
                      if hub.record_type(t)]
             scope = mine_f["label"].lower()
-            one = (hub.record_type(named[0]) if len(named) == 1 else there_t).label.lower()  # as the input names it
+            one = schema.mid_sentence((hub.record_type(named[0]) if len(named) == 1 else there_t).label)  # as the input names it
             if mine in (None, ""):
                 return f"{f['label']}: this {schema.mid_sentence(mine_t.label)} has no {scope}, so it has no {one} to choose"
             return (f"{f['label']}: {hub.title(rec)} is not of the same {scope} as this {schema.mid_sentence(mine_t.label)}: "
@@ -1511,7 +1511,7 @@ class Engine:
             return wf.where_says[:1].upper() + wf.where_says[1:].rstrip(".") + "."
         if not wf.for_each:
             return f"{wf.title} is not for this {schema.mid_sentence(rt.label)} as it is now"
-        return (f"{wf.title} is not for this {schema.mid_sentence(rt.label)} as it is now: it is for the {rt.plural.lower()} its "
+        return (f"{wf.title} is not for this {schema.mid_sentence(rt.label)} as it is now: it is for the {schema.mid_sentence(rt.plural)} its "
                 f"schedule picks, and this one is not one of them")
 
     def _re_enter(self, run: dict, cause) -> None:

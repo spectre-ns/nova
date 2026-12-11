@@ -626,7 +626,7 @@ class CalendarPages:
         me = req["me"]
         rt, rec, seen = self._booking(me, rtype, rid)
         if not self.hub.may_write(me, rtype):
-            raise Denied(f"{me['name']} may not move {rt.plural.lower()}")
+            raise Denied(f"{me['name']} may not move {schema.mid_sentence(rt.plural)}")
         if seen.get("cancelled") or not schema.is_active(rt, rec):
             raise Invalid(f"this {schema.mid_sentence(rt.label)} no longer holds its time (cancelled or over): book a new one")
         span = self.hub.booking_span(seen, self._slot())
