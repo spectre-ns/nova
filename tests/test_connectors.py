@@ -3,7 +3,6 @@
 tests/packs/thin-modules, attached to a copy of the thin root (tests/packs/thin-root) in each test."""
 
 import shutil
-from conftest import openteams_full
 import tomllib
 from pathlib import Path
 
@@ -68,7 +67,7 @@ def test_a_connector_loads_as_a_connector_not_a_module():
     assert c.kind == "connector" and c.id == "beacon" and c.requires == ["kit"] and c.subjects == []
     assert set(c.type_sources) == {"BeaconSignal"} and set(c.workflow_sources) == {"beacon-follow"}
     assert set(c.skills) == {"beacon-note"} and set(c.view_sources) == {"beacon-signals"}
-    assert set(c.extensions) == {("type", "Widget")}
+    assert set(c.extensions) == {("type", "Widget"), ("view", "kit-board")}
     assert set(c.actions) == {"beacon.ping"} and set(c.ticks) == {"beacon.sync"} and set(c.panels) == {"beacon.state"}
     assert set(c.pages) == {"beacon.stand-in"} and set(c.outside) == {"beacon-signals"}
     assert c.actions["beacon.ping"](None, None, None, None, None) == {"said": "PING!"}  # its lib/ ran
@@ -449,15 +448,17 @@ def test_nova_overlay_status_review_and_upgrade_cover_the_connectors(tmp_path, m
     assert "the beacon connector 1 is in force" in capsys.readouterr().out
 
 
-def test_the_github_connector_is_found_as_a_connector_and_not_a_module(monkeypatch):
-    monkeypatch.setattr(conn, "CONNECTORS_DIRS", [ROOT / "connectors"])
-    c = conn.load_connector("github", run_code=False)
-    assert c.kind == "connector" and c.id == "github" and c.requires == ["project-management"]
-    assert set(c.type_sources) == {"GitHubPullRequest"} and set(c.extensions) >= {("type", "Issue")}
-    monkeypatch.setattr(packmod, "MODULES_DIR", ROOT / "modules")
+def test_a_connector_is_read_as_a_connector_with_its_settings_without_running_any_code(tmp_path):
+    """What ``nova overlay status`` and a plan read: the connector's definitions and the overlay's table of settings for
+    it, with no code run (neither the connector's nor the modules'), and never as a module."""
+    c = conn.load_connector("beacon", run_code=False)
+    assert c.kind == "connector" and c.id == "beacon" and c.requires == ["kit"] and c.module is None
+    assert set(c.type_sources) == {"BeaconSignal"} and set(c.extensions) >= {("type", "Widget")}
     with pytest.raises(FileNotFoundError):
-        packmod.load_module("github")  # it is not a module any more
-    p = packmod.load(openteams_full(), run_code=False, run_modules=False)  # a shipped overlay attaches it, with its settings
-    assert [c.id for c in p.connectors] == ["github"] and "github" in p.connector_settings
-    assert "github" not in {m.id for m in p.modules}
-    assert conn.settings(p, "github")["stand_in"] is True
+        packmod.load_module("beacon")  # it is not a module
+    root = _overlay(tmp_path, attach="")
+    _attach(root, '[connectors.beacon]\nsite = "north"\nstand_in = true\n')
+    p = packmod.load(str(root), run_code=False, run_modules=False)
+    assert [c.id for c in p.connectors] == ["beacon"] and "beacon" in p.connector_settings
+    assert "beacon" not in {m.id for m in p.modules} and p.panels == {} and p.pages == {}  # nothing of its code
+    assert conn.settings(p, "beacon")["stand_in"] is True and conn.settings(p, "beacon")["site"] == "north"

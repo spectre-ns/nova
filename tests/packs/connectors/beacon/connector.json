@@ -38,6 +38,11 @@
       "id": "beacon.synced",
       "label": "Beacons synced",
       "fields": []
+    },
+    {
+      "id": "beacon.stand_in.sent",
+      "label": "Beacon stand-in: signal sent",
+      "fields": []
     }
   ]
 }

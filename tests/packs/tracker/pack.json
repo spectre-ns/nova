@@ -1,0 +1,111 @@
+{
+  "remark": [
+    "Fernhill Studio: a small studio that tracks its own work in projects. Fictional; a test-only organization (never",
+    "shipped) that the core's tests of record pages, boards, views and charts, keys, owner chains, scope membership,",
+    "workflows chosen by a scope, edges, work and History run on. An overlay on the base organization that requires no",
+    "module: its types, workflows, views and skills are its own, and its code is scripts/tracker.py (the checks, actions,",
+    "provider and stand-ins its workflows name). Lee leads and works; Kim and Ana work issues; Pat holds no tracker role."
+  ],
+  "base": "base",
+  "organization": {
+    "requires_core": "1",
+    "id": "tracker",
+    "kind": "studio",
+    "name": "Fernhill Studio",
+    "jurisdiction": "Nova Scotia, Canada",
+    "data_residency": "Canada",
+    "timezone": "America/Halifax",
+    "escalation_role": "tracker-lead",
+    "shortcuts": ["Project", "Sprint", "Epic", "Story", "Bug", "ProjectTask", "Release"]
+  },
+  "roles": [
+    {
+      "id": "tracker-owner",
+      "name": "Owner",
+      "description": "Owns the organization's procedures and who works here."
+    },
+    {
+      "id": "tracker-lead",
+      "name": "Project lead",
+      "description": "Keeps projects, components, releases and sprints, reviews an epic's drafted stories, and signs a release once nothing in it is open."
+    },
+    {
+      "id": "tracker-admin",
+      "name": "Project admin",
+      "description": "Sees every project, private or not, and changes who is a member of any project."
+    },
+    {
+      "id": "tracker-member",
+      "name": "Project member",
+      "description": "Works issues: raises them, takes them up, does the work and logs the hours. Only a project member can be picked as an issue's assignee."
+    },
+    {
+      "id": "tracker-assistant",
+      "name": "Project assistant",
+      "description": "Drafts the stories of an epic for a project lead to keep. Reads; writes nothing. An agent may hold it."
+    }
+  ],
+  "data_classes": [
+    {
+      "id": "tracker",
+      "name": "Projects",
+      "description": "Projects, their components, releases and sprints."
+    },
+    {
+      "id": "tracker-work",
+      "name": "Project work",
+      "description": "Issues and the hours logged on them."
+    }
+  ],
+  "grants": {
+    "everyone": {
+      "remark": "everyone who works here may see what the organization is working on",
+      "read": ["tracker", "tracker-work"]
+    },
+    "tracker-owner": {
+      "read": ["tracker", "tracker-work"],
+      "policy_owner": true,
+      "member_admin": true
+    },
+    "tracker-member": {
+      "read": ["tracker", "tracker-work"],
+      "write": ["tracker-work"]
+    },
+    "tracker-lead": {
+      "read": ["tracker", "tracker-work"],
+      "write": ["tracker", "tracker-work"]
+    },
+    "tracker-admin": {
+      "remark": "reads every project, and changes who is in it; the project's own work is tracker-member's",
+      "read": ["tracker", "tracker-work"],
+      "write": ["tracker"]
+    },
+    "tracker-assistant": {
+      "remark": "reads what it drafts from; holds no write, so an agent with it changes no record",
+      "read": ["tracker", "tracker-work"]
+    }
+  },
+  "members": [
+    {
+      "id": "lee",
+      "name": "Lee Marsh",
+      "roles": ["tracker-owner", "tracker-lead", "tracker-member"],
+      "owner": true
+    },
+    {
+      "id": "kim",
+      "name": "Kim Doucette",
+      "roles": ["tracker-member"]
+    },
+    {
+      "id": "ana",
+      "name": "Ana Roy",
+      "roles": ["tracker-member"]
+    },
+    {
+      "id": "pat",
+      "name": "Pat Doyle",
+      "roles": []
+    }
+  ]
+}

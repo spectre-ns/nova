@@ -1,0 +1,31 @@
+{
+  "remark": [
+    "A sweep: it only acts. Its start has automations and no state to enter, so the run ends once they have run. It writes",
+    "only overdue_on, the due date it found past."
+  ],
+  "id": "flows-leg-overdue",
+  "title": "Legs past their due date",
+  "summary": "Each morning, a leg whose due date has passed is marked overdue since that date.",
+  "record": "Leg",
+  "trigger": {
+    "schedule": "daily 07:00",
+    "for_each": "Leg",
+    "where": "record.due != null and record.due < run.today and not record.walked and record.overdue_on != record.due"
+  },
+  "start": {
+    "label": "The due date passed",
+    "do": [
+      {
+        "id": "mark",
+        "title": "Mark the leg overdue",
+        "action": "record.update",
+        "params": {
+          "ref": "{{run.record}}",
+          "set": {
+            "overdue_on": "{{record.due}}"
+          }
+        }
+      }
+    ]
+  }
+}

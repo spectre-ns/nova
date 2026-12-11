@@ -1,0 +1,99 @@
+{
+  "remark": [
+    "A trail outfitter, to show what a click on a workflow's graph says (tests/test_flow_details.py and",
+    "tests/test_flow_graph_in_browser.py). Fictional; a test-only organization (never shipped). An overlay on the base",
+    "organization with document control (dms), whose dms-document has the signed decision and the way out taken with no click.",
+    "Its own workflows show the rest: a trip planned and worked as states and edges (an agent drafts its legs, the lead",
+    "reviews them, and the way out makes a leg for each row), a run started by another workflow that only acts, a",
+    "workflow started by hand, a schedule, and an enquiry an agent answers from words a stranger wrote, its answer sent",
+    "unread. Its automations, providers and the OUTSIDE and UNREAD tables are scripts/trips.py."
+  ],
+  "base": "base",
+  "requires": ["dms"],
+  "organization": {
+    "requires_core": "1",
+    "id": "ridgeback",
+    "kind": "outfitter",
+    "name": "Ridgeback Trail Outfitters",
+    "jurisdiction": "Nova Scotia, Canada",
+    "data_residency": "Canada",
+    "timezone": "America/Halifax",
+    "escalation_role": "trip-lead"
+  },
+  "roles": [
+    {
+      "id": "trip-lead",
+      "name": "Trip lead",
+      "description": "Plans the trips, keeps or changes what is drafted for them, and owns the organization's procedures."
+    },
+    {
+      "id": "guide",
+      "name": "Guide",
+      "description": "Guides the legs of a trip."
+    },
+    {
+      "id": "planning-assistant",
+      "name": "Planning assistant",
+      "description": "Drafts the legs a trip breaks into, for the trip lead to keep, change or drop."
+    },
+    {
+      "id": "enquiry-desk",
+      "name": "Enquiry desk",
+      "description": "Drafts answers to the enquiries people send in: its work reads words strangers wrote."
+    }
+  ],
+  "data_classes": [
+    {
+      "id": "trips",
+      "name": "Trips and their legs",
+      "record_types": ["Trip", "Leg"]
+    },
+    {
+      "id": "enquiries",
+      "name": "Enquiries",
+      "record_types": ["Enquiry"]
+    }
+  ],
+  "grants": {
+    "trip-lead": {
+      "write": ["trips", "enquiries"],
+      "policy_owner": true,
+      "member_admin": true
+    },
+    "guide": {
+      "write": ["trips"]
+    },
+    "planning-assistant": {
+      "read": ["trips"]
+    },
+    "enquiry-desk": {
+      "read": ["enquiries"]
+    }
+  },
+  "members": [
+    {
+      "id": "lee",
+      "name": "Lee Ashford",
+      "roles": ["trip-lead", "guide", "document-controller", "document-author"],
+      "owner": true
+    },
+    {
+      "id": "sam",
+      "name": "Sam MacLeod",
+      "roles": ["guide"]
+    },
+    {
+      "id": "assist",
+      "kind": "agent",
+      "name": "Planning agent",
+      "sponsor": "lee",
+      "roles": ["planning-assistant"],
+      "profile": {
+        "model": "standin",
+        "max_risk": "low",
+        "thinking": "medium",
+        "skills": ["flows-trip-legs"]
+      }
+    }
+  ]
+}

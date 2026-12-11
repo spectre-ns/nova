@@ -1,0 +1,318 @@
+{
+  "remark": [
+    "The Trip type names this workflow, and its status is this work's position: Drafting legs, Reviewing legs, In",
+    "progress, Done and Won't do. Written as states and edges: the automations are on the edges. Its shape is the one the",
+    "graph's layout test needs (tests/test_flow_graph_in_browser.py): \"Draft again\" goes back to Drafting legs from an",
+    "automation that sits in a row beside \"Make a leg for each row\", so its line must go round that box."
+  ],
+  "id": "flows-trip",
+  "title": "Plan and walk a trip",
+  "summary": [
+    "A trip is raised, its legs are drafted for it, the trip lead reviews them, and it is walked until it is done.",
+    "Drafting legs: the planning agent reads the trip and puts the legs it breaks into on the trip's page, as its Draft legs;",
+    "when no agent does it in time, the lead is told. Reviewing legs: the lead keeps, changes, drops or adds rows, then makes",
+    "the legs (each row becomes a leg under the trip, the table is cleared, and the trip is in progress, with someone who",
+    "leads it), or asks for another draft, or drops the trip. In progress: the lead may ask for more legs, or close it."
+  ],
+  "record": "Trip",
+  "start": {
+    "to": "drafting-legs",
+    "label": "Raised",
+    "do": [
+      {
+        "remark": "a run starts again on a trip that is further on: it walks on from where the trip is",
+        "id": "from-reviewing",
+        "title": "Walk it from Reviewing legs",
+        "when": "record.status == 'reviewing-legs'",
+        "to": "reviewing-legs"
+      },
+      {
+        "id": "from-in-progress",
+        "title": "Walk it from In progress",
+        "when": "record.status == 'in-progress'",
+        "to": "in-progress"
+      }
+    ]
+  },
+  "state": [
+    {
+      "id": "drafting-legs",
+      "label": "Drafting legs",
+      "tone": "waiting",
+      "work": [
+        {
+          "id": "draft",
+          "title": "Draft the legs of the trip",
+          "kind": "task",
+          "role": "planning-assistant",
+          "skill": "flows-trip-legs",
+          "risk": "low",
+          "due": "1d",
+          "escalate_to": "trip-lead",
+          "people_role": "trip-lead",
+          "context": ["provider:flows-trip"],
+          "instructions": [
+            "Read the trip and draft the legs it breaks into, one line each: Leg | days | what it is. You only draft: the",
+            "trip lead keeps, changes or drops each, then makes them."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "reviewing-legs",
+      "label": "Reviewing legs",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "review",
+          "title": "Keep, change or drop the drafted legs",
+          "kind": "task",
+          "role": "trip-lead",
+          "assign_to": "{{record.reporter}}",
+          "persons_only": true,
+          "due": "3d",
+          "instructions": [
+            "The drafted legs are the trip's Draft legs, on its page: change, remove or add rows there, and choose who guides",
+            "each. Then make the legs, ask for another draft saying what to change, or drop the trip."
+          ],
+          "fields": [
+            {
+              "name": "assignee",
+              "label": "Who leads the trip",
+              "type": "member",
+              "roles": ["guide"],
+              "required": true,
+              "outcomes": ["approved"],
+              "default": "{{record.reporter}}"
+            },
+            {
+              "name": "changes",
+              "label": "What to change",
+              "type": "text",
+              "required": true,
+              "outcomes": ["redraft"]
+            },
+            {
+              "name": "reason",
+              "label": "Why it will not be done",
+              "type": "text",
+              "required": true,
+              "outcomes": ["dropped"]
+            },
+            {
+              "name": "comment",
+              "label": "Note",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "in-progress",
+      "label": "In progress",
+      "tone": "active",
+      "work": [
+        {
+          "id": "work",
+          "title": "Keep the trip going",
+          "kind": "task",
+          "role": "guide",
+          "assign_to": "{{record.assignee}}",
+          "instructions": [
+            "The legs under the trip are walked. Ask for more legs if the trip grew, finish it, or close it as Won't do."
+          ],
+          "fields": [
+            {
+              "name": "changes",
+              "label": "What more is needed",
+              "type": "text",
+              "required": true,
+              "outcomes": ["more"]
+            },
+            {
+              "name": "note",
+              "label": "What was done",
+              "type": "text"
+            },
+            {
+              "name": "reason",
+              "label": "Why it will not be done",
+              "type": "text",
+              "required": true,
+              "outcomes": ["abandoned-work"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "done",
+      "label": "Done",
+      "tone": "done"
+    },
+    {
+      "id": "wont-do",
+      "label": "Won't do",
+      "tone": "ended"
+    }
+  ],
+  "edge": [
+    {
+      "id": "drafted",
+      "label": "Drafted",
+      "from": "drafting-legs",
+      "to": "reviewing-legs",
+      "do": [
+        {
+          "id": "rows",
+          "title": "Put the drafted legs on the trip",
+          "action": "flows.draft-legs",
+          "params": {
+            "legs": "{{draft.legs}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "approved",
+      "label": "Make the legs and start",
+      "from": "reviewing-legs",
+      "to": "in-progress",
+      "do": [
+        {
+          "id": "make",
+          "title": "Make a leg for each row",
+          "action": "record.create",
+          "for_each": "{{record.legs}}",
+          "params": {
+            "type": "Leg",
+            "data": {
+              "title": "{{each.title}}",
+              "description": "{{each.description}}",
+              "days": "{{each.days}}",
+              "assignee": "{{each.assignee}}",
+              "reporter": "{{review.by}}",
+              "owned_by": {
+                "reference": "{{run.record}}"
+              }
+            }
+          }
+        },
+        {
+          "id": "clear",
+          "title": "Clear the draft",
+          "action": "record.update",
+          "after": ["make"],
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "legs": [],
+              "legs_note": ""
+            }
+          }
+        },
+        {
+          "id": "assign",
+          "title": "Name who leads the trip",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "assignee": "{{review.assignee}}"
+            }
+          }
+        },
+        {
+          "remark": "a trip whose legs were all walked while it was drafted or reviewed is complete already: a run of its own closes it",
+          "id": "settle",
+          "title": "Find out whether it is complete already",
+          "action": "flows.trip-settled",
+          "after": ["make", "clear", "assign"],
+          "params": {
+            "self": true
+          }
+        },
+        {
+          "id": "close",
+          "title": "Close it, for it is",
+          "action": "workflow.start",
+          "when": "count(settle.ready) > 0",
+          "params": {
+            "workflow": "flows-trip-close"
+          }
+        }
+      ]
+    },
+    {
+      "id": "redraft",
+      "label": "Draft again",
+      "from": "reviewing-legs",
+      "to": "drafting-legs",
+      "do": [
+        {
+          "id": "ask-again",
+          "title": "Say what to change",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "legs_note": "{{review.changes}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "dropped",
+      "label": "Won't do",
+      "from": "reviewing-legs",
+      "to": "wont-do",
+      "do": [
+        {
+          "id": "clear-dropped",
+          "title": "Clear the draft",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "legs": [],
+              "legs_note": ""
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "finished",
+      "label": "Done",
+      "from": "in-progress",
+      "to": "done"
+    },
+    {
+      "id": "more",
+      "label": "Draft more legs",
+      "from": "in-progress",
+      "to": "drafting-legs",
+      "do": [
+        {
+          "id": "ask-more",
+          "title": "Say what more is needed",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "legs_note": "{{work.changes}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "abandoned-work",
+      "label": "Won't do",
+      "from": "in-progress",
+      "to": "wont-do"
+    }
+  ]
+}

@@ -1,0 +1,125 @@
+{
+  "remark": [
+    "The agent's step reads words a stranger wrote (provider flows-enquiry is in OUTSIDE), so the core checks this workflow's",
+    "shape (nova/web_access.py): the state has one way out, which carries one automation, the one that sends the agent's",
+    "words unread (flows.send-answer, in UNREAD). What comes after reads that automation's output, never the agent's. If it",
+    "cannot send, on_fail goes to a person's own work, which is shown the answer."
+  ],
+  "id": "flows-enquiry-answer",
+  "title": "Answer an enquiry",
+  "summary": [
+    "A trip lead asks for an enquiry to be answered. An agent writes the answer from the enquiry's words, and it is sent as",
+    "the agent wrote it, with no person reading it first. If it cannot be sent, the lead is given it to send by hand."
+  ],
+  "record": "Enquiry",
+  "trigger": {
+    "starters": ["trip-lead"],
+    "one_open_per": "record"
+  },
+  "start": {
+    "to": "answering",
+    "label": "An answer was asked for"
+  },
+  "state": [
+    {
+      "id": "answering",
+      "label": "Being answered",
+      "tone": "active",
+      "work": [
+        {
+          "id": "answer",
+          "title": "Write the answer",
+          "kind": "task",
+          "role": "enquiry-desk",
+          "skill": "flows-enquiry-answer",
+          "risk": "low",
+          "due": "1h",
+          "people_role": "trip-lead",
+          "context": ["provider:flows-enquiry"],
+          "instructions": "Answer what the enquiry asks. Your answer is sent as you write it."
+        }
+      ]
+    },
+    {
+      "id": "recording",
+      "label": "Recording the answer",
+      "tone": "active",
+      "work": [
+        {
+          "id": "note-answer",
+          "title": "Note that the enquiry was answered",
+          "kind": "automation",
+          "action": "flows.answer-recorded",
+          "params": {
+            "sent": "{{send.sent}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "answered",
+      "label": "Answered",
+      "tone": "done"
+    },
+    {
+      "id": "not-sent",
+      "label": "The answer was not sent",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "by-hand",
+          "title": "Send the answer by hand, or drop it",
+          "kind": "task",
+          "role": "trip-lead",
+          "persons_only": true,
+          "context": ["answer"],
+          "instructions": "The answer could not be sent. Read it below: send it yourself if it is worth sending, or drop it.",
+          "fields": [
+            {
+              "name": "note",
+              "label": "What you did",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "handled-by-hand",
+      "label": "Handled by a person",
+      "tone": "done"
+    }
+  ],
+  "edge": [
+    {
+      "id": "written",
+      "label": "Written",
+      "from": "answering",
+      "to": "recording",
+      "do": [
+        {
+          "id": "send",
+          "title": "Send the answer to whoever asked",
+          "action": "flows.send-answer",
+          "unread": true,
+          "on_fail": "not-sent",
+          "params": {
+            "text": "{{answer.text}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "recorded",
+      "label": "Recorded",
+      "from": "recording",
+      "to": "answered"
+    },
+    {
+      "id": "dealt-with",
+      "label": "Dealt with",
+      "from": "not-sent",
+      "to": "handled-by-hand"
+    }
+  ]
+}
