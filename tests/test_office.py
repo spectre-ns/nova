@@ -295,13 +295,16 @@ def test_a_save_after_the_record_replaced_the_file_is_a_conflict_and_never_overw
     assert hub.db.events.count({"action": "office.save_refused", "subject": ref}) == 1
     (lost,) = _refused(w, ref)
     assert lost["blob"] and b"typed" in _words(hub, lost["blob"])
+    # even after a refusal (the Overwrite is allowed), a save that does carry a timestamp is a stale one, never an Overwrite
+    assert _call(w, "POST", fid, token, _odt("stale"), x_cool_wopi_timestamp=w.db.get(fid)["modified"])[0] == 409
+    assert hub.read_record(M(hub, "rana"), ref)["file"]["blob"] == newer
     # a fresh session of the same file, and a save with no timestamp that was never refused first: refused as well (the
     # header cannot be told from a user's Overwrite, so it does not replace a file the record holds in its place)
     w.db.update({"_id": fid}, {"$unset": {"conflict": "", "refused": ""}})
     code, _, body = _call(w, "POST", fid, token, _odt("typed again"))
     assert code == 409 and json.loads(body)["COOLStatusCode"] == 1010
     assert hub.read_record(M(hub, "rana"), ref)["file"]["blob"] == newer
-    assert hub.db.events.count({"action": "office.save_refused", "subject": ref}) == 2
+    assert hub.db.events.count({"action": "office.save_refused", "subject": ref}) == 3
     # the user's Overwrite (no timestamp, after that refusal): kept, as the record's newest version, and the refusal cleared
     code, _, _ = _call(w, "POST", fid, token, _odt("overwritten"))
     assert code == 200
