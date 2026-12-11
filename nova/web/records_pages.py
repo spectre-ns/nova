@@ -743,17 +743,17 @@ class RecordPages:
 
     def _grant_line(self, t) -> str:
         """A grant tuple (``["scheme:clinical", "viewer", "group:partner#member"]``, or one recorded under the older names:
-        ``["data_class:clinical", "reader", "role:partner#assignee"]``) as a sentence: "The partner role reads Clinical
-        information", never the tuple."""
+        ``["data_class:clinical", "reader", "role:partner#assignee"]``) as a sentence: "The partner group may view Clinical
+        records", never the tuple."""
         obj, rel, who = (list(t) + ["", "", ""])[:3]
         rid = who.removeprefix("group:").removeprefix("role:").removesuffix("#member").removesuffix("#assignee")
         by = "Everyone" if rid == "everyone" else self.hub.role_name(rid).capitalize()
         kind, _, name = obj.partition(":")
         if kind in ("scheme", "data_class"):
             what = self.hub._class_label(name)
-            words = {"viewer": "reads", "reader": "reads", "writer": "reads and changes", "editor": "reads and changes",
-                     "creator": "reads and changes", "mover": "reads and changes", "deleter": "reads and changes"}
-            return f"{by} {words.get(rel, rel)} {what}"
+            words = {"viewer": "may view", "reader": "may view", "writer": "may create, edit, move and delete",
+                     "editor": "may edit", "creator": "may create", "mover": "may move", "deleter": "may delete"}
+            return f"{by} {words.get(rel, rel)} {what} records"
         says = {"policy_owner": "approves changes to how the organization works", "member_admin": "manages members",
                 "break_glass": "may open what a subject's restriction withholds"}
         return f"{by} {says[rel]}" if rel in says else " ".join(str(x) for x in t)
