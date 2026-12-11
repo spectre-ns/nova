@@ -929,3 +929,30 @@ def test_a_draft_with_no_fill_in_fields_is_refused_in_words_before_it_starts(tre
     with pytest.raises(Invalid, match=r"Plain letter has no fill-in fields \(content controls with a tag\).*Edit in Collabora"):
         hub.engine.start(sam, "dms-document-fill", record=f"Document/{made['id']}")
     assert runs(hub, "dms-document-fill", f"Document/{made['id']}") == []
+
+
+def test_the_owner_of_a_draft_with_a_fill_in_started_sees_the_moves_of_both_of_their_steps(tree, fake):
+    """W4 BLOCKER: a person may hold two open steps on one record (the draft's own control step, and the fill-in's step to supply
+    the values). The page kept one of them, the last read, so the draft's step hid the fill-in's button and the strip said it
+    waited for them with nothing to do. Both steps' moves are in the strip now, each in its own group named for its step. Undo:
+    in ``record_work_parts`` set ``act = {...}`` where it appends to ``acts`` (the last step read hides the other)."""
+    from dmstree import doc, space
+    from nova.web.server import App
+    from test_web import token
+    hub = tree
+    fake()
+    sam = M(hub, "sam")
+    ref = f"Document/{doc(hub, 'sam', 'Brief', space(hub, 'Work'), ('Brief.docx', docx(para('Client: ', sdt(1, 'client', 'Client')))))['id']}"
+    write = item_for(hub, open_run(hub, "dms-document", ref), "revise")
+    assert hub.db.items.get(write)["assignee"] == "sam"   # the owner holds the draft's own step
+    run = hub.engine.start(sam, "dms-document-fill", record=ref)
+    supply = item_for(hub, run, "supply")
+    hub.engine.claim(sam, supply)   # both are theirs now
+    page = App(hub, dev=False).handle("GET", f"/records/{ref}", {"authorization": f"Bearer {token(hub, 'sam')}"}, b"")[2].decode()
+    strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
+    assert f"/items/{supply}/answer" in strip and "Fill in the fields…" in strip   # the fill-in's own move
+    assert "/move?to=review" in strip and "Send for review…" in strip               # beside the draft's own
+    assert 'role="group" aria-label="Supply the values for the document&#x27;s fields"' in strip   # named for its step
+    assert strip.count('class="wfs-about') == 2   # the words of both steps, neither hides the other
+    work = App(hub, dev=False).handle("GET", f"/records/{ref}?tab=work", {"authorization": f"Bearer {token(hub, 'sam')}"}, b"")[2].decode()
+    assert work.count("Do it: it is at the top of this page") == 2 and 'id="work"' in work   # a pointer for each, and where it points is there
