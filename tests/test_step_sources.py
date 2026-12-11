@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+import dms_groups
 from conftest import item_for, quiet, snapshot_hub
 from nova import sources, web_access, workflows as wfmod
 from nova.agents.runner import SOURCE_TOOLS, run_all_local
@@ -440,7 +441,7 @@ def _desk_dir() -> str:
     (d / "workflows").mkdir()
     (d / "types").mkdir()
     (d / "types" / "Question.json").write_text(json.dumps({
-        "id": "Question", "key": "QUE", "label": "Question", "plural": "Questions", "data_class": "desk", "title": "{title}",
+        "id": "Question", "key": "QUE", "label": "Question", "plural": "Questions", "scheme": "desk", "title": "{title}",
         "workflow": {"id": "docdesk-digest", "when": "record.stage == 'reading'"},
         "field": [{"name": "title", "type": "string", "required": True}, {"name": "stage", "type": "choice",
                   "choices": ["reading", "check", "done"], "required": True}],
@@ -448,15 +449,20 @@ def _desk_dir() -> str:
     pack = {"base": "base", "requires": ["dms>=11"],
             "organization": {"requires_core": "1.19", "id": "docdesk", "name": "Doc Desk", "escalation_role": "desk-lead",
                              "timezone": "America/Toronto"},
-            "data_classes": [{"id": "desk", "name": "Desk questions", "record_types": ["Question"]}],
-            "roles": [{"id": "desk-lead", "name": "Desk lead", "description": "Starts the digest."},
-                      {"id": "digester", "name": "Digester", "description": "An agent that reads the controlled documents."}],
-            "grants": {"desk-lead": {"write": ["desk"], "policy_owner": True, "member_admin": True},
-                       "digester": {"read": ["documents", "desk"]}},
-            "members": [{"id": "lena", "name": "Lena Ross", "roles": ["desk-lead", "document-author", "document-controller"]},
-                        {"id": "omar", "name": "Omar Haddad", "roles": ["desk-lead", "document-author", "document-controller"]},
-                        {"id": "nina", "name": "Nina Park", "roles": []},
-                        {"id": "bot", "kind": "agent", "name": "Digest agent", "sponsor": "lena", "roles": ["digester"],
+            "schemes": [{"id": "desk", "name": "Desk questions", "record_types": ["Question"]}],
+            "groups": [{"id": "desk-lead", "name": "Desk lead", "description": "Starts the digest."},
+                       {"id": "digester", "name": "Digester", "description": "An agent that reads the controlled documents."},
+                       *dms_groups.GROUPS],
+            "access": dms_groups.access(
+                schemes={"desk": {"create": ["desk-lead"], "edit": ["desk-lead"], "delete": ["desk-lead"], "move": ["desk-lead"]},
+                         "documents": {**dms_groups.access()["schemes"]["documents"],
+                                       "view": [*dms_groups.access()["schemes"]["documents"]["view"], "digester"]}},
+                workflows={"docdesk-digest": {"start": ["desk-lead"], "exits": {"read-done": ["digester"], "checked": ["desk-lead"]}}},
+                organization={"policy_owner": ["desk-lead"], "member_admin": ["desk-lead"]}),
+            "members": [{"id": "lena", "name": "Lena Ross", "groups": ["desk-lead", "document-author", "document-controller"]},
+                        {"id": "omar", "name": "Omar Haddad", "groups": ["desk-lead", "document-author", "document-controller"]},
+                        {"id": "nina", "name": "Nina Park", "groups": []},
+                        {"id": "bot", "kind": "agent", "name": "Digest agent", "sponsor": "lena", "groups": ["digester"],
                          "profile": {"model": "standin", "max_risk": "low", "skills": ["digest"]}}]}
     (d / "pack.json").write_text(json.dumps(pack, indent=1))
     (d / "skills" / "digest.json").write_text(json.dumps({
@@ -464,12 +470,12 @@ def _desk_dir() -> str:
         "output": [{"name": "summary", "type": "text", "required": True}]}))
     (d / "workflows" / "docdesk-digest.json").write_text(json.dumps({
         "id": "docdesk-digest", "title": "Digest the documents", "summary": "An agent reads the documents in force for a person.",
-        "record": "Question", "trigger": {"starters": ["desk-lead"]}, "start": {"to": "reading"},
+        "record": "Question", "start": {"to": "reading"},
         "state": [{"id": "reading", "label": "Reading", "tone": "active", "work": [{
-                       "id": "read", "title": "Read the documents", "kind": "task", "role": "digester", "skill": "digest",
+                       "id": "read", "title": "Read the documents", "kind": "task", "skill": "digest",
                        "risk": "low", "sources": [DOC]}]},
                   {"id": "check", "label": "To check", "tone": "attention", "work": [{
-                       "id": "look", "title": "Look at the digest", "kind": "task", "role": "desk-lead", "persons_only": True,
+                       "id": "look", "title": "Look at the digest", "kind": "task", "persons_only": True,
                        "context": ["read"], "fields": [{"name": "ok", "type": "text", "required": False}]}]},
                   {"id": "done", "label": "Done", "tone": "done"}],
         "edge": [{"id": "read-done", "from": "reading", "to": "check"}, {"id": "checked", "from": "check", "to": "done"}]}))

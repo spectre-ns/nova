@@ -21,8 +21,8 @@ Every controlled document is kept in a **document space** (`DocumentSpace`, key 
 **document folder** (`DocumentFolder`, key `DFOLD`) of one, and never loose and never under another kind of page: a document's owner is
 a space or a folder (required) and its `parent` is a folder. Folders nest. A
 folder is a kind of the core's `Folder` (a page that holds pages and has no text of its own, `nova/base/Folder.json`): it has
-no review and no signature, and its page lists the folders and documents it holds. A document controller makes and renames
-spaces (their own scheme, `document-spaces`, which the organization usually lets everyone view); whoever may write controlled documents makes
+no review and no signature, and its page lists the folders and documents it holds. Whoever the organization's lists name makes and renames
+spaces (their own scheme, `document-spaces`); whoever may write controlled documents makes
 folders. Moving a document or a folder is a write like any other, on the track. The column beside a document, a folder or a space lists the document spaces and the open space's folders and documents. The sidebar has one entry, Document spaces
 (the Documents board stays under Views). The upgrade `dms-13-spaces` moves each document that was not in one into the space
 *Controlled documents*, into a folder named after the page it sat under (one folder per page), or to the space's top.
@@ -323,14 +323,14 @@ in the office editor is saved first, as the record's own writes do.
   "field", "link", "group", "none", "weight"}`; `key`, `key_extra`, `place`, `heading`, `size`, `make`): writes the rows as a table in the
   place of the template tagged `place` (a field on a line of its own), or at the end of the file under `heading` when it has none.
   A column shows the row's `field` (a flag as Yes or No, a person as a name, a record as its key, a choice with a capital); its words
-  are a link when `link` names the row's field that holds an address; with `group` it is a drop-down of the active people who belong to the
+  are a link when `link` names the row's field that holds an address; with `group` (`role` is its older name) it is a drop-down of the active people in the
   group, each shown by name (two of one name by their id too), the member id its value, `none` ("Not assigned") first. The first
   column's cell is a field tagged `<key field>:<key>` (a row whose key another row has too is named `<key_extra field>/<key>`), so a
   row is found by its key and never by its place. Called again, it sets the cells of the rows it finds from their values and the
   columns it lists (an empty value leaves a cell as it is, and never replaces a choice a person made); with `make` false it never
   makes a table. A record with no Word file, or a file whose table cannot be written, is said in the answer, not failed.
 - **`dms.read-table-choices`** (`record`, `file`, `field`, `column`, `group`, `key`, `key_extra`, `title`, `none`, `missing`, `refusal`):
-  reads the drop-downs of the row field `column` back into the table field. The person chosen (an active person in `group`) is
+  reads the drop-downs of the row field `column` back into the table field. The person chosen (an active person in `group`; `role` is its older name) is
   the row's value; "Not assigned" empties it. Refused in words before anything is written, each row named by its key and its `title`
   field: a person who is not active or is not in the group, a drop-down that is no row's or a row's twice, one that cannot be
   read, a file with none (`missing`), nobody chosen (`none`, when given). `refusal` leads each refusal.

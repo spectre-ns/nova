@@ -4,7 +4,7 @@
   "key": "JOB",
   "label": "Yard job",
   "plural": "Yard jobs",
-  "data_class": "yardwork",
+  "scheme": "yardwork",
   "strict": true,
   "date": "asked",
   "part_of": "holder",

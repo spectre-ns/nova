@@ -25,7 +25,7 @@
   "key": "DOC",
   "label": "Controlled document",
   "plural": "Controlled documents",
-  "data_class": "documents",
+  "scheme": "documents",
   "date": "effective",
   "flag": "status",
   "version": "revision",

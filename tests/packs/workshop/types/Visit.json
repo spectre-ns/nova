@@ -21,7 +21,7 @@
   "key": "VIS",
   "label": "Visit",
   "plural": "Visits",
-  "data_class": "workshop-visits",
+  "scheme": "workshop-visits",
   "extends": "Booking",
   "strict": true,
   "date": "plannedStartDate",
@@ -195,7 +195,7 @@
       "label": "Why it cannot wait",
       "path": "priority.text",
       "type": "string",
-      "data_class": "workshop-service",
+      "scheme": "workshop-service",
       "help": "said by the assistant or technician who squeezed the visit in over another booking"
     },
     {
@@ -238,7 +238,7 @@
       "label": "Reason codes (as JSON)",
       "type": "list",
       "advanced": true,
-      "data_class": "workshop-service",
+      "scheme": "workshop-service",
       "help": "CodeableConcept list: [{coding: [{system: fault-codes, code}], text}]"
     },
     {
@@ -246,7 +246,7 @@
       "label": "Reason",
       "path": "reasonCode.0.text",
       "type": "string",
-      "data_class": "workshop-service"
+      "scheme": "workshop-service"
     },
     {
       "remark": [
@@ -260,14 +260,14 @@
       "type": "reference",
       "target": ["Reading", "Fault", "PartsOrder"],
       "rel": "reason",
-      "data_class": "workshop-service"
+      "scheme": "workshop-service"
     },
     {
       "name": "fault",
       "label": "Faults (as JSON)",
       "type": "list",
       "advanced": true,
-      "data_class": "workshop-service",
+      "scheme": "workshop-service",
       "help": "[{condition: [{concept: {text: fault code ...}}]}]: what was billed, apart from the booked reason"
     },
     {
@@ -275,7 +275,7 @@
       "label": "Fault codes",
       "path": "fault.0.condition.0.concept.text",
       "type": "string",
-      "data_class": "workshop-service"
+      "scheme": "workshop-service"
     },
     {
       "name": "participant",

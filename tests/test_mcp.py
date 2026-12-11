@@ -459,7 +459,7 @@ def test_find_by_key_names_a_record_or_work_and_nothing_to_who_may_not_read_it(h
 
 POLICY = '''id = "Policy"
 key = "PLC"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 [[field]]
 name = "title"
 required = true

@@ -40,7 +40,8 @@ def places(monkeypatch):
 def marina():
     """The thin root with the beacon attached (``[connectors.beacon] site = "north"``: not a stand-in), installed. Lee and
     Kai lead the kit (policy owners, who read what the beacon brings); Wren is a kit worker; Dale is at the desk."""
-    pack = overlay_on(str(HERE / "thin-root"), connectors={"beacon": {"site": "north"}})
+    pack = overlay_on(str(HERE / "thin-root"), connectors={"beacon": {"site": "north"}},
+                      schemes={"beacon": {"view": ["beacon-reader", "kit-lead"]}})
     h = Hub(None, pack=pack)
     h.install(pack)
     return h
@@ -116,8 +117,8 @@ def test_a_connector_s_panel_is_on_its_type_s_pages_and_those_under_it_and_reads
     assert "(opens in a new tab)" in panel
     assert 'data-copy="beacon-HB-1">Copy beacon tag</button> <code>beacon-HB-1</code>' in panel
     # the connector's grants: its class is read by the roles it names, and by no one else
-    assert marina.can(M(marina, "lee"), "reader", "data_class:beacon")
-    assert not marina.can(M(marina, "wren"), "reader", "data_class:beacon")
+    assert marina.allowed(M(marina, "lee"), "view", ("scheme", "beacon"))
+    assert not marina.allowed(M(marina, "wren"), "view", ("scheme", "beacon"))
     assert side_panel(page_of(marina, web, w, "wren"), "Beacon") is None                # Wren may read the widget, not the beacon
     s = signal(marina)
     panel = side_panel(page_of(marina, web, w, "lee"), "Beacon")
@@ -135,8 +136,8 @@ def test_a_panel_links_to_a_module_page_only_where_the_page_is_there_and_for_who
     assert f'<a href="{PAGE}">Beacon stand-in</a>' in panel
     assert "The beacon is not connected here: its signals come from the Beacon stand-in page." in panel
     marina._create_member(M(marina, "lee"), {"id": "ren", "kind": "person", "name": "Ren Ellis", "roles": []})
-    marina.authz.write([("role:beacon-reader", "assignee", member_ref("ren")),             # reads beacons and widgets,
-                        ("data_class:widgets", "reader", member_ref("ren"))])              # changes no widget...
+    marina.authz.write([("group:beacon-reader", "member", member_ref("ren")),             # reads beacons and widgets,
+                        ("scheme:widgets", "viewer", member_ref("ren"))])              # changes no widget...
     panel = side_panel(page_of(marina, web, w, "ren"), "Beacon")
     assert panel and PAGE not in panel                                                  # ...so the page is not offered
 
@@ -228,7 +229,7 @@ def test_the_page_is_not_found_where_the_module_says_it_is_not_there_and_is_refu
     code, text = call(web, "GET", PAGE, token(marina, "wren"))
     assert code == 403 and "Wren Doucet may not use this page" in text                   # changes widgets, may not read beacons
     marina._create_member(M(marina, "lee"), {"id": "ren", "kind": "person", "name": "Ren Ellis", "roles": []})
-    marina.authz.write([("role:beacon-reader", "assignee", member_ref("ren"))])          # reads beacons, changes no widget
+    marina.authz.write([("group:beacon-reader", "member", member_ref("ren"))])          # reads beacons, changes no widget
     assert call(web, "GET", PAGE, token(marina, "ren"))[0] == 403
     assert call(web, "POST", PAGE, token(marina, "ren"), form={"verb": "send", "name": "x", "strength": "1"})[0] == 403
     assert not marina.db.get_setting("beacon_stand_in")                                  # the refused wrote nothing

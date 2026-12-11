@@ -13,7 +13,7 @@
   "key": "PO",
   "label": "Parts order",
   "plural": "Parts orders",
-  "data_class": "workshop-service",
+  "scheme": "workshop-service",
   "strict": true,
   "date": "authoredOn",
   "active": "record.status == 'active'",

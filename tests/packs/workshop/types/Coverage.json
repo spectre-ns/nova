@@ -4,7 +4,7 @@
   "key": "COV",
   "label": "Coverage",
   "plural": "Coverage",
-  "data_class": "workshop-demographics",
+  "scheme": "workshop-demographics",
   "strict": true,
   "date": "period",
   "active": "record.status == 'active'",

@@ -14,7 +14,7 @@ NOTEBOOK = '''id = "Notebook"
 key = "NBK"
 label = "Notebook"
 plural = "Notebooks"
-data_class = "documents"
+scheme = "documents"
 title = "{name}"
 order = 19
 [[field]]
@@ -35,7 +35,7 @@ owner = ["Notebook", "Note"]
 key = "NTE"
 label = "Note"
 plural = "Notes"
-data_class = "documents"
+scheme = "documents"
 title = "{title}"
 parent = "parent"
 flag = "status"
@@ -104,7 +104,7 @@ def build(hub) -> None:
     hub.install_module(M(hub, "rana"), "dms")
     for tid, src in (("Notebook", NOTEBOOK), ("Note", NOTE)):
         hub.approve(M(hub, "amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
-    hub.authz.write([("role:document-author", "assignee", member_ref(m["id"]))
+    hub.authz.write([("group:document-author", "member", member_ref(m["id"]))
                      for m in hub.members("person") if m["status"] == "active"])
     for m in hub.pack.modules:
         m.module.demo(hub)

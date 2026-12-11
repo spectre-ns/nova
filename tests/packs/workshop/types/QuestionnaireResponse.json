@@ -8,7 +8,7 @@
   "key": "INT",
   "label": "Intake form",
   "plural": "Intake forms",
-  "data_class": "workshop-intake",
+  "scheme": "workshop-intake",
   "strict": true,
   "date": "authored",
   "active": "record.status != 'entered-in-error'",

@@ -13,9 +13,6 @@
     "nova/states.py.",
     ""
   ],
-  "trigger": {
-    "starters": ["workshop-billing"]
-  },
   "input": [
     {
       "name": "visit_type",
@@ -47,7 +44,6 @@
           "id": "code",
           "title": "Code the visit",
           "kind": "task",
-          "role": "workshop-billing",
           "due": "5d",
           "escalate_to": "workshop-manager",
           "skill": "workshop-visit-coding",
@@ -70,7 +66,6 @@
           "id": "submit",
           "title": "Submit the claim",
           "kind": "gate",
-          "role": "workshop-billing",
           "due": "5d",
           "escalate_to": "workshop-manager",
           "skill": "workshop-claim-submit",

@@ -1,7 +1,7 @@
 {
-  "version": "13",
+  "version": "14",
   "base": "base",
-  "requires": ["dms>=50"],
+  "requires": ["dms>=52"],
   "leave_out": {
     "remark": [
       "What this organization does not run of the modules it uses: never installed (not active, not offered, started by nothing),",
@@ -141,7 +141,7 @@
       "agents": ["sbir-analyst"]
     }
   },
-  "roles": [
+  "groups": [
     {
       "id": "director",
       "name": "Director",
@@ -169,32 +169,148 @@
       "id": "sbir-analyst",
       "name": "SBIR analyst",
       "description": "For the agent that drafts a month's review and an application. It reads the company's released controlled documents (its capability statements, past performance, past proposals and the like, as the person the task is for may read them) and, through the overlay's provider, a topic's words framed as untrusted; it reaches the private SBIR document space, as its work on a batch and a proposal needs, and because SBIR batches and proposals are documents too, it is given the released ones as company documents, past proposals among them. It writes nothing: a person reads each draft and decides. Give it only to an agent that has internet access (a role whose tasks read words from outside the company may be held only by such an agent), never to a person's account. Its tools are limited to fetching: it cannot search with words from the company's documents."
+    },
+    {
+      "id": "document-controller",
+      "name": "Document controller",
+      "description": "Reviews and approves controlled documents for use."
+    },
+    {
+      "id": "document-author",
+      "name": "Document author",
+      "description": "Writes and revises controlled documents."
     }
   ],
-  "grants": {
-    "director": {
-      "read": [],
-      "policy_owner": true,
-      "member_admin": true
+  "access": {
+    "remark": [
+      "everyone: everyone who works here reads the documents they must follow (and signs they understood them), and where they are kept",
+      "sbir-lead, sbir-manager, sbir-sme: sbir: now the agencies alone (Agency); the SBIR batches and proposals are controlled documents in the private SBIR document space, which these roles reach (DocumentSpace)",
+      "sbir-analyst: documents: the company's own controlled documents, which it draws on for what the company has done (the dms grants give `everyone` the documents, and `everyone` is for people: an agent reads them only through a grant like this one). It is shown only the released ones, as the person its step is for may read them (the steps' sources)"
+    ],
+    "schemes": {
+      "document-spaces": {
+        "view": ["everyone", "document-controller"],
+        "create": ["document-controller"],
+        "edit": ["document-controller"],
+        "delete": ["document-controller"],
+        "move": ["document-controller"]
+      },
+      "documents": {
+        "view": ["everyone", "sbir-analyst", "document-controller", "document-author"],
+        "create": ["document-controller", "document-author"],
+        "edit": ["document-controller", "document-author"],
+        "delete": ["document-controller", "document-author"],
+        "move": ["document-controller", "document-author"]
+      },
+      "sbir": {
+        "view": ["sbir-lead", "sbir-manager", "sbir-sme"],
+        "create": ["sbir-lead", "sbir-manager", "sbir-sme"],
+        "edit": ["sbir-lead", "sbir-manager", "sbir-sme"],
+        "delete": ["sbir-lead", "sbir-manager", "sbir-sme"],
+        "move": ["sbir-lead", "sbir-manager", "sbir-sme"]
+      }
     },
-    "sbir-lead": {
-      "remark": "sbir: now the agencies alone (Agency); the SBIR batches and proposals are controlled documents in the private SBIR document space, which these roles reach (DocumentSpace)",
-      "read": ["sbir"],
-      "write": ["sbir"]
+    "workflows": {
+      "dms-document-fill": {
+        "start": ["document-author"],
+        "exits": {
+          "fill": ["document-author"]
+        }
+      },
+      "dms-document": {
+        "exits": {
+          "send": ["document-author"],
+          "approve": ["document-controller"],
+          "return": ["document-controller"],
+          "supersede": ["document-controller"],
+          "keep": ["document-controller"]
+        }
+      },
+      "dms-folder-to-template": {
+        "start": ["document-controller"]
+      },
+      "dms-package": {
+        "exits": {
+          "send": ["document-author"],
+          "approve": ["document-controller"],
+          "return": ["document-controller"]
+        }
+      },
+      "dms-periodic-review": {
+        "exits": {
+          "confirm": ["document-author"],
+          "revise": ["document-author"]
+        }
+      },
+      "dms-template-fill": {
+        "start": ["document-author"],
+        "exits": {
+          "fill": ["document-author"]
+        }
+      },
+      "dms-template": {
+        "exits": {
+          "send": ["document-author"],
+          "approve": ["document-controller"],
+          "return": ["document-controller"],
+          "withdraw": ["document-controller"],
+          "keep": ["document-controller"]
+        }
+      },
+      "dms-use-template": {
+        "start": ["document-author"]
+      },
+      "openteams-sbir-batch": {
+        "exits": {
+          "loaded": ["sbir-lead"],
+          "close": ["sbir-lead"],
+          "drafted": ["sbir-analyst"],
+          "keep": ["sbir-lead"],
+          "redraft": ["sbir-lead"],
+          "drop": ["sbir-lead"],
+          "redrafted": ["sbir-analyst"],
+          "keep-again": ["sbir-lead"],
+          "drop-again": ["sbir-lead"],
+          "accept": ["sbir-lead"],
+          "reject-all": ["sbir-lead"]
+        }
+      },
+      "openteams-sbir-monthly": {
+        "start": ["sbir-lead"]
+      },
+      "openteams-sbir-proposal": {
+        "exits": {
+          "drafted": ["sbir-analyst"],
+          "keep": ["sbir-sme"],
+          "redraft": ["sbir-sme"],
+          "drop": ["sbir-sme"],
+          "withdraw-draft": ["sbir-sme"],
+          "redrafted": ["sbir-analyst"],
+          "keep-again": ["sbir-sme"],
+          "drop-again": ["sbir-sme"],
+          "withdraw-again": ["sbir-sme"],
+          "to-management": ["sbir-sme"],
+          "withdraw-sme": ["sbir-sme"],
+          "submitted": ["sbir-manager"],
+          "taken": ["document-controller"],
+          "withdraw-controller": ["document-controller"],
+          "package-left": ["sbir-manager"],
+          "resend": ["sbir-sme"],
+          "withdraw-fix": ["sbir-sme"],
+          "send-back": ["sbir-manager"],
+          "withdraw-mgmt": ["sbir-manager"],
+          "accept": ["sbir-sme"],
+          "reject": ["sbir-sme"],
+          "withdraw-submitted": ["sbir-sme"]
+        }
+      },
+      "openteams-sbir-withdraw-late": {
+        "start": ["sbir-manager", "sbir-lead"]
+      }
     },
-    "sbir-manager": {
-      "remark": "sbir: now the agencies alone (Agency); the SBIR batches and proposals are controlled documents in the private SBIR document space, which these roles reach (DocumentSpace)",
-      "read": ["sbir"],
-      "write": ["sbir"]
-    },
-    "sbir-sme": {
-      "remark": "sbir: now the agencies alone (Agency); the SBIR batches and proposals are controlled documents in the private SBIR document space, which these roles reach (DocumentSpace)",
-      "read": ["sbir"],
-      "write": ["sbir"]
-    },
-    "sbir-analyst": {
-      "remark": "documents: the company's own controlled documents, which it draws on for what the company has done (the dms grants give `everyone` the documents, and `everyone` is for people: an agent reads them only through a grant like this one). It is shown only the released ones, as the person its step is for may read them (the steps' sources)",
-      "read": ["documents"]
+    "organization": {
+      "policy_owner": ["director"],
+      "member_admin": ["director"]
     }
   },
   "members": [
@@ -202,47 +318,47 @@
       "id": "sophie",
       "name": "Sophie Tremblay",
       "title": "Managing director",
-      "roles": ["director", "sbir-manager"],
+      "groups": ["director", "sbir-manager"],
       "owner": true
     },
     {
       "id": "ethan",
       "name": "Ethan Bouchard",
       "title": "Senior engineer",
-      "roles": ["sbir-sme", "document-author", "document-controller"]
+      "groups": ["sbir-sme", "document-author", "document-controller"]
     },
     {
       "id": "chloe",
       "name": "Chloe Campbell",
       "title": "Engineer",
       "remark": "Holds document-author as well: the SME keeps the document package made for their proposal and prepares and edits its documents (the package workflow gives its first task to its keeper only when the keeper holds the role). Owner decision 2026-12-10.",
-      "roles": ["sbir-sme", "document-author"]
+      "groups": ["sbir-sme", "document-author"]
     },
     {
       "id": "noah",
       "name": "Noah Wilson",
       "title": "Engineer",
       "remark": "Holds document-author as well: the SME keeps the document package made for their proposal and prepares and edits its documents (the package workflow gives its first task to its keeper only when the keeper holds the role). Owner decision 2026-12-10.",
-      "roles": ["sbir-sme", "document-author"]
+      "groups": ["sbir-sme", "document-author"]
     },
     {
       "id": "hannah",
       "name": "Hannah Roy",
       "title": "Engineer",
       "remark": "Holds document-author as well: the SME keeps the document package made for their proposal and prepares and edits its documents (the package workflow gives its first task to its keeper only when the keeper holds the role). Owner decision 2026-12-10.",
-      "roles": ["sbir-sme", "document-author"]
+      "groups": ["sbir-sme", "document-author"]
     },
     {
       "id": "daniel",
       "name": "Daniel MacDonald",
       "title": "Director of delivery",
-      "roles": ["director", "sbir-manager"]
+      "groups": ["director", "sbir-manager"]
     },
     {
       "id": "priya",
       "name": "Priya Singh",
       "title": "Engagement lead",
-      "roles": ["sbir-lead", "document-author", "document-controller"]
+      "groups": ["sbir-lead", "document-author", "document-controller"]
     },
     {
       "id": "sbir-analyst",
@@ -250,7 +366,7 @@
       "name": "SBIR analyst agent",
       "title": "Reviews each month's new SBIR topics against what the company has done, and drafts applications",
       "sponsor": "sophie",
-      "roles": ["sbir-analyst"],
+      "groups": ["sbir-analyst"],
       "profile": {
         "model": "anthropic/claude-sonnet-5-5",
         "max_risk": "low",
@@ -259,7 +375,7 @@
       }
     }
   ],
-  "data_classes": [
+  "schemes": [
     {
       "id": "sbir",
       "name": "SBIR agencies",

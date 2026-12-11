@@ -48,7 +48,7 @@ def school(tmp_path, monkeypatch):
             "id": "tie", "title": "Tie it up", "kind": "task", "role": "sail-coach", "persons_only": True,
             "fields": [{"name": "knots", "label": "Knots", "type": "list", "choices": ["bowline", "cleat", "hitch"]}]}]}, {"id": "moored", "label": "Moored"}],
         "edge": [{"id": "tied", "label": "Tied up", "from": "mooring", "to": "moored"}]})
-    defs.edit(root / "pack", lambda d: d["data_classes"][0]["record_types"].extend(["Rental", "Mooring"]))
+    defs.edit(root / "pack", lambda d: d["schemes"][0]["record_types"].extend(["Rental", "Mooring"]))
     h = Hub(None, pack=str(root))
     h.install(str(root))
     ruth = h.member("ruth")

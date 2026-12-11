@@ -111,9 +111,9 @@ class _Db:
 ROWS = [{"code": "A-1", "title": "First", "state": "open"}, {"code": "A-2", "title": "Second", "state": "closed", "ok": True},
         {"code": "A-3", "title": "Third"}]
 COLUMNS = [{"label": "Code", "field": "code", "link": "url"}, {"label": "Title", "field": "title"}, {"label": "State", "field": "state"},
-           {"label": "Done", "field": "ok"}, {"label": "Maker", "field": "maker", "role": "maker", "weight": 12}]
+           {"label": "Done", "field": "ok"}, {"label": "Maker", "field": "maker", "group": "maker", "weight": 12}]
 WRITE = {"field": "items", "place": "items", "heading": "Items", "key": "code", "size": 8, "columns": COLUMNS}
-READ = {"field": "items", "column": "maker", "role": "maker", "key": "code", "title": "title"}
+READ = {"field": "items", "column": "maker", "group": "maker", "key": "code", "title": "title"}
 
 
 def run(stub, lib_, action, params):
@@ -269,15 +269,31 @@ def test_a_choice_that_is_wrong_is_refused_in_words_naming_the_row_and_nothing_i
         return str(e.value)
     assert refused({**READ, "none": "Nobody is chosen yet.", "refusal": "Not done."}) == "Not done. Nobody is chosen yet."
     h.pick("A-2", "dee", lib)       # holds nothing
-    assert refused({**READ, "refusal": "Not done."}) == ("Not done. Dee Fox (Maker for A-2, Second) does not hold the Line maker role: choose "
-                                                          "someone who does. Correct the choices in the Word document, then try again.")
+    assert refused({**READ, "refusal": "Not done."}) == ("Not done. Dee Fox (Maker for A-2, Second) is not in the Line maker group: choose "
+                                                          "someone who is. Correct the choices in the Word document, then try again.")
     h.pick("A-2", "cy", lib)        # switched off (a choice made while they were active)
     assert "Cy Eng (Maker for A-2, Second) is not an active person of the organization" in refused()
     h.pick("A-2", "bo", lib)
     h.pick("A-1", "ed", lib)        # held nothing too: both are named
-    assert "Ed Gum (Maker for A-1, First) does not hold the Line maker role" in refused()
+    assert "Ed Gum (Maker for A-1, First) is not in the Line maker group" in refused()
     h.pick("A-1", "ana", lib)
     assert run(h, lib, "dms.read-table-choices", READ)["chosen"] == ["A-1", "A-2"]
+
+
+def test_a_column_and_a_call_may_still_say_role_as_the_older_name_of_group(lib, monkeypatch):
+    older_columns = [{k: v for k, v in c.items() if k != "group"} | ({"role": c["group"]} if "group" in c else {}) for c in COLUMNS]
+    older_read = {k: v for k, v in READ.items() if k != "group"} | {"role": READ["group"]}
+    h = Stub(template(), [{**r} for r in ROWS])
+    monkeypatch.setitem(HOLDERS, "maker", ["ana", "bo", "ana2", "dee"])
+    run(h, lib, "dms.write-table", {**WRITE, "columns": older_columns})
+    monkeypatch.setitem(HOLDERS, "maker", ["ana", "bo", "ana2"])   # since then dee is in the group no longer
+    h.pick("A-1", "ana", lib)
+    h.pick("A-2", "dee", lib)
+    with pytest.raises(ValueError) as e:
+        run(h, lib, "dms.read-table-choices", older_read)
+    assert "Dee Fox (Maker for A-2, Second) is not in the Line maker group" in str(e.value)
+    h.pick("A-2", "bo", lib)
+    assert run(h, lib, "dms.read-table-choices", older_read)["chosen"] == ["A-1", "A-2"]
 
 
 def test_a_file_with_no_drop_downs_or_a_drop_down_of_no_row_is_refused_in_the_workflow_s_words(lib):

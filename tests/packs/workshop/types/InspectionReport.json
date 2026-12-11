@@ -4,7 +4,7 @@
   "key": "INS",
   "label": "Report",
   "plural": "Reports",
-  "data_class": "workshop-service",
+  "scheme": "workshop-service",
   "strict": true,
   "date": "effectiveDateTime",
   "active": "not record.status in ['cancelled', 'entered-in-error']",

@@ -15,9 +15,6 @@
     "and the specialist's report closes the referral.",
     ""
   ],
-  "trigger": {
-    "starters": ["workshop-technician"]
-  },
   "new_record": {
     "remark": "Started on the customer, the run makes the referral: a draft order for the specialty asked for.",
     "status": "draft",
@@ -68,7 +65,6 @@
           "id": "draft",
           "title": "Draft the letter",
           "kind": "task",
-          "role": "workshop-service-assistant",
           "due": "2d",
           "escalate_to": "workshop-manager",
           "skill": "workshop-referral-letter",
@@ -86,7 +82,6 @@
           "id": "finalize",
           "title": "Finalize the letter",
           "kind": "task",
-          "role": "workshop-technician",
           "due": "3d",
           "escalate_to": "workshop-director",
           "review_of": "draft",
@@ -116,7 +111,6 @@
           "id": "sign",
           "title": "Sign the referral",
           "kind": "gate",
-          "role": "workshop-technician",
           "due": "3d",
           "escalate_to": "workshop-director",
           "signer": "person",
@@ -138,7 +132,6 @@
           "id": "booked",
           "title": "Note the specialist's appointment",
           "kind": "task",
-          "role": "workshop-front-desk",
           "due": "30d",
           "escalate_to": "workshop-technician",
           "persons_only": true,
@@ -172,7 +165,6 @@
           "id": "report",
           "title": "File the specialist's report",
           "kind": "task",
-          "role": "workshop-assistant",
           "due": "90d",
           "escalate_to": "workshop-technician",
           "persons_only": true,
@@ -198,7 +190,6 @@
           "id": "declined",
           "title": "The specialist will not see the customer",
           "kind": "task",
-          "role": "workshop-technician",
           "due": "2d",
           "escalate_to": "workshop-director",
           "persons_only": true,

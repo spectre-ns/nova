@@ -4,7 +4,7 @@
   "key": "PART",
   "label": "Installed part",
   "plural": "Installed parts",
-  "data_class": "workshop-service",
+  "scheme": "workshop-service",
   "strict": true,
   "date": "effectiveDateTime",
   "active": "record.status in ['active', 'intended', 'on-hold']",

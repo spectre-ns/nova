@@ -116,8 +116,9 @@ def test_the_pack_pins_its_internet_table_and_an_overlay_may_set_it():
     p = packmod.load(str(OVERLAY), run_code=False, run_modules=False)
     assert p.internet["agents"] == [WEB] and p.internet["allow_domains"] == []
     assert p.internet["only"] == {WEB: ["fetch"]}  # it cannot search with words from the company's documents
-    grant = p.grants[WEB]
-    assert not grant.get("write") and not grant.get("policy_owner") and not grant.get("member_admin")
+    lists = p.access["schemes"]   # it is in no list that writes, and in none of the organization's powers
+    assert not [(sid, a) for sid, one in lists.items() for a, groups in one.items() if a != "view" and WEB in groups]
+    assert not [power for power, groups in (p.access.get("organization") or {}).items() if WEB in groups]
     (agent,) = [m for m in p.members if m["id"] == WEB]
     assert agent["kind"] == "agent" and not agent["profile"].get("direct_writes")
     neutral = str(Path(__file__).parent / "packs" / "neutral")
@@ -257,7 +258,7 @@ def test_a_real_overlay_that_gives_the_web_agent_a_write_role_is_not_loaded(tmp_
 
     def give(data):
         (agent,) = [m for m in data["members"] if m["id"] == WEB]
-        agent["roles"] = [*agent["roles"], "director"]
+        agent["groups"] = [*agent["groups"], "director"]
     defs.edit(d / "pack", give)
     with pytest.raises(ValueError, match=f"the agent {WEB} has internet access"):
         packmod.load(str(d), run_code=False, run_modules=False)
@@ -279,7 +280,7 @@ def test_a_web_agent_is_given_no_write_role_by_the_team_page_nor_when_it_is_made
 def test_a_web_agent_is_refused_at_every_mutation_path_even_when_forced_to_hold_every_write_role(team):
     h = team
     ref = a_document(h)
-    assert h.can(M(h, "priya"), "writer", "data_class:documents")  # the control: a person who holds the role may write
+    assert h.can(M(h, "priya"), "editor", "scheme:documents")  # the control: a person who holds the role may write
     R = arm(h, WEB)
     assert "director" in R["roles"] and R["profile"]["direct_writes"]
     for rel, obj in (("writer", "data_class:documents"), ("policy_owner", "organization:main"),

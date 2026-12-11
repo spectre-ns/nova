@@ -44,7 +44,6 @@
           "id": "draft",
           "title": "Draft the legs of the trip",
           "kind": "task",
-          "role": "planning-assistant",
           "skill": "flows-trip-legs",
           "risk": "low",
           "due": "1d",
@@ -67,7 +66,6 @@
           "id": "review",
           "title": "Keep, change or drop the drafted legs",
           "kind": "task",
-          "role": "trip-lead",
           "assign_to": "{{record.reporter}}",
           "persons_only": true,
           "due": "3d",
@@ -117,7 +115,6 @@
           "id": "work",
           "title": "Keep the trip going",
           "kind": "task",
-          "role": "guide",
           "assign_to": "{{record.assignee}}",
           "instructions": "The legs under the trip are walked. Ask for more legs if the trip grew, finish it, or close it as Won't do.",
           "fields": [

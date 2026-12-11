@@ -1,0 +1,32 @@
+"""Moving every shipped definition from roles, access classes and grants to groups, schemes and access lists left what each
+member may do as it was. ``tests/access_before/<case>.json`` is what the definitions said before (made by
+``tests/access_matrix.py`` from the files as they stood when document control still shipped its own roles and grants):
+for each member and each group's probe, every action on every record type (view, create, edit, delete, move), every
+workflow's start, every exit and the organization's powers. The same table, read off the definitions now, must be the same."""
+import json
+from pathlib import Path
+
+import pytest
+
+import access_matrix as am
+
+ROOT = Path(__file__).resolve().parent.parent
+BEFORE = Path(__file__).parent / "access_before"
+NEWER = ("type:UserGroup:",)   # kinds of record the core has gained since the tables were made: not in them, and not a change
+
+
+@pytest.mark.parametrize("case", sorted(am.CASES))
+def test_what_each_member_may_do_is_what_it_was(case, tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    left_out = lambda table: {k: [a for a in v if not a.startswith(NEWER)] for k, v in table.items()}  # noqa: E731
+    before = left_out(json.loads((BEFORE / f"{case}.json").read_text()))
+    now = left_out(am.case_matrix(ROOT, case, tmp_path))
+    assert {k: v for k, v in now.items() if k in before} == before
+    # a group the organization defines now that no definition did before (document control's, in an organization that does
+    # not install it) is held by nobody here and is worth what every person has, and no more
+    for extra in sorted(set(now) - set(before)):
+        assert now[extra] == before["probe:everyone"], extra
+
+
+def test_every_case_has_its_table():
+    assert {p.stem for p in BEFORE.glob("*.json")} == set(am.CASES)

@@ -102,7 +102,7 @@ def test_folders_nest_and_a_folder_is_kept_in_a_space_or_a_folder_only(dms):
 
 def test_controllers_make_spaces_and_writers_make_folders_and_nobody_else_makes_either(dms):
     hub = dms
-    hub.authz.delete([("role:document-author", "assignee", member_ref(who)) for who in ("sam", "liam")])  # the notes' writers
+    hub.authz.delete([("group:document-author", "member", member_ref(who)) for who in ("sam", "liam")])  # the notes' writers
     rana, sam, liam = M(hub, "rana"), M(hub, "sam"), M(hub, "liam")
     assert "document-controller" in rana["roles"] and "document-author" not in sam["roles"]
     hub.set_roles(rana, "sam", sam["roles"] + ["document-author"])    # an author who is no controller

@@ -3,7 +3,7 @@
   "id": "Vessel",
   "label": "Vessel",
   "plural": "Vessels",
-  "data_class": "berths",
+  "scheme": "berths",
   "extends": "Subject",
   "strict": true,
   "title": "{name}[ ({hull})]",

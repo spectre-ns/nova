@@ -14,7 +14,7 @@
   "key": "MSG",
   "label": "Message",
   "plural": "Messages",
-  "data_class": "correspondence",
+  "scheme": "correspondence",
   "strict": true,
   "title": "{subject}",
   "date": "at",

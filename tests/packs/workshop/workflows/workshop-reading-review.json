@@ -23,7 +23,6 @@
     ""
   ],
   "trigger": {
-    "starters": ["workshop-meter-interface", "workshop-assistant", "workshop-technician"],
     "event": "meter.reading"
   },
   "new_record": {
@@ -133,7 +132,6 @@
           "id": "sort",
           "title": "Sort the result",
           "kind": "task",
-          "role": "workshop-service-assistant",
           "people_role": "workshop-assistant",
           "due": "1d",
           "escalate_to": "workshop-technician",
@@ -152,7 +150,6 @@
           "id": "review",
           "title": "Review the result",
           "kind": "gate",
-          "role": "workshop-technician",
           "due": "2d",
           "escalate_to": "workshop-director",
           "when": "not (flag.band == 'critical' or check.band == 'critical')",
@@ -170,7 +167,6 @@
           "id": "review-critical",
           "title": "Review the result now (critical)",
           "kind": "gate",
-          "role": "workshop-technician",
           "priority": "urgent",
           "due": "1h",
           "escalate_to": "workshop-director",

@@ -25,9 +25,9 @@ HOSTED = [{"provider": "Anthropic", "region": "outside Canada", "models": [OPUS]
 
 
 def _edit(d):
-    d["roles"].append({"id": "scout", "name": "Scout", "description": "Reads berths and nothing else."})
-    d["grants"]["scout"] = {"read": ["berths"]}
-    agent = lambda mid, name, roles, **profile: {"id": mid, "kind": "agent", "name": name, "sponsor": "una", "roles": roles,
+    d["groups"].append({"id": "scout", "name": "Scout", "description": "Reads berths and nothing else."})
+    d["access"]["schemes"]["berths"]["view"].append("scout")
+    agent = lambda mid, name, roles, **profile: {"id": mid, "kind": "agent", "name": name, "sponsor": "una", "groups": roles,
                                                   "profile": {"model": "standin", "max_risk": "low", "skills": [], **profile}}
     d["members"] += [agent("scout-agent", "Scout agent", ["scout"], model=OPUS),
                      agent("writer-agent", "Writer agent", ["shipwright"]),

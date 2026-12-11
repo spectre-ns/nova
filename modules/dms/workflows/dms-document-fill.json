@@ -24,7 +24,6 @@
       "attached, or saved in the office editor), and not from to_fill, which only a copy made from a template carries:",
       "offer_by_guard makes the page offer the start only where the guard would let this person start it"
     ],
-    "starters": ["document-author"],
     "where": "record.status == 'draft'",
     "where_says": "Only a draft document is filled in",
     "offer_by_guard": true,
@@ -62,7 +61,6 @@
           "id": "supply",
           "title": "Supply the values for the document's fields",
           "kind": "task",
-          "role": "document-author",
           "assign_to": "{{run.started_by}}",
           "skill": "dms-document-values",
           "risk": "low",

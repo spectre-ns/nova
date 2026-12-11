@@ -15,7 +15,7 @@
   "key": "DFOLD",
   "label": "Document folder",
   "plural": "Document folders",
-  "data_class": "documents",
+  "scheme": "documents",
   "title": "{title}",
   "parent": "parent",
   "order": 11,

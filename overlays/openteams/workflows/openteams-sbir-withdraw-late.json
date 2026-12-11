@@ -17,7 +17,6 @@
   "record": "SbirProposal",
   "trigger": {
     "remark": "where: a proposal management submitted (the portal's confirmation is written then, and not before) and its package has not released is in review (its status); the start guard says, in words, where else it cannot be withdrawn from here",
-    "starters": ["sbir-manager", "sbir-lead"],
     "where": "record.status == 'review' and record.confirmation != null and record.confirmation != ''",
     "where_says": "this proposal is not waiting on its package: withdraw it from the work it is at",
     "start_guard": "openteams.sbir-withdraw-start",

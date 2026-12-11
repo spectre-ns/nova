@@ -18,7 +18,6 @@
           "id": "look",
           "title": "Look at the certificate",
           "kind": "task",
-          "role": "sail-coach",
           "persons_only": true,
           "due": "3d",
           "instructions": "Open the file, check it is the sailor's, and file it.",

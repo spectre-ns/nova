@@ -7,7 +7,7 @@
   "key": "RELP",
   "label": "Related person",
   "plural": "Related people",
-  "data_class": "workshop-demographics",
+  "scheme": "workshop-demographics",
   "strict": true,
   "date": "period",
   "active": "record.active != false",

@@ -128,12 +128,13 @@
       "32: the fill-in form is in words (a field's title, never its tag; what it holds or the template shows; where a value Nova filled",
       " came from: prefilled, values_from); no_task and approver on a package (see changes). Needs core 1.33. No stored data changes."
     ],
-    "requires_core": "1.43",
+    "requires_core": "1.44",
     "id": "dms",
     "name": "Document control",
-    "version": "51",
+    "version": "52",
     "replaces": ["dms-review"],
     "changes": [
+      "52: document control ships no groups and no grants: its types name their scheme (documents, document-spaces, declared here with a name and a description) and the organization says, in its access lists, which groups view, create, edit, delete and move each, start each workflow and take each exit. Its workflows say no role for their work and no starters: who takes each exit and who starts each workflow is in the organization's access lists (an exit with no list uses the Move list of the record's scheme). The groups document-controller and document-author, and who holds them, are the organization's to define (the module's escalations, reassignments and record rules still name them). dms.write-table and dms.read-table-choices take a group (the older role is read as it), a table column's drop-down names a group, and a refusal names the group by its name. The demo gives the policy owners the groups its workflows' work is for. Needs core 1.44. Stored data does not change.",
       "51: in review, whoever the approval was given to opens the document's file with editing, to comment in it (comment_by on Document, core 1.43). A save is kept only when the words are unchanged apart from comments, and it makes no one an author of the revision, so they may still approve it. Needs core 1.43. No stored data changes.",
       "50: a record's table field in its Word file, with people to choose in it. Two actions any workflow's edge may call: dms.write-table writes a table field of the record into its Word file as a table (in a place of the template, or at the end under a heading when the file has none), one column for each field of its rows, a column's words a link, or a drop-down of the active people who hold a role (shown by name, their member id the value, an empty Not assigned choice first); called again it updates the table in place by each row's key, setting cells from the rows and never clearing a choice a person made, and only the columns the call lists; dms.read-table-choices reads the choices of one such column back into the rows, refusing in words, naming each row by its key and title, a person who is not active or does not hold the role, a drop-down that is no row's, a file with none, or nobody chosen when the call says that is refused. New: lib/word_tables.py, and the helpers put_table, set_row_cells, choose and fields in lib/word_write.py and dropdown, dropdowns and choose in lib/word_controls.py. Fill in its fields now waits for the person who started it, by name (the role only limits who may be picked), and its move reads Fill in its fields, as its start button does. No stored data changes.",
       "49: walk fixes, round 4. A refusal of a package whose every field is required is one sentence and a list: \"Every field of every document in DPKG-1 must be filled before it goes on, and 2 fields in 2 documents are not filled in: Client (empty) in DOC-1 Plan; Rate (empty) in DOC-2 Costs. ...\", each field then the document it is in, and a long list ends \"and N more fields\" instead of being cut. A new provider, dms-package-left, is the warning for whoever sends a package for review (the keeper's Prepare the documents task has it): a package that requires every field lists, in the dialog, the fields still to fill by document; it reads the package from the run's record, or from the record's package link, so another workflow can use it on the work of sending one. The refusal of Propose superseding it for a draft that was never released is one sentence (no second colon). The fill-in form says of a field a draft marked {REQUIRES INPUT} that it is marked and needs the person's input, not that the template shows it. No stored data changes.",
@@ -182,19 +183,7 @@
     "summary": "Controlled documents (policies, SOPs, forms) written as Word or OpenDocument files, approved, reviewed yearly, read and signed by those who must; a released Word template is filled into a new draft.",
     "shortcuts": ["DocumentSpace"]
   },
-  "roles": [
-    {
-      "id": "document-controller",
-      "name": "Document controller",
-      "description": "Reviews and approves controlled documents for use."
-    },
-    {
-      "id": "document-author",
-      "name": "Document author",
-      "description": "Writes and revises controlled documents."
-    }
-  ],
-  "data_classes": [
+  "schemes": [
     {
       "id": "documents",
       "name": "Controlled documents",
@@ -203,21 +192,7 @@
     {
       "id": "document-spaces",
       "name": "Document spaces",
-      "description": "The places controlled documents are kept. Only a document controller makes or renames one."
+      "description": "The places controlled documents are kept. The organization says who makes or renames one."
     }
-  ],
-  "grants": {
-    "everyone": {
-      "remark": "everyone who works here reads the documents they must follow (and signs they understood them), and where they are kept",
-      "read": ["documents", "document-spaces"]
-    },
-    "document-controller": {
-      "write": ["documents", "document-spaces"],
-      "read": ["documents", "document-spaces"]
-    },
-    "document-author": {
-      "write": ["documents"],
-      "read": ["documents"]
-    }
-  }
+  ]
 }

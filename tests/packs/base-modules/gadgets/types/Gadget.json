@@ -2,7 +2,7 @@
   "id": "Gadget",
   "label": "Gadget",
   "plural": "Gadgets",
-  "data_class": "gadgets",
+  "scheme": "gadgets",
   "extends": "Subject",
   "strict": true,
   "title": "{name}",

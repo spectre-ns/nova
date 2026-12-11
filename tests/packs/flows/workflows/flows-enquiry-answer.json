@@ -13,7 +13,6 @@
   ],
   "record": "Enquiry",
   "trigger": {
-    "starters": ["trip-lead"],
     "one_open_per": "record"
   },
   "start": {
@@ -30,7 +29,6 @@
           "id": "answer",
           "title": "Write the answer",
           "kind": "task",
-          "role": "enquiry-desk",
           "skill": "flows-enquiry-answer",
           "risk": "low",
           "due": "1h",
@@ -70,7 +68,6 @@
           "id": "by-hand",
           "title": "Send the answer by hand, or drop it",
           "kind": "task",
-          "role": "trip-lead",
           "persons_only": true,
           "context": ["answer"],
           "instructions": "The answer could not be sent. Read it below: send it yourself if it is worth sending, or drop it.",

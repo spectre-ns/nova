@@ -7,7 +7,7 @@
   "key": "LRQ",
   "label": "Lesson request",
   "plural": "Lesson requests",
-  "data_class": "sail-requests",
+  "scheme": "sail-requests",
   "date": "received",
   "title": "{title}",
   "contact": "email",

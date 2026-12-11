@@ -23,7 +23,7 @@ WARNING = "It read pages on the web, so check what it says before you rely on it
 def notes(hub):
     snapshot_onto(hub, "mentions:notes", notes_build, modules=["dms"])
     hub._live = Live(hub)
-    hub.authz.write([("role:document-author", "assignee", member_ref(AGENT))])   # the agent a comment mentions may read
+    hub.authz.write([("group:document-author", "member", member_ref(AGENT))])   # the agent a comment mentions may read
     return hub
 
 

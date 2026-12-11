@@ -1,0 +1,91 @@
+{
+ "dale": [
+  "type:UserGroup:view",
+  "type:Widget:create",
+  "type:Widget:delete",
+  "type:Widget:edit",
+  "type:Widget:move",
+  "type:Widget:view",
+  "workflow:kit-inspect:start"
+ ],
+ "kai": [
+  "organization:member_admin",
+  "organization:policy_owner",
+  "type:UserGroup:view",
+  "type:Widget:create",
+  "type:Widget:delete",
+  "type:Widget:edit",
+  "type:Widget:move",
+  "type:Widget:view",
+  "workflow:kit-inspect:start"
+ ],
+ "kit-portal": [
+  "type:Widget:create",
+  "type:Widget:delete",
+  "type:Widget:edit",
+  "type:Widget:move",
+  "type:Widget:view",
+  "workflow:kit-inspect:start"
+ ],
+ "lee": [
+  "organization:member_admin",
+  "organization:policy_owner",
+  "type:UserGroup:view",
+  "type:Widget:create",
+  "type:Widget:delete",
+  "type:Widget:edit",
+  "type:Widget:move",
+  "type:Widget:view",
+  "workflow:kit-inspect:start"
+ ],
+ "probe:everyone": [
+  "type:UserGroup:view"
+ ],
+ "probe:kit-desk": [
+  "type:UserGroup:view",
+  "type:Widget:create",
+  "type:Widget:delete",
+  "type:Widget:edit",
+  "type:Widget:move",
+  "type:Widget:view",
+  "workflow:kit-inspect:start"
+ ],
+ "probe:kit-lead": [
+  "organization:member_admin",
+  "organization:policy_owner",
+  "type:UserGroup:view",
+  "type:Widget:create",
+  "type:Widget:delete",
+  "type:Widget:edit",
+  "type:Widget:move",
+  "type:Widget:view",
+  "workflow:kit-inspect:start"
+ ],
+ "probe:kit-online": [
+  "type:UserGroup:view",
+  "type:Widget:create",
+  "type:Widget:delete",
+  "type:Widget:edit",
+  "type:Widget:move",
+  "type:Widget:view",
+  "workflow:kit-inspect:start"
+ ],
+ "probe:kit-worker": [
+  "exit:kit-inspect/inspected:take",
+  "type:UserGroup:view",
+  "type:Widget:create",
+  "type:Widget:delete",
+  "type:Widget:edit",
+  "type:Widget:move",
+  "type:Widget:view"
+ ],
+ "wren": [
+  "exit:kit-inspect/inspected:take",
+  "type:UserGroup:view",
+  "type:Widget:create",
+  "type:Widget:delete",
+  "type:Widget:edit",
+  "type:Widget:move",
+  "type:Widget:view"
+ ]
+}
