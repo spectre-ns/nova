@@ -1,6 +1,6 @@
 """The SBIR demo: the agencies, the SBIR document space, and the roles in a demo that holds none. It makes no company material: the
 analyst draws on the company's own controlled documents, which a person loads, and a fresh demo has none (the analyst says so).
-The private document space "SBIR documents" (each month's folder, "December 2026", with its Topics, Proposals and Submissions, is made
+The private document space the settings name ("SBIR documents" by default; each month's folder, "December 2026", with its Topics, Proposals and Submissions, is made
 when the month's batch is opened: the batch in Topics, the proposals picked from it in Proposals, each proposal's package in
 Submissions). No batch is made: the lead starts the month's (the monthly workflow), and it runs as a real month does,
 collected from the stand-in. Made only where the organization says ``stand_in = true`` in ``[organization.sbir]`` (nothing
@@ -33,17 +33,16 @@ def _grant(hub, role: str, people: list[dict]) -> None:
         hub.authz.write([(f"role:{role}", "assignee", member_ref(m["id"])) for m in people])
 
 
-DOCUMENT_SPACE = "SBIR documents"
-
-
 def ensure_document_space(hub, maker: dict) -> str:
-    """The document space "SBIR documents", found or made by ``maker`` (a document controller): each month's folders are made in
-    it when the month's batch is opened (``sbir_pages.month_folders``). Returns the space's ref. The space is private."""
-    space = next((f"DocumentSpace/{r['id']}" for r in sorted(hub.records.search("DocumentSpace", limit=None), key=lambda r: str(r["id"]))
-                  if " ".join(str(r.get("name") or "").split()) == DOCUMENT_SPACE), None)
+    """The organization's SBIR document space (the one its settings name: "SBIR documents" when they name none), found or made by
+    ``maker`` (a document controller): each month's folders are made in it when the month's batch is opened
+    (``sbir_pages.month_folders``). Returns the space's ref. The space is private."""
+    cfg = scripts.sbir_config.settings(hub)   # noqa: F821
+    found = scripts.sbir_pages.space_of(hub, cfg)   # noqa: F821
+    space = f"DocumentSpace/{found['id']}" if found else None
     if space is None:
         made = hub.create_record(maker, "DocumentSpace", {
-            "name": DOCUMENT_SPACE, "private": True, "reach_roles": list(scripts.sbir_config.SBIR_ROLES),   # noqa: F821
+            "name": cfg["space"][:100], "private": True, "reach_roles": list(scripts.sbir_config.SBIR_ROLES),   # noqa: F821
             "description": "A folder for each month: its SBIR batch (Topics), the proposals picked from it (Proposals) and each one's package of documents (Submissions). Private: only the SBIR roles see it."})
         space = f"DocumentSpace/{made['id']}"
     else:

@@ -2403,7 +2403,7 @@ def test_the_openteams_demo_makes_no_batch_and_the_lead_starts_the_month_from_sc
     [b] = batches(team)
     assert stop(team, ref_of("SbirBatch", b)) == "drafting" and b["topic_count"] == 10 and not b.get("left_out")   # no earlier month: nothing left out
     assert {"DEMO-C00-01", "DEMO-C00-02"} <= {r["topic_number"] for r in b["topics"]}
-    assert b["narrowed_to"] == ("Agencies: DOE, NSF, NASA · Programs: SBIR, STTR · Keywords: open-source, python, machine learning, "
+    assert b["narrowed_to"] == ("Agencies: DOE, NASA, NSF · Programs: SBIR, STTR · Keywords: open-source, python, machine learning, "
                                 "cloud, scientific, sensor, software, simulation")
 
 
@@ -3474,6 +3474,49 @@ def test_a_hosted_model_the_server_does_not_allow_is_refused_in_words_with_no_se
     with pytest.raises(models.NotAllowed) as e:
         models.ModelGateway(None, allow_external=False).backend("anthropic/claude-sonnet-5-5", {"id": "sbir-analyst"})
     assert "NOVA_ALLOW_EXTERNAL_MODELS" not in str(e.value) and "off the premises" in str(e.value) and "whoever looks after the server" in str(e.value)
+
+
+def test_the_stand_in_follows_the_agencies_the_settings_list_when_the_organization_has_no_agency_records_yet(firm):
+    settings_with(firm, agencies=["NSF"])
+    ref = opened(firm)
+    assert {r.get("agency") for r in read(firm, ref)["topics"]} == {"National Science Foundation"}
+    assert read(firm, ref)["narrowed_to"].startswith("Agencies: NSF")
+
+
+def test_the_month_s_space_and_folders_take_the_names_the_settings_give_and_the_demo_makes_no_second_space(firm):
+    settings_with(firm, space="Grant files", topics_folder="Ideas", proposals_folder="Bids", submissions_folder="Packs")
+    firm.pack.scripts.sbir_demo.ensure_document_space(firm, firm.member("priya"))
+    ref = opened(firm)
+    names = [s["name"] for s in firm.records.search("DocumentSpace", limit=None)]
+    assert names.count("Grant files") == 1 and names.count("SBIR documents") == 1   # the demo found the space the settings name
+    assert read(firm, month_folders(firm)["topics"])["title"] == "Ideas"
+    assert read(firm, month_folders(firm)["proposals"])["title"] == "Bids"
+    assert read(firm, month_folders(firm)["submissions"])["title"] == "Packs"
+    assert read(firm, ref)["parent"]["reference"] == month_folders(firm)["topics"]
+    assert read(firm, month_folders(firm)["month"])["owned_by"]["reference"] == ref_of("DocumentSpace", space_page(firm, "Grant files"))
+
+
+def test_the_names_the_settings_leave_out_are_the_defaults_and_the_lead_is_the_one_who_holds_the_role(firm):
+    settings_with(firm, lead="", space="", topics_folder="", proposals_folder="", submissions_folder="")
+    cfg = firm._lib.config.settings(firm)
+    assert cfg["space"] == "SBIR documents" and cfg["lead"] == ""
+    assert cfg["folders"] == {"topics": "Topics", "proposals": "Proposals", "submissions": "Submissions"}
+    ref = opened(firm)
+    assert read(firm, ref)["keeper"] == "priya"   # nobody is named: the one lead there is
+
+
+def test_a_hosted_model_the_organization_has_not_listed_or_has_no_key_is_refused_with_no_setting_or_file_syntax():
+    from nova import models
+    gateway = models.ModelGateway(None, allow_external=True)
+    with pytest.raises(models.NotAllowed) as e:
+        gateway.backend("anthropic/claude-sonnet-5-5", {"id": "sbir-analyst", "name": "SBIR analyst agent"})
+    said = str(e.value)
+    assert "SBIR analyst agent" in said and "Settings, hosted models" in said and "[[" not in said and "sbir-analyst" not in said
+    gateway.backends["anthropic"].api_key = ""
+    gateway.hosted = lambda agent=None: {"anthropic/claude-sonnet-5-5": {"provider": "Anthropic", "region": "us"}}
+    with pytest.raises(models.NotReady) as e:
+        gateway.backend("anthropic/claude-sonnet-5-5", {"id": "sbir-analyst"})
+    assert "ANTHROPIC_API_KEY" not in str(e.value) and "whoever looks after the server" in str(e.value)
 
 
 def test_a_proposal_carries_its_agency_when_the_topic_names_one_the_organization_keeps(firm):

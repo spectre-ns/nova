@@ -111,7 +111,10 @@ controller who holds no SBIR role cannot release the space's packages. The analy
       "keywords": ["open-source", "python", "machine learning"],
       "max_topics": 30,
       "lead": "priya",
-      "space": "SBIR documents"
+      "space": "SBIR documents",
+      "topics_folder": "Topics",
+      "proposals_folder": "Proposals",
+      "submissions_folder": "Submissions"
     }
   }
 }
@@ -122,7 +125,9 @@ controller who holds no SBIR role cannot release the space's packages. The analy
   `name`, `lead`, `space` and the names of a month's three folders (`topics_folder`, `proposals_folder`, `submissions_folder`; Topics,
   Proposals and Submissions when left empty), and a policy owner proposes a change that another approves. The rest of the table (the API,
   keywords, programs, the number of topics) stays as the overlay writes it. A folder already made keeps its name: the new name is
-  used for the folders of the months that follow.
+  used for the folders of the months that follow. Nothing of these is fixed in the overlay's scripts: the scripts read the settings, and
+  the words above are only what is used when a setting is left empty (the lead is then the one person who holds the lead role; with
+  several, the first by id). The demo makes, and the stand-in files into, the space the settings name, never a second one.
 - The roles `sbir-lead`, `sbir-manager` and `sbir-sme` are **people only** (`"people_only": true`): an agent or a service is refused them.
 - The batch has no document package. Each proposal's package is made by the start edge of `openteams-sbir-proposal`, which runs
   `openteams.sbir-make-package`: the document control module's `dms.make-package` into the month's `Submissions` folder from the template
@@ -144,7 +149,7 @@ controller who holds no SBIR role cannot release the space's packages. The analy
 
 Once a minute the clock work (`openteams.sbir-collect`, outside any database transaction) takes the oldest batch that is
 waiting and asks SBIR.gov's public API (`/solicitations?open=1`, no key) for one page for one agency (the Agency records not retired, or the setting's `agencies` while there is none), until every agency is
-done. The demo's stand-in (`stand_in`) offers only the solicitations of those agencies too. Only the solicitations of the programs the organization follows are kept, and of those the topics that name one of its
+done. The demo's stand-in (`stand_in`) offers only the solicitations of those agencies too (the Agency records not retired, or the setting's list while there is none); an agency the stand-in has no invented solicitation for brings no topics. Only the solicitations of the programs the organization follows are kept, and of those the topics that name one of its
 `keywords`; a topic an earlier batch holds is left out, and a batch holds at most `max_topics`. A failed read is counted on the
 batch and waited out (5 minutes, then 30); after three in a row, or three days with nothing read, the batch says why and the
 lead attaches the month's export (JSON in the API's shape, or a CSV) and chooses Load the export. Each batch says what it was
@@ -278,10 +283,15 @@ it saves, and asks the person what to keep.
 material. It makes no batch: the lead (Priya)
 starts the month's, and it runs as a real month does, collected from the stand-in. It needs
 `NOVA_ALLOW_EXTERNAL_MODELS=1` and the key in the server's environment only for the analyst to answer; the demo builds
-without them.
+without them. When the analyst's model is refused (the server does not allow models hosted outside, the organization has not listed
+the model for the agent under Settings, hosted models, or the server has no key), the lead is told in those words and never sees
+a setting or environment variable name: whoever looks after the server is the one who changes it.
 
 ## Changes
 
+- 2026-12-11 (openteams `version` 3): the folder names are in the overlay's own settings (Topics, Proposals, Submissions) so Settings shows them
+  filled; the demo's space is the one the settings name; the words a lead reads for a bad setting or a refused model name no setting,
+  file syntax or environment variable.
 - 2026-12-11 (a submitted proposal can always leave its wait; no overlay `version` key exists, so the change is recorded here): withdraw
   by management or a lead from With document control, Package in review and Package to fix; a package withdrawn by document control
   withdraws the proposal and tells the lead; a returned package, or a refused move to review, gives the SME the task "Fix the package and
