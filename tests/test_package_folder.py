@@ -41,6 +41,9 @@ tops = "Shelves"
 name = "title"
 required = true
 [[field]]
+name = "owned_by"
+label = "Location"
+[[field]]
 name = "parent"
 type = "reference"
 target = ["Binder"]
@@ -95,6 +98,9 @@ title = "{title}"
 name = "title"
 required = true
 [[field]]
+name = "owned_by"
+label = "Location"
+[[field]]
 name = "parent"
 type = "reference"
 target = ["Section"]
@@ -112,6 +118,9 @@ layout = "record"
 [[field]]
 name = "title"
 required = true
+[[field]]
+name = "owned_by"
+label = "Location"
 [[field]]
 name = "parent"
 type = "reference"
@@ -141,6 +150,9 @@ title = "{title}"
 [[field]]
 name = "title"
 required = true
+[[field]]
+name = "owned_by"
+label = "Location"
 [[field]]
 name = "parent"
 type = "reference"
@@ -579,7 +591,8 @@ def test_a_leaf_with_work_of_its_own_open_does_not_move_into_a_package(yard):
 
 def test_a_folder_with_work_of_its_own_open_below_it_does_not_move_into_a_package(yard):
     h = yard
-    old, new = binder(h, "Released file"), binder(h, "Open file")
+    old = binder(h, "Released file")
+    new = make(h, "Binder", {"title": "Open file", **under(shelf_of(h, old))})   # on the same shelf: a record stays in its space
     sec = make(h, "Section", {"title": "Hulls", **under(old)})
     inner = make(h, "Section", {"title": "Wooden", **under(sec)})
     a, b = leaf(h, inner, "Hull plan"), leaf(h, inner, "Keel plan")
@@ -884,8 +897,9 @@ def test_the_space_tree_marks_a_locked_package_and_what_it_governs(yard):
     assert shelf and "locked" not in drawn() and "frozen" not in drawn()
     move(h, b, "review")
     html = drawn()
-    assert html.count('class="loz moved"') == 3   # the binder, the section and the leaf
-    assert 'title="Annual file is locked"' in html and 'title="Part of Annual file, which is locked"' in html
+    assert html.count('class="loz moved ot-lock"') == 1   # said once, on the binder: the section and the leaf under it say nothing
+    assert 'title="Annual file is locked for now: it is changed again once it is moved on or back">Locked</span>' in html
+    assert "Part of Annual file" not in html
     move(h, b, "drafting")
     sign(h, b)
     move(h, b, "released")
