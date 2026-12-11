@@ -1109,7 +1109,7 @@ def note_pack(tmp_path_factory):
     extra = remarks.loads(NOTE_PACK)
 
     def add(pack):
-        next(c for c in pack["data_classes"] if c["id"] == "profile")["record_types"].append("Note")
+        next(c for c in pack["schemes"] if c["id"] == "profile")["record_types"].append("Note")
         for key, value in extra.items():
             if isinstance(value, list):
                 pack.setdefault(key, []).extend(value)

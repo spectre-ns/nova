@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+import dms_groups
 from conftest import item_for, quiet, snapshot_hub
 from nova import sources, web_access, workflows as wfmod
 from nova.agents.runner import SOURCE_TOOLS, run_all_local
@@ -450,8 +451,9 @@ def _desk_dir() -> str:
                              "timezone": "America/Toronto"},
             "data_classes": [{"id": "desk", "name": "Desk questions", "record_types": ["Question"]}],
             "roles": [{"id": "desk-lead", "name": "Desk lead", "description": "Starts the digest."},
-                      {"id": "digester", "name": "Digester", "description": "An agent that reads the controlled documents."}],
-            "grants": {"desk-lead": {"write": ["desk"], "policy_owner": True, "member_admin": True},
+                      {"id": "digester", "name": "Digester", "description": "An agent that reads the controlled documents."},
+                      *dms_groups.GROUPS],
+            "grants": {**dms_groups.GRANTS, "desk-lead": {"write": ["desk"], "policy_owner": True, "member_admin": True},
                        "digester": {"read": ["documents", "desk"]}},
             "members": [{"id": "lena", "name": "Lena Ross", "roles": ["desk-lead", "document-author", "document-controller"]},
                         {"id": "omar", "name": "Omar Haddad", "roles": ["desk-lead", "document-author", "document-controller"]},

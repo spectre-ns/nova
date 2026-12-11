@@ -109,7 +109,7 @@ def test_a_role_marked_people_only_is_enforced(yard):  # noqa: F811
 
 def test_a_pack_role_that_says_people_only_is_kept_so_and_the_overlays_sbir_roles_say_it():
     doc = json.loads((packmod.find("openteams") / "pack.json").read_text())
-    said = {r["id"]: r.get("people_only") for r in doc["roles"]}
+    said = {r["id"]: r.get("people_only") for r in doc["groups"]}
     assert said["sbir-lead"] and said["sbir-manager"] and said["sbir-sme"] and not said.get("sbir-analyst")
 
 
