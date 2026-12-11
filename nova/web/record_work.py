@@ -378,13 +378,17 @@ class RecordWork:
                             form = refused + "".join(w["up"]) + w["head"] + w["tail"]
                             if w["buttons"] is not None:  # the buttons and the step's words go up into the strip
                                 own = wf.id in hub.own_workflows(rt)
-                                # a way on the record's move to it refuses now (a document with no file is not sent
-                                # for review) is not offered: the strip says why, as the list of what may not be done does
-                                no = {m["to"]: m for m in screen["may_not"]} if own else {}
-                                shut = [(b, no[self._outcome_state(wf, step, b["outcome"])]) for b in w["buttons"]
-                                        if self._outcome_state(wf, step, b["outcome"]) in no]
-                                said = " ".join(m["why"] if m["why"].startswith("Can't ") else f"{m['label']}: {m['why']}."
-                                                for _, m in shut)  # plain: the strip escapes it
+                                # a way on whose own move the record's checks refuse now (a document with no file is not
+                                # sent for review) is not offered: the strip says why, as the list of what may not be done
+                                # does. Only this edge's move is asked (``Hub.edge_move_refusals``): a refusal of another move
+                                # to the same state (a person's by hand, or only the workflow's) never hides it
+                                stopped_by = (hub.edge_move_refusals(
+                                    me, rt, ref, {self._outcome_state(wf, step, b["outcome"]) for b in w["buttons"]})
+                                    if own else {})
+                                shut = [(b, stopped_by[to]) for b in w["buttons"]
+                                        if (to := self._outcome_state(wf, step, b["outcome"])) in stopped_by]
+                                said = " ".join(why if why.startswith("Can't ") else f"{b['label']}: {why}."
+                                                for b, why in shut)  # plain: the strip escapes it
                                 act = {"title": step.title,
                                        "about": " ".join(x for x in (w["about"], said) if x),
                                        "buttons": [(self._outcome_state(wf, step, b["outcome"]) if own else None,

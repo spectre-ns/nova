@@ -14,8 +14,8 @@ The same in every collection:
   field with nothing in it is ``None``.
 * A time is an ISO 8601 string in UTC (``store.utcnow``), named ``at`` or ``..._at``. The live editing collections
   (``live_*``) keep seconds since the epoch instead, since they only compare and subtract them.
-* Numbers in order come from ``store.next_seq(name)``: ``outbox.id`` ("outbox"), ``items.n`` ("items"), an
-  import's number (``importer.run``, "imports"; named by its ``records.imported`` event) and a
+* Numbers in order come from ``store.next_seq(name)``: ``outbox.id`` ("outbox"), ``items.n`` ("items"), ``runs.n`` ("runs"),
+  an import's number (``importer.run``, "imports"; named by its ``records.imported`` event) and a
   record's key, ``records.key`` (ENG-12: its type's key and ``records.kn``, its number within that key, counted as
   "key:<type key>" and never reset; a type under another without a key of its own shares its parent's; a type keyed
   from a record, ``key = { from = ... }``, counts "key:<the code that record holds>", claimed, at 0, when the code is
@@ -155,7 +155,7 @@ SHAPES = {
     # work. A run's ``at`` is the stop it keeps where its record's status has no value for it, ``came`` where it was
     # before it (a stop, else the record's status); its ``laps``, each time it went back round a loop to such a stop
     # (``Engine._go_round``): seq, at, to, steps, ctx, reset
-    "runs": ("id", "id workflow_id version title record subject status ctx steps started_by root_event item refs "
+    "runs": ("id", "id n workflow_id version title record subject status ctx steps started_by root_event item refs "
                    "waits_on resting jobs picks at came laps deadline_at deadline_missed_at created_at updated_at"),
     "items": ("id", "id n run_id step_id kind title role assignee persons_only status claimed_by output note cause "
                     "created_at updated_at due_at escalated priority escalate_next escalates repeats "
