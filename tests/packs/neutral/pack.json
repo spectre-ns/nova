@@ -2,7 +2,8 @@
   "remark": [
     "A boatyard, to show the core assumes no business: not a clinic, not a firm, not a factory. Fictional.",
     "tests/test_core_is_neutral.py renders every page of the core for this organization and reads what the pages say:",
-    "a word of another organization (a patient, a tax slip, a visit) on any of them is a leak in the core."
+    "a word of another organization (a patient, a tax slip, a visit) on any of them is a leak in the core.",
+    "It still says its roles, access classes and grants in the older keys (roles, data_classes, grants, members[].roles), on purpose: tests/test_pack_policy_edits.py and tests/test_settings_policy.py test the proposals for them, which the older keys still have. The older keys are read as groups, schemes and access lists, and tests/test_access_unchanged.py holds what it allows to what it always did."
   ],
   "base": "base",
   "organization": {
