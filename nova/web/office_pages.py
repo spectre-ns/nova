@@ -3,9 +3,9 @@ documents, and the WOPI endpoints Collabora calls (``integrations/wopi.py`` does
 
 Nothing here shows unless ``NOVA_COLLABORA_URL`` is set and Collabora's discovery answers.
 
-A comment is always on the record, never on a file it holds: the editor's page has no comments of its own (it links back
-to the record, where its one comments section is, ``LivePages.comments_section``), and Collabora's own comment commands
-are restricted (``wopi.py`` says the user is restricted; ``scripts/tapas_cool_setup.py`` lists the commands).
+Comments may be written in the file itself, in Collabora, by whoever opens it to edit; the record's own comments section
+(``LivePages.comments_section``) stays beside them. An ``@`` in a Collabora comment asks the page for names (``UI_Mention``
+and ``Action_Mention`` in ``EDITOR_JS``), and a mention the saved file keeps is sent as a notice (``Wopi._tell_mentioned``).
 """
 
 from __future__ import annotations
@@ -35,34 +35,30 @@ EDITOR_JS = r"""(() => {
   const views = new Map();
   let loaded = false;
   const tell = m => { if (window.parent !== window) window.parent.postMessage(m, location.origin); };
-  // No comment control in Collabora: a comment is Nova's own, on the record (the server also restricts the commands,
-  // ``wopi.py`` and ``scripts/tapas_cool_setup.py``; this takes the controls off the screen). Collabora's PostMessage API
-  // (https://sdk.collaboraonline.com/docs/postmessage_api.html), message ids and ``Values: {id}`` as that page lists them
-  // and as this Collabora's own handler reads them (checked in CODE 26.04's bundle, ``Map.WOPI``):
-  //   Hide_Command            id = a UNO command (".uno:InsertAnnotation"), hides it wherever it is: menu, notebookbar, toolbar
-  //   Remove_Button           id = a toolbar or notebookbar item id ("insert-insertannotation-break" is the Insert tab's Comment)
-  //   Hide_Menu_Item          id = a menubar item id, without "menu-" ("insertcomment")
-  //   Remove_Statusbar_Element  id = a status bar item id ("showcomments-container")
-  // Collabora logs an id its UI does not have in this document type, which is harmless. This is the one list.
-  const HIDDEN = {
-    Hide_Command: ['.uno:InsertAnnotation', '.uno:InsertThreadedComment', '.uno:EditAnnotation', '.uno:ReplyComment',
-      '.uno:ReplyToAnnotation', '.uno:ResolveComment', '.uno:ResolveCommentThread', '.uno:DeleteAnnotation',
-      '.uno:DeleteComment', '.uno:DeleteCommentThread', '.uno:DeleteAllAnnotation', '.uno:PromoteComment',
-      '.uno:CommentChange', '.uno:ShowAnnotations', '.uno:ShowResolvedAnnotations', '.uno:NextAnnotation',
-      '.uno:PreviousAnnotation', 'insertannotation', 'insertcomment', 'insertthreadedcomment', 'showannotations',
-      'showcommentsnavigator'],
-    Remove_Button: ['insertannotation', 'insert-insert-annotation', 'insert-insertannotation-break',
-      'insert-insert-threaded-comment', 'home-insert-annotation', 'home-insertannotation-break', 'review-insert-annotation',
-      'review-insert-threaded-comment:CalcAnnotationMenu', 'review-comment-break', 'review-comments', 'review-comments-break',
-      'review-reply-comment', 'review-delete-comment', 'review-deletecomment-break', 'review-delete-all-annotations',
-      'review-show-resolved-annotations', 'review-comment-change', 'comment_wizard', 'insert_comment', 'showannotations',
-      'showcomments'],
-    Hide_Menu_Item: ['insertcomment', 'insertthreadedcomment', 'showannotations', 'showcommentsnavigator', 'savecomments'],
-    Remove_Statusbar_Element: ['showcomments', 'showcomments-container'],
-  };
-  const hideComments = () => Object.entries(HIDDEN).forEach(([msg, ids]) => ids.forEach(id => post(msg, {id})));
   const post = (id, values) => frame.contentWindow.postMessage(JSON.stringify(
     {MessageId: id, SendTime: Date.now(), Values: values || {}}), origin);
+  // An @ in a comment written in Collabora: it asks the host for names (``UI_Mention`` with ``type: "autocomplete"`` and the
+  // letters after the @, as CODE 26.04's bundle posts it) and takes ``Action_Mention`` with ``list: [{username, label,
+  // profile}]`` back. The names are the record's own @ list (``/api/mentions/candidates``, the one a comment box on the
+  // record uses): only those who may read it, each linked to their page in Nova, which is what the saved file's comment
+  // carries (``Wopi._tell_mentioned`` sends the notice when Nova keeps the save, never on picking a name). Only the latest
+  // ask is answered: letters typed since have moved on.
+  const pfx = window.NovaPrefix || {url: u => u};
+  let asked = 0;
+  const mention = async text => {
+    const n = ++asked, ref = document.body.dataset.ref;
+    if (!ref) return;
+    let got;
+    try {
+      const res = await fetch(pfx.url('/api/mentions/candidates?ref=' + encodeURIComponent(ref) + '&q=' + encodeURIComponent(text)),
+                              {credentials: 'same-origin', headers: {Accept: 'application/json'}});
+      if (!res.ok) return;
+      got = await res.json();
+    } catch (_) { return; }
+    if (n !== asked) return;
+    post('Action_Mention', {list: (got.members || []).filter(m => m.may_read).map(m => (
+      {username: m.id, label: m.name, profile: location.origin + pfx.url('/team/' + encodeURIComponent(m.id))}))});
+  };
   const draw = () => {
     if (!users) return;
     // each person once, though they have it open twice (editing here, reading in another tab): reading only when
@@ -78,11 +74,12 @@ EDITOR_JS = r"""(() => {
     if (ev.origin !== origin || ev.source !== frame.contentWindow) return;
     let msg; try { msg = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data; } catch (_) { return; }
     const v = msg.Values || {};
-    if (msg.MessageId === 'App_LoadingStatus' && v.Status === 'Frame_Ready') { post('Host_PostmessageReady'); hideComments(); }
+    if (msg.MessageId === 'App_LoadingStatus' && v.Status === 'Frame_Ready') { post('Host_PostmessageReady'); }
     if (msg.MessageId === 'App_LoadingStatus' && v.Status === 'Document_Loaded') {
-      post('Host_PostmessageReady'); hideComments(); post('Get_Views');
+      post('Host_PostmessageReady'); post('Get_Views');
       loaded = true; tell({nova: 'office-loaded'});   // the record's page asks only the editors with a document open to save
     }
+    if (msg.MessageId === 'UI_Mention' && v.type === 'autocomplete') mention(String(v.text || '').slice(0, 40));
     if (msg.MessageId === 'Get_Views_Resp' && Array.isArray(v)) { views.clear(); v.forEach(x => views.set(x.ViewId, x)); draw(); }
     if (msg.MessageId === 'View_Added') { views.set(v.ViewId, v); draw(); }
     if (msg.MessageId === 'View_Removed') { views.delete(v.ViewId); draw(); }
@@ -363,7 +360,7 @@ class OfficePages:
                     f'<meta name="viewport" content="width=device-width, initial-scale=1">'
                     f'<title>{e(sess["name"])} · {e(title)}</title><link rel="stylesheet" href="/static/app.css">'
                     f'<style>{EDITOR_CSS}</style><script src="/static/office.js" defer></script></head>'
-                    f'<body class="office embed" data-origin="{e(self.collabora.origin)}" data-back="{e(prefixmod.put(back, pfx))}">'
+                    f'<body class="office embed" data-ref="{e(ref)}" data-origin="{e(self.collabora.origin)}" data-back="{e(prefixmod.put(back, pfx))}">'
                     f'<div class="office-main">'
                     f'<form id="office-form" method="post" target="office-frame" action="{e(action_url)}">'
                     f'<input type="hidden" name="access_token" value="{e(token)}">'
@@ -377,11 +374,12 @@ class OfficePages:
                 f'<link rel="stylesheet" href="/static/app.css">'
                 f'<style>{EDITOR_CSS}</style><script src="/static/app.js" defer></script>'
                 f'<script src="/static/office.js" defer></script></head>'
-                f'<body class="office" data-origin="{e(self.collabora.origin)}" data-back="{e(prefixmod.put(back, pfx))}">'
+                f'<body class="office" data-ref="{e(ref)}" data-origin="{e(self.collabora.origin)}" data-back="{e(prefixmod.put(back, pfx))}">'
                 f'<header class="office-bar"><a class="btn secondary" href="{e(back)}">&larr; Back to the record</a>'
                 f'<span class="title">{e(title)} <span class="muted">· {e(sess["name"])}</span></span>'
                 f'<span class="lozenge">{"Editing together" if write else "Reading"}</span>'
                 + "".join(f'<span class="office-note" role="status">{e(n)}</span>' for n in notes)
+                + ('' if write else '<span class="muted" data-office-reader-hint>To comment, use the comments on this record.</span>')
                 + '<span id="office-users" aria-live="polite"></span>'
                 f'<a class="btn secondary" href="{e(back)}#comments">Comments on the record</a></header>'
                 f'<div class="office-main">'

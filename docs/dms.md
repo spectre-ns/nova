@@ -111,6 +111,15 @@ keeping it, a decline of the proposal, is not signed).
   is. What Collabora has saved but nobody has made a version of is made one before any move of the document (and the page asks
   Collabora to save first); a save that comes after the record locked is refused, and kept on the session and on the track
   (`office.save_refused`) so it can be found.
+- **Comments in the file.** Anyone who opens a document to edit may add, answer, resolve and delete comments in Collabora
+  itself, and a reader sees them; Collabora's CODE build has no comment-only mode, so a reader comments on the record
+  (the editor page says so), whose own Comments section is unchanged. An `@` in a Collabora comment lists the record's
+  members who may read it, and a name picked is a link to that member's page in Nova. A member is told only when Nova keeps a
+  save (a version of the document): each member the saved `.docx` or `.odt`'s comments newly link to is mentioned, by the
+  person who saved, with that comment as the quote, as in a comment on the record (someone who may not read the document is
+  not mentioned, and the same mention is not sent again on the next save). A comment written and left, or a spreadsheet's or
+  presentation's (which hold no link), sends no notice. The file is untrusted: what is read from it is limited as a file's
+  words are (`nova/filecomments.py`).
 - review: a document controller signs the release, or returns it with the reason (written on the document as *Returned
   because*). Not anyone who wrote it, revised it (*Revised by*, stamped by Revise) or sent it for review (the owner may approve a revision someone else wrote). A
   return needs its reason, which is shown as required in the dialog; it is a decline: it is not signed, and the history keeps
