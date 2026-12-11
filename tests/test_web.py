@@ -470,8 +470,7 @@ def test_any_record_has_a_page_with_its_fields_links_history_and_signatures(hub,
 
 def test_a_person_cannot_skip_a_move_reserved_to_workflows_from_the_page(hub, server):
     rana = _modules(hub, server)
-    code, _ = call(server, "POST", "/records/Document", rana, form={"title": "Draft", "owned_by": a_document_space(hub)})
-    d = next(r for r in hub.records.search("Document") if r["title"] == "Draft")
+    d = _file_doc(hub, "Draft")  # a document is sent for review with its file
     page = call(server, "GET", f"/records/Document/{d['id']}", rana)[1]
     assert "Send for review" in page and ">Approve<" not in page
     assert call(server, "POST", f"/records/Document/{d['id']}/move", rana, form={"to": "review"})[0] == 422
@@ -1184,11 +1183,18 @@ def test_a_file_is_attached_kept_in_the_database_and_read_only_through_its_recor
     assert hub.db.events.exists({"action": "file.added", "subject": f"file:{sha}"})
 
     # over the API: add the file, then name it in the record; a page the browser would run is only downloaded
-    page_bytes = b"<script>alert(1)</script>"
-    code, _, out = raw(server, "POST", "/api/files/Document", rana, page_bytes,
+    page_bytes = b"{\\rtf1 <script>alert(1)</script>}"
+    code, _, out = raw(server, "POST", "/api/files/Document", rana, b"<script>alert(1)</script>",
                        {"Content-Type": "text/html", "X-Filename": "x%20y.html"})
+    web_page = json.loads(out)
+    assert code == 200 and web_page["contentType"] == "text/html"
+    code, _ = call(server, "PATCH", f"/api/records/Document/{hub.records.search('Document')[0]['id']}", rana,
+                   {"file": web_page, "_version": hub.records.search("Document")[0]["meta"]["versionId"]})
+    assert code == 422  # a Document's file field lists the kinds it takes: a web page is not one
+    code, _, out = raw(server, "POST", "/api/files/Document", rana, page_bytes,
+                       {"Content-Type": "application/rtf", "X-Filename": "x%20y.rtf"})
     att = json.loads(out)
-    assert code == 200 and att["name"] == "x y.html" and att["contentType"] == "text/html"
+    assert code == 200 and att["name"] == "x y.rtf" and att["contentType"] == "application/rtf"
     other = hub.records.search("Document")[0]
     code, h, _ = raw(server, "GET", f"/api/records/Document/{other['id']}/files/{att['blob']}", rana, None, {})
     assert code == 404  # a file is read only through a record that names it
@@ -2331,7 +2337,7 @@ def test_a_record_exports_from_the_api_and_its_page(server, hub):
     assert f'href="{addr(hub, "PartsOrder/" + rec["id"])}/export" data-modal>Export</a>' in page
     st, dlg = call(server, "GET", f"/records/PartsOrder/{rec['id']}/export", tok)
     assert st == 200 and "data-modal-body" in dlg and 'type="radio"' not in dlg
-    for words in ("JSON (for another system)", "Document (.odt)", "Print / save as PDF"):
+    for words in ("JSON (for another system)", "Document (.docx)", "Print / save as PDF"):
         assert words in dlg
     reads = [x for x in hub.db.events.find({"action": "record.viewed", "subject": f"PartsOrder/{rec['id']}"})
              if (x.get("data") or {}).get("how") == "export"]
