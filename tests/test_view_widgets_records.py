@@ -287,4 +287,4 @@ def test_a_record_that_says_when_it_takes_new_work_offers_to_add_under_it_only_t
     assert offer(made["Alpha"]) == 1
     assert offer(f"Binder/{closed['id']}") == 0
     page = _page(server, hub, "amara", f"/records/Binder/{closed['id']}")
-    assert "Under this binder" in page and "Nothing yet." in page  # what is under it is still said
+    assert "Under this binder" in page and "Nothing under this yet." in page  # what is under it is still said
