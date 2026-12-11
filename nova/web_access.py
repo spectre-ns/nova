@@ -562,17 +562,14 @@ def check_roles(pack, member: dict, roles, *, why: str | None = None) -> None:
 # a task with a role and no skill that no agent could take today is not person-only, because the workflow's own words
 # do not say so.
 def person_only(s) -> bool:
-    return s.kind in ("task", "gate") and bool(s.persons_only or (s.kind == "gate" and s.signer == "person")
-                                              or (not s.role and s.assign_to))
+    return s.kind in ("task", "gate") and bool(s.persons_only or s.kind == "gate" or (not s.role and s.assign_to))
 
 
 def agent_may(s) -> bool:
     """A task or decision an agent could take, by the workflow's words (``Engine._agent_capability``'s test without the
     lookups of a prompt block: any block counts as a capability here, so the check errs toward more work being
     outside work)."""
-    return bool(s.kind in ("task", "gate") and s.agents_may and s.role
-                and not (s.kind == "gate" and (s.signer == "person" or not s.agent_criteria))
-                and (s.skill or s.block))
+    return bool(s.kind == "task" and s.agents_may and s.role and (s.skill or s.block))
 
 
 def outside_kind(s, web_roles, outside) -> str | None:

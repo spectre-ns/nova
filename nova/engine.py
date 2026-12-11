@@ -5,8 +5,9 @@ Guards are deterministic code, no model. The ones that treat agents differently 
 
 1. The agent is active and so is its sponsor (an agent whose sponsor left stops).
 2. It holds the step's role (or is the step's named assignee).
-3. The step admits agents: never a gate whose signer is a person, never an item escalated to people.
-4. It may decide a gate only within the gate's ``agent_criteria``, checked against the run's data.
+3. The step admits agents: a task whose step allows them, never a gate (a decision is signed, so people only), never
+   an item escalated to people.
+4. (Gates are not offered to agents, so ``agent_criteria`` no longer lets one decide.)
 5. The step's risk is within the agent's ``max_risk``. Low risk work goes ahead; medium risk work goes ahead and is
    reported to the agent's sponsor; high risk work is *held*: nothing happens until the sponsor approves it.
 6. The step's skill is in the agent's profile: its job description. For a step that uses a prompt block, that is
@@ -2935,8 +2936,7 @@ class Engine:
                 self._picks = saved
         return held()
 
-    @staticmethod
-    def pick_problems(needed: list[dict], assign: dict | None, *, required: bool = False) -> dict:
+    def pick_problems(self, needed: list[dict], assign: dict | None, *, required: bool = False) -> dict:
         """``assign`` checked against ``needed``: the picks by key, or Invalid saying what is missing or wrong. Work
         asked for under several ``keys`` (one of them set going: ``Hub.move_assignments``) is chosen under any of
         them, and the person goes to each."""
@@ -2961,7 +2961,9 @@ class Engine:
                                 f"so cannot be given this work")
                 continue
             if who not in {m["id"] for m in n["people"]}:
-                problems.append(f"“{n['title']}” is done by someone who holds the {self.hub.role_name(n['role'])}: {who} does not")
+                named = (self.hub.db.members.get(who) or {}).get("name") or who  # people, not ids
+                problems.append(f"“{n['title']}” is done by someone who holds the {self.hub.role_name(n['role'])}: "
+                                f"{named} does not")
                 continue
             picks.update(dict.fromkeys(keys, who))
         if problems:
@@ -3921,16 +3923,12 @@ class Engine:
             if item["persons_only"] or step.persons_only:
                 yield "this item is for people"
                 return
-            if step.kind == "gate" and step.signer == "person":
-                yield "only a person may sign this"
+            if step.kind == "gate":  # a decision is a signature: it is offered to people only, whatever the criteria
+                yield "only a person may sign this" if step.signer == "person" else "only a person may decide this"
                 return
-            if step.kind == "gate":
-                if not step.agent_criteria:
-                    yield "the workflow gives agents no criteria for this decision"
-                    return
-                if not expr.holds(step.agent_criteria, run["ctx"]):
-                    yield f"outside the criteria agents may decide within ({step.agent_criteria})"
-                    return
+            if not step.agents_may:
+                yield "this step is for people"
+                return
             if RISK_ORDER[step.risk] > RISK_ORDER[member["profile"].get("max_risk", "low")]:
                 yield f"its risk ({step.risk}) is above what {member['name']} may take on"
                 return
@@ -3982,11 +3980,9 @@ class Engine:
 
     def _agent_capability(self, step) -> str | None:
         """What an agent's profile must list to take this step's work (its skill, or its prompt block's capability),
-        or None when no agent may take the step whoever it is: not a task or decision, for people only, signed by a
-        person, a decision with no criteria for agents, or with no role (one person's own work, ``assign_to``)."""
-        if step.kind not in ("task", "gate") or not step.agents_may or not step.role:
-            return None
-        if step.persons_only or (step.kind == "gate" and (step.signer == "person" or not step.agent_criteria)):
+        or None when no agent may take the step whoever it is: not a task (a decision is people's), for people only, or
+        with no role (one person's own work, ``assign_to``)."""
+        if step.kind != "task" or not step.agents_may or not step.role:
             return None
         if step.block:
             try:
@@ -4110,8 +4106,13 @@ class Engine:
                                   cause=cause or item["cause"], data={"step": item["step_id"]})
         return self.item(item_id)
 
-    def release(self, member: dict, item_id: str, note: str = "", *, escalate: bool = False) -> dict:
-        """Give an item back. ``escalate`` (what an agent does when it cannot do the work well) hands it to people."""
+    DRAFT_MOST = 20000  # characters of an escalating agent's draft kept for whoever takes over
+
+    def release(self, member: dict, item_id: str, note: str = "", *, escalate: bool = False,
+                draft: dict | None = None) -> dict:
+        """Give an item back. ``escalate`` (what an agent does when it cannot do the work well) hands it to people.
+        ``draft``: the answer such an agent had so far, kept on the item (``agent_draft``) for whoever takes over
+        beside its reason: the work is theirs to finish, not to start again."""
         from .hub import Denied
         from .hub import Invalid
         item = self.item(item_id)
@@ -4123,8 +4124,13 @@ class Engine:
         role, assignee = item["role"], item["assignee"]
         if persons_only and member["kind"] == "agent":
             role, assignee = self._to_people(item)
-        self.hub.db.items.set(item_id, {"status": "open", "claimed_by": None, "persons_only": persons_only, "note": note,
-                                        "role": role, "assignee": assignee, "updated_at": utcnow()})
+        change = {"status": "open", "claimed_by": None, "persons_only": persons_only, "note": note,
+                  "role": role, "assignee": assignee, "updated_at": utcnow()}
+        if escalate and member["kind"] == "agent" and isinstance(draft, dict) and draft:
+            kept = json.dumps(draft, default=str, ensure_ascii=False)
+            if len(kept) <= self.DRAFT_MOST:
+                change["agent_draft"] = {"by": member["id"], "step": item["step_id"], "answer": draft}
+        self.hub.db.items.set(item_id, change)
         self.hub.track.append(member, "item.escalated" if escalate else "item.released", f"item:{item_id}",
                               run_id=item["run_id"], cause=item["cause"], data={"note": note, "step": item["step_id"]})
         return self.item(item_id)
@@ -4453,8 +4459,9 @@ class Engine:
             self.hub.db.members.get(run["started_by"]) else None
         about = run.get("record")
 
-        def reaches(m) -> bool:  # work about a record goes to people in its reach: the rest could not take it
-            return not about or not kept_by_reach(self.hub, m, about)
+        def reaches(m) -> bool:  # work about a record goes to people in its reach: the rest could not take it, and
+            # neither could whoever the step's not_by keeps off it (who claimed it, started it, did an earlier step)
+            return (not about or not kept_by_reach(self.hub, m, about)) and not self.not_by_bar(run, step, m)
         starter = starter if starter and starter["kind"] == "person" and starter["status"] == "active" \
             and reaches(starter) else None
         first = getattr(step, "people_role", None) or item["role"]
@@ -4810,6 +4817,9 @@ class Engine:
             "schema": json_schema(fields, self._choice_ctx(fields, data, run)),
             "choices": {f["name"]: self._choices(f, data, run) for f in fields if f["type"] == "choice" or f.get("choices_from")},
         }
+        kept = item.get("agent_draft")
+        if isinstance(kept, dict) and kept.get("step") == item["step_id"]:  # what an agent had when it passed this up
+            out["agent_draft"] = {"by": kept.get("by"), "answer": kept.get("answer")}
         said = item.get("asked_again")
         if isinstance(said, dict) and said.get("step") == item["step_id"]:  # a person sent this work back to the agents
             out["sent_back"] = {k: said.get(k) for k in ("by", "note", "agent", "agent_note")}

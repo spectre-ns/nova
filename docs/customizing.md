@@ -220,7 +220,7 @@ place to customize:
 | Setting | Where | What it decides |
 |---|---|---|
 | **Roles** | the Team page, or `members` in the overlay | which work it is offered, and through the roles' grants, which data classes it reads and writes |
-| **Skills** | its profile | which tasks it knows how to do; a task names the skill it needs |
+| **Skills** | its profile | which tasks it knows how to do; a task names the skill it needs. The agent page, the workflow editor and a step's details list every skill the organization runs now (a module's, or one made in the browser, at its active version) and every approved prompt block, by title. Saving the profile keeps what its form did not list. An agent never proposes a change to a skill or prompt block on its own profile: a person does, and a second policy owner approves it (the sponsor of whoever proposed a change is not that second owner) |
 | **Risk limit** (`max_risk`) | its profile | the riskiest step it may take: `low`, `medium` or `high` |
 | **Model** | its profile | what answers: `ollama/<model>` (a new agent is given `NOVA_DEFAULT_MODEL`, else `ollama/qwen3.5:4b`), `litellm/<model>`, `anthropic/<model>`, or `standin` for the fixed answers a module or overlay ships |
 | **Thinking** (`thinking`) | its profile | how hard its model thinks on every step it works (`low`, `medium`, `high` or `max`; left out, the model's own default). Claude is sent it as its effort (`max` is Claude's own top level, core contract 1.13); Ollama thinks at medium, high and max and not at low; a model behind LiteLLM is sent none |

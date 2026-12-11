@@ -164,7 +164,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   `done`...), `help` and `work`. Its id is a value of the record type's state field; its label and tone are what the
   record page shows.
 - **Its work** (the `work` list of a state) is what is done while the record is there. It is either **a person's** (`task` or
-  `gate`: an agent may do a task) or **automated** (`automation` or `wait`), never both on one state. Several pieces
+  `gate`: an agent may do a task; a decision is signed, so it is offered to people only, never to an agent, whatever its `signer` or `agent_criteria`) or **automated** (`automation` or `wait`), never both on one state. Several pieces
   of work may each have their own `when`: the ones that hold are done (a critical result's review is urgent, any
   other is not). Work takes any key a piece of work can have (see [Work and automations](#work-and-automations)),
   except `after`, `outcomes` and `state`, which the workflow works out from its states and edges.

@@ -13,9 +13,9 @@ step:
   ``skill``; a person with a form. Same fields, same validation. A task may name how it can end (``outcomes``, e.g.
   ``["reached", "not-reached"]`` for a call): the answer then carries ``outcome``, one of them, read by later steps as
   ``<step>.outcome``, and a person ends the task with a button per outcome, as a decision is made, but unsigned.
-* ``gate``: someone decides, choosing one of the ``outcomes``. A decision is an electronic signature. A gate with
-  ``signer = "person"`` is never decided by an agent; one with ``signer = "any"`` may be decided by an agent only
-  while ``agent_criteria`` holds.
+* ``gate``: someone decides, choosing one of the ``outcomes``. A decision is an electronic signature. A gate is
+  offered to people only, never to an agent, whatever its ``signer`` or ``agent_criteria`` (older workflows may still
+  carry them; they change nothing).
 * ``automation``: a deterministic action (send a message, write a record, start another workflow), or a python or
   external block. No model runs in an automation.
 
@@ -352,7 +352,8 @@ class Step:
 
     @property
     def agents_may(self) -> bool:
-        return not self.persons_only and not (self.kind == "gate" and self.signer == "person")
+        """A task an agent may do. A decision (a gate) is a signature, and is offered to people only."""
+        return not self.persons_only and self.kind != "gate"
 
     def signs(self, outcome) -> bool:
         """Whether deciding this outcome is a signature: every outcome of a gate is, but those it lists as unsigned

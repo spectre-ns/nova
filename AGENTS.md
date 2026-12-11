@@ -32,7 +32,7 @@ Notes for anyone, human or agent, changing this code.
 
 | Rule | Code |
 |---|---|
-| Who may take an item (agents, sponsors, signing, criteria, risk, skills, data classes, separation of duties) | `Engine.eligibility` in `nova/engine.py`, the one place to read |
+| Who may take an item (agents, sponsors, signing, risk, skills, data classes, separation of duties; a decision is offered to people only, a task to agents only when its step allows them; escalated work goes to a person `not_by` does not keep off it; an agent that escalates leaves its draft with the work) | `Engine.eligibility` in `nova/engine.py`, the one place to read |
 | Risk tiers (medium: sponsor notice; high: held for sponsor approval) | `Engine._finish`, `Engine._hold`, `Engine._decide_hold` |
 | What a member sees of runs and the track | `nova/visibility.py` |
 | What a subject withheld from whom (consent directive, lockbox), and the emergency override | `nova/restrictions.py` (base type `nova/base/Restriction.json`) |

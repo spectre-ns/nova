@@ -4273,6 +4273,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return self.answers_off_premises(member) and not self.files_allowed(
             member["id"], str((member.get("profile") or {}).get("model") or ""))
 
+    def skill_choices(self) -> dict[str, str]:
+        """``{id: title}`` of everything an agent's profile may list: every skill the organization runs now (a module's,
+        or one made in the browser, at its active version) and every prompt block with an active version. The one list
+        the agent page, the workflow editor and the step details read."""
+        out = {sid: sk.title for sid, sk in self.skills_now().items()}
+        for b in self.blocks():
+            if b["row"].get("version") is not None and b["block"].id not in out:
+                out[b["block"].id] = b["block"].title
+        return out
+
     def _check_profile(self, profile: dict, mid: str | None = None) -> dict:
         """A profile as it is kept, checked. For an agent (``mid``), each model it names off the premises is one
         the organization's pack lists for that agent: no profile puts an agent's work where the organization has not said
@@ -8902,6 +8912,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         or its format differ) and a policy owner makes it: that changes nothing that runs, so it is put in force at once as
         a version of its own (``<kind>.remarked``, on the track), as an upgrade's remarks are. A proposal already waiting for
         approval is not passed over this way: it would be left behind."""
+        if kind in ("skill", "block") and actor.get("kind") == "agent":
+            mine = (self.db.members.get(actor["id"]) or actor).get("profile", {}).get("skills", [])
+            if did in mine:  # what an agent is told to do is not its own to rewrite: a person proposes it
+                raise Denied(f"{actor.get('name') or actor['id']} takes the {kind} {did!r} on its own profile, so it "
+                             f"does not propose a change to it: a person does, and another policy owner approves it")
         row = self._active_row(kind, did)
         written = self._written(source)
         table, col = self.KINDS[kind]
@@ -8924,6 +8939,22 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except remarks.TextError:
             return source
 
+    def approval_refusal(self, actor: dict, row: dict) -> str | None:
+        """Why this person may not approve the proposed version ``row`` though they are a policy owner, or None: the
+        one place that says so, for the approval and for the pages that offer it (no one is shown a button that
+        ends in a refusal)."""
+        if row["author"] == actor["id"]:
+            return "whoever proposed a change does not approve it"
+        # a second person means someone who could not have written it: not the author's sponsor (who answers for
+        # the agent and may hold its credential), nor anyone who issued the author a credential still in use
+        author = self.db.members.get(row["author"])
+        if author and author["sponsor"] == actor["id"]:
+            return "the sponsor of whoever proposed a change does not approve it: another policy owner does"
+        if self.db.tokens.exists({"member": row["author"], "issued_by": actor["id"], "revoked": 0}):
+            return ("you issued a credential to whoever proposed this change, so another policy owner approves "
+                    "it (or revoke that credential first)")
+        return None
+
     def _approvable(self, kind: str, actor: dict, did: str, version: int) -> dict:
         table, col = self.KINDS[kind]
         row = self.db[table].find_one({col: did, "version": version})
@@ -8932,17 +8963,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if actor["kind"] != "person":
             raise Denied(f"{schema.a_an(kind)} change is approved by a person, never an agent")
         self.require(actor, "policy_owner", "organization:main", f"approve {kind} changes")
-        if row["author"] == actor["id"]:
-            raise Denied("whoever proposed a change does not approve it")
-        # a second person means someone who could not have written it: not the author's sponsor (who answers for
-        # the agent and may hold its credential), nor anyone who issued the author a credential still in use
-        author = self.db.members.get(row["author"])
-        if author and author["sponsor"] == actor["id"]:
-            raise Denied("the sponsor of whoever proposed a change does not approve it: another policy owner does")
-        if row["author"] != actor["id"] and self.db.tokens.exists(
-                {"member": row["author"], "issued_by": actor["id"], "revoked": 0}):
-            raise Denied("you issued a credential to whoever proposed this change, so another policy owner approves "
-                         "it (or revoke that credential first)")
+        why = self.approval_refusal(actor, row)
+        if why:
+            raise Denied(why)
         return row
 
     def _activate(self, kind: str, actor: dict, did: str, version: int, row: dict, meaning: str, extra=None) -> None:
@@ -9345,14 +9368,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if s.id not in old_steps and not s.block:
                     notes.append(f"New automation '{s.title}'" + (f" runs {s.action}." if s.action else " is added."))
                 continue
-            agent_now = s.agents_may and (s.kind != "gate" or bool(s.agent_criteria))
-            agent_before = bool(o) and o.agents_may and (o.kind != "gate" or bool(o.agent_criteria))
+            agent_now = s.agents_may
+            agent_before = bool(o) and o.agents_may
             if agent_now and not agent_before:
                 notes.append((f"Agents holding the {self.role_name(s.role)}" if s.role else "Agents") + f" may now do '{s.title}' (risk {s.risk}).")
             if o and agent_now and RISK_ORDER[s.risk] < RISK_ORDER[o.risk]:
                 notes.append(f"'{s.title}' is now rated {s.risk} risk (was {o.risk}): more agents may take it.")
-            if o and s.agent_criteria != o.agent_criteria and s.agent_criteria:
-                notes.append(f"'{s.title}': agents may decide when {s.agent_criteria} (was {o.agent_criteria or 'never'}).")
             if o and s.role != o.role:
                 notes.append(f"'{s.title}' moves from {self.role_name(o.role) if o.role else 'a named person'} to "
                              f"{self.role_name(s.role) if s.role else 'a named person'}.")

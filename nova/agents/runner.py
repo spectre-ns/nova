@@ -114,8 +114,8 @@ class LocalClient:
     def decide(self, item_id, outcome, comment):
         return self._call(self.hub.engine.decide, self._me(), item_id, outcome, comment)
 
-    def release(self, item_id, note, escalate):
-        return self._call(self.hub.engine.release, self._me(), item_id, note, escalate=escalate)
+    def release(self, item_id, note, escalate, draft=None):
+        return self._call(self.hub.engine.release, self._me(), item_id, note, escalate=escalate, draft=draft)
 
     def acknowledge(self, item_id):
         return self._call(self.hub.engine.acknowledge, self._me(), item_id)
@@ -194,8 +194,9 @@ class HttpClient:
     def decide(self, item_id, outcome, comment):
         return self._req("POST", f"/api/items/{item_id}/decide", {"outcome": outcome, "comment": comment})
 
-    def release(self, item_id, note, escalate):
-        return self._req("POST", f"/api/items/{item_id}/release", {"note": note, "escalate": escalate})
+    def release(self, item_id, note, escalate, draft=None):
+        return self._req("POST", f"/api/items/{item_id}/release",
+                         {"note": note, "escalate": escalate, **({"draft": draft} if draft else {})})
 
     def acknowledge(self, item_id):
         return self._req("POST", f"/api/items/{item_id}/ack", {})
@@ -520,7 +521,8 @@ class AgentRunner:
                                                f"track: {sent.lost}")
             if out["escalate"]:
                 thought.save("escalated")
-                return self._escalate(me, iid, out["reason"] or "the agent is not sure")
+                return self._escalate(me, iid, out["reason"] or "the agent is not sure",
+                                      draft=ans or out.get("answer"))
             ans = out["answer"]
             thought.save("answered")  # while the item is still its own: once it is done, it is no one's to write
             try:
@@ -536,11 +538,13 @@ class AgentRunner:
                 person = [str(p)[len(FOR_A_PERSON):] for p in feedback if str(p).startswith(FOR_A_PERSON)]
                 if person:  # not the model's to fix: asked again, it would only change its reading to get past it
                     thought.save("escalated")
-                    return self._escalate(me, iid, "; ".join(person))
-        return self._escalate(me, iid, "answer refused twice: " + "; ".join(feedback or []))
+                    return self._escalate(me, iid, "; ".join(person), draft=ans)
+        return self._escalate(me, iid, "answer refused twice: " + "; ".join(feedback or []), draft=ans)
 
-    def _escalate(self, me, iid, why):
-        self.client.release(iid, why, True)
+    def _escalate(self, me, iid, why, draft=None):
+        """Pass the work up to people with the reason, and the answer the agent had so far (its draft, which
+        whoever takes over finishes rather than starts again)."""
+        self.client.release(iid, why, True, *([draft] if isinstance(draft, dict) and draft else []))
         self.log(f"[{me['id']}] escalated {iid} to people: {why}")
         return "escalated"
 
