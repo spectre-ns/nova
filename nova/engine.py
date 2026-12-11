@@ -33,6 +33,7 @@ from datetime import date, datetime, timedelta
 
 from . import blocks as blockmod
 from . import clock
+from . import ids as newid
 from . import expr
 from . import schema
 from . import visibility
@@ -71,7 +72,7 @@ def _as_reader(fn):
 
 
 def _new_id(prefix: str) -> str:
-    return f"{prefix}-{secrets.token_hex(4)}"
+    return newid.new(prefix + "-")
 
 
 # ---------------------------------------------------------------------------------------------- core actions
