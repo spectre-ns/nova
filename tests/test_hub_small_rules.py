@@ -63,8 +63,8 @@ def test_a_record_with_nothing_in_its_pinned_field_pins_nothing_and_pins_what_is
     amara = M(hub, "amara")
     empty = hub.create_record(amara, "Packet", {"title": "none yet"})
     ref = f"Packet/{empty['id']}"
-    assert not hub.read_record(amara, ref).get("counted") and hub.pins_behind(
-        hub.record_type("Packet"), hub.read_record(amara, ref)) == []
+    assert "counted" not in hub.records.read("Packet", empty["id"])  # not an empty list of pins written in its place
+    assert hub.pins_behind(hub.record_type("Packet"), hub.read_record(amara, ref)) == []
     chit = f"Chit/{hub.create_record(amara, 'Chit', {'amount': 10})['id']}"
     hub.update_record(amara, ref, {"counted": [chit]})
     (pin,) = hub.read_record(amara, ref)["counted"]
@@ -185,10 +185,13 @@ def test_nobody_is_told_of_a_change_that_waits_for_a_second_policy_owner_when_th
 
 # ------------------------------------------------------------------------------------------------ an upgrade, reviewed
 def test_a_module_whose_files_are_as_they_were_reviewed_is_upgraded_without_a_second_review(hub, mods):
-    rana = M(hub, "rana")
+    """Amara reviewed the dms module and Rana put it into force. Amara then upgrades it to the files that are there, which
+    are those: no one else needs to have reviewed them. Changed files are not: she is the only one who read them."""
+    amara = M(hub, "amara")
     install(hub, "dms")
-    hub.upgrade_module(rana, "dms")  # nothing on disk changed since it was put into force
+    assert set(hub.module_code_reviewers("dms", next(m for m in hub.pack.modules if m.id == "dms"))) == {"amara"}
+    hub.upgrade_module(amara, "dms")
     assert len(hub.track.trusted({"action": "module.upgraded", "subject": "module:dms"})) == 1
     defs.edit(mods / "dms" / "workflows" / "dms-document", lambda d: d.update(title="Changed: " + d["title"]))
     with pytest.raises(Denied, match="has not been reviewed by another policy owner"):
-        hub.upgrade_module(rana, "dms")
+        hub.upgrade_module(amara, "dms")
