@@ -1627,10 +1627,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def item_key(self, iid: str) -> str:
         """A work item's key: the key of the record it is about (T1-12, the same for every piece of work on that
         return), or, for work on no record, the organization's code and the item's number (HFM-12)."""
-        row = self.db.items.find_one({"_id": iid}, fields=["n", "run_id"])
+        row = self.db.items.get(iid)   # by id: a page that lists many reads each once (``Store.reads_once``)
         if not row:
             return f"{self.organization_code()}-?"
-        run = self.db.runs.find_one({"_id": row["run_id"]}, fields=["record"]) if row.get("run_id") else None
+        run = self.db.runs.get(row["run_id"]) if row.get("run_id") else None
         return self.key_of((run or {}).get("record")) or f"{self.organization_code()}-{row['n']}"
 
     def type_keys(self) -> dict[str, str]:
@@ -3110,7 +3110,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     # what a policy owner may change on the organization settings page; who the organization is (its id, kind, jurisdiction,
     # privacy law, where its data stays) comes from its pack, and changes only by a reviewed pack upgrade
     ORGANIZATION_EDITABLE = ("name", "code", "timezone", "phone", "email", "address", "website", "escalation_role",
-                         "shortcuts")
+                         "shortcuts", "office_format")
+    # the kinds of office file Nova makes (a new document, an export): Word and Excel, or OpenDocument (U3, the default is Word)
+    OFFICE_FORMATS = {"word": "Word and Excel (.docx, .xlsx)", "opendocument": "OpenDocument (.odt, .ods)"}
+
+    def office_format(self) -> str:
+        """``word`` (the default) or ``opendocument``: what a new document and an export of a record or a list are made as
+        (the organization's setting, Settings > Organization)."""
+        v = self.organization.get("office_format")
+        return v if v in self.OFFICE_FORMATS else "word"
     # what a policy owner proposes and another approves (``propose_setting``): who the organization is in law, and the
     # groups of settings its overlay declares (``settings`` in its pack.json, ``Pack.settings``)
     ORGANIZATION_PROPOSED = ("jurisdiction", "privacy_law", "data_residency")
@@ -3166,6 +3174,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise Invalid("email: that is not an email address")
             if k == "website" and v and not re.fullmatch(r"https://\S+", v):
                 raise Invalid("website: give the full address, starting https://")
+            if k == "office_format" and v not in self.OFFICE_FORMATS:
+                raise Invalid(f"office_format: one of {', '.join(self.OFFICE_FORMATS)}")
             if k == "escalation_role" and v not in {r["id"] for r in self.roles()}:
                 raise Invalid(f"escalation_role: there is no role {v!r}")
             if now.get(k, "" if k != "shortcuts" else []) != v:
@@ -6873,7 +6883,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """The record as it would be written is valid. ``member``: who writes it, so what a check says of other records
         (those a reference change would leave stale, the ones on a loop) names only those they reach."""
         problems = schema.validate(rt, rec, members=self._member_ids(), is_a=self.is_a)
-        problems += self._role_problems(rt, rec, before) + schema.provided_problems(rt, rec, before) \
+        problems += self._role_problems(rt, rec, before) + schema.provided_problems(rt, rec, before) + schema.accept_problems(rt, rec, before) \
             + self._same_problems(rt, rec, before) + self._same_held_problems(rt, rec, before, member) \
             if not problems else []
         for a in _files_in(rec):  # a file is added first (``add_file``); a record names only one the hub has

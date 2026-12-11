@@ -319,6 +319,7 @@
       "type": "attachment",
       "office": true,
       "attach": false,
+      "accept": ["xlsx", "ods"],
       "help": "the month's topics as an Excel workbook, a row for each: the analyst's fit, recommendation and reason once its review is kept, and an Assignee (an SME, from the list) to pick for each topic to pursue. Open it to edit it, with others at once, while the batch is a draft; accepting the batch makes a proposal for each assigned topic and writes its key in the Proposal column"
     },
     {
@@ -342,6 +343,7 @@
       "name": "export",
       "label": "The month's export",
       "type": "attachment",
+      "accept": ["json", "csv"],
       "help": "when the API does not answer: the solicitations exported from SBIR.gov (JSON, or CSV with a topic on each row). Attach it, then choose Load the export"
     },
     {
@@ -349,6 +351,7 @@
       "name": "snapshot",
       "label": "What was read",
       "type": "attachment",
+      "accept": ["json"],
       "by": "workflow",
       "show": false,
       "help": "the solicitations and topics kept, as they were read, so the month can be checked later"

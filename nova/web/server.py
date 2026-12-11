@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import difflib
 import hmac
+import contextlib
 import html
 import json
 import re
@@ -342,7 +343,10 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             if path.startswith("/api/portal/"):  # the portal's own process, with its portal-scoped token
                 from . import portal_api
                 return portal_api.handle(self, method, path, headers, body)
-            with self.hub.definitions_read_once():  # the same few definition rows are read once a request, not once a record
+            with self.hub.definitions_read_once(), (self.hub.db.reads_once() if method in ("GET", "HEAD")
+                                                    else contextlib.nullcontext()):
+                # the same few definition rows are read once a request, not once a record; a page that only reads asks the
+                # database once for each run, member, role and record it names, however often it names it
                 return self._dispatch(method, path, query, is_api, req, headers)
         except Transient:  # the database stayed busy past every retry: nothing of this transaction was saved
             msg = "Nova is busy with other work; try again in a moment."
@@ -1141,6 +1145,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         members = set(self.hub.member_types())
         types = sorted((t for t in self.hub.record_types().values() if not t.part_of and t.id not in members),
                        key=lambda t: t.plural.lower())
+        fmts = "".join(f'<option value="{e(k)}"{" selected" if k == self.hub.office_format() else ""}>{e(v)}</option>'
+                       for k, v in self.hub.OFFICE_FORMATS.items())
         chosen = p.get("shortcuts") or []
         chip = lambda v, words: (f'<label class="radio multi"><input type="checkbox" class="opt-input" name="shortcuts" '
                                  f'value="{e(v)}"{" checked" if v in chosen else ""}> <span>{e(words)}</span></label>')
@@ -1175,6 +1181,10 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 f'<h2>When work is stuck</h2><div class="field"><label>Who hears<select name="escalation_role" '
                 f'aria-describedby="h-esc">{roles}</select></label><small class="help" id="h-esc">the role told when a '
                 f'step fails, is overdue with no one to escalate to, or a message cannot be sent</small></div>'
+                f'<h2>Office files</h2><div class="field"><label>New documents and exports are<select name="office_format" '
+                f'aria-describedby="h-office">{fmts}</select></label><small class="help" id="h-office">what a new '
+                f'document, an exported record and an exported list are made as; a file already made stays as it is</small>'
+                f'</div>'
                 f'<h2>Shortcuts</h2><p class="muted">On the work sidebar and the top bar, for everyone who may use '
                 f'them. Modules add their own.</p><fieldset class="choices options"><legend>Records</legend>{chips}'
                 f'</fieldset>' + (f'<fieldset class="choices options"><legend>Start work</legend>{starts}</fieldset>'
@@ -1193,6 +1203,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         f = self.form(req)
         changes = {k: f.get(k, "") for k, *_ in self.ORGANIZATION_FIELDS}
         changes["escalation_role"] = f.get("escalation_role", "")
+        if f.get("office_format"):
+            changes["office_format"] = f["office_format"]
         if f.get("_shortcuts"):
             got = f.get("shortcuts", [])
             changes["shortcuts"] = got if isinstance(got, list) else [got]
@@ -1330,9 +1342,9 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
 
     def _sidebar(self, req, me) -> str:
         path = self._nav_path(req, me)
-        inbox = self.hub.engine.inbox(me) if me else []
+        inbox = self.hub.engine.inbox(me, titles=False) if me else []   # counted and weighed here, never named
         mine = [i for i in inbox if i["kind"] != "notice"]
-        urgent = len(self._urgent(me, inbox)) if me else 0
+        urgent = len(self._urgent(me, inbox, named=False)) if me else 0
         sps = [f'/{sd["path"]}' for sd in self.subjects]
         hrefs = ["/", "/board", "/runs", *sps, "/schedule", "/records"] + [f"/records/{t}" for t in self.shortcuts(me)] \
             + [f"/views/{v.id}" for v in self._sidebar_views(me)]
@@ -1835,10 +1847,11 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         return (it.get("kind") not in ("notice", "hold") and it.get("status") in ("open", "claimed")
                 and (it.get("priority") == "urgent" or self._overdue(it)))
 
-    def _urgent(self, me, items: list | None = None) -> list[dict]:
+    def _urgent(self, me, items: list | None = None, *, named: bool = True) -> list[dict]:
         """This member's urgent work, one group per record (else per run): urgent or overdue work in their roles or
         hands, and the escalation notices sent to them about work still not done. A notice sent again and again
-        about the same work counts up on its row; it is not a row of its own each time."""
+        about the same work counts up on its row; it is not a row of its own each time. ``named=False``: the rows are
+        not titled (a caller that counts them)."""
         eng = self.hub.engine
         items = eng.inbox(me, include_ineligible=True) if items is None else items
         groups: dict = {}
@@ -1853,17 +1866,26 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             run = run_of(it["run_id"])
             key = run.get("record") or run["id"]
             if key not in groups:
-                groups[key] = {"key": key, "run": run, "title": self.hub.run_title(me, run), "work": {},
+                groups[key] = {"key": key, "run": run, "title": self.hub.run_title(me, run) if named else "", "work": {},
                                "notices": []}
             return groups[key]
 
         for it in items:
             if self._is_urgent(it):
                 group(it)["work"][it["id"]] = it
+        # the late work of every escalation notice, found in one query for them all (not one for each notice)
+        asked = [n for n in items if n["kind"] == "notice" and n["status"] in ("open", "claimed") and n.get("step_id")
+                 and not n.get("escalates")]
+        pool: dict[tuple, list[dict]] = {}
+        if asked:
+            for r in self.hub.db.items.find({"run_id": {"$in": list({n["run_id"] for n in asked})},
+                                             "kind": {"$in": ["task", "gate"]}, "status": {"$in": ["open", "claimed"]},
+                                             "escalated": {"$gt": 0}}):
+                pool.setdefault((r["run_id"], r["step_id"]), []).append(eng._item_row(r))
         for n in items:
             if n["kind"] != "notice" or n["status"] not in ("open", "claimed") or not n.get("step_id"):
                 continue
-            late = self._late_work_of(me, n)
+            late = self._late_work_of(me, n, pool)
             if not late:
                 continue  # a notice about work since done, or not about late work: an ordinary notice
             g = group(n)
@@ -1891,12 +1913,18 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         notices = [n for n in eng.inbox(me) if n["kind"] == "notice" and n["run_id"] in open_runs]
         return self._urgent(me, work + notices)
 
-    def _late_work_of(self, me, notice) -> list[dict]:
+    def _late_work_of(self, me, notice, pool: dict | None = None) -> list[dict]:
         """The late work an escalation notice is about (open, at the notice's step of its run), that this member
-        may see; none for any other notice."""
+        may see; none for any other notice. ``pool``: the late work of many notices already read, by (run, step)."""
         if notice["kind"] != "notice" or not (notice.get("step_id") or notice.get("escalates")):
             return []
         eng = self.hub.engine
+        if pool is not None and not notice.get("escalates"):
+            late = pool.get((notice["run_id"], notice["step_id"]))
+            if not late:
+                return []   # nothing late at its step: an ordinary notice (the run is not read for it)
+            run = eng.run(notice["run_id"])
+            return [w for w in late if self.may_see_item(me, w, run)]
         run = eng.run(notice["run_id"])
         if notice.get("escalates"):  # the notice names the late work
             w = self.hub.db.items.get(notice["escalates"])

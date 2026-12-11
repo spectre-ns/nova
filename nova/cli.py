@@ -857,7 +857,7 @@ def cmd_export(args):
         return
     rt = hub.record_type(args.type)
     ext = out.suffix.lstrip(".").lower()  # the format the file's name says, else FHIR's for a FHIR type
-    fmt = args.format or (ext if ext in ("ndjson", "csv", "ods") else "ndjson" if export.is_fhir(rt) else "csv")
+    fmt = args.format or (ext if ext in ("ndjson", "csv", "ods", "xlsx") else "ndjson" if export.is_fhir(rt) else "csv")
     x = export.records_list(hub, me, args.type, fmt, every=True)
     if out.is_dir():
         out = out / x.filename
@@ -1321,8 +1321,8 @@ def main(argv=None):
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("--type", help="every record of this type")
     g.add_argument("--all", action="store_true", help="every record of every type, one file per type")
-    p.add_argument("--format", choices=["ndjson", "csv", "ods"], help="ndjson (FHIR Bulk Data; the default "
-                   "for a FHIR type), csv (the default otherwise), ods; --all takes ndjson or csv")
+    p.add_argument("--format", choices=["ndjson", "csv", "ods", "xlsx"], help="ndjson (FHIR Bulk Data; the default "
+                   "for a FHIR type), csv (the default otherwise), ods or xlsx; --all takes ndjson or csv")
     p.add_argument("--out", required=True, help="the file to write (a directory with --all)")
     p.set_defaults(fn=cmd_export)
     p = sub.add_parser("import", help="records from a CSV or NDJSON file, as a mapping says (nothing is written if "

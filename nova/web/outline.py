@@ -135,6 +135,7 @@ class Tree:
             for n in ns:
                 yield n["rec"]
                 yield from flat(n["kids"])
+        self.hub.db.records.prefetch(f"{r['resourceType']}/{r['id']}" for r in flat(nodes))   # the owners a row asks for: one read
         self.hub.prefetch_run_versions(list(flat(nodes)))  # each row's run version in one read, for the moves the row names
         # the stops only a record's own run keeps, for the rows that have one (one read, for the types that can)
         self.stops = pages.stop_lozenges(me, list(flat(nodes))) if me is not None else {}
