@@ -543,7 +543,7 @@ def test_the_run_page_and_the_visit_show_the_one_item_and_where_it_is(hub):
     from nova.web.server import Redirect
     with pytest.raises(Redirect) as went:  # the run's page is the record's: there its work is worked on
         app.page_run(req(f"/runs/{run['id']}"), run["id"])
-    assert went.value.to == f"{app.record_href(ref)}#work"
+    assert went.value.to == f"{app.record_href(ref)}?tab=work#work-{run['item']}"
     step = hub.workflow("clinic-appointment-request")[0].step(hub.engine.item(run["item"])["step_id"])
     visit = app.page_record(req(f"/records/{ref}"), *ref.split("/", 1))
     head = visit.split('class="rec-status"', 1)[1].split("</div>", 1)[0]
@@ -551,7 +551,7 @@ def test_the_run_page_and_the_visit_show_the_one_item_and_where_it_is(hub):
     assert "waiting for someone in" in head or "with " in head or "Waiting for" in head  # who holds it
     assert 'href="/runs/' not in visit
     board = app.page_board(req("/board"))
-    assert f'/items/{run["item"]}' in board
+    assert f'#work-{run["item"]}' in board
 
 
 def _to_the_visit(hub, by):

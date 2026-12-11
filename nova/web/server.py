@@ -545,22 +545,38 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             raise Redirect(home)
         return self.page_item(req, iid)
 
-    def _item_home(self, me, item: dict, run: dict) -> str | None:
-        """Where open work on a record is done: the record's own page, at its work, which shows the step, who has
-        it and what it asks. None when the item keeps a page of its own: a notice or an approval, one part of work
-        split between several people, work that is over, work about no record or about a record the member may not
-        open, work about a file a directive keeps from them (the item's page says so), and work about a subject or
-        a member itself, whose pages list their work and do not carry it."""
+    def _item_home(self, me, item: dict, run: dict, tail: str = "") -> str | None:
+        """Where work on a record is done and told: the record's own page, on its Work tab, at that work, expanded
+        (``#work-<the work's item>``). ``tail`` ("take-over") goes to the open work at the top of the page instead, where
+        the form of that name is. None when the item keeps a page of its own: a notice or an approval, work about no
+        record or about a record the member may not open, work that is over, work about a file a directive keeps from
+        them (the item's page says so), and work about a subject or a member itself, whose pages list their work and
+        do not carry it."""
         from ..visibility import Viewer
         ref = run.get("record")
-        if (item["kind"] not in ("task", "gate") or item["status"] not in ("open", "claimed", "waiting")
-                or run.get("item") != item["id"] or not ref or "/" not in str(ref)):
-            return None
+        if (item["kind"] not in ("task", "gate", "wait") or item["status"] not in ("open", "claimed", "waiting")
+                or not ref or "/" not in str(ref)):
+            return None  # (work that is over keeps its own page: its result, its steps so far)
         rtype = ref.split("/", 1)[0]
         if (self.is_subject_type(rtype) or rtype in self.hub.member_types() or not self._may_read(me, rtype)
                 or Viewer(self.hub, me).run_withheld(run)):
             return None
-        return self.record_href(ref) + "#work"
+        if tail:
+            return f"{self.record_href(ref)}#{tail}"
+        return f"{self.record_href(ref)}?tab=work#work-{run.get('item') or item['id']}"
+
+    def item_href(self, item, run: dict | None = None, *, tail: str = "") -> str:
+        """The address of a piece of work for the member reading now: its record's Work tab, at that work
+        (``_item_home``), else its own page (``/items/<id>``). ``item``: the item, or its id."""
+        row = item if isinstance(item, dict) else self.hub.db.items.get(item)
+        if not row:
+            return f"/items/{item}"
+        iid = row.get("id") or row.get("_id")
+        me = self.reader()
+        run = run or self.hub.db.runs.get(row.get("run_id") or "")
+        home = self._item_home(me, {**row, "id": iid}, {**run, "id": run.get("id") or run.get("_id")}, tail) \
+            if me and run else None
+        return home or f"/items/{iid}" + (f"#{tail}" if tail else "")
 
     def _key_href(self, found: dict) -> str:
         return self.record_href(found["ref"]) if "ref" in found else f"/items/{found['item']}"
@@ -828,13 +844,17 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
 
     def api_member_status(self, req, mid):
         """Switch a member on or off. Switching off a person who sponsors agents or services names what becomes of
-        each: ``hand_over`` {agent: new sponsor} and ``stop`` [agent, ...] (or "all"); GET .../dependents lists them."""
+        each: ``hand_over`` {agent: new sponsor} and ``stop`` [agent, ...] (or "all"); GET .../dependents lists them.
+        ``work`` {item: person or "queue"} says who takes each piece of their work (what it does not name goes back to
+        the queue); GET .../dependents lists it."""
         b = self.body_json(req)
         return self.hub.set_status(req["me"], mid, b.get("status", ""), b.get("reason", ""),
-                                   hand_over=b.get("hand_over"), stop=b.get("stop"))
+                                   hand_over=b.get("hand_over"), stop=b.get("stop"), work=b.get("work"))
 
     def api_member_dependents(self, req, mid):
-        return {"dependents": self.hub.dependents(mid), "switch_off_request": self.hub.off_request(mid)}
+        return {"dependents": self.hub.dependents(mid), "switch_off_request": self.hub.off_request(mid),
+                "work": [{"id": w["id"], "title": w["title"], "about": w["about"], "role": w["role"],
+                          "people": [m["id"] for m in w["people"]]} for w in self.hub.switch_off_work(mid)]}
 
     def api_member_profiles(self, req, mid):
         return {"versions": [{k: v for k, v in r.items() if k != "_id"} for r in self.hub.agent_profile_versions(mid)]}
@@ -866,7 +886,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             return {"withdrawn": True}
         if verb == "switch-off-request":
             return hub.request_switch_off(me, mid, str(b.get("reason", "")), hand_over=b.get("hand_over"),
-                                          stop=b.get("stop"))
+                                          stop=b.get("stop"), work=b.get("work"))
         if verb == "approve-switch-off":
             return hub.approve_switch_off(me, mid)
         if verb == "withdraw-switch-off":
@@ -1705,7 +1725,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             flag = (' <span class="badge person" title="No agent may take this">a person must do this</span>'
                     if it["persons_only"] and it["kind"] != "notice" else "")
             rows.append(f'<tr><td style="white-space:nowrap">{self._ki(it["kind"])} <span class="key">{self._key(it["id"])}'
-                        f'</span></td><td><a href="/items/{it["id"]}">{e(self.hub.engine.what(it))}</a>{self._urgency(it)}{flag}{note}{reason}</td>'
+                        f'</span></td><td><a href="{e(self.item_href(it))}">{e(self.hub.engine.what(it))}</a>{self._urgency(it)}{flag}{note}{reason}</td>'
                         f'<td><a href="{e(self.run_href(it["run_id"]))}">{e(it.get("run_title", ""))}</a></td>'
                         f'<td>{e(self._role_words(it["role"]))}</td><td>{self.holder_html(it) if it["kind"] != "notice" else ""}</td>'
                         f'<td>{self._item_status(me, it, reach) if me else self._item_loz(it)}</td>'
@@ -1867,13 +1887,13 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                     go = (f'<form method="post" action="/items/{e(from_notice[w["id"]])}/take-over" class="inline">'
                           f'<button class="danger">Take it over</button></form>')
                 elif eng.may_take_over(me, w):
-                    go = f'<a class="btn danger" href="/items/{e(w["id"])}#take-over">Take it over</a>'
+                    go = f'<a class="btn danger" href="{e(self.item_href(w, run, tail="take-over"))}">Take it over</a>'
                 elif w["status"] == "open" and eng.eligibility(me, w)[0]:
-                    go = f'<a class="btn primary" href="/items/{e(w["id"])}">Do it now</a>'
+                    go = f'<a class="btn primary" href="{e(self.item_href(w, run))}">Do it now</a>'
                 else:
-                    go = f'<a class="btn secondary" href="/items/{e(w["id"])}">Open</a>'
+                    go = f'<a class="btn secondary" href="{e(self.item_href(w, run))}">Open</a>'
                 asks.append(f'<div class="u-work"><span class="key">{self._key(w["id"])}</span> '
-                            f'<a href="/items/{e(w["id"])}">{e(w.get("step_title") or w["title"])}</a>'
+                            f'<a href="{e(self.item_href(w, run))}">{e(w.get("step_title") or w["title"])}</a>'
                             f'{self._urgency(w)} <span class="muted">·</span> {self.holder_html(w, avatar=False)}'
                             f'<span class="u-go">{go}</span></div>')
             count = sum(int(n.get("repeats") or 1) for n in g["notices"])  # one notice counts its repeats
@@ -1926,7 +1946,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         urgent = self._urgent(me, items)
         folded = {n["id"] for g in urgent for n in g["notices"]}
         notices = [n for n in notices if n["id"] not in folded]
-        parts = [self._modules_stopped_band(me), self._urgent_band(me, urgent)]
+        parts = [self._modules_stopped_band(me), self._get_set_up(me), self._urgent_band(me, urgent)]
         if holds:
             parts.append(f'<h2>Waiting for your approval ({len(holds)})</h2>'
                          f'<p class="muted">High-risk work by agents you sponsor. Nothing happens until you decide.</p>'
@@ -1938,6 +1958,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         if other:
             parts.append(f'<details class="section"><summary><b>Work in your roles that you cannot take ({len(other)})</b>'
                          f'</summary>{self._item_rows(other, True, me)}</details>')
+        parts.append(self._home_records(me))
         sponsored = [m for m in self.hub.members() if m["sponsor"] == me["id"]]
         if sponsored:
             rows = "".join(f'<tr><td>{self.who(m["id"])}</td><td>{e(self._role_words(m["roles"]))}</td>'
@@ -1948,6 +1969,103 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                          f'them off from their page.</p><table class="list">{rows}</table>')
         return self.layout(req, "Your work", "".join(parts),
                            actions=f'<a class="btn secondary" href="/board?who=mine">Your board</a>')
+
+    HOME_RECORDS = 12  # the records Home lists as the member's own, and 8 more it lists as recent
+
+    def _home_records(self, me) -> str:
+        """The records the member leads (named in the type's keeper field, or one its ``followers`` name them in) or
+        follows (asked to, or by commenting), whatever state they wait in, and the ones they opened lately, each with
+        where it stands: where a person starts who has no work of their own to do today. Only what they may read."""
+        hub = self.hub
+        mine, seen = [], set()
+        followed = {r["ref"] for r in hub.db.follows.find({"member": me["id"]}) if r.get("how") != "off"}
+        off = {r["ref"] for r in hub.db.follows.find({"member": me["id"], "how": "off"})}
+
+        def row(ref, rt, rec, how):
+            st = schema.first(rec, rt.lifecycle["path"]) if rt.lifecycle else None
+            link = self._ref_html(me, ref)
+            if not link or ref in seen:
+                return
+            seen.add(ref)
+            mine.append(f'<tr><td>{link}</td><td>{e(rt.label)}</td><td>{self._state_loz(st, rt) if st is not None else ""}'
+                        f'</td><td class="muted">{how}</td></tr>')
+
+        for tid, rt in sorted(hub.record_types().items()):
+            keeper = rt.base_field("keeper")
+            paths = ([keeper["path"]] if keeper and keeper["type"] == "member" else []) + list(rt.followers or [])
+            if not paths or not self._may_read(me, tid):
+                continue
+            try:
+                recs = hub.search_records(me, tid, limit=200)
+            except HubError:
+                continue
+            for rec in recs:
+                if len(mine) >= self.HOME_RECORDS:
+                    break
+                ref = f"{rec.get('resourceType') or tid}/{rec['id']}"
+                if rt.lifecycle and rt.is_final(schema.first(rec, rt.lifecycle["path"])):
+                    continue
+                def named(path):  # the members a field of the record names
+                    return {str(v).removeprefix("member:") for got in schema.get(rec, path)
+                            for v in (got if isinstance(got, list) else [got]) if isinstance(v, str)}
+                if keeper and keeper["type"] == "member" and me["id"] in named(keeper["path"]):
+                    row(ref, rt, rec, "You lead it")
+                elif ref in followed or (ref not in off and any(me["id"] in named(x) for x in rt.followers or [])):
+                    row(ref, rt, rec, "You follow it")
+        for ref in sorted(followed - seen):  # followed by asking (or by commenting), in a type that names no follower
+            rtype, _, rid = ref.partition("/")
+            rt = hub.record_type(rtype)
+            if len(mine) >= self.HOME_RECORDS or rt is None or not self._may_read(me, rtype) \
+                    or self.reach_of(me).keeps_from(ref):
+                continue
+            rec = hub.records.read(rtype, rid)
+            if rec and not (rt.lifecycle and rt.is_final(schema.first(rec, rt.lifecycle["path"]))):
+                row(ref, rt, rec, "You follow it")
+        led = "".join(mine)
+        recent, tried = [], 0
+        for ev in hub.db.events.find({"actor": me["id"], "action": "record.viewed"}, sort=[("seq", -1)], limit=80):
+            ref = ev.get("subject") or ""
+            tried += 1
+            if ref in seen or "/" not in ref or len(recent) >= 8:
+                continue
+            rtype, _, rid = ref.partition("/")
+            rt = hub.record_type(rtype)
+            if rt is None or not self._may_read(me, rtype) or rtype in hub.member_types():
+                continue
+            rec = hub.records.read(rtype, rid)
+            link = self._ref_html(me, ref) if rec and not self.reach_of(me).keeps_from(ref) else None
+            if not link:
+                continue
+            seen.add(ref)
+            st = schema.first(rec, rt.lifecycle["path"]) if rt.lifecycle else None
+            recent.append(f'<tr><td>{link}</td><td>{e(rt.label)}</td><td>{self._state_loz(st, rt) if st is not None else ""}'
+                          f'</td><td class="muted">{self._at(ev["at"])}</td></tr>')
+        out = ""
+        if led:
+            out += (f'<section class="home-records" aria-labelledby="home-led"><h2 id="home-led">Records you lead or follow'
+                    f'</h2><table class="list"><tr><th>Record</th><th>Type</th><th>Where it is</th><th></th></tr>{led}'
+                    f'</table></section>')
+        if recent:
+            out += (f'<section class="home-recent" aria-labelledby="home-recent"><h2 id="home-recent">Recent</h2>'
+                    f'<table class="list"><tr><th>Record</th><th>Type</th><th>Where it is</th><th>Opened</th></tr>'
+                    f'{"".join(recent)}</table></section>')
+        return out
+
+    def _get_set_up(self, me) -> str:
+        """A card for a new organization (one person, no records, no work): where to start. Shown to whoever may set the
+        organization up, and gone once anyone has made a record or started work."""
+        hub = self.hub
+        if not (hub.is_policy_owner(me) or hub.can(me, "member_admin", "organization:main")):
+            return ""
+        if (len([m for m in hub.members("person") if m["status"] == "active"]) > 1 or hub.db.runs.count({})
+                or hub.db.events.count({"action": "record.created"})):
+            return ""
+        return ('<section class="card get-set-up" aria-labelledby="set-up-h"><h2 id="set-up-h">Get set up</h2>'
+                '<p>This organization is new. Start here:</p><ul class="plain">'
+                '<li><a href="/team/new">Add your people</a> and give each the roles they work in.</li>'
+                '<li><a href="/settings">Check the organization\'s settings</a>: its name, time zone and who may approve changes.</li>'
+                '<li><a href="/workflows">Look at the workflows it runs</a>, or <a href="/start">start some work</a>.</li>'
+                '</ul></section>')
 
     # ------------------------------------------------------------------------------------------ board
     def _chip(self, query: dict, key: str, value: str, label: str) -> str:
@@ -2119,7 +2237,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         inner = (f'<div class="t">{e(it["title"])}{self._urgency(it)}</div>'
                  f'<div class="about">{e(" · ".join(x for x in (now, about) if x))}</div>{note}<div class="foot">{self._ki(it["kind"])}'
                  f'<span class="key">{self._key(it["id"])}</span>{flag}{self.holder_avatar(it)}</div>')
-        return self.board_card(inner, f'/items/{it["id"]}', urgent, it["id"], it["title"], moves or {},
+        return self.board_card(inner, self.item_href(it), urgent, it["id"], it["title"], moves or {},
                                "/board/move", {"item": it["id"], "_back": back})
 
     def _item_moves(self, me, it) -> dict:
@@ -2612,7 +2730,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         main.append(self._step_history(me, wf, item))
         events = [ev for ev in self.hub.track.list(run_id=run["id"], limit=500) if ev["subject"] == f"item:{iid}"]
         main.append(f'<div class="section"><h2>Activity</h2>{self._activity(list(reversed(events)), me)}</div>')
-        body = f'<div class="issue"><div data-modal-body>{"".join(main)}</div>{details}</div>'
+        body = f'<div class="issue wide"><div data-modal-body>{"".join(main)}</div>{details}</div>'
         return self.layout(req, item["title"], body, crumbs=crumbs, actions=actions)
 
     def _passed_up_html(self, me, item) -> str:
@@ -2663,24 +2781,33 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             actions = (f'<form method="post" action="/items/{iid}/release" class="inline">{hidden}<label>Why you give it '
                        f'back <span class="muted">(optional)</span> <input name="note"></label> '
                        f'<button class="secondary">Give it back</button></form>' if item["status"] == "claimed" else "")
-        elif eng.may_reassign(me, item):
-            held = self.member_name(eng.holder(item))
-            people = "".join(f'<option value="{e(m["id"])}">{e(m["name"])}</option>'
-                             for m in eng.reassign_options(item))
-            mine = '<option value="me">Me</option>' if eng.may_take_over(me, item) and ok_free else ""
-            # nothing is chosen until a person is: the blank option is the one selected, and the form needs a pick
-            # (``pick`` tells the server this form asked for one; an older form's empty ``to`` was "Me")
-            actions = (f'<form method="post" action="/items/{iid}/take-over" class="inline reassign" '
-                       f'id="take-over">{hidden}<input type="hidden" name="pick" value="1">'
-                       f'<label>Move from {e(held)} to <select name="to" required>'
-                       f'<option value="" selected>Choose a person…</option>{mine}{people}'
-                       f'<option value="queue">Anyone who can</option></select></label>'
-                       f'<label>Why <span class="muted">(they will see it)</span> <input name="note" required></label>'
-                       f'<button>{"Take over" if item["escalated"] else "Reassign"}</button></form>')
+        if eng.may_reassign(me, item):
+            actions += self._reassign_form(me, item, hidden, ok_free)
         if item["persons_only"] and not eng.ask_again_refusal(me, item):  # an agent passed it up: it may be sent back
             q = f"?_back={e(urllib.parse.quote(back, safe=''))}" if back else ""
             actions += f'<a class="btn secondary" href="/items/{iid}/ask-again{q}" data-modal>Ask the agent again…</a>'
         return actions
+
+    def _reassign_form(self, me, item, hidden: str, ok_free: bool) -> str:
+        """Giving work to a named person, for whoever may reassign it (the step's escalation role, the organization's,
+        a policy owner): work waiting in the queue, or in someone else's hands. A person is always picked and the
+        choice is required; work in someone's hands may also go back to the queue, where whoever holds its role takes
+        it. Why is required: they will see it."""
+        eng, iid = self.hub.engine, item["id"]
+        held_by = eng.holder(item)
+        people = "".join(f'<option value="{e(m["id"])}">{e(m["name"])}</option>' for m in eng.reassign_options(item))
+        mine = '<option value="me">Me</option>' if held_by and eng.may_take_over(me, item) and ok_free else ""
+        queue = '<option value="queue">Back to the queue (anyone who can)</option>' if held_by else ""
+        lead = f"Move from {e(self.member_name(held_by))} to" if held_by else "Give it to"
+        # nothing is chosen until a person is: the blank option is the one selected, and the form needs a pick
+        # (``pick`` tells the server this form asked for one; an older form's empty ``to`` was "Me")
+        return (f'<form method="post" action="/items/{iid}/take-over" class="inline reassign" '
+                f'id="take-over">{hidden}<input type="hidden" name="pick" value="1">'
+                f'<label>{lead} <select name="to" required>'
+                f'<option value="" selected>Choose a person…</option>{mine}{people}{queue}</select></label>'
+                f'<label>Why <span class="muted">(they will see it)</span> <input name="note" required></label>'
+                f'<button>{"Take over" if item["escalated"] and held_by else "Reassign" if held_by else "Give it"}'
+                f'</button></form>')
 
     def _item_family(self, me, item) -> str:
         """The item a child closes back into, and the children an item waits on (each with its key and holder)."""
@@ -3460,7 +3587,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 + f'<div class="section"><h2>Workflow</h2>{self._flow(wf, run, links, viewer=viewer)}</div>'
                 f'<div class="section"><h2>Steps</h2><div class="subtasks">{"".join(rows)}</div></div>'
                 f'<div class="section"><h2>Activity</h2>{self._activity(events, me)}</div>')
-        return self.layout(req, self._run_heading(me, run, wf), f'<div class="issue"><div>{main}</div>{details}</div>',
+        return self.layout(req, self._run_heading(me, run, wf), f'<div class="issue wide"><div>{main}</div>{details}</div>',
                            crumbs=[("/runs", "All work"), (f"/workflows/{wf.id}", wf.title)], actions=actions)
 
     def _run_heading(self, me, run, wf) -> str:
@@ -4443,7 +4570,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         if verb == "take-over":  # from an overdue notice, the work taken opens
             to = f.get("to") or None
             if f.get("pick") and not to:  # the reassign form with nobody chosen (its "Me" is "me")
-                raise Invalid("choose who the work goes to: a person, Me or anyone who can")
+                raise Invalid("choose who the work goes to: a named person (or, work in someone's hands, back to the queue)")
             taken = eng.take_over(me, iid, f.get('note', ''), to=None if to == "me" else to)
             raise Redirect(back or f"/items/{taken['id']}")
         if verb == "ack":
@@ -5207,12 +5334,18 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         asks what becomes of it: handed to a new sponsor, or stopped. There is no default: someone chooses."""
         hub, mid = self.hub, m["id"]
         deps = hub.dependents(mid)
+        work = hub.switch_off_work(mid) if m["kind"] == "person" else []
         reason = (f'<label>Why{"" if deps else " (for the track)"}<input name="reason" placeholder="reason" '
                   f'required></label>')
-        if not deps:
+        if not deps and not work:
             return (f'<form method="post" action="/team/{e(mid)}/{verb}" class="inline">'
                     f'<input name="reason" placeholder="reason" required aria-label="Why"><button class="danger">'
                     f'{e(label)}</button></form>' + (f'<p class="muted">{e(note)}</p>' if note else ""))
+        pieces = self._switch_off_work_rows(m, work)
+        if not deps:
+            return (f'<h2 id="switch-off">{e(label)}</h2><form method="post" action="/team/{e(mid)}/{verb}" '
+                    f'class="card stack">{pieces}{reason}' + (f'<p class="muted">{e(note)}</p>' if note else "")
+                    + f'<div class="filters"><button class="danger">{e(label)}</button></div></form>')
         rnames = {r["id"]: r["name"] for r in hub.roles()}
         rows = []
         for d in deps:
@@ -5239,8 +5372,39 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 f'that it stops: nothing stops without someone choosing it.</p>'
                 f'<div class="tablewrap"><table class="fates"><thead><tr><th scope="col">Depends on {e(m["name"])}</th>'
                 f'<th scope="col">What becomes of it</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
-                f'{reason}' + (f'<p class="muted">{e(note)}</p>' if note else "")
+                f'{pieces}{reason}' + (f'<p class="muted">{e(note)}</p>' if note else "")
                 + f'<div class="filters"><button class="danger">{e(label)}</button></div></form>')
+
+    def _switch_off_work_rows(self, m: dict, work: list[dict]) -> str:
+        """Who takes each piece of the work a person holds when they are switched off: one choice for each, required,
+        a named person (only those who could do it) or back to the queue, where whoever holds its role may take it."""
+        if not work:
+            return ""
+        rows = []
+        for w in work:
+            opts = ('<option value="">Choose…</option>'
+                    + "".join(f'<option value="{e(p["id"])}">Give it to {e(p["name"])}</option>'
+                              for p in sorted(w["people"], key=lambda p: p["name"]))
+                    + '<option value="queue">Back to the queue (anyone who can)</option>')
+            late = f' <span class="muted">· due {self._at(w["due_at"])}</span>' if w.get("due_at") else ""
+            rows.append(f'<tr><td><b>{e(w["title"])}</b>{late}<div class="muted">{e(w["about"])}</div></td><td>'
+                        f'<label class="visually-hidden" for="work-{e(w["id"])}">Who takes {e(w["title"])}</label>'
+                        f'<select id="work-{e(w["id"])}" name="work:{e(w["id"])}" required>{opts}</select></td></tr>')
+        return (f'<p>{e(m["name"])} holds {len(work)} piece{"s" if len(work) != 1 else ""} of work. Choose who takes '
+                f'each one, or send it back to the queue: nothing is left with someone who is switched off.</p>'
+                f'<div class="tablewrap"><table class="fates"><thead><tr><th scope="col">Work of {e(m["name"])}</th>'
+                f'<th scope="col">Who takes it</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
+
+    def _work_choices(self, f: dict, mid: str | None = None) -> dict:
+        """The switch-off form's choices for their work: work:<item> = <person> | queue. With ``mid`` (the person going
+        off), a piece of their work with no choice is refused in words: the form asks for each, and only a client that
+        skips the form leaves one to the queue."""
+        got = {k[5:]: v for k, v in f.items() if k.startswith("work:") and isinstance(v, str) and v}
+        if mid and self.hub.member(mid)["kind"] == "person":
+            left = [w["title"] for w in self.hub.switch_off_work(mid) if w["id"] not in got]
+            if left:
+                raise Invalid("choose who takes " + ", ".join(f"“{t}”" for t in left) + ", or send it back to the queue")
+        return got
 
     def _fates(self, f: dict) -> tuple[dict, list]:
         """The switch-off form's choices: fate:<agent> = hand:<person> | stop."""
@@ -5260,6 +5424,9 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             return []
         what = [f'{self.member_name(a)} goes to {self.member_name(p)}' for a, p in req["hand_over"].items()]
         what += [f'{self.member_name(a)} stops' for a in req["stop"]]
+        what += [f'{len(req["work"])} piece{"s" if len(req["work"]) != 1 else ""} of their work: '
+                 + ", ".join(f'{"back to the queue" if v == "queue" else "to " + self.member_name(v)}'
+                             for v in sorted(set(req["work"].values()), key=str))] if req.get("work") else []
         btns = ""
         if hub.is_policy_owner(me) and me["kind"] == "person" and me["id"] not in (req["by"], mid):
             btns += (f'<form method="post" action="/team/{e(mid)}/approve-disable" class="inline">'
@@ -5694,7 +5861,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 hub.withdraw_agent_profile(me, mid, int(f.get("version") or 0), str(f.get("reason", "")))
             elif verb == "ask-disable":
                 hand, stop = self._fates(f)
-                hub.request_switch_off(me, mid, str(f.get("reason", "")), hand_over=hand, stop=stop)
+                hub.request_switch_off(me, mid, str(f.get("reason", "")), hand_over=hand, stop=stop,
+                                       work=self._work_choices(f, mid))
             elif verb == "withdraw-disable":
                 hub.withdraw_switch_off(me, mid)
             else:
@@ -5705,7 +5873,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         else:
             hand, stop = self._fates(f)
             out = hub.set_status(me, mid, "active" if verb == "enable" else "disabled", f.get("reason", ""),
-                                 hand_over=hand, stop=stop)
+                                 hand_over=hand, stop=stop, work=self._work_choices(f, mid))
         if out.get("roles_left_empty"):
             return self.page_member(req, mid, empty=out["roles_left_empty"])
         raise Redirect(f"/team/{mid}")

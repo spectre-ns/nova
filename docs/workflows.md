@@ -775,6 +775,44 @@ editable and listed once. The frame takes the keyboard only on a click, or on En
 "Skip the document" link before and after it. Back from the editor, the embedded view opens the record's file as it is now
 (an old address redirects to the current file).
 
+### Reassigning, taking over and switching off
+
+Work goes to a named person: the one picked, as above. A role only limits who can be picked. The same holds when work
+changes hands afterwards.
+
+- **Giving queued work to a named person.** Work nobody holds (waiting in the queue for its role) is given to a named
+  person by whoever may reassign it: a person holding the step's `escalate_to` role, the organization's
+  `escalation_role`, or a policy owner (`Engine.may_reassign`; it needs no holder). The record page shows **Give it
+  to** on the work, with the people who could do it and a required reason (they will see it). The person must be able
+  to do the step, as when picking them; one who could not is refused in words.
+- **Reassigning work someone holds**, or **taking over** overdue work, is the same form: **Move from X to** a named
+  person (the choice is required), or **Back to the queue (anyone who can)**, where whoever holds the role takes it.
+  Work already in the queue cannot be sent "back" to it. Taking over is only for overdue work someone holds, and
+  claims it for the one who takes it when they may do it. A piece of one person's own work (`assign_to`, no role) is
+  moved to no one else.
+- **Switching a person off** asks, for each piece of work they hold, who takes it: a named person who could do it, or
+  the queue. The choice is required in the browser (a select for each piece, on the person's page and in a policy
+  owner's request to switch them off, which a second policy owner approves). Over the API, `work`
+  (`{"<item>": "<person>" | "queue"}`) on `set_status` and `request_switch_off`, and `GET /api/members/<id>/dependents`
+  lists the pieces; what is not named goes back to the queue, as it always did. A choice that no longer holds when the
+  request is approved goes to the queue. The track's `member.disabled` holds `work`, and each piece's `item.released`
+  (to the queue) or `item.taken_over` (to the person) says `switched_off`.
+- **Who is told.** Whoever is given work by name, in any of these ways, and whoever work is sent back to by a move,
+  gets a notice in Notices naming who gave it, and the reason when there is one ("Note from …"); they also follow the
+  record, unless they stopped following it. An agent is never told, and a person is not told of what they did
+  themselves. Work sent to a role's queue tells no one by name: they find it in Your work.
+- **History** tells who has the work as it happens: taken, given back, given to a person or back to the queue,
+  passed up by an agent, sent back to the agent, late, and a switch-off ("Daniel was switched off: Review the draft
+  went to Priya", not "Daniel gave it back").
+
+**Where work opens.** Every link to a piece of work (a board card, a row in Your work, a row of the Work tab, an
+Urgent row, "in the work" beside a signature) opens its record's page on the **Work** tab with that work expanded
+(`<record>?tab=work#work-<the work's item>`). `/items/<id>` of open work on a record redirects there, and
+`/runs/<id>` of work on a record redirects there too. They keep a page only for work about no record (and for a notice,
+an approval, work that is over, or work the member may not open): laid out in one column like a record's page, its
+details under it. **Home** (Your work) lists the records the person leads (the type's keeper) or follows, those they
+opened lately, and, for a new organization (one person, no records, no work), a "Get set up" card.
+
 ### Moving the record on its page
 
 People do the work on the record's own page, as in an issue tracker: the open work's edges are its buttons, and
@@ -800,6 +838,10 @@ say what such a move needs:
 This sits in the record type. `asks` are what the move's screen asks for, written with the state in one go. `requires` are
 what must hold something once it has moved; the type's field rules check them. A move may also carry `sign` (for example
 `"sign": "Approved"`): the mover signs with that meaning, one of the type's `signature` meanings.
+
+A move that does the open step also asks for the step's own fields, those the move does not ask itself (`Hub.move_answers`:
+the move's dialog shows them beside the picks for the next work, sent as `task:<field>`): one submit answers the task
+and moves the record. A required one left empty is refused in the dialog, what was typed kept.
 
 A move that leaves a `requires` field empty is refused, naming the field ("to move a job to on hold, fill in
 Reason"). This applies to every move: by hand, by a workflow, or by a signature. A person's work that makes the move
@@ -857,7 +899,9 @@ write that leaves `again` as it was starts nothing.
 - its moves: who made each, when, the values it wrote and the signature that made it;
 - the signatures that moved nothing, each a line of its own (one given afterwards over what a move wrote, a reader's,
   is never that move's);
-- its runs' work: started, done by whom, decided, skipped or waiting.
+- its runs' work: started, done by whom, decided, skipped or waiting;
+- who has the work: taken, given back, given to someone, passed up, switched off, late (`item.claimed` except by
+  finishing it, `item.released`, `item.taken_over`, `item.escalated`, `item.passed_on`, `item.overdue`).
 
 What the viewer may not read is folded, one line per hidden stretch ("3 clinical steps"). (`Hub.record_history` stays
 the list of versions that pages and exports read.)

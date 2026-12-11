@@ -214,12 +214,32 @@ class JourneyPages:
             return (f'<li class="jr-line jr-note muted"><span class="jr-mark" aria-hidden="true">·</span> {text} '
                     f'<span class="jr-who">{self._by(ln.get("by"))}</span>{at(ln["at"])}</li>')
         if kind == "handover":
-            asked = ln["what"] == "asked-again"
-            who = e((ln["by"] or {}).get("name") or ("someone" if asked else "an agent"))
-            said = f"{who} asked the agent again" if asked else f"{who} passed this to people"
+            what = ln["what"]
+            name = lambda p, alt="someone": e((p or {}).get("name") or alt)  # noqa: E731
+            who = name(ln["by"], "someone" if what != "passed" else "an agent")
+            title = f'<b>{e(ln["title"])}</b>'
+            mark, said = {
+                "asked-again": ("↺", f"{who} asked the agent again on {title}"),
+                "passed": ("↑", f"{who} passed this to people on {title}"),
+                "claimed": ("→", f"{who} took {title}"),
+                "released": ("←", f"{who} gave {title} back"),
+                "late": ("!", f"{title} missed its deadline" + (f" (late {ln['level']} times)" if ln.get("level", 1) > 1
+                                                                 else "")),
+                "passed-on": ("→", f"{who} passed {title} on" + (f" to {name(ln.get('to'))}" if ln.get("to") else "")),
+            }.get(what, ("→", ""))
+            if what == "switched-off":  # not "gave it back": the person went off, and the work went with the choice made
+                gone = name(ln.get("from"), "Its holder")
+                where = f"to {name(ln.get('to'))}" if ln.get("to") else "back to the queue"
+                mark, said = "←", f"{gone} was switched off: {title} went {where}"
+            elif what == "reassigned":
+                was, now = ln.get("from"), ln.get("to")
+                mark = "→"
+                said = (f"{who} gave {title} to {name(now)}" if not was else
+                        f"{who} moved {title} from {name(was)} to {name(now)}" if now else
+                        f"{who} moved {title} from {name(was)} back to the queue")
             why = f': “{e(ln["note"][:2000])}”' if ln.get("note") else ""
-            return (f'<li class="jr-line jr-note"><span class="jr-mark" aria-hidden="true">'
-                    f'{"↺" if asked else "↑"}</span> {said} on <b>{e(ln["title"])}</b>{why}{at(ln["at"])}</li>')
+            return (f'<li class="jr-line jr-note"><span class="jr-mark" aria-hidden="true">{mark}</span> '
+                    f'{said}{why}{at(ln["at"])}</li>')
         return self._work_html(ln, day)
 
     SPIN = '<span class="jr-spin" aria-hidden="true"></span> '  # turning while something is being done right now
@@ -285,10 +305,13 @@ class JourneyPages:
         going = " jr-going" if status in ("queued", "running", "taken") and cls != "person" else ""
         passed, p = "", ln.get("passed")
         if p and not p["up"]:  # someone who gave it back, said under the work it left open (passed up: its own line)
-            did = "gave it back"
             why = f': “{e(p["note"][:300])}”' if p.get("note") else ""
-            passed = (f'<span class="jr-passed muted small">{self._by(p["by"])} {did}'
-                      f' at {self._clock(p["at"], day)}{why}</span>')
+            if p.get("off"):  # its holder was switched off: not "gave it back"
+                passed = (f'<span class="jr-passed muted small">{self._by(p["off"])} was switched off; the work went '
+                          f'back to the queue at {self._clock(p["at"], day)}{why}</span>')
+            else:
+                passed = (f'<span class="jr-passed muted small">{self._by(p["by"])} gave it back'
+                          f' at {self._clock(p["at"], day)}{why}</span>')
         thoughts = "".join(self._thought_html(t, len(ln.get("thoughts") or []) > 1) for t in ln.get("thoughts") or [])
         refused = "".join(self._refusal_html(r, day) for r in ln.get("refusals") or [])
         outside = (f'<span class="jr-outside muted small">'

@@ -38,8 +38,8 @@ def names_an_agent(name: str) -> bool:
 class RecordWork:
     # ------------------------------------------------------------------------------------------ where work lives
     def run_href(self, run) -> str:
-        """Where a piece of work is worked on: its record's page (at its work), else, for work about no record, the
-        run's own page. ``run``: a run, or its id."""
+        """Where a piece of work is worked on: its record's page, on its Work tab, at that work expanded
+        (``#work-<the work's item>``), else, for work about no record, the run's own page. ``run``: a run, or its id."""
         if isinstance(run, str):
             row = self.hub.db.runs.get(run) if run else None
             if not row:
@@ -47,8 +47,56 @@ class RecordWork:
             run = {**row, "id": row.get("id") or row.get("_id") or run}
         ref = run.get("record")
         if ref and "/" in str(ref):
-            return self.record_href(ref) + "#work"
+            return f"{self.record_href(ref)}?tab=work#work-{run.get('item') or run['id']}"
         return f"/runs/{run['id']}"
+
+    def work_rows(self, req, me, ref: str, runs: list[dict]) -> str:
+        """The Work tab: each piece of work about the record, a row that opens (``<details id="work-<its item>">``, which
+        an address ending ``#work-<item>`` opens: every link to work lands here): its status and when it began, then,
+        for work still going, where it is now, who holds it and when it is due, and, for whoever it is waiting on, the
+        way to do it (the open work at the top of the page). Work about another record says so and opens that
+        record's Work tab. What the member may not see of a step is said, not shown."""
+        hub, eng = self.hub, self.hub.engine
+        rows = []
+        for r in runs:
+            key = r.get("item") or r["id"]
+            title = e(hub.run_title(me, r))
+            own = r.get("record") == ref
+            item = hub.db.items.get(r["item"]) if r.get("item") else None
+            body = []
+            if r["status"] == "running" and item and item.get("status") in ("open", "claimed", "held", "waiting"):
+                item = {**item, "id": item.get("id") or item.get("_id")}
+                try:
+                    wf = hub.workflow(r["workflow_id"], r["version"])[0]
+                    step = wf.step(item["step_id"]) if item.get("step_id") else None
+                except Exception:  # noqa: BLE001 - a workflow that cannot be read says no step
+                    step = None
+                if item["status"] == "waiting":
+                    body.append(f'<p><span class="muted">Now:</span> {e(str(item.get("waiting") or "waiting for the workflow to go on"))}</p>')
+                elif step is not None and self.may_see_item(me, item, r):
+                    body.append(f'<p><span class="muted">Now:</span> <b>{e(step.title)}</b> <span class="muted">·</span> '
+                                f'{self.holder_html(item)}{self._urgency(item)}</p>')
+                    if item["kind"] in ("task", "gate") and eng.eligibility(me, item)[0]:
+                        body.append('<p><a class="btn primary" href="#work">Do it: it is at the top of this page</a></p>')
+                else:
+                    body.append('<p><span class="muted">Now:</span> a step you may not see</p>')
+            if not own and r.get("record"):
+                body.append(f'<p><a href="{e(self.run_href(r))}">Open it on its own record</a></p>')
+            elif own:
+                body.append('<p class="muted">Each step is told in <a href="?tab=history#tabs">History</a>.</p>')
+            body.append(f'<p class="muted small">Walked by <a href="/workflows/{e(r["workflow_id"])}">'
+                        f'{e(self._workflow_title(r))}</a>, started {self._at(r["created_at"])}.</p>')
+            rows.append(f'<details class="work-row" id="work-{e(key)}"><summary><b>{title}</b> '
+                        f'{self._loz(self.RUN_STATUS, r["status"])} <span class="muted small">started '
+                        f'{self._at(r["created_at"])}</span></summary><div class="work-body">{"".join(body)}</div>'
+                        f'</details>')
+        return f'<div class="work-rows">{"".join(rows)}</div>'
+
+    def _workflow_title(self, run: dict) -> str:
+        try:
+            return self.hub.workflow(run["workflow_id"], run["version"])[0].title
+        except Exception:  # noqa: BLE001 - a workflow since removed: its id
+            return str(run["workflow_id"])
 
     def own_runs(self, me, ref: str) -> list[tuple[dict, object]]:
         """The running work walking this record (its ``record``), each with the workflow the member sees it by."""
@@ -728,7 +776,7 @@ class RecordWork:
             if t is None or m["to"] not in ok:
                 continue
             kind = "danger-subtle" if self._undoing(t) else "primary" if m["to"] == ahead else "secondary"
-            asks = m["asks"] or m["requires"] or m["sign"] or m["comment"] or m.get("assign")
+            asks = m["asks"] or m["requires"] or m["sign"] or m["comment"] or m.get("assign") or m.get("answers")
             if asks:
                 out.setdefault(m["to"], []).append(
                     f'<a class="btn {kind}" href="{url}/move?to={e(urllib.parse.quote(m["to"]))}" '

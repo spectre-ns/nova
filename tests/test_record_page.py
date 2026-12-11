@@ -100,7 +100,7 @@ def test_a_run_about_a_record_opens_the_record_and_one_about_none_keeps_its_page
     assert code == 200 and 'id="work"' in page
     from nova.web.server import App
     app = App(hub, dev=False)
-    assert app.run_href(run) == f"{app.record_href(run['record'])}#work"
+    assert app.run_href(run) == f"{app.record_href(run['record'])}?tab=work#work-{run['item']}"
     assert app.run_href({"id": "run-x"}) == "/runs/run-x"
     hub.db.runs.update({"_id": run["id"]}, {"$set": {"record": None}})  # work about no record
     code, page = call(server, "GET", f"/runs/{run['id']}", amara)
@@ -119,7 +119,7 @@ def test_no_page_links_work_about_a_record_to_the_run(hub, server):
                 continue
             assert not re.search(r'href="/runs/run-', page), (who, path)
     api = call(server, "GET", f"/api/runs/{run['id']}", token(hub, "dr-amara"))[1]
-    assert f'"href": "{addr(hub, run["record"])}#work"' in api.replace('":"', '": "')
+    assert f'"href": "{addr(hub, run["record"])}?tab=work#work-{run["item"]}"' in api.replace('":"', '": "')
 
 
 def test_the_history_tells_the_steps_and_folds_what_the_member_may_not_read(hub, server):
@@ -662,7 +662,7 @@ def test_open_work_s_own_address_goes_to_its_record_s_page_and_work_that_is_over
     run = hub.engine.run(run["id"])
     iid = item_for(hub, run, "propose")
     # the step, who has it and what it asks are on the record's page: one place for the work, not two
-    assert get(f"/items/{iid}", "jo") == (303, addr(hub, run["record"]) + "#work")
+    assert get(f"/items/{iid}", "jo") == (303, addr(hub, run["record"]) + f"?tab=work#work-{run['item']}")
     assert get(f"/items/{iid}/answer", "jo")[0] == 200  # what the step asks for still opens by the item
     hub.engine.cancel(M(hub, "jo"), run["id"], "asked for by mistake")
     assert get(f"/items/{iid}", "jo")[0] == 200  # over: what was done with it is told on its own page
