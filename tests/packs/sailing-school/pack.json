@@ -1,0 +1,197 @@
+{
+  "remark": [
+    "A sailing school, invented, that takes questions about its lessons: anyone may send one through its portal without",
+    "signing in, a coach answers it (an email goes only if they may be written to), follows it up on the date set, and",
+    "marks it won or lost. A test-only organization of its own types, for what the core does with them: portal asks,",
+    "consent to commercial messages (refused when an email is queued and again when it is delivered), a reference to a",
+    "record of any type, a wait another run's automation ends, and the line on where the data stays.",
+    "tests/test_portal_asks_and_consent.py walks it."
+  ],
+  "base": "base",
+  "organization": {
+    "requires_core": "1",
+    "id": "saltmarsh",
+    "kind": "sailing school",
+    "name": "Saltmarsh Sailing School",
+    "jurisdiction": "Nova Scotia, Canada",
+    "data_residency": "Canada",
+    "timezone": "America/Halifax",
+    "escalation_role": "sail-lead"
+  },
+  "subjects": [
+    {
+      "type": "Sailor",
+      "label": "Sailor",
+      "plural": "Sailors",
+      "path": "sailors",
+      "registered_event": "",
+      "register_label": "Sign up a sailor",
+      "search_hint": "name or sailor number"
+    }
+  ],
+  "roles": [
+    {
+      "id": "sail-lead",
+      "name": "Head of the school",
+      "description": "Runs the school and owns its procedures."
+    },
+    {
+      "id": "sail-coach",
+      "name": "Coach",
+      "description": "Answers lesson requests and sees them through."
+    },
+    {
+      "id": "sail-desk",
+      "name": "Front desk",
+      "description": "Signs up sailors."
+    },
+    {
+      "id": "sail-online",
+      "name": "Online desk",
+      "description": "The sailors' portal: it files the lessons they ask for. A service."
+    },
+    {
+      "id": "sail-intake",
+      "name": "Lesson request intake",
+      "description": "Files the lesson requests sent without signing in. A service."
+    }
+  ],
+  "data_classes": [
+    {
+      "id": "sailors",
+      "name": "Sailors",
+      "record_types": ["Sailor", "Craft"]
+    },
+    {
+      "id": "sail-requests",
+      "name": "Lesson requests",
+      "record_types": ["LessonRequest", "Lesson"]
+    }
+  ],
+  "grants": {
+    "sail-lead": {
+      "write": ["sailors", "sail-requests"],
+      "policy_owner": true,
+      "member_admin": true
+    },
+    "sail-coach": {
+      "read": ["sailors"],
+      "write": ["sail-requests"]
+    },
+    "sail-desk": {
+      "write": ["sailors"]
+    },
+    "sail-online": {
+      "write": ["sail-requests"]
+    },
+    "sail-intake": {
+      "write": ["sail-requests"]
+    }
+  },
+  "portal": {
+    "remark": [
+      "A sailor signs in with their sailor number and a code by email. Anyone may ask about lessons without signing in",
+      "(asks.lessons): each one is a lesson request, filed as the portal's member."
+    ],
+    "member": "sail-portal",
+    "subject": "Sailor",
+    "title": "Saltmarsh Sailing School: sailors",
+    "welcome": "Ask us about lessons.",
+    "privacy": "What you give here is used only to answer you about lessons at Saltmarsh Sailing School, and it stays in Canada.",
+    "contact_line": "For anything else, call the school.",
+    "identity": {
+      "identifier_label": "Sailor number",
+      "identifier_help": "On your membership card."
+    },
+    "code": {
+      "channel": "email"
+    },
+    "kinds": {
+      "book-lesson": {
+        "label": "Book a lesson",
+        "description": "Ask for a lesson; a coach writes back with a time.",
+        "mode": "request",
+        "slot": "none",
+        "workflow": "sail-lesson"
+      }
+    },
+    "asks": {
+      "lessons": {
+        "remark": "Asking is consent to a reply only (implied); they may ask for the school's news as well (express).",
+        "label": "Ask about lessons",
+        "description": "Tell us what you would like to learn. A coach reads it and writes back.",
+        "type": "LessonRequest",
+        "fields": [
+          {
+            "field": "name",
+            "label": "Your name",
+            "required": true
+          },
+          {
+            "field": "email",
+            "label": "Your email",
+            "required": true,
+            "help": "where we reply"
+          },
+          {
+            "field": "phone",
+            "label": "Your phone",
+            "help": "if you would rather we call"
+          },
+          {
+            "field": "boat",
+            "label": "Your boat",
+            "help": "if you have one"
+          },
+          {
+            "field": "message",
+            "label": "What you would like to learn",
+            "required": true
+          },
+          {
+            "field": "consent",
+            "label": "What we may email you",
+            "required": true,
+            "help": "we only ever write to you about what you asked, unless you ask for our news as well",
+            "choices": {
+              "implied": "Only a reply to this",
+              "express": "A reply, and the school's news (you can stop it at any time)"
+            }
+          }
+        ],
+        "today": ["received", "consent_date"],
+        "done": "Thank you. We have your message, and a coach will reply.",
+        "values": {
+          "title": "Lessons for {{ask.name}}",
+          "source": "The portal's lesson form",
+          "consent_source": "They asked through the portal's lesson form on {{today}}"
+        }
+      }
+    }
+  },
+  "members": [
+    {
+      "id": "ruth",
+      "name": "Ruth MacLeod",
+      "roles": ["sail-lead"],
+      "owner": true
+    },
+    {
+      "id": "gus",
+      "name": "Gus Fraser",
+      "roles": ["sail-coach"]
+    },
+    {
+      "id": "nell",
+      "name": "Nell Landry",
+      "roles": ["sail-desk"]
+    },
+    {
+      "id": "sail-portal",
+      "kind": "service",
+      "name": "Sailors' portal",
+      "sponsor": "ruth",
+      "roles": ["sail-online", "sail-intake"]
+    }
+  ]
+}

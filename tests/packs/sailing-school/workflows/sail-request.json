@@ -1,0 +1,261 @@
+{
+  "remark": "The LessonRequest type names this workflow: its status is this work's position.",
+  "id": "sail-request",
+  "title": "Answer a lesson request",
+  "summary": [
+    "A coach reads the request and answers it: by email (it goes only if they may be written to; a refused one comes",
+    "back as Not sent) or another way. On its follow-up date it comes back to them, to mark it won or lost."
+  ],
+  "record": "LessonRequest",
+  "start": {
+    "to": "new",
+    "label": "Received"
+  },
+  "state": [
+    {
+      "id": "new",
+      "label": "New",
+      "tone": "waiting",
+      "work": [
+        {
+          "id": "read",
+          "title": "Read the request",
+          "kind": "task",
+          "role": "sail-coach",
+          "persons_only": true,
+          "due": "1d",
+          "moves": ["lost"],
+          "instructions": "Read what they asked and say what kind of lessons they want.",
+          "fields": [
+            {
+              "name": "kind",
+              "label": "Kind of request",
+              "type": "choice",
+              "choices": ["beginner", "racing", "other"],
+              "required": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "to-answer",
+      "label": "To answer",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "reply",
+          "title": "Answer the request",
+          "kind": "task",
+          "role": "sail-coach",
+          "persons_only": true,
+          "due": "2d",
+          "moves": ["lost"],
+          "instructions": "Say who owns it from now on, then send the reply by email or say you answered another way.",
+          "fields": [
+            {
+              "name": "owner",
+              "label": "Owner",
+              "type": "member",
+              "roles": ["sail-coach"],
+              "required": true
+            },
+            {
+              "name": "subject",
+              "label": "Subject",
+              "type": "string"
+            },
+            {
+              "name": "body",
+              "label": "Reply",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "not-sent",
+      "label": "Not sent",
+      "tone": "attention",
+      "help": "The reply was refused: they may not be written to, or they gave no address.",
+      "work": [
+        {
+          "id": "answer",
+          "title": "The reply was not sent",
+          "kind": "task",
+          "role": "sail-coach",
+          "assign_to": "{{record.owner}}",
+          "persons_only": true,
+          "due": "2d",
+          "moves": ["lost"],
+          "instructions": "Nova refused the reply. Answer them another way, or mark the request lost, saying why.",
+          "fields": [
+            {
+              "name": "how",
+              "label": "How you answered them",
+              "type": "text",
+              "required": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "contacted",
+      "label": "Contacted",
+      "tone": "active",
+      "work": [
+        {
+          "id": "due",
+          "title": "Wait for the follow-up date",
+          "kind": "wait",
+          "until": "record.follow_up != null and record.follow_up_asked == record.follow_up",
+          "instructions": "Nothing to do until its follow-up date: on that day it goes back to its owner."
+        }
+      ]
+    },
+    {
+      "id": "follow-up",
+      "label": "Being followed up",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "win",
+          "title": "Follow up the request",
+          "kind": "task",
+          "role": "sail-coach",
+          "assign_to": "{{record.owner}}",
+          "persons_only": true,
+          "due": "7d",
+          "moves": ["lost"],
+          "instructions": "Once they sign up, mark it won, with what it became; if they do not, mark it lost.",
+          "fields": [
+            {
+              "name": "became",
+              "label": "What it became",
+              "type": "reference"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "won",
+      "label": "Won",
+      "tone": "done"
+    },
+    {
+      "id": "lost",
+      "label": "Lost",
+      "tone": "ended"
+    }
+  ],
+  "edge": [
+    {
+      "id": "read",
+      "label": "Read",
+      "from": "new",
+      "to": "to-answer",
+      "do": [
+        {
+          "id": "noted",
+          "title": "Note the kind of request",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "kind": "{{read.kind}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "send",
+      "label": "Send the reply by email",
+      "from": "to-answer",
+      "to": "contacted",
+      "do": [
+        {
+          "id": "owned",
+          "title": "Note who owns it",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "owner": "{{reply.owner}}"
+            }
+          }
+        },
+        {
+          "remark": "on_fail: refused (no consent, no address): Not sent, for its owner to answer another way",
+          "id": "email",
+          "title": "Email the reply",
+          "action": "message.send",
+          "on_fail": "not-sent",
+          "after": ["owned"],
+          "params": {
+            "channel": "email",
+            "purpose": "commercial",
+            "to": "{{run.record}}",
+            "subject": "{{reply.subject}}",
+            "body": "{{reply.body}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "another-way",
+      "label": "Answered another way",
+      "from": "to-answer",
+      "to": "contacted",
+      "do": [
+        {
+          "id": "owned-another-way",
+          "title": "Note who owns it",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "owner": "{{reply.owner}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "answered",
+      "label": "Answered another way",
+      "from": "not-sent",
+      "to": "contacted"
+    },
+    {
+      "remark": "its follow-up date came: the sail-follow-up-due sweep marked it asked for, which the wait watches",
+      "id": "asked",
+      "label": "Follow up",
+      "from": "contacted",
+      "to": "follow-up"
+    },
+    {
+      "id": "won",
+      "label": "Won",
+      "from": "follow-up",
+      "to": "won",
+      "do": [
+        {
+          "id": "picked",
+          "title": "Note what it became",
+          "when": "win.became and not record.became",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "became.reference": "{{win.became}}"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

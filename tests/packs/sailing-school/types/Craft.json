@@ -1,0 +1,17 @@
+{
+  "remark": "A boat at the school, of a kind under it: nobody makes a record of the general kind.",
+  "id": "Craft",
+  "label": "Craft",
+  "plural": "Craft",
+  "data_class": "sailors",
+  "abstract": true,
+  "title": "{name}",
+  "field": [
+    {
+      "name": "name",
+      "label": "Name",
+      "type": "string",
+      "required": true
+    }
+  ]
+}
