@@ -3490,6 +3490,7 @@ class RecordPages:
 
         # what belongs to it: what is part of it, what is under it, what points at it, what it started
         belongs: list[str] = []
+        read = self._page_reader()  # one read of each record for the whole page: its contents and its Linked panel share it
         container = rtype in hub.space_types() or bool(rt.package) or hub.is_a(rtype, "Folder")
         backs, listed = "", set()  # the records that name it by a link that reads back (``back_sections``)
         if not editing:
@@ -3512,7 +3513,7 @@ class RecordPages:
                         for k in kids) + "</ul>" if kids else "<p class='muted'>Nothing yet.</p>") + "</section>")
             belongs.insert(0, self.hand_links_html(me, rt, ref, url, may_write and not locked and held is None))
             if container:   # a space, a folder, a template or a package: what it holds is its content
-                belongs.insert(1, self.contents_html(me, ref))
+                belongs.insert(1, self.contents_html(me, ref, read=read))
             sections, rail, hidden = self.owner_sections(me, ref, drawn, container=container) if not is_page else ("", [], 0)
             backs, listed = self.back_sections(me, ref)
             belongs.append(backs)
@@ -3630,7 +3631,10 @@ class RecordPages:
         # work, whoever reads the tab
         notices = (FOLLOW_WORKFLOW, MENTION_WORKFLOW)
         runs = [r for r in hub.engine.runs(mentions=ref, member=me) if r.get("workflow_id") not in notices]
-        links_html, n_links = self._links(me, rt, rec, ref)
+        if tab == "links":   # the panel (rows, states, unlink forms) is built only when it is open; a closed tab has its count
+            links_html, n_links = self._links(me, rt, rec, ref, read)
+        else:
+            links_html, n_links = "", self._links_count(me, rt, rec, ref)
         n_versions = int(str((rec.get("meta") or {}).get("versionId") or 0) or 0)
         # a count on each tab that lists things: what is in it before it is opened
         tabs = [("details", "Details"), ("signatures", f"Signatures ({len(cur)})"), ("links", f"Linked ({n_links})"),
@@ -3961,12 +3965,12 @@ class RecordPages:
                    f'<button class="primary">Sign</button></form>')
         return "".join(out)
 
-    def contents_html(self, me, ref: str) -> str:
+    def contents_html(self, me, ref: str, read=None) -> str:
         """What a space, a folder, a template or a package holds, as a table: its folders first, then its documents,
         each by name, kind and state, only what the reader may see. The tree beside the page draws the same; this is the
         page's own content, there whether or not a tree is drawn."""
         hub = self.hub
-        held = [r for r in (self._seen(me, x) for x in hub.owned_directly(ref)) if r]
+        held = [r for r in (self._seen(me, x, read) for x in hub.owned_directly(ref)) if r]
         held.sort(key=lambda r: (not hub.is_a(r["resourceType"], "Folder"), natural_key(hub.title(r)), r.get("id") or ""))
         shown = held[:200]
         stops = self.stop_lozenges(me, shown)
@@ -4133,15 +4137,27 @@ class RecordPages:
     def _links_panel(self, me, rt, rec, ref) -> str:
         return self._links(me, rt, rec, ref)[0]
 
-    def _links(self, me, rt, rec, ref) -> tuple[str, int]:
-        """The Linked tab and how many records it lists: each record once. What this record holds (what is owned by it, or has it as its parent)
-        is under "Contains"; every other record, whichever way the link points, is one row with the link's own name
-        (the field that holds it, "Referred by"; or, from the other side, the link's words for it), never the same
-        record under two names for one relation (the owner and the parent of a record that are one record)."""
+    def _page_reader(self):
+        """One read memo for a request (``ref`` -> the record as stored): the Contents table and the Linked panel of
+        the same page read each record once between them."""
+        held: dict = {}
+
+        def read(r):
+            if r not in held:
+                held[r] = self.hub.records.read(*r.split("/", 1))
+            return held[r]
+        return read
+
+    def _link_sets(self, me, rt, rec, ref) -> tuple[list[str], dict[str, dict]]:
+        """What the Linked tab is made of, without reading a record or asking what may be unlinked: the records this
+        one holds (``Contains``: what it owns or has as its parent) and every other record linked to or from it, each once,
+        with the link's own names (the field that holds it, "Referred by"; or, from the other side, the link's words
+        for it) and the hand links into this record that have an Unlink to offer (to be asked ``may_unlink``). The
+        tab's count and its panel are both made of this, so they agree."""
         hub = self.hub
         structural = {f["name"] for f in (rt.field(rt.owner["field"]) if rt.owner else None, rt.field(rt.parent) if rt.parent else None)
                       if f}  # the fields that put it somewhere: named only when nothing else links the two
-        rows: dict[str, dict] = {}   # the record -> its link names, and the hand links it has an Unlink for
+        rows: dict[str, dict] = {}   # the record -> its link names, and the hand links it may have an Unlink for
 
         def row(to):
             return rows.setdefault(to, {"names": [], "hand": [], "weak": []})
@@ -4162,13 +4178,6 @@ class RecordPages:
             x = rt.link(rel) or {}
             for to in tos:
                 name(to, x.get("label") or self.human(rel))
-        here = f"{self.record_href(ref)}#links"
-        held: dict = {}
-
-        def read(r):  # each record is read once for the panel, however many times a row names it
-            if r not in held:
-                held[r] = hub.records.read(*r.split("/", 1))
-            return held[r]
         contains: list[str] = []
         for x in hub.linked(me, ref):
             src = x["ref"]
@@ -4183,21 +4192,43 @@ class RecordPages:
             if holds:
                 continue
             name(src, (link.get("back") or self.human(x["rel"])).lower())
-            if x.get("hand") and srt and hub.may_unlink(me, src, read(src)):  # only where the hub would do it
+            if x.get("hand") and srt:   # an Unlink is offered only where the hub would do it (``may_unlink``, asked when drawn)
                 row(src)["hand"].append((x["rel"], src, ref, link.get("label") or (link.get("back") or x["rel"]).lower()))
+        return contains, rows
+
+    def _links_count(self, me, rt, rec, ref) -> int:
+        """How many records the Linked tab lists, as ``_links`` counts them, for a tab that is not open: no record
+        is read, no state drawn and no unlink asked."""
+        contains, rows = self._link_sets(me, rt, rec, ref)
+        return len(contains) + sum(1 for to in rows if to not in contains and to != ref)
+
+    def _links(self, me, rt, rec, ref, read=None) -> tuple[str, int]:
+        """The Linked tab and how many records it lists: each record once. What this record holds (what is owned by it, or has it as its parent)
+        is under "Contains"; every other record, whichever way the link points, is one row with the link's own name
+        (the field that holds it, "Referred by"; or, from the other side, the link's words for it), never the same
+        record under two names for one relation (the owner and the parent of a record that are one record). A held
+        record that is also linked by hand, where the member may unlink it, has its Unlink on its Contains row.
+        ``read``: the page's read memo (``_page_reader``)."""
+        hub = self.hub
+        read = read or self._page_reader()
+        contains, rows = self._link_sets(me, rt, rec, ref)
+        here = f"{self.record_href(ref)}#links"
+
+        def unlinks(r):   # the hand links the member may take off, each as a form: asked of the hub only here
+            return "".join(self._unlink_form(me, self.record_href(frm) + "/unlink", rel, frm, tgt, label, back=here, read=read)
+                           for rel, frm, tgt, label in r["hand"] if hub.may_unlink(me, frm, read(frm)))
         out = []
         if contains:
             out.append("<h2>Contains</h2><ul class='plain'>" + "".join(
-                f"<li>{self.record_link(c, read)} {self._link_state(me, c, read)}</li>" for c in contains) + "</ul>")
+                f"<li>{self.record_link(c, read)} {self._link_state(me, c, read)}{unlinks(rows[c]) if c in rows else ''}</li>"
+                for c in contains) + "</ul>")
         listed = []
         for to, r in rows.items():
             if to in contains or to == ref:
                 continue   # once: under Contains, or not linked to itself
             words = list(dict.fromkeys(r["names"])) or list(dict.fromkeys(r["weak"]))[:1]
-            unlink = "".join(self._unlink_form(me, self.record_href(frm) + "/unlink", rel, frm, tgt, label, back=here, read=read)
-                             for rel, frm, tgt, label in r["hand"])
             listed.append(f"<li><span class='muted'>{e(', '.join(words))}</span> {self.record_link(to, read)} "
-                          f"{self._link_state(me, to, read)}{unlink}</li>")
+                          f"{self._link_state(me, to, read)}{unlinks(r)}</li>")
         if listed:
             out.append("<h2>Linked records</h2><ul class='plain'>" + "".join(listed) + "</ul>")
         return ("".join(out) or "<p class='muted'>Nothing links to or from this record.</p>"), len(contains) + len(listed)

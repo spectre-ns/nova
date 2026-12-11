@@ -3432,8 +3432,13 @@ def _lifecycle_narrowed(parent: RecordType, theirs: dict, mine: dict) -> tuple[d
             continue
         where = f"lifecycle.transition {x['label']!r}"
         # a label names every move of the parent's that is called so (a move the parent makes from different states
-        # in different ways is written once for each)
-        at = [j for j, t in enumerate(rows) if t is not None and named(t) == x["label"]]
+        # in different ways is written once for each). A move's own label is its name; the words a move without one is
+        # shown by (its state's) name it only when no move is labelled so, so two unlabelled moves into one state are not
+        # taken for one move
+        at = [j for j, t in enumerate(rows) if isinstance(t, dict) and t.get("label") == x["label"]]
+        derived = not at
+        if derived:
+            at = [j for j, t in enumerate(rows) if isinstance(t, dict) and not t.get("label") and named(t) == x["label"]]
         i = at[0] if at else None
         if i is None and x.get("by") == "workflow" and "to" in x:  # its workflow's move, with checks of its own
             bad = _workflow_move_checked(parent, where, x)
@@ -3468,15 +3473,17 @@ def _lifecycle_narrowed(parent: RecordType, theirs: dict, mine: dict) -> tuple[d
             for j in at:
                 w = rows[j].get("from", ["*"])
                 wases.append([w] if isinstance(w, str) else w)
-            if not _strings(frm) or not frm or "*" in frm or not any(
-                    "*" in w or set(frm) <= set(w) for w in wases):
+            # the moves of that name, together, are made from every state it says (one move need not cover them all)
+            if not _strings(frm) or not frm or "*" in frm or not (
+                    any("*" in w for w in wases) or set(frm) <= {s for w in wases for s in w}):
                 problems.append(f"{where}: from is some of the states {who}'s move is made from "
                                 f"({', '.join(dict.fromkeys(str(s) for w in wases for s in w))}), never others")
             else:
                 for j, w in zip(at, wases):
-                    if "*" in w or set(frm) <= set(w):
-                        rows[j]["from"] = list(frm)
-                    else:
+                    kept = list(frm) if "*" in w else [s for s in frm if s in w]
+                    if kept:
+                        rows[j]["from"] = kept
+                    elif not derived:
                         rows[j] = None   # the move the parent makes from other states only is not this kind's
     out = {**theirs, "transition": [t for t in rows if t is not None]}
     ab = mine.get("abandoned")
