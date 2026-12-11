@@ -3027,7 +3027,7 @@ class Engine:
 
         def need(wid, wtitle, s, same=False):
             n = self.assignable(wid, wtitle, s, about=run.get("record"),
-                                **({"run": run, "mover": actor, "doing": step.id} if same else {}))
+                                **({"run": run, "mover": actor, "doing": step.id, "deciding": step.kind == "gate"} if same else {}))
             if n and n["key"] not in seen:
                 seen.add(n["key"])
                 out.append(n)
@@ -3060,7 +3060,8 @@ class Engine:
         return not (kept_by_reach(self.hub, member, about) or self.hub.reach(member).off_team(about))
 
     def assignable(self, wid: str, wtitle: str, s, *, run: dict | None = None, mover: dict | None = None,
-                   doing: str | None = None, rec: dict | None = None, about: str | None = None) -> dict | None:
+                   doing: str | None = None, rec: dict | None = None, about: str | None = None,
+                   deciding: bool = False) -> dict | None:
         """People's work at step ``s`` of workflow ``wid`` as one to be given to a person where it is set going (see
         ``assignments_needed``), else None. ``people`` are those who hold its role; in ``run`` (the work it is set
         going in), only those its ``not_by`` does not keep off it (``not_by_bar``: ``mover`` finishing ``doing`` has
@@ -3069,7 +3070,8 @@ class Engine:
         else the run's), nor, where the scope it falls under lists its people (a project's members), anyone not on
         that list (``Reach.off_team``): they are left out of ``people`` and not named, and kept in ``unreached`` so that a person
         named by hand is refused in words (``pick_problems``). None when no one is left: it waits for its role, and
-        says so."""
+        says so. ``deciding``: ``mover`` ended a decision, not made a move (``default_to``'s "mover" is the one who makes
+        a move: a decision judges what others wrote)."""
         if s.kind not in ("task", "gate") or not s.role or s.assign_to or s.for_each:
             return None
         holders = self.hub.active_holders(s.role)
@@ -3099,7 +3101,7 @@ class Engine:
         if s.default_to:  # the step's own first choice (default_to): the first it names whom the work could go to
             record = rec if rec is not None else (self.hub.records.read(*about.split("/", 1)) if about and "/" in about else None)
             default = next((w for w in self.default_people(s, {"record": record or {}, "run": (run or {}).get("ctx", {}).get("run") or {}},
-                                                           mover) if w in offered), None)
+                                                           None if deciding else mover) if w in offered), None)
         return {"key": f"{wid}/{s.id}", "title": s.title, "workflow": wtitle, "role": s.role, "people": people,
                 "barred": barred, "unreached": unreached, "default": default,
                 "last": last if last in offered else None}

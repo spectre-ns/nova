@@ -940,7 +940,7 @@ with a button per edge (unsigned).
   never sign.
 - `"default_to": ["mover", "{{record.keeper}}"]` (core 1.39): on a task or decision given to a `role` (no `assign_to`), who it goes to
   when no move picked a person (a record just made, a revision a periodic review opened: no dialog), and whom the move's
-  dialog offers first. A list, tried in order: `"mover"` is whoever makes the move (only in the dialog), any other entry a placeholder
+  dialog offers first. A list, tried in order: `"mover"` is whoever makes a move of the record (only in a move's dialog: a decision's dialog has none, since a decision judges what others wrote and does not do the work), any other entry a placeholder
   naming a member. The first that is an active person holding the role, and (in the dialog) is not barred by `not_by` or
   scope, is used; the dialog still asks, and its pick wins. It takes the place of "whoever did it last" as the preselection.
 - `assign_to` and no `role`: the work is that one person's own (reading a document they must follow, and signing
