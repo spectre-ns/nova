@@ -275,6 +275,27 @@ def test_people_see_why_they_cannot_take_work(hub, server):
 
 
 # ------------------------------------------------------------------------------------------- records and modules
+def _file_doc(hub, title, **more):
+    """A controlled document that holds a Word file (it cannot be sent for review without one)."""
+    from dmstree import MIME, office
+    rana = M(hub, "rana")
+    return make_doc(hub, rana, {"title": title, "file": hub.add_file(rana, "Document", office("docx", title), f"{title}.docx",
+                                                                    MIME["docx"]), **more})
+
+
+def _revision(hub, title):
+    """The draft revision of a released document: it may be sent for review, proposed for superseding or discarded (a draft
+    never released has nothing to supersede)."""
+    from dmstree import decide
+    rana = M(hub, "rana")
+    doc = _file_doc(hub, title)
+    ref = f"Document/{doc['id']}"
+    hub.update_record(rana, ref, {"status": "review"})
+    decide(hub, ref, "approve", "amara", workflow="dms-document")
+    hub.update_record(rana, ref, {"status": "draft", "revision_reason": "Reviewed yearly"})
+    return hub.records.read("Document", doc["id"])
+
+
 def _modules(hub, server):
     rana, amara = token(hub, "rana"), token(hub, "amara")
     for name in ("dms",):
@@ -567,7 +588,7 @@ def test_the_type_builder_round_trips_through_json(hub, server):
     source = _textarea(page, "source")
     doc = remarks.loads(source)
     assert doc["id"] == "Document" and doc["field"]
-    assert any(t.get("requires") == ["obsolete_reason"] == t.get("asks") for t in doc["lifecycle"]["transition"])
+    assert any(t.get("requires") == ["obsolete_reason"] and t.get("asks") == ["obsolete_reason", "replaced_by"] for t in doc["lifecycle"]["transition"])
     code, page = call(server, "POST", "/define/types/build", rana,
                       form=[("source", source), ("did", "Document"), ("note", ""), ("op", "form")])
     assert code == 200 and _BuilderForm(page).pairs == form
@@ -967,7 +988,7 @@ def test_screens_arrange_the_forms_and_a_move_asks_what_it_needs(hub, server):
     assert page.index("<legend>Who</legend>") < page.index("<legend>How to reach them</legend>") < \
         page.index("<legend>Care</legend>") and 'href="#register-customer-1"' in page
     assert 'name="contact_name"' not in page.split('id="register"')[1].split("</form>")[0]  # not on that screen
-    doc = make_doc(hub, hub.member("rana"), {"title": "Old form", "body": "B."})
+    doc = _revision(hub, "Old form")
     url = f"/records/Document/{doc['id']}"
     code, page = call(server, "GET", f"{url}/move?to=retiring", rana)
     assert code == 200 and 'name="obsolete_reason"' in page and 'name="assign:dms-document/retire"' in page \
@@ -1229,7 +1250,8 @@ def test_a_page_reads_as_a_page_with_its_place_in_the_tree_and_its_links(notes):
     assert "<blockquote>" in page and 'class="mention"' in page          # the link to the controlled document
     assert f'href="/records/Note/{pages["Workshop handbook"]["id"]}"' in page  # its parent, in the breadcrumbs
     # a page: its text leads, under one bar of what it is and what can be done; no side column, no form until Edit
-    assert '<div class="page-bar">' in page and '<article class="page-body"' in page and 'class="issue-side"' not in page
+    assert '<article class="page-body"' in page and 'class="issue-side"' not in page
+    assert 'class="pagehead"' in page and '<div class="page-bar">' not in page  # the header holds Edit; the bar is only for a page with sections to list
     assert 'href="/records/Note/' + oncall["id"] + '?edit=1#edit"' in page and 'class="markdown"' not in page
     editing = call(server, "GET", f"/records/Note/{oncall['id']}?edit=1", sam)[1]
     assert '<form method="post" action="/records/Note/' + oncall["id"] + '/edit" class="page-edit" id="edit">' in editing
@@ -1921,7 +1943,7 @@ def test_the_front_desk_red_flag_goes_to_a_assistant_not_the_calendar(hub, serve
     status, page = call(server, "POST", "/schedule/new", token(hub, "jo"), form={
         "with": "amara", "at": f"{DAY}T11:00", "subject": _ellen(hub), "req_kind": "new-concern",
         "req_reason": "smoke or fire and short of breath", "req_urgency": "routine"})
-    assert status == 200 and "Not booked yet" in page and "Assistant" in page and '#work">Open the ' in page
+    assert status == 200 and "Not booked yet" in page and "Assistant" in page and 'tab=work#work-item-' in page and ">Open the visit<" in page
     assert 'href="/runs/' not in page  # the request is worked on its record's page
     # the desk is still on the phone: the screen's advice is in front of them, first, not only sent to the portal
     tell = page.index("Tell the caller now:")
@@ -2182,12 +2204,12 @@ def test_a_board_marks_where_each_card_may_be_dropped_by_the_same_rules_as_its_m
     """A lifecycle board has a column per state; each card lists only the moves its page offers a person (none
     reserved to a workflow), and one that asks for fields or a comment opens its transition screen."""
     rana = _modules(hub, server)
-    doc = make_doc(hub, M(hub, "rana"), {"title": "Hand hygiene"})
+    doc = _revision(hub, "Hand hygiene")
     page = call(server, "GET", "/views/dms-documents", rana)[1]
     assert all(f'data-col="{s}"' in page for s in ("draft", "review", "released", "superseded"))
     moves = _moves(page, f"Document/{doc['id']}")
-    assert set(moves) == {"review", "retiring", "discarded"} and moves["review"]["how"] == "post" \
-        and moves["retiring"]["how"] == "screen" and moves["discarded"]["how"] == "screen"  # released: a workflow's; retiring and discarding ask for their reason
+    assert set(moves) == {"review", "retiring", "discarded"} and moves["review"]["how"] == "screen" \
+        and moves["retiring"]["how"] == "screen" and moves["discarded"]["how"] == "screen"  # released: a workflow's; review asks who does the work, retiring and discarding their reason
     card = page.split(f'data-card="Document/{doc["id"]}"')[1].split("</form>")[0]
     assert f'action="/records/Document/{doc["id"]}/move"' in card and '<select name="to"' in card \
         and '<option value="review">' in card and 'value="released"' not in card and 'type="radio"' not in card
@@ -2204,7 +2226,7 @@ def test_a_board_marks_where_each_card_may_be_dropped_by_the_same_rules_as_its_m
 
 def test_a_move_from_a_board_applies_the_same_rules_and_a_refused_one_says_why(hub, server):
     rana = _modules(hub, server)
-    doc = make_doc(hub, M(hub, "rana"), {"title": "Hand hygiene"})
+    doc = _file_doc(hub, "Hand hygiene")
     url, back = f"/records/Document/{doc['id']}/move", "/views/dms-documents"
     ver = str(doc["meta"]["versionId"])
     # refused: not a move a person may make from here; the reason, in the dialog, and nothing moved
@@ -2220,7 +2242,7 @@ def test_a_move_from_a_board_applies_the_same_rules_and_a_refused_one_says_why(h
     code, _ = call(server, "POST", url, rana, form={"to": "review", "_version": ver, "_back": back, **picks})
     assert code == 303 and hub.records.read("Document", doc["id"])["status"] == "review"
     # changed since the board was drawn: refused as a conflict
-    other = make_doc(hub, M(hub, "rana"), {"title": "Sharps"})
+    other = _file_doc(hub, "Sharps")
     hub.update_record(M(hub, "rana"), f"Document/{other['id']}", {"title": "Sharps disposal"})
     code, page = call(server, "POST", f"/records/Document/{other['id']}/move", rana,
                       form={"to": "review", "_version": str(other["meta"]["versionId"]), "_back": back, **{
@@ -2228,7 +2250,7 @@ def test_a_move_from_a_board_applies_the_same_rules_and_a_refused_one_says_why(h
                           for n in hub.move_assignments(f"Document/{other['id']}", "review")}})
     assert code == 409 and "changed this record" in page and hub.records.read("Document", other["id"])["status"] == "draft"
     # a move that asks for fields: its screen first, which returns to the board once it is accepted
-    asked = make_doc(hub, M(hub, "rana"), {"title": "Old form"})
+    asked = _revision(hub, "Old form")
     curl = f"/records/Document/{asked['id']}/move"
     code, _ = call(server, "POST", curl, rana, form={"to": "retiring", "_back": back, "_ask": "1"})
     assert code == 303 and hub.records.read("Document", asked["id"])["status"] == "draft"
@@ -2513,7 +2535,7 @@ def test_a_record_shows_its_status_moves_and_open_work_beside_it(hub, server):
     assert re.search(r'class="lc-node [a-z ]+ current"><title>Note being drafted', modal)
     # the chart of the customer lists the same run beside it
     chart = call(server, "GET", f"/customers/{run['subject'].split('/')[1]}", token(hub, "amara"))[1]
-    assert f'href="{addr(hub, visit)}#work"' in _panel(chart) and "On this customer" in chart
+    assert f'href="{addr(hub, visit)}?tab=work#work-item-' in _panel(chart) and "On this customer" in chart
 
 
 def test_where_cancelled_work_leaves_a_record_is_not_told_as_a_step_of_its_workflow(hub, server):
@@ -2527,11 +2549,10 @@ def test_where_cancelled_work_leaves_a_record_is_not_told_as_a_step_of_its_workf
                if schema.first(r, rt.lifecycle["path"]) == "received")
     amara = token(hub, "amara")
     page = call(server, "GET", addr(hub, f"QuestionnaireResponse/{reg['id']}"), amara)[1]
-    box = page.split('class="wfs-next"', 1)[1].split("</section>", 1)[0]
-    told = box.split("<details", 1)[0]  # the strip's Next: each state once (the box's closed note says what may not be done)
-    assert told.count(f">{rt.state_label('checked')}</span>") == 1 and "by its workflow" in told
-    assert rt.state_label("withdrawn") not in told
-    assert "if its work is cancelled" in box  # the note, not the Next list, says when that move is made
+    strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
+    stages = strip.split("</ol>", 1)[0]  # the stages it is drawn as: each state once; where only cancelled work leads is not one
+    assert stages.count(f">{rt.state_label('checked')}</span>") == 1 and rt.state_label("withdrawn") not in stages
+    assert "only its workflow moves it to withdrawn, if its work is cancelled" in strip  # the note, not a stage, says when that move is made
     modal = call(server, "GET", f"/records/QuestionnaireResponse/{reg['id']}/workflow", amara)[1]
     assert (f'<td>{rt.state_label("received")}</td><td>{rt.state_label("withdrawn")}</td>'
             f'<td>{rt.state_label("withdrawn")}</td><td>only when its work is cancelled</td>') in modal

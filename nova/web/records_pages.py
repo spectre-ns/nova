@@ -5253,7 +5253,8 @@ class RecordPages:
         again = (not installed) and bool(hub.track.trusted({"action": "module.removed", "subject": f"module:{mid}"}, limit=1))
         heading = (f"Install version {e(plan['version'])}" + (" again" if again else "") if not installed else
                    f"Version {e(plan['version'])} has changed since it was put in force" if plan["needs_review"] and same_version else
-                   f"Upgrade from version {e(have)} to version {e(plan['version'])}" if plan["needs_review"] else
+                   (f"Upgrade from version {e(have)} to version {e(plan['version'])}" if have else
+                    f"Upgrade to version {e(plan['version'])}") if plan["needs_review"] else
                    f"Version {e(plan['version'])} is running" if st["running"] else
                    f"Version {e(plan['version'])} is installed, not running")
         out.append(f"<div class='section'><h2>{heading}</h2>")
