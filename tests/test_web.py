@@ -445,7 +445,7 @@ def test_any_record_has_a_page_with_its_fields_links_history_and_signatures(hub,
     sigs = call(server, "GET", f"/records/Document/{doc['id']}?tab=signatures", amara)[1]
     assert "Dr. Amara Okafor" in sigs and "current" in sigs
     assert call(server, "POST", f"/records/Document/{doc['id']}/edit", rana, form={"body": "New text"})[0] == 422
-    assert call(server, "POST", f"/records/Document/{doc['id']}/move", rana, form={"to": "draft"})[0] == 303
+    assert call(server, "POST", f"/records/Document/{doc['id']}/move", rana, form={"to": "draft", "revision_reason": "Revised"})[0] == 303
     assert call(server, "POST", f"/records/Document/{doc['id']}/edit", rana, form={"body": "New text"})[0] == 303
     sigs = json.loads(call(server, "GET", f"/api/records/Document/{doc['id']}/signatures", amara)[1])
     assert sigs["signatures"][0]["current"] is False and len(sigs["seen"]) == 64

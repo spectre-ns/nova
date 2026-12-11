@@ -59,7 +59,7 @@ def test_a_package_is_edited_itself_only_while_its_documents_are_and_by_its_work
     with pytest.raises(Invalid, match="not edited"):
         h.update_record(M(h, "sam"), p["package"], {"title": "Renamed after release"})
     assert "not edited" in h.edit_lock_refusal(M(h, "sam"), rt, read(h, p["package"]))   # so its page offers no Edit
-    h.update_record(M(h, "sam"), p["two"], {"status": "draft"})   # what it let go of is its own again
+    h.update_record(M(h, "sam"), p["two"], {"status": "draft", "revision_reason": "Revised"})   # what it let go of is its own again
 
 
 def test_its_documents_are_editable_while_drafting_and_not_walked_by_their_own_workflow(dms):
@@ -95,7 +95,7 @@ def test_in_review_they_are_locked_and_a_controller_who_wrote_none_of_them_appro
     sigs = [s for s in h._signatures_of(p["package"], read(h, p["package"])) if s["meaning"] == "I approve these documents for release"]
     assert sigs and sigs[0]["valid"] and sigs[0]["current"] and set(sigs[0]["manifest"]) >= {p["one"], p["two"], p["folder"]}
     # let go: a released document is now revised by its own workflow, not the package's
-    h.update_record(M(h, "sam"), p["two"], {"status": "draft"})
+    h.update_record(M(h, "sam"), p["two"], {"status": "draft", "revision_reason": "Revised"})
     assert read(h, p["two"])["revision"] == 1
     assert today
 

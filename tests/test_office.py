@@ -451,7 +451,7 @@ def test_a_signed_file_saved_again_is_said_to_be_unsigned(docs, mock_cool, monke
     ref, blob = f"Document/{make_doc(hub, installer, {'title': 'S', 'status': 'released', 'file': att})['id']}", att["blob"]
     hub.sign_record(M(hub, "dr-amara"), ref, "I have read and understood this document")
     assert "Revise" in _page(app, f"/records/{ref}/office/file/{blob}")[2].decode()  # released: read-only, says why
-    hub.update_record(M(hub, "dr-amara"), ref, {"status": "draft"})  # Revise: numbered as the next revision
+    hub.update_record(M(hub, "dr-amara"), ref, {"status": "draft", "revision_reason": "Revised"})  # Revise: numbered as the next revision
     assert hub.records.read(*ref.split("/", 1))["revision"] == 1
     assert "This version is signed" not in _page(app, f"/records/{ref}/office/file/{blob}")[2].decode()  # the signature is the last revision's
     fid, token = _open(app.wopi, hub, ref, blob, "rana")

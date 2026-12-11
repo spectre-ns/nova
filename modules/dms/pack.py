@@ -195,6 +195,65 @@ def act_withdraw_training(engine, run, step, params, actor):
     return {"withdrawn": done, "summary": f"Withdrew {done} training record{'' if done == 1 else 's'}."}
 
 
+def _readers(hub, doc_ref: str, doc: dict) -> list[str]:
+    """Everyone the document concerns as a reader: each person asked to read any revision of it (a training record of
+    theirs that was not withdrawn), each person it names or whose role it names now, and each who signed that they read it."""
+    out: list[str] = []
+    for _ref_, rec in _trainings(hub, doc_ref):
+        if rec.get("status") != "withdrawn" and rec.get("trainee"):
+            out.append(str(rec["trainee"]))
+    out += list(_asked(hub, doc))
+    out += [e["actor"] for e in hub.db.events.find({"action": "record.signed", "subject": doc_ref})
+            if e.get("signature") and ((e.get("data") or {}).get("signed") or {}).get("meaning") == READ]
+    return list(dict.fromkeys(out))
+
+
+def act_notify(engine, run, step, params, actor):
+    """dms.notify: a notice, with words of the workflow's own, to people about a document (``document``: the run's record).
+    ``to`` is one or a list of: ``keeper`` (the document's keeper, or whoever wrote this revision when it has none),
+    ``readers`` (whoever it asks to read it, or read it) and a member's id. ``text`` is what it says. Only active people
+    are told, once each, and never the one who did what it tells of (``by``, when given). A notice is not a comment: it
+    is in each person's own notices, and done when they have read it."""
+    hub = engine.hub
+    ref = _ref(params.get("document")) or str(run.get("record") or "")
+    doc = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
+    if doc is None:
+        raise ValueError(f"dms.notify: there is no document {ref}")
+    text = str(params.get("text") or "").strip()
+    if not text:
+        return {"told": [], "summary": "There was nothing to say: nobody was told."}
+    want = params.get("to")
+    want = [x for x in (want if isinstance(want, list) else [want]) if x]
+    who: list[str] = []
+    for name in want:
+        name = str(name).removeprefix("member:")
+        if name == "keeper":
+            keeper = str(doc.get("keeper") or "").removeprefix("member:")
+            who += [keeper] if keeper else sorted(hub.revision_authors(ref))
+        elif name == "readers":
+            who += _readers(hub, ref, doc)
+        else:
+            who.append(name)
+    skip = str(params.get("by") or "").removeprefix("member:")
+    told = []
+    for mid in dict.fromkeys(who):
+        m = hub.db.members.get(mid)
+        if not m or m.get("kind") != "person" or m.get("status") != "active" or mid == skip:
+            continue
+        engine.alert(run, step, text, assignee=mid)
+        told.append(m.get("name") or mid)
+    return {"told": told, "summary": ("Told " + ", ".join(told) + ".") if told else "Nobody was left to tell."}
+
+
+def writes_revise(record: dict) -> dict:
+    """dms.revise-writes, on Revise: the reason it was opened for revision is what the revision's own summary of what
+    changed starts as, for its author to write over when it is sent for review."""
+    return {"change_summary": str(record.get("revision_reason") or "")}
+
+
+WRITES = {"dms.revise-writes": writes_revise}
+
+
 def _a_year_on(day: date) -> date:
     try:
         return day.replace(year=day.year + 1)
@@ -560,7 +619,8 @@ UPGRADES = {"dms-documents-are-pages": upgrade_documents_to_pages, "dms-13-space
 
 ACTIONS = {"dms.ask-trainees": act_ask_trainees, "dms.withdraw-training": act_withdraw_training,
            "dms.training-overdue": act_training_overdue, "dms.open-training": act_open_training,
-           "dms.release-package": act_release_package, "dms.withdraw-package": act_withdraw_package}
+           "dms.release-package": act_release_package, "dms.withdraw-package": act_withdraw_package,
+           "dms.notify": act_notify}
 ACTIONS.update(lib.templates.ACTIONS)   # noqa: F821 - templates: filling a released Word template (lib/templates.py, run first)
 ACTIONS.update(lib.folders.ACTIONS)   # noqa: F821 - folders: a template used, a template made from a folder (lib/folders.py)
 ACTIONS.update(lib.package_fields.ACTIONS)   # noqa: F821 - a package's fields: what is left, filled from values (lib/package_fields.py)
@@ -571,6 +631,17 @@ STANDINS = dict(lib.templates.STANDINS)   # noqa: F821
 # What an action's params are, as a literal (read with ``ast`` where the code is not run; the shape docs/plans/actions-editor.md
 # gives: field specs of nova/fields.py). Only the actions that take params from a workflow's edge are declared here.
 ACTION_PARAMS = {
+    "dms.notify": [
+        {"name": "to", "label": "Who is told", "type": "text", "required": True,
+         "help": "keeper (the document's keeper, or whoever wrote this revision), readers (whoever it asks to read it, or has read it), "
+                 "or a member's id; one or a list"},
+        {"name": "text", "label": "What it says", "type": "text", "required": True,
+         "help": "the notice's words; {{record.title}}, {{<step>.comment}} and {{<step>.by}} (the person's name) are filled in"},
+        {"name": "by", "label": "Not told", "type": "string",
+         "help": "the member who did what it tells of, who is left out: {{<step>.by}}"},
+        {"name": "document", "label": "Document", "type": "string",
+         "help": "Document/<id>, or {{run.record}} (the run's record when not given)"},
+    ],
     "dms.make-package": [
         {"name": "template", "label": "Template", "type": "string", "required": True,
          "help": "the template a package is made from: Template/<id>, its key, or its title (a released one first); or {{record.<field>}}"},

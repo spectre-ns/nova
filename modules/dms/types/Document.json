@@ -72,7 +72,8 @@
       "name": "keeper",
       "label": "Keeper",
       "type": "member",
-      "help": "who writes its revisions: each revision is their work"
+      "default": "me",
+      "help": "who writes its revisions: each revision is their work (whoever makes the document is its keeper to begin with)"
     },
     {
       "remark": "by: the day its approval put this revision in force (dms-document's publish): never typed, as revision",
@@ -114,10 +115,33 @@
       "help": "a Word file with fill-in fields: once released, a document author fills it into a new draft (Fill a document template)"
     },
     {
+      "remark": "asked when it is sent for review, starting from the reason it was revised (Revise writes it): shown to the reviewer",
       "name": "change_summary",
-      "label": "What changed",
+      "label": "What changed since the last revision",
       "type": "text",
-      "help": "what this revision changes, for the reviewer and for readers"
+      "help": "what this revision changes, for the reviewer and for readers; leave it empty for a first issue"
+    },
+    {
+      "remark": "by: given only in the move that opens the revision (Revise), and kept on it: its reviewer reads it",
+      "name": "revision_reason",
+      "label": "What changes, and why",
+      "type": "text",
+      "by": "move",
+      "help": "why this revision was opened and what it is meant to change: kept on the revision and shown to whoever reviews it"
+    },
+    {
+      "remark": "stamp: Revise names who made it, so whoever opened a revision does not also approve it",
+      "name": "revised_by",
+      "label": "Revised by",
+      "type": "member",
+      "help": "who opened its latest revision (Revise): they do not also approve it"
+    },
+    {
+      "remark": "stamp: Propose superseding it names who proposed it, so whoever proposed it does not also decide it",
+      "name": "proposed_by",
+      "label": "Proposed by",
+      "type": "member",
+      "help": "who proposed superseding it: they do not also decide it"
     },
     {
       "remark": [
@@ -183,6 +207,22 @@
       "label": "Why supersede it",
       "type": "text",
       "by": "move"
+    },
+    {
+      "remark": "by: given in the move that proposes superseding it, when something takes its place: the page says it was superseded by it",
+      "name": "replaced_by",
+      "label": "Replaced by",
+      "type": "reference",
+      "target": ["Document"],
+      "by": "move",
+      "help": "the document that takes its place, when one does: a superseded document's page names it and links to it"
+    },
+    {
+      "remark": "by: the day its supersession was decided (dms-document's supersede edge): never typed",
+      "name": "superseded_on",
+      "label": "Superseded on",
+      "type": "date",
+      "by": "workflow"
     },
     {
       "remark": [
@@ -257,6 +297,19 @@
     "in_use": "released",
     "locked": ["review", "released", "retiring", "superseded"],
     "gone": ["discarded"],
+    "edit_by": {
+      "remark": "a draft is edited by its keeper, whoever has written it so far and a document controller; others comment",
+      "states": ["draft"],
+      "fields": ["keeper"],
+      "roles": ["document-controller"],
+      "authors": true
+    },
+    "obsolete": {
+      "remark": "a superseded document says since when and by what, is shown muted with no review date, and its downloads and prints are marked OBSOLETE",
+      "states": ["superseded"],
+      "on": "superseded_on",
+      "by": "replaced_by"
+    },
     "abandoned": {
       "review": "draft",
       "retiring": "draft"
@@ -265,7 +318,8 @@
       {
         "from": ["draft"],
         "to": "review",
-        "label": "Send for review"
+        "label": "Send for review",
+        "asks": ["change_summary"]
       },
       {
         "remark": [
@@ -276,7 +330,15 @@
         ],
         "from": ["released"],
         "to": "draft",
-        "label": "Revise"
+        "label": "Revise",
+        "asks": ["revision_reason"],
+        "requires": ["revision_reason"],
+        "writes": "dms.revise-writes",
+        "stamp": ["revised_by"],
+        "only_by": {
+          "fields": ["keeper"],
+          "roles": ["document-controller"]
+        }
       },
       {
         "remark": "the document package's own run (dms.release-package) releases each document it holds, in one move",
@@ -309,8 +371,9 @@
         "from": ["draft", "released"],
         "to": "retiring",
         "label": "Propose superseding it",
-        "asks": ["obsolete_reason"],
-        "requires": ["obsolete_reason"]
+        "asks": ["obsolete_reason", "replaced_by"],
+        "requires": ["obsolete_reason"],
+        "stamp": ["proposed_by"]
       }
     ]
   },

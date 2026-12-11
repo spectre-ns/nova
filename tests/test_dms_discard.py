@@ -73,7 +73,7 @@ def test_a_document_released_once_is_never_discarded_and_only_its_keeper_or_a_co
     assert status(h, d) == "released"
     with pytest.raises(Invalid):   # in force: it has no such move
         h.move_record(sam, d, "discarded", {"discarded_because": "Oops"})
-    h.update_record(sam, d, {"status": "draft"})   # revised: a draft again, but it was released once
+    h.update_record(sam, d, {"status": "draft", "revision_reason": "Revised"})   # revised: a draft again, but it was released once
     assert status(h, d) == "draft"
     with pytest.raises(Invalid) as no:
         h.move_record(sam, d, "discarded", {"discarded_because": "Oops"})

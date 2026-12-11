@@ -34,12 +34,24 @@ document or a draft, decided by a document controller: superseding it is signed;
 keeping it, a decline of the proposal, is not signed).
 
 - draft: the keeper writes the revision and sends it for review (a task, due in 14 days, escalated to a document controller).
-- review: a document controller who did not write it signs the release, or returns it with the reason (written on the
-  document as *Returned because*). A return is a decline: it is not signed, and the history keeps who returned it and
-  why. The same holds for returning a package or a template, and for asking for a revision at a periodic review.
+  Only its keeper, whoever has written it and a document controller edit a draft (`edit_by`, contract 1.26); anyone else is
+  refused in words and can comment instead. The keeper starts as whoever makes the document (the form's default), so its
+  author can discard a draft never released, or is told why not. **Revise** is the keeper's or a document controller's, and
+  asks *What changes, and why* (`revision_reason`, kept on the revision and shown to its reviewer); a revision a periodic
+  review asks for says so itself. **Send for review** asks *What changed since the last revision*, starting from that reason.
+- review: a document controller signs the release, or returns it with the reason (written on the document as *Returned
+  because*). Not the keeper, not anyone who wrote it, revised it (*Revised by*, stamped by Revise) or sent it for review. A
+  return needs its reason, which is shown as required in the dialog; it is a decline: it is not signed, and the history keeps
+  who returned it and why. The keeper gets a notice with the reason. The same holds for returning a package or a template,
+  and for asking for a revision at a periodic review. An approval is given to someone else only by a document controller or
+  whoever it is with (`reassign_by`).
 - released: in force until it is revised (back to draft, the next revision) or superseded. The release sets *Effective
   from*, *Review by* (a year on) and asks each person the document names to read it (`dms-training`).
-- superseded: no longer in force; nothing walks it.
+- superseded: no longer in force; nothing walks it. Its page says "Superseded on <date> by <key> <title>" (linked; *Superseded
+  on* and *Replaced by*, with the proposal's *Proposed by*, who does not decide it), its badge is muted, its *Review by* is
+  cleared, and what it holds is marked OBSOLETE when downloaded or printed (`obsolete`, contract 1.26: a PDF is stamped, another
+  file has OBSOLETE in its name). Each person asked to read it, and its keeper, get a notice (the action `dms.notify`).
+  Use this template and Make a template from this folder leave it out, as they leave out a discarded document.
 - discarded (version 16, **Discard draft**): a draft that was never released (no released revision anywhere in its history) is
   put aside by its keeper or a document controller, who says why (*Why discard it*). It is locked and nothing moves it again; it
   leaves the document tree, the navigator, the "Holds N documents" counts and a package's or template's contents (so it never

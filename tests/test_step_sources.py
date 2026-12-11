@@ -292,7 +292,7 @@ def test_only_the_documents_in_force_are_found_never_a_draft_one_in_review_or_a_
     kept = h.engine.context(h.member(AGENT), item)["sources"]["read"]
     assert {d["key"] for d in kept} == {keys["past"], keys["guide"]} and all(set(d) == {"doc", "ref", "key", "number", "title"} for d in kept)
     # what a revision in progress does: a released document being revised leaves the sources until it is released again
-    h.update_record(h.member("priya"), refs["past"], {"status": "draft"})
+    h.update_record(h.member("priya"), refs["past"], {"status": "draft", "revision_reason": "Revised"})
     assert "No passage" in ask(h, item, "sensor fusion toolkit past proposal lidar")["body"]
 
 

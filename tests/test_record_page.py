@@ -956,7 +956,7 @@ def test_a_board_offers_a_card_only_the_moves_its_record_page_offers_this_member
     # what it offers is made: kayla revises it from the board
     ver = str(hub.records.read(*ref.split("/"))["meta"]["versionId"])
     code, _ = call(web, "POST", f"/records/{ref}/move", token(hub, "kayla"),
-                   form={"to": "draft", "_version": ver, "_back": "/views/dms-documents", "_ask": "1"})
+                   form={"to": "draft", "revision_reason": "Revised", "_version": ver, "_back": "/views/dms-documents", "_ask": "1"})
     assert code == 303 and hub.records.read(*ref.split("/"))["status"] == "draft"
 
 
