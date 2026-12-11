@@ -11754,7 +11754,8 @@ def test_a_move_s_check_may_be_code_that_reads_the_organization_and_one_not_load
         hub.move_record(jo, d, "done")
     with pytest.raises(Invalid, match=re.escape(refused)):
         hub.update_record(HUB_ITSELF, d, {"status": "done"})
-    assert [(m["to"], m["why"]) for m in hub.transition_screen(jo, d)["may_not"]] == [("done", refused)]
+    # the list says the move once, by its label: its refusal is the check alone (no "to move a dossier to done:" lead)
+    assert [(m["to"], m["why"]) for m in hub.transition_screen(jo, d)["may_not"]] == [("done", "its title is one of Half year or Quarter")]
     hub.update_record(jo, d, {"title": "Quarter"})
     assert hub.move_record(jo, d, "done")["status"] == "done"
     exempt = f"Dossier/{hub.create_record(jo, 'Dossier', {'title': 'exempt'})['id']}"
