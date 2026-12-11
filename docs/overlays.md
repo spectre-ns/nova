@@ -594,9 +594,12 @@ and writes what it read into the record's fields; the agent off the premises wor
 reading model off the premises is refused, and so is a profile whose `model` is off the premises and that names a
 vision or reading model: an overlay that does either does not load.
 
-**Who can change the list.** What the overlay lists is part of its pinned settings, so only a reviewed upgrade of the
-overlay changes it or takes it away. Beside it, a policy owner proposes a listing for Claude under Settings and a second
-one approves it; an approved listing can be taken away the same way, once the agent answers with another model.
+**Who can change the list.** The overlay's list is where the organization starts. Under Settings, Where data goes, a
+policy owner proposes to stop using a model the overlay lists, to replace it with another, or to list one for Claude, and a
+second policy owner approves it; the organization's version then stands over the overlay's. An agent whose profile still names
+a model that was stopped is told so on its profile and on that page: what it asks of the model is refused until it is moved to
+another model or the model is listed again. A later overlay upgrade that changes the very model the organization changed is
+not applied over it: it arrives as a proposal with the difference, and a second policy owner decides.
 
 **What is refused.** Each of these is refused, whoever asks:
 

@@ -31,6 +31,7 @@ from . import visibility
 from . import reach as reachmod
 from . import connectors
 from . import pack as packmod
+from . import overlay_diff
 from . import overlay_scripts
 from . import workflows as wfmod
 from .authz import Authorizer, LocalAuthorizer
@@ -719,6 +720,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     proposed.append({"kind": kind, "id": did, **self._propose(
                         kind, actor, did, src, f"The organization pack {p.version} changes this", module=None)})
             retired = self._retire_left_out(actor, p, root)
+            overlay_diff.propose_changes(self, actor, before, cfg)   # what the organization changed here stands; a diff asks
             self._defs_reset()
             self.retire_undefined_role_assignments(actor, f"the organization pack {p.version}")
             self._scopes_ready()
@@ -4683,8 +4685,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 for r in self.db.hosted_listings.find({}, sort=[("agent_id", ASC), ("spec", ASC)])]
 
     def hosted_policy(self) -> list[dict]:
-        """Every model off the premises the organization has listed: the pack's (``[[models.hosted]]``) and its own."""
-        return list((getattr(self.pack, "models", None) or {}).get("hosted") or []) + self.organization_hosted()
+        """Every model off the premises the organization has listed: the pack's (``[[models.hosted]]``, less what the
+        organization stopped using) and its own."""
+        return self.pack_hosted_now() + self.organization_hosted()
 
     def _hostable(self, spec: str) -> dict | None:
         """``{provider, region}`` for a model off the premises that a second policy owner's approval may list for an
