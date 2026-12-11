@@ -1,6 +1,6 @@
 """nova: set up an organization, serve it, run its agents, check its track.
 
-    nova init --overlay harbourview --demo      an overlay by example name or path
+    nova init --overlay openteams --demo        an overlay by example name or path
     nova overlay status|review|upgrade           the installed overlay, under change control
     nova serve --dev                             web + API on http://127.0.0.1:8200/
     nova portal serve --dev --token-file portal.token   the booking portal on http://127.0.0.1:8210/,
@@ -15,7 +15,7 @@
     nova analytics --as rana --days 30          where time goes in each workflow (a policy owner)
     nova backup /backups/2026-11-21              a consistent copy of the database, its files and the anchors (not the secret)
     nova restore /backups/2026-11-21 --force     put a backup back; then `track restored` records what was lost
-    nova export --as rana --type Patient --format csv --out patients.csv   every record of a type (a policy owner)
+    nova export --as rana --type Client --format csv --out clients.csv   every record of a type (a policy owner)
     nova export --as rana --all --out /exports/2026-11-21    the whole hub: one .ndjson per type and a manifest
     nova owners recover --grant dr-amara         the server holder grants policy_owner when too few are left
     nova owners approve-switch-off --member rana the server holder approves a switch-off nobody else can

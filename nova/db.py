@@ -16,7 +16,7 @@ The same in every collection:
   (``live_*``) keep seconds since the epoch instead, since they only compare and subtract them.
 * Numbers in order come from ``store.next_seq(name)``: ``outbox.id`` ("outbox"), ``items.n`` ("items"), an
   import's number (``importer.run``, "imports"; named by its ``records.imported`` event) and a
-  record's key, ``records.key`` (T1-12: its type's key and ``records.kn``, its number within that key, counted as
+  record's key, ``records.key`` (ENG-12: its type's key and ``records.kn``, its number within that key, counted as
   "key:<type key>" and never reset; a type under another without a key of its own shares its parent's; a type keyed
   from a record, ``key = { from = ... }``, counts "key:<the code that record holds>", claimed, at 0, when the code is
   written (``holder``: the record that holds the code, inserted with the claim, which is what refuses a second), and the key a record was given by one scope it loses on moving to another is named by a
@@ -40,7 +40,7 @@ workflow state the record's own field has no value for; ``runs.picks`` the peopl
 ``items.kind`` task, gate, wait, notice or hold. A notice to a person who follows a record carries ``output.follows``
 (its reference) and counts the changes it tells of in ``items.repeats``, one open notice for each follower and record. ``items.n`` is the item's number in order of creation: work on a
 record shows its record's key, work on no record the organization's code and ``n`` (HFM-12).
-``records.key`` is the record's key (T1-12), kept in its data too (``meta.key``); a record of a type in another
+``records.key`` is the record's key (ENG-12), kept in its data too (``meta.key``); a record of a type in another
 store has none. ``records.workflow`` is the workflow a record follows when its type's is chosen by a scope
 record (``workflow.from``), kept in its data too (``meta.workflow``); a record of any other type has none. A record made
 of an agent's kept words has ``meta.kept`` (``{by, at, outside}``): written by the core alone, carried by every version.

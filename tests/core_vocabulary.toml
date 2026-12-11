@@ -49,17 +49,17 @@ reason = "Office Open XML names its package parts' links Relationship, in the re
 [[known]]
 step = "1.5 wording and screening"
 file = "portal.py"
-words = ["911", "emergency department", "red flags", "red_flag", "visit"]
+words = ["visit"]
 
 [[known]]
 step = "1.5 wording and screening"
 file = "web/portal_app.py"
-words = ["nurse", "visit"]
+words = ["visit"]
 
 [[known]]
 step = "1.5 wording and screening"
 file = "web/calendar_pages.py"
-words = ["clinical", "red_flag"]
+words = ["red_flag"]
 
 [[known]]
 step = "1.7 restrictions"
@@ -86,6 +86,4 @@ words = ["emergency access", "privacy officer"]
 
 # Words the neutral organization's portal still shows, and the step that takes each out.
 [portal]
-"911" = "1.5 wording and screening"
-"emergency department" = "1.5 wording and screening"
 visit = "1.5 wording and screening"

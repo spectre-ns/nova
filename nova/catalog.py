@@ -632,7 +632,7 @@ class CatalogMixin:
 
     def short_title(self, rec: dict | None, *, seen: bool = False) -> str:
         """What a record is called where its name travels on screen (the browser tab, breadcrumbs, headings,
-        tooltips, notices): its type's ``short_title`` when it has one (a patient's name and birth date, without the
+        tooltips, notices): its type's ``short_title`` when it has one (a client's name and birth date, without the
         health card number the record itself shows), else :meth:`title`. A restricted record is named neutrally,
         as :meth:`title` says."""
         if not rec:

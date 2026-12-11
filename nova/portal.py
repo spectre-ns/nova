@@ -25,10 +25,6 @@ to say, in ``[portal]``, which is under the pack's change control (two policy ow
   of the upload's type about them (``Portal.upload``), with the upload's fixed values and the day it was sent, and
   that type's own workflow takes it in as it does any record made: nothing sent lies unread.
 
-A question a person answers in their own words is screened: its kind names the step of its workflow that reads it
-(``screen``) and says when the answer must be told loudly (``alarm``); a kind booked straight away books only after
-that step (``booked`` runs after ``screen`` and its ``when`` reads it).
-
 Every booking starts a workflow (``Portal._book``): the portal never writes a booking itself. A cancellation is a
 move of the booking to the kind's ``cancel_to`` state (``Portal._cancel``), made only where the booking's own workflow
 is waiting on that move (``Hub.state_move_refusal``). The core names no pack, type or workflow here.
@@ -45,12 +41,12 @@ from . import remarks
 from . import expr, filetext, schema
 
 KINDS_KEYS = {"label", "description", "mode", "workflow", "roles", "minutes", "horizon_days", "slot", "slot_input",
-              "inputs", "questions", "advice", "alarm", "booked", "booking_kind", "cancel_to",
-              "cancel_before_hours", "max_slots", "done", "screen", "max_upcoming", "about"}
+              "inputs", "questions", "booked", "booking_kind", "cancel_to",
+              "cancel_before_hours", "max_slots", "done", "max_upcoming", "about"}
 ABOUT_KEYS = {"type", "when", "input"}
 ABOUT_LIMIT = 50           # the person's records of the kind's type a choice is made from, newest first
 TOP_KEYS = {"member", "subject", "title", "welcome", "privacy", "contact_line", "wording", "identity", "code", "register",
-            "intake_workflow", "session_minutes", "kinds", "public_origin", "per_minute", "over_limit", "uploads",
+            "intake_workflow", "session_minutes", "kinds", "public_origin", "per_minute", "uploads",
             "checklists", "asks"}
 # what anyone may send without signing in ([portal.asks.<id>]): a record of its type, filed as the portal's member
 ASK_KEYS = {"label", "description", "type", "fields", "values", "today", "done"}
@@ -70,9 +66,8 @@ DEFAULT_ACCEPT = ["pdf", "picture"]
 MAX_FILES = 5              # files sent at once, unless the upload's max_files says
 PER_DAY = 20               # files one person may send of one upload in a day, unless its per_day says
 UPLOAD_FILE = filetext.MAX_PICTURE  # bytes of one file sent: what the hub reads, and a model is shown, whole
-OVER_LIMIT_KEYS = {"workflow", "input"}
 QUESTION_KEYS = {"input", "label", "help", "choices"}
-FREE_TEXT = ("string", "text")    # an input a person fills in their own words: screened
+FREE_TEXT = ("string", "text")    # an input a person fills in their own words
 MODES = ("book", "request")
 SLOTS = ("required", "optional", "none")
 ID = re.compile(r"[a-z][a-z0-9-]*")
@@ -113,15 +108,11 @@ WORDING = {  # what the pages say, unless [portal.wording] says otherwise
     "asked": "Thank you. We have your message, and someone at the organization will contact you.",
     "ask_here": "Write to us",              # over what anyone may send without signing in
     "cancelled": "Your booking on {when} is cancelled.",
-    "emergency": "If this is an emergency, call 911 or go to the nearest emergency department now.",
     "working": "We are still taking your request. This page updates in a moment.",
     "too_many": "You already have as many of these booked or asked for as can be done online. Call the organization to "
                 "book more.",
-    "safety": "If this is an emergency, call 911 or go to the nearest emergency department now.",
-    "at_limit": "You already have {open} of these open, the most that can be made online. You can still write to us "
-                "here: a person at the organization reads it.",
-    "over_limit": "You already have as many of these open as can be made online, so nothing new was booked. A person "
-                  "at the organization has what you wrote and will contact you.",
+    "at_limit": "You already have {open} of these open, the most that can be made online. Call the organization to "
+                "book more.",
     "busy": "Many people are using this just now. Try again in a minute.",
     "failed": "We could not book that time. The organization has been told and will contact you.",
     "closed": "Online booking is closed for now. Call the organization.",
@@ -399,18 +390,6 @@ def check_config(pack) -> list[str]:
             problems.append("register: say the fields a new person gives ([portal.register] fields), or leave out "
                             "intake_workflow")
 
-    ol = cfg.get("over_limit")
-    if ol is not None:
-        if not isinstance(ol, dict):
-            problems.append("over_limit: a table ([portal.over_limit]): the workflow that takes what a person wrote "
-                            "when they may book no more online, and its input for it")
-        else:
-            problems += [f"over_limit.{x}: not a setting (settings: {', '.join(sorted(OVER_LIMIT_KEYS))})"
-                         for x in sorted(set(ol) - OVER_LIMIT_KEYS)]
-            wf = wf_problem("over_limit.workflow", ol.get("workflow"), up)
-            if wf is not None:
-                problems += over_limit_problems(wf, ol.get("input"))
-
     kinds = cfg.get("kinds")
     if not isinstance(kinds, dict) or not kinds:
         problems.append("kinds: at least one kind of booking ([portal.kinds.<id>])")
@@ -452,12 +431,6 @@ def check_config(pack) -> list[str]:
                         problems.append(f"{w}.minutes: a multiple of the calendar's slot ({slot_minutes} minutes)")
                 except (TypeError, ValueError):
                     problems.append(f"{w}.{key}: a whole number")
-        for key in ("alarm",):
-            if k.get(key):
-                try:
-                    expr.check(str(k[key]))
-                except expr.ExprError as exc:
-                    problems.append(f"{w}.{key}: {exc}")
         wf = wf_problem(f"{w}.workflow", k.get("workflow"), up)
         if wf is not None:
             names = {i["name"]: i for i in wf.inputs}
@@ -484,7 +457,6 @@ def check_config(pack) -> list[str]:
                         else:
                             problems += [f"{w}.questions.{name}.choices: {wf.id} has no choice {c!r}"
                                          for c in sorted(set(words) - set(have))]
-            problems += kind_problems(w, k, wf, qs)
             given = {*fixed, *qs}
             ab = about_problems(w, k.get("about"), pack, up, names, given) if "about" in k else None
             problems += ab or []
@@ -499,9 +471,8 @@ def check_config(pack) -> list[str]:
             missing = [n for n, i in names.items() if i.get("required") and i.get("default") is None and n not in given]
             if missing:
                 problems.append(f"{w}: {wf.id} needs {', '.join(missing)}: ask it (questions) or give it (inputs)")
-            for key in ("advice", "booked"):
-                if k.get(key) and str(k[key]).split(".")[0] not in {s.id for s in wf.steps}:
-                    problems.append(f"{w}.{key}: {wf.id} has no step {str(k[key]).split('.')[0]!r}")
+            if k.get("booked") and str(k["booked"]).split(".")[0] not in {s.id for s in wf.steps}:
+                problems.append(f"{w}.booked: {wf.id} has no step {str(k['booked']).split('.')[0]!r}")
         if mode == "book" and not k.get("booked"):
             problems.append(f"{w}.booked: the step of {k.get('workflow')} that books it (its output says when)")
         if k.get("cancel_to"):
@@ -820,56 +791,6 @@ def about_problems(w: str, ab, pack, up: list[str], names: dict, given: set) -> 
     return out
 
 
-def over_limit_problems(wf, name) -> list[str]:
-    """``[portal.over_limit]`` against its workflow: it takes what the person wrote in an input in their own words,
-    which one of its steps screens, and it needs nothing else."""
-    import json
-    names = {i["name"]: i for i in wf.inputs}
-    if name not in names or (names[name].get("type") or "string") not in FREE_TEXT:
-        return [f"over_limit.input: the input of {wf.id} that takes what the person wrote, in their own words, not "
-                f"{name!r}"]
-    out = []
-    if not any(s.block and f"input.{name}" in json.dumps(s.params or {}, default=str) for s in wf.steps):
-        out.append(f"over_limit.workflow: no step of {wf.id} screens input.{name} for red flags")
-    missing = [n for n, i in names.items() if i.get("required") and i.get("default") is None and n != name]
-    if missing:
-        out.append(f"over_limit.workflow: {wf.id} needs {', '.join(missing)} as well: the portal gives it only "
-                   f"what the person wrote")
-    return out
-
-
-def kind_problems(w: str, k: dict, wf, qs: list[str]) -> list[str]:
-    """A kind against the workflow it starts (the pack's, or the hub's active definition): every question a person
-    answers in their own words is read by the kind's ``screen`` step, the kind says when the answer is loud
-    (``alarm``), and a kind booked straight away books only after that screen and on what it found."""
-    out: list[str] = []
-    names = {i["name"]: i for i in wf.inputs}
-    steps = {s.id: s for s in wf.steps}
-    free = [n for n in qs if n in names and (names[n].get("type") or "string") in FREE_TEXT]
-    if not free:
-        return out
-    sid = k.get("screen")
-    if not sid or sid not in steps:
-        out.append(f"{w}.screen: {', '.join(free)} is in the person's own words, so name the step of {wf.id} that "
-                   f"screens it for red flags (screen = \"<step>\"), or ask it as a choice")
-        return out
-    import json
-    said = json.dumps(steps[sid].params or {}, default=str)
-    out += [f"{w}.screen: {wf.id}'s step {sid} does not read {n} (its params name no input.{n}): a free-text answer "
-            f"must be screened" for n in free if f"input.{n}" not in said]
-    if not k.get("alarm"):
-        out.append(f"{w}.alarm: say when what the screen found is told loudly (for example {sid}.red_flag == true)")
-    if not k.get("advice"):
-        out.append(f"{w}.advice: the screen's words to the person, said on the page at once (for example "
-                   f"{sid}.advice)")
-    if k.get("mode") == "book" and k.get("booked") in steps:
-        b = steps[k["booked"]]
-        if sid not in (b.after or []) or f"{sid}." not in str(b.when or ""):
-            out.append(f"{w}.booked: {wf.id}'s step {b.id} books whatever the screen found: it runs after {sid} and "
-                       f"its when reads it (a flag becomes a request to a person, never a booking)")
-    return out
-
-
 # ------------------------------------------------------------------------------------------ helpers
 FIGURE = re.compile(r"-?\d+(?:\.\d+)?")
 
@@ -1114,7 +1035,7 @@ class Portal:
     def closed(self) -> str | None:
         """Why the portal is not open now, in words for the staff (the person is told ``closed``), or None. It is
         closed while the organization pack has a problem (a change on disk not yet reviewed, say), and while a workflow
-        a kind starts is not an active definition of the hub's that still asks and screens what the kind says (a
+        a kind starts is not an active definition of the hub's that still asks what the kind says (a
         workflow changed on the hub, not on disk: the pack's own copy was checked when it was loaded)."""
         from .hub import HubError
         if getattr(self.hub, "pack_problem", None):
@@ -1122,8 +1043,6 @@ class Portal:
         wids = [("intake_workflow", self.cfg.get("intake_workflow"))] if self.cfg.get("intake_workflow") else []
         for kid, k in self.kinds().items():
             wids.append((f"kinds.{kid}.workflow", k.get("workflow")))
-        if self.cfg.get("over_limit"):
-            wids.append(("over_limit.workflow", self.cfg["over_limit"].get("workflow")))
         for uid, u in self.uploads().items():  # what is sent is taken in by its type's own workflow
             rt = self.hub.record_type(u["type"])
             wids.append((f"uploads.{uid}.type", ((rt.workflow or {}) if rt else {}).get("id") or u["type"]))
@@ -1132,14 +1051,10 @@ class Portal:
                 wf, _ = self.hub.workflow(wid)
             except HubError as exc:
                 return f"{where}: {wid} is not an active workflow of this organization ({exc})"
-            if where == "over_limit.workflow":
-                problems = over_limit_problems(wf, self.cfg["over_limit"].get("input"))
-                if problems:
-                    return "; ".join(problems)
-            elif where.startswith("kinds."):
+            if where.startswith("kinds."):
                 k = self.kinds()[where.split(".")[1]]
                 qs = [q if isinstance(q, str) else q["input"] for q in k.get("questions") or []]
-                problems = kind_problems(where.rsplit(".", 1)[0], k, wf, qs)
+                problems = []
                 missing = [n for n in qs if n not in {i["name"] for i in wf.inputs}]
                 if missing:
                     problems.append(f"{where}: {wid} in force has no input {', '.join(missing)}")
@@ -1732,16 +1647,16 @@ class Portal:
         """Book (or ask for) this kind for the signed-in person. The time must be free now (else Clash, with the
         times that are); the person may have at most the kind's ``max_upcoming`` open; a kind about one of their
         records takes one of those it offers them now (``about``, checked again here, whatever the page sent); the
-        kind's workflow is started (``_book``). What the person is told comes back: ``{run, kind, mode, advice,
-        alarm, when, with, failed, requested}``. The same request sent again a moment later (the workflow's
+        kind's workflow is started (``_book``). What the person is told comes back: ``{run, kind, mode, when,
+        with, failed, requested}``. The same request sent again a moment later (the workflow's
         ``one_open_per``) is not a second one: its answer is the first one's."""
-        from .hub import Duplicate, Invalid
+        from .hub import Denied, Duplicate, Invalid
         k = self.kind(kid)
         mode = self.slot_mode(k)
         slot = (slot or "").strip() or None
         full = self.open_count(person, k) >= self.limit(k)
         if full:
-            slot = None  # nothing more is booked online: what they wrote is still read (over_limit)
+            slot = None  # nothing more is booked online
         if mode == "required" and not slot and not full:
             raise Invalid("choose a time", ["Choose one of the times shown."])
         qs = self.questions(k)
@@ -1771,7 +1686,7 @@ class Portal:
         if slot and (mode == "none" or not self.slot_free(kid, slot)):
             raise Clash(self.free_slots(kid, day=slot[:10]) if slot else [])
         if full:
-            return self.over_limit(k, person, answers)
+            raise Denied(self.say("too_many"))
         try:
             run = self._book(k, person, slot, answers, about)
         except Duplicate as dup:  # the same thing sent again a moment ago: the page the first one got
@@ -1824,63 +1739,6 @@ class Portal:
         page and on the form, before they write anything."""
         return {kid: {"open": self.open_count(person, k), "max": self.limit(k)} for kid, k in self.kinds().items()}
 
-    def screen(self, k: dict, inputs: dict) -> dict | None:
-        """The kind's screen (the block its workflow's ``screen`` step runs), run here on what the person wrote, with
-        no workflow started: what it found, or None when it cannot run (read as loud, never as quiet)."""
-        from .workflows import render
-        sid = k.get("screen")
-        try:
-            wf, _ = self.hub.workflow(k["workflow"])
-            step = next((s for s in wf.steps if s.id == sid), None)
-            if step is None or not step.block:
-                return None
-            params = render(step.params or {}, {"input": inputs})
-            out, _ = self.hub.engine._run_block({"id": "portal", "ctx": {"run": {}}}, step, params)
-            return out
-        except Exception:  # noqa: BLE001 - a screen that cannot run is a loud answer, never an error page
-            return None
-
-    def _words(self, k: dict, ctx: dict) -> tuple[str | None, bool, list[str]]:
-        """The kind's ``advice`` and ``alarm`` read on a run's context (or the screen's alone), and the names of what
-        the screen found (its ``flags`` and the signs it was unsure of), for the page to name in plain words."""
-        advice, alarm = None, False
-        if k.get("advice"):
-            got = expr.lookup(ctx, str(k["advice"]))
-            advice = str(got).strip() if got not in (None, "") else None
-        if k.get("alarm"):
-            try:
-                alarm = bool(expr.holds(str(k["alarm"]), ctx))
-            except expr.ExprError:
-                alarm = True  # a check that cannot be read says the advice loudly, never quietly
-        found: list[str] = []
-        got = ctx.get(str(k.get("screen") or "")) if k.get("screen") else None
-        if isinstance(got, dict):
-            for key in ("flags", "mentioned"):
-                found += [str(x) for x in got.get(key) or [] if str(x) not in found]
-        return advice, alarm, found
-
-    def over_limit(self, k: dict, person: str, answers: dict) -> dict:
-        """A person at the kind's limit who sends the form anyway: nothing is booked, but what they wrote is screened
-        first, here. Anything not plainly routine goes to the organization through ``[portal] over_limit`` (its workflow
-        screens it again and puts it in front of a person), and the page says the screen's advice, loudly when it
-        found something. Plainly routine, or no such workflow: refused, with what to do in an emergency."""
-        from .hub import Denied
-        inputs = {**(k.get("inputs") or {}), **{n: v for n, v in answers.items() if v not in (None, "")}}
-        found = self.screen(k, inputs)
-        ctx = {"input": inputs, str(k.get("screen") or "screen"): found}
-        advice, alarm, flags = self._words(k, ctx)
-        text = " ".join(str(answers.get(q["name"]) or "") for q in self.questions(k)
-                        if q["type"] in FREE_TEXT and not q["choices"]).strip()
-        ol = self.cfg.get("over_limit") or {}
-        routine = bool(found and found.get("routine")) and not alarm
-        if routine or not text or not ol.get("workflow"):
-            raise Denied(self.say("too_many"))  # the refusal page says what to do in an emergency (safety)
-        with self.hub.engine.jobs_inline():  # the answer given here is read from what the run found
-            run = self.hub.engine.start(self.member, ol["workflow"], record=person, inputs={ol["input"]: text})
-        return {"run": run["id"], "kind": k["label"], "mode": k["mode"], "advice": advice, "alarm": alarm,
-                "found": flags, "when": None, "with": None, "failed": False, "requested": True, "over_limit": True,
-                "closed": self.closed_words()}
-
     def opens(self, now: datetime | None = None) -> datetime | None:
         """When the organization next opens (its calendar's ``hours``), its wall time; None while it is open now (or when
         it keeps no hours)."""
@@ -1906,13 +1764,10 @@ class Portal:
         return when_words(t) if t else None
 
     def outcome(self, k: dict, run_id: str, slot: str | None) -> dict:
-        """What the person is told of the run their form started: the screen's words, whether they are loud, and
-        whether it is booked (when, with whom), asked for (a person reads it first) or could not be done."""
+        """What the person is told of the run their form started: whether it is booked (when, with whom), asked for (a person reads it first) or could not be done."""
         run = self.hub.engine.run(run_id) or {}
         ctx = run.get("ctx") or {}
-        advice, alarm, found = self._words(k, ctx)
-        out = {"run": run_id, "kind": k["label"], "mode": k["mode"], "advice": advice, "alarm": alarm,
-               "found": found, "when": None, "with": None, "failed": False, "requested": False,
+        out = {"run": run_id, "kind": k["label"], "mode": k["mode"], "when": None, "with": None, "failed": False, "requested": False,
                "closed": self.closed_words()}
         booked = str(k.get("booked") or "")
         done = (ctx.get(booked) or {}) if booked else {}
@@ -1938,15 +1793,15 @@ class Portal:
                 inputs[q["name"]] = answers[q["name"]]
         if slot:
             inputs[k.get("slot_input", "slot")] = slot
-        # the person is answered from what the screen of their message found, in this same request: it runs
-        # here, never in the queue (an emergency is told what to do now, not once a worker gets to it)
+        # the person is answered from what the workflow found, in this same request: it runs here, never in the
+        # queue (they are told now, not once a worker gets to it)
         with self.hub.engine.jobs_inline():
             return self.hub.engine.start(self.member, k["workflow"], record=person, inputs=inputs)
 
     # --- the person's own view
     def upcoming(self, person: str) -> list[dict]:
         """The person's bookings still to come: when, with whom, what kind (in the portal's words), and its state in
-        its type's words. Never why: the reason and anything clinical stay with the organization."""
+        its type's words. Never why: the reason and anything restricted stay with the organization."""
         from .engine import bookings
         now = self.hub.engine.now()
         by_kind = {k.get("booking_kind"): k for k in self.kinds().values() if k.get("booking_kind")}

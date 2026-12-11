@@ -112,7 +112,7 @@ class LocalAuthorizer:
         for (_, _, sub) in self.read(obj=obj, relation=relation):
             if sub == user:
                 return True
-            if "#" in sub:  # userset, e.g. role:physician#assignee
+            if "#" in sub:  # userset, e.g. role:manager#assignee
                 set_obj, set_rel = sub.split("#", 1)
                 if self.check(user, set_rel, set_obj, _depth + 1):
                     return True

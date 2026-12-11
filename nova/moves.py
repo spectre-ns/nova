@@ -599,7 +599,7 @@ class MovesMixin:
         """The record's history as one list in words, oldest first: its edits (which fields changed), its moves (who,
         when, the values the move wrote, the signature it carried) and the steps of the runs about it (started, done
         by whom, decided, skipped, waiting). What the viewer may not read is folded, one line per hidden stretch
-        ("3 clinical steps"). Each entry is ``{"at", "who", "text"}`` (``hidden``: the count it folds; ``ran``: what a
+        ("3 restricted steps"). Each entry is ``{"at", "who", "text"}`` (``hidden``: the count it folds; ``ran``: what a
         move ran). ``activity``: ``record_activity(viewer, ref)`` when the caller has it already. The record's page
         tells the same history nested by stage (``Hub.record_journey``)."""
         rtype, _, rid = ref.partition("/")
@@ -784,7 +784,7 @@ def _either_way(n: dict, others: list[dict | None]) -> dict | None:
 
 
 def _fold(rows: list[dict]) -> list[dict]:
-    """One line per stretch of what the viewer may not read: "3 clinical steps", "2 changes to clinical fields"."""
+    """One line per stretch of what the viewer may not read: "3 restricted steps", "2 changes to restricted fields"."""
     out: list[dict] = []
     for r in rows:
         fold = r.pop("fold", None)

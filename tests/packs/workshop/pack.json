@@ -341,14 +341,6 @@
       "visit_next": "Come to the organization 10 minutes before your time, with your customer card.",
       "request_next": "A member of our team contacts you to arrange a time, usually within one working day."
     },
-    "over_limit": {
-      "remark": [
-        "A person who already has as many open as a kind allows (max_upcoming) may still write: nothing more is booked, but",
-        "what they wrote is screened at once and, unless it is plainly paperwork, goes to an assistant as a customer question."
-      ],
-      "workflow": "workshop-customer-question",
-      "input": "question"
-    },
     "identity": {
       "remark": [
         "With the customer card ([base] identifier) and a code sent to the phone ([base] contact), a customer gives a date of",
@@ -407,10 +399,8 @@
     "kinds": {
       "new-concern": {
         "remark": [
-          "A new concern goes in as a request: the appointment request screens the reason for red flags (and says at once",
-          "what to do in an emergency), and an assistant reads anything not plainly routine before a slot is booked.",
-          "slot: choose a time, or say what suits you",
-          "screen: the reason is read for red flags before anyone books"
+          "A new concern goes in as a request: an assistant reads it before a slot is booked.",
+          "slot: choose a time, or say what suits you"
         ],
         "label": "A new concern",
         "description": "Something new you would like to see a technician about. Tell us what it is; an assistant reads it first.",
@@ -445,8 +435,7 @@
       "forms": {
         "remark": [
           "Forms and paperwork are booked straight away, and may be cancelled online up to a day before.",
-          "workflow: the visit asked for with the time chosen: booked at once only if screened routine",
-          "screen: read for red flags too: anything not plainly paperwork goes to an assistant, not the calendar",
+          "workflow: the visit asked for with the time chosen",
           "cancel_to: a move the visit's workflow waits on while it is booked"
         ],
         "label": "Forms or paperwork",

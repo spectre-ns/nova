@@ -1143,15 +1143,14 @@ def test_a_block_is_a_job_where_a_worker_runs_and_no_transaction_waits_on_its_en
     assert hub.db.items.find({"run_id": again["id"], "kind": "notice"})  # a person is told
 
 
-def test_the_portal_answers_from_the_screen_though_blocks_are_jobs(hub):
+def test_the_portal_answers_from_what_its_blocks_found_though_blocks_are_jobs(hub):
     """Rule: a caller that answers from what a block found runs it in place (``Engine.jobs_inline``). The portal
-    tells a patient what the screen of their message advised in the same request, worker or no worker: someone who
-    writes of chest pain is told what to do now, not once a worker gets to it."""
+    tells a person what their request found in the same request, worker or no worker."""
     from test_portal import signed_in
     hub.jobs_async = True
     p, ref, token = signed_in(hub)
     got = p.book(ref, "new-concern", None, {"reason": "crushing chest pain and I can't breathe", "urgency": "urgent"})
-    assert got["alarm"] is True and got["advice"] and hub.engine.jobs() == []
+    assert hub.engine.jobs() == []
     run = hub.engine.run(got["run"])
     assert run["steps"]["screen"]["state"] == "done" and "queued_at" not in run["steps"]["screen"]
     # the same request made by staff in the hub is a job: nobody is waiting on its answer in that request

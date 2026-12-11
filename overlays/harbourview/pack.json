@@ -122,7 +122,7 @@
     ],
     "member": "portal",
     "title": "Harbourview Family Medicine: book online",
-    "welcome": "Book a visit about forms or paperwork, or ask to be seen about something new. In an emergency, call 911.",
+    "welcome": "Book a visit about forms or paperwork, or ask to be seen about something new.",
     "privacy": "What you give here is used only to arrange your care at Harbourview Family Medicine, under Nova Scotia's PHIA, and it stays in Canada.",
     "contact_line": "To change anything else, call the front desk.",
     "intake_workflow": "clinic-new-patient-intake",
@@ -130,16 +130,7 @@
       "booking": "Visit",
       "requested": "We have your request. A member of our team reads it and contacts you, usually within one working day.",
       "visit_next": "Come to the organization 10 minutes before your time, with your health card.",
-      "request_next": "A member of our team contacts you to arrange a time, usually within one working day.",
-      "safety": "If this is an emergency, call 911 or go to the nearest emergency department now. For health advice at any hour, call 811."
-    },
-    "over_limit": {
-      "remark": [
-        "A person who already has as many open as a kind allows (max_upcoming) may still write: nothing more is booked, but",
-        "what they wrote is screened at once and, unless it is plainly paperwork, goes to a nurse as a patient question."
-      ],
-      "workflow": "clinic-patient-question",
-      "input": "question"
+      "request_next": "A member of our team contacts you to arrange a time, usually within one working day."
     },
     "identity": {
       "remark": [
@@ -199,10 +190,8 @@
     "kinds": {
       "new-concern": {
         "remark": [
-          "A new concern goes in as a request: the appointment request screens the reason for red flags (and says at once",
-          "what to do in an emergency), and a nurse reads anything not plainly routine before a slot is booked.",
-          "slot: choose a time, or say what suits you",
-          "screen: the reason is read for red flags before anyone books"
+          "A new concern goes in as a request: a nurse reads it before a slot is booked.",
+          "slot: choose a time, or say what suits you"
         ],
         "label": "A new concern",
         "description": "Something new you would like to see a physician about. Tell us what it is; a nurse reads it first.",
@@ -231,17 +220,13 @@
             }
           }
         ],
-        "screen": "screen",
         "max_upcoming": 2,
-        "advice": "screen.advice",
-        "alarm": "screen == null or screen.red_flag == true or screen.unsure == true or input.urgency == 'urgent'",
         "booking_kind": "new-concern"
       },
       "forms": {
         "remark": [
           "Forms and paperwork are booked straight away, and may be cancelled online up to a day before.",
-          "workflow: the visit asked for with the time chosen: booked at once only if screened routine",
-          "screen: read for red flags too: anything not plainly paperwork goes to a nurse, not the calendar",
+          "workflow: the visit asked for with the time chosen",
           "cancel_to: a move the visit's workflow waits on while it is booked"
         ],
         "label": "Forms or paperwork",
@@ -262,9 +247,6 @@
             "help": "For example: a driver's medical, a sick note."
           }
         ],
-        "screen": "screen",
-        "advice": "screen.advice",
-        "alarm": "screen == null or screen.red_flag == true or screen.unsure == true",
         "booked": "book-chosen",
         "booking_kind": "forms",
         "max_upcoming": 2,

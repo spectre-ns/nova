@@ -277,7 +277,7 @@ class RecordWork:
             if seen:
                 status.append(f'<span class="rs-item rs-back"><span class="muted">{e(f["label"])}</span> '
                               f'{self._family_link(to, seen)}</span>')
-        key = hub.key_of(ref)  # its key first, as an issue's (T1-12): what people quote for it
+        key = hub.key_of(ref)  # its key first, as an issue's (ENG-12): what people quote for it
         if key:
             status.insert(0, f'<a class="rs-item key" href="/{e(key)}" title="Its key: this address opens it">{e(key)}</a>')
         head = (f'<div class="rec-status" aria-label="Where it is">{"".join(status)}</div>' if status else "")
@@ -570,7 +570,7 @@ class RecordWork:
         open_now, later = self.moves_open_now(rt, [t for t in trans.values() if t], rec or {})
         ok = {t["to"] for t in open_now}
         # the main button: the move the open step makes, else the one forward by the lifecycle's shape (never a side
-        # move that leads back, like the patient stepping out, nor an ending)
+        # move that leads back, like the client stepping out, nor an ending)
         ahead = next((m["to"] for m in may if m.get("does") and m["to"] in ok), None)
         if ahead is None:
             fwd = self.forward_move(rt.lifecycle, st, open_now) if open_now else None

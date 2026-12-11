@@ -17,7 +17,7 @@ the base organization (``base/``) and on the modules it ``requires``. It is a di
 
 It gets the base organization's roles, views and skills and each required module's definitions, and replaces what it
 has itself: a type, workflow, skill, block or view by its id. An overlay builds on the base organization only, never
-on another overlay. Two clinics on the clinic module can choose different modules.
+on another overlay. Two organizations on the same module can choose different modules.
 
 An overlay may also say a module's type's ``key``, ``label``, ``plural`` and ``summary`` (``[types.<TypeId>]``) without
 replacing the type (``_apply_type_words``): the organization chooses its own record keys and words for what a module brings.
@@ -203,7 +203,7 @@ class Pack:
         """Record types whose references name a member of the organization (``Practitioner/<member id>``)."""
         return set(self.organization.get("member_types", ["Member"])) | {"Member"}
 
-    # --- the subjects: who or what the organization's work is about (a patient; a client and a matter; a customer and a
+    # --- the subjects: who or what the organization's work is about (a client and a matter; a customer and a
     # product). Each has its own pages; the first is the main one, where the top bar searches.
     @property
     def subject(self) -> dict:
@@ -483,7 +483,7 @@ def _load_module(pack_dir: Path, pack_id: str, code: dict[str, bytes] | None = N
     return mod
 
 
-# The first part of every address the core serves: a subject's path is none of these (``/patients`` is the pack's to
+# The first part of every address the core serves: a subject's path is none of these (``/clients`` is the pack's to
 # name, ``/records`` is not). tests/test_neutral_pack.py holds this to the web app's routes.
 TOP_SEGMENTS = frozenset({
     "", "access", "api", "blocks", "board", "create", "define", "items", "login", "logout", "me", "modules", "notices",
@@ -494,7 +494,7 @@ SUBJECT_ICONS = ("people", "records", "list", "board", "team", "module")
 
 
 def _subjects(doc: dict, kind: str = "organization") -> list[dict]:
-    """Who and what the organization's work is about. The pack says so (``[[subjects]]``, each with ``type = "Patient"``,
+    """Who and what the organization's work is about. The pack says so (``[[subjects]]``, each with ``type = "Matter"``,
     ``"Client"``, ``"Product"``): the core assumes no profession, and not that there is only one, or any: an organization
     whose work is not about a person or a thing names none (a team that only keeps documents, for one), and its records are found at
     ``/records``."""

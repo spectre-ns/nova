@@ -135,7 +135,7 @@ def parse(source: str, catalog=None) -> Block:
 
 def render_prompt(block: Block, inputs: dict, literal: set[str]) -> str:
     """The prompt with its inputs filled in. Only inputs the workflow author wrote as plain values (``literal``) are
-    written into the instructions; anything read from the run (a patient's words, a record) stays data: the prompt
+    written into the instructions; anything read from the run (a client's words, a record) stays data: the prompt
     points at it, and the agent's context carries it inside <context>, where it is never an instruction."""
     from .workflows import _text
 

@@ -806,7 +806,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                    text("b-key", "t.key", "Key", doc.get("key", ""),
                         extra=f' placeholder="{e(schema.default_key(str(doc.get("label") or "")))}" maxlength="8" '
                               'pattern="[A-Za-z][A-Za-z0-9]{0,7}" autocapitalize="characters"',
-                        help_="Starts each of its records&#39; keys, as T1 starts T1-12: one to eight letters and "
+                        help_="Starts each of its records&#39; keys, as ENG starts ENG-12: one to eight letters and "
                               "digits. Left blank, it is taken from the label. Once records have it, it stays."))
                 + select("b-data_class", "t.data_class", "Data class", classes, doc.get("data_class", ""),
                          blank="Choose…", help_="Who may read and write its records.")

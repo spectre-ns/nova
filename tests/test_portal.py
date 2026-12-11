@@ -91,7 +91,6 @@ def test_the_clinic_portal_is_valid(hub):
     (lambda c: c["kinds"]["forms"].pop("booked"), "booked"),
     (lambda c: c["kinds"]["forms"].update(mode="maybe"), "mode"),
     (lambda c: c["kinds"]["forms"].update(minutes=7), "minutes"),
-    (lambda c: c["kinds"]["new-concern"].update(alarm="screen.red_flag ==="), "alarm"),
     (lambda c: c.update(member="jo"), "service"),
     (lambda c: c.pop("privacy"), "privacy"),
     (lambda c: c.update(colour="teal"), "colour"),
@@ -108,27 +107,15 @@ def test_the_clinic_portal_is_valid(hub):
     (lambda c: c["kinds"]["forms"].update(max_upcoming=0), "max_upcoming"),
     (lambda c: c.update(public_origin="portal.example.ca"), "public_origin"),
     (lambda c: c["register"].pop("pending"), "pending"),
-    (lambda c: c["over_limit"].update(workflow="no-such-flow"), "no-such-flow"),
-    (lambda c: c["over_limit"].update(input="nope"), "over_limit.input"),
-    (lambda c: c["over_limit"].update(colour="red"), "over_limit.colour"),
+    (lambda c: c.update(over_limit={"workflow": "x"}), "over_limit"),
+    (lambda c: c["kinds"]["forms"].update(alarm="x"), "alarm"),
+    (lambda c: c["kinds"]["forms"].update(screen="screen"), "screen"),
 ])
 def test_a_bad_portal_is_refused_with_a_clear_problem(hub, change, says):
     pack = _pack(hub)
     change(pack.portal)
     problems = check_config(pack)
     assert problems and any(says in p for p in problems), problems
-
-
-@pytest.mark.parametrize("kind", ["new-concern", "forms"])
-def test_a_question_in_a_persons_own_words_needs_a_screen(hub, kind):
-    """Blocker 5: a free-text question goes to a workflow only through a step that screens it, the kind says when
-    it is loud, and a kind booked at once books only on what the screen found."""
-    pack = _pack(hub)
-    pack.portal["kinds"][kind].pop("screen")
-    assert any(f"kinds.{kind}.screen" in p for p in check_config(pack))
-    pack = _pack(hub)
-    pack.portal["kinds"][kind].pop("alarm", None)
-    assert any(f"kinds.{kind}.alarm" in p for p in check_config(pack))
 
 
 def test_a_bad_portal_stops_the_pack_loading(tmp_path):
@@ -199,17 +186,6 @@ def test_the_portal_is_closed_while_a_kinds_workflow_is_not_active(hub, monkeypa
     monkeypatch.setattr(hub, "workflow", workflow)
     assert "not an active workflow" in Portal(hub).closed()
     assert api(hub, "config")[0] == 503
-
-
-def test_the_portal_is_closed_when_the_workflow_in_force_no_longer_screens(hub, monkeypatch):
-    wf, v = hub.workflow("clinic-appointment-request")
-    steps = [dataclasses.replace(s, params={"question": "{{input.preferences}}"}) if s.id == "screen" else s
-             for s in wf.steps]
-    changed = dataclasses.replace(wf, steps=steps)
-    real = hub.workflow
-    monkeypatch.setattr(hub, "workflow", lambda wid, *a, **kw: (changed, v) if wid == "clinic-appointment-request"
-                        else real(wid, *a, **kw))
-    assert "does not read reason" in Portal(hub).closed()
 
 
 # ------------------------------------------------------------------------------------------- identity
@@ -444,8 +420,7 @@ def test_booking_forms_starts_the_organizations_request_with_the_time_chosen(hub
     assert run["workflow_id"] == "clinic-appointment-request" and run["subject"] == ref
     assert run["started_by"] == p.member["id"]
     assert run["ctx"]["input"]["kind"] == "forms" and run["ctx"]["input"]["slot"] == slot["value"]
-    assert got["advice"], "the screen's say-now advice is always on the page"
-    if got["when"]:  # screened routine: booked at once, by the workflow's own step
+    if got["when"]:  # booked at once, by the workflow's own step
         assert slot["value"] not in {s["value"] for s in p.free_slots("forms", limit=10000)}, "the time is taken"
         mine = p.upcoming(ref)
         assert len(mine) == 1 and mine[0]["kind"] == p.kind("forms")["label"]
@@ -454,33 +429,14 @@ def test_booking_forms_starts_the_organizations_request_with_the_time_chosen(hub
         assert got["requested"] and not got["failed"]
 
 
-def test_a_red_flag_on_forms_is_a_request_to_a_nurse_never_a_booking(hub):
-    """Blocker 5: "Forms" is screened too; what the screen flags (or is unsure of) goes to a nurse, not the
-    calendar, and is told loudly."""
-    p, ref, token = signed_in(hub)
-    slot = later_slot(p)
-    got = p.book(ref, "forms", slot["value"], {"reason": "a sick note, I have crushing chest pain and can't breathe"})
-    assert got["alarm"] is True and not got["when"] and got["requested"]
-    run = _run_of(hub, got)
-    assert run["steps"].get("book-chosen", {}).get("state") != "done"
-    assert run["steps"]["nurse-call"]["state"] not in ("skipped", None)
-    assert slot["value"] in {s["value"] for s in p.free_slots("forms", limit=10000)}, "no time was taken"
-
-
 def test_a_new_concern_is_a_request_through_appointment_request(hub):
     p, ref, token = signed_in(hub)
     got = p.book(ref, "new-concern", None, {"reason": "a rash on my arm for a week", "urgency": "routine"})
     run = _run_of(hub, got)
     assert run["workflow_id"] == "clinic-appointment-request" and run["subject"] == ref
     assert run["ctx"]["input"]["kind"] == "new-concern"
-    assert got["mode"] == "request" and got["advice"], "the screen's say-now advice is shown"
+    assert got["mode"] == "request"
     assert [r["what"] for r in p.open_requests(ref)] == [p.kind("new-concern")["label"]]
-
-
-def test_a_red_flag_is_told_loudly(hub):
-    p, ref, token = signed_in(hub)
-    got = p.book(ref, "new-concern", None, {"reason": "crushing chest pain and I can't breathe", "urgency": "urgent"})
-    assert got["alarm"] is True and got["advice"]
 
 
 def test_a_taken_time_is_a_clash_with_fresh_times(hub):
@@ -519,7 +475,7 @@ def test_the_same_request_twice_is_the_one_request(hub):
     two = p.book(ref, "new-concern", None, {"reason": "my knee hurts", "urgency": "routine"})
     assert one["run"] == two["run"]
     three = p.book(ref, "new-concern", None, {"reason": "and now my elbow", "urgency": "routine"})
-    assert three["run"] != one["run"], "another concern is another request, screened on its own"
+    assert three["run"] != one["run"], "another concern is another request"
 
 
 def test_a_kind_allows_only_so_many_open(hub):
@@ -531,31 +487,13 @@ def test_a_kind_allows_only_so_many_open(hub):
     before = hub.db.runs.count({"workflow_id": "clinic-appointment-request"})
     with pytest.raises(Denied) as many:
         p.book(ref, "new-concern", None, {"reason": "I need a form filled in for work", "urgency": "routine"})
-    assert str(many.value) == p.say("too_many"), "plainly paperwork: refused, to call"
-    got = p.book(ref, "new-concern", None, {"reason": "my shoulder", "urgency": "routine"})
-    assert got["over_limit"] and got["requested"] and not got["when"] and not got["alarm"]
-    run = _run_of(hub, got)
-    assert run["workflow_id"] == "clinic-patient-question" and run["ctx"]["input"]["question"] == "my shoulder", \
-        "not routine: a person reads it, though nothing more is booked"
+    assert str(many.value) == p.say("too_many"), "refused, to call"
+    with pytest.raises(Denied):
+        p.book(ref, "new-concern", None, {"reason": "my shoulder", "urgency": "routine"})
     assert hub.db.runs.count({"workflow_id": "clinic-appointment-request"}) == before
 
 
-def test_a_red_flag_past_the_limit_is_screened_and_reaches_a_nurse(hub):
-    """Round 7 blocker: a patient at the limit who then writes about chest pain is screened before the limit is
-    applied: the advice is loud, nothing is booked, and the words go to a nurse."""
-    p, ref, token = signed_in(hub)
-    for reason in ("my knee", "my elbow"):
-        p.book(ref, "new-concern", None, {"reason": reason, "urgency": "routine"})
-    got = p.book(ref, "new-concern", None, {"reason": "Since an hour ago my chest feels tight and my left arm is numb",
-                                            "urgency": "soon"})
-    assert got["alarm"] is True and got["advice"] and "chest pain" in got["found"] and got["over_limit"]
-    run = _run_of(hub, got)
-    assert run["workflow_id"] == "clinic-patient-question"
-    assert run["ctx"]["screen"]["red_flag"] is True
-    assert run["steps"]["urgent"]["state"] not in ("skipped", None), "a nurse is to call now"
-
-
-def test_the_limit_is_said_on_the_form_and_the_refusal_says_what_to_do_in_an_emergency(hub):
+def test_the_limit_is_said_on_the_form_and_the_refusal_says_to_call(hub):
     app = portal_app(hub)
     p = Portal(hub, dev=True)
     ref = person(hub)
@@ -567,11 +505,10 @@ def test_the_limit_is_said_on_the_form_and_the_refusal_says_what_to_do_in_an_eme
     assert html.escape(app.say("at_limit", open=2)) in page
     page = b.go("GET", "/book/new-concern")[2]
     assert html.escape(app.say("at_limit", open=2)) in page and 'name="slot"' not in page
-    assert html.escape(app.say("safety")) in page
     status, h, page = b.go("POST", "/book/new-concern", {"_form": _field(page, "_form"),
                                                          "_submit": _field(page, "_submit"),
                                                          "reason": "a form for my work", "urgency": "routine"})
-    assert status == 403 and html.escape(app.say("safety")) in page and "811" in page
+    assert status == 403 and html.escape(app.say("too_many")) in page
 
 
 def _booked_forms(hub, p, ref):
@@ -817,17 +754,7 @@ def test_the_pages_walk_from_sign_in_to_a_booking(hub):
     assert hub.db.runs.count({"workflow_id": "clinic-appointment-request"}) == before + 1
     status, _, page = b.go("GET", h["Location"])
     assert status == 200 and "<title>Request sent" in page and "Thank you" not in page
-    assert 'class="advice' in page, "the say-now advice is always on the page"
     assert b.go("GET", h["Location"])[2] == page, "a reload is the same page"
-    status, _, page = b.go("GET", "/book/new-concern")
-    status, h, _ = b.go("POST", "/book/new-concern", {"_form": _field(page, "_form"), "_submit": _field(page, "_submit"),
-                                                      "reason": "crushing chest pain, can't breathe",
-                                                      "urgency": "urgent"})
-    page = b.go("GET", h["Location"])[2]
-    assert 'class="advice alarm"' in page
-    assert 'class="ok"' not in page and app.say("requested") not in page, "no green 'we have it' over an alarm"
-    assert "<title>Your message needs attention today" in page and "<h2>What to do now</h2>" in page and "chest pain" in page
-    assert html.escape(app.say("safety")) in page
     status, _, page = b.go("POST", "/book/forms", {"_form": "forged", "_submit": "x" * 20, "slot": ""})
     assert status == 422 and "expired" in page
     assert b.go("POST", "/sign-out", {"_form": form}, origin="https://evil.example")[0] == 403
@@ -989,7 +916,7 @@ def test_a_registration_not_accepted_says_so_and_the_person_stays_unable_to_sign
 
 
 def test_the_portal_knows_when_the_organization_is_closed(hub):
-    """Round 7 blocker: an alarm page says when nobody is there to read it."""
+    """Round 7 blocker: the done page says when nobody is there to read a request."""
     p = Portal(hub)
     hours = (hub.pack.calendar or {}).get("hours") or {}
     assert hours.get("mon") and not hours.get("sat")
@@ -1128,7 +1055,7 @@ def test_a_booking_is_the_done_pages_hero(hub):
     status, h, _ = b.go("POST", "/book/forms", {"_form": _field(page, "_form"), "_submit": _field(page, "_submit"),
                                                 "reason": "a sick note for work", "slot": later["value"], "_go": "1"})
     page = b.go("GET", h["Location"])[2]
-    assert page.index('class="hero"') < page.index('class="advice calm"'), "the booking first, then the advice"
+    assert 'class="hero"' in page
     assert html.escape(later["day"]) in page
 
 
