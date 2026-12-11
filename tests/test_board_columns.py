@@ -7,6 +7,7 @@ from decimal import Decimal
 
 import pytest
 
+from chrome_helper import chrome_json
 from conftest import UNTIL_JS, M
 from nova import engine as engmod
 from nova import views as viewmod
@@ -205,33 +206,11 @@ def test_a_limit_is_never_enforced_a_card_may_still_be_dragged_into_a_full_colum
 
 def _in_chrome(page, script):
     """Run ``script`` against ``page`` and the page's script in headless Chrome; what it puts in ``out`` (a list)."""
-    import html as htmllib
-    import os
-    import subprocess
-    import tempfile
-    from test_page_editor import _chrome
     from nova.web import assets
-    exe = _chrome()
-    if not exe:
-        pytest.skip("no headless Chrome here")
     doc = ("<!doctype html><meta charset=utf-8><body><main>" + page + "<pre id=out></pre></main><script>"
            + assets.JS.replace("</script", "<\\/script") + "</script><script>window.addEventListener('load', () => {" + script
            + "});</script></body>")
-    with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, "t.html")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(doc)
-        env = dict(os.environ)
-        if os.environ.get("NOVA_TEST_CHROME_LIBS"):
-            env["LD_LIBRARY_PATH"] = os.environ["NOVA_TEST_CHROME_LIBS"]
-        try:
-            ran = subprocess.run([exe, "--headless", "--disable-gpu", "--no-sandbox", f"--user-data-dir={tmp}/u",
-                                  "--virtual-time-budget=300000", "--dump-dom", "file://" + path], capture_output=True, text=True, timeout=60, env=env)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            pytest.skip(f"Chrome did not run: {exc}")
-    if ran.returncode != 0 or '<pre id="out">' not in ran.stdout:
-        pytest.skip("Chrome did not run: " + ran.stderr[-300:])
-    return json.loads(htmllib.unescape(ran.stdout.split('<pre id="out">', 1)[1].split("</pre>", 1)[0]))
+    return chrome_json(doc=doc, budget=300000, timeout=60)
 
 
 # a fetch that is never answered, noting each call: [method, url, the "to" it posts]

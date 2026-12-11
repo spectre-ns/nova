@@ -12,11 +12,13 @@ from nova import markup
 from nova.web import assets
 from measure_page import _measure
 
-HEAD = ["Topic", "Title", "Agency", "Closes", "Fit", "Recommended", "Assignee", "Proposal"]
-ROWS = [["DEMO-C01-01", "Open-source workflow tools for reproducible scientific computing", "Department of Energy", "2027-01-25", "strong", "yes", "@ethan", "[[ABC-1|ABC-1]]"],
-        ["DEMO-C01-02", "Machine learning for noisy sensor data in energy systems", "Department of Energy", "2027-01-25", "strong", "yes", "@ethan", "[[ABC-2|ABC-2]]"],
-        ["DEMO-N02-01", "Research data pipelines on shared cloud infrastructure", "National Science Foundation", "2027-02-08", "strong", "yes", "", ""]]
-ADDRESS = ["DEMO-N02-02", "A cell with an address", "Docs", "2027-02-08", "weak", "no", "", "https://example.org/a/very/long/address/that/does/not/break/anywhere/at/all/0123456789/index.html"]
+# nine columns: with Nova's own fonts the least width the table can take is 832 px, between the page's column (780) and the
+# whole width of the content (876); with fewer columns it fits the column and is not wide at all
+HEAD = ["Topic", "Title", "Agency", "Closes", "Fit", "Recommended", "Assignee", "Proposal", "Branch"]
+ROWS = [["DEMO-C01-01", "Open-source workflow tools for reproducible scientific computing", "Department of Energy", "2027-01-25", "strong", "yes", "@ethan", "[[ABC-1|ABC-1]]", "Hypersonics"],
+        ["DEMO-C01-02", "Machine learning for noisy sensor data in energy systems", "Department of Energy", "2027-01-25", "strong", "yes", "@ethan", "[[ABC-2|ABC-2]]", "Hypersonics"],
+        ["DEMO-N02-01", "Research data pipelines on shared cloud infrastructure", "National Science Foundation", "2027-02-08", "strong", "yes", "", "", "Hypersonics"]]
+ADDRESS = ["DEMO-N02-02", "A cell with an address", "Docs", "2027-02-08", "weak", "no", "", "https://example.org/a/very/long/address/that/does/not/break/anywhere/at/all/0123456789/index.html", "Hypersonics"]
 
 
 def RESOLVE(target):                                    # a page's own links: the words are the title unless the link has its own
@@ -141,7 +143,7 @@ return out;
 
 def test_in_a_browser_keys_and_dates_stay_on_one_line_beside_a_long_address_column():
     url = "https://topics.example/demo/doe-2027-01/c01-01/with/a/long/path/that/goes/on/and/on/0123456789"
-    rows = [[f"DEMO-C0{i}-01", f"Topic {i} with some ordinary words in its title", "Department of Energy", "2027-01-25", "strong", "yes", "@ethan", url]
+    rows = [[f"DEMO-C0{i}-01", f"Topic {i} with some ordinary words in its title", "Department of Energy", "2027-01-25", "strong", "yes", "@ethan", url, "Hypersonics"]
             for i in range(1, 5)]
     got = _measure(page(rows=rows), 1440, LINES)
     assert len(got["tok"]) == 8 and all(lines == 1 for _, lines in got["tok"]), got["tok"]      # no key or date breaks in the middle

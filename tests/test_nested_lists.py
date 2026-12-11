@@ -6,20 +6,16 @@ The browser tests run the real script in a headless Chrome and are skipped witho
 is a plan as the planner writes one: a numbered list whose items hold bullets, bullets two levels down, a paragraph
 after a nested list, bold, code and addresses in the items."""
 
-import html
 import json
 import os
 import re
-import subprocess
-import tempfile
-
-import pytest
 
 from nova import markup
 from nova.web import assets
 from notes import notes  # noqa: F401 - a fixture: dms and a few notes
 from test_web import server  # noqa: F401 - a fixture the notes use
-from test_page_editor import _chrome, _run_in_chrome
+from chrome_helper import chrome_say
+from test_page_editor import _run_in_chrome
 
 PLAN = open(os.path.join(os.path.dirname(__file__), "data", "opus_plan_rate_limit.md"), encoding="utf-8").read()
 
@@ -181,30 +177,9 @@ def test_an_editor_nobody_touched_gives_the_text_back_unchanged_and_one_that_was
 
 
 def _run_in_page(page: str) -> str:
-    exe = _chrome()
-    if not exe:
-        pytest.skip("no headless Chrome here")
-    with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, "t.html")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(page)
-        env = dict(os.environ)
-        if os.environ.get("NOVA_TEST_CHROME_LIBS"):
-            env["LD_LIBRARY_PATH"] = os.environ["NOVA_TEST_CHROME_LIBS"]
-        for attempt in range(3):
-            try:
-                out = subprocess.run([exe, "--headless", "--disable-gpu", "--no-sandbox", f"--user-data-dir={tmp}/u{attempt}",
-                                      f"--virtual-time-budget={8000 * (attempt + 1)}", "--dump-dom", "file://" + path],
-                                     capture_output=True, text=True, timeout=90, env=env)
-            except (OSError, subprocess.TimeoutExpired) as exc:
-                pytest.skip(f"Chrome did not run: {exc}")
-            if out.returncode != 0 or '<pre id="out">' not in out.stdout:
-                pytest.skip("Chrome did not run: " + out.stderr[-300:])
-            said = html.unescape(out.stdout.split('<pre id="out">', 1)[1].split("</pre>", 1)[0])
-            if said.strip():
-                assert "error" not in json.loads(said), said
-                return said
-    pytest.fail("the page's script wrote nothing in three runs")
+    said = chrome_say(doc=page, budget=8000, tries=3)
+    assert "error" not in json.loads(said), said
+    return said
 
 
 # ------------------------------------------------------------------------------------------------ storing a plan

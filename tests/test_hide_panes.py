@@ -6,7 +6,8 @@ import re
 
 from notes import notes  # noqa: F401 - a fixture: dms and its demo, with a few notes
 from test_web import call, server, token  # noqa: F401 - server is a fixture the notes use
-from test_page_editor import _chrome, _run_in_chrome  # noqa: F401
+from chrome_helper import find_chrome as _chrome
+from test_page_editor import _run_in_chrome
 from nova.web import assets
 
 

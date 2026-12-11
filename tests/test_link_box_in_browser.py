@@ -11,6 +11,7 @@ Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_b
 
 import json
 
+from chrome_helper import NO_FRAMES_JS, after_load, app_css
 from conftest import UNTIL_JS, run_served_page
 from nova.web import assets
 
@@ -27,12 +28,12 @@ window.fetch = (url) => {
 
 def _doc(script: str, body: str, cfg: dict) -> str:
     return ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width, initial-scale=1'>"
-            "<style>" + assets.CSS + "</style><body><main class=bleed>" + body + "<pre id=out></pre></main><script>"
+            "<style>" + app_css() + "</style><body><main class=bleed>" + body + "<pre id=out></pre></main><script>"
             "const out = {}; const say = () => { document.getElementById('out').textContent = JSON.stringify(out); };"
-            "window.onerror = (m, u, l) => { out.error = String(m) + ' @' + l; say(); };"
+            "window.onerror = (m, u, l) => { out.error = String(m) + ' @' + l; say(); };" + NO_FRAMES_JS
             + PRE % json.dumps(cfg).replace("</", "<\\/") + "</script><script>"
             + assets.JS.replace("</script", "<\\/script") + "</script><script>"
-            "window.addEventListener('load', () => {" + script + "});</script></body>")
+            + after_load(script) + "</script></body>")
 
 BODY = """
 <div id="box" style="position:relative"><input id="ask" type="text"><datalist id="own">
