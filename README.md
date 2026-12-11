@@ -79,7 +79,8 @@ channels with `nova member channel <service> <channel> --as <member admin>`. It 
 still undelivered past its channel's deadline (`outbox.<channel>` under `"organization"` in the overlay's `pack.json`).
 
 Tests: `pip install -e '.[dev]' && scripts/test-mongo.sh && python -m pytest -q` (the script starts the tests' MongoDB
-in Docker).
+in Docker). The whole suite runs on GitHub Actions on every pull request and push to main, so locally run only the tests
+a change touches.
 
 ## Customizing
 
