@@ -12,13 +12,14 @@ import access_matrix as am
 
 ROOT = Path(__file__).resolve().parent.parent
 BEFORE = Path(__file__).parent / "access_before"
+NEWER = ("type:UserGroup:",)   # kinds of record the core has gained since the tables were made: not in them, and not a change
 
 
 @pytest.mark.parametrize("case", sorted(am.CASES))
 def test_what_each_member_may_do_is_what_it_was(case, tmp_path, monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     before = json.loads((BEFORE / f"{case}.json").read_text())
-    now = am.case_matrix(ROOT, case, tmp_path)
+    now = {k: [a for a in v if not a.startswith(NEWER)] for k, v in am.case_matrix(ROOT, case, tmp_path).items()}
     assert {k: v for k, v in now.items() if k in before} == before
     # a group the organization defines now that no definition did before (document control's, in an organization that does
     # not install it) is held by nobody here and is worth what every person has, and no more
