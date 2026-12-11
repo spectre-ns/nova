@@ -675,3 +675,46 @@ def test_a_problem_names_its_state_and_its_work_by_title_not_by_id():
     assert any(p.startswith("state Open for review: work Decide: on_edge is the workflow's to work out") for p in said), said
     assert any(p.startswith("edge yes: automation Tell the physician: unknown key") for p in said), said
     assert not any("state open" in p or "work decide" in p or "automation tell" in p for p in said), said
+
+
+def _shape(start, states, edges):
+    """A workflow's shape as the strip reads it: ``states`` (id, tone), ``edges`` (id, from, to, whether it has a when)."""
+    return {"start": {"to": start}, "states": [{"id": i, "tone": t} for i, t in states],
+            "edges": [{"id": i, "from": f, "to": t, "do": [], **({"when": "x"} if w else {})} for i, f, t, w in edges]}
+
+
+def test_the_main_course_does_not_turn_aside_to_an_end_a_record_is_put_aside_at():
+    """A state whose ways on are all offered always, but whose first leads only to a side end (tone ended), goes on
+    by the first way that leads to a proper end, though that one has a ``when``; a state that has only side ends
+    keeps its first way, and a workflow with only side ends keeps every way (nova/states.py ``stage_path``)."""
+    from nova.states import stage_path
+    shape = _shape("received", [("received", "active"), ("sorting", "waiting"), ("repair", "attention"), ("scrapped", "ended"),
+                                ("returned", "done"), ("closed", "done")],
+                   [("sort", "received", "sorting", False), ("fix", "sorting", "repair", False), ("done", "sorting", "returned", True),
+                    ("scrap", "repair", "scrapped", False), ("scrap-it", "sorting", "scrapped", True),
+                    ("retry", "repair", "sorting", False), ("close", "returned", "closed", False)])
+    assert stage_path(shape) == ["received", "sorting", "returned", "closed"]         # not "repair", "scrapped"
+    assert stage_path(shape, "repair") == ["received", "sorting", "repair", "scrapped"]  # at repair, the only way on is where it goes
+    assert stage_path(shape, "scrapped") == ["received", "sorting", "scrapped"]
+    # the same, but no end that is not a side one: the first way on is the course, as the author wrote it
+    only = _shape("received", [("received", "active"), ("sorting", "waiting"), ("scrapped", "ended"), ("lost", "ended")],
+                  [("sort", "received", "sorting", False), ("scrap", "sorting", "scrapped", False), ("lose", "sorting", "lost", False)])
+    assert stage_path(only) == ["received", "sorting", "scrapped"]
+    # a way with no tone anywhere is as before: the first one that is always offered
+    plain = _shape("a", [("a", None), ("b", None), ("c", None)], [("ab", "a", "b", False), ("ac", "a", "c", True)])
+    assert stage_path(plain) == ["a", "b"]
+
+
+def test_the_sbir_proposal_s_strip_goes_through_submitted_to_the_agency_s_answer():
+    """The proposal's workflow strip passes Submitted (released) and ends at the agency's answer, not at Discarded
+    after Package to fix: its package's way back to the SME and its withdrawals are branches, not the course."""
+    import json
+    from pathlib import Path
+    from nova.states import compile_states, stage_path
+    doc = json.loads((Path(__file__).parent.parent / "overlays/openteams/workflows/openteams-sbir-proposal.json").read_text())
+    shape = compile_states(doc, [])[1]       # (the remarks the loader takes out first are its only problems)
+    course = stage_path(shape)
+    assert course == ["open", "to-keep", "sme-review", "review", "to-controller", "package-review", "package-sorting",
+                      "released", "selected"]
+    assert stage_path(shape, "package-fix")[-1] == "discarded" and "released" not in stage_path(shape, "package-fix")
+    assert stage_path(shape, "withdrawn-after")[-3:] == ["package-sorting", "released", "withdrawn-after"]

@@ -757,7 +757,9 @@ under the strip says what the record waits for, who holds it and when it is due.
 reads "Status · Stage" where the record is at it ("Draft · To keep or drop").
 
 Which stages and in what order is the workflow's **main course**: from the start state, each state's first listed edge
-that has no `when` and does not go back round a loop. Write the edge a record normally takes first. A record at a stop off
+that has no `when`, does not go back round a loop and does not lead only to a side end (a state with the tone `ended`:
+Discarded). Where every such edge leads only to side ends, the first edge with a `when` that leads on to a proper end is
+taken (a package sorted into Submitted). Write the edge a record normally takes first. A record at a stop off
 that course is drawn on its shortest path from the start and then continued by the same rule. View workflow draws the same
 stages (with the same names) above its map. A move is offered only where it can happen: a lifecycle move may carry a
 `check` with `must` and `message`, and a move it fails is not a button but is listed, with the reason, under "What you may
