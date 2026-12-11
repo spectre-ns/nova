@@ -18,8 +18,9 @@ NEWER = ("type:UserGroup:",)   # kinds of record the core has gained since the t
 @pytest.mark.parametrize("case", sorted(am.CASES))
 def test_what_each_member_may_do_is_what_it_was(case, tmp_path, monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    before = json.loads((BEFORE / f"{case}.json").read_text())
-    now = {k: [a for a in v if not a.startswith(NEWER)] for k, v in am.case_matrix(ROOT, case, tmp_path).items()}
+    left_out = lambda table: {k: [a for a in v if not a.startswith(NEWER)] for k, v in table.items()}  # noqa: E731
+    before = left_out(json.loads((BEFORE / f"{case}.json").read_text()))
+    now = left_out(am.case_matrix(ROOT, case, tmp_path))
     assert {k: v for k, v in now.items() if k in before} == before
     # a group the organization defines now that no definition did before (document control's, in an organization that does
     # not install it) is held by nobody here and is worth what every person has, and no more
