@@ -1,4 +1,4 @@
-"""Pages for any record of any type (a client, a controlled document, a CAPA), and for modules.
+"""Pages for any record of any type (a client, a controlled document, a job), and for modules.
 
 Nothing here knows a type: the page is drawn from the record type (its fields, lifecycle and signatures), and every
 read, write, move and signature goes through the hub, which checks it. The server adds no permissions.
@@ -562,7 +562,7 @@ class RecordPages:
 
     @staticmethod
     def _lower(label: str) -> str:
-        """Lower-case a label for a sentence, keeping acronyms (CAPA, SOP) as they are."""
+        """Lower-case a label for a sentence, keeping acronyms (SOP, PDF) as they are."""
         return schema.mid_sentence(label)
 
     @staticmethod

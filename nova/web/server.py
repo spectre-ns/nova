@@ -6150,7 +6150,7 @@ def schedule_text(sch: str) -> str:
 
 def cond_words(wf, src: str | None, types=None, step=None) -> str:
     """A step's condition as people read it ("when urgency is urgent"), never as code: inputs, step fields and the
-    record's fields by their labels, the record's state by the record ("the CAPA is not Draft"), a step's outcome as
+    record's fields by their labels, the record's state by the record ("the document is not Draft"), a step's outcome as
     the decision on it, and each value as its field says it (a state's name, a choice's label, an edge's label).
     ``types(id)``: a record type, for the run's record (``wf.record``) and, when ``step`` goes over a list of the
     record's references (``for_each = "{{record.documents}}"``), for each one's (``each_record``)."""

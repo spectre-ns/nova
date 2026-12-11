@@ -140,8 +140,8 @@ class Pack:
     byte_digest: str = ""            # the digest as it was taken before definitions were JSON: every file by its bytes
     skills_fn: object = None         # set by the hub: the skills the organization runs now (under change control)
     types_fn: object = None          # set by the hub: the record types the organization has now
-    requires: list = field(default_factory=list)  # modules this one builds on (a CAPA points at a controlled Document)
-    requires_version: dict = field(default_factory=dict)  # the least version of each it needs ("inventory>=6"): id → "6"
+    requires: list = field(default_factory=list)  # modules this one builds on (a type of its points at a Document)
+    requires_version: dict = field(default_factory=dict)  # the least version of each it needs ("dms>=24"): id → "24"
     extensions: dict = field(default_factory=dict)  # (kind, id) -> TOML that adds to another part's type or view
     portal: dict = field(default_factory=dict)      # [portal]: the online booking portal (``nova/portal.py``)
     models: dict = field(default_factory=dict)      # [[models.hosted]]: models off the premises, and who may use them
@@ -740,8 +740,8 @@ def _layer_doc(d: Path, kind: str) -> dict:
 
 
 def older_table_name(doc: dict, where: str) -> dict:
-    """An overlay written before the word changed says ``[practice]`` (and ``[practice.<module>]``, ``[[practice.qms.
-    review_figures]]``) where it now says ``[organization]``: the older name is read as the new one. Both in one file
+    """An overlay written before the word changed says ``[practice]`` (and ``[practice.<module>]`` with a
+    module's settings) where it now says ``[organization]``: the older name is read as the new one. Both in one file
     is refused, since which one holds the settings would be a guess."""
     if "practice" in doc:
         if "organization" in doc:
@@ -1536,13 +1536,13 @@ def module_reasons(pack: Pack, installed: list[str]) -> dict[str, list[tuple[str
 
 
 def needs_words(m: Pack) -> list[str]:
-    """What a module builds on, as its module.json says it: "dms", "inventory 6 or later"."""
+    """What a module builds on, as its module.json says it: "dms", "dms 24 or later"."""
     return [f"{r} {m.requires_version[r]} or later" if r in m.requires_version else r for r in m.requires]
 
 
 def too_old(m: Pack, versions: dict) -> list[str]:
     """Of what ``m`` builds on, those installed at a version older than it needs (``versions``: id → version), each
-    as "inventory 5 (needs 6 or later)"."""
+    as "dms 23 (needs 24 or later)"."""
     return [f"{r} {versions[r]} (needs {want} or later)" for r, want in m.requires_version.items()
             if r in versions and version_key(versions[r]) < version_key(want)]
 
