@@ -1,41 +1,23 @@
-"""A page drawn in headless Chrome with the app's own stylesheet, and what a script read from it: shared by the tests that
-measure layout (tests/test_page_tables.py, tests/test_table_columns_in_browser.py, tests/test_phone_layout_in_browser.py).
-Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
-import html
-import json
-import os
+"""A page drawn in headless Chrome with the app's own stylesheet and fonts, and what a script read from it: shared by the
+tests that measure layout (tests/test_page_tables.py, tests/test_table_columns_in_browser.py).
+Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py. The run is
+tests/chrome_helper.py's: where a Chrome is expected, one that does not run fails the test."""
 import re
-import subprocess
-import tempfile
 
-import pytest
-
-from nova.web import assets
+from chrome_helper import NO_FRAMES_JS, after_load, app_css, chrome_json
 
 
 def _measure(page: str, width: int, script: str) -> dict:
-    """The page drawn at ``width`` in headless Chrome with its own stylesheet; ``script`` returns what to read."""
-    from test_page_editor import _chrome
-    exe = _chrome()
-    if not exe:
-        pytest.skip("no headless Chrome here")
-    doc = re.sub(r'<link rel="stylesheet" href="/static/app.css">', lambda m: f"<style>{assets.CSS}</style>", page)
+    """The page drawn at ``width`` in headless Chrome with its own stylesheet and fonts; ``script`` returns what to read.
+
+    ``script`` runs once Nova's fonts have loaded, and once the page's own script has fitted what it fits at that size
+    (a table's width is fitted when the page resizes, which is asked for by a frame: headless Chrome may draw none, so a
+    frame here is a zero timer, and the fit is asked for again after the fonts, as a resize does)."""
+    doc = re.sub(r'<link rel="stylesheet" href="/static/app.css">', lambda m: f"<style>{app_css()}</style>", page)
     doc = re.sub(r"<script[^>]*src=[^>]*></script>", "", doc)
-    doc = doc.replace("</body>", "<pre id=out></pre><script>window.addEventListener('load', () => {"
-                      "document.getElementById('out').textContent = JSON.stringify((() => {" + script + "})());});</script></body>")
-    with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, "t.html")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(doc)
-        env = dict(os.environ)
-        if os.environ.get("NOVA_TEST_CHROME_LIBS"):
-            env["LD_LIBRARY_PATH"] = os.environ["NOVA_TEST_CHROME_LIBS"]
-        try:
-            ran = subprocess.run([exe, "--headless", "--disable-gpu", "--no-sandbox", f"--user-data-dir={tmp}/u",
-                                  f"--window-size={width},900", "--virtual-time-budget=5000", "--dump-dom",
-                                  "file://" + path], capture_output=True, text=True, timeout=90, env=env)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            pytest.skip(f"Chrome did not run: {exc}")
-    if ran.returncode != 0 or '<pre id="out">' not in ran.stdout:
-        pytest.skip("Chrome did not run: " + ran.stderr[-300:])
-    return json.loads(html.unescape(ran.stdout.split('<pre id="out">', 1)[1].split("</pre>", 1)[0]))
+    doc = doc.replace("<body>", "<body><script>" + NO_FRAMES_JS + "</script>", 1)
+    read = ("window.dispatchEvent(new Event('resize'));"  # what a window does once the fonts are in: the page fits itself again
+            "setTimeout(() => { const got = (() => {" + script + "})();"
+            "document.getElementById('out').textContent = JSON.stringify(got); }, 0);")
+    doc = doc.replace("</body>", "<pre id=out></pre><script>" + after_load(read) + "</script></body>")
+    return chrome_json(doc=doc, window=(width, 900), budget=5000)

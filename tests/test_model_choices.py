@@ -7,13 +7,11 @@ picked, and the change is the reviewed decision: a second policy owner approves 
 the test."""
 
 import json
-import os
 import re
-import subprocess
-import tempfile
 
 import pytest
 
+from chrome_helper import after_load, app_css, chrome_json
 from conftest import M
 from nova import models
 from nova.hub import Denied, Invalid
@@ -236,38 +234,14 @@ def test_asking_for_a_hosted_model_on_the_form_waits_for_a_second_policy_owner_a
 
 # ------------------------------------------------------------------------------------------------ in a browser
 def _chrome_page(page: str, script: str, shot: str | None = None, width: int = 900) -> dict:
-    """The page in headless Chrome with its own stylesheet and script; ``script`` returns what to read."""
-    from test_page_editor import _chrome
-    exe = _chrome()
-    if not exe:
-        pytest.skip("no headless Chrome here")
-    doc = re.sub(r'<link rel="stylesheet" href="/static/app.css">', lambda m: f"<style>{assets.CSS}</style>", page)
+    """The page in headless Chrome with its own stylesheet (and fonts) and script; ``script`` returns what to read."""
+    doc = re.sub(r'<link rel="stylesheet" href="/static/app.css">', lambda m: f"<style>{app_css()}</style>", page)
     doc = re.sub(r"<script[^>]*src=[^>]*></script>", "", doc)  # the page's script runs where the page ends
     doc = doc.replace("</body>", "<pre id=out></pre><script>" + assets.JS.replace("</script", "<\\/script") +
-                      "</script><script>window.addEventListener('load', () => {"
-                      "document.getElementById('out').textContent = JSON.stringify((() => {" + script + "})());});"
-                      "</script></body>")
-    with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, "t.html")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(doc)
-        env = dict(os.environ)
-        if os.environ.get("NOVA_TEST_CHROME_LIBS"):
-            env["LD_LIBRARY_PATH"] = os.environ["NOVA_TEST_CHROME_LIBS"]
-        args = [exe, "--headless", "--disable-gpu", "--no-sandbox", f"--user-data-dir={tmp}/u",
-                f"--window-size={width},1100", "--virtual-time-budget=5000"]
-        try:
-            if shot:
-                subprocess.run(args + [f"--screenshot={shot}", "file://" + path], capture_output=True, timeout=90,
-                               env=env)
-            ran = subprocess.run(args + ["--dump-dom", "file://" + path], capture_output=True, text=True, timeout=90,
-                                 env=env)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            pytest.skip(f"Chrome did not run: {exc}")
-    if ran.returncode != 0 or '<pre id="out">' not in ran.stdout:
-        pytest.skip("Chrome did not run: " + ran.stderr[-300:])
-    import html
-    return json.loads(html.unescape(ran.stdout.split('<pre id="out">', 1)[1].split("</pre>", 1)[0]))
+                      "</script><script>" + after_load(
+                          "document.getElementById('out').textContent = JSON.stringify((() => {" + script + "})());")
+                      + "</script></body>")
+    return chrome_json(doc=doc, window=(width, 1100), budget=5000, shot=shot)
 
 
 READ = """

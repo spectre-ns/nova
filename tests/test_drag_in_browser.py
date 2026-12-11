@@ -5,23 +5,18 @@ answers it) and sent to the real endpoint, so what the drop asks for is what the
 
 Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
 
-import html as htmllib
-import json
-import os
 import re
-import subprocess
-import tempfile
 import urllib.parse
 
 import pytest
 
+from chrome_helper import NO_FRAMES_JS, after_load, app_css, chrome_json
 from conftest import UNTIL_JS, M
 from nova import views as viewmod
 from nova.web import assets
 from nova.web.server import App
 from test_manual_order import (_order, _parcels, _reader, _types, _versions, _view, _writes)  # noqa: F401
 from test_web import call, server, token  # noqa: F401 - server is a fixture
-from test_page_editor import _chrome
 
 JOB = '''id = "Job"
 key = "JOB"
@@ -58,7 +53,6 @@ to = "todo"
 # what the page records of a drag: the posts it makes, never answered
 CATCH = UNTIL_JS + """
 const out = {}, posted = [];
-window.requestAnimationFrame = (f) => setTimeout(f, 0);  // headless Chrome draws no frames: the script's rAF runs now
 window.fetch = (url, opts) => { posted.push({ url: String(url), body: String(opts.body) }); return new Promise(() => {}); };
 const rect = (n) => n.getBoundingClientRect();
 const say = () => { out.posted = posted; document.getElementById("out").textContent = JSON.stringify(out); };
@@ -78,30 +72,10 @@ const drag = (card, target, y, then) => {   // dragstart on the card, then drop 
 
 def _in_chrome(fragment: str, script: str) -> dict:
     """The page ``fragment`` with the real script, then ``script`` (which says ``out`` into the page); what it said."""
-    exe = _chrome()
-    if not exe:
-        pytest.skip("no headless Chrome here")
-    doc = ("<!doctype html><meta charset=utf-8><style>" + assets.CSS + "</style><body><main>" + fragment
-           + "<pre id=out></pre></main><script>" + assets.JS.replace("</script", "<\\/script")
-           + "</script><script>window.addEventListener('load', () => {" + CATCH + script + "});</script></body>")
-    with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, "t.html")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(doc)
-        env = dict(os.environ)
-        if os.environ.get("NOVA_TEST_CHROME_LIBS"):
-            env["LD_LIBRARY_PATH"] = os.environ["NOVA_TEST_CHROME_LIBS"]
-        try:
-            ran = subprocess.run([exe, "--headless", "--disable-gpu", "--no-sandbox", f"--user-data-dir={tmp}/u",
-                                  "--window-size=1200,1600", "--virtual-time-budget=4000", "--dump-dom",
-                                  "file://" + path], capture_output=True, text=True, timeout=60, env=env)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            pytest.skip(f"Chrome did not run: {exc}")
-    if ran.returncode != 0 or '<pre id="out">' not in ran.stdout:
-        pytest.skip("Chrome did not run: " + ran.stderr[-300:])
-    got = json.loads(htmllib.unescape(ran.stdout.split('<pre id="out">', 1)[1].split("</pre>", 1)[0]))
-    assert "error" not in got, got["error"]
-    return got
+    doc = ("<!doctype html><meta charset=utf-8><style>" + app_css() + "</style><body><main>" + fragment
+           + "<pre id=out></pre></main><script>" + NO_FRAMES_JS + "</script><script>" + assets.JS.replace("</script", "<\\/script")
+           + "</script><script>" + after_load(CATCH + script) + "</script></body>")
+    return chrome_json(doc=doc, window=(1200, 1600), budget=4000, timeout=60)
 
 
 def _form(post: dict) -> dict:

@@ -1070,19 +1070,12 @@ def test_the_portals_colours_follow_the_theme():
 
 
 def _laid_out(page: str, width: int) -> dict:
-    """A portal page as a headless Chrome lays it out ``width`` pixels wide, with the portal's own styles: each
-    button's words, whether they are inside the button and on how many lines, and whether the page is wider than the
+    """A portal page as a headless Chrome lays it out ``width`` pixels wide, with the portal's own styles and Nova's fonts:
+    each button's words, whether they are inside the button and on how many lines, and whether the page is wider than the
     window. Skipped without Chrome."""
-    import os
-    import subprocess
-    import tempfile
-    from nova.web.assets import CSS
+    from chrome_helper import after_load, app_css, chrome_json
     from nova.web.portal_app import PORTAL_CSS
-    from test_page_editor import _chrome
-    exe = _chrome()
-    if not exe:
-        pytest.skip("no headless Chrome here")
-    probe = """<pre id="out"></pre><script>
+    probe = """<pre id="out"></pre><script>""" + after_load("""
     const buttons = [...document.querySelectorAll(".btn")].map((b) => {
       const r = document.createRange(); r.selectNodeContents(b);
       const t = r.getBoundingClientRect(), o = b.getBoundingClientRect();
@@ -1091,24 +1084,10 @@ def _laid_out(page: str, width: int) -> dict:
     });
     document.getElementById("out").textContent = JSON.stringify(
       {buttons, wide: document.documentElement.scrollWidth > window.innerWidth});
-    </script>"""
-    page = page.replace('<link rel="stylesheet" href="/static/portal.css">', f"<style>{CSS}{PORTAL_CSS}</style>")
+    """) + "</script>"
+    page = page.replace('<link rel="stylesheet" href="/static/portal.css">', f"<style>{app_css()}{PORTAL_CSS}</style>")
     page = page.replace("</body>", probe + "</body>")
-    with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, "p.html")
-        Path(path).write_text(page, encoding="utf-8")
-        env = dict(os.environ)
-        if os.environ.get("NOVA_TEST_CHROME_LIBS"):
-            env["LD_LIBRARY_PATH"] = os.environ["NOVA_TEST_CHROME_LIBS"]
-        try:
-            out = subprocess.run([exe, "--headless", "--disable-gpu", "--no-sandbox", f"--user-data-dir={tmp}/u",
-                                  f"--window-size={width},900", "--dump-dom", "file://" + path],
-                                 capture_output=True, text=True, timeout=60, env=env)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            pytest.skip(f"Chrome did not run: {exc}")
-    if out.returncode != 0 or '<pre id="out">' not in out.stdout:
-        pytest.skip("Chrome did not run: " + out.stderr[-300:])
-    return json.loads(html.unescape(out.stdout.split('<pre id="out">', 1)[1].split("</pre>", 1)[0]))
+    return chrome_json(doc=page, window=(width, 900), budget=5000, timeout=60)
 
 
 def test_a_buttons_words_wrap_inside_it_and_never_run_out_of_both_ends(hub):

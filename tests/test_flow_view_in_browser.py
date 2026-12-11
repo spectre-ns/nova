@@ -16,6 +16,7 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
+from chrome_helper import NO_FRAMES_JS, after_load, app_css
 from conftest import UNTIL_JS, run_served_page as _run
 from nova.web import assets
 from nova.web.server import App, make_handler
@@ -157,12 +158,12 @@ def served(hub, path, script, width, height, propose=None):
     finally:
         httpd.shutdown()
         httpd.server_close()
-    page = page.replace('<link rel="stylesheet" href="/static/app.css">', "<style>" + assets.CSS + "</style>")
+    page = page.replace('<link rel="stylesheet" href="/static/app.css">', "<style>" + app_css() + "</style>")
     page = page.replace('<script src="/static/app.js" defer></script>', "")
     out = ("<pre id=out></pre><script>const out = {}; window.onerror = (m, u, l) => { out.error = String(m) + ' @' + l;"
-           " document.getElementById('out').textContent = JSON.stringify(out); };</script>"
+           " document.getElementById('out').textContent = JSON.stringify(out); };" + NO_FRAMES_JS + "</script>"
            "<script>" + assets.JS.replace("</script", "<\\/script") + "</script>"
-           "<script>window.addEventListener('load', () => {" + script + "});</script></body>")
+           "<script>" + after_load(script) + "</script></body>")
     return _run(page.replace("</body>", out), width, height, path)
 
 

@@ -3,17 +3,11 @@ typed nothing into closes silently; a refusal that holds their typing, and typin
 
 Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
 
-import html as htmllib
 import json
-import os
-import subprocess
-import tempfile
 
-import pytest
-
+from chrome_helper import chrome_json
 from conftest import UNTIL_JS
 from nova.web import assets
-from test_page_editor import _chrome
 
 FORM = ('<main><h1>Move</h1><div data-modal-body><form method="post" action="/move">{alert}'
         '<textarea name="note">{note}</textarea></form></div></main>')
@@ -63,31 +57,10 @@ const say = () => { document.getElementById("out").textContent = JSON.stringify(
 
 
 def test_discard_question_only_when_something_was_typed():
-    exe = _chrome()
-    if not exe:
-        pytest.skip("no headless Chrome here")
     doc = ("<!doctype html><meta charset=utf-8><body><a id=go href='/move' data-modal>Move</a><pre id=out></pre><script>"
            + assets.JS.replace("</script", "<\\/script") + "</script><script>window.addEventListener('load', () => {"
            + SCRIPT + "});</script></body>")
-    with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, "t.html")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(doc)
-        env = dict(os.environ)
-        if os.environ.get("NOVA_TEST_CHROME_LIBS"):
-            env["LD_LIBRARY_PATH"] = os.environ["NOVA_TEST_CHROME_LIBS"]
-        try:
-            ran = subprocess.run([exe, "--headless", "--disable-gpu", "--no-sandbox", f"--user-data-dir={tmp}/u",
-                                  "--virtual-time-budget=300000", "--dump-dom", "file://" + path],
-                                 capture_output=True, text=True, timeout=60, env=env)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            pytest.skip(f"Chrome did not run: {exc}")
-    if ran.returncode != 0 or '<pre id="out">' not in ran.stdout:
-        pytest.skip("Chrome did not run: " + ran.stderr[-300:])
-    said = htmllib.unescape(ran.stdout.split('<pre id="out">', 1)[1].split("</pre>", 1)[0])
-    assert said.strip(), "the page said nothing before Chrome dumped it; Chrome's stderr ended: " + ran.stderr[-500:]
-    got = json.loads(said)
-    assert "error" not in got, got["error"]
+    got = chrome_json(doc=doc, budget=300000, timeout=60)
     assert got["refusedUntyped"] == 0
     assert got["refusedTyped"] == 1
     assert got["typedOnly"] == 1

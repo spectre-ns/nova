@@ -10,6 +10,7 @@ import urllib.parse
 
 import pytest
 
+from chrome_helper import chrome_json
 from conftest import M
 from nova import views as viewmod
 from nova.web.server import App
@@ -166,14 +167,7 @@ def test_in_a_browser_a_drag_to_an_edge_s_column_opens_its_dialog_cancelling_lea
     """Real headless Chrome, the board's own script: dragging a card to the column an edge reaches opens that edge's
     dialog (the answer dialog of the record page, with the person to pick); the card has not moved; cancelling leaves
     it where it was; submitting posts the dialog's form (to the step's complete, back to the board)."""
-    import os
-    import subprocess
-    import tempfile
-    from test_page_editor import _chrome
     from nova.web import assets
-    exe = _chrome()
-    if not exe:
-        pytest.skip("no headless Chrome here")
     hub = chores
     ref = _chore(hub)
     page = _board(hub)
@@ -233,22 +227,7 @@ def test_in_a_browser_a_drag_to_an_edge_s_column_opens_its_dialog_cancelling_lea
     doc = ("<!doctype html><meta charset=utf-8><body><main>" + page + "<pre id=out></pre></main><script>"
            + assets.JS.replace("</script", "<\\/script") + "</script><script>window.addEventListener('load', () => {" + script
            + "});</script></body>")
-    with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, "t.html")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(doc)
-        env = dict(os.environ)
-        if os.environ.get("NOVA_TEST_CHROME_LIBS"):
-            env["LD_LIBRARY_PATH"] = os.environ["NOVA_TEST_CHROME_LIBS"]
-        try:
-            ran = subprocess.run([exe, "--headless", "--disable-gpu", "--no-sandbox", f"--user-data-dir={tmp}/u",
-                                  "--virtual-time-budget=300000", "--dump-dom", "file://" + path],
-                                 capture_output=True, text=True, timeout=90, env=env)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            pytest.skip(f"Chrome did not run: {exc}")
-    if ran.returncode != 0 or '<pre id="out">' not in ran.stdout:
-        pytest.skip("Chrome did not run: " + ran.stderr[-300:])
-    got = json.loads(html.unescape(ran.stdout.split('<pre id="out">', 1)[1].split("</pre>", 1)[0]))
+    got = chrome_json(doc=doc, budget=300000)
     iid = href.split("/")[2]
     assert got == [True, False,  # the edge's column may be dropped on, the one no edge reaches may not
                    True, "waiting", [href], True,  # its dialog is open, the person is to be picked, the card has not moved

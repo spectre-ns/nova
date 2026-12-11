@@ -715,17 +715,10 @@ const until = (fn, what, tries = 3000) => new Promise((go, no) => {
 def run_served_page(doc: str, width: int, height: int, path: str = "/") -> dict:
     """The page ``doc`` served at ``path`` on a local port (so the script's history calls work as on the real site),
     dumped by headless Chrome after its script has written the result as JSON into ``<pre id="out">``."""
-    import html as htmllib
-    import json
-    import subprocess
-    import tempfile
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-    from test_page_editor import _chrome
-    exe = _chrome()
-    if not exe:
-        pytest.skip("no headless Chrome here")
+    from chrome_helper import chrome_json
 
     class One(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
@@ -740,33 +733,10 @@ def run_served_page(doc: str, width: int, height: int, path: str = "/") -> dict:
     server = ThreadingHTTPServer(("127.0.0.1", 0), One)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        with tempfile.TemporaryDirectory() as tmp:
-            env = dict(os.environ)
-            if os.environ.get("NOVA_TEST_CHROME_LIBS"):
-                env["LD_LIBRARY_PATH"] = os.environ["NOVA_TEST_CHROME_LIBS"]
-            # on a loaded machine (the whole suite in shards) Chrome may dump the page before its script has written
-            # what it saw: an empty result is run again, up to three times; a script that fails still says so
-            for attempt in range(3):
-                try:
-                    ran = subprocess.run([exe, "--headless", "--disable-gpu", "--no-sandbox",
-                                          f"--user-data-dir={tmp}/u{attempt}", f"--window-size={width},{height}",
-                                          f"--virtual-time-budget={8000 * (attempt + 1)}", "--dump-dom",
-                                          f"http://127.0.0.1:{server.server_port}{path}"],
-                                         capture_output=True, text=True, timeout=90, env=env)
-                except (OSError, subprocess.TimeoutExpired) as exc:
-                    pytest.skip(f"Chrome did not run: {exc}")
-                if ran.returncode != 0 or '<pre id="out">' not in ran.stdout:
-                    pytest.skip("Chrome did not run: " + ran.stderr[-300:])
-                said = htmllib.unescape(ran.stdout.split('<pre id="out">', 1)[1].split("</pre>", 1)[0])
-                if said.strip():
-                    break
+        return chrome_json(url=f"http://127.0.0.1:{server.server_port}{path}", window=(width, height), budget=24000)
     finally:
         server.shutdown()
         server.server_close()
-    assert said.strip(), "the page's script wrote nothing in three runs"
-    got = json.loads(said)
-    assert "error" not in got, got["error"]
-    return got
 
 
 def M(hub, mid):
