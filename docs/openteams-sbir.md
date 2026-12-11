@@ -3,7 +3,7 @@
 The openteams overlay (`overlays/openteams`) is for now document control, its SBIR work and the agencies the topics come from, and nothing else. It runs its SBIR work itself, on top of the document control module: it checks the US
 government's open SBIR and STTR solicitations once a month, has an analyst agent measure each new topic against what the
 company has already done, and walks the topics a person picks through proposal, review and submission to the agency's
-answer. It is the overlay's own: its types, workflows, skills, views, roles, access class and code are files of the overlay
+answer. It is the overlay's own: its types, workflows, skills, views, groups, scheme and code are files of the overlay
 (`types/`, `workflows/`, `skills/`, `views/`, `scripts/`, `pack.json`), not a module's, and the overlay requires document control (`dms`)
 and nothing else for it. Another organization that wants the same copies the files into its own overlay and changes the
 settings. The code is the overlay's `scripts/sbir_*.py`, held to the same review as a module's (docs/overlays.md, "Code of
@@ -19,8 +19,8 @@ its own: `scripts/`"); the three `openteams-sbir-` workflows are the organizatio
 | `openteams-sbir-monthly` | The clock opens the month's batch on the first (a lead may also start it by hand; a second batch in a month is refused, in words) |
 | `openteams-sbir-batch` | Collecting, the analyst's review written into the batch's Word file, the lead keeping it, the lead assigning the topics in the table of its Word file and accepting the batch (a proposal for each assigned topic) or rejecting it |
 | `openteams-sbir-proposal` | The analyst's application draft written into the proposal's Word file, the SME keeping it, SME review, management review (send back with a note that becomes a comment, or submit it: the portal's confirmation and the document controller who approves its package), the package taken for review and released, the agency's answer, withdrawal |
-| `sbir-lead`, `sbir-manager`, `sbir-sme` | The people's roles. They reach the private SBIR space (below: the space lists the four SBIR roles itself, so no other private space is open to them) and read and write the class `sbir` (the agencies); give them to people only. The lead and each SME also need `document-author` to write on a batch or a proposal |
-| `sbir-analyst`, `openteams-sbir-review`, `openteams-sbir-application` | The agent's role and skills. The role reaches the private SBIR space so the analyst can do its batch and proposal work, and may read SBIR batches and proposals as company documents |
+| `sbir-lead`, `sbir-manager`, `sbir-sme` | The people's groups. They reach the private SBIR space (below: the space lists the four SBIR groups itself, so no other private space is open to them) and may view, create, edit, delete and move the records of the scheme `sbir` (the agencies); put people only in them. The lead and each SME also need `document-author` to write on a batch or a proposal |
+| `sbir-analyst`, `openteams-sbir-review`, `openteams-sbir-application` | The agent's group and skills. The group reaches the private SBIR space so the analyst can do its batch and proposal work, and may read SBIR batches and proposals as company documents |
 | `openteams-sbir-batches`, `openteams-sbir-proposals` | The views of each |
 | Agency (`Agency`, key `AGY`), a kind of the core's `Subject` | The agency a solicitation comes from (name; code: DOE, NSF, NASA), the one thing the organization's work is about, as every organization names one. The demo makes one for each code `organization.sbir.agencies` lists, and a proposal links to its agency (`agency_record`) when its topic's agency matches one by name or code, and leaves it blank when none does |
 
@@ -92,8 +92,8 @@ Withdrawing a proposal, from the SME's review on, withdraws its package too (`dm
 prepare it, or a controller's approval of it after submission, is closed, so nobody is left with work on a withdrawn proposal. A
 package already released is left as it is, and the proposal's history says so under the withdrawal.
 
-The SBIR space is private, and lists the four SBIR roles itself (`reach_roles`, filled in with them when the space is made, found with none, or upgraded from a version that listed none; a document controller's change to the list is kept, and the monthly collection never puts it back): no other private space is open to them, so a Quality space kept to two people stays theirs. Only the lead, the managers, the SMEs and the analyst agent reach it and everything in it (its folders,
-batches and proposals); reading and writing still need the document grants (`documents`), so a person who holds none of the SBIR roles
+The SBIR space is private, and lists the four SBIR groups itself (`reach_roles`, which names groups, filled in with them when the space is made, found with none, or upgraded from a version that listed none; a document controller's change to the list is kept, and the monthly collection never puts it back): no other private space is open to them, so a Quality space kept to two people stays theirs. Only the lead, the managers, the SMEs and the analyst agent reach it and everything in it (its folders,
+batches and proposals); reading and writing still need the document grants (`documents`), so a person who is in none of the SBIR groups
 sees neither the space, nor a batch, nor a proposal, nor a mention of them in a tree, a search, a title link or by key. A document
 controller who holds no SBIR role cannot release the space's packages. The analyst may read SBIR batches and proposals as company documents.
 
@@ -123,16 +123,16 @@ controller who holds no SBIR role cannot release the space's packages. The analy
 }
 ```
 
-- `name` begins each batch's title; `space` is the private document space (name or key) that holds each month's batch, its proposals and their packages (SBIR Documents), and `templates_space` the private space the SBIR templates are kept in (SBIR Templates, with the same SBIR roles); each is made when it is not there.
+- `name` begins each batch's title; `space` is the private document space (name or key) that holds each month's batch, its proposals and their packages (SBIR Documents), and `templates_space` the private space the SBIR templates are kept in (SBIR Templates, with the same SBIR groups); each is made when it is not there.
 - **In the browser.** The overlay declares these keys' schema (`settings` in its pack.json, core 1.31): under Settings, **SBIR work** shows
   `name`, `lead`, `space`, `templates_space` (Template space), the names of a month's three folders (`topics_folder`, `proposals_folder`, `submissions_folder`; Topics,
   Proposals and Submissions when left empty) and the titles of the two Word templates (`summary_template`, `proposal_template`; the defaults
   above when left empty), and a policy owner proposes a change that another approves. The rest of the table (the API,
   keywords, programs, the number of topics) stays as the overlay writes it. A folder already made keeps its name: the new name is
   used for the folders of the months that follow. Nothing of these is fixed in the overlay's scripts: the scripts read the settings, and
-  the words above are only what is used when a setting is left empty (the lead is then the one person who holds the lead role; with
+  the words above are only what is used when a setting is left empty (the lead is then the one person in the lead group; with
   several, the first by id). The demo makes, and the stand-in files into, the spaces the settings name, never a second one.
-- The roles `sbir-lead`, `sbir-manager` and `sbir-sme` are **people only** (`"people_only": true`): an agent or a service is refused them.
+- The groups `sbir-lead`, `sbir-manager` and `sbir-sme` are **people only** (`"people_only": true`): an agent or a service is refused them.
 - The batch has no document package. Each proposal's package is made by the start edge of `openteams-sbir-proposal`, which runs
   `openteams.sbir-make-package`: the document control module's `dms.make-package` into the month's `Submissions` folder from the template
   "SBIR submission template", held by its SME (with none, whoever started the run), with every field required and the fields Nova knows
@@ -268,9 +268,9 @@ Nothing of these documents reaches a web search: the analyst has `fetch` only (n
 internet tool, and the people's steps name no sources. The month's topics are public text; the company's words stay inside
 Nova. A fresh demo has no controlled documents (they are the organization's own files, never a demo's): the analyst finds none,
 rates every topic weak and says so in gaps. In the demo, Priya and Ethan hold `document-author` and `document-controller` (the
-policy owners hold neither, as the roles are privileged), so one writes a document and the other approves it. The other SMEs
-(Chloe, Hannah and Noah) hold `document-author` too: each keeps the document package made for their proposal, and the package's
-keeping of it needs that role (owner decision 2026-12-10). The role
+policy owners hold neither, as the groups are privileged), so one writes a document and the other approves it. The other SMEs
+(Chloe, Hannah and Noah) are in `document-author` too: each keeps the document package made for their proposal, and the package's
+keeping of it needs that group (owner decision 2026-12-10). The role
 stays apart from `sbir-sme`: people hold both.
 
 ## Assigning the topics, and from a proposal to the answer
