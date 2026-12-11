@@ -132,7 +132,7 @@ def test_a_new_form_starts_with_what_its_fields_say_and_a_form_shown_again_keeps
     form = call(server, "GET", "/records/Ticket/new", token(hub, "amara"))[1]
     assert re.search(rf'<input type="date" name="due"[^>]*value="{today}"', form), form[form.find('name="due"') - 80:][:300]
     assert re.search(rf'<input type="datetime-local" name="seen_at"[^>]*value="{today}T\d\d:\d\d"', form)
-    assert re.search(r'<select name="urgent"[^>]*><option value="">Not recorded</option><option value="true" selected>Yes',
+    assert re.search(r'<select name="urgent"[^>]*><option value="">Not set</option><option value="true" selected>Yes',
                      form)
     # refused (no title): what was typed stays, the cleared date stays cleared
     code, again = call(server, "POST", "/records/Ticket", token(hub, "amara"),

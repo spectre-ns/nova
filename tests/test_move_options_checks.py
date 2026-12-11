@@ -59,5 +59,5 @@ def test_a_move_its_workflow_makes_along_one_edge_to_one_of_several_states_is_li
     assert edges.count("did") == 2                                    # two moves of the type, for the one edge
     got = options(hub, "liam", ref)                                   # amara has the work: he may not do it
     assert [o["t"]["to"] for o in got] == ["checking"]       # not "finished" as well: it is the same edge's
-    assert got[0]["why"] == "Amara Okafor holds 'Do it'"
+    assert got[0]["why"] == "'Do it' is assigned to Amara Okafor"
     assert [m["to"] for m in hub.transition_screen(M(hub, "liam"), ref)["may_not"]] == ["checking"]

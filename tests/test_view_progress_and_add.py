@@ -94,8 +94,8 @@ def test_a_progress_that_is_not_a_table_of_its_words_is_refused_in_words():
         one, wrong = _timeline(progress=bad)
         assert wrong and one["progress"] is None, bad  # nothing is kept of a progress that was refused
     _, wrong = _timeline(progress="done")
-    assert wrong == ["widget 1: progress is a table: type, via, done and where (progress = { type = \"Task\", via = "
-                     "\"project\", done = \"record.status == 'done'\" })"]
+    assert wrong == ["widget 1: progress is an object: type, via, done and where (\"progress\": { \"type\": \"Task\", "
+                     "\"via\": \"project\", \"done\": \"record.status == 'done'\" })"]
     _, wrong = _timeline(progress={**GOOD, "colour": "red"})
     assert wrong == ["widget 1: progress: it has no key 'colour' (its keys: type, via, done, where)"]
     _, wrong = _timeline(progress={})
@@ -124,7 +124,7 @@ def test_add_and_empty_are_words_a_widget_says_and_add_needs_the_field_that_name
     assert wrong == [] and one["add"] == "Chore" and one["empty"] == " Nothing yet. "
     assert _widget(**base)[0]["add"] is None and _widget(**base)[0]["empty"] is None
     _, wrong = _widget(**base, add=3)
-    assert wrong == ["widget 1: add is the record type it offers to add (add = \"Task\")"]
+    assert wrong == ["widget 1: add is the record type it offers to add (\"add\": \"Task\")"]
     _, wrong = _widget(kind="table", type="Chore", add="Chore")
     assert wrong == ["widget 1: add is for a widget of records with via: the new record's via field names the record "
                      "the view is of"]

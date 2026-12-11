@@ -135,13 +135,13 @@ def test_an_upload_the_portal_s_member_may_not_write_or_whose_type_reads_nothing
               else g for r, g in school.pack.grants.items()}
     narrowed = dataclasses.replace(school.pack, grants=grants)
     problems = check_config(narrowed)
-    assert any("uploads.certificates.type: sail-portal may not write sail-papers (a Certificate's data class)" in p
+    assert any("uploads.certificates.type: sail-portal may not write sail-papers (a Certificate's access class)" in p
                for p in problems), problems
     # a type that names no workflow takes nothing in: nothing a person sends may lie unread
     doc = json.loads(school.pack.type_sources["Certificate"])
     del doc["workflow"]
     bare = dataclasses.replace(school.pack, type_sources={**school.pack.type_sources, "Certificate": json.dumps(doc)})
-    assert any("Certificate names no workflow (workflow = { id = ... }) to take in what is sent" in p
+    assert any("Certificate names no workflow (\"workflow\": { \"id\": ... }) to take in what is sent" in p
                for p in check_config(bare))
     # a value that puts the record out of its workflow's ``when`` is well formed, but this hub's Certificate starts nothing
     pack = with_portal(school, lambda p: p["uploads"]["certificates"].update(values={"status": "filed", "source": "portal"}))

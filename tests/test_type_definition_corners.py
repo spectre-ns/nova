@@ -53,7 +53,7 @@ def test_the_kinds_a_page_offers_to_add_are_a_list_of_types_under_a_condition_ov
     assert rt.doc["adds"] == ["Page", "Procedure"] and rt.doc["adds_when"] == "record.status != 'done'"
     for bad in ('adds = "Page"\n', 'adds = ["Page", ""]\n', "adds = [3]\n"):
         assert problems(HEAD + bad + fields_) == [
-            'adds: a list of record type ids, as in adds = ["Page", "Procedure"]: the kinds its page offers to add under '
+            'adds: a list of record type ids, as in "adds": ["Page", "Procedure"]: the kinds its page offers to add under '
             'a record first, in this order']
     said = ("adds_when: a condition over the record, as in adds_when = \"record.status != 'done'\": its page offers to "
             "add under it only while it holds")
@@ -257,5 +257,5 @@ def test_a_type_a_packet_covers_stays_part_of_it_when_it_is_changed_and_is_refus
     _type(hub, ENTRY.replace('[[field]]\nname = "amount"', '[[field]]\nname = "note"\n[[field]]\nname = "amount"'), "Entry")
     assert hub.record_type("Entry").field("note") is not None  # changed, and still part of the packet
     loose = ENTRY.replace('part_of = "packet"\n', "").replace("required = true\n", "")
-    assert _refused(hub, loose) == ['part_of: Packet covers it (covers = ["Entry"]): it stays part of a packet']
+    assert _refused(hub, loose) == ['part_of: Packet covers it ("covers": ["Entry"]): it stays part of a packet']
     assert hub.record_type("Entry").part_of["target"] == ["Packet"] and amara
