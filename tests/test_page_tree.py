@@ -1,6 +1,6 @@
-"""Types under the core's ``Page`` share one tree, whatever their data class: the tree, a record's children and
+"""Types under the core's ``Page`` share one tree, whatever their scheme: the tree, a record's children and
 ancestors, the navigator, ``[[Title]]`` links, searches and counts run across the kinds, and a reader who lacks a kind's
-data class finds that kind nowhere (no row, no gap, no count, no link).
+scheme finds that kind nowhere (no row, no gap, no count, no link).
 
 Two kinds of page on the neutral organization (a boatyard): a Notice, in the berths class, and a Bulletin, in the yard-work
 class. Bo reads both; the berth holders' portal reads yard work only."""
@@ -18,7 +18,7 @@ NOTICE = '''
 id = "Notice"
 extends = "Page"
 key = "NTC"
-data_class = "berths"
+scheme = "berths"
 label = "Notice"
 plural = "Notices"
 [navigator]
@@ -48,7 +48,7 @@ BULLETIN = '''
 id = "Bulletin"
 extends = "Page"
 key = "BUL"
-data_class = "yardwork"
+scheme = "yardwork"
 label = "Bulletin"
 plural = "Bulletins"
 [navigator]
@@ -207,7 +207,8 @@ def test_a_link_is_shown_only_to_a_reader_of_its_target_in_the_text_and_the_link
     assert app.api_link_suggest({"me": portal, "query": {"type": "Bulletin", "q": "handbook"}})["records"] == []
     # and the bulletin is offered, by its title, to a notice's text
     got = app.api_link_suggest({"me": bo, "query": {"type": "Notice", "q": "haul-out"}})["records"]
-    assert [(r["target"], r["words"]) for r in got] == [("Haul-out schedule", "Haul-out schedule")]
+    # a group's page is a page too (everyone may read it): Dock office's own words say haul-outs, so it is offered as well
+    assert [(r["target"], r["words"]) for r in got] == [("Haul-out schedule", "Haul-out schedule"), ("GRO-1", "Dock office")]
     got = app.api_link_suggest({"me": portal, "query": {"type": "Notice", "q": "haul-out"}})["records"]
     assert [r["target"] for r in got] == ["Haul-out schedule"]
 
