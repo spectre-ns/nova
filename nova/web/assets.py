@@ -754,6 +754,11 @@ button.danger:hover,.btn.danger:hover{background:var(--danger-hover);color:var(-
 button.danger-subtle,.btn.danger-subtle{background:transparent;color:var(--danger-fg);box-shadow:inset 0 0 0 1px var(--danger)}
 button.danger-subtle:hover,.btn.danger-subtle:hover{background:var(--danger-bg);color:var(--danger-fg)}
 button:disabled,.btn[aria-disabled=true]{background:var(--disabled-bg);color:var(--disabled-fg);cursor:not-allowed}
+/* a disabled button stays dull under the pointer (the pressed button is the one under it: .primary:hover would light it again) */
+button:disabled:hover,button:disabled:active,.btn[aria-disabled=true]:hover,.btn[aria-disabled=true]:active{background:var(--disabled-bg);color:var(--disabled-fg)}
+button:disabled[aria-busy=true]{cursor:progress}
+/* while a record's document is saved before a move (saveBeforeMove), the other moves on the page are dull too and cannot be pressed */
+html[data-saving-first] :is(.wfs-do,.wfs-more,.wfs-act) :is(.btn,button){background:var(--disabled-bg);color:var(--disabled-fg);box-shadow:none;pointer-events:none;cursor:progress}
 /* neutral buttons carry a hairline edge so they read as controls; filled, subtle and disabled ones do not */
 button:not([class]),button.secondary,.btn{box-shadow:inset 0 0 0 1px var(--control-border)}
 button.primary,.btn.primary,button.create,.btn.create,button.danger,.btn.danger,button.subtle,.btn.subtle,button.link,
@@ -4113,11 +4118,13 @@ function saveBeforeMove() {
     let timer = 0, polling = 0, over = false, watching = false;
     // while the save is asked for: the pressed button is off and says so in words next to it; both go back at the end
     const saying = el("span", { class: "muted", role: "status", "data-saving-first": "" }, " Saving the document first\u2026");
-    if (submitter) { submitter.disabled = true; submitter.after(saying); } else form.append(saying);
+    if (submitter) { submitter.disabled = true; submitter.setAttribute("aria-busy", "true"); submitter.after(saying); } else form.append(saying);
+    document.documentElement.setAttribute("data-saving-first", "");   // the page's other moves look off too
     const end = () => {
       busy = false; over = true; clearTimeout(timer); clearTimeout(polling); window.removeEventListener("message", heard);
       form.removeAttribute("aria-busy");
-      if (submitter) submitter.disabled = false;
+      if (submitter) { submitter.disabled = false; submitter.removeAttribute("aria-busy"); }
+      document.documentElement.removeAttribute("data-saving-first");
       saying.remove();
     };
     const stop = (why) => {
@@ -6881,7 +6888,15 @@ ol.wfs{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-item
       linear-gradient(to left,rgba(0,0,0,.22),rgba(0,0,0,0)) right center/10px 100% no-repeat scroll}
   .wf-strip>ol.wfs>li{flex:none;max-width:min(260px,100cqw);scroll-snap-align:start}
   .wfs>li>.wfs-do .btn{max-width:100%;white-space:normal;text-align:left;height:auto;min-height:32px;overflow-wrap:anywhere}
+  /* where the stages with moves do not fit side by side, the strip wraps to rows and the plain stages are marks (see the page script) */
+  .wf-strip>ol.wfs.wfs-wrap{flex-wrap:wrap;overflow:visible;background:none;scroll-snap-type:none;padding:8px 0;gap:8px 32px}
+  .wf-strip>ol.wfs.wfs-wrap>li::before{display:none}
+  .wf-strip>ol.wfs.wfs-full{flex-basis:100%}
 }
+/* a stage shrunk to a mark (the strip's page script): the plain ones between the stages that carry moves, or cut at the box's start */
+.wfs>li.wfs-skip{min-width:0}.wfs>li.wfs-skip>*{display:none}
+.wfs>li.wfs-skip::after{content:"\2026";content:"\2026" / "";color:var(--subtle);font-size:20px;line-height:20px}
+.wfs>li.wfs-skip+li.wfs-skip,.wfs>li.wfs-hide{display:none}
 .wfs-ring{display:inline-flex;padding:2px;border:2px solid var(--link);border-radius:var(--radius-sm);animation:wfs-pulse 3s ease-in-out infinite}
 @keyframes wfs-pulse{0%,100%{box-shadow:0 0 0 0 var(--link)}50%{box-shadow:0 0 0 5px transparent}}
 @media (prefers-reduced-motion:reduce){.wfs-ring{animation:none}}
@@ -7511,32 +7526,63 @@ JS = JS + WORK_JS
 
 WFS_JS = """
 (function () {
-  function bring() {  // the strip scrolls sideways when its stages do not fit: the current one is brought into view
-    document.querySelectorAll(".wf-strip>ol.wfs").forEach(function (ol) {
-      var now = ol.querySelector(".wfs-now");
-      if (!now || ol.scrollWidth <= ol.clientWidth) return;  // everything fits: it stays put, the first stage at the start
-      // the stages before it stay as far as they fit: the box starts at the first stage that still leaves the current one (with the
-      // end of its words) and the next stage that carries moves (their buttons) whole; never at a stage's middle, so no lone chevron
-      // is left at the edge. Where the two do not fit together, the moves win: the box starts at the first stage after the
-      // current one that shows the moves whole (a stage is never wider than the box, so one always does)
-      var at = ol.getBoundingClientRect().left, kids = [].slice.call(ol.children), n = kids.indexOf(now), k = n, width = ol.clientWidth - 16;
-      for (var j = n + 1; j < kids.length; j++) if (kids[j].querySelector(".wfs-do")) { k = j; break; }
-      var end = kids[k].getBoundingClientRect().right - at;
-      for (var i = 0; i <= k; i++) {
-        var left = kids[i].getBoundingClientRect().left - at;
-        if (end - left <= width || i === n && k === n) { ol.scrollLeft += left; return; }
-        if (i === n) {
-          for (var m = n + 1; m <= k; m++) {
-            left = kids[m].getBoundingClientRect().left - at;
-            if (end - left <= width || m === k) { ol.scrollLeft += left; return; }
-          }
-        }
+  // The strip's box (ol.wfs) scrolls sideways when its stages do not fit. What a person must see without scrolling is every stage that
+  // carries a move they may make (the buttons beside the stage each leads to: ahead of the current one, or behind it, a way back) and
+  // the current stage itself. fit() lays the box out so that they all are, in this order of preference: (1) the box scrolled to start
+  // at the first stage that still leaves all of them whole, never at a stage's middle; (2) where they do not fit together, the box
+  // given the strip's whole row (the "View workflow" link goes under it); (3) the plain stages between them shrunk to a mark (an
+  // ellipsis); (4) where they still do not fit, the box wraps to rows (the marks standing for the plain stages) so that none is out
+  // of reach. A stage the scroll leaves cut at the box's start is shrunk to a mark too, so the first stage shown is never a stage's tail.
+  function fit(ol) {
+    var kids = [].slice.call(ol.children);
+    kids.forEach(function (k) { k.classList.remove("wfs-skip"); k.classList.remove("wfs-hide"); });
+    ol.classList.remove("wfs-wrap"); ol.classList.remove("wfs-full");
+    ol.scrollLeft = 0;
+    if (ol.scrollWidth <= ol.clientWidth) return;  // everything fits: it stays put, the first stage at the start
+    var must = [];
+    kids.forEach(function (k, i) { if (k.classList.contains("wfs-now") || k.querySelector(".wfs-do")) must.push(i); });
+    if (!must.length) return;
+    var f = must[0], l = must[must.length - 1];
+    var room = function () { return ol.clientWidth - 16; };
+    var box = function () { return ol.getBoundingClientRect().left; };
+    var left = function (i) { return kids[i].getBoundingClientRect().left - box() + ol.scrollLeft; };
+    var right = function (i) { return kids[i].getBoundingClientRect().right - box() + ol.scrollLeft; };
+    var shown = function (i) { return kids[i].offsetWidth > 0; };
+    var span = function () { return right(l) - left(f); };
+    if (span() > room()) ol.classList.add("wfs-full");
+    if (span() > room()) kids.forEach(function (k, i) { if (i > f && i < l && must.indexOf(i) < 0) k.classList.add("wfs-skip"); });
+    if (span() > room()) {  // still not: rows, with the plain stages as marks
+      ol.classList.add("wfs-wrap");
+      kids.forEach(function (k, i) { if (must.indexOf(i) < 0) k.classList.add("wfs-skip"); });
+      return;
+    }
+    for (var tries = 0; tries <= 2 * kids.length; tries++) {  // each pass marks one more stage: it ends
+      if (ol.scrollWidth <= ol.clientWidth) { ol.scrollLeft = 0; return; }
+      var start = f;
+      for (var i = 0; i <= f; i++) if (shown(i) && right(l) - left(i) <= room()) { start = i; break; }
+      ol.scrollLeft = left(start);
+      var cut = -1, at = box();
+      for (var j = 0; j < kids.length; j++) {
+        var q = kids[j].getBoundingClientRect();
+        if (shown(j) && must.indexOf(j) < 0 && q.left < at - 1 && q.right > at + 1) { cut = j; break; }
       }
+      if (cut < 0) return;
+      // the end of the strip stopped the scroll short of a whole stage: that stage is a mark, and a mark cut so is dropped
+      kids[cut].classList.add(kids[cut].classList.contains("wfs-skip") ? "wfs-hide" : "wfs-skip");
+    }
+  }
+  var wide = new WeakMap();
+  function bring(again) {
+    document.querySelectorAll(".wf-strip>ol.wfs").forEach(function (ol) {
+      if (again === true && wide.get(ol) === ol.clientWidth) return;  // only its width matters (its height changes with the rows)
+      fit(ol);
+      wide.set(ol, ol.clientWidth);
     });
   }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bring); else bring();
-  // the box changes width without the window doing so (the navigator opened or folded, the window resized): the stage is brought again
-  var later, ro = window.ResizeObserver && new ResizeObserver(function () { clearTimeout(later); later = setTimeout(bring, 100); });
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { bring(); }); else bring();
+  window.addEventListener("load", function () { bring(); });
+  // the box changes width without the window doing so (the navigator opened or folded, the window resized): fitted again
+  var later, ro = window.ResizeObserver && new ResizeObserver(function () { clearTimeout(later); later = setTimeout(function () { bring(true); }, 100); });
   if (ro) document.querySelectorAll(".wf-strip>ol.wfs").forEach(function (ol) { ro.observe(ol); });
 })();
 """
