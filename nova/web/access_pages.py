@@ -14,7 +14,6 @@ import urllib.parse
 
 from ..access_edit import ACTION_LABELS, ACTIONS, EVERYONE, HELP, POWER_LABELS, POWER_WORDS, POWERS
 from ..hub import Denied, Invalid, NotFound
-from ..policy import _changeable  # noqa: F401  (kept with the other settings pages' imports)
 
 e = html.escape
 NOTE = '<label>What changes, and why<input name="note" maxlength="300" placeholder="a line for the one who approves it"></label>'
@@ -157,8 +156,8 @@ class AccessPages:
         for x in lists["exits"]:
             groups = _many(kept.get(f"exit:{x['id']}")) if kept else x["groups"]
             where = f"from {states.get(x['from'], x['from'])} to {states.get(x['to'], x['to'])}"
-            help_ = (f"{where.capitalize()}. With no group chosen, whoever the work of the state it leaves is given to takes "
-                     f"this exit, as before.")
+            help_ = (f"{where.capitalize()}. With no group chosen, whoever may move the records (the type's Move list) takes "
+                     f"this exit.")
             blocks.append(self._list_block(f"exit:{x['id']}", f"Exit: {x['label']}", help_, groups, owner))
         if not lists["exits"]:
             blocks.append('<p class="muted">This workflow is written as steps, not as states and exits: only who may start it '
@@ -214,7 +213,7 @@ class AccessPages:
                  f'<tbody>{rows}</tbody></table></div>')
         wrows = []
         for w in got["workflows"]:
-            exits = ", ".join(x["label"] + (" (through its work)" if x.get("via_work") else "") for x in w["exits"] if x["can"])
+            exits = ", ".join(x["label"] + (" (by the Move list)" if x.get("via_work") else "") for x in w["exits"] if x["can"])
             wrows.append(f'<tr><th scope="row"><a href="/workflows/{e(w["id"])}/access">{e(w["title"])}</a></th>'
                          f'<td>{self._yes(w["start"], "start " + w["title"])}</td>'
                          f'<td>{e(exits) if exits else "<span class=muted>none</span>"}</td></tr>')
