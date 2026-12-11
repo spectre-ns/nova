@@ -30,6 +30,18 @@ was never released is discarded by its own kind's history, and a folder, a templ
 kind (a folder as its own kind of document folder). A folder, a space, a template or a package page has a **Holds** list of the
 folders and documents directly in it, beside the tree.
 
+**Location** is the one choice that says where a document, a folder, a template or a package is kept (version 31): a space, or a
+folder shown by its path (*Quality manual › PRC-1 Procedures*). The form asks it once; the record's `parent` follows it, as the
+owner always did. It offers only places the record may go: not a space or a folder of another space (a record already made moves
+within the space it is kept in), not the record itself or a folder inside it, and not a folder a package locks or keeps as it was
+(a released template's own folders). Use this template and Make a template from this folder ask the same Location, and their
+start checks it before anything is made: a locked or kept-as-it-was place, or the source itself or inside it, is refused in the
+start dialog, in words, and no run is started (so no failed run is left on the template).
+
+A folder's, a space's, a template's and a package's page has a **Holds** list (folders and documents directly in it), beside the
+tree, and the tree's "+" offers the types that may be kept there and that a person may make by hand: a type a workflow makes
+(`made_by`, core 1.35: the SBIR batch and proposal in the OpenTeams overlay) is never offered by Start or a "+".
+
 What a released or reviewed template holds is **locked**, and its page offers nothing the save would refuse: no Edit, Attach, Change
 kind, New document or add-under (the tree's "+" too). One banner says it: *Locked: part of the template TPL-1, which is released. Revise
 TPL-1 to change it.* (`Hub.package_lock`, `package_lock_words`).

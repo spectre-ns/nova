@@ -141,6 +141,10 @@ answer that becomes a record, an engine calling the API.
                                   #   (``Hub.change_kind``, to another kind of its family with the same lifecycle,
                                   #   while no run is open on it); a type that says nothing leaves it to whoever writes
                                   #   it. A type under it keeps the rule
+    made_by = { workflow = "monthly-check", says = "the monthly check makes each month's batch" }   # JSON: a table of two strings
+                                  # only that workflow makes a record of it: no page offers New for it (Start, a
+                                  #   folder's "+", a list's Create), its create form says who makes one, and a person
+                                  #   or an agent outside a run makes none (``Hub.create_record``). Not inherited
     [keep]                        # an agent's answer is kept as a record of this type (nova/keep.py): the markdown
     text = "body"                 #   or text field the answer goes in, and the text an agent is given framed,
     title = "title"               #   the string field its first heading names, and (optional) the member field
@@ -582,6 +586,7 @@ class RecordType:
     followers: list[str] = field(default_factory=list)  # paths of the member fields whose people follow its records
     change_kind_by: dict | None = None  # {"fields": paths, "roles": role ids}: who changes a record's kind (``Hub.change_kind``)
     keep: dict | None = None  # {"text", "title", "by": paths}: an agent's answer is kept as one (_check_keep)
+    made_by: dict | None = None  # {"workflow", "says"}: only that workflow makes a record of it (``_check_made_by``)
     booking: dict = field(default_factory=dict)  # a Booking type's [booking]: see _check_booking
     workflow: dict | None = None  # {"id", "when", "again", "from"}: the workflow a new record of it starts, about it
     #   (_check_workflow); with "from" ("<reference field>.<choice field>") "id" is the default, and each record
@@ -740,7 +745,7 @@ KEYS = {
          "field", "lifecycle", "summary", "signature", "abstract", "extends", "base", "title", "short_title", "screen", "parent",
          "part_of", "owner", "hidden", "slug", "link", "links", "key",
          "navigator", "layout", "standard", "consent", "booking", "workflow", "unique", "number", "reverses", "covers",
-         "package", "period", "closing", "check", "contact", "followers", "change_kind_by", "keep", "adds", "adds_when", "members", "access", "also"},
+         "package", "period", "closing", "check", "contact", "followers", "change_kind_by", "keep", "made_by", "adds", "adds_when", "members", "access", "also"},
     "field": {"name", "path", "type", "label", "required", "help", "target", "rel", "choices", "choices_from", "labels",
               "tones", "max_length", "min",
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "data_class", "pin",
@@ -1769,6 +1774,8 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         problems += _check_followers(rt, doc["followers"])
     if doc.get("change_kind_by") is not None:
         problems += _check_change_kind_by(rt, doc["change_kind_by"])
+    if doc.get("made_by") is not None:
+        problems += _check_made_by(rt, doc["made_by"])
     adds = doc.get("adds")
     if adds is not None and not (isinstance(adds, list) and all(isinstance(x, str) and x for x in adds)):
         problems.append('adds: a list of record type ids, as in adds = ["Page", "Procedure"]: the kinds its page offers '
@@ -2865,6 +2872,18 @@ def _check_change_kind_by(rt: RecordType, raw) -> list[str]:
     if not out:
         rt.change_kind_by = {"fields": paths, "roles": list(raw.get("roles") or [])}
     return out
+
+
+def _check_made_by(rt: RecordType, raw) -> list[str]:
+    """``made_by``: the one workflow that makes a record of the type, so no page offers a person New for it (Start, a
+    folder's "+", a list's Create) and no person makes one by hand: ``workflow`` (its id) and ``says`` (the words that
+    tell a person who makes one, as ``made_only_by_workflow`` gives them). Sets ``rt.made_by``."""
+    if not isinstance(raw, dict) or set(raw) - {"workflow", "says"} or not all(
+            isinstance(raw.get(k), str) and raw[k].strip() for k in ("workflow", "says")):
+        return ['made_by: the workflow that makes it and what to tell a person, as in "made_by": {"workflow": '
+                '"monthly-check", "says": "the monthly check makes each month\'s batch"}']
+    rt.made_by = {"workflow": raw["workflow"].strip(), "says": raw["says"].strip()}
+    return []
 
 
 def _check_keep(rt: RecordType, raw) -> list[str]:
@@ -4311,7 +4330,9 @@ def made_only_by_workflow(rt: RecordType) -> str | None:
     ``[[check]]`` that reads only fields a person never gives (a workflow's or a move's: its stamps and its number
     too) and does not hold of a record without them refuses every record a person could make, so only a workflow or
     another automation makes one, and nothing offers a person New for it. Any other check may hold of what a person
-    gives: it is left to the write itself (``Hub._check_record``)."""
+    gives: it is left to the write itself (``Hub._check_record``). A type that names its ``made_by`` workflow is one too."""
+    if rt.made_by:
+        return rt.made_by["says"]
     def nobodys(p: str) -> bool:  # a path a record made by hand has nothing at
         head = p.split(".")[1] if p.startswith("record.") and p.count(".") else None
         fs = [f for f in rt.fields if head and (f["name"] == head or f["path"].split(".", 1)[0] == head)]

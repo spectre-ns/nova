@@ -18,7 +18,7 @@
   "input": [
     {
       "name": "where",
-      "label": "Where to keep the template",
+      "label": "Location",
       "type": "reference",
       "target": ["DocumentSpace", "DocumentFolder"],
       "of_record": false,
@@ -34,6 +34,7 @@
     }
   ],
   "start": {
+    "open": "make",
     "label": "Folder chosen",
     "do": [
       {

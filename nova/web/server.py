@@ -921,7 +921,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                f'<span class="spacer"></span>'
                + "".join(f'<a class="btn quick" href="/start/{e(wf.id)}" data-modal>{e(wf.title)}</a>'
                          for wf in self.quick_starts(me)[:3])
-               + '<a class="btn create" href="/start" data-modal accesskey="c" aria-keyshortcuts="Alt+C">Start work</a>'
+               + ('<a class="btn create" href="/start" data-modal accesskey="c" aria-keyshortcuts="Alt+C">Start work</a>'
+                  if self.has_start(req) else "")
                + self._me_menu(me) + '</header>')
         shell = "shell has-subnav" if subnav else "shell"
         grips = ('<div class="col-resizer" data-col="side" role="separator" aria-orientation="vertical" '
@@ -2249,31 +2250,49 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                  f'<th>Updated</th></tr>{"".join(rows)}</table>' if rows else
                  '<div class="empty-state">No work matches.</div>')
         return self.layout(req, "All work", filt + table, crumbs=[("/", "Organization"), ("", "All work")],
-                           actions='<a class="btn" href="/start">Start work</a>')
+                           actions='<a class="btn" href="/start">Start work</a>' if self.has_start(req) else "")
 
-    def page_start(self, req):
-        me, hub = req["me"], self.hub
-        q = req["query"]
-        records: dict = {}  # per record type: the records this member may read, to start work about one
+    def _start_workflows(self, me) -> list:
+        """The workflows the member may start from Start: those about no record, and those that make their record from
+        what it is about (``[new_record]``: only while there is such a record the member may read). Work about a record
+        that exists (filling a document in, using a template) is started on that record's own page, where its name makes
+        sense, so it is not listed here."""
+        hub, records = self.hub, {}  # per record type: whether the member may read any record, asked once
 
-        def choices(rtype):
+        def any_of(rtype) -> bool:
             if rtype not in records:
                 rt = hub.record_type(rtype)
-                records[rtype] = (rt, hub.search_records(me, rtype, limit=1) if rt and self._may_read(me, rtype) else [])
+                records[rtype] = bool(rt and self._may_read(me, rtype) and hub.search_records(me, rtype, limit=1))
             return records[rtype]
-
-        if q.get("workflow"):  # one workflow's start form (the dialog loads it; without the script it is a page)
-            return self.page_start_one(req, q["workflow"])
-        cards = []
+        out = []
         for w in hub.workflows():
             wf = w["workflow"]
             if not hub.can(me, "starter", f"workflow:{wf.id}"):
                 continue
-            if wf.record and not any(choices(t)[1] for t in hub.engine.start_on(wf)):
+            if wf.record and (not wf.new_record or not any(any_of(t) for t in hub.engine.start_on(wf))):
                 continue
-            cards.append(f'<li><a href="/start/{e(wf.id)}" data-modal><b>{e(wf.title)}</b>'
-                         f'<span class="muted">{e(schema.clip(wf.summary, 160))}'
-                         f'</span></a></li>')
+            out.append(wf)
+        return out
+
+    def has_start(self, req) -> bool:
+        """Whether Start has anything for this member: a type they may add by hand or a workflow they may start from it.
+        The top bar shows Start only then. Worked out once for a request."""
+        me = req.get("me")
+        if me is None:
+            return False
+        if "_has_start" not in req:
+            short, rest = self._create_types(me)
+            req["_has_start"] = bool(short or rest or self._start_workflows(me))
+        return req["_has_start"]
+
+    def page_start(self, req):
+        me, hub = req["me"], self.hub
+        q = req["query"]
+        if q.get("workflow"):  # one workflow's start form (the dialog loads it; without the script it is a page)
+            return self.page_start_one(req, q["workflow"])
+        cards = [f'<li><a href="/start/{e(wf.id)}" data-modal><b>{e(wf.title)}</b>'
+                 f'<span class="muted">{e(" ".join(str(wf.summary).split()))}</span></a></li>'
+                 for wf in self._start_workflows(me)]
         create = self._create_pick(me)
         body = ("<div data-modal-body>"
                 + (f'<h2 class="pick-head">Create a record</h2><p class="muted">Choose what you are adding; its form '
@@ -2312,7 +2331,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             return {f["name"]: kept[f["name"]]} if kept.get(f["name"]) else None
         fields = "".join(self._active_ref_input(me, f, about, kept.get(f["name"]))
                          if f["type"] == "reference" and f.get("active") and about else
-                         self._input(self._ref_input(f), given(f), me) if f["type"] == "reference" else
+                         self._input({**self._ref_input(f), "_source": about}, given(f), me) if f["type"] == "reference" else
                          self._field(f, [{"value": c, "label": c} for c in f["choices"]] if f.get("choices") else None,
                                      kept.get(f["name"])) for f in inputs if not f.get("hidden"))
         err = self.duplicate_notice(me, error) if isinstance(error, Duplicate) else \

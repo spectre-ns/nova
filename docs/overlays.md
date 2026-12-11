@@ -758,6 +758,22 @@ waits at: finish or stop the work first; what is under way goes with the record 
 lifecycles differ (the kind is not offered). The rule is the hub's own, so it holds the same from the page, the API and MCP.
 The record's versions go on counting from its history (the change is the next number), and each reads as the new kind. Core 1.27.
 
+### A type only a workflow makes: `made_by`
+
+A type says which workflow makes its records, so nobody makes one bare:
+
+```json
+{
+  "made_by": { "workflow": "monthly-check", "says": "the monthly check opens each month's batch" }
+}
+```
+
+`workflow` is the workflow's id (it need not be installed when the type is read) and `says` is what a person is told. No
+page offers New for such a type: not Start's list, not a folder's "+", not a list's Create, and not the create tool an agent
+is given. Its create form says who makes one, and a person or an agent outside a run is refused in the same words (a
+workflow's own step makes one). A type under it does not inherit it. A check that no person could meet has the same effect
+(and needs no key), but `made_by` names the workflow and says it in words. Core 1.35.
+
 ### A type whose records may hold an agent's kept words: `keep`
 
 A type says that its records may hold words an agent wrote, kept by a person or by a workflow in a person's name:

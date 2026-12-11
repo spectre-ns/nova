@@ -36,7 +36,7 @@
     "id": "openteams",
     "name": "OpenTeams",
     "escalation_role": "director",
-    "requires_core": "1.33",
+    "requires_core": "1.35",
     "timezone": "America/Toronto",
     "jurisdiction": "",
     "data_residency": "",
