@@ -84,7 +84,10 @@ def test_the_sidebar_is_grouped_work_first(dms):
     app = App(h, dev=False)
     code, page = _get(app, h, "sam", "/")
     side = page.split('<aside class="side"', 1)[1].split("</aside>", 1)[0]
-    assert side.index('>Work</div>') < side.index("Your work") < side.index('>Organization</div>')
+    assert side.index('>Work</div>') < side.index("Your work")
+    if '>Organization</div>' in side:   # a heading only when it has links under it
+        assert side.index("Your work") < side.index('>Organization</div>')
+        assert '<a class="nav' in side.split('>Organization</div>', 1)[1].split('<div class="sec">', 1)[0]
 
 
 def test_what_a_template_holds_stays_out_of_the_documents_list_and_view(dms):
