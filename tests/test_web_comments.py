@@ -92,7 +92,8 @@ def test_the_analyst_is_offered_and_mentioned_on_a_page_it_reads_and_no_other_we
     ms = mentions_of(h)
     offered = {c["id"]: c for c in ms.candidates(M(h, "sophie"), ref)}
     assert offered[ANALYST]["may_read"] and offered[ANALYST]["kind"] == "agent"
-    assert OTHER_WEB not in offered and "plain-agent" not in offered
+    assert OTHER_WEB not in offered  # a web agent the pack does not let comment is not offered at all
+    assert "plain-agent" in offered and not offered["plain-agent"]["may_read"]  # one without internet is, but cannot read it
     assert ANALYST in {m["id"] for m in ms.answerers(ref)} and OTHER_WEB not in {m["id"] for m in ms.answerers(ref)}
     ok, refused = ms.resolve(ref, f"@{ANALYST} and @{OTHER_WEB}", M(h, "sophie"))
     assert [m["id"] for m in ok] == [ANALYST] and not refused
@@ -894,6 +895,7 @@ def test_a_persons_answer_that_mentions_someone_who_may_not_read_is_refused_and_
     h = team
     batch = a_batch(h)
     ref = f"SbirBatch/{batch['id']}"
+    h._create_member(M(h, "sophie"), {"id": "jacob", "kind": "person", "name": "Jacob", "roles": []})  # reads nothing of SBIR
     daniel, jacob = M(h, "daniel"), M(h, "jacob")
     assert h.can(daniel, "reader", "data_class:sbir") and not h.can(jacob, "reader", "data_class:sbir")
     c = live_of(h).comment(M(h, "sophie"), ref, "@daniel can you look at this?")

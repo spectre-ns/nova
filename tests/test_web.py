@@ -326,7 +326,7 @@ def test_a_reference_is_held_the_same_whether_a_form_a_call_or_a_workflow_wrote_
 
 
 def test_a_policy_owner_installs_modules_from_the_modules_page(hub, server):
-    assert "install dms first" in call(server, "GET", "/modules", token(hub, "rana"))[1]
+    assert 'href="/modules/dms">Review and install' in call(server, "GET", "/modules", token(hub, "rana"))[1]
     code, _ = call(server, "POST", "/modules", token(hub, "jo", by="jo"), form={"name": "dms"})
     assert code == 403
     code, page = call(server, "GET", "/modules/dms", token(hub, "rana"))
@@ -336,7 +336,7 @@ def test_a_policy_owner_installs_modules_from_the_modules_page(hub, server):
     assert call(server, "GET", "/modules/no-such-module", token(hub, "rana"))[0] == 404
     _modules(hub, server)
     page = call(server, "GET", "/modules", token(hub, "rana"))[1]
-    assert page.count("installed, running</span>") == 2  # dms, and the workshop the organization is
+    assert page.count("installed, running</span>") == 1  # dms: the workshop is the organization, not a module
     code, page = call(server, "GET", "/modules/dms", token(hub, "rana"))
     assert code == 200 and "nothing to upgrade" in page
     code, _ = call(server, "POST", "/modules/dms/remove", token(hub, "rana"), form={"reason": "trial over"})
@@ -816,7 +816,7 @@ def test_a_customers_technician_is_picked_from_the_team_and_shown_by_name(hub):
     rt = hub.record_type("Customer")
     f = next(f for f in rt.fields if f["path"].startswith("generalPractitioner"))
     ctl = app._input(f, pat, M(hub, "jo"))
-    assert "Practitioner/amara" in ctl and ">Dr" in ctl
+    assert "Practitioner/amara" in ctl and ">Amara Okafor<" in ctl
     link = app.record_link("Practitioner/amara")
     assert 'href="/team/amara"' in link and "Practitioner/amara" not in link
 
@@ -941,7 +941,7 @@ def test_a_chart_reads_in_words_not_json(hub):
 
 def test_screens_arrange_the_forms_and_a_move_asks_what_it_needs(hub, server):
     """Registration is the customer's create screen, in its tabs; a document's move to retiring is a transition
-    screen that asks for the reason and a comment, and keeps what was typed when it is refused."""
+    screen that asks for the reason and for who decides, and keeps what was typed when it is refused."""
     rana = _modules(hub, server)
     page = call(server, "GET", "/customers", token(hub, "jo"))[1]
     assert page.index("<legend>Who</legend>") < page.index("<legend>How to reach them</legend>") < \
@@ -950,12 +950,13 @@ def test_screens_arrange_the_forms_and_a_move_asks_what_it_needs(hub, server):
     doc = make_doc(hub, hub.member("rana"), {"title": "Old form", "body": "B."})
     url = f"/records/Document/{doc['id']}"
     code, page = call(server, "GET", f"{url}/move?to=retiring", rana)
-    assert code == 200 and 'name="obsolete_reason"' in page and 'name="_comment"' in page and 'name="title"' not in page
-    code, page = call(server, "POST", f"{url}/move", rana, form={"to": "retiring", "_comment": "kept"})
-    assert code == 422 and ">kept</textarea>" in page and "data-modal-body" in page
+    assert code == 200 and 'name="obsolete_reason"' in page and 'name="assign:dms-document/retire"' in page \
+        and 'name="title"' not in page
+    code, page = call(server, "POST", f"{url}/move", rana, form={"to": "retiring", "obsolete_reason": "kept"})
+    assert code == 422 and ">kept</textarea>" in page and "data-modal-body" in page and "choose who does" in page
     assert hub.records.read("Document", doc["id"])["status"] == "draft"
     code, page = call(server, "POST", f"{url}/move", rana, form={"to": "retiring", "obsolete_reason": "Replaced",
-                                                                "_comment": "kept"})
+                                                                "assign:dms-document/retire": "amara"})
     assert code == 303, page[page.find("flash error"):][:300]
     assert hub.records.read("Document", doc["id"])["status"] == "retiring"
 
@@ -1074,7 +1075,7 @@ def test_the_outbox_page_shows_status_and_a_reader_marks_a_message_delivered_by_
     phone = hub.db.items.find_one({"kind": "notice", "role": "workshop-assistant",
                                    "title": {"$regex": "^Phone the"}}, sort="n")["id"]
     page = call(server, "GET", f"/items/{phone}", noor)[1]
-    assert msg["body"] in page and "Mark delivered by hand" in page
+    assert msg["body"] in html.unescape(page) and "Mark delivered by hand" in page
     assert call(server, "POST", f"/outbox/{msg['id']}/delivered", noor, form={"note": ""})[0] == 422
     assert call(server, "POST", f"/outbox/{msg['id']}/delivered", noor,
                 form={"note": "Phoned Amara at 10:02"})[0] == 303
@@ -2023,7 +2024,7 @@ def test_a_customers_page_shows_their_upcoming_visits(hub, server):
 
 def test_the_workshop_keeps_one_booking_type_the_visit(hub, server):
     """The workshop has one record for a booking and the visit it becomes, the Visit; there is no Appointment type."""
-    assert hub.pack.version == "6.0" and hub.of_base("Booking") == ["Visit"]
+    assert hub.of_base("Booking") == ["Visit"]
     assert hub.record_type("Appointment") is None and "Appointment" not in json.dumps(hub.organization.get("shortcuts"))
     assert call(server, "GET", "/records/Appointment", token(hub, "jo"))[0] in (404, 422)
     assert hub.db.get_setting("pack_upgrades_done") == list(hub.pack.upgrades)  # a new organization has none left to run
@@ -2190,6 +2191,7 @@ def test_a_move_from_a_board_applies_the_same_rules_and_a_refused_one_says_why(h
     code, page = call(server, "POST", curl, rana, form={"to": "retiring", "_back": back})
     assert code == 422 and f'name="_back" value="{back}"' in page
     code, _ = call(server, "POST", curl, rana, form={"to": "retiring", "obsolete_reason": "Replaced",
+                                                    "assign:dms-document/retire": "amara",
                                                     "_back": "//elsewhere.example"})
     assert code == 303 and hub.records.read("Document", asked["id"])["status"] == "retiring"
 
@@ -3447,7 +3449,7 @@ def test_records_are_imported_from_their_list_and_over_the_api(hub, server):
     Check only says what the file would do and writes nothing; a file with a problem in a row says so for each row
     and writes nothing; the API answers the same, a 422 with the report when a row has a problem."""
     rana = _modules(hub, server)
-    assert 'href="/records/Document/import"' in call(server, "GET", "/records/Document", rana)[1]
+    assert 'href="/records/Document/import"' in call(server, "GET", "/records/Document?as=list", rana)[1]  # not the tree
     form = call(server, "GET", "/records/Document/import", rana)[1]
     assert 'name="mapping"' in form and "type = &quot;Document&quot;" in form and "title = &quot;Title&quot;" in form
     assert "file =" not in form and "status =" not in form  # a file does not come in a cell; the state is moved
