@@ -13,7 +13,7 @@ import pytest
 
 from conftest import M, follow_up_run, item_for, quiet, run_of, visit_run, make_doc, a_document_space
 from nova.agents.runner import AgentRunner, HttpClient, Refused
-from nova import decimals, remarks
+from nova import decimals, remarks, schema
 from nova.hub import Denied, Invalid
 from nova.web.server import App, Redirect, make_handler
 from notes import notes  # noqa: F401 - a fixture
@@ -3656,12 +3656,14 @@ def test_the_data_statement_names_the_agents_and_says_whether_documents_go_too(h
         monkeypatch.setattr(hub, "hosted_policy", lambda files=files: [_hosted_entry(files)])
         name = hub.member("scribe-agent")["name"]
         settings = call(server, "GET", "/settings", rana)[1]
-        assert f"{html.escape(name)} sends {said}, to Anthropic, outside Canada." in settings
+        the = f"The {html.escape(schema.mid_sentence(name))}"   # a sentence opens with "The", as the plan has it
+        assert f"{the} sends {said}, to Anthropic, outside Canada." in settings
         assert not_said not in settings and "never a file, which is read here" not in settings
         shell = call(server, "GET", "/records/Document", rana)[1]  # any page with the sidebar
         assert 'Some data goes to Anthropic, outside Canada. <a href="/settings">See Settings.</a>' in shell
+        assert re.search(r"data is kept in [^<.]+\. Some data goes to", shell)   # the line and the notice are two sentences
         banner = call(server, "GET", "/settings/connections", rana)[1]
-        assert "Data stays in" in banner and f"{html.escape(name)} sends {said}" in banner
+        assert "Data stays in" in banner and f"{the} sends {said}" in banner
     monkeypatch.setattr(hub, "hosted_policy", lambda: [])
     assert "Some data goes to" not in call(server, "GET", "/records/Document", rana)[1]
 
@@ -3685,6 +3687,39 @@ def test_an_upload_over_the_limit_gets_a_page_in_words_with_the_way_back(hub, se
     page = got.decode(errors="replace")
     assert "This file is 29 MB; a file may be at most 25 MB." in page
     assert 'href="/records/Document/new"' in page and "Back to the page you were on" in page
+
+
+def _chunked_refusal(server, hub, path):
+    """POST ``path`` as a chunked upload whose first chunk is declared far over the limit; the refusal, as (status, headers, body)."""
+    import socket
+    host, port = server.removeprefix("http://").split(":")
+    head = (f"POST {path} HTTP/1.1\r\nHost: {host}:{port}\r\nAuthorization: Bearer {token(hub, 'rana')}\r\n"
+            f"Referer: http://{host}:{port}/records/Document/new\r\nContent-Type: multipart/form-data; boundary=x\r\n"
+            f"Transfer-Encoding: chunked\r\n\r\n2000000\r\n").encode()   # 0x2000000: 32 MB, never sent
+    with socket.create_connection((host, int(port))) as s:
+        s.sendall(head)
+        got = b""
+        while chunk := s.recv(65536):
+            got += chunk
+    top, _, body = got.partition(b"\r\n\r\n")
+    lines = top.decode().split("\r\n")
+    return int(lines[0].split(" ")[1]), {k.lower(): v for k, v in (x.split(": ", 1) for x in lines[1:])}, body.decode(errors="replace")
+
+
+def test_a_chunked_upload_over_the_limit_is_refused_as_more_than_the_limit_not_as_a_made_up_size(hub, server):
+    status, headers, body = _chunked_refusal(server, hub, "/records/Document")
+    assert status == 413 and headers["content-type"].startswith("text/html")
+    assert "This file is more than 25 MB; a file may be at most 25 MB." in body and "26 MB" not in body
+
+
+def test_an_api_or_mcp_upload_over_the_limit_is_refused_in_json_not_a_page(hub, server):
+    status, headers, body = _chunked_refusal(server, hub, "/api/records/Document")
+    assert status == 413 and headers["content-type"] == "application/json" and "<" not in body
+    assert json.loads(body) == {"error": "This file is more than 25 MB; a file may be at most 25 MB."}
+    status, headers, body = _chunked_refusal(server, hub, "/mcp/practice")
+    assert status == 413 and headers["content-type"] == "application/json"
+    said = json.loads(body)
+    assert said["jsonrpc"] == "2.0" and "more than 25 MB" in said["error"]["message"]
 
 
 def test_file_boxes_carry_the_limit_and_the_page_script_refuses_a_larger_file(hub, server):

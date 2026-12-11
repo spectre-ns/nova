@@ -884,7 +884,7 @@ def answer_problem(q: dict, value) -> str | None:
     if q["type"] in ("decimal", "number"):
         plain = raw.replace("$", "").replace(",", "").replace(" ", "")
         if not FIGURE.fullmatch(plain) or (q["type"] == "number" and "." in plain):
-            return f"{q['label']}: write {schema.a_an('whole ' if q['type'] == 'number' else '')}number, such as " \
+            return f"{q['label']}: write {'a whole number' if q['type'] == 'number' else 'a number'}, such as " \
                    f"{'3' if q['type'] == 'number' else '1250.00'}"
     elif q["type"] == "date":
         try:

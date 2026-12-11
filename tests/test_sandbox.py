@@ -147,8 +147,29 @@ def test_the_pack_block_runs_in_the_sandbox():
 def test_failures_are_sandbox_errors():
     with pytest.raises(sandbox.SandboxError, match="not a dict"):
         sandbox.run_code("def run(input):\n    return [1]", {})
-    with pytest.raises(sandbox.SandboxError, match="division by zero"):
+    with pytest.raises(sandbox.SandboxError, match="the block stopped: it divided by zero"):
         sandbox.run_code("def run(input):\n    return {'x': 1 / 0}", {})
+
+
+@pytest.mark.parametrize("body,says", [
+    ("return {'x': input['amount']}", "the block stopped: it looked for amount, which isn't there"),
+    ("return {'x': 1 + 'a'}", "the block stopped: it used a value of the wrong kind (unsupported operand"),
+    ("return {'x': int('abc')}", "the block stopped: it was given a value it cannot use (invalid literal"),
+    ("return {'x': 1 / 0}", "the block stopped: it divided by zero"),
+    ("return {'x': total}", "the block stopped: it used total, which is not defined"),
+    ("return {'x': input.nothing}", "the block stopped: it asked for nothing, which isn't there"),
+    ("return {'x': [1][3]}", "the block stopped: it looked past the end of a list"),
+    ("raise OSError('disk')", "the block stopped: it hit an error it has no plain words for (OSError: disk)"),
+])
+def test_a_block_that_stops_says_what_kind_of_error_in_words(body, says):
+    with pytest.raises(sandbox.SandboxError) as exc:
+        sandbox.run_code(f"def run(input):\n    {body}", {})
+    assert says in str(exc.value)
+
+
+def test_code_that_does_not_parse_says_the_line_and_what_is_wrong(unchecked):
+    with pytest.raises(sandbox.SandboxError, match=r"the block stopped: its code does not parse \(line 2: "):
+        sandbox.run_code("def run(input):\n    return {'x': (}", {})
 
 
 # --- engines ---------------------------------------------------------------------------------------------------

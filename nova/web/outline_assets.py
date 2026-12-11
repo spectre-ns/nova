@@ -100,7 +100,7 @@ color:var(--subtle);background:var(--surface);box-shadow:inset 0 0 0 1px var(--b
 OUTLINE_JS = r"""
 // The folded tree (outline.py; the outline of spaces and the column beside a record): what is open is kept in the browser for each tree, Expand all and Collapse all, and
 // the arrow keys (Up and Down move, Right opens or goes in, Left closes or goes out, Home and End). The server draws it
-// folded with <details>, so it also works without this; here the links alone take the Tab key (one stop, then the arrows).
+// folded with <details> inside nested lists (native semantics, no tree roles: the focus moves between the links, which a tree role would not hold), so it also works without this; here the links alone take the Tab key (one stop, then the arrows).
 (function () {
   function init(tree) {
     const key = "nova.tree:" + (NovaPfx.prefix || "") + ":" + (tree.dataset.tree || "");
@@ -150,9 +150,7 @@ OUTLINE_JS = r"""
       if (r.top < b.top + 56 || r.bottom > b.bottom - 16) box.scrollTop += r.top - b.top - box.clientHeight / 3;
     }
     requestAnimationFrame(() => requestAnimationFrame(() => tree.classList.remove("ot-still")));   // what was restored does not animate
-    const expanded = () => nodes().forEach((d) => { const li = d.closest("li"); if (li) li.setAttribute("aria-expanded", d.open ? "true" : "false"); });
-    tree.addEventListener("toggle", () => { expanded(); fit(); }, true);
-    expanded();
+    tree.addEventListener("toggle", fit, true);   // open or shut is the <details>' own state: no tree roles to keep in step
     tree.addEventListener("focusin", (ev) => { if (ev.target.matches && ev.target.matches("a.ot-name")) mark(ev.target); });
     tree.addEventListener("keydown", (ev) => {
       const a = ev.target;

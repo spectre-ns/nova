@@ -9,7 +9,7 @@ import re
 import pytest
 
 from nova.web.assets import JS
-from nova import remarks
+from nova import remarks, schema
 from nova.web.workflow_editor import condition_words, editor_text, is_old_form, source_of
 from nova.workflows import DefinitionError, parse
 from test_web import call, server, token  # noqa: F401
@@ -198,6 +198,12 @@ def test_the_diagram_editor_lists_every_type_a_person_may_read_and_keeps_the_one
     assert boot["catalog"]["subject"] in types and len(types) > 1
     assert types[0] == boot["catalog"]["subject"]           # the main subject first
     assert "aboutOptions()" in JS and "wf.record && !types.some" in JS   # a type written as text stays in the list
+    # the server writes each phrase, with the right article: the page never builds "a agency" or "a individual" itself
+    assert [schema.a_an(schema.mid_sentence(w)) for w in ("Agency", "Individual", "SBIR proposal", "Person")] == [
+        "an agency", "an individual", "an SBIR proposal", "a person"]
+    assert all(t["about"] == schema.a_an(schema.mid_sentence(t["label"])) for t in boot["catalog"]["types"])
+    assert boot["catalog"]["subject_about"] == schema.a_an(schema.mid_sentence(boot["catalog"]["subject_label"]))
+    assert "`a ${" not in JS.split("function aboutOptions()")[1].split("function addState")[0]
 
 
 def test_the_starters_for_a_new_workflow_and_new_blocks_are_json_that_opens_with_no_problems(hub, server):  # noqa: F811
