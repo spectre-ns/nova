@@ -4,12 +4,12 @@ whether they did it themselves or a workflow finished the work they held for the
 
 import pytest
 
-from conftest import M, item_for
+from conftest import M, item_for, set_access
 from nova.hub import Denied, member_ref
 from test_advance import CLOSER
 
 MEMO = '''id = "Memo"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{title}"
 {top}
 [[field]]
@@ -30,8 +30,6 @@ abandoned = { "draft" = "draft", "review" = "review" }
 MEMO_FLOW = '''id = "memo-flow"
 title = "Memo"
 record = "Memo"
-[trigger]
-starters = ["workshop-technician"]
 [start]
 to = "draft"
 [[state]]
@@ -41,7 +39,6 @@ label = "Draft"
 id = "write"
 title = "Write it"
 kind = "task"
-role = "workshop-technician"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -56,7 +53,6 @@ label = "Review"
 id = "approve"
 title = "Approve it"
 kind = "gate"
-role = "workshop-technician"
 meaning = "I approve it"
 not_by = ["write"]
 [[edge]]
@@ -81,10 +77,13 @@ def memos(hub):
     rana, amara = M(hub, "rana"), M(hub, "amara")
     for who in WRITERS:
         hub.add_member(rana, {"id": who, "name": who.title(), "roles": []})
-        hub.authz.write([("role:workshop-technician", "assignee", member_ref(who))])
+        hub.authz.write([("group:workshop-technician", "member", member_ref(who))])
     try:
         hub.approve(amara, "type", "Memo", hub.propose("type", rana, MEMO.replace("{top}", ""), "memos")["version"])
         hub.approve_workflow(amara, "memo-flow", hub.propose_workflow(rana, MEMO_FLOW, "memos")["version"])
+        set_access(hub, "memo-flow", start=["workshop-technician"],
+                   exits={"written": ["workshop-technician"], "approved": ["workshop-technician"],
+                          "revise": ["workshop-technician"]})
         flow = 'workflow = { id = "memo-flow", when = "record.status in [\'draft\', \'review\']" }'
         hub.approve(amara, "type", "Memo", hub.propose("type", rana, MEMO.replace("{top}", flow), "walked")["version"])
     except Exception as bad:
