@@ -3332,7 +3332,8 @@ class RecordPages:
                 n = next(_IDS)
                 # the frame takes focus only on a click, or on Enter on "Work in the document" (the page's script holds it
                 # inert until then); a link before it and one after it skip it
-                return (f'<figure class="rec-file" data-doc>{head}{buttons}</p>'
+                refused = self.refused_save_html(rec, a)
+                return (f'<figure class="rec-file" data-doc>{head}{buttons}</p>{refused}'
                         f'<p class="doc-skip"><a href="#doc-end-{n}">Skip the document</a> '
                         f'<button type="button" class="btn secondary" data-doc-work hidden>Work in the document</button></p>'
                         f'<div class="doc-wrap"><iframe class="doc-frame doc-office" src="{e(src)}" '
@@ -3604,7 +3605,7 @@ class RecordPages:
             inputs = self._mark_refused(rt, self._inputs(rt, shown, me, "edit", skip=(rt.part_of["field"],) if rt.part_of else ()),
                                         error)
             cancel = self._cancel_to(req, url, kept)
-            body = (f'{refused}<form method="post" action="{url}/edit" class="card stack editing" id="edit">'
+            body = (f'{refused}<form method="post" action="{url}/edit" class="card stack editing" id="edit" data-leave-guard>'
                     f'<input type="hidden" name="_version" value="{ver}">'
                     f'<input type="hidden" name="_cancel" value="{e(cancel)}">'
                     f'{self._conflict_html(rt, rec, shown, kept or {})}{self._req_note(inputs)}{inputs}'
@@ -3835,7 +3836,7 @@ class RecordPages:
         texts = [f for f in fields if f["type"] == "markdown"]
         others = [f for f in fields if f is not title_f and f not in texts]
         need = any(f.get("required") and not schema.first(rec, f["path"]) for f in others)
-        return (f'<form method="post" action="{url}/edit" class="page-edit" id="edit">'
+        return (f'<form method="post" action="{url}/edit" class="page-edit" id="edit" data-leave-guard>'
                 f'<input type="hidden" name="_version" value="{ver}">{extra}{bar}{graphs}'
                 + (f'<div class="page-title-field">{self._input(title_f, rec, me)}</div>' if title_f else "")
                 + (f'<details class="page-details"{" open" if need else ""}><summary>Page details</summary>'

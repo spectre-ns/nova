@@ -8097,6 +8097,20 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             for crt, rref, data, old, new in todo:
                 self._hand_over(member, crt, rref, data, old, new, cause)
 
+    def _only_own_office_saves(self, member: dict, rtype: str, rid: str, expected_version) -> bool:
+        """Whether every version of the record after ``expected_version`` is a save of its open office document made by
+        ``member`` alone (the page saves the document before a move, so the form's version is one behind). A version
+        made by anyone else, or by anyone else with them, or any other change, is a change they did not see."""
+        from .integrations.wopi import EDITED_BY
+        try:
+            seen = int(str(expected_version))
+        except ValueError:
+            return False
+        later = list(self.db.record_versions.find({"type": rtype, "id": rid, "version": {"$gt": seen}}))
+        return bool(later) and all(
+            v.get("actor") == member["id"] and set(v.get("authors") or [member["id"]]) == {member["id"]}
+            and str(v.get("comment") or "").startswith(EDITED_BY) for v in later)
+
     def update_record(self, member: dict, ref: str, data: dict, *, cause: int | None = None,
                       run_id: str | None = None, _signature: int | None = None,
                       expected_version: str | None = None, comment: str | None = None,
@@ -8142,6 +8156,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             rt = self.type_for(rt, before)  # the moves of the workflow this record follows
             self._check_reach_before(member, rt, ref, before)  # a record out of reach is not written
             now = str((before.get("meta") or {}).get("versionId", ""))
+            if expected_version is not None and str(expected_version) != now and rt.lifecycle \
+                    and schema.first(data, rt.lifecycle["path"]) not in (None, schema.first(before, rt.lifecycle["path"])) \
+                    and self._only_own_office_saves(member, rtype, rid, expected_version):
+                expected_version = None  # a move after the person's own save of the open document: not another's change
             if expected_version is not None and str(expected_version) != now:
                 last = self.db.record_versions.find_one({"type": rtype, "id": rid}, sort=[("version", DESC)])
                 who = self.member(last["actor"])["name"] if last and self.db.members.exists(
