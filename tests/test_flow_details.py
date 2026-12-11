@@ -226,3 +226,109 @@ def test_an_automation_that_starts_another_workflow_names_it_by_its_title(firm):
     d = details(firm, "flows-trip")
     said = [i["t"] for p in d["edges"].values() for sec in p["sections"] for i in sec["items"] if i.get("s") == "action: workflow.start"]
     assert said == ["Starts the Close a trip that is complete already workflow on this record."]
+
+
+CHECK_LEG = '''id = "check-leg"
+title = "Check a new leg"
+record = "Leg"
+[trigger]
+event = "record.created:Leg"
+where = "record.days != null"
+ends_when_not = true
+[start]
+to = "writing"
+[[state]]
+id = "writing"
+[[state.work]]
+id = "write"
+title = "Write the sheet"
+kind = "task"
+role = "trip-lead"
+[[state.work.fields]]
+name = "note"
+type = "text"
+[[edge]]
+id = "written"
+from = "writing"
+to = "checking"
+[[edge.do]]
+id = "pad"
+title = "Add two days"
+action = "record.update"
+[edge.do.params]
+ref = "{{run.record}}"
+[edge.do.params.increment]
+days = 2
+[[edge.do]]
+id = "number"
+title = "Start the count"
+action = "record.update"
+after = ["pad"]
+[edge.do.params]
+ref = "{{run.record}}"
+[edge.do.params.increment]
+days = 0
+[[state]]
+id = "checking"
+[[state.work]]
+id = "check"
+title = "Check the sheet"
+kind = "gate"
+role = "trip-lead"
+meaning = "I approve this leg"
+not_by = ["write", "record.reporter", "run"]
+[[edge]]
+id = "ok"
+from = "checking"
+to = "checked"
+[[edge]]
+id = "send-back"
+from = "checking"
+to = "writing"
+[[state]]
+id = "checked"
+'''
+
+
+def _read(firm, source):
+    from nova.workflows import parse
+    return App(firm, dev=False).flow_details(parse(source))
+
+
+def test_a_workflow_started_by_an_event_says_which_in_words_and_that_an_unbegun_run_is_withdrawn(firm):
+    d = _read(firm, CHECK_LEG)
+    how = section(d["start"], "How it starts")["items"]
+    assert {"k": "On an event", "t": "A leg is made", "s": "record.created:Leg"} in how
+    assert any(i["k"] == "Offered, and started, only when" for i in how)
+    assert {"k": "Withdrawn", "t": "A run no one has begun is withdrawn if its record stops meeting the start condition"} in how
+    plain = _read(firm, CHECK_LEG.replace("ends_when_not = true\n", ""))
+    assert not any(i["k"] == "Withdrawn" for i in section(plain["start"], "How it starts")["items"])
+
+
+def test_an_event_is_said_by_what_happens_to_a_kind_of_record_and_a_kind_that_is_not_one_is_said_as_a_record(firm):
+    from nova.web.flow_details import _Ctx
+    ctx = _Ctx(App(firm, dev=False), firm.workflow("flows-trip")[0])
+    assert ctx.event_words("record.created:Leg") == "A leg is made"
+    assert ctx.event_words("record.transitioned:Trip") == "A trip moves to another state"
+    assert ctx.event_words("record.updated:Trip") == "A trip is changed"
+    assert ctx.event_words("record.created") == "A record is made"
+    assert ctx.event_words("record.updated:Nothing") == "A record is changed (Nothing)"
+
+
+def test_who_a_step_is_kept_from_is_said_as_the_people_the_step_or_the_run_names(firm):
+    """``not_by`` names whoever started the run, the people a member field of the record names, or the one who did an
+    earlier step: each is said in words, not as written."""
+    d = _read(firm, CHECK_LEG)
+    gate = section(d["states"]["checking"], "Check the sheet")["items"]
+    (kept,) = [i for i in gate if i.get("k") == "Not by"]
+    assert kept["t"] == "whoever did “Write the sheet”, the people named in the raised by field and whoever started the run"
+    from nova.web.flow_details import _Ctx
+    ctx = _Ctx(App(firm, dev=False), firm.workflow("flows-trip")[0])
+    assert App(firm, dev=False)._not_by(ctx, "nobody-did-this") == "nobody-did-this"  # a step this workflow lacks
+
+
+def test_an_automation_that_adds_to_a_number_says_how_much_and_what_numbers_a_field_says_so(firm):
+    d = _read(firm, CHECK_LEG)
+    edge = texts(d["edges"]["written"])
+    assert "adds 2 to Days" in edge
+    assert "numbers Days (0 when it has none yet)" in edge
