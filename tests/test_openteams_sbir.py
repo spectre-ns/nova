@@ -2669,6 +2669,7 @@ def web(firm):
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{httpd.server_port}"
     httpd.shutdown()
+    httpd.server_close()
 
 
 def test_the_topics_workbook_is_shown_and_edited_under_the_word_document_and_no_topics_table_is_left_to_edit(firm, monkeypatch):
@@ -2700,6 +2701,7 @@ def test_the_topics_workbook_is_shown_and_edited_under_the_word_document_and_no_
         assert f"/records/{ref}/office/workbook/{b['workbook']['blob']}?view=1&amp;embed=1" in sealed and "Edit together" not in sealed
     finally:
         httpd.shutdown()
+        httpd.server_close()
 
 
 def test_the_lead_s_step_says_in_a_line_where_the_draft_is_and_shows_none_of_its_words(firm, web):
@@ -3905,6 +3907,7 @@ def test_a_batch_off_the_main_course_shows_the_stage_it_is_at_in_its_place(firm,
         got = call(f"http://127.0.0.1:{httpd.server_port}", "GET", f"/records/{ref}", token(firm, "priya"))[1]
     finally:
         httpd.shutdown()
+        httpd.server_close()
     assert _stages(got) == [("past", "Collecting topics"), ("now", "Draft · Waiting for the export"), ("future", "Being reviewed"),
                             ("future", "To keep or drop"), ("future", "Assigning topics"), ("future", "Released")]
     assert "attach" in _waits(got).lower() or "Attach" in _waits(got)

@@ -97,6 +97,7 @@ def test_the_button_says_it_is_working_until_the_page_moves_on_and_the_page_is_d
                 seen["done"], seen["posts"], seen["modal"] = 0, [], []
     finally:
         server.shutdown()
+        server.server_close()
     assert said.strip(), "the answer never moved the page on"
     got = json.loads(said)
     assert got == {"label": "Working…", "disabled": True, "spinner": True, "busy": "true"}, got

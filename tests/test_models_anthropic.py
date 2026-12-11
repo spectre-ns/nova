@@ -89,6 +89,7 @@ def api():
     api.sent = []
     yield api
     server.shutdown()
+    server.server_close()
 
 
 def test_a_step_streams_and_its_answer_says_who_served_it_and_what_it_used(api, monkeypatch):

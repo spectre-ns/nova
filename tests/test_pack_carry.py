@@ -63,7 +63,7 @@ def _web(hub):
         req = urllib.request.Request(f"http://127.0.0.1:{httpd.server_port}{path}",
                                      headers={"Authorization": f"Bearer {token}"})
         try:
-            with urllib.request.build_opener(NoRedirect).open(req) as r:
+            with urllib.request.build_opener(NoRedirect).open(req, timeout=60) as r:
                 return r.status, r.read().decode()
         except urllib.error.HTTPError as exc:
             return exc.code, exc.read().decode()
@@ -99,6 +99,7 @@ def test_a_hub_installed_before_shows_its_real_subject_and_an_upgrade_pins_the_n
         assert get(f"/{path}")[0] == 200
     finally:
         httpd.shutdown()
+        httpd.server_close()
     assert Hub(state).pack.subjects == hub.pack.subjects  # the same on the next start
 
     # a policy owner reviews, another upgrades: the new setting is the reviewed files'
@@ -132,6 +133,7 @@ def test_without_carrying_the_pinned_subject_an_old_hub_shows_no_subject(tmp_pat
             assert get("/customers")[0] == 404 and get("/subjects")[0] == 404
     finally:
         httpd.shutdown()
+        httpd.server_close()
 
 
 def test_a_hub_that_ran_on_the_new_code_first_still_carries_its_subject(tmp_path, monkeypatch):

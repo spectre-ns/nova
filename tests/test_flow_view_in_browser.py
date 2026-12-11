@@ -153,9 +153,10 @@ def served(hub, path, script, width, height, propose=None):
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:
         req = urllib.request.Request(f"http://127.0.0.1:{httpd.server_port}{path}", headers={"Cookie": "nova_as=lee"})
-        page = urllib.request.urlopen(req).read().decode()
+        page = urllib.request.urlopen(req, timeout=60).read().decode()
     finally:
         httpd.shutdown()
+        httpd.server_close()
     page = page.replace('<link rel="stylesheet" href="/static/app.css">', "<style>" + assets.CSS + "</style>")
     page = page.replace('<script src="/static/app.js" defer></script>', "")
     out = ("<pre id=out></pre><script>const out = {}; window.onerror = (m, u, l) => { out.error = String(m) + ' @' + l;"

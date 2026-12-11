@@ -61,7 +61,7 @@ def _client(hub, member="sophie"):
     def get(path):
         req = urllib.request.Request(f"http://127.0.0.1:{httpd.server_port}{path}", headers={"Authorization": f"Bearer {token}"})
         try:
-            with urllib.request.build_opener(NoRedirect).open(req) as r:
+            with urllib.request.build_opener(NoRedirect).open(req, timeout=60) as r:
                 return r.status, r.read().decode(), dict(r.headers)
         except urllib.error.HTTPError as exc:
             return exc.code, exc.read().decode(), dict(exc.headers)
@@ -114,6 +114,7 @@ def test_the_app_routes_no_subject_pages_and_the_sidebar_shows_none(firm):
         assert code == 200 and "Owner" in page
     finally:
         httpd.shutdown()
+        httpd.server_close()
 
 
 def test_the_top_bar_search_finds_a_record_at_records(firm):
@@ -129,6 +130,7 @@ def test_the_top_bar_search_finds_a_record_at_records(firm):
         assert code in (302, 303) and "/records/" in headers.get("Location", "")
     finally:
         httpd.shutdown()
+        httpd.server_close()
 
 
 def test_the_access_report_and_a_new_workflow_and_the_outbox_work_with_no_main_subject(firm):
@@ -151,6 +153,7 @@ def test_the_access_report_and_a_new_workflow_and_the_outbox_work_with_no_main_s
         assert '"record"' not in app._new_workflow(hub.member("sophie")).split('"trigger"')[0]
     finally:
         httpd.shutdown()
+        httpd.server_close()
 
 
 @pytest.mark.parametrize("member", MEMBERS)
@@ -229,6 +232,7 @@ def test_a_hub_that_pinned_a_subject_proposes_the_change_when_the_overlay_names_
         assert get("/agencies")[0] == 200  # what was put into force stands until the change is reviewed
     finally:
         httpd.shutdown()
+        httpd.server_close()
     owners = [m["id"] for m in hub.members("person") if hub.is_policy_owner(m)]
     hub.review_pack(M(hub, owners[0]))
     hub.upgrade_pack(M(hub, owners[1]))
@@ -240,6 +244,7 @@ def test_a_hub_that_pinned_a_subject_proposes_the_change_when_the_overlay_names_
         assert get("/agencies")[0] == 404 and get("/records/Agency")[0] == 200 and get("/")[0] == 200
     finally:
         httpd.shutdown()
+        httpd.server_close()
 
 
 def test_a_hub_pinned_with_the_older_single_subject_is_carried_then_dropped_on_upgrade(tmp_path, monkeypatch):

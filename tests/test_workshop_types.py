@@ -85,6 +85,7 @@ def workshop(monkeypatch):
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield hub, f"http://127.0.0.1:{httpd.server_port}", f"Customer/{pat['id']}", f"Visit/{visit['id']}"
     httpd.shutdown()
+    httpd.server_close()
 
 
 def test_every_workshop_type_says_what_it_is():

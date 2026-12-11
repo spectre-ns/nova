@@ -48,6 +48,7 @@ def server(hub):
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{httpd.server_port}"
     httpd.shutdown()
+    httpd.server_close()
 
 
 def rpc(base, sid, tok, method, params=None, *, mid=1, headers=None, raw=None):
@@ -58,7 +59,7 @@ def rpc(base, sid, tok, method, params=None, *, mid=1, headers=None, raw=None):
                                                    "params": params or {}}).encode()
     req = urllib.request.Request(f"{base}/mcp/{sid}", data=body, method="POST", headers=h)
     try:
-        with urllib.request.urlopen(req) as r:
+        with urllib.request.urlopen(req, timeout=60) as r:
             return r.status, dict(r.headers), r.read().decode()
     except urllib.error.HTTPError as exc:
         return exc.code, dict(exc.headers), exc.read().decode()
@@ -112,7 +113,7 @@ def test_a_bad_token_is_401_and_a_bad_origin_403(hub, server):
                                  headers={"Content-Type": "application/json",
                                           "Cookie": f"nova_session={hub.start_session(M(hub, 'jo'))}; nova_token={tok}"})
     with pytest.raises(urllib.error.HTTPError) as exc:
-        urllib.request.urlopen(req)
+        urllib.request.urlopen(req, timeout=60)
     assert exc.value.code == 401
 
 

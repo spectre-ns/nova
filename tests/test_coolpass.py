@@ -336,7 +336,7 @@ def test_a_websocket_upgrade_is_piped_both_ways_and_closed_with_the_browser(fron
     s.sendall(b"frame two")
     assert s.recv(100) == b"FRAME TWO"
     s.close()  # the browser goes: the upstream connection must end too
-    for _ in range(40):
+    for _ in range(300):  # a condition, with room for a loaded machine
         if upstream.closed:
             break
         time.sleep(0.1)

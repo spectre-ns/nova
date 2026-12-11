@@ -654,6 +654,7 @@ def test_the_portal_talks_to_a_served_hub_over_http(hub):
         assert "member" not in cfg and "uri" not in json.dumps(cfg).lower()
     finally:
         httpd.shutdown()
+        httpd.server_close()
 
 
 # ------------------------------------------------------------------------------------------- the pages
@@ -842,6 +843,7 @@ def test_the_listener_refuses_a_large_body_by_its_length_and_times_out_an_idle_c
             assert s.recv(200) == b"", "the server closed the idle connection (a slow client holds no thread)"
     finally:
         httpd.shutdown()
+        httpd.server_close()
 
 
 def test_registering_lands_on_a_request_page(hub):

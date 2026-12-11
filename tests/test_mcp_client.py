@@ -526,7 +526,7 @@ def test_stdio_timeout_kills_the_server_and_its_children(stdio, tmp_path):
         timeout *= 2
     assert pidfile.exists(), "the server never got as far as spawning"
     child, server = map(int, pidfile.read_text().split())
-    for _ in range(40):  # the kernel needs a moment to report them gone
+    for _ in range(300):  # the kernel needs a moment to report them gone (a loaded machine, a longer one)
         if not alive(child) and not alive(server):
             break
         time.sleep(0.1)
@@ -542,7 +542,7 @@ def test_stdio_is_killed_after_a_good_call_too(stdio, tmp_path):
                     "  print(json.dumps({'jsonrpc':'2.0','id':m['id'],'result':r}),flush=True)\n"]
     assert mc.list_tools(s) == []
     pid = int(marker.read_text())
-    for _ in range(40):
+    for _ in range(300):
         if not alive(pid):
             break
         time.sleep(0.1)
