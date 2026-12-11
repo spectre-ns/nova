@@ -23,7 +23,7 @@ A signed inventory policy (`InventoryPolicy`) sets the level. With none signed N
 
 Each switch can be set on its own, stricter than its level but never looser: `approved_suppliers_only`,
 `po_required` (orders approved before they are placed, and stock received only against them), `inspection`,
-`nc_required`, `part_approval`, `exact_genealogy`, `fefo` and the tolerances. A corner store or a clinic at basic or tracked never sees a supplier
+`nc_required`, `part_approval`, `exact_genealogy`, `fefo` and the tolerances. A corner store or an office at basic or tracked never sees a supplier
 approval, an inspection or a nonconformance unless its own policy turns one on. A one-person shop sets
 `signoff = "self"` and signs its own work: no second-person rule stops it.
 

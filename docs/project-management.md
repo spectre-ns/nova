@@ -4,7 +4,7 @@
 
 The project-management module (`modules/project-management`) keeps projects and the issues in them, the way an issue tracker does. An issue
 goes from To do to Done on its own page, each move is validated and kept in its History, and the work in each state is
-in its assignee's inbox. It requires no other module (core 1.12) and assumes no kind of organization: a clinic, a firm
+in its assignee's inbox. It requires no other module (core 1.12) and assumes no kind of organization: a design studio, a firm
 and a workshop run the same module. It also plans epics, an agent drafting an epic's stories for the lead to review (below). This page says what it holds, how an issue is walked, and what is not built yet.
 
 ## What it holds
@@ -21,7 +21,7 @@ and a workshop run the same module. It also plans epics, an agent drafting an ep
 
 Who owns what is the type's `owner` (an epic names `Project`, a story `Epic`, a subtask `Story`); the core adds the required reference `owned_by` (shown as Under, and as Project, Epic or Story on each kind's form) and refuses an issue with none or with another kind of owner. Giving an issue to another owner is one change on the track (`record.owner_changed`): a story to another epic, an epic or a bug to another project.
 
-(Task is called Task on every page; its type is `ProjectTask`, since the clinic module has a `Task` of its own.)
+(Task is called Task on every page; its type is `ProjectTask`, since another module may have a `Task` of its own.)
 
 An issue has a summary, a description (markdown), an owner (its project, epic or story), a priority, an assignee, a reporter, labels, a component,
 a release, a sprint, a place in the order people give issues (by dragging), a due date, story points, an
@@ -176,7 +176,7 @@ project members and the agents that could do the work, and preselects nobody unl
 issue's own assignee, when it has one, is the one Start progress declares (`default = "{{record.assignee}}"`).
 
 The module's skills say `organization_rules = false`: an organization's own rules for its agents (`agent_rules`, written for its
-trade, such as a clinic's "no clinical advice") are not said to them, so no trade's words turn up in notes about project
+trade, such as a trade's "no legal advice") are not said to them, so no trade's words turn up in notes about project
 work.
 
 An agent sees a project as a person does: it is listed as a member (a project's Members takes agents), or it holds
@@ -396,7 +396,7 @@ github connector, tells the lead and the assignee and reopens nothing).
 
 ## Demo
 
-`nova init --overlay harbourview --demo` (or `nova module install --demo projects` on a hub that has it not) makes two
+`nova module install --demo project-management` (on an organization that does not have it yet) makes two
 projects: Website refresh (`WEB`, `project-management-simple`, triage on, open to everyone who reads projects) and Operations
 (`OPS`, `project-management-review`, **private**, with three members: its lead, a second person and the `project-management-assistant` agent,
 which drafts its epic's stories; everyone else sees only Website refresh), with
@@ -408,8 +408,7 @@ points on its issues and was completed 8 days ago (9 of its 13 points done), and
 burndown, the velocity and the cumulative flow have a past to draw. Work still open when the history ends (the sprint's summary asked for when Sprint 1 was completed) is live: its time allowed counts from the install, so nothing is overdue at once. The agents have work waiting: a new issue to triage, a release's notes and a sprint's summary to
 draft, and an issue assigned to the agent. `nova agents run --once` lets them do it. Every person holds the role
 `project-management-member`, and the policy owners hold `project-management-lead`; that is the roles, not the lists. Website refresh lists its lead (a policy
-owner) and the first four people of the organization, one person counted once (on harbourview Dr. Amara, Dr. Liam, Jo and
-Noor), though it is open and everyone sees it anyway; Operations lists three, as above.
+owner) and the first four people of the organization, one person counted once (in the demo organization, its first four people), though it is open and everyone sees it anyway; Operations lists three, as above.
 
 The demo of the OpenTeams organization with everything on (an overlay on the base organization that requires this module, document control and relationships, and attaches the github connector; its demo is `scripts/demo.py` in `tests/packs/openteams-full`) makes three projects
 of its own instead: Lakeshore reporting migration (`LAKE`, a client engagement, **private** to its lead, two engineers and

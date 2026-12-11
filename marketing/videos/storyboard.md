@@ -2,8 +2,7 @@
 
 Seven narrated videos. The first follows one piece of work through the hub from start to finish. The second shows
 the medical device pack as a whole. The other five each go into one module. Every video is recorded on a real
-Nova running the script's pack (the medical device pack, or
-Tidewater's CRM overlay on the accounting office pack), in its own scratch database, and is driven in a browser. The narration
+Nova running the script's pack (the medical device pack), in its own scratch database, and is driven in a browser. The narration
 is paced to what is on screen, and callouts are drawn on the page during the recording only.
 
 Three colours of callout are used in every video:
@@ -26,7 +25,6 @@ and person in them is made up.
 | 4 | One module, three levels (inventory) | scripts/inventory.md | 118 s | the complaint agent triaged the complaint that puts a lot on hold (4); scene 2 says the supplier work is people's |
 | 5 | Quality, signed by the right people (QMS) | scripts/qms.md | 108 s | none, on purpose: scene 1 says so ("no step here is open to an agent") |
 | 6 | Document control (DMS) | scripts/dms.md | 130 s | none, on purpose: scene 2 says so ("No step here is open to an agent") |
-| 8 | From a first question to a client (CRM) | scripts/crm.md | 120 s | the enquiry agent reads the enquiry and drafts a reply (2); the relationship agent drafts a follow-up that Anne edits and sends (6) |
 
 Scene numbers are in brackets. The lengths are the scripts' targets. Each video's timeline.json gives its narration
 time as spoken.
@@ -50,8 +48,7 @@ closed:
 8. **The audit trail.** Every event lands on the record's track, each one chained to the one before, and process
    analytics shows where work waits.
 9. **One core, packs and modules.** The pack says what kind of business this is, and modules add the parts it needs.
-10. **Cards.** The pack is written to ISO 13485 and 21 CFR 820 (not regulatory advice), and the same core runs an
-    accounting office.
+10. **Cards.** The pack is written to ISO 13485 and 21 CFR 820 (not regulatory advice).
 11. **Close.** "Nova" / "Agents prepare. People decide.", with a blank line kept for the call to action.
 
 ## 2. Medical device pack
@@ -78,11 +75,6 @@ Each module video opens on its own record type and ends on the rule it is about.
 - **DMS.** A procedure is revised, not edited. Someone other than its writer approves it and signs, and everyone who
   must read it signs that they did. Unread copies go overdue, and a document doesn't go stale. No agent appears, and
   scene 2 says so.
-- **CRM.** On Tidewater's accounting office (the tidewater-crm overlay). Sam asks about the firm's services on its
-  portal. The enquiry agent reads it first and drafts a reply; Anne owns it, edits the reply and sends it, qualifies
-  it and marks it won, and Won opens the client and its engagement. Follow-ups come round on their date with a draft
-  from the relationship agent. With no consent on her contact record, Dana's commercial email isn't sent, and it
-  comes back to Anne.
 
 ## How a video is made
 

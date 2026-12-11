@@ -190,12 +190,11 @@
 - shots:
   1. The Organization page, scrolled down past its settings to "Who the organization is": Kind "medical device", Pack "medical-device, version 2", Jurisdiction "Nova Scotia, Canada", Data stays in "Canada"; under it "Its modules, and why each is here": Document control (dms), Quality (qms), Inventory, Product lifecycle (plm).
   2. The Modules page: those four "installed, running"; Relationships offered, "Review and install". Lower third: "You validate it for your own use." (On the Organization page, at its foot, the lower third would sit over the pack's rows.) The lower third comes down as the card comes up.
-  3. A closing line on a card over the page: "The same core runs an accounting office."
 - callouts:
   - [Rule] "One pack: the kind of business" on "Who the organization is"
   - [Rule] "Modules add the parts it needs" on the Modules page's table (four installed, running)
-- narration: "And none of this was built for one company. Under it is one core. A pack makes it a kind of business: this one's a medical device maker, written to ISO 13485 [I-S-O thirteen four eighty-five] and 21 CFR 820 [twenty-one C-F-R eight-twenty]. Modules add what it needs. And the same core runs an accounting office."
-- backed by: packs/medical-device/pack.toml ([organization] kind, requires = dms, qms, inventory, plm; lines 1-5: written to ISO 13485:2016 and 21 CFR 820; nothing here is regulatory advice); modules/*/module.toml; the Organization page (nova/web/server.py `page_organization`) and the Modules page (nova/web/records_pages.py `page_modules`); packs/accounting-office/pack.toml lines 6-8; docs/packs.md. Seen on the walk: pages/50, 51.
+- narration: "And none of this was built for one company. Under it is one core. A pack makes it a kind of business: this one's a medical device maker, written to ISO 13485 [I-S-O thirteen four eighty-five] and 21 CFR 820 [twenty-one C-F-R eight-twenty]. Modules add what it needs."
+- backed by: packs/medical-device/pack.toml ([organization] kind, requires = dms, qms, inventory, plm; lines 1-5: written to ISO 13485:2016 and 21 CFR 820; nothing here is regulatory advice); modules/*/module.toml; the Organization page (nova/web/server.py `page_organization`) and the Modules page (nova/web/records_pages.py `page_modules`); docs/packs.md. Seen on the walk: pages/50, 51.
 
 ## Scene 13: Close
 

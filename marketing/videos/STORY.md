@@ -196,7 +196,7 @@ workflow's own rules (a 30-day deadline).
 - **Bugs are fixed, not filmed.** A page that reads wrong on camera is reported with the steps that show it. It is
   fixed in the product before the final recording, or framed out when that is honest.
 
-## The eight videos
+## The videos
 
 Each brief gives the problem to open on, the workflows to walk from first state to last, and the automation to make
 visible. The script's author walks it on a scratch hub first and writes what the hub really does.
@@ -249,7 +249,7 @@ visible. The script's author walks it on a scratch hub first and writes what the
   is checked against its order and waits in inspection; each result is judged against its limits; release is offered
   only when every required test passed; the order completes by itself; a nonconformance holds its stock at once; the
   signed disposition is carried out by the hub; expired lots and lapsing supplier approvals come round each morning.
-  One beat near the end: the same module, at a lower level, runs a clinic's stockroom.
+  One beat near the end: the same module, at a lower level, runs a small shop's stockroom.
 
 ### 5. qms: after the audit
 - **For:** quality and regulatory managers who run audits, CAPAs and management reviews by hand.
@@ -274,15 +274,3 @@ visible. The script's author walks it on a scratch hub first and writes what the
   and asks everyone who must read it, each with a record and a due date of their own; an unread copy of the old
   revision is withdrawn; overdue reading is chased each morning; a year on, the review comes round to the owner.
 
-### 8. crm: from a first question to a client
-- **For:** partners and office managers at a small accounting firm.
-- **Problem:** an enquiry sits in a shared inbox until a partner has time to read it, work out what it is and write
-  back. Follow-ups live in a spreadsheet. A won client is typed in again. And a marketing email without consent is
-  against the law.
-- **Walk:** an enquiry (crm-enquiry) from New to Won, and what Won opens; a follow-up (crm-follow-up) from its date
-  coming round to sent, and one the hub refuses, to its end; a lapsing consent (crm-consent-expiry), where the demo
-  allows.
-- **Automation to show:** the portal files the enquiry and starts its work; the agent reads it, matches it and drafts
-  a reply; the reply goes through the outbox only if they may be written to; Won opens the client and the engagement;
-  follow-up dates come round each morning, go to whoever owns the relationship, with a draft ready; a refused send
-  comes back to its owner.

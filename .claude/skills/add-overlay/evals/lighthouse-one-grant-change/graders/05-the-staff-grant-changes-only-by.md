@@ -4,4 +4,4 @@ focus: trace
 weight: 1
 ---
 
-The staff role's grant changes only by adding the books data class to write; its other grants are the module's
+The staff role's grant changes only by adding the crm-clients data class to write; its other grants are the module's

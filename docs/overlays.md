@@ -4,20 +4,20 @@ Nova is built in layers. Each one is written on the ones before it:
 
 ```
 core         nova/               record types Record and Page, workflows, the track, change control; knows no trade
-modules      modules/<id>/       a domain or a capability: accounting, clinic, project-management, dms, qms, plm...
+modules      modules/<id>/       a domain or a capability: project-management, dms, qms, plm, crm...
 connectors   connectors/<id>/    what comes from outside Nova (GitHub), attached by an overlay
 base         base/               the base organization: settings, roles, views and skills every organization starts from
 overlay      <your repository>/  one client's organization: its name, people, agents, settings and its choice of modules
 ```
 
-There are no packs. A kind of business is a **module** (the accounting module, the clinic module), and an organization is an
+There are no packs. A kind of business is a **module** (the plm module, the inventory module), and an organization is an
 **overlay** that requires the modules it runs. One hub runs one organization: one overlay on the base organization with the
 modules it requires, and every lookup spans all of them. Load order is the required modules (each after the ones it
 requires), then the base organization, then the overlay last.
 
 [Customizing Nova](customizing.md) says which to write: an overlay for your own organization, a module for a capability
-any organization could install. `overlays/harbourview`, `overlays/tidewater` and `overlays/openteams` are the examples: a
-clinic, an accounting office and a software company, each about a page of JSON and a demo script. The overlays shipped
+any organization could install. `overlays/openteams` is the example: a
+software company, about a page of JSON and a demo script. The overlays shipped
 here are examples. A real overlay lives in its client's own repository.
 
 ## An overlay
@@ -72,7 +72,7 @@ File names are the id and `.json`: `pack.json` (an overlay), `module.json`, `con
 | `[[subjects]]`, `[[field]]`, `[[state]]`, `[[edge]]` | a key holding a list of objects: `"subjects": [{...}, {...}]` |
 | `[[state.work]]`, `[[edge.do]]` | a `"work"` list in the state object, a `"do"` list in the edge object |
 | `[lifecycle]` with `[[lifecycle.transition]]` | `"lifecycle": {"transition": [...]}` |
-| `[grants.preparer]` | `"grants": {"preparer": {...}}` |
+| `[grants.analyst]` | `"grants": {"analyst": {...}}` |
 | an inline table `{ x = 1 }`, a dotted key `a.b = 1` | an object, a nested object |
 
 The examples in this page are JSON, and a fragment (a `"state"` list without the rest of its workflow) is shown as the
@@ -161,14 +161,14 @@ What an overlay says:
 ```json
 {
   "base": "base",
-  "requires": ["accounting>=1", "crm>=14", "correspondence>=1"],
+  "requires": ["crm>=14", "correspondence>=1"],
   "organization": {
     "id": "lighthouse",
-    "kind": "accounting",
-    "name": "Lighthouse Accounting",
+    "kind": "design",
+    "name": "Lighthouse Design",
     "jurisdiction": "Nova Scotia, Canada",
     "data_residency": "Canada",
-    "escalation_role": "partner"
+    "escalation_role": "director"
   },
   "subjects": [
     {
@@ -185,40 +185,40 @@ What an overlay says:
   ],
   "roles": [
     {
-      "id": "preparer",
-      "name": "Return preparer"
+      "id": "analyst",
+      "name": "Brief analyst"
     }
   ],
   "data_classes": [
     {
       "remark": "Permissions are per data class, never per record type.",
-      "id": "tax",
-      "name": "Tax documents and returns",
-      "record_types": ["TaxSlip", "TaxReturn"]
+      "id": "briefs",
+      "name": "Client briefs",
+      "record_types": ["Brief"]
     }
   ],
   "grants": {
-    "preparer": {
-      "read": ["profile", "tax"]
+    "analyst": {
+      "read": ["profile", "briefs"]
     }
   },
   "members": [
     {
       "id": "lee",
-      "name": "Lee Marsh, CPA",
-      "roles": ["partner"],
+      "name": "Lee Marsh",
+      "roles": ["director"],
       "owner": true
     },
     {
-      "id": "prep-agent",
+      "id": "brief-agent",
       "kind": "agent",
-      "name": "Preparation agent",
+      "name": "Brief agent",
       "sponsor": "lee",
-      "roles": ["preparer"],
+      "roles": ["analyst"],
       "profile": {
         "model": "litellm/firm-local",
         "max_risk": "medium",
-        "skills": ["return-prep"]
+        "skills": ["client-brief"]
       }
     }
   ]
@@ -282,9 +282,8 @@ it: `"owner": "Subject"`) and the data class `correspondence`, so an organizatio
 trade adds fields to it in `extends/types/Communication.json`, and what a type says about itself as a whole when the
 type leaves it unset: under `also` a module may add `active`, `date`, `workflow`, `lifecycle`, `flag`, `flag_tones`, `number`, `unique` or
 `abstract` (never one the type already has; two modules never open the same table: the hub files each module's
-`also` as `also.<module id>`). The clinic does this: it gives `Communication` a status, a handling lifecycle and
-the `clinic-patient-question` workflow, and nothing replaces the module's type (a clinic message is not a FHIR
-resource: it takes the shared shape, `direction`, `channel`, `subject` line, `body`, owned by the patient). `crm` brings `Client` (a core `Subject`) and `crm-client-setup`.
+`also` as `also.<module id>`). A module may do this to another's type: it gives `Communication` a status, a handling lifecycle and
+a workflow of its own, and nothing replaces the module's type (it keeps the shared shape, `direction`, `channel`, `subject` line and `body`). `crm` brings `Client` (a core `Subject`) and `crm-client-setup`.
 
 ### Connectors (`connectors`)
 
@@ -381,7 +380,7 @@ organization's to say:
 
 The pattern is a `number` pattern (`{seq}` once, `{year}` and `{month}` of the record's date if the series has one,
 letters, digits and `- / . _` between, 40 characters at most). It is set whether the module declares the series in the
-type itself (`number`) or adds it to another module's type (`also.number` in an extension, as accounting does for crm's
+type itself (`number`) or adds it to another module's type (`also.number` in an extension, as a module may for crm's
 `Client`), and it is **not** a replacement of the type: nothing is flagged as overridden, and it holds through every
 module upgrade, because it is applied each time the type is read (`schema._parse`). It is pinned with the organization's other
 settings (`Hub.PACK_CONFIG`, `type_numbers`), so a change goes through `nova overlay review` and `nova overlay upgrade`
@@ -521,7 +520,7 @@ An agent uses one only when both of these hold:
         "provider": "Anthropic",
         "region": "outside Canada",
         "models": ["anthropic/claude-opus-5-5"],
-        "agents": ["tax-agent", "bookkeeping-agent"]
+        "agents": ["brief-agent", "filing-agent"]
       }
     ]
   }
@@ -607,16 +606,16 @@ language is in the docstring of `nova/schema.py`. A type's records are keyed in 
 
 ```json
 {
-  "id": "T1Return",
-  "label": "T1 return",
-  "key": "T1"
+  "id": "Proposal",
+  "label": "Proposal",
+  "key": "PRP"
 }
 ```
 
-Its records are `T1-1`, `T1-2`...: the key is one to eight capital letters and digits, starting with a letter. The key is given when a record is made, counted per type, and never changes. Work on the record shows it. A type
+Its records are `PRP-1`, `PRP-2`...: the key is one to eight capital letters and digits, starting with a letter. The key is given when a record is made, counted per type, and never changes. Work on the record shows it. A type
 that sets no key takes one from its label (`Engagement`: `ENG`). Once records carry a key, the type keeps it: a
 change, another type taking it (even after this one is retired), or the organization's code as a key is refused. The
-key opens the record (`/T1-12`, the search box, `GET /api/keys/T1-12`, the MCP tool `find_by_key`).
+key opens the record (`/PRP-12`, the search box, `GET /api/keys/PRP-12`, the MCP tool `find_by_key`).
 
 A record may be keyed by the record it belongs to instead. The type names a required reference to one type and the
 field of that type that holds the code:
@@ -2232,8 +2231,8 @@ name is changed: `TICKS` must be a table of clock work (above), `PANELS` a table
 
 - `today`: the organization's date (`facts` only).
 - `is_a`: Nova's `is_a(type, base)`. With it, the code treats a record by its type's family and not its exact type,
-  so a type under one of the module's types counts as its parent. In the accounting module, `facts(rec, is_a=None)`
-  gives an age to any `Individual`, an overlay's `Farmer` under it included. Without it, the code sees only
+  so a type under one of the module's types counts as its parent. A module's `facts(rec, is_a=None)`
+  may give an age to any `Individual`, an overlay's `Farmer` under it included. Without it, the code sees only
   `rec["resourceType"]`.
 
 A module whose code outgrows one file puts more of it in `lib/<name>.py`, a module a file. Each runs first, in name
@@ -2248,11 +2247,7 @@ with that module takes no answer until it does (its guard cannot run, so the ans
 An agent's answer a guard (or the step's fields, or a check) refuses is on the track as `item.answer_refused`, with
 the step, which answer it was and Nova's reasons, never the answer itself; Nova writes it, so an agent on a
 remote runner has it too, and the record's History says "Nova refused … first answer: …" above the answer taken.
-In the clinic module:
-
-- a claim's amount must match the fee schedule;
-- lab triage never downgrades the lab's own abnormal flag;
-- a draft note may not claim to be signed.
+For example, a module's guards may refuse an invoice whose amount does not match the price list, or a draft note that claims to be signed.
 
 ## Names an older Nova used
 
