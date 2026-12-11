@@ -49,17 +49,19 @@ class PolicyPages:
             words = hub.policy_words(r)
             lines = "".join(f"<li>{e(x)}</li>" for x in words["lines"])
             mine = r["author"] == me["id"]
+            refused = "" if mine else hub.approval_refusal(me, r)   # the same check as the approval itself
             buttons = ""
             if self._owner(me):
                 hidden = (f'<input type="hidden" name="kind" value="{e(r["kind"])}"><input type="hidden" name="key" '
                           f'value="{e(r["key"])}"><input type="hidden" name="version" value="{r["version"]}">')
-                if not mine:
+                if not refused and not mine:
                     buttons += (f'<form method="post" action="/settings/policy/approve" class="inline">{hidden}'
                                 f'<button class="primary">Approve and sign</button></form> ')
                 buttons += (f'<form method="post" action="/settings/policy/withdraw" class="inline">{hidden}'
                             f'<button>{"Withdraw it" if mine else "Decline it"}</button></form>')
             note = f'<p class="muted">{e(r["note"])}</p>' if r.get("note") else ""
             who = ("You proposed it: another policy owner approves it." if mine else
+                   f"{refused[:1].upper()}{refused[1:]}." if refused and self._owner(me) else
                    f"Proposed by {e(self.member_name(r['author']))}.")
             out.append(f'<div class="card"><h3>{e(words["title"])}</h3><ul>{lines}</ul>{note}'
                        f'<p class="muted">{who} {e(self._at(r["created_at"]))}</p>{buttons}</div>')

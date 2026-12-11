@@ -276,8 +276,11 @@ class StructurePages:
         kept = {"type": t, "label": one("label"), "to": many("to"), "many": one("many"), "help": one("help"),
                 "back": one("back")}
         try:
-            source, words = self._structure_change(t, op, one, many)
-            out = self.hub.propose("type", req["me"], source, note or words)
+            base = self._structure_base(t) if t else None
+            source, words = self._structure_change(t, op, one, many, base)
+            # built on a version still waiting: it is recorded, for whoever wrote that one is no second person here
+            out = self.hub.propose("type", req["me"], source, note or words,
+                                   based_on=base["version"] if base and base["status"] == "proposed" else None)
         except Invalid as exc:
             from .server import Rendered
             raise Rendered(422, self.page_structure({**req, "query": {}}, problems=exc.problems or [str(exc)],
@@ -294,7 +297,7 @@ class StructurePages:
                         and (active is None or v["version"] > active["version"])), None)
         return waiting or active or versions[0]
 
-    def _structure_change(self, t: str, op: str, one, many) -> tuple[str, str]:
+    def _structure_change(self, t: str, op: str, one, many, base: dict | None = None) -> tuple[str, str]:
         """The type's text in force with one change made, and the change in words (the proposal's note when the
         person gave none)."""
         from ..hub import Invalid
@@ -304,7 +307,7 @@ class StructurePages:
         if t not in st["defined"] or t not in rts:
             raise Invalid(f"{t or 'that'} is not a record type the organization has defined")
         rt = rts[t]
-        base = self._structure_base(t)
+        base = base or self._structure_base(t)
         src = schema.own_text(base["source"])
         doc = remarks.raw(src)   # with its remarks: a change here changes what it says and nothing else
         on_top = f" (on top of version {base['version']}, which waits for approval)" if base["status"] == "proposed" else ""

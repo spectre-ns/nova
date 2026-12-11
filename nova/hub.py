@@ -2825,8 +2825,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         req = self.module_removal_request(name)
         if not req:
             raise Invalid(f"nobody has asked to remove the {name} module")
-        if actor["id"] == req["by"]:
-            raise Denied("removing a module is approved by a policy owner other than the one who asked")
+        why = self.approval_refusal(actor, {"author": req["by"]})
+        if why:
+            raise Denied(why)
         return self._remove_module(actor, name, req)
 
     def withdraw_module_removal(self, actor: dict, name: str) -> None:
@@ -3859,16 +3860,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         "by": req.get("by"), "at": req.get("at") or "", "href": pages[kind].format(did)})
         for kind, (table, col) in self.KINDS.items():  # a type, view, skill, workflow or block change somebody proposed
             for row in self.db[table].find({"status": "proposed"}):
-                author = self.db.members.get(row["author"]) or {}
-                if row["author"] == actor["id"] or author.get("sponsor") == actor["id"] or row.get("module"):
-                    continue  # (one a module's install or upgrade proposed waits on the module's own page)
+                if row.get("module") or self.approval_refusal(actor, row):
+                    continue  # (one a module's install or upgrade proposed waits on the module's own page; and the
+                    # list is the Approve button's: what its author, or whoever may not approve it, is not offered)
                 href = (f"/define/{self.PAGES[kind][0]}/{row[col]}#v{row['version']}" if kind in self.PAGES else
                         f"/workflows/{row[col]}#v{row['version']}" if kind == "workflow" else f"/blocks/{row[col]}")
                 name = self._definition_name(kind, row[col], row["source"])
                 out.append({"what": f"A change to the {name} {self.PAGES.get(kind, (None, kind))[1]}",
                             "by": row["author"], "at": row["created_at"], "href": href})
         for row in self.policy_waiting():
-            if row["author"] == actor["id"]:
+            if self.approval_refusal(actor, row):
                 continue
             out.append({"what": self.policy_words(row)["title"], "by": row["author"], "at": row["created_at"],
                         "href": self.policy_href(row)})
@@ -3883,7 +3884,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         "by": ev["actor"], "at": ev["at"], "href": f"/modules/{mid}"})
         for row in self.db.settings.find({"_id": {"$regex": "^module_removal:"}}):
             req, mid = row["value"] or {}, row["_id"].removeprefix("module_removal:")
-            if req.get("by") != actor["id"]:
+            if not self.approval_refusal(actor, {"author": req.get("by")}):
                 out.append({"what": f"Removing the {mid.replace('-', ' ')} module", "by": req.get("by"),
                             "at": req.get("at") or "", "href": f"/modules/{mid}"})
         return sorted(out, key=lambda x: x["at"])
@@ -9356,17 +9357,26 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return out
 
     def _propose(self, kind: str, actor: dict, did: str, source: str, note: str, module: str | None = None,
-                 extra: dict | None = None, tell: bool = False) -> dict:
+                 extra: dict | None = None, tell: bool = False, based_on: int | None = None) -> dict:
         """A version waiting for a policy owner who did not write it. ``tell``: the policy owners who may approve it get
         a notice on their work (a change somebody asked for; an install's or upgrade's own proposals are told on the
-        module's page)."""
+        module's page). ``based_on``: the proposed version whose text this one carries on (a change made on top of
+        one still waiting): whoever wrote it is not a second person for this one either (``approval_refusal``), and
+        when this one goes into force the earlier one is closed as replaced (``_activate``). Only a version still
+        waiting is built on: a declined, withdrawn or approved one is not."""
         table, col = self.KINDS[kind]
         source = self._written(source)
         with self.db:
+            if based_on is not None:
+                under = self.db[table].find_one({col: did, "version": based_on})
+                if not under or under["status"] != "proposed":
+                    raise Invalid(f"version {based_on} is no longer waiting for approval, so a change cannot be built "
+                                  f"on it: make the change again on what is in force")
             version = (self.db[table].max("version", {col: did}) or 0) + 1
             self.db[table].insert({"_id": f"{did}@{version}", col: did, "version": version, "status": "proposed",
                                    "source": source, "author": actor["id"], "note": note, "created_at": utcnow(),
-                                   "approved_by": None, "approved_at": None, "module": module or ""})
+                                   "approved_by": None, "approved_at": None, "module": module or "",
+                                   **({"based_on": based_on} if based_on is not None else {})})
             seq = self.track.append(actor, f"{kind}.proposed", f"{kind}:{did}",
                                     data={"version": version, "note": note, **(extra or {})})
             if tell:
@@ -9392,14 +9402,18 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         href = f"/define/{self.PAGES[kind][0]}/{did}#v{version}" if kind in self.PAGES else \
             f"/{kind}s/{did}#v{version}" if kind == "workflow" else f"/{kind}s/{did}"
         author = self.db.members.get(actor["id"]) or {}
-        self._tell_approvers(actor, seq, {author.get("sponsor") or ""},
+        table, col = self.KINDS[kind]
+        row = self.db[table].find_one({col: did, "version": version})
+        # not the author's sponsor, nor whoever wrote a proposal this one is built on (``approval_refusal``)
+        refused = {m["id"] for m in self.members("person") if row and self.approval_refusal(m, row)}
+        self._tell_approvers(actor, seq, {author.get("sponsor") or ""} | refused,
                              f"A change to the {name} {noun} waits for your approval",
                              f"{actor.get('name') or actor['id']} proposed a new version of the {name} {noun}"
                              + (f": {note}" if note else "") + f". A policy owner who did not write it approves it, or "
                              f"declines it, on its page.", href, waits=f"{kind}:{did}@{version}")
 
     def _propose_edit(self, kind: str, actor: dict, did: str, source: str, note: str, module: str | None = None,
-                      extra: dict | None = None) -> dict:
+                      extra: dict | None = None, based_on: int | None = None) -> dict:
         """What an edit through the editors, the builder, the canvas or the canvas comes to: a proposal for a
         second policy owner, as ever, unless the text it brings says what the one in force says (only its remarks, its layout
         or its format differ) and a policy owner makes it: that changes nothing that runs, so it is put in force at once as
@@ -9424,7 +9438,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             with self.db:
                 version = self._remarked(actor, kind, did, written, (note or "Remarks and layout only")[:200], row, None)
             return {f"{kind}_id": did, "version": version, "remarked": True}
-        return self._propose(kind, actor, did, source, note, module, extra, tell=True)
+        return self._propose(kind, actor, did, source, note, module, extra, tell=True, based_on=based_on)
 
     @staticmethod
     def _written(source: str) -> str:
@@ -9437,20 +9451,43 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return source
 
     def approval_refusal(self, actor: dict, row: dict) -> str | None:
-        """Why this person may not approve the proposed version ``row`` though they are a policy owner, or None: the
-        one place that says so, for the approval and for the pages that offer it (no one is shown a button that
-        ends in a refusal)."""
-        if row["author"] == actor["id"]:
-            return "whoever proposed a change does not approve it"
-        # a second person means someone who could not have written it: not the author's sponsor (who answers for
-        # the agent and may hold its credential), nor anyone who issued the author a credential still in use
-        author = self.db.members.get(row["author"])
-        if author and author["sponsor"] == actor["id"]:
-            return "the sponsor of whoever proposed a change does not approve it: another policy owner does"
-        if self.db.tokens.exists({"member": row["author"], "issued_by": actor["id"], "revoked": 0}):
-            return ("you issued a credential to whoever proposed this change, so another policy owner approves "
-                    "it (or revoke that credential first)")
+        """Why this person may not approve ``row`` though they are a policy owner, or None: the one place that says so,
+        for every approval (a definition's version, a policy change, a module's removal: a row with its ``author``)
+        and for the pages and lists that offer it (no one is shown a button that ends in a refusal). A version built on one still waiting (``based_on``) carries that one's text, so whoever
+        wrote any version in that chain is no second person for it."""
+        for i, proposal in enumerate(self._proposal_chain(row)):
+            mine = "" if i == 0 else " in the change it builds on"
+            if proposal["author"] == actor["id"]:
+                return ("whoever proposed a change does not approve it" if i == 0 else
+                        "you proposed a change this one builds on, so another policy owner approves it")
+            # a second person means someone who could not have written it: not the author's sponsor (who answers for
+            # the agent and may hold its credential), nor anyone who issued the author a credential still in use
+            author = self.db.members.get(proposal["author"])
+            if author and author["sponsor"] == actor["id"]:
+                return (f"the sponsor of whoever proposed a change{mine} does not approve it: another policy owner does")
+            if self.db.tokens.exists({"member": proposal["author"], "issued_by": actor["id"], "revoked": 0}):
+                return (f"you issued a credential to whoever proposed this change{mine}, so another policy owner "
+                        f"approves it (or revoke that credential first)")
+            # a passphrase issued to hand over, or a setup code not yet used, is a way in as the author too
+            if (self.db.passphrases.exists({"_id": proposal["author"], "issued_by": actor["id"]})
+                    or self.db.setup_codes.exists({"member": proposal["author"], "issued_by": actor["id"],
+                                                   "used_at": None})):
+                return (f"you issued a passphrase or a setup code to whoever proposed this change{mine}, so another "
+                        f"policy owner approves it (or they set a passphrase of their own first)")
         return None
+
+    def _proposal_chain(self, row: dict) -> list[dict]:
+        """``row`` and, following ``based_on``, each proposal whose text it carries (whatever became of them since)."""
+        table = next((t for t, c in self.KINDS.values() if c in row), None)
+        col = next((c for t, c in self.KINDS.values() if c in row), None)
+        out, seen = [row], {row.get("version")}
+        while table and row.get("based_on") is not None and row["based_on"] not in seen:
+            seen.add(row["based_on"])
+            row = self.db[table].find_one({col: row[col], "version": row["based_on"]})
+            if not row:
+                break
+            out.append(row)
+        return out
 
     def _approvable(self, kind: str, actor: dict, did: str, version: int) -> dict:
         table, col = self.KINDS[kind]
@@ -9478,6 +9515,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if n != 1:  # someone else approved, withdrew or declined it a moment ago
             raise Invalid(f"version {version} is no longer proposed")
         self._settle_approval(f"{kind}:{did}@{version}")
+        for earlier in self._proposal_chain(row)[1:]:  # what it was built on is in force within it: not left waiting
+            if self.db[table].update({col: did, "version": earlier["version"], "status": "proposed"},
+                                     {"$set": {"status": "withdrawn", "replaced_by": version}}):
+                self._settle_approval(f"{kind}:{did}@{earlier['version']}")
+                self.track.append(actor, f"{kind}.withdrawn", f"{kind}:{did}",
+                                  data={"version": earlier["version"],
+                                        "reason": f"replaced by version {version}, which carries it"})
         self.track.append(actor, f"{kind}.approved", f"{kind}:{did}",
                           data={"version": version, "source_sha256": digest, **(extra or {})},
                           signed={kind: did, "version": version, "meaning": meaning, "source_sha256": digest})
@@ -9994,9 +10038,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _unnamed_by_type(self, wf: wfmod.Workflow) -> list[str]:
         """A warning (not a refusal) for a workflow that moves its record, when the record's type in force does not name it
-        as its own: the first move would be refused as another workflow's, and the run would stick there."""
+        as its own: the first move would be refused as another workflow's, and the run would stick there. It moves its
+        record when a stop of it is a state of the type's lifecycle: one written as states and edges whose states are
+        only its own stops (a fill-in, a template's use) moves nothing, so it has no first move to refuse."""
         rt = self.record_type(wf.record) if wf.record else None
-        if rt is None or not rt.states() or not (wf.shape or any(s.state for s in wf.steps)):
+        if rt is None or not rt.states() or not any(s.state in rt.states() for s in wf.steps if s.state):
             return []
         written = self._def_get("type", wf.record)
         if (rt.workflow or {}).get("id") == wf.id or (written is not None and schema.scope_of(written)

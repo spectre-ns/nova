@@ -96,14 +96,9 @@ class PolicyMixin:
         if actor.get("kind") != "person":
             raise Denied("a change to the organization's settings is approved by a person, never an agent")
         self.require(actor, "policy_owner", "organization:main", "approve a change to the organization's settings")
-        if author == actor["id"]:
-            raise Denied("whoever proposed a change does not approve it")
-        who = self.db.members.get(author)
-        if who and who["sponsor"] == actor["id"]:
-            raise Denied("the sponsor of whoever proposed a change does not approve it: another policy owner does")
-        if self.db.tokens.exists({"member": author, "issued_by": actor["id"], "revoked": 0}):
-            raise Denied("you issued a credential to whoever proposed this change, so another policy owner approves it "
-                         "(or revoke that credential first)")
+        why = self.approval_refusal(actor, {"author": author})
+        if why:
+            raise Denied(why)
 
     def approve_policy(self, actor: dict, kind: str, key: str, version: int, meaning: str = "") -> dict:
         """A policy owner other than the proposer puts a proposed change in force, signing what it says."""
