@@ -120,9 +120,10 @@ def test_a_connector_s_panel_is_on_its_type_s_pages_and_those_under_it_and_reads
     assert side_panel(page_of(marina, web, w, "wren"), "Beacon") is None                # Wren may read the widget, not the beacon
     s = signal(marina)
     panel = side_panel(page_of(marina, web, w, "lee"), "Beacon")
-    assert f'href="/records/{s}"' in panel and "Pier light" in panel and "strength 3" in panel   # a row is its record's page
+    sid = s.split("/", 1)[1]
+    assert f'href="/widgets/{sid}"' in panel and "Pier light" in panel and "strength 3" in panel   # a row is its record's page (a Widget is the shop's subject, at /widgets)
     on_signal = side_panel(page_of(marina, web, s, "lee"), "Beacon")                    # a type under Widget has it too
-    assert on_signal and f'href="/records/{s}"' not in on_signal                       # (it does not list itself)
+    assert on_signal and f'href="/widgets/{sid}"' not in on_signal                       # (it does not list itself)
 
 
 def test_a_panel_links_to_a_module_page_only_where_the_page_is_there_and_for_whoever_may_use_it(marina, web):
@@ -158,7 +159,7 @@ def test_a_side_panel_draws_only_a_web_link_opens_it_in_a_new_tab_and_one_that_f
     assert "javascript:" not in panel and "bad" not in panel             # only an http(s) address is a link
     assert "u:p@" not in panel and "creds" not in panel                  # nor one that carries a credential
     assert 'href="http://example.com/ok?a=1&amp;b=2" target="_blank" rel="noopener noreferrer"' in panel
-    assert f'href="/records/{w}"' in panel and "&lt;b&gt;a&lt;/b&gt;" in panel and "<b>a</b>" not in panel
+    assert f'href="/widgets/{w.split("/", 1)[1]}"' in panel and "&lt;b&gt;a&lt;/b&gt;" in panel and "<b>a</b>" not in panel
     assert 'data-copy="a&quot;b&lt;c"' in panel and '<p class="muted small sp-note">two</p>' in panel
     assert "broken" not in page and side_panel(page, "Beacon")           # the failing one hides; the page and others draw
     on_signal = page_of(marina, web, signal(marina), "lee")

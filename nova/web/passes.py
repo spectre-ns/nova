@@ -365,7 +365,7 @@ class PassPages:
             if run:
                 wf = wf_of(run)
                 return f"the {e(wf.title if wf else run['workflow_id'])} workflow"
-            return e(m["name"]) if m else "Nova"
+            return e(m["name"]) if m else e(self.hub.actor_words(actor) or "Nova")   # clock work: by its module's words
 
         def short(t):
             """Its words, each line cut at 160 characters, a dozen lines at most (a table's rows, a list's values)."""
