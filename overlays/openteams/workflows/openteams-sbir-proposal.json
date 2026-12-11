@@ -213,7 +213,7 @@
           "assign_to": "{{record.sme}}",
           "due": "{{record.close_date}} - 10d",
           "escalate_to": "sbir-manager",
-          "warn": "openteams-sbir-package-left",
+          "warn": "dms-package-left",
           "instructions": [
             "Write the proposal's package: improve the application in the proposal's Word document until you would put your name to it, and fill the",
             "fields of the documents in its package (each document's page has Fill in its fields; the warning in the dialog that sends it says what is left), then send it to",
@@ -256,7 +256,7 @@
           "role": "sbir-manager",
           "skill": "openteams-sbir-application",
           "checked": true,
-          "warn": "openteams-sbir-package-left",
+          "warn": "dms-package-left",
           "due": "{{record.close_date}} - 3d",
           "escalate_to": "sbir-lead",
           "instructions": [
@@ -295,9 +295,11 @@
             "not_by: whoever wrote or changed what the package holds never takes it for review: its approval is theirs (approver), and a",
             "writer is refused it (dms-package, approve). The manager who signed the submission is no writer of it, so may take it if they hold",
             "document-controller too: different functions, not an author approving their own work.",
-            "outcomes: Withdraw is offered only once a manager or the lead withdrew the proposal (it is then taken by openteams-sbir-withdraw-late)."
+            "outcomes: Withdraw is offered only once a manager or the lead withdrew the proposal (it is then taken by openteams-sbir-withdraw-late).",
+            "warn: the same checklist as the SME's dialogs (dms-package-left): the fields left to fill, said before the package is sent for review."
           ],
           "not_by": ["record.package.editors"],
+          "warn": "dms-package-left",
           "due": "3d",
           "escalate_to": "document-controller",
           "fields": [
@@ -375,7 +377,7 @@
           "persons_only": true,
           "assign_to": "{{record.sme}}",
           "skill": "openteams-sbir-application",
-          "warn": "openteams-sbir-package-left",
+          "warn": "dms-package-left",
           "due": "3d",
           "escalate_to": "sbir-manager",
           "instructions": [

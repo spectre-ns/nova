@@ -411,7 +411,32 @@ def provide_still_to_fill(engine, run, step, member) -> list[str]:
             *sorted(name(r) for r in left)]
 
 
-PROVIDERS = {"dms-still-to-fill": provide_still_to_fill}
+def provide_package_left(engine, run, step, member) -> list[str]:
+    """The ``warn`` of the work of sending a package for review (``dms-package-left``), for whoever sends it: a package that says every
+    field is required is not sent on while any field of its documents is still to fill, so the dialog says what is left first. A line
+    saying how many fields are left in how many documents, then a line for each document with its key and title and the titles of
+    the fields still to fill (only drafts count; no tag is named). The package is the run's record, or the one its record names in
+    ``package``. [] when there is none, it does not require every field, or none is left (nothing is shown)."""
+    hub = engine.hub
+    ref = str(run.get("record") or "")
+    rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
+    if rec is None:
+        return []
+    if not hub.is_a(ref.split("/", 1)[0], "DocumentPackage"):
+        ref = schema.ref_of(rec.get("package")) or ""
+        rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
+    if rec is None or not rec.get("every_field_required"):
+        return []
+    docs = lib.package_fields.unfilled_fields(hub, ref)   # noqa: F821
+    if not docs:
+        return []
+    n = sum(len(d["fields"]) for d in docs)
+    return [f"The package {hub.key_of(ref) or ref} has {n} field{'' if n == 1 else 's'} left to fill in {len(docs)} "
+            f"document{'' if len(docs) == 1 else 's'}: it is not sent on while any is. Each document's page has Fill in its fields.",
+            *[f"{d['document']} {d['title']}".strip() + ": " + ", ".join(f["title"] for f in d["fields"]) for d in docs]]
+
+
+PROVIDERS = {"dms-still-to-fill": provide_still_to_fill, "dms-package-left": provide_package_left}
 
 
 def panel_fields_to_fill(hub, member, ref: str, rec: dict) -> dict | None:

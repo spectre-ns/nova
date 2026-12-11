@@ -115,9 +115,9 @@ def test_a_package_whose_every_field_is_required_is_refused_naming_each_document
     got = docs_of(h, pkg)
     cover, costs = got["Cover letter"][0], got["Costs"][0]
     words = refusal(h, pkg)
-    assert "Every field of every document in" in words
-    assert f"{h.key_of(cover)} Cover letter: Theme (still shows the template's guidance), Lead (still shows" in words
-    assert f"{h.key_of(costs)} Costs: Rate (empty), Start (empty)" in words and "Client" not in words and "Notes" not in words
+    assert "Every field of every document in" in words and words.split(" Write them")[0].count(":") == 1      # one sentence and a list, no nested leads
+    assert f"Theme (still shows the template's guidance) and Lead (still shows" in words and f" in {h.key_of(cover)} Cover letter" in words
+    assert f"Rate (empty) and Start (empty) in {h.key_of(costs)} Costs" in words and "Client" not in words and "Notes" not in words
     assert status(h, pkg) == "drafting"
     # a model fills what it can; every field left is marked {REQUIRES INPUT} in red, Word and Excel alike
     out = fill(h, pkg, {"theme": "Moving the depot", "rate": "not a number"}, mark=True)
@@ -245,3 +245,26 @@ def test_the_fill_in_dialog_says_what_each_unfilled_field_is(dms):
     assert "may be empty, still hold the template's guidance, or be marked " + MARK in summary
     assert "still shows the template's guidance" not in summary
     assert "starts this on it" in summary   # the rest of what it says is kept
+
+
+def test_a_long_list_of_fields_still_to_fill_ends_with_how_many_more_and_is_never_cut_mid_word(dms):
+    h = dms
+    pkg = made(h)
+    left = dlib(h).package_fields.still_to_fill(h, pkg)
+    n = sum(len(f) for _, _, f in left)
+    assert n >= 4
+    words = dlib(h).package_fields.refusal(h, pkg, left, listed=2)
+    assert f"and {n - 2} more fields" in words and f"{n} fields in" in words and "…" not in words and words.count(":") == 1
+    assert dlib(h).package_fields.refusal(h, pkg, left, listed=n - 1).count(" and 1 more field. ") == 1
+
+
+def test_the_warning_for_sending_a_package_lists_what_is_left_and_says_nothing_when_nothing_is(dms):
+    h = dms
+    pkg = made(h, values={"client": "Acme (invented)"})
+    left = h.pack.providers["dms-package-left"](h.engine, {"record": pkg}, None, M(h, "sam"))
+    assert left[0].startswith(f"The package {h.key_of(pkg)} has ") and "left to fill in 2 documents" in left[0]
+    assert any("Costs: Rate, Start" in line for line in left[1:])
+    fill(h, pkg, {"theme": "Moving the depot", "lead": "Sam", "rate": 120, "start": "2027-01-04"})
+    assert h.pack.providers["dms-package-left"](h.engine, {"record": pkg}, None, M(h, "sam")) == []
+    plain = made(h, required=False)
+    assert h.pack.providers["dms-package-left"](h.engine, {"record": plain}, None, M(h, "sam")) == []

@@ -108,17 +108,31 @@ def _named(hub, ref: str, doc: dict) -> str:
     return f"{key} {title}" if key and key not in title else (title or key or ref)
 
 
-def refusal(hub, pkg: str, left: list) -> str:
-    """Why a package whose every field is required does not go on, in words: each document by its key and title, and each of
-    its unfilled fields by its title (and how it is unfilled)."""
+LISTED = 12   # unfilled fields a refusal names, one by one: past this it says how many more there are
+
+
+def _joined(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def refusal(hub, pkg: str, left: list, listed: int = LISTED) -> str:
+    """Why a package whose every field is required does not go on, as one sentence and a list: how many fields in how many
+    documents are not filled in, then each document by its key and title with its unfilled fields by title (and how each is
+    unfilled), one document after another. A list past ``listed`` fields ends "and N more", never cut mid-word."""
     name = hub.key_of(pkg) or hub.short_title(hub.records.read(*pkg.split("/", 1)) or {}) or pkg
-    docs = "; ".join(f"{_named(hub, ref, doc)}: " + ", ".join(f"{f['title']} ({HOW[f['state']]})" for f in fields)
-                     for ref, doc, fields in left)
     n = sum(len(fields) for _, _, fields in left)
+    room, parts = listed, []
+    for ref, doc, fields in left:
+        shown = fields[:max(room, 0)]
+        room -= len(shown)
+        if shown:
+            parts.append(_joined([f"{f['title']} ({HOW[f['state']]})" for f in shown]) + f" in {_named(hub, ref, doc)}")
+    more = n - (listed - max(room, 0))
+    docs = "; ".join(parts) + (f"; and {more} more field{'' if more == 1 else 's'}" if more > 0 else "")
     return (f"Every field of every document in {name} must be filled before it goes on, and {n} field"
             f"{'' if n == 1 else 's'} in {len(left)} document{'' if len(left) == 1 else 's'} {'is' if n == 1 else 'are'} "
-            f"not: {docs}. Write them in the office editor (Edit), or with Fill in its fields on each document's page, "
-            f"then try again.")
+            f"not filled in: {docs}. Write them in the office editor (Edit), or with Fill in its fields on each document's "
+            f"page, then try again.")
 
 
 def check_package_filled(record: dict, hub, record_type=None) -> list[str]:

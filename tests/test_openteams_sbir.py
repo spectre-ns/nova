@@ -421,7 +421,7 @@ def test_the_sbir_class_is_the_agencies_alone_and_the_batches_and_proposals_are_
 
 def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     overlay = defs.meaning(OVERLAY / "pack")
-    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=48"]
+    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=49"]
     members = {m["id"]: m for m in overlay["members"]}
     agent = members["sbir-analyst"]
     assert agent["kind"] == "agent" and agent["roles"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-sonnet-5-5"
@@ -1428,8 +1428,8 @@ def test_a_proposal_s_package_has_what_nova_knows_filled_when_made_and_the_analy
     with pytest.raises(Invalid) as e:
         firm.update_record(firm.member("ethan"), pkg, {"status": "review"}, run_id="run-send")   # as the proposal's work sends it
     words = " ".join([str(e.value), *getattr(e.value, "problems", [])])
-    assert f"{firm.key_of(cover)} Cover sheet: Principal investigator (marked {REQUIRES})" in words
-    assert f"{firm.key_of(cost)} Cost workbook: Rate (marked {REQUIRES}), Start (marked {REQUIRES})" in words
+    assert f"Principal investigator (marked {REQUIRES}) in {firm.key_of(cover)} Cover sheet" in words
+    assert f"Rate (marked {REQUIRES}) and Start (marked {REQUIRES}) in {firm.key_of(cost)} Cost workbook" in words
     # the SME writes them (here as the fill dialog's action does): the red goes, and the package goes for review
     run = {"id": "run-fill", "workflow_id": "dms-document-fill", "record": pkg, "started_by": "ethan"}
     firm.pack.actions["dms.fill-package"](firm.engine, run, None, {"package": pkg, "said": "Filled by Ethan", "values": {
@@ -1494,15 +1494,15 @@ def test_management_cannot_submit_a_proposal_while_its_package_has_fields_to_fil
     def left_behind():
         return {a: firm.db.events.count({"run_id": run["id"], "action": a}) for a in ("gate.decided", "step.failed")}
     # the task says first, in words and by document, what is left (the same list is the SME's checklist, above their form)
-    lines = firm._lib.providers.provide_package_left(firm.engine, run, None, firm.member("daniel"))
+    lines = firm.engine.warnings(firm.member("daniel"), run, firm.workflow("openteams-sbir-proposal")[0].step("manage"))
     assert lines[0].startswith(f"The package {firm.key_of(pkg)} has ") and " left to fill in 2 documents" in lines[0]
-    assert f"{firm.key_of(cover)} Cover sheet: Principal investigator" in " ".join(lines) and "proposal_key" not in " ".join(lines)
+    assert f"Principal investigator in {firm.key_of(cover)}" not in " ".join(lines) and f"{firm.key_of(cover)} Cover sheet: Principal investigator" in " ".join(lines) and "proposal_key" not in " ".join(lines)
     with pytest.raises(Invalid) as e:   # refused before the manager signs (no gate.decided, which carries the signature): each document by its key and title, each field by its title
         decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-4")
     words = " ".join([str(e.value), *getattr(e.value, "problems", [])])
     assert "The proposal is not submitted while its package has fields to fill. Every field of every document in" in words
-    assert f"{firm.key_of(cover)} Cover sheet: Principal investigator (marked {REQUIRES})" in words
-    assert f"{firm.key_of(cost)} Cost workbook: Rate (marked {REQUIRES}), Start (marked {REQUIRES})" in words
+    assert f"Principal investigator (marked {REQUIRES}) in {firm.key_of(cover)} Cover sheet" in words
+    assert f"Rate (marked {REQUIRES}) and Start (marked {REQUIRES}) in {firm.key_of(cost)} Cost workbook" in words
     assert left_behind() == {"gate.decided": 0, "step.failed": 0} and firm.db.items.get(iid)["status"] in ("open", "claimed")
     assert read(firm, ref)["status"] == "review" and read(firm, pkg)["status"] == "drafting" and not comments_on(firm, ref)
     # the SME fills them (as the fill dialog's action does): management submits, and the package goes for review with it
@@ -4151,13 +4151,44 @@ def test_a_move_to_review_the_package_refuses_gives_the_sme_a_task_and_the_propo
     monkeypatch.setitem(firm.pack.checks, "dms.package-filled", emptied)       # a field emptied after the proposal was submitted
     monkeypatch.setattr(lib.package_fields, "check_package_filled", emptied)
     decide(firm, "priya", ref, WF, "take", "taken")
-    assert read(firm, pkg)["status"] == "drafting" and "not sent for review" in read(firm, pkg)["returned_because"]
+    assert read(firm, pkg)["status"] == "drafting" and "Principal investigator" in read(firm, pkg)["returned_because"]
+    assert "It was not sent for review:" not in read(firm, pkg)["returned_because"]
     assert stop(firm, ref) == "package-fix" and len(_open_fix(firm, ref)) == 1 and _open_fix(firm, ref)[0]["assignee"] == "ethan"
     assert refused(lambda: decide(firm, "ethan", ref, WF, "fix", "resend"))                      # still a field to fill: sending it again is refused
     monkeypatch.setitem(firm.pack.checks, "dms.package-filled", real)
     monkeypatch.setattr(lib.package_fields, "check_package_filled", real)
     decide(firm, "ethan", ref, WF, "fix", "resend")
     assert read(firm, pkg)["status"] == "review" and stop(firm, ref) == "package-review"
+
+
+def test_a_package_refused_at_send_is_said_to_the_sme_as_one_sentence_and_its_resend_refusal_says_what_is_true(firm, monkeypatch):
+    ref, pkg = _submitted(firm, fielded=True)
+    cover, cost = package_docs(firm, pkg)["Cover sheet"], package_docs(firm, pkg)["Cost workbook"]
+    lib = next(m for m in firm.pack.modules if m.id == "dms").module.lib
+    left = [(cover, read(firm, cover), [{"key": "pi_name", "title": "Principal investigator", "state": "marked"}]),
+            (cost, read(firm, cost), [{"key": "rate", "title": "Rate", "state": "empty"}, {"key": "start", "title": "Start", "state": "empty"}])]
+    monkeypatch.setattr(lib.package_fields, "still_to_fill", lambda hub, p: left)           # fields emptied after the proposal was submitted
+    decide(firm, "priya", ref, WF, "take", "taken")
+    why = read(firm, pkg)["returned_because"]
+    assert why.startswith(f"Every field of every document in {firm.key_of(pkg)} must be filled") and why.count(":") == 1
+    assert f"Principal investigator (marked {REQUIRES}) in {firm.key_of(cover)} Cover sheet" in why and "…" not in why and len(why) > 300
+    (said,) = [c["body"] for c in comments_on(firm, ref) if "fix and send again" in c["body"]]
+    assert said.startswith("The package of documents is back with the SME to fix and send again. Every field of every document")
+    assert said.count(":") == 1 and "@ethan" in said and "It was not sent for review" not in said     # one list, no nested leads
+    why_not = " ".join(refused(lambda: decide(firm, "ethan", ref, WF, "fix", "resend")))
+    assert "not sent for review again" in why_not and "not submitted" not in why_not          # management had already submitted it
+
+
+def test_the_controller_who_sends_a_package_for_review_is_warned_of_the_fields_left_as_the_sme_is(firm):
+    fielded_submission_template(firm)
+    proposed(firm, ("DEMO-C01-01",), ("ethan",))
+    ref = to_management(firm, "DEMO-C01-01")
+    run = run_of(firm, ref, "openteams-sbir-proposal", status="running")
+    wf = firm.workflow("openteams-sbir-proposal")[0]
+    for step in ("sme", "manage", "take", "fix"):
+        assert wf.step(step).warn == "dms-package-left", step                               # the one generic warning, on every sender's step
+    lines = firm.engine.warnings(firm.member("priya"), run, wf.step("take"))
+    assert lines and " left to fill in 2 documents" in lines[0] and "Principal investigator" in " ".join(lines)
 
 
 def test_a_package_withdrawn_by_document_control_ends_the_proposal_with_its_reason_and_tells_the_lead(firm):

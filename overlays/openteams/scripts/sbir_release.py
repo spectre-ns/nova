@@ -137,7 +137,7 @@ def act_package_ended(engine, run, step, params, actor):
     why = " ".join(str((pkg or {}).get("returned_because") or "").split()) or "it needs more work"
     by = _member((pkg or {}).get("approver")) or _member((prop or {}).get("manager"))
     sme = _member((prop or {}).get("sme"))
-    say = f"The package of documents is back with the SME to fix and send again: {why}" + (f" @{sme}" if sme else "")
+    say = f"The package of documents is back with the SME to fix and send again. {why}" + (f" @{sme}" if sme else "")
     return {"outcome": "returned", "reason": why, "by": by, "say": say, "summary": f"Its package is a draft again: {why}"}
 
 
@@ -169,10 +169,10 @@ def _release_package(engine, run, params, actor):
     except Exception as exc:  # noqa: BLE001 - the proposal goes on whatever happens here: its SME is told
         why = " ".join(" ".join(getattr(exc, "problems", None) or [str(exc)]).split())
         try:   # the reason stays on the package; the proposal takes the SME's task to fix it (``package-fix``)
-            hub.update_record(actor, ref, {**pkg, "returned_because": f"It was not sent for review: {why[:300]}", **approver}, run_id=run.get("id"))
+            hub.update_record(actor, ref, {**pkg, "returned_because": why, **approver}, run_id=run.get("id"))
         except Exception:  # noqa: BLE001
             pass
-        return {"sent": False, "refused": True, "package": ref, "summary": f"The proposal's package was not sent for review: {why[:300]}"}
+        return {"sent": False, "refused": True, "package": ref, "summary": f"The proposal's package was not sent for review. {why}"}
     said = " ".join(str(params.get("note") or "").split())
     if said and taker and taker.get("kind") == "person":
         try:   # what the controller said when they took it, on the package, by them

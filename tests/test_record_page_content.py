@@ -89,7 +89,7 @@ def test_a_never_released_draft_is_not_offered_to_be_superseded_and_a_revision_o
     labels = lambda r, who: [m["label"] for m in h.transition_screen(M(h, who), r)["may"]]       # noqa: E731
     assert "Propose superseding it" not in labels(fresh, "sam") and "Discard draft" in labels(fresh, "sam")
     why = [m["why"] for m in h.transition_screen(sam, fresh)["may_not"] if m["label"] == "Propose superseding it"]
-    assert why and "never released" in why[0]                                               # said in the quiet list, with why
+    assert why and "never released" in why[0] and "discard" in why[0] and ":" not in why[0]   # said in the quiet list, with why, as one sentence
     page = _page(server, h, "sam", fresh)
     assert "to=retiring" not in page.split('<nav class="tabs"', 1)[0].split('<ol class="wfs">', 1)[1].split("</ol>", 1)[0]
     revised, _first, _draft = _released_then_revised(h)                                    # a draft that revises a released one
