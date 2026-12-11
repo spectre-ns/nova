@@ -38,10 +38,14 @@ class Register:
             def log_message(self, *a):
                 pass
 
-            def reply(self, status, body=b"", ctype="text/html; charset=utf-8", extra=()):
+            def reply(self, status, body=b"", ctype="text/html; charset=utf-8", extra=(), length=True):
                 self.send_response(status)
                 self.send_header("Content-Type", ctype)
-                self.send_header("Content-Length", str(len(body)))
+                if length:
+                    self.send_header("Content-Length", str(len(body)))
+                else:  # a body of no stated length: the cap is found only by reading
+                    self.send_header("Connection", "close")
+                    self.close_connection = True
                 for k, v in extra:
                     self.send_header(k, v)
                 self.end_headers()
@@ -62,6 +66,7 @@ class Register:
                     "/two": b'<form action="/other"><input type="hidden" name="x" value="1"></form>' + _page("/two"),
                     "/none": b"<html><body>no form here</body></html>",
                     "/big": _page("/big"),
+                    "/streamed": _page("/streamed"),
                     "/gone": _page("/gone"),
                     "/moved": _page("/moved"),
                 }
@@ -80,6 +85,8 @@ class Register:
                 path = self.path.split("?")[0]
                 if path == "/big":
                     return self.reply(200, b"x" * 5000, ctype="text/csv")
+                if path == "/streamed":
+                    return self.reply(200, b"y" * 5000, ctype="text/csv", length=False)
                 if path == "/gone":
                     return self.reply(410, json.dumps({"message": "this register is closed"}).encode(),
                                       ctype="application/json")
@@ -112,7 +119,7 @@ def site():
 
 
 FORMS = ("/search", "/relative", "/other-host", "/plain-http", "/password", "/upload", "/strays", "/get-form", "/two",
-         "/none", "/big", "/gone", "/moved", "/redirect")
+         "/none", "/big", "/streamed", "/gone", "/moved", "/redirect")
 
 
 def register(site, **more):
@@ -210,6 +217,9 @@ def test_an_answer_over_the_cap_is_refused_in_words(site):
     with pytest.raises(outside.Failed, match="larger than the 1,000 bytes allowed"):
         register(site).submit_form("/big", max_bytes=1000)
     assert len(register(site).submit_form("/big")[2]) == 5000
+    with pytest.raises(outside.Failed, match="larger than the 1,000 bytes allowed"):  # no length stated: read, then cut
+        register(site).submit_form("/streamed", max_bytes=1000)
+    assert len(register(site).submit_form("/streamed")[2]) == 5000
     with pytest.raises(outside.Failed, match="at most"):
         register(site).submit_form("/big", max_bytes=outside.FORM_CEILING + 1)
 
