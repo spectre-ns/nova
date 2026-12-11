@@ -19,7 +19,7 @@ import pytest
 from conftest import UNTIL_JS, run_served_page as _run
 from nova.web import assets
 from nova.web.server import App, make_handler
-from test_flow_details import firm  # noqa: F401 - the fixture: the accounting firm with projects, github and documents
+from test_flow_details import firm  # noqa: F401 - the fixture: the consulting office with projects, github and documents
 
 SCRIPT = UNTIL_JS + """
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));

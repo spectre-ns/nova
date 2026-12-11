@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 import defs
-from conftest import M, clinic_overlay, item_for
+from conftest import M, workshop_overlay, item_for
 from nova import portal as portal_mod
 from nova.hub import Denied, Invalid
 from nova.portal import Clash, Portal, check_config
@@ -28,11 +28,11 @@ BORN = "1990-02-03"
 
 def person(hub, card=CARD, born=BORN, phone="902-555-0100"):
     body = {"name": [{"given": ["Ada"], "family": "Lane"}], "birthDate": born,
-            "identifier": [{"system": "https://novascotia.ca/health-card", "value": card}]}
+            "identifier": [{"system": "https://novascotia.ca/customer-card", "value": card}]}
     if phone:
         body["telecom"] = [{"system": "phone", "value": phone}]
-    rec = hub.create_record(M(hub, "jo"), "Patient", body)
-    return f"Patient/{rec['id']}"
+    rec = hub.create_record(M(hub, "jo"), "Customer", body)
+    return f"Customer/{rec['id']}"
 
 
 def code_rows(hub):
@@ -75,11 +75,11 @@ def _pack(hub):
     return dataclasses.replace(hub.pack, portal=copy.deepcopy(hub.pack.portal))
 
 
-def test_the_clinic_portal_is_valid(hub):
+def test_the_workshop_portal_is_valid(hub):
     assert check_config(hub.pack) == []
     p = Portal(hub)
     assert set(p.kinds()) == {"new-concern", "forms"}
-    assert {k["workflow"] for k in p.kinds().values()} == {"clinic-appointment-request"}, \
+    assert {k["workflow"] for k in p.kinds().values()} == {"workshop-appointment-request"}, \
         "every visit the portal asks for is the organization's own request workflow"
     assert p.closed() is None
 
@@ -98,9 +98,9 @@ def test_the_clinic_portal_is_valid(hub):
     (lambda c: c["identity"].update(born="birthDate"), "identity.born: written check"),
     (lambda c: c["identity"].update(check=[{"field": "birthDate", "autocomplete": "birthday"}]), "autocomplete is one of"),
     (lambda c: c["identity"].update(check=[{"field": "telecom"}]), "a person types a date or a line of text"),
-    (lambda c: c.update(subject="Encounter"), "which of the organization's subjects signs in here"),
+    (lambda c: c.update(subject="Visit"), "which of the organization's subjects signs in here"),
     (lambda c: c["identity"].update(inputmode="emoji"), "inputmode"),
-    (lambda c: c["identity"].update(type="Observation"), "identity.type"),
+    (lambda c: c["identity"].update(type="Reading"), "identity.type"),
     (lambda c: c["identity"].update(type="NoSuchType"), "identity.type"),
     (lambda c: c["code"].update(minutes=600), "minutes"),
     (lambda c: c["kinds"]["forms"].update(cancel_to="no-such-state"), "cancel_to"),
@@ -120,7 +120,7 @@ def test_a_bad_portal_is_refused_with_a_clear_problem(hub, change, says):
 
 def test_a_bad_portal_stops_the_pack_loading(tmp_path):
     from nova.pack import load as load_pack
-    dst = Path(clinic_overlay(tmp_path))
+    dst = Path(workshop_overlay(tmp_path))
     defs.edit(dst / "pack", lambda d: d["portal"]["kinds"]["new-concern"].update(roles=["astronaut"]))
     with pytest.raises(ValueError, match=r"\[portal\].*astronaut"):
         load_pack(dst)
@@ -131,9 +131,9 @@ def test_the_type_that_signs_in_may_be_one_under_the_subject_type(tmp_path, monk
     workflows about the subject type are its own through the types above it. An abstract one is refused while people
     register online, since a registration is made as the type that signs in."""
     from nova.pack import load as load_pack
-    dst = Path(clinic_overlay(tmp_path))
+    dst = Path(workshop_overlay(tmp_path))
     (dst / "types").mkdir(exist_ok=True)
-    defs.write(dst / "types" / "Resident", {"id": "Resident", "extends": "Patient", "label": "Resident",
+    defs.write(dst / "types" / "Resident", {"id": "Resident", "extends": "Customer", "label": "Resident",
                                             "field": [{"name": "farm", "label": "Farm"}]})
     defs.edit(dst / "pack", lambda d: d["portal"]["identity"].update(type="Resident"))
     pack = load_pack(dst)
@@ -151,14 +151,14 @@ def test_a_person_of_a_type_under_the_one_that_signs_in_signs_in_as_their_own_ty
     """Records of every type under the one that signs in are found by their details, signed in and shown as their
     own type; a registration is made as the type named."""
     from test_rules import _in_force
-    _in_force(hub, 'id = "Resident"\nextends = "Patient"\n[[field]]\nname = "farm"\nlabel = "Farm"\n')
+    _in_force(hub, 'id = "Resident"\nextends = "Customer"\n[[field]]\nname = "farm"\nlabel = "Farm"\n')
     rec = hub.create_record(M(hub, "jo"), "Resident", {
         "name": [{"given": ["Ida"], "family": "Roy"}], "birthDate": BORN, "farm": "North 40",
-        "identifier": [{"system": "https://novascotia.ca/health-card", "value": CARD}],
+        "identifier": [{"system": "https://novascotia.ca/customer-card", "value": CARD}],
         "telecom": [{"system": "phone", "value": "902-555-0101"}]})
     ref = f"Resident/{rec['id']}"
     p = Portal(hub, dev=True)
-    assert p.subject_type == "Patient"
+    assert p.subject_type == "Customer"
     got = p.begin_sign_in(CARD, {"birthDate": BORN}, client="10.0.0.1")
     assert code_rows(hub)[0]["recipient"] == ref
     token = p.finish_sign_in(got["challenge"], got["dev_code"], client="10.0.0.1")
@@ -180,8 +180,8 @@ def test_the_portal_is_closed_while_a_kinds_workflow_is_not_active(hub, monkeypa
     real = hub.workflow
 
     def workflow(wid, *a, **kw):
-        if wid == "clinic-appointment-request":
-            raise NotFound("clinic-appointment-request is switched off")
+        if wid == "workshop-appointment-request":
+            raise NotFound("workshop-appointment-request is switched off")
         return real(wid, *a, **kw)
     monkeypatch.setattr(hub, "workflow", workflow)
     assert "not an active workflow" in Portal(hub).closed()
@@ -399,12 +399,12 @@ def test_free_slots_are_the_kinds_roles_within_its_horizon(hub):
     p = Portal(hub)
     slots = p.free_slots("forms")
     assert slots
-    physicians = {m["id"] for m in hub.role("clinic-physician")["holders"]}
+    technicians = {m["id"] for m in hub.role("workshop-technician")["holders"]}
     now = hub.engine.now()
     for s in slots:
         when, who = s["value"].split("|")
         t = datetime.fromisoformat(when)
-        assert who in physicians and now < t <= now + timedelta(days=22)
+        assert who in technicians and now < t <= now + timedelta(days=22)
         assert re.fullmatch(r"\d{1,2}:\d\d [ap]\.m\.", s["time"]) and re.match(r"[A-Z][a-z]+day, ", s["day"])
 
 
@@ -417,7 +417,7 @@ def test_booking_forms_starts_the_organizations_request_with_the_time_chosen(hub
     slot = later_slot(p)
     got = p.book(ref, "forms", slot["value"], {"reason": "a school form"})
     run = _run_of(hub, got)
-    assert run["workflow_id"] == "clinic-appointment-request" and run["subject"] == ref
+    assert run["workflow_id"] == "workshop-appointment-request" and run["subject"] == ref
     assert run["started_by"] == p.member["id"]
     assert run["ctx"]["input"]["kind"] == "forms" and run["ctx"]["input"]["slot"] == slot["value"]
     if got["when"]:  # booked at once, by the workflow's own step
@@ -433,7 +433,7 @@ def test_a_new_concern_is_a_request_through_appointment_request(hub):
     p, ref, token = signed_in(hub)
     got = p.book(ref, "new-concern", None, {"reason": "a rash on my arm for a week", "urgency": "routine"})
     run = _run_of(hub, got)
-    assert run["workflow_id"] == "clinic-appointment-request" and run["subject"] == ref
+    assert run["workflow_id"] == "workshop-appointment-request" and run["subject"] == ref
     assert run["ctx"]["input"]["kind"] == "new-concern"
     assert got["mode"] == "request"
     assert [r["what"] for r in p.open_requests(ref)] == [p.kind("new-concern")["label"]]
@@ -484,13 +484,13 @@ def test_a_kind_allows_only_so_many_open(hub):
     for reason in ("my knee", "my elbow"):
         p.book(ref, "new-concern", None, {"reason": reason, "urgency": "routine"})
     assert p.limits(ref)["new-concern"] == {"open": 2, "max": 2}, "told up front, before they write"
-    before = hub.db.runs.count({"workflow_id": "clinic-appointment-request"})
+    before = hub.db.runs.count({"workflow_id": "workshop-appointment-request"})
     with pytest.raises(Denied) as many:
         p.book(ref, "new-concern", None, {"reason": "I need a form filled in for work", "urgency": "routine"})
     assert str(many.value) == p.say("too_many"), "refused, to call"
     with pytest.raises(Denied):
         p.book(ref, "new-concern", None, {"reason": "my shoulder", "urgency": "routine"})
-    assert hub.db.runs.count({"workflow_id": "clinic-appointment-request"}) == before
+    assert hub.db.runs.count({"workflow_id": "workshop-appointment-request"}) == before
 
 
 def test_the_limit_is_said_on_the_form_and_the_refusal_says_to_call(hub):
@@ -512,7 +512,7 @@ def test_the_limit_is_said_on_the_form_and_the_refusal_says_to_call(hub):
 
 
 def _booked_forms(hub, p, ref):
-    """A forms visit booked at a time more than a day ahead (the screen's routine path; the triage nurse's when the
+    """A forms visit booked at a time more than a day ahead (the screen's routine path; the triage assistant's when the
     screen sends it to triage)."""
     slot = later_slot(p)
     got = p.book(ref, "forms", slot["value"], {"reason": "a form for my employer"})
@@ -520,8 +520,8 @@ def _booked_forms(hub, p, ref):
         run = _run_of(hub, got)
         if run["steps"].get("triage", {}).get("state") in ("open", "ready", "claimed"):
             iid = item_for(hub, run, "triage")
-            nurse = hub.role("clinic-nurse")["holders"][0]
-            hub.engine.complete(hub.member(nurse["id"]), iid, {"decision": "book-a-slot", "notes": ""})
+            assistant = hub.role("workshop-assistant")["holders"][0]
+            hub.engine.complete(hub.member(assistant["id"]), iid, {"decision": "book-a-slot", "notes": ""})
     mine = p.upcoming(ref)
     assert mine, "booked"
     return mine[0], slot
@@ -567,13 +567,13 @@ def _intake_accepts(hub, run):
 
 def test_someone_new_is_a_request_until_the_intake_accepts_them(hub):
     """Blocker 4: a registration is a request. The record is not active, so nobody signs in as it or books for it
-    until a person at the organization accepts them through clinic-new-patient-intake."""
+    until a person at the organization accepts them through workshop-new-customer-intake."""
     p = Portal(hub, dev=True)
-    got = p.register({"given": "Bea", "family": "Moss", "birthDate": "2001-07-08", "health_card": "7777 888 999",
+    got = p.register({"given": "Bea", "family": "Moss", "birthDate": "2001-07-08", "customer_card": "7777 888 999",
                       "phone": "902-555-0199"}, client="10.0.2.1")
     run = got if "workflow_id" in got else hub.engine.run(got["run"])
-    assert run["workflow_id"] == "clinic-new-patient-intake"
-    ref = run["record"] if run["record"].startswith("Patient/") else run["subject"]
+    assert run["workflow_id"] == "workshop-new-customer-intake"
+    ref = run["record"] if run["record"].startswith("Customer/") else run["subject"]
     rec = hub.records.read(*ref.split("/", 1))
     assert rec["birthDate"] == "2001-07-08" and rec["identifier"][0]["value"] == "7777 888 999"
     assert rec["active"] is False
@@ -603,8 +603,8 @@ def test_the_hub_answers_only_the_portal_members_portal_token(hub):
     assert api(hub, "config")[0] == 200
     staff = hub.issue_token(M(hub, "jo"), "jo", "api")
     assert api(hub, "config", token=staff)[0] == 401, "a staff API token does not open the portal's API"
-    other = hub.issue_token(M(hub, "jo"), "lab-feed", "x", scope="portal") if \
-        hub.member("lab-feed")["sponsor"] == "jo" else None
+    other = hub.issue_token(M(hub, "jo"), "meter-feed", "x", scope="portal") if \
+        hub.member("meter-feed")["sponsor"] == "jo" else None
     if other:
         assert api(hub, "config", token=other)[0] == 401, "only the [portal] member's"
     with pytest.raises(Invalid):
@@ -730,7 +730,7 @@ def test_the_pages_walk_from_sign_in_to_a_booking(hub):
     status, _, page = b.go("GET", "/sign-in")
     assert 'autocomplete="bday-day"' in page and 'autocomplete="bday-month"' in page and \
         'autocomplete="bday-year"' in page and 'type="date"' not in page
-    assert 'inputmode="numeric"' in page.split('id="identifier"')[1].split(">")[0], "a health card: digits"
+    assert 'inputmode="numeric"' in page.split('id="identifier"')[1].split(">")[0], "a customer card: digits"
     assert "btn primary" in page and "(required)" in page
     code = _sign_in(b)
     assert code
@@ -739,19 +739,19 @@ def test_the_pages_walk_from_sign_in_to_a_booking(hub):
     status, _, page = b.go("GET", "/book/new-concern")
     assert '<option value="" selected>Choose one</option>' in page, "a required choice starts blank"
     assert "In the next few days" in page and ">soon<" not in page, "choices in the person's words"
-    assert "A nurse reads it." in page and 'aria-describedby="q-reason-help"' in page
-    assert "days, times or physician the patient prefers" not in page, "the workflow's staff help is never shown"
+    assert "An assistant reads it." in page and 'aria-describedby="q-reason-help"' in page
+    assert "days, times or technician the customer prefers" not in page, "the workflow's staff help is never shown"
     form, submit = _field(page, "_form"), _field(page, "_submit")
     status, h, page = b.go("POST", "/book/new-concern", {"_form": form, "_submit": submit, "reason": "a rash"})
     assert status == 422 and 'aria-invalid="true"' in page, "a required choice left blank is said at the field"
-    before = hub.db.runs.count({"workflow_id": "clinic-appointment-request"})
+    before = hub.db.runs.count({"workflow_id": "workshop-appointment-request"})
     status, h, _ = b.go("POST", "/book/new-concern", {"_form": form, "_submit": submit, "reason": "a rash",
                                                       "urgency": "routine"})
     assert status == 303 and h["Location"].startswith("/done/")
     again = b.go("POST", "/book/new-concern", {"_form": form, "_submit": submit, "reason": "a rash",
                                                 "urgency": "routine"})
     assert again[0] == 303 and again[1]["Location"] == h["Location"], "the same form twice: the same answer"
-    assert hub.db.runs.count({"workflow_id": "clinic-appointment-request"}) == before + 1
+    assert hub.db.runs.count({"workflow_id": "workshop-appointment-request"}) == before + 1
     status, _, page = b.go("GET", h["Location"])
     assert status == 200 and "<title>Request sent" in page and "Thank you" not in page
     assert b.go("GET", h["Location"])[2] == page, "a reload is the same page"
@@ -807,7 +807,7 @@ def test_a_wrong_code_shows_the_form_again(hub):
 
 def test_the_portal_does_not_take_the_staff_sign_in(hub):
     b = Browser(portal_app(hub))
-    b.jar = {"nova_session": "anything", "nova_as": "dr-amara"}
+    b.jar = {"nova_session": "anything", "nova_as": "amara"}
     assert b.go("GET", "/me")[1]["Location"] == "/sign-in"
 
 
@@ -850,20 +850,20 @@ def test_registering_lands_on_a_request_page(hub):
     page = b.go("GET", "/new")[2]
     assert 'autocomplete="bday-year"' in page and "request to join" in page
     form = {"_submit": _field(page, "_submit"), "given": "Bea", "family": "Moss", **_dob("2001-07-08", "r_birthDate"),
-            "health_card": "7777 888 999", "phone": "902-555-0199"}
-    before = hub.db.runs.count({"workflow_id": "clinic-new-patient-intake"})
+            "customer_card": "7777 888 999", "phone": "902-555-0199"}
+    before = hub.db.runs.count({"workflow_id": "workshop-new-customer-intake"})
     status, h, _ = b.go("POST", "/new", form)
     assert status == 303 and h["Location"].startswith("/done/")
     assert b.go("POST", "/new", form)[1]["Location"] == h["Location"]
-    assert hub.db.runs.count({"workflow_id": "clinic-new-patient-intake"}) == before + 1, "one request, however often sent"
+    assert hub.db.runs.count({"workflow_id": "workshop-new-customer-intake"}) == before + 1, "one request, however often sent"
     page = b.go("GET", h["Location"])[2]
     assert "<title>Request sent" in page
 
 
 # ------------------------------------------------------------------------------------------- the core stays general
 def test_the_portal_core_names_nothing_of_a_pack():
-    words = re.compile(r"\b(patients?|Patient|appointments?|Appointment|Encounter|Practitioner|clinic|physician|"
-                       r"health.card|new-concern|clinic-appointment-request)\b")
+    words = re.compile(r"\b(customers?|Customer|appointments?|Appointment|Visit|Practitioner|workshop|technician|"
+                       r"health.card|new-concern|workshop-appointment-request)\b")
     for f in (ROOT / "nova" / "portal.py", ROOT / "nova" / "web" / "portal_app.py",
               ROOT / "nova" / "web" / "portal_api.py"):
         found = words.findall(f.read_text())
@@ -875,7 +875,7 @@ def test_the_portal_core_names_nothing_of_a_pack():
 # ------------------------------------------------------------------------------------------- the registration
 def _register(hub, given="Bea", card="7777 888 999"):
     got = Portal(hub, dev=True).register({"given": given, "family": "Moss", "birthDate": "2001-07-08",
-                                          "health_card": card, "phone": "902-555-0199"}, client="10.0.2.1")
+                                          "customer_card": card, "phone": "902-555-0199"}, client="10.0.2.1")
     return got if "workflow_id" in got else hub.engine.run(got["run"])
 
 
@@ -888,7 +888,7 @@ def test_a_registration_is_a_record_of_its_own_walked_until_the_person_is_taken_
     then accepted; the person is its subject and is made active only by the acceptance. One run, one item."""
     run = _register(hub)
     ref, pat = run["record"], run["subject"]
-    assert ref.startswith("QuestionnaireResponse/") and pat.startswith("Patient/")
+    assert ref.startswith("QuestionnaireResponse/") and pat.startswith("Customer/")
     form = hub.records.read(*ref.split("/", 1))
     assert form["registration"] == "received" and form["questionnaire"] == "registration"
     assert form["subject"]["reference"] == pat
@@ -899,8 +899,8 @@ def test_a_registration_is_a_record_of_its_own_walked_until_the_person_is_taken_
     assert hub.records.read(*pat.split("/", 1))["active"] is True
     assert _moves(hub, ref) == ["checked", "accepted"]
     assert len([i for i in hub.db.items.find({"run_id": run["id"]}) if i.get("parent_id") is None]) == 1
-    booked = hub.db.runs.find_one({"workflow_id": "clinic-appointment-request", "subject": pat})
-    assert booked and booked["record"].startswith("Encounter/"), "the first visit is booked for the person"
+    booked = hub.db.runs.find_one({"workflow_id": "workshop-appointment-request", "subject": pat})
+    assert booked and booked["record"].startswith("Visit/"), "the first visit is booked for the person"
 
 
 @pytest.mark.parametrize("outcome,state", [("decline", "declined"), ("waitlist", "waitlisted")])
@@ -926,7 +926,7 @@ def test_the_portal_knows_when_the_organization_is_closed(hub):
     assert p.opens(datetime(2026, 11, 23, 7, 30)).date() == datetime(2026, 11, 23).date()
 
 
-def test_booking_is_day_first_with_each_days_times_under_its_physician(hub):
+def test_booking_is_day_first_with_each_days_times_under_its_technician(hub):
     """Round 7 blocker: the form listed only the first max_slots times (about a day), so other days never showed
     and a visit booked online was never far enough off to cancel online."""
     p = Portal(hub)
@@ -949,14 +949,14 @@ def test_booking_is_day_first_with_each_days_times_under_its_physician(hub):
     assert page.index('class="enter-default"') < page.index('name="_day"'), "Enter books, it does not pick a day"
     assert "You can cancel online up to 24 hours before" in page
     status, _, page = b.go("POST", "/book/forms", {"_form": _field(page, "_form"), "_submit": _field(page, "_submit"),
-                                                   "reason": "a sick note for work", "_day": later})
-    assert status == 200 and "a sick note for work" in page, "what they wrote is kept"
+                                                   "reason": "a service note for work", "_day": later})
+    assert status == 200 and "a service note for work" in page, "what they wrote is kept"
     assert f'value="{later}" formnovalidate aria-pressed="true"' in page
     values = [v for v in re.findall(r'name="slot" value="([^"]*)"', page) if v]
     assert values and all(v.startswith(later) for v in values)
-    assert "<h4>" in page, "the times are under each physician"
+    assert "<h4>" in page, "the times are under each technician"
     status, h, _ = b.go("POST", "/book/forms", {"_form": _field(page, "_form"), "_submit": _field(page, "_submit"),
-                                                "reason": "a sick note for work", "slot": values[0], "_go": "1"})
+                                                "reason": "a service note for work", "slot": values[0], "_go": "1"})
     assert status == 303
     page = b.go("GET", h["Location"])[2]
     assert "<title>Booked" in page
@@ -1001,7 +1001,7 @@ def test_registering_asks_for_a_mobile_with_why_and_a_first_name(hub):
     b = Browser(app)
     page = b.go("GET", "/new")[2]
     status, _, page = b.go("POST", "/new", {"_submit": _field(page, "_submit"), "given": "Bea", "family": "Moss",
-                                            **_dob("2001-07-08", "r_birthDate"), "health_card": "7777 888 999"})
+                                            **_dob("2001-07-08", "r_birthDate"), "customer_card": "7777 888 999"})
     assert status == 422 and "Mobile phone: required" in page
     bad = check_config(_pack_with(hub, lambda c: c["register"]["fields"].append({"field": "phone", "colour": 1})))
     assert any("colour" in x for x in bad)
@@ -1018,7 +1018,7 @@ def test_bookings_are_cards_with_the_next_step_and_why_not_cancel(hub):
     hub.engine._now = (today + timedelta(days=(1 - today.weekday()) % 7 or 7)).replace(hour=12, minute=0, second=0)
     p, ref, token = signed_in(hub)
     soon = next(s for s in p.free_slots("forms", limit=10000))
-    p.book(ref, "forms", soon["value"], {"reason": "a sick note for work"})
+    p.book(ref, "forms", soon["value"], {"reason": "a service note for work"})
     later = later_slot(p, hours=48)
     p.book(ref, "forms", later["value"], {"reason": "a form for my insurer"})
     ups = p.upcoming(ref)
@@ -1051,9 +1051,9 @@ def test_a_booking_is_the_done_pages_hero(hub):
     later = later_slot(p, hours=48)
     page = b.go("GET", f"/book/forms")[2]
     page = b.go("POST", "/book/forms", {"_form": _field(page, "_form"), "_submit": _field(page, "_submit"),
-                                        "reason": "a sick note for work", "_day": later["date"]})[2]
+                                        "reason": "a service note for work", "_day": later["date"]})[2]
     status, h, _ = b.go("POST", "/book/forms", {"_form": _field(page, "_form"), "_submit": _field(page, "_submit"),
-                                                "reason": "a sick note for work", "slot": later["value"], "_go": "1"})
+                                                "reason": "a service note for work", "slot": later["value"], "_go": "1"})
     page = b.go("GET", h["Location"])[2]
     assert 'class="hero"' in page
     assert html.escape(later["day"]) in page
@@ -1131,33 +1131,33 @@ def test_a_buttons_words_wrap_inside_it_and_never_run_out_of_both_ends(hub):
 
 
 # ------------------------------------------------------------------------------------- a kind about one's own record
-def _about(hub, when="record.clinical_status == 'active'"):
+def _about(hub, when="record.service_status == 'active'"):
     """new-concern, about one of the person's own active conditions: the request's because_of names it."""
     pack = _pack(hub)
-    pack.portal["kinds"]["new-concern"]["about"] = {"type": "Condition", "when": when, "input": "because_of"}
+    pack.portal["kinds"]["new-concern"]["about"] = {"type": "Fault", "when": when, "input": "because_of"}
     hub.pack = pack
     return Portal(hub, dev=True)
 
 
 def _condition(hub, ref, problem, status="active"):
-    rec = hub.create_record(M(hub, "dr-amara"), "Condition", {
-        "clinicalStatus": {"text": status}, "code": {"text": problem}, "subject": {"reference": ref}})
-    return f"Condition/{rec['id']}"
+    rec = hub.create_record(M(hub, "amara"), "Fault", {
+        "currentStatus": {"text": status}, "code": {"text": problem}, "subject": {"reference": ref}})
+    return f"Fault/{rec['id']}"
 
 
 @pytest.mark.parametrize("about,says", [
-    ("Condition", "new-concern.about: a table"),
-    ({"type": "Condition", "input": "because_of", "colour": "red"}, "new-concern.about.colour: not a setting"),
+    ("Fault", "new-concern.about: a table"),
+    ({"type": "Fault", "input": "because_of", "colour": "red"}, "new-concern.about.colour: not a setting"),
     ({"type": "Nothing", "input": "because_of"}, "new-concern.about.type: there is no record type 'Nothing'"),
-    ({"type": "Patient", "input": "because_of"}, "new-concern.about.type: a Patient is not about a Patient"),
-    ({"type": "Condition", "when": "record.clinical_status ==", "input": "because_of"}, "new-concern.about.when: "),
-    ({"type": "Condition", "when": "input.kind == 'forms'", "input": "because_of"},
+    ({"type": "Customer", "input": "because_of"}, "new-concern.about.type: a Customer is not about a Customer"),
+    ({"type": "Fault", "when": "record.service_status ==", "input": "because_of"}, "new-concern.about.when: "),
+    ({"type": "Fault", "when": "input.kind == 'forms'", "input": "because_of"},
      "new-concern.about.when: reads input.kind; it reads the record (record.<field>) and today"),
-    ({"type": "Condition", "input": "reason"}, "new-concern.about.input: the reference input of the kind's workflow"),
-    ({"type": "Condition", "input": "nope"}, "new-concern.about.input: the reference input of the kind's workflow"),
-    ({"type": "AllergyIntolerance", "input": "because_of"},
-     "new-concern.about.input: because_of takes a Observation or Condition or MedicationRequest, not a "
-     "AllergyIntolerance"),
+    ({"type": "Fault", "input": "reason"}, "new-concern.about.input: the reference input of the kind's workflow"),
+    ({"type": "Fault", "input": "nope"}, "new-concern.about.input: the reference input of the kind's workflow"),
+    ({"type": "Hazard", "input": "because_of"},
+     "new-concern.about.input: because_of takes a Reading or Fault or PartsOrder, not a "
+     "Hazard"),
 ])
 def test_a_kind_about_a_record_names_a_type_about_the_person_a_condition_and_a_reference_input(hub, about, says):
     pack = _pack(hub)
@@ -1180,7 +1180,7 @@ def test_a_kind_about_a_record_offers_only_the_persons_own_that_its_condition_ho
     assert [k["about"] for k in p.public()["kinds"] if k["id"] == "new-concern"] == [True]
     assert [c["ref"] for c in p.about_choices(me, kind)] == [asthma]
     answers = {"reason": "my breathing is worse", "urgency": "routine"}
-    for wrong in (None, theirs, "Condition/nothing"):
+    for wrong in (None, theirs, "Fault/nothing"):
         with pytest.raises(Invalid) as exc:
             p.book(me, "new-concern", None, answers, wrong)
         assert p.say("choose_about") in exc.value.problems, exc.value.problems
@@ -1208,9 +1208,9 @@ def test_the_book_form_asks_which_record_it_is_about_and_sends_the_choice(hub):
                                                       "reason": "my breathing is worse", "urgency": "routine",
                                                       "_about": asthma})
     assert status == 303 and h["Location"].startswith("/done/")
-    run = hub.db.runs.find_one({"workflow_id": "clinic-appointment-request", "ctx.input.because_of": asthma})
+    run = hub.db.runs.find_one({"workflow_id": "workshop-appointment-request", "ctx.input.because_of": asthma})
     assert run is not None
-    hub.update_record(M(hub, "dr-amara"), asthma, {"clinicalStatus": {"text": "resolved"}})
+    hub.update_record(M(hub, "amara"), asthma, {"currentStatus": {"text": "resolved"}})
     page = b.go("GET", "/book/new-concern")[2]
     assert html.escape(app.say("nothing_about")) in page and 'name="_submit"' not in page
 

@@ -61,7 +61,7 @@ def test_the_outline_shows_only_what_the_person_may_read_and_not_what_a_type_hid
     _tree(hub)
     assert hub.outline(M(hub, "billing-agent"), "DocumentSpace") is None   # an agent whose role does not read documents
     assert hub.outline(M(hub, "billing-agent"), "Notebook") is None
-    olivia = M(hub, "dr-liam")
+    olivia = M(hub, "liam")
     wspace = hub.records.search("Notebook", limit=1)[0]
     gone = hub.create_record(olivia, "Note", {"title": "Old and archived", "owned_by": ref_of(wspace)})
     hub.update_record(olivia, ref_of(gone), {"status": "archived"})   # the notes' navigator hides archived notes: so does this
@@ -103,7 +103,7 @@ def test_the_sidebar_entries_open_the_trees_with_spaces_folded_and_what_they_hol
 def test_the_new_space_buttons_are_for_whoever_may_make_one_and_a_space_offers_what_it_holds(dms, server):
     hub = dms
     space, other, procedures, nested, doc, top = _tree(hub)
-    for who, book_btn, docs_btn in (("rana", True, True), ("dr-liam", True, False)):   # a controller makes both, an author a notebook only
+    for who, book_btn, docs_btn in (("rana", True, True), ("liam", True, False)):   # a controller makes both, an author a notebook only
         w = _page(server, hub, who, "/records/Notebook")
         d = _page(server, hub, who, "/records/DocumentSpace")
         assert ('<a href="/records/Notebook/new" data-modal aria-label="New notebook">' in w) is book_btn, who   # the bar's "+ New"
@@ -118,16 +118,16 @@ def test_the_new_space_buttons_are_for_whoever_may_make_one_and_a_space_offers_w
     fref = ref_of(procedures)
     assert f'href="/records/Document/new?owned_by={fref}" data-modal' in html
     assert 'href="/records/Note/new?owned_by=' not in html   # a document space offers no note
-    hub.authz.delete([("role:document-author", "assignee", member_ref("dr-liam"))])
-    liam = _page(server, hub, "dr-liam", "/records/DocumentSpace")   # who may write no documents is offered no way to make one
+    hub.authz.delete([("role:document-author", "assignee", member_ref("liam"))])
+    liam = _page(server, hub, "liam", "/records/DocumentSpace")   # who may write no documents is offered no way to make one
     assert "/new?owned_by=" not in liam and "Nothing here yet" in liam
     # the navigator beside a page: one "+ New" menu, with New space in it, for whoever may
     page = hub.records.search("Note", limit=1)[0]
     nav = lambda who: re.search(r'<nav class="subnav".*?</nav>', _page(server, hub, who, f"/records/Note/{page['id']}"), re.S).group(0)
     assert '>New space</a>' in nav("rana")   # whoever may write notes may make a notebook (liam, no author now, may not)
-    assert '>New space</a>' not in nav("dr-liam")
+    assert '>New space</a>' not in nav("liam")
     docnav = lambda who: re.search(r'<nav class="subnav".*?</nav>', _page(server, hub, who, f"/records/{ref_of(doc)}"), re.S).group(0)
-    assert 'href="/records/DocumentSpace/new"' in docnav("rana") and "New space" not in docnav("dr-liam")   # only a controller makes a document space
+    assert 'href="/records/DocumentSpace/new"' in docnav("rana") and "New space" not in docnav("liam")   # only a controller makes a document space
 
 
 def _rows(html):

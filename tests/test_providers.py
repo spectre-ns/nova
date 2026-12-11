@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import M, clinic_overlay
+from conftest import M, openteams_full, workshop_overlay
 
 MODULE_TOML = '''[module]
 requires_core = "1.0"
@@ -24,10 +24,10 @@ PROVIDERS = {"shelf-levels": provide_levels}
 FLOW = '''id = "shelf-check"
 title = "Check the shelf"
 summary = "One task that reads the module's data provider."
-record = "Patient"
+record = "Customer"
 
 [trigger]
-starters = ["clinic-physician"]
+starters = ["workshop-technician"]
 
 [start]
 to = "open"
@@ -42,7 +42,7 @@ tone = "active"
 id = "look"
 title = "Look at the levels"
 kind = "task"
-role = "clinic-physician"
+role = "workshop-technician"
 persons_only = true
 context = ["provider:shelf-levels"]
 instructions = "Read the levels."
@@ -66,7 +66,7 @@ tone = "done"
 
 @pytest.fixture
 def shelf(tmp_path, monkeypatch):
-    """A module of its own, in a modules directory the test may edit; and a clinic overlay that requires it."""
+    """A module of its own, in a modules directory the test may edit; and a workshop overlay that requires it."""
     from nova import pack as packmod
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     mods = tmp_path / "modules"
@@ -78,15 +78,15 @@ def shelf(tmp_path, monkeypatch):
     (mods / "shelf" / "pack.py").write_text(PACK_PY)
     (mods / "shelf" / "workflows" / "shelf-check.toml").write_text(FLOW)
     monkeypatch.setattr(packmod, "MODULES_DIR", mods)
-    overlay = Path(clinic_overlay(tmp_path, requires=("clinic>=1", "correspondence>=1", "shelf")))
+    overlay = Path(workshop_overlay(tmp_path, requires=("correspondence>=1", "shelf")))
     return mods / "shelf", overlay
 
 
 def _look(hub):
-    """The task of the module's workflow, open for a physician, and the member who may do it."""
+    """The task of the module's workflow, open for a technician, and the member who may do it."""
     from conftest import item_for
-    who = M(hub, "dr-amara")
-    run = hub.engine.start(who, "shelf-check", record="Patient/" + hub.records.search("Patient")[0]["id"])
+    who = M(hub, "amara")
+    run = hub.engine.start(who, "shelf-check", record="Customer/" + hub.records.search("Customer")[0]["id"])
     hub.engine.run(run["id"])
     return who, item_for(hub, run, "look")
 
@@ -110,11 +110,11 @@ def test_a_module_installed_later_brings_its_providers(shelf, tmp_path):
     that starts afterwards."""
     from nova.hub import Hub
     state = tmp_path / "state"
-    overlay = clinic_overlay()
+    overlay = workshop_overlay()
     hub = Hub(state, pack=overlay)
     hub.install(overlay, demo=True)
     assert "shelf-levels" not in hub.pack.providers
-    hub.approve_module_code(M(hub, "dr-amara"), "shelf")
+    hub.approve_module_code(M(hub, "amara"), "shelf")
     hub.install_module(M(hub, "rana"), "shelf")
     assert "shelf-levels" in hub.pack.providers
     assert "shelf-levels" in Hub(state).pack.providers
@@ -151,9 +151,9 @@ def test_a_provider_no_part_has_is_named_as_missing(shelf, tmp_path):
 
 # ------------------------------------------------------------------------------------- the real route, on a demo
 def _served_demo(tmp_path, monkeypatch):
-    """The harbourview demo, set up as `nova init --overlay harbourview --demo` does and then opened as `serve` opens it
-    (a hub on the state alone, no pack named), with a server on a free port. Returns the hub, its address and a token
-    for a project lead."""
+    """The OpenTeams demo with project management (tests/packs/openteams-full), set up as `nova init --overlay <it> --demo`
+    does and then opened as `serve` opens it (a hub on the state alone, no pack named), with a server on a free port.
+    Returns the hub, its address and a token for a project lead."""
     import threading
     from http.server import ThreadingHTTPServer
     from nova.hub import Hub
@@ -161,7 +161,8 @@ def _served_demo(tmp_path, monkeypatch):
     from test_web import token
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     state = tmp_path / "state"
-    Hub(state, pack="harbourview").install("harbourview", demo=True)
+    pack = openteams_full()
+    Hub(state, pack=pack).install(pack, demo=True)
     return state, Hub, App, make_handler, token, ThreadingHTTPServer, threading
 
 

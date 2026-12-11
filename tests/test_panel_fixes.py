@@ -33,11 +33,11 @@ def test_every_file_the_core_reads_from_beside_its_code_is_installed_with_it():
 
 # ------------------------------------------------------------------------------------------- a lockbox holds in the outbox
 def _critical_potassium_for_locked_ellen(hub):
-    """Ellen keeps her clinical information to Dr. Liam; a critical result then pages the physicians."""
+    """Ellen keeps her service information to Liam; a critical result then pages the technicians."""
     ref, obs = _ellen_and_her_result(hub)
-    _lockbox(hub, ref, withhold_classes=["clinic-clinical"], allow_members=[{"reference": "Practitioner/dr-liam"}])
-    run = hub.engine.start(M(hub, "dr-liam"), "clinic-lab-result-review", record=ref,
-                           inputs={"test": "Potassium", "value": "7.2", "unit": "mmol/L", "range": "3.5-5.0",
+    _lockbox(hub, ref, withhold_classes=["workshop-service"], allow_members=[{"reference": "Practitioner/liam"}])
+    run = hub.engine.start(M(hub, "liam"), "workshop-reading-review", record=ref,
+                           inputs={"test": "Voltage", "value": "7.2", "unit": "kPa", "range": "3.5-5.0",
                                    "flag": "critical", "observation": obs})
     return ref, run
 
@@ -45,8 +45,8 @@ def _critical_potassium_for_locked_ellen(hub):
 def test_a_message_about_a_restricted_file_is_kept_from_those_the_directive_excludes(hub):
     ref, run = _critical_potassium_for_locked_ellen(hub)
     rows = {m["recipient"]: m for m in hub.db.outbox.find({"run_id": run["id"], "channel": "page"})}
-    full, neutral = rows["member:dr-liam"], rows["member:dr-amara"]
-    liam, amara, noor = M(hub, "dr-liam"), M(hub, "dr-amara"), M(hub, "noor")
+    full, neutral = rows["member:liam"], rows["member:amara"]
+    liam, amara, noor = M(hub, "liam"), M(hub, "amara"), M(hub, "noor")
     assert "7.2" in full["body"]
     assert hub.may_read_message(liam, full)
     # they read the message's data classes; the directive is what keeps it from them
@@ -56,28 +56,28 @@ def test_a_message_about_a_restricted_file_is_kept_from_those_the_directive_excl
         assert not hub.may_deliver_by_hand(excluded, full)
         with pytest.raises(Denied):
             hub.outbox_delivered_by_hand(excluded, full["id"], "phoned him")
-    # the wording written for the excluded physician says nothing, and is hers to read
+    # the wording written for the excluded technician says nothing, and is hers to read
     assert hub.may_read_message(amara, neutral)
 
 
 def test_the_outbox_page_shows_neither_the_words_nor_the_subject_line_of_a_kept_message(hub):
     _, run = _critical_potassium_for_locked_ellen(hub)
     app = App(hub, dev=False)
-    for who in ("noor", "dr-amara"):
+    for who in ("noor", "amara"):
         page = str(app.page_outbox({"me": M(hub, who), "query": {}, "path": "/outbox"}))
-        assert "7.2" not in page and "Potassium" not in page, who
-        assert "withheld at the patient" in page
-    page = str(app.page_outbox({"me": M(hub, "dr-liam"), "query": {}, "path": "/outbox"}))
+        assert "7.2" not in page and "Voltage" not in page, who
+        assert "withheld at the customer" in page
+    page = str(app.page_outbox({"me": M(hub, "liam"), "query": {}, "path": "/outbox"}))
     assert "7.2" in page
 
 
 def test_the_connector_still_carries_a_kept_message_to_whom_it_is_for(hub):
-    """A lockbox keeps a file from people and agents; the pager gateway delivers the page to the physician it is
+    """A lockbox keeps a file from people and agents; the pager gateway delivers the page to the technician it is
     addressed to, as long as it reads the message's data classes (the existing rule)."""
     _, run = _critical_potassium_for_locked_ellen(hub)
-    full = hub.db.outbox.find_one({"run_id": run["id"], "channel": "page", "recipient": "member:dr-liam"})
+    full = hub.db.outbox.find_one({"run_id": run["id"], "channel": "page", "recipient": "member:liam"})
     rana = M(hub, "rana")
-    hub.add_member(rana, {"id": "pager", "kind": "service", "name": "Pager gateway", "sponsor": "dr-amara",
+    hub.add_member(rana, {"id": "pager", "kind": "service", "name": "Pager gateway", "sponsor": "amara",
                           "roles": []})
     hub.grant_channel(rana, "pager", "page")
     pager = M(hub, "pager")
@@ -87,24 +87,24 @@ def test_the_connector_still_carries_a_kept_message_to_whom_it_is_for(hub):
 
 
 # ------------------------------------------------------------------------------------------- a file is read only by those it is for
-def _a_file_on_ellens_result(hub, who="dr-liam"):
-    """A physician attaches a tracing to Ellen's lab result."""
+def _a_file_on_ellens_result(hub, who="liam"):
+    """A technician attaches a tracing to Ellen's reading."""
     ref, obs = _ellen_and_her_result(hub)
-    att = hub.add_file(M(hub, who), "Observation", b"ECG tracing: sinus rhythm", "ecg.txt", "text/plain")
+    att = hub.add_file(M(hub, who), "Reading", b"ECG tracing: sinus rhythm", "ecg.txt", "text/plain")
     code = hub.records.read(*obs.split("/"))["code"]
     hub.update_record(M(hub, who), obs, {"code": {**code, "blob": att["blob"]}})
     return ref, obs, att["blob"]
 
 
 def _charge_naming(hub, ref, blob):
-    visit = hub.records.search("Encounter", subject=ref)[0]
+    visit = hub.records.search("Visit", subject=ref)[0]
     return {"status": "planned", "code": {"text": "A007", "blob": blob}, "subject": {"reference": ref},
-            "context": {"reference": f"Encounter/{visit['id']}"}}
+            "context": {"reference": f"Visit/{visit['id']}"}}
 
 
 def test_naming_a_files_hash_in_a_record_of_ones_own_is_not_a_way_to_read_it(hub):
     """Files are read through the records that name them, so a record names a file only for a writer who could
-    already get at it. The billing clerk reads no clinical records."""
+    already get at it. The billing clerk reads no service records."""
     ref, obs, blob = _a_file_on_ellens_result(hub)
     sam = M(hub, "sam")
     with pytest.raises(Denied):
@@ -121,28 +121,28 @@ def test_naming_a_files_hash_in_a_record_of_ones_own_is_not_a_way_to_read_it(hub
 
 def test_a_writer_attaches_a_file_they_added_or_one_from_a_record_they_read(hub):
     ref, obs, blob = _a_file_on_ellens_result(hub)
-    sam, amara = M(hub, "sam"), M(hub, "dr-amara")
+    sam, amara = M(hub, "sam"), M(hub, "amara")
     # their own upload, in a record of their own
     mine = hub.add_file(sam, "ChargeItem", b"remittance advice", "ra.txt", "text/plain")["blob"]
     made = hub.create_record(sam, "ChargeItem", _charge_naming(hub, ref, mine))
     assert hub.read_file(sam, f"ChargeItem/{made['id']}", mine)[0] == b"remittance advice"
-    # another physician reads the result that names the tracing, so she may attach it elsewhere
-    other = next(r for r in hub.records.search("Observation", subject=ref) if f"Observation/{r['id']}" != obs)
-    hub.update_record(amara, f"Observation/{other['id']}", {"code": {**other["code"], "blob": blob}})
+    # another technician reads the result that names the tracing, so she may attach it elsewhere
+    other = next(r for r in hub.records.search("Reading", subject=ref) if f"Reading/{r['id']}" != obs)
+    hub.update_record(amara, f"Reading/{other['id']}", {"code": {**other["code"], "blob": blob}})
     # and a workflow's step carries files from record to record as the workflow says
     step = {"id": "workflow:test", "kind": "automation", "name": "A workflow", "status": "active"}
     hub.create_record(step, "ChargeItem", _charge_naming(hub, ref, blob))
 
 
 def test_a_directive_keeps_a_restricted_files_hash_from_opening_it_elsewhere(hub):
-    """Dr. Amara reads clinical records, but Ellen keeps hers to Dr. Liam: knowing the tracing's hash does not let
-    Dr. Amara attach it to another patient's result and read it there."""
+    """Amara reads service records, but Ellen keeps hers to Liam: knowing the tracing's hash does not let
+    Amara attach it to another customer's result and read it there."""
     ref, obs, blob = _a_file_on_ellens_result(hub)
-    _lockbox(hub, ref, withhold_classes=["clinic-clinical"], allow_members=[{"reference": "Practitioner/dr-liam"}])
-    amara = M(hub, "dr-amara")
-    other = next(r for r in hub.records.search("Encounter")
+    _lockbox(hub, ref, withhold_classes=["workshop-service"], allow_members=[{"reference": "Practitioner/liam"}])
+    amara = M(hub, "amara")
+    other = next(r for r in hub.records.search("Visit")
                  if hub.subject_of(r) != ref and not hub.restrictions.of_subject(hub.subject_of(r)))
-    visit = f"Encounter/{other['id']}"
+    visit = f"Visit/{other['id']}"
     hub.update_record(amara, visit, {"class": {**other["class"]}})  # the visit is hers to write
     with pytest.raises(Denied):
         hub.update_record(amara, visit, {"class": {**other["class"], "blob": blob}})
@@ -154,7 +154,7 @@ def test_a_files_hash_is_on_the_track_only_for_those_who_read_what_it_was_added_
     added = [e for e in hub.db.events.find({"action": "file.added"}) if e["subject"] == f"file:{blob}"]
     assert added
     assert blob not in str(Viewer(hub, M(hub, "sam")).events(added))
-    assert blob in str(Viewer(hub, M(hub, "dr-amara")).events(added))
+    assert blob in str(Viewer(hub, M(hub, "amara")).events(added))
 
 
 # ------------------------------------------------------------------------------------------- a guard fails closed
@@ -226,7 +226,7 @@ def test_an_agent_changes_records_only_through_the_work_it_is_given(hub):
     from nova import mcp
     body, charge = _sams_charge(hub)
     agent = M(hub, "billing-agent")
-    assert hub.can(agent, "writer", "data_class:clinic-billing") and not agent["profile"].get("direct_writes")
+    assert hub.can(agent, "writer", "data_class:workshop-billing") and not agent["profile"].get("direct_writes")
     assert not hub.may_write(agent, "ChargeItem")
     with pytest.raises(Denied, match="through the work it is given"):
         hub.update_record(agent, charge, {"code": {"text": "9999"}})
@@ -240,14 +240,14 @@ def test_an_agent_changes_records_only_through_the_work_it_is_given(hub):
     assert hub.db.events.find_one({"action": "access.denied", "actor": "billing-agent",
                                    "data.why": "an agent without direct writes"})
     # a tool-using harness is not offered what it may not do
-    offered = {t["name"] for t in mcp.tools(hub, "clinic", agent)}
+    offered = {t["name"] for t in mcp.tools(hub, "workshop", agent)}
     assert not {n for n in offered if n.startswith(("create_", "update_", "move_"))}, offered
     assert {"read_chargeitem", "search_chargeitem"} <= offered
 
 
 def test_direct_writes_are_part_of_an_agents_profile_and_a_second_policy_owner_approves_them(hub):
     _, charge = _sams_charge(hub)
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     out = hub.propose_agent_profile(rana, "billing-agent", {"direct_writes": True}, "it reconciles remittances")
     assert out["status"] == "proposed"  # it lets the agent do more: nothing changes until it is approved
     with pytest.raises(Denied):
@@ -266,35 +266,35 @@ def test_direct_writes_are_part_of_an_agents_profile_and_a_second_policy_owner_a
 
 # ------------------------------------------------------------------------------------------- a refused event is not dropped
 def test_an_event_a_workflow_refuses_to_start_on_reaches_the_escalation_role(hub):
-    """An event from outside (a lab feed) that the listening workflow's start form refuses started nothing: the
+    """An event from outside (a meter feed) that the listening workflow's start form refuses started nothing: the
     sender gets the refusal, and so that the result is not lost with it, the escalation role is told at once. What
     was wrong is on the track for those who read what the event carries, not in the notice."""
     from nova.visibility import Viewer
     ref, _ = _ellen_and_her_result(hub)
     before = {i["id"] for i in hub.db.items.find({"kind": "notice"})}
     with pytest.raises(Invalid) as refusal:
-        hub.engine.emit(M(hub, "lab-feed"), "lab.result", record=ref, data={"value": "9.1", "unit": "mmol/L"})
+        hub.engine.emit(M(hub, "meter-feed"), "meter.reading", record=ref, data={"value": "9.1", "unit": "kPa"})
     (ev,) = [e for e in hub.track.list(limit=20) if e["action"] == "event.unhandled"]
-    assert ev["data"]["type"] == "lab.result"
-    assert ev["data"]["refused"][0]["workflow"] == "clinic-lab-result-review"
+    assert ev["data"]["type"] == "meter.reading"
+    assert ev["data"]["refused"][0]["workflow"] == "workshop-reading-review"
     assert ev["data"]["refused"][0]["problems"] == refusal.value.problems
     (notice,) = [i for i in hub.db.items.find({"kind": "notice"}) if i["id"] not in before]
     assert notice["role"] == hub.organization.get("escalation_role") and notice["priority"] == "urgent"
     assert "did not start" in notice["title"] and "9.1" not in notice["title"]
-    # the billing clerk reads no clinical information: not what was wrong with a lab result either
+    # the billing clerk reads no service information: not what was wrong with a reading either
     assert "refused" not in Viewer(hub, M(hub, "sam")).event(ev)["data"]
-    assert "refused" in Viewer(hub, M(hub, "dr-amara")).event(ev)["data"]
+    assert "refused" in Viewer(hub, M(hub, "amara")).event(ev)["data"]
 
 
 def test_an_event_sent_again_for_work_already_open_raises_no_alarm(hub):
     from nova.hub import Conflict
     ref, obs = _ellen_and_her_result(hub)
-    data = {"test": "Potassium", "value": "5.6", "unit": "mmol/L", "range": "3.5-5.0", "flag": "abnormal",
+    data = {"test": "Voltage", "value": "5.6", "unit": "kPa", "range": "3.5-5.0", "flag": "abnormal",
             "observation": obs}
-    hub.engine.emit(M(hub, "lab-feed"), "lab.result", record=ref, data=data)
+    hub.engine.emit(M(hub, "meter-feed"), "meter.reading", record=ref, data=data)
     before = hub.db.items.count({"kind": "notice", "priority": "urgent"})
     try:
-        hub.engine.emit(M(hub, "lab-feed"), "lab.result", record=ref, data=data)
+        hub.engine.emit(M(hub, "meter-feed"), "meter.reading", record=ref, data=data)
     except Conflict:
         pass
     assert not [e for e in hub.track.list(limit=50) if e["action"] == "event.unhandled"]

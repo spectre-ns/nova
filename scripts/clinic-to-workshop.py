@@ -16,7 +16,7 @@ What it does:
   ``LAB`` and ``_pat`` keep their names (tests/workshop_shapes.py).
 * A pair matches whole tokens only: letters and digits do not border it (``-``, ``.`` and ``_`` do, so the id
   ``clinic-patient-portal`` is one pair, and the word ``patient`` inside another id or in ``patient_name`` still
-  changes; ``clinicalStatus`` does not). The longest pair
+  changes; ``patientName`` does not). The longest pair
   wins at one place. The pairs are ordered longest first, old -> new; ``Patient`` and ``patient`` are separate pairs.
 * It prints what it changed per file, and the medical words it left (a word the map does not know), so what is left
   to do by hand is listed. Run it again after adding a pair to ``idmap.json``: it is idempotent for the pairs it knows.

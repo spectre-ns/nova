@@ -334,9 +334,9 @@ def test_the_hubs_own_workflows_are_written_as_workflows_that_only_act(hub):
 
 SAYS_WHY = '''id = "says-why"
 title = "Says why"
-record = "Patient"
+record = "Customer"
 [trigger]
-starters = ["clinic-front-desk"]
+starters = ["workshop-front-desk"]
 [start]
 to = "review"
 [[state]]
@@ -344,7 +344,7 @@ id = "review"
 [[state.work]]
 id = "decide"
 kind = "gate"
-role = "clinic-front-desk"
+role = "workshop-front-desk"
 meaning = "I decided"
 say_why = ["send-back"]
 [[edge]]
@@ -370,7 +370,7 @@ def test_a_refused_decision_names_the_move_by_its_label_not_its_edge_id(hub):
     from nova.hub import Invalid
     p = hub.propose_workflow(M(hub, "jo"), SAYS_WHY, "saying why")
     hub.approve_workflow(M(hub, "rana"), "says-why", p["version"])
-    pat = "Patient/" + hub.records.search("Patient", limit=1)[0]["id"]
+    pat = "Customer/" + hub.records.search("Customer", limit=1)[0]["id"]
     run = hub.engine.start(M(hub, "jo"), "says-why", record=pat)
     iid = item_for(hub, run, "decide")
     with pytest.raises(Invalid) as no_why:
@@ -388,9 +388,9 @@ def test_a_refused_decision_names_the_move_by_its_label_not_its_edge_id(hub):
 
 GOES_ROUND = '''id = "goes-round"
 title = "Goes round"
-record = "Patient"
+record = "Customer"
 [trigger]
-starters = ["clinic-front-desk"]
+starters = ["workshop-front-desk"]
 [start]
 to = "drafting"
 [[start.do]]
@@ -402,7 +402,7 @@ id = "drafting"
 [[state.work]]
 id = "write"
 kind = "task"
-role = "clinic-front-desk"
+role = "workshop-front-desk"
 [[state.work.fields]]
 name = "done"
 type = "boolean"
@@ -415,7 +415,7 @@ id = "checking"
 [[state.work]]
 id = "check"
 kind = "task"
-role = "clinic-front-desk"
+role = "workshop-front-desk"
 [[state.work.fields]]
 name = "done"
 type = "boolean"
@@ -428,7 +428,7 @@ id = "review"
 [[state.work]]
 id = "decide"
 kind = "gate"
-role = "clinic-front-desk"
+role = "workshop-front-desk"
 meaning = "I decided"
 [[edge]]
 id = "approve"
@@ -457,10 +457,10 @@ def test_a_send_back_to_a_stop_of_the_run_goes_round_in_the_same_run(hub):
     p = hub.propose_workflow(M(hub, "jo"), GOES_ROUND, "going round")
     hub.approve_workflow(M(hub, "rana"), "goes-round", p["version"])
     assert hub.workflow("goes-round")[0].shape["edges"][3]["ends_pass"] == ["checking"]
-    pat = "Patient/" + hub.records.search("Patient", limit=1)[0]["id"]
+    pat = "Customer/" + hub.records.search("Customer", limit=1)[0]["id"]
     run = hub.engine.start(M(hub, "jo"), "goes-round", record=pat)
     hub.engine.complete(M(hub, "jo"), item_for(hub, run, "write"), {"done": True})
-    for n, why in enumerate(["The dose is missing", "Say which arm"], 1):
+    for n, why in enumerate(["The setting is missing", "Say which arm"], 1):
         hub.engine.complete(M(hub, "jo"), item_for(hub, run, "check"), {"done": True})
         hub.engine.decide(M(hub, "jo"), item_for(hub, run, "decide"), "send-back", why)
         runs = hub.db.runs.find({"record": pat, "workflow_id": "goes-round"})

@@ -28,8 +28,8 @@ def test_an_id_is_one_pair_and_a_word_inside_another_id_still_changes():
 
 
 def test_a_word_is_whole_and_a_camel_case_name_is_not_a_word():
-    out = rewrite_py('x = ["patients", "clinicalStatus", "patient_name", "impatient", "Patient/1"]\n')
-    assert out == 'x = ["customers", "clinicalStatus", "customer_name", "impatient", "Customer/1"]\n'
+    out = rewrite_py('x = ["patients", "patientName", "patient_name", "impatient", "Patient/1"]\n')
+    assert out == 'x = ["customers", "patientName", "customer_name", "impatient", "Customer/1"]\n'
 
 
 def test_python_keeps_its_names_its_imports_and_the_shared_helpers():

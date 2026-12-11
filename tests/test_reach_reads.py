@@ -22,11 +22,11 @@ from test_web import call, server, token  # noqa: F401 - server is a fixture
 CLIENT = '''id = "Client"
 label = "Client"
 key = "CLT"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 title = "{name}"
 [members]
 field = "members"
-override = ["clinic-nurse"]
+override = ["workshop-assistant"]
 restricted = "private"
 [[field]]
 name = "name"
@@ -42,7 +42,7 @@ type = "boolean"
 MATTER = '''id = "Matter"
 label = "Matter"
 key = "MTR"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 title = "{title}"
 [access]
 scope = "client"
@@ -73,7 +73,7 @@ type = "attachment"
 MEMO = '''id = "Memo"
 label = "Memo"
 key = "MEM"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 title = "{title}"
 [[field]]
 name = "title"
@@ -123,22 +123,22 @@ group_by = "client"
 
 def _type(hub, src):
     tid = re.search(r'^id = "([^"]+)"', src, re.M).group(1)
-    hub.approve(M(hub, "dr-amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
+    hub.approve(M(hub, "amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
 
 
 def _view(hub, src):
     vid = re.search(r'^id = "([^"]+)"', src, re.M).group(1)
-    hub.approve(M(hub, "dr-amara"), "view", vid, hub.propose("view", M(hub, "rana"), src)["version"])
+    hub.approve(M(hub, "amara"), "view", vid, hub.propose("view", M(hub, "rana"), src)["version"])
 
 
 def _set_up(hub, *, mine: int = 3, theirs: int = 4, closed: bool = True):
-    """Two clients, Acme (dr-amara and jo are in it) and Bolt (dr-liam is), each with matters; the nurse noor holds the
-    override role, jo has no grant on the clinical class. Returns ``(acme, bolt, a_matters, b_matters)`` (refs)."""
+    """Two clients, Acme (amara and jo are in it) and Bolt (liam is), each with matters; the assistant noor holds the
+    override role, jo has no grant on the service class. Returns ``(acme, bolt, a_matters, b_matters)`` (refs)."""
     for src in (CLIENT, MATTER, MEMO):
         _type(hub, src)
-    amara, liam = M(hub, "dr-amara"), M(hub, "dr-liam")
-    acme = hub.create_record(amara, "Client", {"name": "Acme", "members": ["dr-amara", "jo"], "private": closed})
-    bolt = hub.create_record(liam, "Client", {"name": "Bolt", "members": ["dr-liam"], "private": closed})
+    amara, liam = M(hub, "amara"), M(hub, "liam")
+    acme = hub.create_record(amara, "Client", {"name": "Acme", "members": ["amara", "jo"], "private": closed})
+    bolt = hub.create_record(liam, "Client", {"name": "Bolt", "members": ["liam"], "private": closed})
     a, b = f"Client/{acme['id']}", f"Client/{bolt['id']}"
 
     def matters(who, client, names, base):
@@ -158,7 +158,7 @@ def test_a_member_lists_only_what_falls_under_the_scopes_they_are_in(hub):
     """Plan rule 1: a list, a search by words and a search across every type hold only the records of the clients the
     reader is in; a reader who holds the override role reaches every one; a member without the grant reaches none."""
     _set_up(hub)
-    amara, liam, noor, jo = (M(hub, m) for m in ("dr-amara", "dr-liam", "noor", "jo"))
+    amara, liam, noor, jo = (M(hub, m) for m in ("amara", "liam", "noor", "jo"))
     assert sorted(_titles(hub.search_records(amara, "Matter", limit=None))) == ["Alpha one", "Alpha three", "Alpha two"]
     assert sorted(_titles(hub.search_records(liam, "Matter", limit=None))) == \
         ["Bravo four", "Bravo one", "Bravo three", "Bravo two"]
@@ -170,7 +170,7 @@ def test_a_member_lists_only_what_falls_under_the_scopes_they_are_in(hub):
     clients = hub.search_records(amara, "Client", limit=None)  # the scope itself is seen by its members only
     assert [c["name"] for c in clients] == ["Acme"]
     assert [c["name"] for c in hub.search_records(liam, "Client", limit=None)] == ["Bolt"]
-    with pytest.raises(Denied):  # in a client, but with no grant on the clinical class: nothing
+    with pytest.raises(Denied):  # in a client, but with no grant on the service class: nothing
         hub.search_records(jo, "Matter", limit=None)
 
 
@@ -178,7 +178,7 @@ def test_a_count_is_its_list_and_a_page_is_full(hub):
     """Plan rule 11: the number beside a list is worked out in the database with the list's own condition, so it never
     differs from the list, and the pages of a list are as long as they are asked for, whoever is left out of them."""
     _set_up(hub, mine=7, theirs=7)
-    amara, liam, noor = M(hub, "dr-amara"), M(hub, "dr-liam"), M(hub, "noor")
+    amara, liam, noor = M(hub, "amara"), M(hub, "liam"), M(hub, "noor")
     for who, n in ((amara, 7), (liam, 7), (noor, 14)):
         assert hub.count_records(who, "Matter") == n == len(hub.search_records(who, "Matter", limit=None))
     pages = [hub.search_records(amara, "Matter", limit=3, offset=o) for o in (0, 3, 6, 9)]
@@ -204,7 +204,7 @@ def test_a_key_out_of_reach_is_answered_as_a_key_nothing_has(hub):
     """Plan rule 1 (key lookup): a key, an identifier or a start of one names a record only to a reader who reaches it,
     and for one who does not it is answered exactly as a key no record has, in words and in what is returned."""
     _, _, ours, theirs = _set_up(hub)
-    amara, noor = M(hub, "dr-amara"), M(hub, "noor")
+    amara, noor = M(hub, "amara"), M(hub, "noor")
     mine, other = hub.key_of(ours[0]), hub.key_of(theirs[0])
     assert mine and other and mine != other
     assert hub.find_key(amara, mine)["ref"] == ours[0]
@@ -232,7 +232,7 @@ def test_a_view_widget_counts_and_lists_what_the_reader_reaches(hub):
     _set_up(hub)
     _view(hub, MATTERS)
     v = hub.view("matters")
-    amara, liam, noor = M(hub, "dr-amara"), M(hub, "dr-liam"), M(hub, "noor")
+    amara, liam, noor = M(hub, "amara"), M(hub, "liam"), M(hub, "noor")
 
     def shown(who):
         table, count, chart = viewmod.compute(hub, who, v)
@@ -251,7 +251,7 @@ def test_a_view_followed_through_a_reference_out_of_reach_reads_nothing(hub):
     (a memo, read by everyone, points at a matter in the other client), reads that record's fields as nothing, never as
     the value; for a reader who reaches the matter it reads the value."""
     _, _, ours, theirs = _set_up(hub)
-    amara, liam, noor = M(hub, "dr-amara"), M(hub, "dr-liam"), M(hub, "noor")
+    amara, liam, noor = M(hub, "amara"), M(hub, "liam"), M(hub, "noor")
     hub.create_record(amara, "Memo", {"title": "About ours", "matter": {"reference": ours[0]}})
     hub.create_record(liam, "Memo", {"title": "About theirs", "matter": {"reference": theirs[0]}})
     _view(hub, BY_MATTER)
@@ -269,7 +269,7 @@ def test_an_export_holds_what_the_reader_reaches_and_a_whole_one_says_how_many_i
     """Plan rule 1 (export): a list, one record and the organization's whole export of a reader hold only what they reach;
     a record out of reach is refused as opening it is, and the bulk export names how many it left out, never which."""
     _, _, ours, theirs = _set_up(hub)
-    amara, noor = M(hub, "dr-amara"), M(hub, "noor")  # amara is also a policy owner
+    amara, noor = M(hub, "amara"), M(hub, "noor")  # amara is also a policy owner
     body = export.records_list(hub, amara, "Matter", "csv").body.decode()
     assert "Alpha one" in body and "Bravo" not in body
     assert "Bravo one" in export.records_list(hub, noor, "Matter", "csv").body.decode()
@@ -287,7 +287,7 @@ def test_an_export_holds_what_the_reader_reaches_and_a_whole_one_says_how_many_i
 # ------------------------------------------------------------------------------------------------- MCP and API
 def test_mcp_reads_and_searches_only_what_the_reader_reaches(hub):
     _, _, ours, theirs = _set_up(hub)
-    amara, noor = M(hub, "dr-amara"), M(hub, "noor")
+    amara, noor = M(hub, "amara"), M(hub, "noor")
     out = mcp.call_tool(hub, "organization", amara, "read_matter", {"id": theirs[0].split("/", 1)[1]})
     assert out["isError"] and "Bravo" not in json.dumps(out)
     assert not mcp.call_tool(hub, "organization", amara, "read_matter", {"id": ours[0].split("/", 1)[1]})["isError"]
@@ -304,7 +304,7 @@ def test_mcp_reads_and_searches_only_what_the_reader_reaches(hub):
 
 def test_the_api_refuses_a_record_out_of_reach_and_lists_none_of_them(hub, server):
     _, _, ours, theirs = _set_up(hub)
-    amara = token(hub, "dr-amara")
+    amara = token(hub, "amara")
     code, got = call(server, "GET", f"/api/records/{ours[0]}", amara)
     assert code == 200 and "Alpha one" in got
     code, got = call(server, "GET", f"/api/records/{theirs[0]}", amara)
@@ -327,7 +327,7 @@ def _linked(hub):
     """The same fixture with the clients open while the matters are linked across them (one links to the other: the
     write refuses it once they are private), then closed."""
     a, b, ours, theirs = _set_up(hub, closed=False)
-    amara, liam = M(hub, "dr-amara"), M(hub, "dr-liam")
+    amara, liam = M(hub, "amara"), M(hub, "liam")
     hub.update_record(amara, ours[0], {"related": {"reference": theirs[0]}})
     hub.update_record(liam, theirs[0], {"related": {"reference": ours[0]}})
     hub.update_record(amara, a, {"private": True})
@@ -340,12 +340,12 @@ def test_what_links_to_a_record_leaves_out_what_is_out_of_reach_and_a_page_with_
     out of reach, and is pointed at by one, renders without error and names neither; the reader who reaches both
     sees both."""
     _, _, ours, theirs = _linked(hub)
-    amara, noor = M(hub, "dr-amara"), M(hub, "noor")
+    amara, noor = M(hub, "amara"), M(hub, "noor")
     assert [x["ref"] for x in hub.linked(amara, ours[0])] == []
     assert [x["ref"] for x in hub.linked(noor, ours[0])] == [theirs[0]]
     for path in (f"/records/{ours[0]}", f"/records/{ours[0]}?tab=history", "/records/Matter", f"/records/Matter?q=alpha",
                  "/records", "/records/Client", f"/records/Matter?linked={ours[0]}"):
-        code, page = call(server, "GET", path, token(hub, "dr-amara"))
+        code, page = call(server, "GET", path, token(hub, "amara"))
         assert code == 200, (path, page[:300])
         assert "Bravo" not in html.unescape(page) and hub.key_of(theirs[0]) not in page, path
     code, page = call(server, "GET", f"/records/{ours[0]}", token(hub, "noor"))
@@ -354,7 +354,7 @@ def test_what_links_to_a_record_leaves_out_what_is_out_of_reach_and_a_page_with_
 
 def test_a_file_history_and_journey_of_a_record_out_of_reach_are_refused(hub):
     _, _, ours, theirs = _set_up(hub)
-    amara, liam = M(hub, "dr-amara"), M(hub, "dr-liam")
+    amara, liam = M(hub, "amara"), M(hub, "liam")
     att = hub.add_file(liam, "Matter", b"the plan of the other client", "plan.txt", "text/plain")
     hub.update_record(liam, theirs[0], {"file": att})
     assert hub.read_file(liam, theirs[0], att["blob"])[0] == b"the plan of the other client"
@@ -369,7 +369,7 @@ def test_a_file_history_and_journey_of_a_record_out_of_reach_are_refused(hub):
 
 def test_an_import_matches_only_what_the_importer_reaches(hub):
     _, _, ours, theirs = _set_up(hub)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     spec = 'type = "Matter"\nmatch = "id"\non_match = "update"\n[columns]\nid = "Id"\nhours = "Hours"\n'
     buf = io.StringIO()
     w = csv.writer(buf)
@@ -385,7 +385,7 @@ def test_an_import_matches_only_what_the_importer_reaches(hub):
 NOTE = '''id = "Note"
 label = "Note"
 key = "NOT"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 title = "{subject}"
 unique = ["ref"]
 [access]
@@ -411,7 +411,7 @@ def test_an_import_row_that_matches_a_record_out_of_reach_is_a_new_record_refuse
     words anyone typing it gets: the value is taken, saying nothing of what holds it. One they reach is matched."""
     a, b, ours, theirs = _set_up(hub)
     _type(hub, NOTE)
-    amara, liam, noor = M(hub, "dr-amara"), M(hub, "dr-liam"), M(hub, "noor")
+    amara, liam, noor = M(hub, "amara"), M(hub, "liam"), M(hub, "noor")
     hub.create_record(amara, "Note", {"subject": "Ours", "ref": "N-1", "client": {"reference": a}})
     hub.create_record(liam, "Note", {"subject": "Bravo secret", "ref": "N-2", "client": {"reference": b}})
 
@@ -449,7 +449,7 @@ def test_a_history_chart_counts_the_changes_it_reads_of_what_the_member_reaches_
     much lies out of reach (``record_versions`` has no scope column: the reached records' ids go into the query)."""
     from nova import views_history
     _set_up(hub, mine=3, theirs=4)
-    amara, liam, noor = M(hub, "dr-amara"), M(hub, "dr-liam"), M(hub, "noor")
+    amara, liam, noor = M(hub, "amara"), M(hub, "liam"), M(hub, "noor")
     one, wrong = viewmod.widget({"kind": "history", "type": "Matter", "days": 3}, 0)
     assert not wrong, wrong
     view = viewmod.View(id="t", title="T", widgets=[one])
@@ -479,13 +479,13 @@ def test_a_list_of_a_member_is_read_by_the_index_on_scope_and_time(hub):
     about the page."""
     from collections.abc import Mapping
     _set_up(hub, mine=3, theirs=4)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     base = hub.db.records.find_one({"type": "Matter"})
     hub.db.records.c.insert_many([{**{k: v for k, v in base.items() if k != "_id"}, "_id": f"Matter/x{i}", "id": f"x{i}",
                                    "key": None, "scope": f"Client/s{i % 200}",
                                    "updated_at": f"2031-01-01T00:00:00.{i:06d}Z"} for i in range(12000)])
     mine = [f"Client/s{i}" for i in range(0, 200, 4)]
-    hub.db.records.c.update_one({"_id": f"Client/s0"}, {"$set": {"type": "Client", "scope_members": ["dr-amara"],
+    hub.db.records.c.update_one({"_id": f"Client/s0"}, {"$set": {"type": "Client", "scope_members": ["amara"],
                                                                 "scope_closed": True, "data": {}}}, upsert=True)
     frag = hub.reach_filter(amara, hub.family("Matter"))
     assert frag and "scope" in json.dumps(frag)

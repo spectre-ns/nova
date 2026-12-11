@@ -9,7 +9,7 @@ import urllib.parse
 
 import pytest
 
-from conftest import M, clinic_overlay, item_for, quiet, visit_run
+from conftest import M, workshop_overlay, item_for, quiet, visit_run
 from nova.hub import Denied, Hub, Invalid, NotFound
 from nova.integrations import tapas
 from nova.web.server import App
@@ -174,10 +174,10 @@ def test_an_unknown_name_leaves_one_access_request_an_admin_admits(hub, tapas_en
     code, team, _ = admin.get("/team")
     assert code == 200 and "Asking to join" in team and "Alice Example" in team and ALICE in team
     # one who cannot manage members does not see it
-    admit_as(hub, "dr-liam", BOB)
+    admit_as(hub, "liam", BOB)
     assert "Asking to join" not in Viewer(app, who=BOB).get("/team")[1]
     # admitted, with the roles chosen
-    role = "clinic-front-desk"
+    role = "workshop-front-desk"
     code, _, out = admin.post(f"/team/access/{ALICE}/admit", {"name": "Alice Example", "roles": [role]})
     assert code == 303
     alice = hub.member_by_tapas(ALICE)
@@ -208,7 +208,7 @@ def test_a_request_can_be_declined_and_it_is_on_the_track(hub, tapas_env):
     assert not hub.member_by_tapas(ALICE)
     # someone who may not manage members cannot answer
     Viewer(app).get("/")
-    admit_as(hub, "dr-liam", BOB)
+    admit_as(hub, "liam", BOB)
     code, _, _ = Viewer(app, who=BOB).post(f"/team/access/{ALICE}/decline", {})
     assert code == 403 and hub.db.access_requests.get(ALICE)
 
@@ -217,7 +217,7 @@ def test_an_invite_suggests_roles_in_words_and_admits_no_one(hub, tapas_env):
     app = App(hub)
     admin = Viewer(app, who=tapas_id("rana", "sub-rana"))
     admit_as(hub, "rana", admin.who)
-    role = "clinic-front-desk"
+    role = "workshop-front-desk"
     code, _, _ = admin.post("/team/invite", {"email": "Alice@Example.org", "roles": [role]})
     assert code == 303 and hub.db.access_invites.get("alice@example.org")["roles"] == [role]
     assert hub.db.events.exists({"action": "access.invited", "actor": "rana"})
@@ -252,7 +252,7 @@ def test_admitting_a_request_keeps_the_invite_unless_the_admin_uses_it(hub, tapa
     app = App(hub)
     admin = Viewer(app, who=tapas_id("rana", "sub-rana"))
     admit_as(hub, "rana", admin.who)
-    admin.post("/team/invite", {"email": "alice@example.org", "roles": ["clinic-front-desk"]})
+    admin.post("/team/invite", {"email": "alice@example.org", "roles": ["workshop-front-desk"]})
     Viewer(app).get("/")
     assert admin.post(f"/team/access/{ALICE}/admit", {"name": "Not Alice", "roles": []})[0] == 303
     assert hub.member_by_tapas(ALICE) and hub.db.access_invites.get("alice@example.org")
@@ -289,8 +289,8 @@ def test_the_team_page_warns_of_an_email_that_is_not_only_one_requests(hub, tapa
 @pytest.fixture
 def fresh(tapas_env):
     """An organization set up for use: its overlay's people and agents, no owner among them."""
-    h = Hub(None, pack=clinic_overlay())
-    h.install(clinic_overlay())
+    h = Hub(None, pack=workshop_overlay())
+    h.install(workshop_overlay())
     return h
 
 
@@ -383,12 +383,12 @@ def test_mcp_refuses_no_match_and_more_than_one(hub):
         hub.member_by_tapas_hash("", "sub-alice")
     # two members whose names end in hex the same hash starts with
     full = tapas.subject_hash(ISS, "sub-carol")
-    hub.db.members.set("dr-liam", {"external_id": f"carol-{full[:8]}"})
-    hub.db.members.set("dr-amara", {"external_id": f"caroline-{full[:12]}"})
+    hub.db.members.set("liam", {"external_id": f"carol-{full[:8]}"})
+    hub.db.members.set("amara", {"external_id": f"caroline-{full[:12]}"})
     with pytest.raises(Denied) as exc:
         hub.member_by_tapas_hash(ISS, "sub-carol")
     assert "more than one" in str(exc.value)
-    assert not hub.db.members.get("dr-liam").get("tapas_hash")  # none was given it
+    assert not hub.db.members.get("liam").get("tapas_hash")  # none was given it
 
 
 def test_mcp_never_gives_a_name_to_another_person_with_the_same_start(hub):
@@ -452,8 +452,8 @@ def test_nova_serve_says_why_it_will_not_start(monkeypatch, tmp_path, capsys, ta
     from nova import cli
     monkeypatch.setenv("NOVA_AUTH", "tapas")
     monkeypatch.delenv("NOVA_PUBLIC_URL", raising=False)
-    h = Hub(tmp_path / "state", pack=clinic_overlay())
-    h.install(clinic_overlay())
+    h = Hub(tmp_path / "state", pack=workshop_overlay())
+    h.install(workshop_overlay())
     with pytest.raises(SystemExit) as exc:
         cli.main(["--state", str(tmp_path / "state"), "serve", "--port", "0"])
     assert "NOVA_PUBLIC_URL" in str(exc.value)
@@ -483,8 +483,8 @@ def test_nova_serve_refuses_a_hub_that_is_not_a_demo_in_path_mode(monkeypatch, t
     monkeypatch.setenv("NOVA_AUTH", "tapas")
     monkeypatch.setenv("NOVA_PUBLIC_URL", "https://apps.example.org/u/o/nova")
     monkeypatch.delenv("NOVA_SHARED_ORIGIN_OK", raising=False)
-    h = Hub(tmp_path / "state", pack=clinic_overlay())
-    h.install(clinic_overlay())
+    h = Hub(tmp_path / "state", pack=workshop_overlay())
+    h.install(workshop_overlay())
     with pytest.raises(SystemExit) as exc:
         cli.main(["--state", str(tmp_path / "state"), "serve", "--port", "0"])
     assert "NOVA_SHARED_ORIGIN_OK" in str(exc.value)
@@ -495,12 +495,12 @@ def test_signing_asks_for_no_passphrase_and_records_the_tapas_name(hub, tapas_en
     from nova.agents.runner import run_all_local
     run_all_local(hub, log=quiet)
     run = visit_run(hub)
-    admit_as(hub, "dr-amara", ALICE)
+    admit_as(hub, "amara", ALICE)
     app = App(hub)
     v = Viewer(app)
     edit = item_for(hub, run, "edit")
-    note = {"subjective": "Sore throat 4 days", "objective": "", "assessment": "Viral pharyngitis", "plan": "Fluids",
-            "diagnosis_codes": "462", "assign:clinic-appointment-request/sign": "dr-amara"}
+    note = {"subjective": "Noisy fan 4 days", "objective": "", "assessment": "Worn fan bearing", "plan": "Fluids",
+            "fault_codes": "462", "assign:workshop-appointment-request/sign": "amara"}
     assert v.post(f"/items/{edit}/complete", note)[0] == 303
     sign = item_for(hub, run, "sign")
     code, page, _ = v.get(f"/items/{sign}/decide?outcome=sign")
@@ -509,7 +509,7 @@ def test_signing_asks_for_no_passphrase_and_records_the_tapas_name(hub, tapas_en
     code, _, _ = v.post(f"/items/{sign}/decide", {"outcome": "sign", "comment": "Reviewed", "seen": seen})
     assert code == 303 and hub.records.search("Composition")
     # the signature event itself says how the signer signed in, and what it says is covered by the signature
-    ev = last_signature(hub, "dr-amara")
+    ev = last_signature(hub, "amara")
     assert ev["data"]["through"] == {"how": "tapas", "tapas_id": ALICE, "picked": False}
     assert not hub.db.events.exists({"action": "signer.confirmed"})  # no event of its own
     assert hub.track.verify_signature(ev) and hub.track.verify()["ok"]
@@ -525,10 +525,10 @@ def test_an_agent_never_signs_through_tapas(hub):
 
 def test_what_a_request_says_of_its_signer_never_reaches_another_request_or_person(hub, tapas_env):
     from nova.track import SIGNED_IN_THROUGH
-    admit_as(hub, "dr-amara", ALICE)
-    me = M(hub, "dr-amara")
+    admit_as(hub, "amara", ALICE)
+    me = M(hub, "amara")
     hub.confirm_tapas_signer(me, ALICE)
-    assert SIGNED_IN_THROUGH.get()["member"] == "dr-amara"
+    assert SIGNED_IN_THROUGH.get()["member"] == "amara"
     # a signature by someone else in the same request does not carry it
     seq = hub.track.append(M(hub, "rana"), "test.signed", "x", signed={"meaning": "I agree"})
     assert "through" not in hub.track.get(seq)["data"]
@@ -614,20 +614,20 @@ def test_the_picker_is_a_card_of_person_cards_each_its_own_post_form(hub, picker
 def test_the_pick_is_kept_per_tapas_name_and_signing_out_clears_it(hub, picker):
     app = App(hub)
     v, other = Viewer(app), Viewer(app, who=BOB)
-    code, _, _ = v.post("/pick", {"member": "dr-amara"})
+    code, _, _ = v.post("/pick", {"member": "amara"})
     assert code == 303
-    assert json.loads(v.get("/api/me")[1])["id"] == "dr-amara"
-    assert hub.db.demo_picks.get(ALICE)["member"] == "dr-amara"
+    assert json.loads(v.get("/api/me")[1])["id"] == "amara"
+    assert hub.db.demo_picks.get(ALICE)["member"] == "amara"
     # another viewer is not her, and picks for themselves
     assert other.get("/api/me")[0] == 401
     other.post("/pick", {"member": "rana"})
-    assert json.loads(other.get("/api/me")[1])["id"] == "rana" and json.loads(v.get("/api/me")[1])["id"] == "dr-amara"
+    assert json.loads(other.get("/api/me")[1])["id"] == "rana" and json.loads(v.get("/api/me")[1])["id"] == "amara"
     # a new App (a restart) still has it: it is in the database
-    assert json.loads(Viewer(App(hub)).get("/api/me")[1])["id"] == "dr-amara"
+    assert json.loads(Viewer(App(hub)).get("/api/me")[1])["id"] == "amara"
     # an agent, a service or no one is refused
     assert v.post("/pick", {"member": "scribe-agent"})[0] == 422
     assert v.post("/pick", {"member": "nobody"})[0] == 422
-    assert json.loads(v.get("/api/me")[1])["id"] == "dr-amara"
+    assert json.loads(v.get("/api/me")[1])["id"] == "amara"
     # signing out clears it, for her alone
     code, page, _ = v.get("/logout")  # opening the address changes nothing: it shows the button
     assert code == 200 and 'method="post" action="/logout"' in page and hub.db.demo_picks.get(ALICE)
@@ -646,14 +646,14 @@ def test_a_picked_person_signs_with_a_passphrase_only_if_they_set_one(hub, picke
     run = visit_run(hub)
     app = App(hub)
     v = Viewer(app)
-    v.post("/pick", {"member": "dr-amara"})
+    v.post("/pick", {"member": "amara"})
     edit = item_for(hub, run, "edit")
-    note = {"subjective": "Sore throat", "objective": "", "assessment": "Viral pharyngitis", "plan": "Fluids",
-            "diagnosis_codes": "462", "assign:clinic-appointment-request/sign": "dr-amara"}
+    note = {"subjective": "Noisy fan", "objective": "", "assessment": "Worn fan bearing", "plan": "Fluids",
+            "fault_codes": "462", "assign:workshop-appointment-request/sign": "amara"}
     assert v.post(f"/items/{edit}/complete", note)[0] == 303
     sign = item_for(hub, run, "sign")
     words = "harbour light picker burning"
-    hub.set_passphrase(M(hub, "dr-amara"), "dr-amara", words)
+    hub.set_passphrase(M(hub, "amara"), "amara", words)
     code, page, _ = v.get(f"/items/{sign}/decide?outcome=sign")
     assert 'name="passphrase"' in page  # she set one: it is asked, as in dev mode
     seen = re.search(r'name="seen" value="([0-9a-f]{64})"', page).group(1)
@@ -661,7 +661,7 @@ def test_a_picked_person_signs_with_a_passphrase_only_if_they_set_one(hub, picke
     assert v.post(f"/items/{sign}/decide", form)[0] == 403
     assert v.post(f"/items/{sign}/decide", {**form, "passphrase": "wrong words entirely"})[0] == 403
     assert v.post(f"/items/{sign}/decide", {**form, "passphrase": words})[0] == 303
-    assert last_signature(hub, "dr-amara")["data"]["through"] == {"how": "tapas", "tapas_id": ALICE, "picked": True}
+    assert last_signature(hub, "amara")["data"]["through"] == {"how": "tapas", "tapas_id": ALICE, "picked": True}
 
 
 def test_a_picked_person_with_no_passphrase_signs_with_none(hub, picker):
@@ -669,10 +669,10 @@ def test_a_picked_person_with_no_passphrase_signs_with_none(hub, picker):
     run_all_local(hub, log=quiet)
     run = visit_run(hub)
     v = Viewer(App(hub))
-    v.post("/pick", {"member": "dr-amara"})
+    v.post("/pick", {"member": "amara"})
     edit = item_for(hub, run, "edit")
-    note = {"subjective": "Sore throat", "objective": "", "assessment": "Viral pharyngitis", "plan": "Fluids",
-            "diagnosis_codes": "462", "assign:clinic-appointment-request/sign": "dr-amara"}
+    note = {"subjective": "Noisy fan", "objective": "", "assessment": "Worn fan bearing", "plan": "Fluids",
+            "fault_codes": "462", "assign:workshop-appointment-request/sign": "amara"}
     assert v.post(f"/items/{edit}/complete", note)[0] == 303
     sign = item_for(hub, run, "sign")
     page = v.get(f"/items/{sign}/decide?outcome=sign")[1]
@@ -689,19 +689,19 @@ def test_the_picker_is_off_without_the_setting(hub, tapas_env):
 def test_the_picker_offers_only_the_demos_own_people(hub, picker, monkeypatch):
     """A member admitted through Tapas, or the first owner, is a real person: not on the list, not pickable."""
     app = App(hub)
-    admit_as(hub, "dr-liam", BOB)  # as an admin's admitting does
+    admit_as(hub, "liam", BOB)  # as an admin's admitting does
     v = Viewer(app)
     page = v.get("/pick")[1]
-    assert 'value="dr-amara"' in page and 'value="dr-liam"' not in page
-    assert "dr-liam" not in [m["id"] for m in hub.demo_people()]
-    code, said, _ = v.post("/pick", {"member": "dr-liam"})
+    assert 'value="amara"' in page and 'value="liam"' not in page
+    assert "liam" not in [m["id"] for m in hub.demo_people()]
+    code, said, _ = v.post("/pick", {"member": "liam"})
     assert code == 422 and not hub.db.demo_picks.get(ALICE)
     with pytest.raises(Invalid):
-        hub.set_demo_pick(ALICE, "dr-liam")
+        hub.set_demo_pick(ALICE, "liam")
     # a pick made before they were admitted is no pick
-    hub.db.members.set("dr-amara", {"status": "active"})
-    v.post("/pick", {"member": "dr-amara"})
-    admit_as(hub, "dr-amara", tapas_id("amara", "sub-amara"))
+    hub.db.members.set("amara", {"status": "active"})
+    v.post("/pick", {"member": "amara"})
+    admit_as(hub, "amara", tapas_id("amara", "sub-amara"))
     assert hub.demo_pick(ALICE) is None
 
 
@@ -709,27 +709,27 @@ def test_a_member_signs_as_themselves_on_a_demo_and_the_signature_says_nobody_wa
     from nova.agents.runner import run_all_local
     run_all_local(hub, log=quiet)
     run = visit_run(hub)
-    admit_as(hub, "dr-amara", ALICE)  # Alice is a member here, with no pick
+    admit_as(hub, "amara", ALICE)  # Alice is a member here, with no pick
     app = App(hub)
     v = Viewer(app)
-    assert json.loads(v.get("/api/me")[1])["id"] == "dr-amara"
+    assert json.loads(v.get("/api/me")[1])["id"] == "amara"
     edit = item_for(hub, run, "edit")
-    note = {"subjective": "Sore throat", "objective": "", "assessment": "Viral pharyngitis", "plan": "Fluids",
-            "diagnosis_codes": "462", "assign:clinic-appointment-request/sign": "dr-amara"}
+    note = {"subjective": "Noisy fan", "objective": "", "assessment": "Worn fan bearing", "plan": "Fluids",
+            "fault_codes": "462", "assign:workshop-appointment-request/sign": "amara"}
     assert v.post(f"/items/{edit}/complete", note)[0] == 303
     sign = item_for(hub, run, "sign")
-    hub.set_passphrase(M(hub, "dr-amara"), "dr-amara", "harbour light picker burning")
+    hub.set_passphrase(M(hub, "amara"), "amara", "harbour light picker burning")
     page = v.get(f"/items/{sign}/decide?outcome=sign")[1]
     assert 'name="passphrase"' not in page  # a picked person's passphrase is asked; their own member's is not
     seen = re.search(r'name="seen" value="([0-9a-f]{64})"', page).group(1)
     assert v.post(f"/items/{sign}/decide", {"outcome": "sign", "comment": "ok", "seen": seen})[0] == 303
-    assert last_signature(hub, "dr-amara")["data"]["through"] == {"how": "tapas", "tapas_id": ALICE, "picked": False}
+    assert last_signature(hub, "amara")["data"]["through"] == {"how": "tapas", "tapas_id": ALICE, "picked": False}
 
 
 def test_the_sign_out_control_is_a_post_form(hub, picker):
     app = App(hub)
     v = Viewer(app)
-    v.post("/pick", {"member": "dr-amara"})
+    v.post("/pick", {"member": "amara"})
     page = v.get("/board")[1]
     assert re.search(r'<form method="post" action="[^"]*/logout"[^>]*><button[^>]*role="menuitem"[^>]*>Act as someone else',
                      page)

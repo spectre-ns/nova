@@ -265,17 +265,17 @@
               "status": "final",
               "extension": [
                 {
-                  "url": "https://harbourview.example/fhir/StructureDefinition/reviewed-by",
+                  "url": "https://fairhaven.example/ext/StructureDefinition/reviewed-by",
                   "valueReference": {
                     "reference": "Practitioner/{{file-normal-noted.by}}"
                   }
                 },
                 {
-                  "url": "https://harbourview.example/fhir/StructureDefinition/reviewed-on",
+                  "url": "https://fairhaven.example/ext/StructureDefinition/reviewed-on",
                   "valueDateTime": "{{file-normal-noted.now}}"
                 },
                 {
-                  "url": "https://harbourview.example/fhir/StructureDefinition/review-outcome",
+                  "url": "https://fairhaven.example/ext/StructureDefinition/review-outcome",
                   "valueString": "file-normal"
                 }
               ]
@@ -321,17 +321,17 @@
               "status": "final",
               "extension": [
                 {
-                  "url": "https://harbourview.example/fhir/StructureDefinition/reviewed-by",
+                  "url": "https://fairhaven.example/ext/StructureDefinition/reviewed-by",
                   "valueReference": {
                     "reference": "Practitioner/{{no-action-needed-noted.by}}"
                   }
                 },
                 {
-                  "url": "https://harbourview.example/fhir/StructureDefinition/reviewed-on",
+                  "url": "https://fairhaven.example/ext/StructureDefinition/reviewed-on",
                   "valueDateTime": "{{no-action-needed-noted.now}}"
                 },
                 {
-                  "url": "https://harbourview.example/fhir/StructureDefinition/review-outcome",
+                  "url": "https://fairhaven.example/ext/StructureDefinition/review-outcome",
                   "valueString": "no-action-needed"
                 }
               ]
@@ -376,17 +376,17 @@
               "status": "final",
               "extension": [
                 {
-                  "url": "https://harbourview.example/fhir/StructureDefinition/reviewed-by",
+                  "url": "https://fairhaven.example/ext/StructureDefinition/reviewed-by",
                   "valueReference": {
                     "reference": "Practitioner/{{call-customer-noted.by}}"
                   }
                 },
                 {
-                  "url": "https://harbourview.example/fhir/StructureDefinition/reviewed-on",
+                  "url": "https://fairhaven.example/ext/StructureDefinition/reviewed-on",
                   "valueDateTime": "{{call-customer-noted.now}}"
                 },
                 {
-                  "url": "https://harbourview.example/fhir/StructureDefinition/review-outcome",
+                  "url": "https://fairhaven.example/ext/StructureDefinition/review-outcome",
                   "valueString": "call-customer"
                 }
               ]
@@ -452,17 +452,17 @@
               "status": "final",
               "extension": [
                 {
-                  "url": "https://harbourview.example/fhir/StructureDefinition/reviewed-by",
+                  "url": "https://fairhaven.example/ext/StructureDefinition/reviewed-by",
                   "valueReference": {
                     "reference": "Practitioner/{{book-visit-noted.by}}"
                   }
                 },
                 {
-                  "url": "https://harbourview.example/fhir/StructureDefinition/reviewed-on",
+                  "url": "https://fairhaven.example/ext/StructureDefinition/reviewed-on",
                   "valueDateTime": "{{book-visit-noted.now}}"
                 },
                 {
-                  "url": "https://harbourview.example/fhir/StructureDefinition/review-outcome",
+                  "url": "https://fairhaven.example/ext/StructureDefinition/review-outcome",
                   "valueString": "book-visit"
                 }
               ]

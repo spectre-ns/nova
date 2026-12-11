@@ -19,7 +19,7 @@ from nova.hub import Invalid
 from test_projects import begin_epic, do, firm, issue, project, run_of, state  # noqa: F401 - firm is a fixture
 
 PARCEL = '''id = "Parcel"
-data_class = "clinic-visits"
+data_class = "workshop-visits"
 title = "{title}"
 {top}
 [[field]]
@@ -62,7 +62,7 @@ PARCEL_FLOW = '''id = "parcel-flow"
 title = "Parcel"
 record = "Parcel"
 [trigger]
-starters = ["clinic-physician"]
+starters = ["workshop-technician"]
 [start]
 to = "open"
 [[state]]
@@ -72,7 +72,7 @@ label = "Open"
 id = "pack"
 title = "Pack it"
 kind = "task"
-role = "clinic-physician"
+role = "workshop-technician"
 [[state.work.fields]]
 name = "tag"
 type = "text"
@@ -119,7 +119,7 @@ label = "Dropped"
 CLOSER = '''id = "{wid}"
 title = "Close parcels"
 [trigger]
-starters = ["clinic-physician"]
+starters = ["workshop-technician"]
 [[input]]
 name = "target"
 type = "string"
@@ -142,7 +142,7 @@ HELD = "it is held: release it first"
 
 @pytest.fixture
 def parcels(hub, monkeypatch):
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     hub.approve(amara, "type", "Parcel", hub.propose("type", rana, PARCEL.replace("{top}", ""), "parcels")["version"])
     hub.approve_workflow(amara, "parcel-flow", hub.propose_workflow(rana, PARCEL_FLOW, "parcels")["version"])
     flow = 'workflow = { id = "parcel-flow", when = "record.status == \'open\'" }'
@@ -157,7 +157,7 @@ def parcels(hub, monkeypatch):
 
 
 def _parcel(hub, **more):
-    ref = f"Parcel/{hub.create_record(M(hub, 'dr-amara'), 'Parcel', {'title': 'Crate', **more})['id']}"
+    ref = f"Parcel/{hub.create_record(M(hub, 'amara'), 'Parcel', {'title': 'Crate', **more})['id']}"
     run = hub.db.runs.find_one({"workflow_id": "parcel-flow", "record": ref, "status": "running"})
     return ref, run, item_for(hub, run, "pack")
 
@@ -177,7 +177,7 @@ def _stuck(hub, run):
 
 def test_finishing_work_whose_edge_move_is_refused_is_refused_at_the_call_and_nothing_is_consumed(parcels):
     hub = parcels
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     ref, run, item = _parcel(hub, hold="yes")
     before = _stuck(hub, run)
     assert before == {"status": "running", "pack": "active", "failed": [], "events": 0, "notices": 0}
@@ -198,7 +198,7 @@ def test_what_the_edge_writes_is_left_to_the_edge_not_asked_of_the_record_before
     """Ship requires a tag and Drop's rule wants a reason: the record has neither yet, the edge's own automations
     write them from the answer, so neither refuses the answer before the edge runs."""
     hub = parcels
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     ref, run, item = _parcel(hub)
     hub.engine.complete(amara, item, {"outcome": "drop", "reason": "Lost in the post"})
     assert _row(hub, ref)["status"] == "dropped" and _row(hub, ref)["reason"] == "Lost in the post"
@@ -211,8 +211,8 @@ def _go(hub, ref, to):
     hub._closers += 1
     wid = f"close-{hub._closers}"
     src = CLOSER.replace("{wid}", wid).replace("{to}", to)
-    hub.approve_workflow(M(hub, "dr-amara"), wid, hub.propose_workflow(M(hub, "rana"), src, "closer")["version"])
-    return hub.engine.run(hub.engine.start(M(hub, "dr-amara"), wid, record=ref, inputs={"target": ref})["id"])
+    hub.approve_workflow(M(hub, "amara"), wid, hub.propose_workflow(M(hub, "rana"), src, "closer")["version"])
+    return hub.engine.run(hub.engine.start(M(hub, "amara"), wid, record=ref, inputs={"target": ref})["id"])
 
 
 def test_record_advance_finishing_the_same_work_is_refused_the_same_way(parcels):
@@ -224,7 +224,7 @@ def test_record_advance_finishing_the_same_work_is_refused_the_same_way(parcels)
     assert st["state"] == "failed" and f"Can't pack it: {HELD}." in st["error"]  # said as the dialog says it
     assert hub.db.items.get(item)["status"] == "open" and _stuck(hub, run) == before
     assert _row(hub, ref)["status"] == "open"
-    hub.update_record(M(hub, "dr-amara"), ref, {"hold": ""})
+    hub.update_record(M(hub, "amara"), ref, {"hold": ""})
     assert _go(hub, ref, "shipped")["steps"]["close"]["state"] == "done"
     assert _row(hub, ref)["status"] == "shipped"
 

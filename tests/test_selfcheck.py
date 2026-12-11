@@ -189,7 +189,7 @@ PUBLIC = "https://apps.example.org" + PREFIX
 
 
 def serve_hub(monkeypatch, tmp_path, *, demo: bool):
-    from conftest import clinic_overlay
+    from conftest import workshop_overlay
     from nova.hub import Hub
     from nova.web import prefix as pfx
     from nova.web.server import App, make_handler
@@ -203,8 +203,8 @@ def serve_hub(monkeypatch, tmp_path, *, demo: bool):
     else:
         monkeypatch.delenv("NOVA_DEMO_PICKER", raising=False)
     pfx.forget()
-    hub = Hub(tmp_path / "state", pack=clinic_overlay())
-    hub.install(clinic_overlay(), demo=demo)
+    hub = Hub(tmp_path / "state", pack=workshop_overlay())
+    hub.install(workshop_overlay(), demo=demo)
     app = App(hub)
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), make_handler(app))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -313,7 +313,7 @@ def test_without_a_token_on_disk_or_with_a_stale_one_the_checks_that_ask_the_ser
 
 
 def test_outside_tapas_mode_there_is_no_endpoint_and_the_checks_that_need_it_ask_nothing(server, monkeypatch, tmp_path):
-    from conftest import clinic_overlay
+    from conftest import workshop_overlay
     from nova.hub import Hub
     from nova.web import prefix as pfx
     from nova.web.server import App
@@ -322,8 +322,8 @@ def test_outside_tapas_mode_there_is_no_endpoint_and_the_checks_that_need_it_ask
     monkeypatch.setenv("NOVA_STATE", str(tmp_path / "state"))
     monkeypatch.setattr(selfcheck, "OUTSIDE_HOSTS", ())
     monkeypatch.delenv("NOVA_SEARCH_URL", raising=False)
-    hub = Hub(tmp_path / "state", pack=clinic_overlay())
-    hub.install(clinic_overlay(), demo=False)
+    hub = Hub(tmp_path / "state", pack=workshop_overlay())
+    hub.install(workshop_overlay(), demo=False)
     app = App(hub)
     assert app.selfcheck_token == "" and not (tmp_path / "state" / "selfcheck.token").exists()
     for token in ("", "anything"):
@@ -336,9 +336,9 @@ def test_outside_tapas_mode_there_is_no_endpoint_and_the_checks_that_need_it_ask
 
 def test_a_module_that_is_not_running_fails_the_modules_check(live):
     hub, app, port = live
-    hub.module_problems["accounting"] = "its files differ from what was reviewed"
+    hub.module_problems["shelf"] = "its files differ from what was reviewed"
     bad = named(port)["modules"]
-    assert not bad.ok and "the module accounting is not running: its files differ" in bad.detail
+    assert not bad.ok and "the module shelf is not running: its files differ" in bad.detail
 
 
 def test_anchors_that_are_not_a_database_or_do_not_answer_are_named(live, monkeypatch):

@@ -368,8 +368,8 @@ def test_a_dotx_is_read_and_filled_as_a_document_collabora_never_sees_the_templa
     kinds = {x["tag"]: x["kind"] for x in got["fields"]}
     assert kinds["scope"] == "text (a new line starts a new paragraph)" and kinds["theme"].endswith("a new line is a line break")
     assert any("Logo is a picture" in w for w in got["skipped"]) and any("Reviewed is a check box" in w for w in got["skipped"])
-    filled = lib.templates.fill_template(brief(), "dotx", {"theme": "Moving the clinic", "owner": "Rana"})
-    assert main_type(filled) == WORD_DOC and "Moving the clinic" in document_xml(filled) and "Rana" in document_xml(filled)
+    filled = lib.templates.fill_template(brief(), "dotx", {"theme": "Moving the workshop", "owner": "Rana"})
+    assert main_type(filled) == WORD_DOC and "Moving the workshop" in document_xml(filled) and "Rana" in document_xml(filled)
     assert f.calls and all(main_type(c["data"]) == WORD_DOC for c in f.calls)  # every call carried the document's type
 
 
@@ -517,8 +517,8 @@ def dms(hub):
 
 
 def release(hub, title: str, data: bytes, template: bool = True, name: str = "Brief.docx", approve: bool = True) -> str:
-    """A document in force (a template unless said): made as a draft by rana, reviewed and approved by dr-amara."""
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    """A document in force (a template unless said): made as a draft by rana, reviewed and approved by amara."""
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     att = hub.add_file(rana, "Document", data, name, cool.mime_of(name.rsplit(".", 1)[-1]))
     d = make_doc(hub, rana, {"title": title, "keeper": "rana", "file": att, "template": template})
     ref = f"Document/{d['id']}"
@@ -543,12 +543,12 @@ def ids(hub) -> set:
 def test_a_released_template_is_filled_by_the_values_given_and_filed_as_a_new_draft(dms, fake):
     hub = dms
     f = fake()
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     ref = release(hub, "Project brief", worksheet())
     other = make_doc(hub, rana, {"title": "Hand hygiene", "keeper": "rana"})
     before = ids(hub)
     run = hub.engine.start(rana, "dms-template-fill", record=ref,
-                           inputs={"title": "Brief for the clinic move", "for": f"Document/{other['id']}"})
+                           inputs={"title": "Brief for the workshop move", "for": f"Document/{other['id']}"})
     assert hub.engine.run(run["id"])["status"] == "running"
     fields = hub.engine.run(run["id"])["ctx"]["fields"]  # the doer is given the fields and the template's words
     assert [(x["tag"], x["times"]) for x in fields["fields"]] == [("theme", 2), ("owner", 1), ("due", 1)]
@@ -557,20 +557,20 @@ def test_a_released_template_is_filled_by_the_values_given_and_filed_as_a_new_dr
     assert "Project brief" in fields["text"] and fields["summary"]
     i = item_for(hub, run, "supply")
     hub.engine.claim(rana, i)
-    hub.engine.complete(rana, i, {"theme": "Moving the clinic", "owner": "Rana", "due": "2026-12-31"})  # each field on its own
+    hub.engine.complete(rana, i, {"theme": "Moving the workshop", "owner": "Rana", "due": "2026-12-31"})  # each field on its own
     assert hub.engine.run(run["id"])["status"] == "completed"
     (made,) = new_documents(hub, before)
     mref = f"Document/{made['id']}"
-    assert made["status"] == "draft" and made["title"] == "Brief for the clinic move" and made["keeper"] == "rana"
+    assert made["status"] == "draft" and made["title"] == "Brief for the workshop move" and made["keeper"] == "rana"
     assert hub.key_of(mref).startswith("DOC-") and not made.get("template")  # keyed as any document is
     assert f"[[{ref}|" in made["body"] and f"[[Document/{other['id']}|" in made["body"]
     assert {"rel": "mentions", "ref": mref} in hub.linked(rana, ref)  # the template's page shows the draft made from it
     assert {"rel": "mentions", "ref": mref} in hub.linked(rana, f"Document/{other['id']}")  # and so does what it is for
     data, _ = hub.read_file(rana, mref, made["file"]["blob"])
     xml = document_xml(data)
-    assert xml.count("Moving the clinic") == 2 and "Rana" in xml and "2026-12-31" in xml  # the same tag, both places
+    assert xml.count("Moving the workshop") == 2 and "Rana" in xml and "2026-12-31" in xml  # the same tag, both places
     assert xml.count("showingPlcHdr") == 2 and xml.count("ContentControlPlaceholder") == 2  # only the picture and the check box
-    assert "Moving the clinic" in text_of(data)
+    assert "Moving the workshop" in text_of(data)
     walked = open_run(hub, "dms-document", mref)  # the draft follows document control like any other
     assert item_for(hub, walked, "revise")
     assert hub.records.read("Document", ref.split("/")[1])["status"] == "released"  # the template is not changed
@@ -781,7 +781,7 @@ def test_a_rich_text_field_that_collabora_handed_back_as_plain_text_alone_in_its
 # ------------------------------------------------------------------------------ a draft made from a template fills its own fields
 @pytest.fixture
 def tree(hub):
-    """The document tree helpers' hub (dmstree): sam writes, rana and dr-amara control."""
+    """The document tree helpers' hub (dmstree): sam writes, rana and amara control."""
     from dmstree import build_dms
     snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
     return hub
@@ -796,7 +796,7 @@ def made_from_template(hub, fake_collabora=True):
     doc(hub, "sam", "Project brief", t, ("Brief.dotx", brief()))
     tref = f"Template/{t['id']}"
     release_template(hub, tref)
-    _, got = use(hub, tref, "Move the clinic", where=where, keeper="sam", who="sam")
+    _, got = use(hub, tref, "Move the workshop", where=where, keeper="sam", who="sam")
     (ref,) = [r for r in got["to_fill"]]
     return ref
 
@@ -827,13 +827,13 @@ def test_a_package_copy_marked_to_fill_has_its_own_fields_filled_in_place_by_its
     assert [x["tag"] for x in shown["fields"]] == ["theme", "owner", "scope"]   # its own fields, read from its own file
     i = item_for(hub, run, "supply")
     hub.engine.claim(sam, i)
-    hub.engine.complete(sam, i, {"theme": "Moving the clinic", "owner": "Rana", "scope": "One.\nTwo."})  # each field on its own
+    hub.engine.complete(sam, i, {"theme": "Moving the workshop", "owner": "Rana", "scope": "One.\nTwo."})  # each field on its own
     assert hub.engine.run(run["id"])["status"] == "completed"
     after = hub.records.read(*ref.split("/", 1))
     assert after["id"] == before["id"] and after["status"] == "draft" and after["to_fill"] is False   # the same draft, not a copy
     assert after["file"]["blob"] != before["file"]["blob"] and after["file"]["name"] == "Brief.docx"
     words = field_words(hub, ref, lib)
-    assert words["theme"] == "Moving the clinic" and words["owner"] == "Rana" and words["scope"] == "One.Two."   # a paragraph for each line
+    assert words["theme"] == "Moving the workshop" and words["owner"] == "Rana" and words["scope"] == "One.Two."   # a paragraph for each line
     data, _ = hub.read_file(sam, ref, after["file"]["blob"])
     assert document_xml(data).count("showingPlcHdr") == 2   # only the picture and the check box, which are not filled, keep their look
     assert any(c["path"].endswith("transform-document-structure") for c in f.calls)
@@ -873,8 +873,8 @@ def test_the_fill_in_is_refused_in_words_on_a_released_document_a_template_and_a
     run = open_run(hub, "dms-document", ref)
     hub.update_record(sam, ref, {"change_summary": "First issue.", "status": "review"})
     i = item_for(hub, run, "approve")
-    hub.engine.claim(M(hub, "dr-amara"), i)
-    hub.engine.decide(M(hub, "dr-amara"), i, "approve")
+    hub.engine.claim(M(hub, "amara"), i)
+    hub.engine.decide(M(hub, "amara"), i, "approve")
     assert hub.records.read("Document", made["id"])["status"] == "released"
     with pytest.raises(ValueError, match=r"In force is released, not a draft: only a draft's own file is filled in"):
         lib.templates.act_fill_document(hub.engine, {"id": "r", "record": ref}, None, {"values": {"theme": "x"}},

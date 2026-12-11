@@ -1,4 +1,4 @@
-"""Harbourview Repair Workshop's demo: fictional customers and some work in progress, written for this organization's own
+"""Fairhaven Repair Workshop's demo: fictional customers and some work in progress, written for this organization's own
 members (Jo at the front desk, Amara, the meter feed...) so every inbox has something in it. It runs after the
 modules' own demos. The workshop module's own code (actions, guards, stand-ins, summaries, the signing text of a
 parts order) is the module's; this is one organization's."""
@@ -14,9 +14,9 @@ def _rx_signed(hub) -> str:
 
 
 # ---------------------------------------------------------------------------------------------------------- demo
-ICD9 = "http://hl7.org/fhir/sid/fault-codes"
+FAULT_CODES = "https://fairhaven.example/codes/fault"
 SERVICE_STATUS = "http://terminology.hl7.org/CodeSystem/condition-service"
-ALLERGY_STATUS = "http://terminology.hl7.org/CodeSystem/allergyintolerance-service"
+HAZARD_STATUS = "http://terminology.hl7.org/CodeSystem/allergyintolerance-service"
 INTERPRETATION = "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation"
 
 
@@ -68,9 +68,9 @@ def demo(hub):
         street="88 Quinpool Road", postal="B3L 1A2", gp="liam"))
     nref = {"reference": f"Customer/{nadia['id']}"}
     hub.create_record(liam, "Fault", {
-        "subject": nref, "clinicalStatus": _cc("active", SERVICE_STATUS),
+        "subject": nref, "currentStatus": _cc("active", SERVICE_STATUS),
         "verificationStatus": _cc("confirmed", "http://terminology.hl7.org/CodeSystem/condition-ver-status"),
-        "category": [{"text": "problem-list-item"}], "code": _cc("311", ICD9, "Intermittent power loss"),
+        "category": [{"text": "problem-list-item"}], "code": _cc("311", FAULT_CODES, "Intermittent power loss"),
         "onsetDateTime": ago(400), "recordedDate": ago(400), "recorder": {"reference": "Practitioner/liam"}})
     rx = hub.create_record(liam, "PartsOrder", {**_order(nref, "Bearing set 50 mm", "1 piece per service",
                                                                 30, "piece", 2, 30, ago(60)), "status": "draft"})
@@ -90,22 +90,22 @@ def demo(hub):
     ref = f"Customer/{ellen['id']}"
     subj = {"reference": ref}
     # the history's history came from the organization's old system: imported as it was, in the states it had reached
-    imported = {"id": "import:harbourview", "kind": "automation", "name": "History import", "status": "active"}
+    imported = {"id": "import:fairhaven", "kind": "automation", "name": "History import", "status": "active"}
     for order in (_order(subj, "Gasket kit 5 mm", "1 piece per service", 90, "piece", 3, 90, ago(170)),
                   _order(subj, "Seal kit 20 mm", "1 piece per service, fitted last", 90, "piece", 3,
                          90, ago(170))):
         rx = hub.create_record(amara, "PartsOrder", {**order, "status": "draft"})  # written, then signed
         hub.sign_record(amara, f"PartsOrder/{rx['id']}", rx_signed)  # issued by its orderer's signature
     hub.create_record(amara, "Hazard", {
-        "customer": subj, "clinicalStatus": _cc("active", ALLERGY_STATUS),
+        "customer": subj, "currentStatus": _cc("active", HAZARD_STATUS),
         "verificationStatus": _cc("confirmed", "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification"),
         "type": "hazard", "category": ["part"], "criticality": "high", "code": {"text": "Solvent X"},
         "reaction": [{"manifestation": [{"text": "Skin rash"}], "severity": "moderate"}],
         "recordedDate": ago(3000), "recorder": {"reference": "Practitioner/amara"}})
     hub.create_record(amara, "Fault", {
-        "subject": subj, "clinicalStatus": _cc("active", SERVICE_STATUS),
+        "subject": subj, "currentStatus": _cc("active", SERVICE_STATUS),
         "verificationStatus": _cc("confirmed", "http://terminology.hl7.org/CodeSystem/condition-ver-status"),
-        "category": [{"text": "problem-list-item"}], "code": _cc("401", ICD9, "Worn drive belt"),
+        "category": [{"text": "problem-list-item"}], "code": _cc("401", FAULT_CODES, "Worn drive belt"),
         "onsetDateTime": "2016-05-10", "recordedDate": "2016-05-10", "recorder": {"reference": "Practitioner/amara"}})
     hub.create_record(amara, "Calibration", {
         "status": "completed", "customer": subj, "vaccineCode": {"text": "Seasonal gauge calibration"},
@@ -122,7 +122,7 @@ def demo(hub):
         "subject": subj, "plannedStartDate": ago(170) + "T10:00", "plannedEndDate": ago(170) + "T10:30",
         "period": {"start": ago(170) + "T10:00", "end": ago(170) + "T10:30"},
         "type": [{"text": "complete"}], "participant": [{"individual": {"reference": "Practitioner/amara"}}],
-        "reasonCode": [_cc("401", ICD9, "401")], "length": {"value": 30, "unit": "min"}})
+        "reasonCode": [_cc("401", FAULT_CODES, "401")], "length": {"value": 30, "unit": "min"}})
 
     # Ellen's supplier asks for a reorder; a reading arrives (abnormal, awaiting the technician's review).
     hub.engine.start(portal, "workshop-parts-reorder", record=ref,
@@ -219,4 +219,4 @@ def _book(hub, member, customer, who, start, reason, minutes=15, kind=None):
 
 
 AMBULATORY = {"system": "http://terminology.hl7.org/CodeSystem/v3-ActCode", "code": "AMB", "display": "ambulatory"}
-CANCEL_REASON = "https://harbourview.example/fhir/cancellation-reason"
+CANCEL_REASON = "https://fairhaven.example/ext/cancellation-reason"

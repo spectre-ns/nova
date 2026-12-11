@@ -33,11 +33,7 @@
       "name": "kind",
       "label": "Kind",
       "type": "choice",
-      "choices": [
-        "client",
-        "internal",
-        "community"
-      ],
+      "choices": ["client", "internal", "community"],
       "labels": {
         "client": "Client",
         "internal": "Internal team",
@@ -50,13 +46,7 @@
       "label": "Services",
       "type": "choice",
       "list": true,
-      "choices": [
-        "strategy",
-        "research",
-        "training",
-        "workshop",
-        "coaching"
-      ],
+      "choices": ["strategy", "research", "training", "workshop", "coaching"],
       "labels": {
         "strategy": "Strategy review",
         "research": "Market research",

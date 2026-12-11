@@ -9,13 +9,13 @@
   "date": "recordedDate",
   "flag": "criticality",
   "alert": true,
-  "active": "not record.clinicalStatus.text in ['inactive', 'resolved']",
+  "active": "not record.currentStatus.text in ['inactive', 'resolved']",
   "order": 10,
   "summary": "An hazard or sensitivity. Active ones are shown in a banner on the customer's page.",
   "part_of": "customer",
   "field": [
     {
-      "name": "clinicalStatus",
+      "name": "currentStatus",
       "label": "Service status (coded)",
       "type": "object",
       "advanced": true,
@@ -24,7 +24,7 @@
     {
       "name": "service_status",
       "label": "Service status",
-      "path": "clinicalStatus.text",
+      "path": "currentStatus.text",
       "type": "choice",
       "choices": ["active", "inactive", "resolved"]
     },

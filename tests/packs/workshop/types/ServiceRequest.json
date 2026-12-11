@@ -2,7 +2,7 @@
   "remark": [
     "A referral to a specialist (or a requisition), signed by the referring technician.",
     "A referral being written (a draft order) is walked by its own workflow from asked for to the specialist's report:",
-    "its stage is where that work is (its FHIR status, the standard's few words for it, is set on the way). Asked for on",
+    "its stage is where that work is (its stored status, a few fixed words for it, is set on the way). Asked for on",
     "the history or written at a visit (the visit makes it), either way the referral starts its workflow when it is made;",
     "one the technician files as already sent (active), or a meter order, starts none."
   ],
@@ -45,7 +45,7 @@
   "field": [
     {
       "remark": [
-        "The FHIR status: set by the referral workflow as it goes (active once signed and sent, completed with the report,",
+        "The stored status: set by the referral workflow as it goes (active once signed and sent, completed with the report,",
         "revoked when not sent or declined); a person puts a sent referral on hold, resumes it, or marks it entered in error."
       ],
       "name": "status",

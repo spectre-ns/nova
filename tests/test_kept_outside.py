@@ -41,7 +41,7 @@ def kept_page(h, agent=RESEARCHER, outside=True, title="Kept page"):
 
 def under(h):
     """Where a note sits: under the handbook's home page."""
-    return {"reference": f"Note/{named(h, 'Clinic handbook')['id']}"}
+    return {"reference": f"Note/{named(h, 'Workshop handbook')['id']}"}
 
 
 def web_page(h, title="Kept page"):

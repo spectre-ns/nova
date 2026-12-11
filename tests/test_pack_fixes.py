@@ -4,7 +4,7 @@ import shutil
 import pytest
 
 import defs
-from conftest import M, clinic_overlay
+from conftest import M, workshop_overlay
 from nova.hub import Invalid
 
 
@@ -14,10 +14,10 @@ def _served(tmp_path, monkeypatch):
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     mods = tmp_path / "modules"
-    for name in ("dms", "clinic", "correspondence"):  # the module under test, and the ones the organization runs
+    for name in ("dms", "workshop", "correspondence"):  # the module under test, and the ones the organization runs
         shutil.copytree(packmod.MODULES_DIR / name, mods / name, ignore=shutil.ignore_patterns("__pycache__"))
     monkeypatch.setattr(packmod, "MODULES_DIR", mods)
-    overlay = clinic_overlay()
+    overlay = workshop_overlay()
     served = Hub(tmp_path / "served", pack=overlay)
     served.install(overlay, demo=True)
     return served, Hub(tmp_path / "cli"), mods / "dms"
@@ -27,7 +27,7 @@ def test_a_module_whose_definitions_changed_on_disk_is_not_loaded(tmp_path, monk
     """pack.py is the same, but a definition was edited after the review: the module is not run, and it says why."""
     from nova.hub import Hub
     served, cli, d = _served(tmp_path, monkeypatch)
-    cli.approve_module_code(M(cli, "dr-amara"), "dms")
+    cli.approve_module_code(M(cli, "amara"), "dms")
     cli.install_module(M(cli, "rana"), "dms")
     defs.edit(d / "workflows" / "dms-document", lambda w: w.update(title=w["title"] + " (edited)"))  # edited after the review
     st = served.module_status("dms")
@@ -43,7 +43,7 @@ def test_a_reload_puts_the_new_modules_in_place_whole(tmp_path, monkeypatch):
     served, cli, _ = _served(tmp_path, monkeypatch)
     before = served.pack
     had = (list(before.modules), dict(before.actions), dict(before.guards))
-    cli.approve_module_code(M(cli, "dr-amara"), "dms")
+    cli.approve_module_code(M(cli, "amara"), "dms")
     cli.install_module(M(cli, "rana"), "dms")
     assert served.sync_modules()
     assert served.pack is not before and "dms" in {m.id for m in served.pack.modules}
@@ -72,21 +72,21 @@ def _tiny(mods, name, version="1", requires=()):
 
 
 def _firm_with(tmp_path, monkeypatch, *names):
-    """The clinic with the tiny modules ``names`` (each requiring the one before it) installed, from a scratch modules
+    """The workshop with the tiny modules ``names`` (each requiring the one before it) installed, from a scratch modules
     directory; the state is ``tmp_path / "state"``."""
     from nova import pack as packmod
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     mods = tmp_path / "modules"
-    for name in ("clinic", "correspondence"):
+    for name in ("correspondence",):
         shutil.copytree(packmod.MODULES_DIR / name, mods / name, ignore=shutil.ignore_patterns("__pycache__"))
     monkeypatch.setattr(packmod, "MODULES_DIR", mods)
-    overlay = clinic_overlay()
+    overlay = workshop_overlay()
     hub = Hub(tmp_path / "state", pack=overlay)
     hub.install(overlay, demo=True)
     for i, name in enumerate(names):
         _tiny(mods, name, requires=names[i - 1:i] if i else ())
-        hub.approve_module_code(M(hub, "dr-amara"), name)
+        hub.approve_module_code(M(hub, "amara"), name)
         hub.install_module(M(hub, "rana"), name)
     return hub, mods
 
@@ -117,7 +117,7 @@ def test_a_missing_module_another_one_was_upgraded_away_from_needing_does_not_ho
     with pytest.raises(Invalid, match="tiny-b builds on tiny-a"):  # while it needs it, it is held in
         hub.uninstall_module(M(hub, "rana"), "tiny-a", "not used")
     _tiny(mods, "tiny-b", version="2")  # no requires
-    hub.approve_module_code(M(hub, "dr-amara"), "tiny-b")
+    hub.approve_module_code(M(hub, "amara"), "tiny-b")
     hub.upgrade_module(M(hub, "rana"), "tiny-b")
     shutil.rmtree(mods / "tiny-a")
     again = Hub(tmp_path / "state")

@@ -1,5 +1,5 @@
 """OpenTeams' demo: the company's own invented data, made after the modules' demos and in place of the ones named in
-``DEMO_REPLACES`` (written for any organization: a clinic's handbook, a lab result's procedure, a tax enquiry). A client
+``DEMO_REPLACES`` (written for any organization). A client
 engagement (private to the people on it), an internal platform and a community release, as projects with a sprint, epics,
 stories and bugs; a statement of work and a few client contacts; and, with no model and no network, an epic whose stories are
 followed by pull requests in every state (GitHub is the connector's stand-in), and an epic one story from closing.

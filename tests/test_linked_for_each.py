@@ -8,13 +8,13 @@ from tests.conftest import M, item_for
 
 CRATE = '''id = "Crate"
 key = "CRT"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 [[field]]
 name = "name"
 '''
 PARCEL = '''id = "Parcel"
 key = "PRC"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 [[field]]
 name = "name"
 [[field]]
@@ -29,7 +29,7 @@ MARK_ALL = '''id = "mark-parcels"
 title = "Mark the parcels"
 record = "Crate"
 [trigger]
-starters = ["clinic-physician"]
+starters = ["workshop-technician"]
 [start]
 to = "packing"
 [[edge]]
@@ -52,7 +52,7 @@ id = "packing"
 id = "pack"
 title = "Pack"
 kind = "task"
-role = "clinic-physician"
+role = "workshop-technician"
 [[state.work.fields]]
 name = "ok"
 type = "boolean"
@@ -63,11 +63,11 @@ id = "sealed"
 
 def _types(hub):
     for src, tid in ((CRATE, "Crate"), (PARCEL, "Parcel")):
-        hub.approve(M(hub, "dr-amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
+        hub.approve(M(hub, "amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
 
 
 def _crate(hub, parcels, *, other=0):
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     crate = f"Crate/{hub.create_record(amara, 'Crate', {'name': 'C'})['id']}"
     elsewhere = f"Crate/{hub.create_record(amara, 'Crate', {'name': 'D'})['id']}"
     made = [f"Parcel/{hub.create_record(amara, 'Parcel', {'name': n, 'crate': {'reference': crate}})['id']}"
@@ -78,9 +78,9 @@ def _crate(hub, parcels, *, other=0):
 
 
 def _walk(hub, crate):
-    hub.approve_workflow(M(hub, "dr-amara"), "mark-parcels",
+    hub.approve_workflow(M(hub, "amara"), "mark-parcels",
                          hub.propose_workflow(M(hub, "rana"), MARK_ALL, "mark")["version"])
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     run = hub.engine.start(amara, "mark-parcels", record=crate)
     i = item_for(hub, hub.engine.run(run["id"]), "pack")
     hub.engine.claim(amara, i)
@@ -129,7 +129,7 @@ def test_a_workflow_names_a_type_and_a_reference_field_it_has(hub):
         with pytest.raises(Invalid) as exc:
             hub.propose_workflow(rana, MARK_ALL.replace("{{linked.Parcel.crate}}", bad), "bad")
         assert any(says in p for p in exc.value.problems), (bad, exc.value.problems)
-    task = MARK_ALL.replace('kind = "task"\nrole = "clinic-physician"', 'kind = "task"\nrole = "clinic-physician"\n'
+    task = MARK_ALL.replace('kind = "task"\nrole = "workshop-technician"', 'kind = "task"\nrole = "workshop-technician"\n'
                                                                   'for_each = "{{linked.Parcel.crate}}"')
     with pytest.raises(Invalid) as exc:
         hub.propose_workflow(rana, task, "bad")
@@ -141,7 +141,7 @@ WAIT_ALL = '''id = "wait-parcels"
 title = "Wait for the parcels"
 record = "Crate"
 [trigger]
-starters = ["clinic-physician"]
+starters = ["workshop-technician"]
 [start]
 to = "sealing"
 [[state]]
@@ -162,13 +162,13 @@ id = "sealed"
 
 
 def _wait(hub, crate):
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     hub.approve_workflow(amara, "wait-parcels", hub.propose_workflow(M(hub, "rana"), WAIT_ALL, "wait")["version"])
     return hub.engine.start(amara, "wait-parcels", record=crate)["id"]
 
 
 def _mark(hub, ref):
-    hub.update_record(M(hub, "dr-amara"), ref, {"mark": "checked"})
+    hub.update_record(M(hub, "amara"), ref, {"mark": "checked"})
 
 
 def test_a_wait_over_linked_records_waits_until_every_one_holds_and_sees_one_added_meanwhile(hub):
@@ -180,7 +180,7 @@ def test_a_wait_over_linked_records_waits_until_every_one_holds_and_sees_one_add
     _mark(hub, a)
     _mark(hub, b)
     assert step() == "waiting"  # the third is not marked
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     d = f"Parcel/{hub.create_record(amara, 'Parcel', {'name': 'd', 'crate': {'reference': crate}})['id']}"
     _mark(hub, c)
     assert step() == "waiting"  # one named the crate while it waited, and it is waited for too

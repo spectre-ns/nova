@@ -1,4 +1,4 @@
-"""The project-management module, installed in an organization that is not a clinic: the consulting office of tests/packs/office.
+"""The project-management module, installed in the consulting office of tests/packs/office.
 Projects keyed by a code (WEB-1, OPS-1), issues that walk the workflow their project chooses, components, releases
 signed by the project lead, work logs, the daily due sweep and the demo. Issues walk a simple workflow or one with a
 review; each project picks."""
@@ -972,10 +972,10 @@ def test_a_project_agent_is_not_told_the_organization_s_trade_rules_and_the_modu
     ctx = firm.engine.context(agent, item_for(firm, run_of(firm, epic), "draft"))
     assert ctx["skill"]["organization_rules"] is False
     rule = "You do not diagnose, prescribe, or give clinical advice: a question that needs clinical judgement is escalated."
-    system, _ = models.build_prompt({"name": "A"}, ctx, "Harbourview", [rule])
+    system, _ = models.build_prompt({"name": "A"}, ctx, "Northwind", [rule])
     assert "clinical" not in system and "diagnose" not in system
     other = {**ctx, "skill": {k: v for k, v in ctx["skill"].items() if k != "organization_rules"}}  # a skill that says nothing
-    assert rule in models.build_prompt({"name": "A"}, other, "Harbourview", [rule])[0]
+    assert rule in models.build_prompt({"name": "A"}, other, "Northwind", [rule])[0]
     trade = re.compile(r"\b(clinic\w*|patients?|physicians?|diagnos\w*|prescri\w*|medic\w*|invoices?|ledgers?|"
                        r"bookkeep\w*|tax(?:es)?)\b", re.I)
     found = [f"{p.relative_to(ROOT)}: {m.group(0)}" for p in sorted((ROOT / "modules" / "project-management").rglob("*"))

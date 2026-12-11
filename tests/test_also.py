@@ -3,7 +3,7 @@ those: what the type says itself is never changed."""
 
 import pytest
 
-from nova import pack as packmod, schema
+from nova import schema
 from nova.workflows import DefinitionError
 
 HEAD = '''id = "Thing"
@@ -56,10 +56,3 @@ def test_a_key_that_is_not_type_level_is_refused():
     with pytest.raises(DefinitionError) as e:
         schema.parse(HEAD.format(own="") + _under("shop", '[also]\nlabel = "Other"\n'))
     assert "also.label" in " ".join(e.value.problems)
-
-
-def test_the_clinic_message_is_the_correspondence_modules_with_the_clinic_added(tmp_path):
-    mods = {m.id: m for m in packmod.load("harbourview", run_code=False).modules}
-    assert "Communication" not in mods["clinic"].type_sources   # nothing replaces the module's type
-    assert ("type", "Communication") in mods["clinic"].extensions
-    assert "[also]" in mods["clinic"].extensions[("type", "Communication")]

@@ -93,7 +93,7 @@ def test_the_add_under_buttons_sit_in_a_row_below_the_heading_with_the_usual_chi
 def test_adds_is_a_list_of_type_ids():
     import pytest
     from nova import schema
-    good = 'id = "Job"\nkey = "JOB"\ndata_class = "clinical"\nadds = ["Page", "Procedure"]\n[[field]]\nname = "title"\n'
+    good = 'id = "Job"\nkey = "JOB"\ndata_class = "service"\nadds = ["Page", "Procedure"]\n[[field]]\nname = "title"\n'
     assert schema.parse(good).doc["adds"] == ["Page", "Procedure"]
     with pytest.raises(Exception) as why:
         schema.parse(good.replace('["Page", "Procedure"]', '"Page"'))

@@ -12,7 +12,7 @@ from nova.engine import _item_doc
 from nova.hub import Denied
 from nova.web.server import App
 
-WF = "clinic-new-patient-intake"  # its steps: review ("Check the paperwork"), then the accept gate
+WF = "workshop-new-customer-intake"  # its steps: review ("Check the paperwork"), then the accept gate
 
 
 def _z(t):
@@ -30,15 +30,15 @@ def _seed(hub, now):
     check waits 4h, 6h and 8h before someone takes it; the gate after it waits 10 minutes."""
     hub.db.runs.delete({})
     hub.db.items.delete({})
-    patient = hub.records.search("Patient", limit=1)[0]
-    ref = f"Patient/{patient['id']}"
+    customer = hub.records.search("Customer", limit=1)[0]
+    ref = f"Customer/{customer['id']}"
     base = now - timedelta(days=5)
     version = hub.workflow(WF)[1]["version"]
     ev = iter(range(1, 1000))
 
     def run(rid, status, created, **extra):
-        hub.db.runs.insert({"_id": rid, "id": rid, "workflow_id": WF, "version": version, "title": "New patient intake",
-                            "record": ref, "status": status, "ctx": {"input": {"note": patient["id"]}}, "steps": {},
+        hub.db.runs.insert({"_id": rid, "id": rid, "workflow_id": WF, "version": version, "title": "New customer intake",
+                            "record": ref, "status": status, "ctx": {"input": {"note": customer["id"]}}, "steps": {},
                             "started_by": "jo", "refs": [ref], "root_event": None, "created_at": _z(created),
                             "updated_at": _z(created), **extra})
 
@@ -55,7 +55,7 @@ def _seed(hub, now):
     def item(iid, rid, *history):
         last = history[-1]
         hub.db.items.insert(_item_doc(hub, id=iid, run_id=rid, step_id=last["step"], kind="task",
-                                      title=f"About {patient['id']}", status="done" if last["done_at"] else
+                                      title=f"About {customer['id']}", status="done" if last["done_at"] else
                                       ("claimed" if last["taken_at"] else "open"), created_at=history[0]["started_at"],
                                       updated_at=last["done_at"] or last["taken_at"] or last["started_at"],
                                       step_started_at=last["started_at"], due_at=last["due_at"],
@@ -81,8 +81,8 @@ def _seed(hub, now):
     item("item-seedo", "run-seedo", step("item-seedo", "run-seedo", "review", base, due=base + timedelta(days=3)))
     run("run-seedold", "completed", now - timedelta(days=40))
     hub.db.items.insert(_item_doc(hub, id="item-seedn", run_id="run-seedo", step_id="review", kind="notice",
-                                  title=f"Overdue: {hub.title(patient)}", created_at=_z(base)))
-    return patient
+                                  title=f"Overdue: {hub.title(customer)}", created_at=_z(base)))
+    return customer
 
 
 @pytest.fixture
@@ -95,11 +95,11 @@ def test_the_report_counts_runs_and_times_steps(seeded):
     hub, _, now = seeded
     rep = analytics.report(hub, M(hub, "rana"), days=30, now=now)
     (w,) = rep["workflows"]
-    assert w["title"] == "New patient intake"
+    assert w["title"] == "New customer intake"
     assert (w["started"], w["finished"], w["cancelled"], w["open"]) == (5, 3, 1, 1)
     assert w["cycle_median"] == 20 * 3600 and w["cycle_p90"] == 30 * 3600
     review, accept = w["steps"]
-    assert review["title"] == "Check the paperwork" and accept["title"] == "Accept the patient"
+    assert review["title"] == "Check the paperwork" and accept["title"] == "Accept the customer"
     assert review["count"] == 4  # the notice is not work
     assert review["wait_median"] == 6 * 3600 and review["work_median"] == 3600
     assert accept["wait_median"] == 600 and accept["work_median"] == 1800
@@ -133,7 +133,7 @@ def test_only_a_policy_owner_sees_it(seeded):
 
 
 def test_the_page_shows_the_bottleneck_and_nothing_about_anyone(seeded):
-    hub, patient, _ = seeded
+    hub, customer, _ = seeded
     app = App(hub, dev=True)
     rana = {"cookie": "nova_as=rana"}
     code, _, body = app.handle("GET", "/settings/analytics?days=30", rana, b"")
@@ -144,10 +144,10 @@ def test_the_page_shows_the_bottleneck_and_nothing_about_anyone(seeded):
     code, _, api = app.handle("GET", "/api/analytics?days=90", rana, b"")
     assert code == 200 and json.loads(api)["days"] == 90
     for text in (page, api.decode()):
-        assert hub.title(patient) not in text and patient["id"] not in text
+        assert hub.title(customer) not in text and customer["id"] not in text
         assert "run-seed" not in text and "item-seed" not in text
     main = page.split('<main id="main"', 1)[1].split("</main>", 1)[0]  # not the menus (the reader's own name)
-    name = patient["name"][0]
+    name = customer["name"][0]
     for part in [*name.get("given", []), name.get("family", "")]:
         assert part and part not in main
 
@@ -155,5 +155,5 @@ def test_the_page_shows_the_bottleneck_and_nothing_about_anyone(seeded):
 def test_the_command_line_prints_the_same(seeded):
     hub, _, now = seeded
     text = "\n".join(analytics.lines(analytics.report(hub, M(hub, "rana"), now=now)))
-    assert "New patient intake" in text and "3 finished" in text and "median 20h" in text
+    assert "New customer intake" in text and "3 finished" in text and "median 20h" in text
     assert "waiting for ‘Check the paperwork’" in text

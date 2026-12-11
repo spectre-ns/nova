@@ -12,7 +12,7 @@ from conftest import M
 
 def install(hub, name, by="rana"):
     """A policy owner installs a module whose code another policy owner reviewed first."""
-    hub.approve_module_code(M(hub, "dr-amara" if by != "dr-amara" else "rana"), name)
+    hub.approve_module_code(M(hub, "amara" if by != "amara" else "rana"), name)
     return hub.install_module(M(hub, by), name)
 
 def head(tid="X", extends=None):
@@ -201,12 +201,12 @@ def _issue_pair(hub, mods):
 
 
 def test_the_core_refuses_a_link_its_type_does_not_permit_and_tracks_one_it_does_on_both_records(hub):
-    amara = M(hub, "dr-amara")
-    pat = "Patient/" + next(r for r in hub.records.search("Patient", limit=None))["id"]
+    amara = M(hub, "amara")
+    pat = "Customer/" + next(r for r in hub.records.search("Customer", limit=None))["id"]
     ref = "ServiceRequest/" + hub.create_record(amara, "ServiceRequest", {
         "status": "draft", "intent": "order", "subject": {"reference": pat}, "code": {"text": "Cardiology"}},
         start_workflow=False)["id"]
-    obs = "Observation/" + next(r for r in hub.records.search("Observation", limit=None))["id"]
+    obs = "Reading/" + next(r for r in hub.records.search("Reading", limit=None))["id"]
     with pytest.raises(Invalid, match="no link"):
         hub.link(amara, ref, "blocks", obs)                    # a rel the type does not permit
     with pytest.raises(Invalid, match="not a"):

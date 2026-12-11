@@ -3,7 +3,7 @@
     "A visit, from booking to the end: when it is booked for and with whom (the organization calendar), then what billing",
     "needs (who, when, how long), never the note itself. Why the customer comes and the fault codes (reasonCode) are",
     "service: the front desk and the scheduling agent book and move a visit without ever seeing them; billing is given",
-    "the codes on the claim. FHIR R5 Visit: a booked visit is ``planned`` with plannedStartDate/plannedEndDate; it",
+    "the codes on the claim. A booked visit is ``planned`` with plannedStartDate/plannedEndDate; it",
     "is the calendar's Booking. There is no separate appointment: a visit asked for is a visit, ``requested``, with no",
     "time yet, and the same record is booked, checked in, seen, documented and completed (the appointment workflow).",
     "What the visit is for (serviceType: a check-up, forms) and how soon (priority) are not service: the front desk",
@@ -305,7 +305,7 @@
       "label": "Extensions (as JSON)",
       "type": "list",
       "advanced": true,
-      "help": "what FHIR has no field for: why a booking was cancelled (url .../cancellation-reason, valueString), a note"
+      "help": "what no other field holds: why a booking was cancelled (url .../cancellation-reason, valueString), a note"
     },
     {
       "name": "requested_by",

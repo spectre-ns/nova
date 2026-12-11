@@ -22,20 +22,20 @@ def web(hub):
     httpd.shutdown()
 
 
-NOTE = {"subjective": "Sore throat 4 days", "objective": "", "assessment": "Viral pharyngitis", "plan": "Fluids, rest",
-        "diagnosis_codes": "462", "assign:clinic-appointment-request/sign": "dr-amara"}
+NOTE = {"subjective": "Noisy fan 4 days", "objective": "", "assessment": "Worn fan bearing", "plan": "Fluids, rest",
+        "fault_codes": "462", "assign:workshop-appointment-request/sign": "amara"}
 
 
 def sign_in(hub, web):
     from nova.agents.runner import run_all_local
     run_all_local(hub, log=quiet)
     page = browser(web)
-    assert page("POST", "/login", {"member": "dr-amara", "passphrase": passphrase(hub, "dr-amara")})[0] == 303
+    assert page("POST", "/login", {"member": "amara", "passphrase": passphrase(hub, "amara")})[0] == 303
     return page
 
 
 def post_answer(hub, web, extra):
-    """Dr. Amara answers the visit note's step with a form, as a browser posts it: nothing followed, what came back."""
+    """Amara answers the visit note's step with a form, as a browser posts it: nothing followed, what came back."""
     import urllib.error
     import urllib.parse
     import urllib.request

@@ -15,7 +15,7 @@ from test_web import call, server, token  # noqa: F401 - server is a fixture
 SHIPMENT = '''id = "Shipment"
 extends = "Subject"
 key = "SHX"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 [[field]]
 name = "name"
 [[field]]
@@ -27,7 +27,7 @@ type = "date"
 '''
 PARCEL = '''id = "Parcel"
 key = "PCX"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 [[field]]
 name = "name"
 [[field]]
@@ -63,7 +63,7 @@ TODAY = datetime(2026, 3, 4, 12, 0)
 
 
 def _type(hub, src, tid):
-    hub.approve(M(hub, "dr-amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
+    hub.approve(M(hub, "amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
 
 
 def _on(hub, ref, day):
@@ -77,7 +77,7 @@ def _fixture(hub):
     hub.engine._now = TODAY
     _type(hub, SHIPMENT, "Shipment")
     _type(hub, PARCEL, "Parcel")
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     s = hub.create_record(amara, "Shipment", {"name": "S1", "starts": "2026-03-02", "ends": "2026-03-06"})
     s2 = hub.create_record(amara, "Shipment", {"name": "S2", "starts": "2026-03-09"})
     s, s2 = f"Shipment/{s['id']}", f"Shipment/{s2['id']}"
@@ -125,7 +125,7 @@ def _show(hub, **kw):
     assert not wrong, wrong
     view = viewmod.View(id="t", title="T", widgets=[one])
     assert hub.check_view(view) == []
-    return viewmod.compute(hub, M(hub, "dr-amara"), view)[0]
+    return viewmod.compute(hub, M(hub, "amara"), view)[0]
 
 
 OPEN = "record.status != 'delivered'"
@@ -191,7 +191,7 @@ def test_the_badge_is_the_measure_on_the_last_day_and_the_guide_starts_from_what
 def test_a_demo_can_write_records_dated_in_the_past_and_the_track_still_verifies(hub):
     from datetime import datetime, timedelta, timezone
     _type(hub, SHIPMENT, "Shipment")
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     with hub.as_of(5, "10:00"):
         old = hub.create_record(amara, "Shipment", {"name": "Old"})
         hub.update_record(amara, f"Shipment/{old['id']}", {"name": "Older"})
@@ -206,7 +206,7 @@ def test_a_demo_can_write_records_dated_in_the_past_and_the_track_still_verifies
 
 def test_a_view_of_one_record_takes_its_window_from_its_dates_and_counts_what_is_about_it(hub):
     s, s2, _ = _fixture(hub)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     src = '''id = "shipment-flow"
 title = "Flow"
 of = "Shipment"
@@ -275,7 +275,7 @@ def test_a_window_past_a_year_or_a_count_past_the_limits_is_refused_in_words(hub
 
 def test_a_window_the_record_cannot_give_or_too_many_records_say_so_and_draw_nothing(hub, monkeypatch):
     s, s2, _ = _fixture(hub)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     mk = lambda window: viewmod.View(id="t", title="T", of="Shipment", widgets=[_widget(window=window)[0]])  # noqa: E731
     long = mk({"from": "of.starts", "to": "2030-01-01"})
     note = viewmod.compute(hub, amara, long, viewmod.context(hub, amara, long, s))[0]["note"]
@@ -300,22 +300,22 @@ def test_a_window_the_record_cannot_give_or_too_many_records_say_so_and_draw_not
 
 def test_a_reader_who_may_not_read_a_field_is_told_what_they_need_and_given_no_number(hub):
     _fixture(hub)
-    _type(hub, PARCEL.replace('name = "cost"\ntype = "decimal"', 'name = "cost"\ntype = "decimal"\ndata_class = "clinic-billing"'),
+    _type(hub, PARCEL.replace('name = "cost"\ntype = "decimal"', 'name = "cost"\ntype = "decimal"\ndata_class = "workshop-billing"'),
           "Parcel")
     view = viewmod.View(id="t", title="T", widgets=[_widget(days=3, measure="sum(cost)")[0]])
-    assert viewmod.compute(hub, M(hub, "noor"), view)[0]["note"] == "needs access to clinic-billing records"
-    assert viewmod.compute(hub, M(hub, "rana"), view)[0]["note"] == "needs access to clinic-clinical records"
+    assert viewmod.compute(hub, M(hub, "noor"), view)[0]["note"] == "needs access to workshop-billing records"
+    assert viewmod.compute(hub, M(hub, "rana"), view)[0]["note"] == "needs access to workshop-service records"
     view = viewmod.View(id="t", title="T", widgets=[_widget(days=3, where="record.cost > 1")[0]])
-    assert viewmod.compute(hub, M(hub, "noor"), view)[0]["note"] == "needs access to clinic-billing records"
+    assert viewmod.compute(hub, M(hub, "noor"), view)[0]["note"] == "needs access to workshop-billing records"
 
 
 SAMPLE = '''id = "Sample"
 key = "SMX"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 [[field]]
-name = "patient"
+name = "customer"
 type = "reference"
-target = ["Patient"]
+target = ["Customer"]
 rel = "subject"
 [[field]]
 name = "weight"
@@ -326,21 +326,21 @@ type = "number"
 def test_a_record_withheld_at_its_subject_s_request_is_not_counted_and_the_widget_says_so(hub):
     hub.engine._now = TODAY
     _type(hub, SAMPLE, "Sample")
-    named = {(c.get("patient") or {}).get("reference") for c in hub.records.search("Consent", limit=None)}
-    p1, p2 = [f"Patient/{p['id']}" for p in hub.records.search("Patient", limit=None)
-              if f"Patient/{p['id']}" not in named][:2]
-    amara = M(hub, "dr-amara")
+    named = {(c.get("customer") or {}).get("reference") for c in hub.records.search("Consent", limit=None)}
+    p1, p2 = [f"Customer/{p['id']}" for p in hub.records.search("Customer", limit=None)
+              if f"Customer/{p['id']}" not in named][:2]
+    amara = M(hub, "amara")
     for who, weight in ((p1, 4), (p2, 6)):
-        ref = f"Sample/{hub.create_record(amara, 'Sample', {'patient': {'reference': who}, 'weight': weight})['id']}"
+        ref = f"Sample/{hub.create_record(amara, 'Sample', {'customer': {'reference': who}, 'weight': weight})['id']}"
         _on(hub, ref, 2)
     hub.create_record(M(hub, "rana"), "Consent", {
-        "patient": {"reference": p1}, "status": "active", "received": "2026-11-01",
-        "request": "Please keep these from everyone but my own doctor.", "withhold_classes": ["clinic-clinical"],
-        "allow_members": [{"reference": "Practitioner/dr-amara"}]})
+        "customer": {"reference": p1}, "status": "active", "received": "2026-11-01",
+        "request": "Please keep these from everyone but my own doctor.", "withhold_classes": ["workshop-service"],
+        "allow_members": [{"reference": "Practitioner/amara"}]})
     view = viewmod.View(id="t", title="T", widgets=[_widget(type="Sample", days=3, measure="sum(weight)")[0]])
     mine = viewmod.compute(hub, amara, view)[0]
     assert mine["history"]["series"][0]["values"] == [10, 10, 10] and mine["aside"] is None
-    theirs = viewmod.compute(hub, M(hub, "dr-liam"), view)[0]
+    theirs = viewmod.compute(hub, M(hub, "liam"), view)[0]
     assert theirs["history"]["series"][0]["values"] == [6, 6, 6]
     assert theirs["aside"] == "1 record withheld from you at its subject's request is not counted"
 
@@ -380,8 +380,8 @@ group_by = "status"
 stack = true
 days = 4
 '''
-    hub.approve(M(hub, "dr-amara"), "view", "shipment-flow", hub.propose("view", M(hub, "rana"), src)["version"])
-    amara = token(hub, "dr-amara")
+    hub.approve(M(hub, "amara"), "view", "shipment-flow", hub.propose("view", M(hub, "rana"), src)["version"])
+    amara = token(hub, "amara")
     code, page = call(server, "GET", f"/views/shipment-flow?of={s}", amara)
     assert code == 200 and page.count('<svg class="line-chart"') == 2 and "Left to deliver" in page
     assert 'class="vl-guide"' in page and page.count("<polygon") == 3 and "The numbers" in page
@@ -393,7 +393,7 @@ days = 4
 # ---------------------------------------------------------------------------------------------------- via
 WAVE = '''id = "Wave"
 key = "WVX"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 [[field]]
 name = "name"
 [[field]]
@@ -412,7 +412,7 @@ def _waves(hub):
     _type(hub, WAVE, "Wave")
     _type(hub, PARCEL.replace('[[field]]\nname = "weight"', '[[field]]\nname = "wave"\ntype = "reference"\n'
                               'target = ["Wave"]\n[[field]]\nname = "weight"'), "Parcel")
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     w1 = f"Wave/{hub.create_record(amara, 'Wave', {'name': 'W1', 'starts': '2026-03-02', 'ends': '2026-03-04'})['id']}"
     w2 = f"Wave/{hub.create_record(amara, 'Wave', {'name': 'W2', 'starts': '2026-03-02', 'ends': '2026-03-04'})['id']}"
 
@@ -440,13 +440,13 @@ def _flow(hub, who, wave, **kw):
 
 def test_a_history_chart_with_via_counts_a_record_on_the_days_its_field_named_the_viewed_record(hub):
     w1, w2 = _waves(hub)
-    one, two = _flow(hub, "dr-amara", w1), _flow(hub, "dr-amara", w2)
+    one, two = _flow(hub, "amara", w1), _flow(hub, "amara", w2)
     assert one["history"]["days"] == ["2026-03-02", "2026-03-03", "2026-03-04"]
     # A is in the first wave on the 2nd only (it left on the 3rd), B on the 2nd and 3rd (in none from the 4th)
     assert one["history"]["series"][0]["values"] == [2, 1, 0] and one["total"] == 0
     # C is in the second from the 2nd, and A joins it on the 3rd
     assert two["history"]["series"][0]["values"] == [1, 2, 2] and two["total"] == 2
-    weight = _flow(hub, "dr-amara", w1, measure='"sum(weight)"')
+    weight = _flow(hub, "amara", w1, measure='"sum(weight)"')
     assert weight["history"]["series"][0]["values"] == [8, 5, 0]  # 3 + 5, then B's 5, then none
 
 
@@ -467,7 +467,7 @@ def test_a_window_end_may_be_several_dates_and_kept_records_go_on_counting_as_th
     """A window's end that lists dates reads the first the record has set; with ``kept``, a record the viewed one lists
     as having left it counts on, as it stood when it left, for the rest of the window (not as it changes after)."""
     w1, w2 = _waves(hub)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     a = next(f"Parcel/{p['id']}" for p in hub.search_records(amara, "Parcel", limit=None) if p["name"] == "A")
     _type(hub, WAVE + '[[field]]\nname = "began"\ntype = "date"\n[[field]]\nname = "left"\ntype = "reference"\n'
                       'target = ["Parcel"]\nlist = true\nrel = "left"\n', "Wave")

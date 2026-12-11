@@ -9,7 +9,7 @@ from nova.workflows import DefinitionError
 
 FOLDER = '''id = "Binder"
 title = "{name}"
-data_class = "clinic-visits"
+data_class = "workshop-visits"
 [[field]]
 name = "name"
 required = true
@@ -20,12 +20,12 @@ type = "member"
 name = "sharers"
 type = "member"
 list = true
-change_by = { fields = ["owner"], roles = ["clinic-physician"] }
+change_by = { fields = ["owner"], roles = ["workshop-technician"] }
 '''
 
 
 def _folders(hub, src=FOLDER):
-    hub.approve(M(hub, "dr-amara"), "type", "Binder", hub.propose("type", M(hub, "rana"), src)["version"])
+    hub.approve(M(hub, "amara"), "type", "Binder", hub.propose("type", M(hub, "rana"), src)["version"])
 
 
 def _folder(hub):
@@ -35,10 +35,10 @@ def _folder(hub):
 
 def test_a_field_with_change_by_is_changed_only_by_who_it_names_or_a_holder_of_its_roles(hub):
     ref = _folder(hub)  # made with its list by anyone who may write it
-    jo, noor, amara = M(hub, "jo"), M(hub, "noor"), M(hub, "dr-amara")
-    with pytest.raises(Denied) as no:  # Jo may write a folder, but is not its owner and holds no physician role
-        hub.update_record(jo, ref, {"sharers": ["jo", "dr-liam"]})
-    assert str(no.value) == "Sharers: only the owner or a physician may change it"
+    jo, noor, amara = M(hub, "jo"), M(hub, "noor"), M(hub, "amara")
+    with pytest.raises(Denied) as no:  # Jo may write a folder, but is not its owner and holds no technician role
+        hub.update_record(jo, ref, {"sharers": ["jo", "liam"]})
+    assert str(no.value) == "Sharers: only the owner or a technician may change it"
     hub.update_record(jo, ref, {"name": "b"})  # the rest of the record she may change
     hub.update_record(jo, ref, {"name": "c", "sharers": ["jo"]})  # a list that stays as it is is not a change
     hub.update_record(noor, ref, {"sharers": ["jo", "noor"]})  # the owner
@@ -50,15 +50,15 @@ def test_it_reads_the_record_as_it_stood_so_a_write_cannot_make_its_writer_the_o
     ref = _folder(hub)
     jo = M(hub, "jo")
     with pytest.raises(Denied):  # naming herself the owner and changing the list in one write is still refused
-        hub.update_record(jo, ref, {"owner": "jo", "sharers": ["jo", "dr-liam"]})
+        hub.update_record(jo, ref, {"owner": "jo", "sharers": ["jo", "liam"]})
     assert hub.records.read(*ref.split("/"))["owner"] == "noor"
 
 
 def test_a_workflow_s_write_and_nova_s_own_are_not_limited(hub):
     ref = _folder(hub)
     auto = {"id": "module:test", "kind": "automation", "name": "Test", "status": "active"}
-    hub.update_record(auto, ref, {"sharers": ["dr-liam"]})
-    assert hub.records.read(*ref.split("/"))["sharers"] == ["dr-liam"]
+    hub.update_record(auto, ref, {"sharers": ["liam"]})
+    assert hub.records.read(*ref.split("/"))["sharers"] == ["liam"]
     hub.update_record(M(hub, "jo"), ref, {"sharers": ["noor"]}, run_id="r-1")
     assert hub.records.read(*ref.split("/"))["sharers"] == ["noor"]
 
@@ -72,9 +72,9 @@ def test_change_by_is_checked_when_the_type_is_proposed(hub):
         return ""
     assert "no field 'boss'" in refused(FOLDER.replace('fields = ["owner"]', 'fields = ["boss"]'))
     assert "name is string" in refused(FOLDER.replace('fields = ["owner"]', 'fields = ["name"]'))
-    assert "there is no role 'wizard'" in refused(FOLDER.replace('roles = ["clinic-physician"]', 'roles = ["wizard"]'))
-    assert "change_by is a table" in refused(FOLDER.replace('{ fields = ["owner"], roles = ["clinic-physician"] }', '"owner"'))
-    assert "change_by is a table" in refused(FOLDER.replace('{ fields = ["owner"], roles = ["clinic-physician"] }', '{}'))
+    assert "there is no role 'wizard'" in refused(FOLDER.replace('roles = ["workshop-technician"]', 'roles = ["wizard"]'))
+    assert "change_by is a table" in refused(FOLDER.replace('{ fields = ["owner"], roles = ["workshop-technician"] }', '"owner"'))
+    assert "change_by is a table" in refused(FOLDER.replace('{ fields = ["owner"], roles = ["workshop-technician"] }', '{}'))
     assert refused(FOLDER) == ""
 
 
@@ -90,7 +90,7 @@ def test_the_projects_module_gives_private_and_lead_the_same_change_by_as_member
     assert [fields[n].get("change_by") for n in ("members", "private", "lead")] == [want] * 3
 
     # and a type that gives two fields the one rule: a member who may write the record changes neither
-    src = FOLDER.replace('name = "sharers"', 'name = "shared"\ntype = "boolean"\nchange_by = { fields = ["owner"], roles = ["clinic-physician"] }\n'
+    src = FOLDER.replace('name = "sharers"', 'name = "shared"\ntype = "boolean"\nchange_by = { fields = ["owner"], roles = ["workshop-technician"] }\n'
                          '[[field]]\nname = "sharers"')
     _folders(hub, src)
     ref = f"Binder/{hub.create_record(M(hub, 'jo'), 'Binder', {'name': 'a', 'owner': 'noor', 'sharers': ['jo']})['id']}"

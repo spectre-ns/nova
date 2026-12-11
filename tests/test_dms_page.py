@@ -66,7 +66,7 @@ def test_a_controlled_document_s_body_is_edited_live_while_it_is_a_draft_and_is_
     with pytest.raises(Denied):
         live.submit(rana, ref, "body", "rana-2-bbbb", 1, ins("Wash. Twice.", " More."))
     from dmstree import decide
-    decide(hub, ref, "approve", "dr-amara", workflow="dms-document", step="approve")
+    decide(hub, ref, "approve", "amara", workflow="dms-document", step="approve")
     assert hub.records.read("Document", d["id"])["status"] == "released"
     done = live.join(rana, ref, "body")
     assert done["mode"] == "watch" and "released" in done["why"]

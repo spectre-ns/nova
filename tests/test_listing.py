@@ -12,11 +12,11 @@ from conftest import M
 from nova import listing
 from nova import views as viewmod
 from nova.hub import Denied, Invalid, NotFound
-from test_view_numbers import _lockbox, _patients
+from test_view_numbers import _lockbox, _customers
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 CHORE = """id = "Chore"
-data_class = "clinic-visits"
+data_class = "workshop-visits"
 title = "{title}"
 [[field]]
 name = "title"
@@ -52,11 +52,11 @@ list = true
 name = "cost"
 type = "decimal"
 scale = 2
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 [[field]]
-name = "patient"
+name = "customer"
 type = "reference"
-target = ["Patient"]
+target = ["Customer"]
 rel = "subject"
 [[field]]
 name = "memo"
@@ -64,7 +64,7 @@ type = "string"
 """
 
 DOSSIER = """id = "Dossier"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 [[field]]
 name = "title"
 required = true
@@ -72,15 +72,15 @@ required = true
 
 
 def _in_force(hub, src, tid):
-    hub.approve(M(hub, "dr-amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
+    hub.approve(M(hub, "amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
 
 
 @pytest.fixture
 def chores(hub):
-    """Six chores, written by a physician (who reads every class here), the newest last."""
+    """Six chores, written by a technician (who reads every class here), the newest last."""
     _in_force(hub, CHORE, "Chore")
     _in_force(hub, DOSSIER, "Dossier")
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     rows = [
         {"title": "A", "status": "open", "priority": "low", "assignee": "sam", "due": "2026-01-10", "points": 3,
          "flag": True, "labels": ["red", "blue"], "cost": "10.00", "seen": "2026-01-10T09:30:00Z"},
@@ -103,7 +103,7 @@ def titles(hub, who, query, rtype="Chore"):
     return [r["title"] for r in recs], lst
 
 
-def found(hub, query, who="dr-amara"):
+def found(hub, query, who="amara"):
     return sorted(titles(hub, who, query)[0])
 
 
@@ -145,10 +145,10 @@ def test_a_date_for_a_time_field_is_the_whole_of_that_day(chores):
 
 def test_today_is_the_organization_s_date_and_me_is_the_reader(chores):
     today = chores.engine.now().date().isoformat()
-    chores.create_record(M(chores, "dr-amara"), "Chore", {"title": "G", "due": today, "assignee": "dr-liam"})
+    chores.create_record(M(chores, "amara"), "Chore", {"title": "G", "due": today, "assignee": "liam"})
     assert found(chores, {"f.due": f"{today}..{today}"}) == ["G"]
     assert found(chores, {"f.due": "today"}) == ["G"]
-    assert found(chores, {"f.assignee": "me"}, who="dr-liam") == ["G"]
+    assert found(chores, {"f.assignee": "me"}, who="liam") == ["G"]
     assert found(chores, {"f.assignee": "me"}, who="sam") == ["A", "C"]
     lst = titles(chores, "sam", {"f.assignee": "me"})[1]
     assert [c.words for c in lst.chips] == ["me"]
@@ -159,14 +159,14 @@ def test_me_is_the_same_member_in_a_view_and_in_a_list_filter(chores):
     both: the records a view's ``record.assignee == me`` keeps are those ``f.assignee=me`` keeps."""
     src = ('id = "mine"\ntitle = "Mine"\n\n[[widget]]\nkind = "table"\ntitle = "Mine"\ntype = "Chore"\n'
            'where = "record.assignee == me"\ncolumns = ["title"]\nlimit = 100\n')
-    chores.approve(M(chores, "dr-amara"), "view", "mine", chores.propose("view", M(chores, "rana"), src)["version"])
-    chores.create_record(M(chores, "dr-amara"), "Chore", {"title": "G", "assignee": "dr-liam"})
-    for who, mine in (("sam", ["A", "C"]), ("jo", ["B", "E"]), ("dr-liam", ["G"])):
+    chores.approve(M(chores, "amara"), "view", "mine", chores.propose("view", M(chores, "rana"), src)["version"])
+    chores.create_record(M(chores, "amara"), "Chore", {"title": "G", "assignee": "liam"})
+    for who, mine in (("sam", ["A", "C"]), ("jo", ["B", "E"]), ("liam", ["G"])):
         in_view = viewmod.compute(chores, M(chores, who), chores.view("mine"))[0]
         assert sorted(r["title"] for r in in_view["rows"]) == mine
         assert found(chores, {"f.assignee": "me"}, who=who) == mine
-        assert found(chores, {"f.assignee": who}, who="dr-amara") == mine  # naming them is the same as me
-        assert found(chores, {"f.assignee": f"member:{who}"}, who="dr-amara") == mine  # and so is the old way of writing it
+        assert found(chores, {"f.assignee": who}, who="amara") == mine  # naming them is the same as me
+        assert found(chores, {"f.assignee": f"member:{who}"}, who="amara") == mine  # and so is the old way of writing it
 
 
 def test_a_number_boolean_and_list_field_are_filtered_as_their_type(chores):
@@ -184,42 +184,42 @@ def test_filters_on_different_fields_must_all_hold(chores):
 
 
 def test_a_sort_runs_in_the_database_with_records_lacking_a_value_last_either_way(chores):
-    assert titles(chores, "dr-amara", {"sort": "due"})[0][:4] == ["A", "D", "B", "C"]
-    assert titles(chores, "dr-amara", {"sort": "-due"})[0][:4] == ["C", "B", "D", "A"]
-    assert sorted(titles(chores, "dr-amara", {"sort": "-due"})[0][-2:]) == ["E", "F"]  # none: last either way
-    assert titles(chores, "dr-amara", {"sort": "points"})[0][:4] == ["D", "A", "C", "B"]
+    assert titles(chores, "amara", {"sort": "due"})[0][:4] == ["A", "D", "B", "C"]
+    assert titles(chores, "amara", {"sort": "-due"})[0][:4] == ["C", "B", "D", "A"]
+    assert sorted(titles(chores, "amara", {"sort": "-due"})[0][-2:]) == ["E", "F"]  # none: last either way
+    assert titles(chores, "amara", {"sort": "points"})[0][:4] == ["D", "A", "C", "B"]
 
 
 def test_text_sorts_with_the_numbers_in_it_by_value_not_as_letters(chores):
-    amara = M(chores, "dr-amara")
+    amara = M(chores, "amara")
     for t in ("Stage 10", "Stage 2", "Stage 0", "stage 11", "Stage 1"):
         chores.create_record(amara, "Chore", {"title": t, "memo": t})
-    stages = [t for t in titles(chores, "dr-amara", {"sort": "title"})[0] if t.lower().startswith("stage")]
+    stages = [t for t in titles(chores, "amara", {"sort": "title"})[0] if t.lower().startswith("stage")]
     assert stages == ["Stage 0", "Stage 1", "Stage 2", "Stage 10", "stage 11"]
-    backwards = [t for t in titles(chores, "dr-amara", {"sort": "-title"})[0] if t.lower().startswith("stage")]
+    backwards = [t for t in titles(chores, "amara", {"sort": "-title"})[0] if t.lower().startswith("stage")]
     assert backwards == stages[::-1]
     # a filter on the text still means what it said: the collation is the sort's alone
     assert found(chores, {"f.memo": "Stage 2"}) == ["Stage 2"]
 
 
 def test_a_choice_sorts_in_the_order_its_choices_are_listed_not_by_the_alphabet(chores):
-    order = titles(chores, "dr-amara", {"sort": "-priority", "f.priority": "!none"})[0]
+    order = titles(chores, "amara", {"sort": "-priority", "f.priority": "!none"})[0]
     assert order[0] == "B" and set(order[1:3]) == {"C", "E"} and order[3:] == ["D", "A"]  # urgent, high, medium, low
-    low_first = titles(chores, "dr-amara", {"sort": "priority", "f.priority": "!none"})[0]
+    low_first = titles(chores, "amara", {"sort": "priority", "f.priority": "!none"})[0]
     assert low_first[0] == "A" and low_first[-1] == "B"
 
 
 def test_a_filter_and_a_sort_go_together_and_with_a_search_by_words(chores):
-    assert titles(chores, "dr-amara", {"f.status": "open,review", "sort": "-points"})[0][:3] == ["B", "A", "D"]
-    lst = listing.parse(chores, M(chores, "dr-amara"), chores.record_type("Chore"), {"f.status": "review"})
-    recs = chores.search_records(M(chores, "dr-amara"), "Chore", text="later", match=lst.match, order=lst.order,
+    assert titles(chores, "amara", {"f.status": "open,review", "sort": "-points"})[0][:3] == ["B", "A", "D"]
+    lst = listing.parse(chores, M(chores, "amara"), chores.record_type("Chore"), {"f.status": "review"})
+    recs = chores.search_records(M(chores, "amara"), "Chore", text="later", match=lst.match, order=lst.order,
                                  limit=None)
     assert [r["title"] for r in recs] == ["E"]
 
 
 # ------------------------------------------------------------------------------------------------- what is refused
 def test_a_value_a_field_does_not_take_is_left_out_and_said_in_words(chores):
-    rt, amara = chores.record_type("Chore"), M(chores, "dr-amara")
+    rt, amara = chores.record_type("Chore"), M(chores, "amara")
     for query, words in (
             ({"f.status": "finished"}, "Status: 'finished' is not one of its choices (open, review, done)"),
             ({"f.due": "next week"}, "Due: 'next week' is not a date (write it 2026-01-31)"),
@@ -237,13 +237,13 @@ def test_a_value_a_field_does_not_take_is_left_out_and_said_in_words(chores):
         if any(k.startswith("f.") and k[2:] in {f["name"] for f in rt.fields} for k in query):
             # a value that cannot be applied: kept as a chip, and the list shows none (never every one)
             assert [c.unresolved for c in lst.chips] == [True] and lst.match == {"$literal": False}, query
-            assert titles(chores, "dr-amara", query)[0] == [], query
+            assert titles(chores, "amara", query)[0] == [], query
         else:  # a field or a sort that does not exist: left out, said in words
             assert not lst.chips and lst.match is None, query
 
 
 def test_a_value_that_cannot_be_applied_shows_no_rows_keeps_its_chip_and_stays_in_the_form(chores, server):
-    tok = token(chores, "dr-amara")
+    tok = token(chores, "amara")
     chip = lambda page: page.split('aria-label="Filters on this list"', 1)[1].split("</nav>", 1)[0]
     for query, field, words in (("f.status=finished", "status", "'finished' is not one of its choices"),
                                 ("f.due=next+week", "due", "'next week' is not a date"),
@@ -257,7 +257,7 @@ def test_a_value_that_cannot_be_applied_shows_no_rows_keeps_its_chip_and_stays_i
 
 
 def test_a_reader_never_filters_or_sorts_on_a_field_they_may_not_read(chores):
-    """Jo reads visits and not clinical: the cost is clinical. Filtering by it would show which records have a high
+    """Jo reads visits and not service: the cost is service. Filtering by it would show which records have a high
     cost whatever is hidden of them, and sorting would show their order."""
     jo = M(chores, "jo")
     rt = chores.record_type("Chore")
@@ -273,17 +273,17 @@ def test_a_reader_never_filters_or_sorts_on_a_field_they_may_not_read(chores):
 
 
 def test_a_value_a_restriction_withholds_from_the_reader_is_not_matched(chores):
-    """A patient's directive withholds the records about them from everyone but one doctor: a filter reads what is
+    """A customer's directive withholds the records about them from everyone but one doctor: a filter reads what is
     withheld as nothing there, as a view does, so it cannot be used to find what they hold."""
-    amara = M(chores, "dr-amara")
-    p1, p2 = _patients(chores)
-    chores.create_record(amara, "Chore", {"title": "P1", "memo": "hers", "patient": {"reference": p1}})
-    chores.create_record(amara, "Chore", {"title": "P2", "memo": "his", "patient": {"reference": p2}})
-    _lockbox(chores, p1, withhold_classes=["clinic-visits"], allow_members=[{"reference": "Practitioner/dr-amara"}])
-    assert found(chores, {"f.memo": "hers"}, who="dr-amara") == ["P1"]
-    assert found(chores, {"f.memo": "hers"}, who="dr-liam") == []
-    assert found(chores, {"f.memo": "his"}, who="dr-liam") == ["P2"]
-    assert titles(chores, "dr-liam", {"sort": "memo", "f.memo": "!none"})[0] == ["P2", "E"]  # P1 is not there to sort
+    amara = M(chores, "amara")
+    p1, p2 = _customers(chores)
+    chores.create_record(amara, "Chore", {"title": "P1", "memo": "hers", "customer": {"reference": p1}})
+    chores.create_record(amara, "Chore", {"title": "P2", "memo": "his", "customer": {"reference": p2}})
+    _lockbox(chores, p1, withhold_classes=["workshop-visits"], allow_members=[{"reference": "Practitioner/amara"}])
+    assert found(chores, {"f.memo": "hers"}, who="amara") == ["P1"]
+    assert found(chores, {"f.memo": "hers"}, who="liam") == []
+    assert found(chores, {"f.memo": "his"}, who="liam") == ["P2"]
+    assert titles(chores, "liam", {"sort": "memo", "f.memo": "!none"})[0] == ["P2", "E"]  # P1 is not there to sort
 
 
 # ------------------------------------------------------------------------------------------------- the page
@@ -323,7 +323,7 @@ def test_the_list_page_says_what_it_left_out_and_lists_all_when_a_field_may_not_
 
 def test_the_filter_form_adds_a_filter_to_the_address(chores, server):
     import http.client
-    tok = token(chores, "dr-amara")
+    tok = token(chores, "amara")
     host = server.removeprefix("http://")
     conn = http.client.HTTPConnection(host)
     conn.request("GET", "/records/Chore?add=status&value=done&sort=due", headers={"Authorization": f"Bearer {tok}"})
@@ -334,7 +334,7 @@ def test_the_filter_form_adds_a_filter_to_the_address(chores, server):
 
 
 def test_a_list_with_no_match_says_so(chores, server):
-    page = _page(server, chores, "dr-amara", {"f.status": "done", "f.assignee": "jo"})[1]
+    page = _page(server, chores, "amara", {"f.status": "done", "f.assignee": "jo"})[1]
     assert "No chores match." in page
 
 
@@ -372,7 +372,7 @@ def test_a_member_keeps_at_most_twenty_saved_filters_and_is_told_so_in_words(cho
 
 
 def test_a_saved_filter_is_refused_for_a_type_the_member_may_not_read_and_for_nothing_to_keep(chores):
-    jo = M(chores, "jo")  # reads visits, not clinical
+    jo = M(chores, "jo")  # reads visits, not service
     with pytest.raises(Denied, match="^Jo .* may not read dossiers, so cannot keep a filter of them$"):
         chores.save_filter(jo, "Dossiers", "Dossier", {"sort": "title"})
     with pytest.raises(Invalid, match="^there is no record type Nothing$"):
@@ -443,7 +443,7 @@ CLIENT_T = """id = "Client"
 label = "Client"
 plural = "Clients"
 key = "CLT"
-data_class = "clinic-visits"
+data_class = "workshop-visits"
 title = "{name}"
 [[field]]
 name = "name"
@@ -457,7 +457,7 @@ ENGAGEMENT_T = """id = "Engagement"
 label = "Engagement"
 plural = "Engagements"
 abstract = true
-data_class = "clinic-visits"
+data_class = "workshop-visits"
 key = { from = "client.code" }
 title = "{title}"
 [[field]]
@@ -482,7 +482,7 @@ def firms(hub):
     for src in (CLIENT_T, ENGAGEMENT_T, 'id = "Audit"\nextends = "Engagement"\nlabel = "Audit"\nplural = "Audits"\n',
                 'id = "Review"\nextends = "Engagement"\nlabel = "Review"\nplural = "Reviews"\n'):
         _in_force(hub, src, re.search(r'id = "(\w+)"', src).group(1))
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     ids = {}
     for name, code in (("Website refresh", "WEB"), ("Operations", "OPS"), ("Twin", "TW1"), ("Twin", "TW2")):
         ids[code] = f"Client/{hub.create_record(amara, 'Client', {'name': name, 'code': code})['id']}"
@@ -494,7 +494,7 @@ def firms(hub):
 
 
 def engaged(hub, query, rtype="Engagement"):
-    got, lst = titles(hub, "dr-amara", query, rtype)
+    got, lst = titles(hub, "amara", query, rtype)
     return sorted(got), lst
 
 
@@ -525,11 +525,11 @@ def test_a_reference_filter_that_names_no_record_or_several_is_refused_in_words(
     got, lst = engaged(firms, {"f.client": "WEB,Nowhere"})  # one value that finds nothing: the whole filter shows none
     assert got == [] and lst.problems
     with pytest.raises(Invalid, match="no client is called 'Nowhere'"):  # and it cannot be saved
-        firms.save_filter(M(firms, "dr-amara"), "Lost", "Engagement", {"f.client": "Nowhere"})
+        firms.save_filter(M(firms, "amara"), "Lost", "Engagement", {"f.client": "Nowhere"})
 
 
 def test_a_reference_filter_that_finds_nothing_shows_no_rows_keeps_its_chip_and_stays_in_the_form(firms, server):
-    tok = token(firms, "dr-amara")
+    tok = token(firms, "amara")
     shown = lambda page: sorted(re.findall(r'<td><a href="/records/(?:Audit|Review)/[^"]+">([^<]+)</a></td>', page))
     chips = lambda page: page.split('aria-label="Filters on this list"', 1)[1].split("</nav>", 1)[0]
     # a name nobody has: the message, no rows (not every row), the chip kept, the filter in the form to correct
@@ -558,7 +558,7 @@ MATTER_T = """id = "Matter"
 label = "Matter"
 plural = "Matters"
 key = "MTR"
-data_class = "clinic-visits"
+data_class = "workshop-visits"
 title = "{name}"
 [[field]]
 name = "name"
@@ -568,15 +568,15 @@ name = "code"
 required = true
 key_code = true
 [[field]]
-name = "patient"
+name = "customer"
 type = "reference"
-target = ["Patient"]
+target = ["Customer"]
 rel = "subject"
 """
 VAULT_T = """id = "Vault"
 label = "Vault"
 plural = "Vaults"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 title = "{name}"
 [[field]]
 name = "name"
@@ -585,7 +585,7 @@ required = true
 BRIEF_T = """id = "Brief"
 label = "Brief"
 plural = "Briefs"
-data_class = "clinic-visits"
+data_class = "workshop-visits"
 title = "{title}"
 [[field]]
 name = "title"
@@ -603,19 +603,19 @@ target = ["Vault"]
 
 @pytest.fixture
 def sealed(hub):
-    """A matter in a file a directive withholds from all but one physician, one in an open file, a vault of a class
+    """A matter in a file a directive withholds from all but one technician, one in an open file, a vault of a class
     the receptionist-grade reader cannot read, and a brief of each."""
     for src in (MATTER_T, VAULT_T, BRIEF_T):
         _in_force(hub, src, re.search(r'id = "(\w+)"', src).group(1))
-    amara = M(hub, "dr-amara")
-    p1, p2 = _patients(hub)
+    amara = M(hub, "amara")
+    p1, p2 = _customers(hub)
     ids = {}
-    for name, code, patient in (("Sealed matter", "SEAL", p1), ("Open matter", "OPEN", p2)):
-        ids[code] = f"Matter/{hub.create_record(amara, 'Matter', {'name': name, 'code': code, 'patient': {'reference': patient}})['id']}"
+    for name, code, customer in (("Sealed matter", "SEAL", p1), ("Open matter", "OPEN", p2)):
+        ids[code] = f"Matter/{hub.create_record(amara, 'Matter', {'name': name, 'code': code, 'customer': {'reference': customer}})['id']}"
     ids["VAULT"] = f"Vault/{hub.create_record(amara, 'Vault', {'name': 'Strongroom'})['id']}"
     for title, code in (("Sealed brief", "SEAL"), ("Open brief", "OPEN")):
         hub.create_record(amara, "Brief", {"title": title, "matter": {"reference": ids[code]}, "vault": {"reference": ids["VAULT"]}})
-    _lockbox(hub, p1, withhold_classes=["clinic-visits"], allow_members=[{"reference": "Practitioner/dr-amara"}])
+    _lockbox(hub, p1, withhold_classes=["workshop-visits"], allow_members=[{"reference": "Practitioner/amara"}])
     hub.ids = ids
     return hub
 
@@ -625,44 +625,44 @@ def test_a_reference_filter_finds_no_record_the_reader_may_not_read_by_any_name_
     key = sealed.key_of(ids["SEAL"])
     assert key and key.startswith("MTR-")
     for typed in (ids["SEAL"], key, key.lower(), "SEAL", "Sealed matter"):  # the one allowed to read it finds it
-        got, lst = titles(sealed, "dr-amara", {"f.matter": typed}, "Brief")
+        got, lst = titles(sealed, "amara", {"f.matter": typed}, "Brief")
         assert got == ["Sealed brief"] and not lst.problems, typed
-    gone, lst = titles(sealed, "dr-amara", {"f.matter": "Nonesuch"}, "Brief")
+    gone, lst = titles(sealed, "amara", {"f.matter": "Nonesuch"}, "Brief")
     nothing = lst.problems[0]
     for typed in (ids["SEAL"], key, "SEAL", "Sealed matter"):  # to the others, it is no record, said as one that is not there
-        got, lst = titles(sealed, "dr-liam", {"f.matter": typed}, "Brief")
+        got, lst = titles(sealed, "liam", {"f.matter": typed}, "Brief")
         assert got == [] and [c.unresolved for c in lst.chips] == [True], typed
         assert len(lst.problems) == 1 and lst.problems[0].startswith("Matter: no matter ")
         assert "SEAL" not in lst.problems[0].replace(f"'{typed}'", "")  # it names no more than what was typed
-    assert titles(sealed, "dr-liam", {"f.matter": ids["SEAL"]}, "Brief")[1].problems == \
+    assert titles(sealed, "liam", {"f.matter": ids["SEAL"]}, "Brief")[1].problems == \
         [f"Matter: no matter has the address {ids['SEAL']!r}: write its name, its key or its code, or pick one from the list"]
-    assert titles(sealed, "dr-liam", {"f.matter": "Nonesuch"}, "Brief")[1].problems == [nothing]
-    assert titles(sealed, "dr-liam", {"f.matter": ids["OPEN"]}, "Brief")[0] == ["Open brief"]  # an open one still works
-    assert titles(sealed, "dr-liam", {"f.matter": f"{ids['OPEN']},{ids['SEAL']}"}, "Brief")[0] == []  # one bad value: none shown
+    assert titles(sealed, "liam", {"f.matter": "Nonesuch"}, "Brief")[1].problems == [nothing]
+    assert titles(sealed, "liam", {"f.matter": ids["OPEN"]}, "Brief")[0] == ["Open brief"]  # an open one still works
+    assert titles(sealed, "liam", {"f.matter": f"{ids['OPEN']},{ids['SEAL']}"}, "Brief")[0] == []  # one bad value: none shown
     # a record of a class they may not read is no record to them either
-    assert titles(sealed, "dr-amara", {"f.vault": ids["VAULT"]}, "Brief")[0] == ["Open brief", "Sealed brief"]
+    assert titles(sealed, "amara", {"f.vault": ids["VAULT"]}, "Brief")[0] == ["Open brief", "Sealed brief"]
     for typed in (ids["VAULT"], "Strongroom"):
         got, lst = titles(sealed, "jo", {"f.vault": typed}, "Brief")
         assert got == [] and len(lst.problems) == 1 and lst.problems[0].startswith("Vault: no vault ")
     with pytest.raises(Invalid, match="no matter has the address"):  # and it cannot be saved
-        sealed.save_filter(M(sealed, "dr-liam"), "Peek", "Brief", {"f.matter": ids["SEAL"]})
+        sealed.save_filter(M(sealed, "liam"), "Peek", "Brief", {"f.matter": ids["SEAL"]})
 
 
 def test_records_made_in_the_same_second_list_newest_first_every_time(sealed):
-    amara = M(sealed, "dr-amara")
+    amara = M(sealed, "amara")
     ids = sealed.ids
     for n in range(6):
         sealed.create_record(amara, "Brief", {"title": f"Later {n}", "matter": {"reference": ids["OPEN"]}, "vault": {"reference": ids["VAULT"]}})
     want = [f"Later {n}" for n in reversed(range(6))] + ["Open brief", "Sealed brief"]
-    assert titles(sealed, "dr-amara", {"f.vault": ids["VAULT"]}, "Brief")[0] == want
-    assert sealed.search_records(M(sealed, "dr-amara"), "Brief", limit=None)[0]["title"] == "Later 5"
+    assert titles(sealed, "amara", {"f.vault": ids["VAULT"]}, "Brief")[0] == want
+    assert sealed.search_records(M(sealed, "amara"), "Brief", limit=None)[0]["title"] == "Later 5"
 
 
 def test_the_list_page_says_no_more_of_a_withheld_record_than_of_one_nothing_has(sealed, server):
     ids = sealed.ids
     key = sealed.key_of(ids["SEAL"])
     rows = lambda page: sorted(re.findall(r'<td><a href="/records/Brief/[^"]+">([^<]+)</a></td>', page))
-    tok = token(sealed, "dr-liam")
+    tok = token(sealed, "liam")
     page = call(server, "GET", f"/records/Brief?f.matter={urllib.parse.quote(ids['SEAL'])}", tok)[1]
     assert rows(page) == [] and f"no matter has the address &#x27;{ids['SEAL']}&#x27;" in page
     assert "Sealed" not in page and 'class="chip on bad"' in page
@@ -671,12 +671,12 @@ def test_the_list_page_says_no_more_of_a_withheld_record_than_of_one_nothing_has
         assert rows(page) == [] and "no matter is called" in page and "Sealed brief" not in page, typed
     page = call(server, "GET", f"/records/Brief?f.matter={urllib.parse.quote(ids['OPEN'])}", tok)[1]
     assert rows(page) == ["Open brief"] and 'class="chip on bad"' not in page
-    page = call(server, "GET", f"/records/Brief?f.matter={urllib.parse.quote(ids['SEAL'])}", token(sealed, "dr-amara"))[1]
+    page = call(server, "GET", f"/records/Brief?f.matter={urllib.parse.quote(ids['SEAL'])}", token(sealed, "amara"))[1]
     assert rows(page) == ["Sealed brief"]
 
 
 def test_the_chip_of_a_reference_filter_says_the_records_name_and_key(firms, server):
-    tok = token(firms, "dr-amara")
+    tok = token(firms, "amara")
     page = call(server, "GET", "/records/Engagement?f.client=Website+refresh", tok)[1]
     key = firms.key_of(firms.ids["WEB"])
     chips = page.split('aria-label="Filters on this list"', 1)[1].split("</nav>", 1)[0]
@@ -689,12 +689,12 @@ def test_the_chip_of_a_reference_filter_says_the_records_name_and_key(firms, ser
     assert "Client: no client is called &#x27;Nowhere&#x27;" in page
     assert 'class="flash warning"' in page and "Web audit" not in page and "Ops audit" not in page  # none listed, and told why
     assert '<details class="addfilter" open>' in page  # the form is open to try again
-    row = firms.save_filter(M(firms, "dr-amara"), "Web work", "Engagement", {"f.client": "WEB"})
+    row = firms.save_filter(M(firms, "amara"), "Web work", "Engagement", {"f.client": "WEB"})
     assert row["query"] == "f.client=" + urllib.parse.quote(firms.ids["WEB"], safe=",:!.~")  # the address, not the code
 
 
 def test_the_filter_form_offers_a_reference_fields_records_and_a_choices_options_to_pick(firms, server):
-    tok = token(firms, "dr-amara")
+    tok = token(firms, "amara")
     page = call(server, "GET", "/records/Engagement", tok)[1]
     pick = re.search(r'<label data-filter-pick="client" hidden>.*?</label>', page, re.S).group(0)
     assert 'name="value.client"' in pick
@@ -724,7 +724,7 @@ def test_the_filter_form_offers_a_reference_fields_records_and_a_choices_options
 def test_a_saved_filter_belongs_to_the_list_it_was_saved_on(firms, server):
     """Rule: a saved filter is offered with its own list (the sidebar while a member is in that type's pages), never on
     another type's, not on one under it nor the one above it: Bug and Story, both under Issue, share nothing."""
-    amara, tok = M(firms, "dr-amara"), token(firms, "dr-amara")
+    amara, tok = M(firms, "amara"), token(firms, "amara")
     firms.save_filter(amara, "Web audits", "Audit", {"f.client": "WEB"})
     firms.save_filter(amara, "All the work", "Engagement", {"f.status": "todo"})
 

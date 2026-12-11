@@ -40,12 +40,12 @@ def test_the_insert_and_find_user_appends_reads_and_sets_aside_and_nothing_else(
 
 
 def test_a_cut_track_is_detected_by_anchors_only_the_insert_user_can_write(anchors_url, tmp_path, monkeypatch):
-    from conftest import clinic_overlay
+    from conftest import workshop_overlay
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.setenv("NOVA_ANCHORS", anchors_url)
-    hub = Hub(tmp_path / "state", pack=clinic_overlay())
-    hub.install(clinic_overlay(), demo=False)
+    hub = Hub(tmp_path / "state", pack=workshop_overlay())
+    hub.install(workshop_overlay(), demo=False)
     before = len(hub.track.anchors.lines())
     hub.track.anchor()
     head = hub.track.verify()["head"]["seq"]

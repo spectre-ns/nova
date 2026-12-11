@@ -103,7 +103,7 @@
           "params": {
             "channel": "customer-portal",
             "to": "{{run.subject}}",
-            "subject": "Your registration with Harbourview Repair Workshop",
+            "subject": "Your registration with Fairhaven Repair Workshop",
             "body": "Thank you for registering. To finish, we still need: {{review.missing}}. Reply on the portal or call the front desk."
           }
         }

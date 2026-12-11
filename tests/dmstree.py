@@ -117,7 +117,7 @@ def proposal_template(h, who: str = "sam", where=None) -> dict:
     return out
 
 
-def decide(h, tpl_ref: str, outcome: str, who: str = "dr-amara", note: str | None = None, workflow: str = "dms-template",
+def decide(h, tpl_ref: str, outcome: str, who: str = "amara", note: str | None = None, workflow: str = "dms-template",
            step: str = "approve") -> None:
     run = open_run(h, workflow, tpl_ref)
     i = item_for(h, run, step)
@@ -125,7 +125,7 @@ def decide(h, tpl_ref: str, outcome: str, who: str = "dr-amara", note: str | Non
     h.engine.decide(M(h, who), i, outcome, note)
 
 
-def release(h, tpl_ref: str, who: str = "sam", controller: str = "dr-amara") -> None:
+def release(h, tpl_ref: str, who: str = "sam", controller: str = "amara") -> None:
     """Send it for review (by whoever holds it) and have a controller release it."""
     h.update_record(M(h, who), tpl_ref, {"status": "review"})
     decide(h, tpl_ref, "approve", controller)

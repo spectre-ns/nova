@@ -12,7 +12,11 @@
       "label": "What your question is about",
       "type": "choice",
       "choices": ["schedule", "fees", "other"],
-      "labels": {"schedule": "When the work happens", "fees": "What it costs", "other": "Something else"},
+      "labels": {
+        "schedule": "When the work happens",
+        "fees": "What it costs",
+        "other": "Something else"
+      },
       "required": true
     }
   ],

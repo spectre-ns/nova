@@ -63,7 +63,7 @@ def test_a_new_issue_form_starts_with_its_reporter_so_it_has_a_follower(firm, we
 def test_a_default_is_for_a_date_or_a_member_field_and_says_which_in_words():
     bad = '''id = "Job"
 key = "JOB"
-data_class = "clinical"
+data_class = "work"
 [[field]]
 name = "title"
 default = "today"
@@ -88,7 +88,7 @@ def test_a_list_does_not_repeat_the_title_and_an_issue_list_names_the_project():
     job = '''id = "Job"
 key = { from = "client.code" }
 title = "{name}"
-data_class = "clinical"
+data_class = "work"
 [[field]]
 name = "client"
 type = "reference"
@@ -105,7 +105,7 @@ name = "owner"
     client = '''id = "Client"
 key = "CLI"
 title = "{name}"
-data_class = "clinical"
+data_class = "work"
 [[field]]
 name = "name"
 required = true
@@ -423,7 +423,7 @@ def test_a_story_and_a_bug_dragged_in_the_backlog_in_the_browser_are_placed_by_t
 
 def test_a_yes_or_no_field_may_start_a_new_form_at_yes_and_no_other_field_may():
     """``default = true`` on a boolean field: the form (not the API) starts at Yes; a string field is refused."""
-    src = 'id = "Job"\nkey = "JOB"\ndata_class = "clinical"\n[[field]]\nname = "title"\n[[field]]\nname = "open"\ntype = "boolean"\n'
+    src = 'id = "Job"\nkey = "JOB"\ndata_class = "work"\n[[field]]\nname = "title"\n[[field]]\nname = "open"\ntype = "boolean"\n'
     rt = schema.parse(src + "default = true\n")
     assert rt.field("open")["form_default"] is True
     assert schema.parse(src + "default = false\n").field("open")["form_default"] is False

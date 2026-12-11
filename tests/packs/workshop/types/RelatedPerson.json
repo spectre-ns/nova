@@ -1,7 +1,7 @@
 {
   "remark": [
     "Someone related to a customer: a parent, a substitute decision-maker, a caregiver.",
-    "key: not REL: modules' keys are unique, and the accounting module's Relationship has REL"
+    "key: RELP, as the workshop's records were numbered when it was copied"
   ],
   "id": "RelatedPerson",
   "key": "RELP",

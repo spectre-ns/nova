@@ -60,7 +60,7 @@ def mock_cool():
 def docs(hub):
     """Document control installed, and a draft document holding a blank text document."""
     def build(hub):
-        hub.approve_module_code(M(hub, "dr-amara"), "dms")
+        hub.approve_module_code(M(hub, "amara"), "dms")
         hub.install_module(M(hub, "rana"), "dms")
         for m in hub.pack.modules:
             m.module.demo(hub)
@@ -171,7 +171,7 @@ def test_an_autosave_is_a_working_copy_and_an_exit_save_a_version_naming_the_edi
     w, hub, ref, blob = wopi
     before = len(_versions(hub, ref))
     fid, rana = _open(w, hub, ref, blob, "rana")
-    _, amara = _open(w, hub, ref, blob, "dr-amara")  # the second person joins the same session
+    _, amara = _open(w, hub, ref, blob, "amara")  # the second person joins the same session
     assert _ == fid
     stamp = json.loads(_call(w, "GET", fid, rana)[2])["LastModifiedTime"]
     code, _, out = _call(w, "POST", fid, rana, _odt("one"), x_cool_wopi_isautosave="true",
@@ -185,7 +185,7 @@ def test_an_autosave_is_a_working_copy_and_an_exit_save_a_version_naming_the_edi
     assert code == 200
     history = _versions(hub, ref)
     assert len(history) == before + 1
-    assert history[0]["comment"] == EDITED_BY + "Rana Haddad, Dr. Amara Okafor"
+    assert history[0]["comment"] == EDITED_BY + "Rana Haddad, Amara Okafor"
     rec = hub.read_record(M(hub, "rana"), ref)
     assert rec["file"]["blob"] != blob and rec["file"]["name"] == "Visitors.odt"
     assert hub.read_file(M(hub, "rana"), ref, rec["file"]["blob"])[0] == _odt("two")
@@ -204,7 +204,7 @@ def test_everyone_who_had_the_document_open_to_edit_is_an_author_of_the_version_
     person who had it open to edit in that sitting is an author of the version; a reader is not; and the next sitting
     starts with nobody."""
     w, hub, ref, blob = wopi
-    fid, amara = _open(w, hub, ref, blob, "dr-amara")
+    fid, amara = _open(w, hub, ref, blob, "amara")
     _, rana = _open(w, hub, ref, blob, "rana")
     _, jo = _open(w, hub, ref, blob, "jo", write=False)
     for token in (amara, rana, jo):  # Collabora's CheckFileInfo as each of them opens it
@@ -214,9 +214,9 @@ def test_everyone_who_had_the_document_open_to_edit_is_an_author_of_the_version_
     assert _call(w, "POST", fid, rana, _odt("what Amara typed"), x_wopi_lock="L1",
                  x_cool_wopi_isexitsave="true")[0] == 200
     assert _call(w, "POST", fid, rana, override="UNLOCK", x_wopi_lock="L1")[0] == 200
-    assert _versions(hub, ref)[0]["comment"] == EDITED_BY + "Dr. Amara Okafor, Rana Haddad"
-    assert _authors(hub, ref) == ["dr-amara", "rana"]
-    assert "dr-amara" in hub.revision_authors(ref) and "jo" not in hub.revision_authors(ref)
+    assert _versions(hub, ref)[0]["comment"] == EDITED_BY + "Amara Okafor, Rana Haddad"
+    assert _authors(hub, ref) == ["amara", "rana"]
+    assert "amara" in hub.revision_authors(ref) and "jo" not in hub.revision_authors(ref)
 
     # the next sitting: Rana alone. Amara, who is not in it, is not an author of what it saves
     blob2 = hub.read_record(M(hub, "rana"), ref)["file"]["blob"]
@@ -230,9 +230,9 @@ def test_everyone_who_had_the_document_open_to_edit_is_an_author_of_the_version_
     # document next starts a sitting of their own
     w.db.update({"_id": fid2}, {"$set": {"lock": {"id": "L2", "exp": "2001-01-01T00:00:00.000Z", "by": "rana"}}})
     blob3 = hub.read_record(M(hub, "rana"), ref)["file"]["blob"]
-    fid3, amara = _open(w, hub, ref, blob3, "dr-amara")
+    fid3, amara = _open(w, hub, ref, blob3, "amara")
     assert fid3 == fid2 and _call(w, "GET", fid3, amara)[0] == 200
-    assert w.db.get(fid3)["joined"] == ["dr-amara"]
+    assert w.db.get(fid3)["joined"] == ["amara"]
 
 
 def test_a_stale_timestamp_is_a_conflict(wopi):
@@ -449,9 +449,9 @@ def test_a_signed_file_saved_again_is_said_to_be_unsigned(docs, mock_cool, monke
     installer = {"id": "module:dms", "kind": "automation", "name": "Document control", "status": "active"}
     att = hub.add_file(M(hub, "rana"), "Document", cool.blank_document("odt"), "Signed.odt", cool.mime_of("odt"))
     ref, blob = f"Document/{make_doc(hub, installer, {'title': 'S', 'status': 'released', 'file': att})['id']}", att["blob"]
-    hub.sign_record(M(hub, "dr-amara"), ref, "I have read and understood this document")
+    hub.sign_record(M(hub, "amara"), ref, "I have read and understood this document")
     assert "Revise" in _page(app, f"/records/{ref}/office/file/{blob}")[2].decode()  # released: read-only, says why
-    hub.update_record(M(hub, "dr-amara"), ref, {"status": "draft"})  # Revise: numbered as the next revision
+    hub.update_record(M(hub, "amara"), ref, {"status": "draft"})  # Revise: numbered as the next revision
     assert hub.records.read(*ref.split("/", 1))["revision"] == 1
     assert "This version is signed" not in _page(app, f"/records/{ref}/office/file/{blob}")[2].decode()  # the signature is the last revision's
     fid, token = _open(app.wopi, hub, ref, blob, "rana")
@@ -473,7 +473,7 @@ def test_only_an_attachment_field_that_says_office_is_edited_in_the_office_suite
     assert json.loads(_call(w, "GET", fid, token)[2])["UserCanWrite"] is False
     assert _call(w, "POST", fid, token, b"x", x_cool_wopi_isexitsave="true")[0] == 403
     monkeypatch.undo()
-    bad = 'id = "Thing"\ndata_class = "clinical"\n[[field]]\nname = "title"\noffice = true\n'
+    bad = 'id = "Thing"\ndata_class = "service"\n[[field]]\nname = "title"\noffice = true\n'
     with pytest.raises(Exception, match="office is for an attachment field"):
         hub.check_definition("type", bad)
 

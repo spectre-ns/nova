@@ -37,12 +37,12 @@ def _odt(*paras: str) -> bytes:
 def doc(hub):
     """Document control installed, and a draft document holding a text document with words in it."""
     def build(hub):
-        hub.approve_module_code(M(hub, "dr-amara"), "dms")
+        hub.approve_module_code(M(hub, "amara"), "dms")
         hub.install_module(M(hub, "rana"), "dms")
         for m in hub.pack.modules:
             m.module.demo(hub)
         rana = M(hub, "rana")
-        att = hub.add_file(rana, "Document", _odt(TEXT, "Ask the duty nurse."), "Visitors.odt", cool.mime_of("odt"))
+        att = hub.add_file(rana, "Document", _odt(TEXT, "Ask the duty assistant."), "Visitors.odt", cool.mime_of("odt"))
         rec = make_doc(hub, rana, {"title": "Visitors", "number": "SOP-021", "status": "draft",
                                                    "file": att})
         return f"Document/{rec['id']}", att
@@ -134,7 +134,7 @@ def test_mentioning_an_agent_on_a_document_gives_it_the_files_text_the_quote_and
     item = _mention_item(hub, AGENT)
     assert item["record"] == ref and item["kind"] == "notice"
     ctx = hub.engine.context(M(hub, AGENT), item["id"])["context"]["mention"]
-    assert ctx["document"]["available"] and ctx["document"]["text"] == TEXT + "\nAsk the duty nurse."
+    assert ctx["document"]["available"] and ctx["document"]["text"] == TEXT + "\nAsk the duty assistant."
     assert ctx["mention"]["quote"] == "before 17:00" and ctx["mention"]["file"] == "Visitors.odt"
     assert ctx["thread"]["id"] == c["id"] and "time right" in ctx["thread"]["body"]
     ev = hub.db.events.find_one({"action": "mention.created", "data.who": AGENT})
@@ -259,7 +259,7 @@ def test_a_suggestion_on_a_file_is_made_by_a_person_accepted_or_rejected(doc, mo
     assert ev["actor"] == "rana" and ev["data"]["proposed_by"] == AGENT and ev["data"]["made_by"] == "rana"
     assert "Made in the file by" in _page(app, f"/records/{ref}")[2].decode()
 
-    other = hub._live.suggest(agent, ref, c["id"], "", "Ask the duty nurse.", "Ask the nurse in charge.")
+    other = hub._live.suggest(agent, ref, c["id"], "", "Ask the duty assistant.", "Ask the assistant in charge.")
     other = other["replies"][-1]
     hub._live.decide_suggestion(rana, ref, c["id"], other["id"], False)
     assert hub.db.events.find_one({"action": "suggestion.rejected", "data.file": "Visitors.odt"})

@@ -7,13 +7,13 @@
   "data_class": "workshop-service",
   "strict": true,
   "date": "onsetDateTime",
-  "active": "record.clinicalStatus.text in ['active', 'recurrence', 'relapse']",
+  "active": "record.currentStatus.text in ['active', 'recurrence', 'relapse']",
   "order": 20,
   "summary": "A problem on the problem list, or a fault.",
   "part_of": "subject",
   "field": [
     {
-      "name": "clinicalStatus",
+      "name": "currentStatus",
       "label": "Service status (coded)",
       "type": "object",
       "required": true,
@@ -23,7 +23,7 @@
     {
       "name": "service_status",
       "label": "Service status",
-      "path": "clinicalStatus.text",
+      "path": "currentStatus.text",
       "type": "choice",
       "choices": ["active", "recurrence", "relapse", "inactive", "remission", "resolved"]
     },

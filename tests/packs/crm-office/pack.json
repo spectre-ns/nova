@@ -17,9 +17,7 @@
     "data_residency": "Canada",
     "timezone": "America/Halifax",
     "escalation_role": "manager",
-    "notes": [
-      "Agents here read enquiries and draft replies. People answer every enquiry and send every message."
-    ],
+    "notes": "Agents here read enquiries and draft replies. People answer every enquiry and send every message.",
     "agent_rules": [
       "You never send a message or accept work: a person answers and a partner accepts.",
       "A client's account number is never written in a message."

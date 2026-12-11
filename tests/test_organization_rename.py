@@ -161,8 +161,8 @@ def test_a_skill_kept_with_the_older_key_still_says_its_work_is_outside_the_orga
     ctx = {"step": {"title": "t", "kind": "task", "risk": "low", "role": "r"}, "run": {"title": "w"}, "fields": [],
            "skill": {"instructions": "x"}}
     rule = "RULE-X: the organization's own rule for its agents"
-    said = models.build_prompt({"name": "A"}, ctx, "Harbourview", [rule])[0]
+    said = models.build_prompt({"name": "A"}, ctx, "Northwind", [rule])[0]
     assert rule in said  # a skill that says nothing is told the rule
     for key in ("practice_rules", "organization_rules"):  # a run's record of the skill, kept under either key
-        kept = models.build_prompt({"name": "A"}, {**ctx, "skill": {"instructions": "x", key: False}}, "Harbourview", [rule])[0]
+        kept = models.build_prompt({"name": "A"}, {**ctx, "skill": {"instructions": "x", key: False}}, "Northwind", [rule])[0]
         assert rule not in kept, key

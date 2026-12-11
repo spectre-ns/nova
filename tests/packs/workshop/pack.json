@@ -1,14 +1,13 @@
 {
   "remark": [
-    "The workshop: a test-only organization, never shipped. It copies the shapes of a family clinic (its record types,",
-    "workflows, blocks, skills, number series, periods, deadlines, portal, outbox and demo) under a neutral trade, an",
-    "equipment repair workshop, so the tests of the core features the clinic used to exercise keep their coverage. The",
-    "types, workflows, blocks, skills, code and demo are this overlay's own (a module is found only under modules/, so",
-    "a test-only module would not load): types/, workflows/, blocks/, skills/, extends/ and scripts/ (workshop.py: actions,",
-    "guards, stand-ins and summaries; demo.py). Made through idmap.json (scripts/clinic-to-workshop.py reads the same",
-    "map, to move a test file from the clinic's words to these). Record paths stay FHIR-like (name[0].given,",
-    "subject.reference): they are data shapes, not an export. Left out: the portal's red-flag screen settings (screen,",
-    "advice, alarm, safety wording), the FHIR export marker (standard) and Medplum.",
+    "The workshop: a test-only organization, never shipped. It keeps the shapes the core's features were first tested on",
+    "(record types, workflows, blocks, skills, number series, periods, deadlines, portal, outbox and demo) under a",
+    "neutral trade, an equipment repair workshop, so the tests of those features keep their coverage. The types,",
+    "workflows, blocks, skills, code and demo are this overlay's own (a module is found only under modules/, so a",
+    "test-only module would not load): types/, workflows/, blocks/, skills/, extends/ and scripts/ (workshop.py:",
+    "actions, guards, stand-ins and summaries; demo.py). idmap.json maps the old words to these (scripts/",
+    "clinic-to-workshop.py reads it, to move a test file still written in them). Record paths keep their nested",
+    "shapes (name[0].given, subject.reference): they are data shapes, not an export.",
     "",
     "The organization and its people are fictional. Another test that wants more modules asks for them in requires",
     "(tests/conftest.py workshop_overlay)."
@@ -25,8 +24,8 @@
       "Said to every agent of this organization, in its system prompt."
     ],
     "requires_core": "1.1",
-    "id": "harbourview",
-    "name": "Harbourview Repair Workshop",
+    "id": "fairhaven",
+    "name": "Fairhaven Repair Workshop",
     "jurisdiction": "Nova Scotia, Canada",
     "privacy_law": "PIPEDA (Personal Information Protection and Electronic Documents Act)",
     "data_residency": "Canada",
@@ -139,7 +138,7 @@
     {
       "remark": [
         "data classes",
-        "Permissions are granted per data class. Record types are FHIR-like resources."
+        "Permissions are granted per data class."
       ],
       "id": "workshop-demographics",
       "name": "Demographics and contact",
@@ -330,9 +329,9 @@
       "Like every setting here, a change to portal on an existing hub waits for two policy owners (nova upgrade)."
     ],
     "member": "portal",
-    "title": "Harbourview Repair Workshop: book online",
+    "title": "Fairhaven Repair Workshop: book online",
     "welcome": "Book a visit about forms or paperwork, or ask to be seen about something new.",
-    "privacy": "What you give here is used only to arrange your care at Harbourview Repair Workshop, under Nova Scotia's PIPEDA, and it stays in Canada.",
+    "privacy": "What you give here is used only to arrange your care at Fairhaven Repair Workshop, under Nova Scotia's PIPEDA, and it stays in Canada.",
     "contact_line": "To change anything else, call the front desk.",
     "intake_workflow": "workshop-new-customer-intake",
     "wording": {

@@ -29,7 +29,7 @@ def _boxes(svg):
 
 def test_the_map_lights_only_the_moves_that_leave_the_current_state(hub):
     app = App(hub, dev=False)
-    rt = hub.record_type("Encounter")
+    rt = hub.record_type("Visit")
     g = app.lifecycle_graph(rt)
     for st in ("planned", "arrived", "triaged"):
         svg = app.lifecycle_svg(rt, st)
@@ -50,7 +50,7 @@ def test_the_map_has_one_start_and_no_arrow_from_every_state_into_where_a_workfl
     """A workflow may start a visit in several states. That is one Start with one arrow, not an arrow from every
     state into each of them (which is how the type's moves say it, and what made the old picture a thicket)."""
     app = App(hub, dev=False)
-    rt = hub.record_type("Encounter")
+    rt = hub.record_type("Visit")
     entries = [t for t in rt.lifecycle["transition"] if t.get("entry")]
     assert sum(len(t["from"]) for t in entries) > 20  # the thicket: what the type's moves hold
     svg = app.lifecycle_svg(rt, "planned")
@@ -89,8 +89,8 @@ def test_the_map_draws_the_way_a_record_came_over_its_workflow(hub):
     from test_journey import _visit
     run, ref = _visit(hub)
     app = App(hub, dev=False)
-    rt = hub.record_type("Encounter")
-    amara = M(hub, "dr-amara")
+    rt = hub.record_type("Visit")
+    amara = M(hub, "amara")
     journey = hub.record_journey(amara, ref)
     svg = app.lifecycle_svg(rt, "onleave", journey)
     assert re.findall(r'<text class="lc-num"[^>]*>([^<]+)</text>', svg) == ["1", "2", "3", "4", "5", "6"]
@@ -98,12 +98,12 @@ def test_the_map_draws_the_way_a_record_came_over_its_workflow(hub):
                                                     svg)]
     assert names[0] == "Asked for"  # where it began: its workflow's entry, by its own name
     assert names[1].startswith("An ordinary slot is fine") and names[2].startswith("Booked")
-    assert names[3:] == ["Check in", "Mark triaged", "Start the visit", "Patient stepped out"]
+    assert names[3:] == ["Check in", "Mark triaged", "Start the visit", "Customer stepped out"]
     assert "⚙" in names[2]  # a move that ran automations says how many
     assert svg.count('class="lc-edge route') + svg.count(' route"') >= 6 and "lc-edge begin route" in svg
     faint = re.findall(r'<g class="lc-node [^"]* dim"><title>([^<;]+)', svg)
     assert "Note being drafted" in faint and "No-show" in faint and "Booked" not in faint
-    assert re.search(r'<g class="lc-node [a-z]+ current"><title>Patient stepped out \(where it is now\)', svg)
+    assert re.search(r'<g class="lc-node [a-z]+ current"><title>Customer stepped out \(where it is now\)', svg)
     assert 'aria-label="How visit records move:' in svg and "it went Being read, then Requested" in svg
     # the dialog: the map, the moves in words, and its workflow stage by stage with the way it came marked
     page = app.page_record_workflow({"me": amara, "query": {}, "path": f"/records/{ref}/workflow", "headers": {}},
@@ -118,7 +118,7 @@ def test_the_map_draws_the_way_a_record_came_over_its_workflow(hub):
 
 def test_only_the_forward_move_is_primary(hub):
     app = App(hub, dev=False)
-    lc = hub.record_type("Encounter").lifecycle
+    lc = hub.record_type("Visit").lifecycle
 
     def ahead(st):
         moves = [t for t in lc["transition"] if (st in t["from"] or "*" in t["from"]) and t["to"] != st
@@ -128,13 +128,13 @@ def test_only_the_forward_move_is_primary(hub):
 
     assert ahead("planned") == "arrived"  # not the no-show, not cancelled, not entered in error
     assert ahead("arrived") == "triaged"
-    # finishing a visit in progress is the note workflow's move, never a button; the patient stepping out (and back)
+    # finishing a visit in progress is the note workflow's move, never a button; the customer stepping out (and back)
     # is a side move, never the main button: nothing is primary then
     assert ahead("in-progress") is None and ahead("onleave") is None
     labels = {(t["from"][0], t["to"]): t["label"] for t in lc["transition"]}
-    assert labels[("in-progress", "onleave")] == "Patient stepped out"
+    assert labels[("in-progress", "onleave")] == "Customer stepped out"
     assert labels[("planned", "cancelled")] == "Cancel the visit" and labels[("planned", "noshow")] == "Mark no-show"
-    assert hub.record_type("Encounter").state_label("onleave") == "Patient stepped out"
+    assert hub.record_type("Visit").state_label("onleave") == "Customer stepped out"
 
 
 @pytest.fixture
@@ -147,11 +147,11 @@ def server(hub):
 
 def test_the_side_panel_shows_one_primary_move(hub, server):
     from datetime import datetime, timedelta
-    v = next(v for v in hub.records.search("Encounter", limit=None) if v.get("status") == "planned")
+    v = next(v for v in hub.records.search("Visit", limit=None) if v.get("status") == "planned")
     # at the visit's time: checking in and a no-show are both open then (neither before)
     hub.engine._now = datetime.fromisoformat(v["plannedStartDate"][:16]) + timedelta(minutes=5)
     tok = hub.issue_token(M(hub, "jo"), "jo", "test")
-    req = urllib.request.Request(f"{server}/records/Encounter/{v['id']}", headers={"Authorization": f"Bearer {tok}"})
+    req = urllib.request.Request(f"{server}/records/Visit/{v['id']}", headers={"Authorization": f"Bearer {tok}"})
     with urllib.request.urlopen(req) as r:
         page = r.read().decode()
     side = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]  # the moves, under the record's title

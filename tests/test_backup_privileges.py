@@ -8,7 +8,7 @@ import pymongo
 import pytest
 
 from auth_mongo import auth_mongo
-from conftest import clinic_overlay
+from conftest import workshop_overlay
 from nova import cli
 from nova.hub import Hub
 
@@ -37,8 +37,8 @@ def test_backup_as_the_backup_user_reads_the_database_and_the_anchors_and_writes
     monkeypatch.setenv("NOVA_ANCHORS", anchors)
     # the app's own user makes the organization
     monkeypatch.setenv("NOVA_DATABASE", app)
-    hub = Hub(state, pack=clinic_overlay())
-    hub.install(clinic_overlay(), demo=True)
+    hub = Hub(state, pack=workshop_overlay())
+    hub.install(workshop_overlay(), demo=True)
     hub.track.anchor()
     head = hub.track.head()["seq"]
 

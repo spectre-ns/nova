@@ -1,5 +1,5 @@
 """The workshop's code: the deterministic parts of a repair organization's records, workflows and agents (a test-only
-organization that copies the shapes of a clinic: tests/packs/workshop).
+organization, never shipped: tests/packs/workshop).
 
 * ``ACTIONS``: what automations can do here beyond the core (the time, a customer's details).
 * ``GUARDS``: checks on an answer, keyed by skill, run on every answer (person or agent) before it is accepted.
@@ -17,7 +17,7 @@ import re
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
-# how a visit's status reads in its one-line label (planned is FHIR's word for booked)
+# how a visit's status reads in its one-line label (planned is the stored word for booked)
 STATUS_WORDS = {"planned": "booked", "arrived": "checked in", "in-progress": "in progress", "onleave": "on leave", "noshow": "no-show",
                 "entered-in-error": "entered in error", "reading": "being read", "callback": "to call back",
                 "not-reached": "not reached", "drafting": "note being drafted", "editing": "note being edited",
@@ -162,12 +162,12 @@ def summarize(rec: dict) -> str:
             m = _text(r.get("manifestation")) or "reaction"
             sev = r.get("severity")
             reactions.append(f"{m} ({sev})" if sev else m)
-        status = _text(rec.get("clinicalStatus"))
+        status = _text(rec.get("currentStatus"))
         return _join(f"{substance} {kind}", reactions and "reaction: " + ", ".join(reactions),
                      rec.get("criticality") and f"criticality {rec['criticality']}",
                      status and status != "active" and status)
     if t == "Fault":
-        status = _text(rec.get("clinicalStatus")) or "status not recorded"
+        status = _text(rec.get("currentStatus")) or "status not recorded"
         since = _day(rec.get("onsetDateTime")) or _day(rec.get("recordedDate"))
         return f"{_text(rec.get('code')) or 'Problem'} ({status}{f', since {since}' if since else ''})"
     if t == "PartsOrder":
@@ -224,7 +224,7 @@ def summarize(rec: dict) -> str:
 
 # ------------------------------------------------------------------------------------------------------ subject
 def age(born, today: date | None = None) -> int | None:
-    """Age in whole years from a FHIR birthDate (YYYY-MM-DD); None when it is missing or partial."""
+    """Age in whole years from a birthDate (YYYY-MM-DD); None when it is missing or partial."""
     try:
         b = date.fromisoformat(str(born)[:10])
     except (TypeError, ValueError):

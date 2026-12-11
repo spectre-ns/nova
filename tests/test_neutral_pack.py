@@ -1,5 +1,5 @@
 """An organization that is none of the shipped ones (tests/packs/neutral, a boatyard) runs on the core as it stands: what
-the core used to take from the clinic (a role, a data class, a word) it now takes from the organization."""
+the core used to take from the workshop (a role, a data class, a word) it now takes from the organization."""
 
 import pytest
 
@@ -21,9 +21,9 @@ def test_a_new_workflow_starts_in_the_organization_s_own_words(hub, yard):  # no
         assert said in source, said
     wf = boatyard.check_workflow(source)
     assert wf.record == "Holder" and {s.role for s in wf.steps if s.role} == {"dock-office", "yard-lead"}
-    clinic = _app(hub)._new_workflow(hub.member("jo"))
-    assert 'record = "Patient"' in clinic and hub.check_workflow(clinic).record == "Patient"
-    for other in ("clinic-front-desk", "clinic-practice-manager", "clinic-demographics"):   # the clinic's words stay in the clinic
+    workshop = _app(hub)._new_workflow(hub.member("jo"))
+    assert 'record = "Customer"' in workshop and hub.check_workflow(workshop).record == "Customer"
+    for other in ("workshop-front-desk", "workshop-manager", "workshop-demographics"):   # the workshop's words stay in the workshop
         assert other not in source
 
 
@@ -36,7 +36,7 @@ def test_the_outbox_is_read_under_the_organization_s_own_message_class(hub, yard
     assert app._may_open_outbox(boatyard.member("una")) and not app._may_open_outbox(boatyard.member("mel"))
     code, _, body = app.handle("GET", "/outbox", {"cookie": "nova_as=mel", "sec-fetch-site": "same-origin"}, b"")
     assert code == 403 and b"members who read messages" in body and b"correspondence" not in body
-    assert _app(hub)._may_open_outbox(hub.member("jo"))   # the front desk reads the clinic's correspondence
+    assert _app(hub)._may_open_outbox(hub.member("jo"))   # the front desk reads the workshop's correspondence
 
 
 def test_setting_up_an_organization_names_its_overlay():
@@ -165,7 +165,7 @@ def test_no_subject_s_path_can_be_an_address_of_the_core(yard):  # noqa: F811
 # ------------------------------------------------------------------------------------------- the portal
 def test_a_portal_asks_only_what_its_organization_says_to_sign_in(hub, yard):  # noqa: F811
     """What a person gives with their identifier is the organization's to say ([portal.identity] check). The boatyard
-    asks nothing more than the berth and the code it sends; the clinic asks a date of birth, as a date of birth."""
+    asks nothing more than the berth and the code it sends; the workshop asks a date of birth, as a date of birth."""
     from nova.portal import Portal
     from test_core_is_neutral import portal_walk
     boatyard, ids = yard
@@ -179,8 +179,8 @@ def test_a_portal_asks_only_what_its_organization_says_to_sign_in(hub, yard):  #
     assert seen["POST /code"][0] == 303 and seen["GET /me"][0] == 200                # and the code finishes it
     made = [j for j in boatyard.records.search("Job") if j.get("asked_for") == "antifoul"]
     assert len(made) == 1 and made[0]["holder"]["reference"] == f"Holder/{ids['Holder']}"   # what they asked for
-    clinic = Portal(hub, dev=True)
-    assert [(c["name"], c["label"], c["autocomplete"]) for c in clinic.checks()] == \
+    workshop = Portal(hub, dev=True)
+    assert [(c["name"], c["label"], c["autocomplete"]) for c in workshop.checks()] == \
         [("birthDate", "Date of birth", "bday")]
 
 

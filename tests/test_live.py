@@ -12,7 +12,7 @@ from notes import build as notes_build, named
 
 
 def _type(hub, src, tid):
-    hub.approve(M(hub, "dr-amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
+    hub.approve(M(hub, "amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
 
 
 class Clock:
@@ -54,9 +54,9 @@ def test_two_editors_type_at_once_and_the_saved_version_names_both(live):
     text = a["text"]
     # both made a change on the same text (seq 0); the second is transformed past the first
     live.submit(jo, ref, "body", "jo-1-aaaa", 0, ins(text, 0, "Read this first. "))
-    live.submit(noor, ref, "body", "noor-1-bbbb", 0, ins(text, len(text), "\n\nAsk the nurse in charge."))
+    live.submit(noor, ref, "body", "noor-1-bbbb", 0, ins(text, len(text), "\n\nAsk the assistant in charge."))
     s = live.session(ref, "body")
-    assert s["text"] == "Read this first. " + text + "\n\nAsk the nurse in charge."
+    assert s["text"] == "Read this first. " + text + "\n\nAsk the assistant in charge."
     # each sees the other's change in order, and their own as its acknowledgement
     got = live.poll(jo, ref, "body", 0, wait=0)
     assert [(o["seq"], o["cid"]) for o in got["ops"]] == [(1, "jo-1-aaaa"), (2, "noor-1-bbbb")]
@@ -187,8 +187,8 @@ def test_restore_makes_a_new_version_and_a_word_diff_shows_the_change(live):
     assert after["body"] == old
     last = hub.db.record_versions.find_one({"type": "Note", "id": rec["id"]}, sort=[("version", -1)])
     assert last["comment"] == f"Restored version {v1}"
-    assert word_diff("call the patient today", "call the patient the same day") == [
-        ("same", "call the patient "), ("del", "today"), ("ins", "the same day")]
+    assert word_diff("call the customer today", "call the customer the same day") == [
+        ("same", "call the customer "), ("del", "today"), ("ins", "the same day")]
     live.join(sam, ref, "body")
     with pytest.raises(Invalid):
         live.restore(sam, ref, v1)

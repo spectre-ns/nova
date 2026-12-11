@@ -16,7 +16,7 @@ from test_web import call, server, token  # noqa: F401 - server is a fixture: th
 
 
 def install(hub, name, by="rana"):
-    hub.approve_module_code(M(hub, "dr-amara" if by != "dr-amara" else "rana"), name)
+    hub.approve_module_code(M(hub, "amara" if by != "amara" else "rana"), name)
     return hub.install_module(M(hub, by), name)
 
 
@@ -57,7 +57,7 @@ def docs(hub):
 # ------------------------------------------------------------------------------------------- dms: Document
 def test_a_document_revision_is_walked_by_its_own_workflow_from_draft_to_in_force(docs):
     hub = docs
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     d = make_doc(hub, rana, {"title": "Hand hygiene", "body": "Wash.", "keeper": "rana"})
     ref = f"Document/{d['id']}"
     run = open_run(hub, "dms-document", ref)  # making it started its workflow, about it
@@ -93,7 +93,7 @@ def test_a_document_revision_is_walked_by_its_own_workflow_from_draft_to_in_forc
 
 def test_a_returned_document_goes_back_to_its_author_and_the_next_pass_is_reviewed_again(docs):
     hub = docs
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     d = make_doc(hub, rana, {"title": "Sharps", "body": "Bin."})
     ref = f"Document/{d['id']}"
     hub.update_record(rana, ref, {"status": "review"})
@@ -115,7 +115,7 @@ def test_a_returned_document_goes_back_to_its_author_and_the_next_pass_is_review
     # the history of each pass keeps who decided, when, how, and what they signed
     hist = hub.db.items.get(items_of(hub, first)[0]["id"])["history"]
     gate = next(h for h in hist if h["step"] == "approve")
-    assert gate["by"] == "dr-amara" and gate.get("outcome") == "return"
+    assert gate["by"] == "amara" and gate.get("outcome") == "return"
 
 
 def test_a_documents_revision_and_effective_date_are_its_workflows_never_typed(docs):
@@ -125,7 +125,7 @@ def test_a_documents_revision_and_effective_date_are_its_workflows_never_typed(d
     from nova import mcp
     from nova.web.server import App
     hub = docs
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     app = App(hub, dev=False)
     new = str(app.page_record_new({"me": rana, "query": {}, "path": "/records/Document/new"}, "Document"))
     assert 'name="title"' in new and 'name="revision"' not in new and 'name="effective"' not in new
@@ -187,7 +187,7 @@ def test_a_document_in_force_is_proposed_obsolete_with_its_reason_and_nothing_el
     """An approved document is locked: it is not edited. A person still moves it on, and the move writes what its
     dialog asks for (the reason it is withdrawn) and nothing else."""
     hub = docs
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     d = make_doc(hub, rana, {"title": "Sharps", "body": "Use the yellow bin."})
     ref = f"Document/{d['id']}"
     hub.update_record(rana, ref, {"status": "review"})
@@ -209,7 +209,7 @@ def test_a_document_in_force_is_proposed_obsolete_with_its_reason_and_nothing_el
 
 def test_making_a_document_obsolete_is_a_controllers_signed_decision_with_a_reason(docs):
     hub = docs
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     d = make_doc(hub, rana, {"title": "Old form"})
     ref = f"Document/{d['id']}"
     run = open_run(hub, "dms-document", ref)
@@ -242,7 +242,7 @@ def test_making_a_document_obsolete_is_a_controllers_signed_decision_with_a_reas
 def test_the_signer_reads_the_record_and_what_changed_and_each_pass_says_how_the_one_before_ended(docs, server):
     hub = docs
     i, third, ref = _three_passes(hub)
-    amara = token(hub, "dr-amara")
+    amara = token(hub, "amara")
     page = call(server, "GET", f"/items/{i}", amara)[1]  # open work is done on its record's page: it goes there
     assert 'id="work"' in page and "Sharps bins" in page
     # how the 2nd time ended, in a box of its own; which time it is, the status says (never "Pass 3")
@@ -267,7 +267,7 @@ def test_the_signer_reads_the_record_and_what_changed_and_each_pass_says_how_the
 
 
 def _three_passes(hub):
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     d = make_doc(hub, rana, {"title": "Sharps bins", "body": "Use a bin.", "keeper": "rana"})
     ref = f"Document/{d['id']}"
     hub.update_record(rana, ref, {"status": "review"})
@@ -335,7 +335,7 @@ def earlier_dms(hub, tmp_path, monkeypatch):
 
     def upgrade():
         copy()
-        hub.approve_module_code(M(hub, "dr-amara"), "dms")
+        hub.approve_module_code(M(hub, "amara"), "dms")
         out = hub.upgrade_module(M(hub, "rana"), "dms")
         return {(p["kind"], p["id"]): p["version"] for p in out["proposed"]}
     return upgrade
@@ -356,7 +356,7 @@ def test_an_upgrade_hands_documents_over_type_first_and_work_under_way_keeps_its
     Between the two approvals the earlier version goes on starting itself, once per new record. When the workflow is
     approved, a record nothing walks (its earlier run ended) is picked up where it is, once (``Hub.walk_unwalked``),
     and a run under way keeps the version it started on: the version in force walks the record's next pass."""
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     ref, ended = _document(hub, "Cover rota"), _document(hub, "Sharps")
     old = open_run(hub, "dms-document", ref)  # the earlier version: started by its own event when a document is made
     was = open_run(hub, "dms-document", ended)
@@ -402,7 +402,7 @@ def test_rolling_back_an_approved_upgrade_proposes_the_earlier_versions_and_stop
     Once the type in force no longer names the workflow, that workflow's open runs on the type's records are stopped
     (``Hub._release_runs``: ``run.stopped`` on the track), and the earlier workflow, approved again, starts itself
     as it did."""
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     proposed = earlier_dms()
     hub.approve(amara, "type", "Document", proposed[("type", "Document")])
     hub.approve_workflow(amara, "dms-document", proposed[("workflow", "dms-document")])
@@ -437,7 +437,7 @@ def test_rolling_back_an_upgrade_not_yet_approved_withdraws_what_it_proposed(hub
     """Rule: rolling back a module upgrade none of whose definitions is approved yet withdraws what it proposed and
     proposes nothing: the versions in force stay in force, and work under way goes on. A module never upgraded has
     nothing to roll back."""
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     ref = _document(hub, "Cover rota")
     old = open_run(hub, "dms-document", ref)
     with pytest.raises(Invalid):
@@ -480,7 +480,7 @@ def test_an_upgrade_retires_a_type_the_module_no_longer_ships_and_the_workflow_a
     for name in gone:  # today's module no longer ships them
         (mods / "dms" / name).unlink()
     assert sorted(hub.module_plan("dms")["removed"]) == ["type Form", "workflow dms-form-check"]
-    hub.approve_module_code(M(hub, "dr-amara"), "dms")
+    hub.approve_module_code(M(hub, "amara"), "dms")
     out = hub.upgrade_module(M(hub, "rana"), "dms")
     assert not out["proposed"] and hub.record_type("Form") is None
     with pytest.raises(NotFound):
@@ -500,9 +500,9 @@ def _approve_docs(hub, refs, by):
 def test_a_capa_is_walked_by_its_workflow_and_a_pass_found_not_effective_is_walked_again(docs):
     from nova.hub import member_ref
     hub = docs
-    hub.authz.write([("role:quality-manager", "assignee", member_ref("dr-liam")),
-                     ("role:document-controller", "assignee", member_ref("dr-liam"))])
-    rana, amara, liam = M(hub, "rana"), M(hub, "dr-amara"), M(hub, "dr-liam")
+    hub.authz.write([("role:quality-manager", "assignee", member_ref("liam")),
+                     ("role:document-controller", "assignee", member_ref("liam"))])
+    rana, amara, liam = M(hub, "rana"), M(hub, "amara"), M(hub, "liam")
     dref = f"Document/{hub.records.search('Document')[0]['id']}"
     capa = hub.create_record(rana, "CAPA", {"title": "Missed callback", "kind": "corrective",
                                             "problem": "A critical result was not called", "documents": [dref]})
@@ -551,7 +551,7 @@ def test_a_capa_is_walked_by_its_workflow_and_a_pass_found_not_effective_is_walk
 
 def test_a_later_capa_pass_reopens_only_the_documents_its_action_names(docs):
     hub = docs
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     d1, d2 = (f"Document/{make_doc(hub, rana, {'title': t, 'body': 'B.'})['id']}"
               for t in ("Callbacks", "Weekend cover"))
     _approve_docs(hub, [d1, d2], amara)  # two documents in force, whatever the demo holds
@@ -612,7 +612,7 @@ def _board(hub, run, step, who, outcome, note=None):
 
 def test_a_change_order_is_walked_from_draft_and_a_rejected_or_returned_one_is_walked_again(products):
     hub = products
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     co = hub.records.search("ChangeOrder", limit=None)[0]
     cref = f"ChangeOrder/{co['id']}"
     first = open_run(hub, "plm-change", cref)  # made as a draft: its workflow holds it with its author
@@ -662,7 +662,7 @@ def test_a_change_order_is_walked_from_draft_and_a_rejected_or_returned_one_is_w
 
 def test_a_change_order_under_review_moves_only_by_its_workflow_and_cancelled_work_goes_back(products):
     hub = products
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     co = hub.create_record(rana, "ChangeOrder", {"title": "T", "reason": "R"})
     ref = f"ChangeOrder/{co['id']}"
     run = open_run(hub, "plm-change", ref)
@@ -684,7 +684,7 @@ def test_a_change_order_under_review_moves_only_by_its_workflow_and_cancelled_wo
 def test_a_controlled_documents_periodic_review_confirms_it_or_asks_for_a_revision_and_never_moves_it(docs, server):
     from datetime import datetime, timedelta
     hub = docs
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     d = make_doc(hub, rana, {"title": "Sharps", "number": "SOP-090", "keeper": "rana",
                                              "body": "Use the yellow bin."})
     ref = f"Document/{d['id']}"
@@ -728,7 +728,7 @@ def test_a_controlled_documents_periodic_review_ends_with_the_document_made_obso
     make it obsolete is decided the document is in force, and a proposal kept leaves the review open."""
     from datetime import datetime, timedelta
     hub = docs
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     d = make_doc(hub, rana, {"title": "Sharps", "number": "SOP-091", "keeper": "rana",
                                              "body": "Use the yellow bin."})
     ref = f"Document/{d['id']}"
@@ -783,7 +783,7 @@ def _sign_policy(hub, who, level):
 
 def test_a_stock_move_is_walked_from_draft_and_a_rejected_one_is_revised_and_walked_again(stock):
     hub = stock
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     _sign_policy(hub, rana, "tracked")
     gloves = _stock_lot(hub, "GL-M")
     m = hub.create_record(rana, "StockMove", {"kind": "count", "lot": f"StockItem/{gloves['id']}", "quantity": 18,
@@ -827,7 +827,7 @@ def test_a_stock_move_posted_at_once_is_walked_by_one_run(stock):
 
 def test_a_part_is_walked_into_use_and_a_revision_is_walked_again(stock):
     hub = stock
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     p = hub.create_record(rana, "Part", {"code": "MK-1", "name": "Face masks"})
     ref = f"Part/{p['id']}"
     assert hub.records.read("Part", p["id"])["status"] == "active"   # basic: in use at once, by its own run
@@ -853,7 +853,7 @@ def test_a_part_is_walked_into_use_and_a_revision_is_walked_again(stock):
 
 def test_a_build_is_walked_from_draft_and_a_rejected_one_is_revised_and_walked_again(stock):
     hub = stock
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     _sign_policy(hub, rana, "regulated")   # what comes into stock is inspected: a build is signed by someone else
     kit = next(p for p in hub.records.search("Part", limit=None) if p["code"] == "DK-1")
     b = hub.create_record(rana, "Build", {"part": f"Part/{kit['id']}", "quantity": 2, "lot_number": "DK0100"})
@@ -966,13 +966,13 @@ def test_a_module_upgrade_stops_the_runs_of_a_workflow_it_replaces_and_carries_r
     assert open_run(hub, "dms-old-check", ref)["id"] == old["id"]
     copy()  # today's: without it, and with an upgrade of its own
     (d / "pack.py").write_text((d / "pack.py").read_text() + CARRY)
-    hub.approve_module_code(M(hub, "dr-amara"), "dms")
+    hub.approve_module_code(M(hub, "amara"), "dms")
     with pytest.raises(Invalid) as refused:  # no word that it does that work another way: refused
         hub.upgrade_module(M(hub, "rana"), "dms")
     assert any("dms-old-check" in p and "under way" in p for p in refused.value.problems), refused.value.problems
     assert not hub.db.get_setting("test_carried") and open_run(hub, "dms-old-check", ref)
     defs.edit(d / "module", lambda m: m["module"].update(replaces=["dms-review", "dms-old-check"]))
-    hub.approve_module_code(M(hub, "dr-amara"), "dms")
+    hub.approve_module_code(M(hub, "amara"), "dms")
     hub.upgrade_module(M(hub, "rana"), "dms")
     (stopped,) = runs(hub, "dms-old-check", ref)
     assert stopped["status"] != "running" and "the dms module" in str(hub.engine.run(stopped["id"]).get("stopped_reason") or
@@ -1031,7 +1031,7 @@ def test_an_upgrade_whose_new_types_need_a_changed_type_puts_that_change_in_forc
     assert hub.record_type("Template") is None
     for p, text in later.items():
         p.write_text(text)
-    hub.approve_module_code(M(hub, "dr-amara"), "dms")
+    hub.approve_module_code(M(hub, "amara"), "dms")
     out = hub.upgrade_module(M(hub, "rana"), "dms")
     assert hub.record_type("Template") and hub.record_type("DocumentPackage")
     folder = json.loads(hub._active_row("type", "DocumentFolder")["source"])

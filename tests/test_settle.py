@@ -7,7 +7,7 @@ import pytest
 
 from nova import settle
 
-AGENT = "clinical-admin-agent"
+AGENT = "service-admin-agent"
 NUDGED = "(Your research list still has questions open:"
 
 

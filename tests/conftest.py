@@ -41,11 +41,6 @@ def quiet(*_):
     pass
 
 
-def acct(hub):
-    """The accounting module's own code (its pack.py), as the hub loaded it."""
-    return next(m.module for m in hub.pack.modules if m.id == "accounting")
-
-
 # Tests run against a MongoDB replica set: NOVA_TEST_DATABASE, else a one-node set on 127.0.0.1:27118
 # (scripts/test-mongo.sh starts one in docker).
 TEST_URI = os.environ.get("NOVA_TEST_DATABASE",
@@ -274,17 +269,17 @@ _WORKSHOP: dict = {}
 
 def workshop_overlay(dest: Path | None = None, requires=("correspondence>=1",)) -> str:
     """The path of the workshop (tests/packs/workshop) as an overlay with only ``requires`` (by default the correspondence
-    module it shares messages with): the test-only organization that copies the shapes of a clinic under a repair workshop's
-    words (customers, visits, readings, parts orders, technicians), with its settings, people, agents, portal, calendar
+    module it shares messages with): the test-only organization of a repair workshop (customers, visits, readings, parts
+    orders, technicians), never shipped, with its settings, people, agents, portal, calendar
     and demo, and no module of its own: the types, workflows, skills, blocks and code are the overlay's. A minimal
     organization for tests that want nothing else installed. Written once into a directory named for what it holds,
     shared by every test process, or into ``dest`` (a directory the test owns and may edit: its ``workshop/`` is the
-    overlay). A requirement named ``clinic`` or ``workshop`` (the module a test once asked for) is ignored: the workshop is the overlay itself."""
+    overlay). A requirement named ``workshop`` is ignored: the workshop is the overlay itself."""
     import hashlib
     import shutil
     import tempfile
     src = Path(__file__).resolve().parent / "packs" / "workshop"
-    requires = tuple(r for r in requires if re.split(r"[<>=!~]", r)[0].strip() not in ("clinic", "workshop"))
+    requires = tuple(r for r in requires if re.split(r"[<>=!~]", r)[0].strip() != "workshop")
     shared = dest is None
     if shared and requires in _WORKSHOP:
         return _WORKSHOP[requires]
@@ -315,9 +310,6 @@ def workshop_overlay(dest: Path | None = None, requires=("correspondence>=1",)) 
     if shared:
         _WORKSHOP[requires] = str(d)
     return str(d)
-
-
-clinic_overlay = workshop_overlay   # the name the tests had: an alias, until they are all moved onto the workshop
 
 
 def overlay_on(base_pack: str, modules=(), connectors=None) -> str:

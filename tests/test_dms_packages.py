@@ -82,8 +82,8 @@ def test_in_review_they_are_locked_and_a_controller_who_wrote_none_of_them_appro
     item = item_for(h, run, "approve")
     with pytest.raises(Denied, match="whoever wrote or changed"):
         h.engine.claim(M(h, "rana"), item)          # she wrote one of them
-    h.engine.claim(M(h, "dr-amara"), item)
-    h.engine.decide(M(h, "dr-amara"), item, "approve")
+    h.engine.claim(M(h, "amara"), item)
+    h.engine.decide(M(h, "amara"), item, "approve")
     assert status(h, p["package"]) == "released" and h.engine.run(run["id"])["status"] == "completed"
     today = date.today()
     for r in (p["one"], p["two"]):
@@ -116,11 +116,11 @@ def test_a_package_release_makes_the_same_writes_as_a_document_s_own_release(dms
 def test_the_documents_in_it_are_released_asking_whoever_they_name_to_read_them(dms):
     h = dms
     p = a_package(h)
-    h.update_record(M(h, "sam"), p["one"], {"trainees": ["dr-amara"]})
+    h.update_record(M(h, "sam"), p["one"], {"trainees": ["amara"]})
     send(h, p)
     decide(h, p["package"], "approve", workflow="dms-package")
     trains = [r for r in h.records.search("TrainingRecord", limit=None) if target(r["document"]) == p["one"] or r["document"] == p["one"]]
-    assert len(trains) == 1 and trains[0]["trainee"] == "dr-amara" and trains[0]["status"] == "assigned"
+    assert len(trains) == 1 and trains[0]["trainee"] == "amara" and trains[0]["status"] == "assigned"
 
 
 def test_returned_with_a_reason_it_is_editable_again_and_the_next_pass_is_reviewed_again(dms):
@@ -144,10 +144,10 @@ def test_a_signature_over_what_was_written_since_keeps_it_from_being_released(dm
     send(h, p)
     run = open_run(h, "dms-package", p["package"])
     item = item_for(h, run, "approve")
-    h.engine.claim(M(h, "dr-amara"), item)
-    h.engine.decide(M(h, "dr-amara"), item, "approve")
+    h.engine.claim(M(h, "amara"), item)
+    h.engine.decide(M(h, "amara"), item, "approve")
     assert status(h, p["package"]) == "released"      # nothing wrote in between: the signature carried the release
-    assert h.package_refusal(M(h, "dr-amara"), p["package"], read(h, p["package"]), "released") is None
+    assert h.package_refusal(M(h, "amara"), p["package"], read(h, p["package"]), "released") is None
 
 
 def test_withdrawing_a_package_needs_a_reason_and_freezes_it(dms):
@@ -263,8 +263,8 @@ def test_approving_says_which_documents_still_have_fields_to_fill_and_stops_noth
     send(h, p)
     run = open_run(h, "dms-package", p["package"])
     item = item_for(h, run, "approve")
-    h.engine.claim(M(h, "dr-amara"), item)
-    app, amara = App(h, dev=False), {"authorization": f"Bearer {token(h, 'dr-amara')}"}
+    h.engine.claim(M(h, "amara"), item)
+    app, amara = App(h, dev=False), {"authorization": f"Bearer {token(h, 'amara')}"}
     page = app.handle("GET", f"/items/{item}/decide?outcome=approve", amara, b"")[2].decode()
     warned = page.split('step-warning', 1)[1].split("</div>", 1)[0]
     assert "2 of the 2 documents in DPKG-" in warned and "still have fields to fill" in warned
@@ -272,14 +272,14 @@ def test_approving_says_which_documents_still_have_fields_to_fill_and_stops_noth
     assert page.index("step-warning") < page.rindex("<button")  # read before the decision
     record = app.handle("GET", f"/records/{p['package']}", amara, b"")[2].decode()
     assert "step-warning" in record and "Detail" in record.split("step-warning", 1)[1]
-    h.engine.decide(M(h, "dr-amara"), item, "approve")  # a warning: the approval goes ahead
+    h.engine.decide(M(h, "amara"), item, "approve")  # a warning: the approval goes ahead
     assert status(h, p["package"]) == "released"
 
     own = doc(h, "sam", "Own brief", space(h, "Plain"), ("Own.pdf", pdf("own")))
     h.records.update("Document", own["id"], {**read(h, ref(own)), "to_fill": True})
     h.update_record(M(h, "sam"), ref(own), {"status": "review"})
     i = item_for(h, open_run(h, "dms-document", ref(own)), "approve")
-    h.engine.claim(M(h, "dr-amara"), i)
+    h.engine.claim(M(h, "amara"), i)
     page = app.handle("GET", f"/items/{i}/decide?outcome=approve", amara, b"")[2].decode()
     assert "Own brief still has fields to fill" in page.split("step-warning", 1)[1].split("</div>", 1)[0]
     h.records.update("Document", own["id"], {**read(h, ref(own)), "to_fill": False})

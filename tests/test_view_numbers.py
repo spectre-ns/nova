@@ -15,7 +15,7 @@ from nova.web import charts
 
 ACCOUNT = '''id = "Account"
 key = "ACX"
-data_class = "clinic-billing"
+data_class = "workshop-billing"
 [[field]]
 name = "name"
 [[field]]
@@ -25,19 +25,19 @@ choices = ["east", "west"]
 [[field]]
 name = "holder"
 type = "reference"
-target = ["Patient"]
+target = ["Customer"]
 rel = "subject"
 '''
 
 SALE = '''id = "Sale"
 key = "SLX"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 [[field]]
 name = "memo"
 [[field]]
-name = "patient"
+name = "customer"
 type = "reference"
-target = ["Patient"]
+target = ["Customer"]
 rel = "subject"
 [[field]]
 name = "account"
@@ -67,7 +67,7 @@ type = "boolean"
 name = "margin"
 type = "decimal"
 scale = 2
-data_class = "clinic-billing"
+data_class = "workshop-billing"
 [[field]]
 name = "lines"
 type = "table"
@@ -82,13 +82,13 @@ scale = 2
 
 ENTRY = '''id = "Entry"
 key = "ENX"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 [[field]]
 name = "memo"
 [[field]]
-name = "patient"
+name = "customer"
 type = "reference"
-target = ["Patient"]
+target = ["Customer"]
 rel = "subject"
 [[field]]
 name = "on"
@@ -123,7 +123,7 @@ name = "note"
 
 # ---------------------------------------------------------------------------------------------- helpers
 def _type(hub, src, tid):
-    hub.approve(M(hub, "dr-amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
+    hub.approve(M(hub, "amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
 
 
 def _types(hub):
@@ -131,19 +131,19 @@ def _types(hub):
     _type(hub, SALE, "Sale")
 
 
-def _patients(hub, n=2):
-    """Patients no directive names yet, so each test says what is withheld from whom."""
-    named = {(c.get("patient") or {}).get("reference") for c in hub.records.search("Consent", limit=None)}
-    out = [f"Patient/{p['id']}" for p in hub.records.search("Patient", limit=None)
-           if f"Patient/{p['id']}" not in named]
+def _customers(hub, n=2):
+    """Customers no directive names yet, so each test says what is withheld from whom."""
+    named = {(c.get("customer") or {}).get("reference") for c in hub.records.search("Consent", limit=None)}
+    out = [f"Customer/{p['id']}" for p in hub.records.search("Customer", limit=None)
+           if f"Customer/{p['id']}" not in named]
     assert len(out) >= n
     return out[:n]
 
 
 def _lockbox(hub, ref, **data):
-    """Rana, the privacy officer, records the patient's directive."""
+    """Rana, the privacy officer, records the customer's directive."""
     return hub.create_record(M(hub, "rana"), "Consent", {
-        "patient": {"reference": ref}, "status": "active", "received": "2026-11-01",
+        "customer": {"reference": ref}, "status": "active", "received": "2026-11-01",
         "request": "Please keep these from everyone but my own doctor.", **data})
 
 
@@ -153,20 +153,20 @@ def _account(hub, holder, region, name="An account"):
     return f"Account/{rec['id']}"
 
 
-def _sale(hub, who="dr-amara", **data):
-    """A sale, written by a physician (who writes clinical records; its margin is billing's to write)."""
-    for k in ("patient", "account"):
+def _sale(hub, who="amara", **data):
+    """A sale, written by a technician (who writes service records; its margin is billing's to write)."""
+    for k in ("customer", "account"):
         if isinstance(data.get(k), str):
             data[k] = {"reference": data[k]}
     rec = hub.create_record(M(hub, who), "Sale", data)
     return f"Sale/{rec['id']}"
 
 
-def _entry(hub, patient, on, *lines, memo="", who="dr-amara"):
+def _entry(hub, customer, on, *lines, memo="", who="amara"):
     """An entry of ``(account, amount_in, amount_out[, note])`` lines."""
     rows = [{"account": {"reference": a}, **({"amount_in": i} if i else {}), **({"amount_out": o} if o else {}),
              **({"note": rest[0]} if rest else {})} for a, i, o, *rest in lines]
-    rec = hub.create_record(M(hub, who), "Entry", {"memo": memo, "patient": {"reference": patient}, "on": on,
+    rec = hub.create_record(M(hub, who), "Entry", {"memo": memo, "customer": {"reference": customer}, "on": on,
                                                    "lines": rows})
     return f"Entry/{rec['id']}"
 
@@ -175,7 +175,7 @@ def _books(hub):
     """Two accounts and three entries: cash in the east, sales in the west."""
     _types(hub)
     _type(hub, ENTRY, "Entry")
-    p1, p2 = _patients(hub)
+    p1, p2 = _customers(hub)
     cash, sales = _account(hub, p2, "east", "Cash"), _account(hub, p2, "west", "Sales")
     _entry(hub, p1, "2026-01-05", (cash, "10.00", None), (sales, None, "10.00"), memo="first")
     _entry(hub, p2, "2026-01-20", (cash, "2.50", None), (sales, None, "2.00"), (sales, None, "0.50"))
@@ -212,37 +212,37 @@ def _norm(groups):
 # ---------------------------------------------------------------------------------------------- the measure
 def test_a_sum_is_worked_out_in_the_database_as_python_adds_it(hub):
     _types(hub)
-    p1, p2 = _patients(hub)
+    p1, p2 = _customers(hub)
     data = [("a", "won", "12.34", 2), ("b", "won", "0.66", 1), ("c", "lost", "5.00", 3), ("d", None, "1.25", None),
             ("e", "open", None, 4)]
     for memo, status, amount, qty in data:
-        _sale(hub, memo=memo, patient=p1 if memo < "c" else p2,
+        _sale(hub, memo=memo, customer=p1 if memo < "c" else p2,
               **({"status": status} if status else {}), **({"amount": amount} if amount else {}),
               **({"qty": qty} if qty is not None else {}))
-    w = _show(hub, "dr-amara", kind="chart", group_by="status", measure="sum(amount)")
+    w = _show(hub, "amara", kind="chart", group_by="status", measure="sum(amount)")
     assert w["computed"] and w["note"] is None
     assert w["counts"] == {"Open": Decimal("0.00"), "Won": Decimal("13.00"), "Lost": Decimal("5.00"),
                            "none": Decimal("1.25")}
     assert w["texts"]["Won"] == "13.00 CAD" and w["total"] == 5
-    total = _show(hub, "dr-amara", kind="count", measure="sum(amount)")
+    total = _show(hub, "amara", kind="count", measure="sum(amount)")
     assert total["number"] == sum(Decimal(a) for _, _, a, _ in data if a) and total["stat"] == "19.25 CAD"
-    assert _show(hub, "dr-amara", kind="count", measure="sum(qty)")["number"] == 10
-    assert _show(hub, "dr-amara", kind="count", measure="max(placed_on)")["number"] is None
+    assert _show(hub, "amara", kind="count", measure="sum(qty)")["number"] == 10
+    assert _show(hub, "amara", kind="count", measure="max(placed_on)")["number"] is None
     # each record's projected row, grouped in Python, gives the database's groups
     one, _ = _widget(kind="chart", group_by="status", measure="sum(amount)")
     rt = hub.record_type("Sale")
     cols = vq.columns_of(hub.record_type, rt, one)
     today = hub.engine.now().date().isoformat()
-    rows = list(hub.db.records.aggregate(vq.Pipeline(hub, M(hub, "dr-amara"), rt, today=today).build(
+    rows = list(hub.db.records.aggregate(vq.Pipeline(hub, M(hub, "amara"), rt, today=today).build(
         cols, None, group=False)))
     assert len(rows) == 5 and all(set(r) == {"g", "s", "x", "m"} for r in rows)
-    groups = list(hub.db.records.aggregate(vq.Pipeline(hub, M(hub, "dr-amara"), rt, today=today).build(cols, None)))
+    groups = list(hub.db.records.aggregate(vq.Pipeline(hub, M(hub, "amara"), rt, today=today).build(cols, None)))
     assert _norm(vq.group_rows(rows)) == _norm(groups)
 
 
 def test_a_computed_where_holds_exactly_where_the_hub_s_condition_does(hub):
     _types(hub)
-    p1, _ = _patients(hub)
+    p1, _ = _customers(hub)
     rows = [dict(memo="m1", status="won", amount="0.10", qty=1, placed_on="2026-01-05", channel="web", flag=True),
             dict(memo="m2", status="lost", amount="5.00", qty=3, placed_on="2026-02-10", channel="phone", flag=False),
             dict(memo="m3", status="open", amount="7.50", qty=2, channel="web"),
@@ -250,7 +250,7 @@ def test_a_computed_where_holds_exactly_where_the_hub_s_condition_does(hub):
             dict(memo="m5", status="won", qty=9, placed_on="2025-12-31", flag=True),
             dict(memo="m6", status="won", amount="12.00", qty=12, placed_on="2026-11-24", channel="")]
     for r in rows:
-        _sale(hub, patient=p1, **r)
+        _sale(hub, customer=p1, **r)
     conds = ["record.status == 'won'", "record.status != 'won'", "record.status in ['won', 'lost']",
              "not (record.status in ['won'])", "record.status == null", "record.amount > 5", "record.amount >= 5.00",
              "record.amount < 2.5", "record.amount == 0.1", "record.qty > 2 and record.flag",
@@ -259,29 +259,29 @@ def test_a_computed_where_holds_exactly_where_the_hub_s_condition_does(hub):
              "record.channel == 'web' or record.qty == 3", "record.memo != ''", "'ph' in record.channel",
              "record.amount > record.qty", "record.qty <= 2 and not (record.status == 'open')",
              "record.channel in ['web', 'shop'] and record.placed_on != null"]
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     today = hub.engine.now().date().isoformat()
     listed = hub.search_records(amara, "Sale", limit=None)
     for c in conds:
-        w = _show(hub, "dr-amara", kind="chart", group_by="memo", measure="sum(qty)", where=c)
+        w = _show(hub, "amara", kind="chart", group_by="memo", measure="sum(qty)", where=c)
         want = {r["memo"] for r in listed if expr.holds(c, {"record": r, "row": r, "today": today})}
         assert set(w["counts"]) == want, c
 
 
 def test_a_decimal_total_is_exact_and_its_average_kept_to_its_places(hub):
     _types(hub)
-    p1, _ = _patients(hub)
+    p1, _ = _customers(hub)
     for _ in range(3):
-        _sale(hub, memo="dime", patient=p1, amount="0.10", qty=0.1)
-    w = _show(hub, "dr-amara", kind="count", measure="sum(amount)")
+        _sale(hub, memo="dime", customer=p1, amount="0.10", qty=0.1)
+    w = _show(hub, "amara", kind="count", measure="sum(amount)")
     assert w["number"] == Decimal("0.30") and str(w["number"]) == "0.30" and w["stat"] == "0.30 CAD"
-    _sale(hub, memo="lines", patient=p1, lines=[{"what": "a", "amount": "0.10"}] * 3)
-    w = _show(hub, "dr-amara", kind="count", measure="sum(lines.*.amount)")
+    _sale(hub, memo="lines", customer=p1, lines=[{"what": "a", "amount": "0.10"}] * 3)
+    w = _show(hub, "amara", kind="count", measure="sum(lines.*.amount)")
     assert str(w["number"]) == "0.30"
-    _sale(hub, memo="more", patient=p1, amount="0.20")
-    w = _show(hub, "dr-amara", kind="count", measure="avg(amount)")  # 0.50 over 4: 0.125, half up
+    _sale(hub, memo="more", customer=p1, amount="0.20")
+    w = _show(hub, "amara", kind="count", measure="avg(amount)")  # 0.50 over 4: 0.125, half up
     assert str(w["number"]) == "0.13"
-    assert str(_show(hub, "dr-amara", kind="count", measure="min(amount)")["number"]) == "0.10"
+    assert str(_show(hub, "amara", kind="count", measure="min(amount)")["number"]) == "0.10"
     assert any("avg() over a table's column is not said" in p
                for p in _problems(hub, kind="count", measure="avg(lines.*.amount)"))
     assert any("reads a number or decimal field" in p for p in _problems(hub, kind="count", measure="sum(memo)"))
@@ -290,28 +290,28 @@ def test_a_decimal_total_is_exact_and_its_average_kept_to_its_places(hub):
 # ---------------------------------------------------------------------------------------------- who reads what
 def test_a_number_the_reader_may_not_read_says_what_it_needs(hub):
     _types(hub)
-    p1, _ = _patients(hub)
+    p1, _ = _customers(hub)
     acc = _account(hub, p1, "east")
-    _sale(hub, memo="s", patient=p1, account=acc, amount="3.00")
-    assert _show(hub, "rana", kind="count", measure="sum(amount)")["note"] == "needs access to clinic-clinical records"
+    _sale(hub, memo="s", customer=p1, account=acc, amount="3.00")
+    assert _show(hub, "rana", kind="count", measure="sum(amount)")["note"] == "needs access to workshop-service records"
     noor = _show(hub, "noor", kind="chart", measure="sum(amount)", group_by="account.region")
-    assert noor["note"] == "needs access to clinic-billing records" and noor["counts"] == {}
-    assert _show(hub, "noor", kind="count", measure="sum(margin)")["note"] == "needs access to clinic-billing records"
+    assert noor["note"] == "needs access to workshop-billing records" and noor["counts"] == {}
+    assert _show(hub, "noor", kind="count", measure="sum(margin)")["note"] == "needs access to workshop-billing records"
     assert _show(hub, "noor", kind="count", measure="sum(amount)",
-                 where="record.margin > 1")["note"] == "needs access to clinic-billing records"
+                 where="record.margin > 1")["note"] == "needs access to workshop-billing records"
     assert _show(hub, "noor", kind="count", measure="sum(amount)")["number"] == Decimal("3.00")
-    assert _show(hub, "dr-amara", kind="chart", measure="sum(amount)", group_by="account.region")["counts"] == {
+    assert _show(hub, "amara", kind="chart", measure="sum(amount)", group_by="account.region")["counts"] == {
         "East": Decimal("3.00")}
 
 
 def test_what_a_subject_withheld_is_not_added_up(hub):
     _types(hub)
-    p1, p2 = _patients(hub)
-    _lockbox(hub, p1, withhold_classes=["clinic-clinical"], allow_members=[{"reference": "Practitioner/dr-amara"}])
-    _sale(hub, memo="hers", patient=p1, amount="5.00", placed_on="2026-03-01")
-    _sale(hub, memo="his", patient=p2, amount="7.00", placed_on="2026-03-02")
-    assert _show(hub, "dr-amara", kind="count", measure="sum(amount)")["number"] == Decimal("12.00")
-    for who in ("noor", "dr-liam"):
+    p1, p2 = _customers(hub)
+    _lockbox(hub, p1, withhold_classes=["workshop-service"], allow_members=[{"reference": "Practitioner/amara"}])
+    _sale(hub, memo="hers", customer=p1, amount="5.00", placed_on="2026-03-01")
+    _sale(hub, memo="his", customer=p2, amount="7.00", placed_on="2026-03-02")
+    assert _show(hub, "amara", kind="count", measure="sum(amount)")["number"] == Decimal("12.00")
+    for who in ("noor", "liam"):
         assert _show(hub, who, kind="count", measure="sum(amount)")["number"] == Decimal("7.00"), who
         by_memo = _show(hub, who, kind="chart", measure="sum(amount)", group_by="memo")["counts"]
         assert by_memo == {"his": Decimal("7.00"), "none": Decimal("0.00")}, who  # still counted, none of it summed
@@ -320,54 +320,54 @@ def test_what_a_subject_withheld_is_not_added_up(hub):
 
 def test_a_reference_followed_shows_what_its_record_withholds_as_none(hub):
     _types(hub)
-    p1, p2 = _patients(hub)
-    _lockbox(hub, p1, withhold_classes=["clinic-billing"], allow_members=[{"reference": "Practitioner/dr-amara"}])
+    p1, p2 = _customers(hub)
+    _lockbox(hub, p1, withhold_classes=["workshop-billing"], allow_members=[{"reference": "Practitioner/amara"}])
     east, west = _account(hub, p1, "east"), _account(hub, p2, "west")
-    _sale(hub, memo="one", patient=p2, account=east, amount="1.00")
-    _sale(hub, memo="two", patient=p2, account=west, amount="2.00")
+    _sale(hub, memo="one", customer=p2, account=east, amount="1.00")
+    _sale(hub, memo="two", customer=p2, account=west, amount="2.00")
     w = dict(kind="chart", measure="sum(amount)", group_by="account.region")
-    assert _show(hub, "dr-amara", **w)["counts"] == {"East": Decimal("1.00"), "West": Decimal("2.00")}
-    assert _show(hub, "dr-liam", **w)["counts"] == {"West": Decimal("2.00"), "none": Decimal("1.00")}
+    assert _show(hub, "amara", **w)["counts"] == {"East": Decimal("1.00"), "West": Decimal("2.00")}
+    assert _show(hub, "liam", **w)["counts"] == {"West": Decimal("2.00"), "none": Decimal("1.00")}
     # a chart counting by a reference followed is worked out too
-    assert _show(hub, "dr-liam", kind="chart", group_by="account.region")["counts"] == {"West": 1, "none": 1}
+    assert _show(hub, "liam", kind="chart", group_by="account.region")["counts"] == {"West": 1, "none": 1}
 
 
 # ---------------------------------------------------------------------------------------------- lines
 def test_a_line_fills_the_months_between_and_says_what_it_did_not_draw(hub):
     _types(hub)
-    p1, _ = _patients(hub)
+    p1, _ = _customers(hub)
     for on, amount in (("2026-01-15", "1.00"), ("2026-01-20", "2.00"), ("2026-03-05", "4.00"), (None, "8.00")):
-        _sale(hub, memo="s", patient=p1, amount=amount, **({"placed_on": on} if on else {}))
-    w = _show(hub, "dr-amara", kind="line", measure="sum(amount)", x="placed_on:month")
+        _sale(hub, memo="s", customer=p1, amount=amount, **({"placed_on": on} if on else {}))
+    w = _show(hub, "amara", kind="line", measure="sum(amount)", x="placed_on:month")
     line = w["line"]
     assert line["x"] == ["Jan 2026", "Feb 2026", "Mar 2026"] and line["unit"] == "CAD"
     assert [s["name"] for s in line["series"]] == ["Total of amount"]
     assert line["series"][0]["values"] == [Decimal("3.00"), Decimal("0.00"), Decimal("4.00")]
     assert line["series"][0]["texts"] == ["3.00 CAD", "0.00 CAD", "4.00 CAD"]
     assert w["aside"] == "1 with no placed on is not drawn"
-    avg = _show(hub, "dr-amara", kind="line", measure="avg(amount)", x="placed_on:month")["line"]["series"][0]
+    avg = _show(hub, "amara", kind="line", measure="avg(amount)", x="placed_on:month")["line"]["series"][0]
     assert avg["values"] == [Decimal("1.50"), None, Decimal("4.00")] and avg["texts"][1] == "–"
-    count = _show(hub, "dr-amara", kind="line", x="placed_on:quarter")["line"]
+    count = _show(hub, "amara", kind="line", x="placed_on:quarter")["line"]
     assert count["x"] == ["Q1 2026"] and count["series"][0] == {"name": "How many", "values": [3], "texts": ["3"]}
 
 
 def test_a_line_runs_by_the_day_or_the_week_from_its_monday(hub):
     _types(hub)
-    p1, _ = _patients(hub)
+    p1, _ = _customers(hub)
     # 2026-03-01 is a Sunday, so it is in the week of Monday 23 Feb; the 2nd and the 8th are one week
     for on, amount in (("2026-03-01", "1.00"), ("2026-03-02", "2.00"), ("2026-03-08", "4.00"), ("2026-03-10", "8.00")):
-        _sale(hub, memo="s", patient=p1, amount=amount, placed_on=on)
-    _sale(hub, memo="s", patient=p1, amount="16.00", placed_on="2026-03-10")
-    week = _show(hub, "dr-amara", kind="line", measure="sum(amount)", x="placed_on:week")["line"]
+        _sale(hub, memo="s", customer=p1, amount=amount, placed_on=on)
+    _sale(hub, memo="s", customer=p1, amount="16.00", placed_on="2026-03-10")
+    week = _show(hub, "amara", kind="line", measure="sum(amount)", x="placed_on:week")["line"]
     assert week["keys"] == ["2026-02-23", "2026-03-02", "2026-03-09"]
     assert week["x"] == ["Week of 23 Feb 2026", "Week of 2 Mar 2026", "Week of 9 Mar 2026"]
     assert week["series"][0]["values"] == [Decimal("1.00"), Decimal("6.00"), Decimal("24.00")]
-    day = _show(hub, "dr-amara", kind="line", measure="sum(amount)", x="placed_on:day")["line"]
+    day = _show(hub, "amara", kind="line", measure="sum(amount)", x="placed_on:day")["line"]
     assert day["x"][:3] == ["1 Mar 2026", "2 Mar 2026", "3 Mar 2026"] and len(day["x"]) == 10  # the empty days too
     assert day["series"][0]["values"][0] == Decimal("1.00") and day["series"][0]["values"][2] == Decimal("0.00")
     assert day["series"][0]["values"][-1] == Decimal("24.00")
     # a chart groups by them too, in time order
-    chart = _show(hub, "dr-amara", kind="chart", group_by="placed_on:week")["counts"]
+    chart = _show(hub, "amara", kind="chart", group_by="placed_on:week")["counts"]
     assert chart == {"Week of 23 Feb 2026": 1, "Week of 2 Mar 2026": 2, "Week of 9 Mar 2026": 2}
     assert not _problems(hub, kind="line", x="placed_on:day") and not _problems(hub, kind="line", x="placed_on:week")
     assert any("a date or time is grouped by :day, :week, :month, :quarter or :year" in p
@@ -390,10 +390,10 @@ def test_days_and_weeks_run_from_the_first_to_the_last(unit, keys, labels):
 
 def test_a_line_draws_eight_series_at_most_the_rest_as_other(hub):
     _types(hub)
-    p1, _ = _patients(hub)
+    p1, _ = _customers(hub)
     for i in range(10):
-        _sale(hub, memo=f"s{i}", patient=p1, channel=f"c{i}", amount=f"{i + 1}.00", placed_on="2026-01-10")
-    series = _show(hub, "dr-amara", kind="line", measure="sum(amount)", x="placed_on:month",
+        _sale(hub, memo=f"s{i}", customer=p1, channel=f"c{i}", amount=f"{i + 1}.00", placed_on="2026-01-10")
+    series = _show(hub, "amara", kind="line", measure="sum(amount)", x="placed_on:month",
                    series="channel")["line"]["series"]
     assert [s["name"] for s in series] == ["c9", "c8", "c7", "c6", "c5", "c4", "c3", "Other"]
     assert series[-1]["values"] == [Decimal("6.00")] and series[0]["values"] == [Decimal("10.00")]
@@ -420,36 +420,36 @@ def test_a_line_chart_is_drawn_with_its_numbers_in_a_table():
 # ---------------------------------------------------------------------------------------------- sign-offs
 def test_the_sign_offs_are_listed_counted_and_drawn(hub):
     _types(hub)
-    p1, _ = _patients(hub)
-    a, b = _sale(hub, memo="a", patient=p1), _sale(hub, memo="b", patient=p1)
-    hub.sign_record(M(hub, "dr-amara"), a, "checked")
-    hub.sign_record(M(hub, "dr-amara"), b, "checked")
-    hub.sign_record(M(hub, "dr-liam"), b, "seen")
-    table = _show(hub, "dr-amara", kind="table", source="signatures", type="Sale",
+    p1, _ = _customers(hub)
+    a, b = _sale(hub, memo="a", customer=p1), _sale(hub, memo="b", customer=p1)
+    hub.sign_record(M(hub, "amara"), a, "checked")
+    hub.sign_record(M(hub, "amara"), b, "checked")
+    hub.sign_record(M(hub, "liam"), b, "seen")
+    table = _show(hub, "amara", kind="table", source="signatures", type="Sale",
                   columns=["by", "meaning", "record", "current"])
     assert [(r["by"], r["meaning"], r["current"]) for r in table["rows"]] == [
-        ("dr-liam", "seen", True), ("dr-amara", "checked", True), ("dr-amara", "checked", True)]
-    hub.update_record(M(hub, "dr-amara"), b, {"memo": "b, changed"})
-    table = _show(hub, "dr-amara", kind="table", source="signatures", type="Sale", columns=["by", "current"])
+        ("liam", "seen", True), ("amara", "checked", True), ("amara", "checked", True)]
+    hub.update_record(M(hub, "amara"), b, {"memo": "b, changed"})
+    table = _show(hub, "amara", kind="table", source="signatures", type="Sale", columns=["by", "current"])
     assert {(r["record"], r["by"]): r["current"] for r in table["rows"]} == {
-        (b, "dr-liam"): False, (b, "dr-amara"): False, (a, "dr-amara"): True}
+        (b, "liam"): False, (b, "amara"): False, (a, "amara"): True}
     # one no longer current says which version was signed and what changed after it, as the record's page does
     said = {(r["record"], r["by"]): table["value"](r, "current") for r in table["rows"]}
-    assert said[(a, "dr-amara")] == "Yes" and said[(b, "dr-liam")] == "No: signed version 1, before Memo changed"
-    chart =_show(hub, "dr-amara", kind="chart", source="signatures", type="Sale", group_by="by")
-    assert chart["computed"] and chart["counts"] == {"Dr. Amara Okafor": 2, "Dr. Liam Fraser": 1}
-    line = _show(hub, "dr-amara", kind="line", source="signatures", type="Sale", x="at:month")["line"]
+    assert said[(a, "amara")] == "Yes" and said[(b, "liam")] == "No: signed version 1, before Memo changed"
+    chart =_show(hub, "amara", kind="chart", source="signatures", type="Sale", group_by="by")
+    assert chart["computed"] and chart["counts"] == {"Amara Okafor": 2, "Liam Fraser": 1}
+    line = _show(hub, "amara", kind="line", source="signatures", type="Sale", x="at:month")["line"]
     assert len(line["x"]) == 1 and line["series"][0]["values"] == [3]
     assert any("measure reads the fields of records" in p
                for p in _problems(hub, kind="count", source="signatures", type="Sale", measure="sum(version)"))
     # a record it now links to is named by its key
     c = _sale(hub, memo="c")
-    hub.sign_record(M(hub, "dr-amara"), c, "checked")
-    hub.update_record(M(hub, "dr-amara"), c, {"patient": {"reference": p1}})
-    sig = hub.signatures(M(hub, "dr-amara"), c)[0]
+    hub.sign_record(M(hub, "amara"), c, "checked")
+    hub.update_record(M(hub, "amara"), c, {"customer": {"reference": p1}})
+    sig = hub.signatures(M(hub, "amara"), c)[0]
     key = hub.key_of(p1)
-    assert hub.signed_covers(M(hub, "dr-amara"), c, sig) == (
-        f"Signed version 1, before {key} was linked" if key else "Signed version 1, before Patient changed")
+    assert hub.signed_covers(M(hub, "amara"), c, sig) == (
+        f"Signed version 1, before {key} was linked" if key else "Signed version 1, before Customer changed")
 
 
 # ---------------------------------------------------------------------------------------------- what a view may say
@@ -487,22 +487,22 @@ def test_a_widget_counts_a_tables_rows_and_nets_two_of_its_columns(hub):
     _books(hub)
     rows = dict(type="Entry", rows="lines")
     net = "sum(lines.*.amount_in - lines.*.amount_out)"
-    assert _show(hub, "dr-amara", kind="count", **rows)["number"] == 7
-    assert _show(hub, "dr-amara", kind="count", type="Entry")["total"] == 3  # without rows: the records
-    w = _show(hub, "dr-amara", kind="chart", group_by="lines.*.account", measure=net, **rows)
+    assert _show(hub, "amara", kind="count", **rows)["number"] == 7
+    assert _show(hub, "amara", kind="count", type="Entry")["total"] == 3  # without rows: the records
+    w = _show(hub, "amara", kind="chart", group_by="lines.*.account", measure=net, **rows)
     assert w["counts"] == {CASH: Decimal("11.50"), SALES: Decimal("-11.50")} and w["aside"] is None
     assert w["texts"][CASH] == "11.50 CAD" and w["total"] == 7
-    by_region = _show(hub, "dr-amara", kind="chart", group_by="lines.*.account.region", measure=net, **rows)
+    by_region = _show(hub, "amara", kind="chart", group_by="lines.*.account.region", measure=net, **rows)
     assert by_region["counts"] == {"East": Decimal("11.50"), "West": Decimal("-11.50")}
-    assert _show(hub, "dr-amara", kind="count", measure=net, **rows)["number"] == Decimal("0.00")  # it balances
-    assert _show(hub, "dr-amara", kind="count", measure="sum(lines.*.amount_in)", where="record.on >= '2026-02-01'",
+    assert _show(hub, "amara", kind="count", measure=net, **rows)["number"] == Decimal("0.00")  # it balances
+    assert _show(hub, "amara", kind="count", measure="sum(lines.*.amount_in)", where="record.on >= '2026-02-01'",
                  **rows)["number"] == Decimal("1.00")
-    assert _show(hub, "dr-amara", kind="count", where="it.note == 'fix'", **rows)["number"] == 1
-    assert _show(hub, "dr-amara", kind="count", where="it.amount_out > 1 and record.memo == 'first'",
+    assert _show(hub, "amara", kind="count", where="it.note == 'fix'", **rows)["number"] == 1
+    assert _show(hub, "amara", kind="count", where="it.amount_out > 1 and record.memo == 'first'",
                  **rows)["number"] == 1
-    assert _show(hub, "dr-amara", kind="count", measure="avg(lines.*.amount_in)", **rows)["number"] == \
+    assert _show(hub, "amara", kind="count", measure="avg(lines.*.amount_in)", **rows)["number"] == \
         Decimal("4.50")  # of the three rows with an amount in
-    line = _show(hub, "dr-amara", kind="line", x="on:month", series="lines.*.account", measure=net, **rows)["line"]
+    line = _show(hub, "amara", kind="line", x="on:month", series="lines.*.account", measure=net, **rows)["line"]
     assert line["x"] == ["Jan 2026", "Feb 2026"]
     assert {s["name"]: s["values"] for s in line["series"]} == {
         CASH: [Decimal("12.50"), Decimal("-1.00")], SALES: [Decimal("-12.50"), Decimal("1.00")]}
@@ -513,7 +513,7 @@ def test_a_widget_counts_a_tables_rows_and_nets_two_of_its_columns(hub):
     today = hub.engine.now().date().isoformat()
 
     def pipe(**kw):
-        return vq.Pipeline(hub, M(hub, "dr-amara"), rt, today=today, rows=cols["rows"]).build(cols, None, **kw)
+        return vq.Pipeline(hub, M(hub, "amara"), rt, today=today, rows=cols["rows"]).build(cols, None, **kw)
     each = list(hub.db.records.aggregate(pipe(group=False)))
     assert len(each) == 7 and all(set(r) == {"g", "s", "x", "m", "h"} for r in each)
     assert _norm(vq.group_rows(each)) == _norm(list(hub.db.records.aggregate(pipe())))
@@ -521,16 +521,16 @@ def test_a_widget_counts_a_tables_rows_and_nets_two_of_its_columns(hub):
 
 def test_the_rows_of_a_record_withheld_are_not_counted_and_the_widget_says_so(hub):
     p1, _, cash, sales = _books(hub)
-    _lockbox(hub, p1, withhold_classes=["clinic-clinical"], allow_members=[{"reference": "Practitioner/dr-amara"}])
+    _lockbox(hub, p1, withhold_classes=["workshop-service"], allow_members=[{"reference": "Practitioner/amara"}])
     rows = dict(type="Entry", rows="lines", measure="sum(lines.*.amount_in - lines.*.amount_out)")
-    assert _show(hub, "dr-amara", kind="count", **rows)["aside"] is None
+    assert _show(hub, "amara", kind="count", **rows)["aside"] is None
     noor = _show(hub, "noor", kind="chart", group_by="lines.*.account", **rows)  # she reads no accounts: their ids
     assert noor["counts"] == {cash: Decimal("1.50"), sales: Decimal("-1.50")} and noor["total"] == 5
     assert noor["aside"] == "1 record withheld from you at its subject's request is not counted"
     # what the condition reads of a withheld record is not shown either: it is still said, not counted
-    assert _show(hub, "dr-liam", kind="count", where="record.memo == 'first'", **rows)["number"] == Decimal("0.00")
+    assert _show(hub, "liam", kind="count", where="record.memo == 'first'", **rows)["number"] == Decimal("0.00")
     assert _show(hub, "noor", kind="chart", group_by="lines.*.account.region", **rows)["note"] == \
-        "needs access to clinic-billing records"
+        "needs access to workshop-billing records"
 
 
 def test_a_widget_over_rows_says_what_it_cannot_count(hub):
@@ -573,9 +573,9 @@ group_by = "lines.*.account"
 
 
 # ---------------------------------------------------------------------------------------------- one record, a period
-BOOKS_OF = '''id = "patient-books"
+BOOKS_OF = '''id = "customer-books"
 title = "Books"
-of = "Patient"
+of = "Customer"
 period = true
 
 [[widget]]
@@ -611,13 +611,13 @@ type = "Entry"
 HOUSEHOLD = '''id = "Household"
 extends = "Subject"
 key = "HHX"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 [[field]]
 name = "name"
 '''
 NOTE = '''id = "Note"
 key = "NTX"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 [[field]]
 name = "text"
 [[field]]
@@ -643,13 +643,13 @@ group_by = "text"
 
 def test_a_view_of_one_record_counts_what_is_about_it_over_its_period(hub):
     p1, p2, cash, sales = _books(hub)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     feb = [e for e in hub.search_records(amara, "Entry", limit=None) if e["on"] == "2026-02-03"][0]
     jan = [e for e in hub.search_records(amara, "Entry", limit=None) if e["on"] == "2026-01-05"][0]
     hub.sign_record(amara, f"Entry/{feb['id']}", "checked")
     hub.sign_record(amara, f"Entry/{jan['id']}", "checked")
     v = viewmod.parse(BOOKS_OF, hub)
-    assert (v.of, v.period, v.nav) == ("Patient", True, False)  # it opens on a patient, in no sidebar
+    assert (v.of, v.period, v.nav) == ("Customer", True, False)  # it opens on a customer, in no sidebar
     ctx = viewmod.context(hub, amara, v, p2, "2026-02-01", "2026-02-28")
     assert ctx["period"] == {"from": "2026-02-01", "through": "2026-02-28", "before": "2026-01-31"}
     bal, before, entries, signed = viewmod.compute(hub, amara, v, ctx)
@@ -672,10 +672,10 @@ def test_a_view_of_one_record_counts_what_is_about_it_over_its_period(hub):
     listed, counted = viewmod.compute(hub, amara, notes, ctx)
     assert listed["total"] == 2 and counted["counts"] == {"a": 1, "b": 1}
     # opened for no record, each widget says to choose one; a record it is not of, or a day that is none, is refused
-    assert {w["note"] for w in viewmod.compute(hub, amara, v)} == {"it is of one patient: open it from that "
-                                                                  "patient's page"}
-    for of, a, b, says in [(cash, None, None, "this view is of one patient, and"),
-                           ("Patient/nobody", None, None, "there is no Patient/nobody"),
+    assert {w["note"] for w in viewmod.compute(hub, amara, v)} == {"it is of one customer: open it from that "
+                                                                  "customer's page"}
+    for of, a, b, says in [(cash, None, None, "this view is of one customer, and"),
+                           ("Customer/nobody", None, None, "there is no Customer/nobody"),
                            (p1, "2026-02-30", None, "a period's days are dates"),
                            (p1, "2026-03-01", "2026-02-01", "a period runs from a day to one on or after it")]:
         with pytest.raises(ValueError, match=says):
@@ -690,18 +690,18 @@ def test_a_view_of_one_record_says_what_it_cannot_show(hub):
     head = 'id = "x"\ntitle = "X"\n'
     entry = '\n[[widget]]\nkind = "count"\ntype = "Entry"\n'
     cases = [
-        (head + 'of = "Patient"\nnav = true\n' + entry, "nav: a view of one record opens on that record's page"),
-        (head + 'of = "Patient"\n\n[[widget]]\nkind = "count"\nsource = "items"\n',
-         "a view of one Patient shows records and sign-offs about it, not work items or runs"),
+        (head + 'of = "Customer"\nnav = true\n' + entry, "nav: a view of one record opens on that record's page"),
+        (head + 'of = "Customer"\n\n[[widget]]\nkind = "count"\nsource = "items"\n',
+         "a view of one Customer shows records and sign-offs about it, not work items or runs"),
         (head + entry + 'where = "of.name == record.memo"\n',
          "of is the record a view is of, and this view is of none"),
         (head + entry + 'where = "record.on >= period.from"\n', "period is the view's period, and this view has none"),
         (head + 'period = true\n' + entry + 'where = "record.on >= period.start"\n',
          "a period is read as period.from, period.through or period.before"),
-        (head + 'of = "Account"\n' + entry, "of: a view is of a record work is about (Patient); Account is not "
+        (head + 'of = "Account"\n' + entry, "of: a view is of a record work is about (Customer); Account is not "
                                             "one"),
         (head + 'of = "Nothing"\n' + entry, "of: there is no record type 'Nothing'"),
-        (head + 'of = "Patient"\n' + entry + 'measure = "sum(qty)"\nwhere = "of"\n',
+        (head + 'of = "Customer"\n' + entry + 'measure = "sum(qty)"\nwhere = "of"\n',
          "compares of's fields with values, not of itself"),
         (head + 'period = "yes"\n' + entry, "period: true or false"),
     ]
@@ -747,13 +747,13 @@ where = "record.channel == 'web'"
 
 def _quick_sales(hub):
     _types(hub)
-    p1, _ = _patients(hub)
+    p1, _ = _customers(hub)
     for memo, status, qty, channel in [("a", "won", 5, "web"), ("b", "won", 1, "phone"), ("c", "lost", 4, "web"),
                                        ("d", "open", 9, "phone"), ("e", "won", 3, "void")]:
-        _sale(hub, patient=p1, memo=memo, status=status, qty=qty, channel=channel)
+        _sale(hub, customer=p1, memo=memo, status=status, qty=qty, channel=channel)
 
 
-def _board(hub, quick=None, who="dr-amara"):
+def _board(hub, quick=None, who="amara"):
     v = viewmod.parse(QUICK, hub)
     w = viewmod.compute(hub, M(hub, who), v, quick=quick)[0]
     return sorted(r["memo"] for rows in w["groups"].values() for r in rows), w
@@ -774,18 +774,18 @@ def test_a_board_s_quick_filters_each_keep_what_their_condition_holds_and_togeth
 
 def test_a_board_s_quick_filters_still_show_only_what_the_reader_may_read(hub):
     _types(hub)
-    p1, p2 = _patients(hub)
-    _lockbox(hub, p1, withhold_classes=["clinic-clinical"], allow_members=[{"reference": "Practitioner/dr-amara"}])
-    _sale(hub, memo="hers", patient=p1, status="won", qty=5)
-    _sale(hub, memo="his", patient=p2, status="won", qty=5)
+    p1, p2 = _customers(hub)
+    _lockbox(hub, p1, withhold_classes=["workshop-service"], allow_members=[{"reference": "Practitioner/amara"}])
+    _sale(hub, memo="hers", customer=p1, status="won", qty=5)
+    _sale(hub, memo="his", customer=p2, status="won", qty=5)
     assert _board(hub, {1: [0]})[0] == ["hers", "his"]
-    assert _board(hub, {1: [0, 1]}, who="dr-liam")[0] == ["his"]  # a chip does not bring back what is withheld
+    assert _board(hub, {1: [0, 1]}, who="liam")[0] == ["his"]  # a chip does not bring back what is withheld
 
 
 def test_the_chips_switched_on_are_in_the_address_and_each_chip_toggles_its_own(hub):
     from nova.web.server import App
     _quick_sales(hub)
-    app, amara = App(hub, dev=False), M(hub, "dr-amara")
+    app, amara = App(hub, dev=False), M(hub, "amara")
     v = viewmod.parse(QUICK, hub)
 
     def page(query):

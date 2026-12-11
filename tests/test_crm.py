@@ -1,4 +1,4 @@
-"""The relationships module (CRM), installed in an organization that is not a clinic: the consulting office of
+"""The relationships module (CRM), installed in a consulting office: the one of
 tests/packs/office (and, for what a won enquiry opens, tests/packs/crm-office). Organisations and contacts, their interactions, enquiries, follow-ups and consent (CASL)."""
 
 import json

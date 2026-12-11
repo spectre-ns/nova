@@ -4,7 +4,7 @@
     "order and the one it replaces is marked completed; declined, or a visit booked instead, it is cancelled.",
     "A reorder request (a proposal, made as a draft) is walked by its own workflow from asked for to ordered or closed:",
     "the request made, from the portal, the supplier or a person at the desk, is this record, and its status is where the",
-    "work is (preparing, deciding, issuing, not-on-history, writing, signing: stops of the reorder that FHIR's status has no",
+    "work is (preparing, deciding, issuing, not-on-history, writing, signing: stops of the reorder that the stored status has no",
     "code for, kept here as a visit keeps its own). A parts order a technician writes by hand (an order, not a proposal)",
     "starts no workflow: it is issued (made active) only by a technician's signature, \"I order this part as",
     "written\", with its directions and quantity."

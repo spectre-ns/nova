@@ -17,7 +17,7 @@ from nova.web.server import App, make_handler
 
 
 def install_dms(hub):
-    hub.approve_module_code(M(hub, "dr-amara"), "dms")
+    hub.approve_module_code(M(hub, "amara"), "dms")
     hub.install_module(M(hub, "rana"), "dms")
 
 
@@ -28,7 +28,7 @@ def enable(hub, sid, *, roles=None, members=(), clients=()):
     mcp.ask_access(hub, M(hub, "rana"), sid, roles=roles, members=members, clients=clients, reason="test",
                    acknowledged=True)
     if mcp.request_of(hub, sid):
-        mcp.approve_access(hub, M(hub, "dr-amara"), sid)
+        mcp.approve_access(hub, M(hub, "amara"), sid)
 
 
 def token(hub, mid, servers=("core", "organization"), *, client="test client", runs_in=None, on=True):
@@ -140,35 +140,35 @@ def test_a_disabled_or_missing_module_server_is_404(hub, server):
 # ------------------------------------------------------------------ off by default, who may connect, residency
 def test_every_server_is_off_until_two_policy_owners_switch_it_on(hub, server):
     assert not [s for s in mcp.servers(hub) if s["enabled"]]
-    rana, amara, jo = M(hub, "rana"), M(hub, "dr-amara"), M(hub, "jo")
+    rana, amara, jo = M(hub, "rana"), M(hub, "amara"), M(hub, "jo")
     with pytest.raises(Exception):  # nobody may connect: no token for it either
         token(hub, "jo", ["organization"], on=False)
     plain = hub.issue_token(jo, "jo", "api")
     assert rpc(server, "organization", plain, "ping")[0] == 404  # off: as if it were not there
     with pytest.raises(Exception):
-        mcp.ask_access(hub, jo, "organization", roles=["clinic-front-desk"], reason="x", acknowledged=True)  # not a policy owner
+        mcp.ask_access(hub, jo, "organization", roles=["workshop-front-desk"], reason="x", acknowledged=True)  # not a policy owner
     with pytest.raises(Exception):  # the residency acknowledgement is required
-        mcp.ask_access(hub, rana, "organization", roles=["clinic-front-desk"], reason="x")
-    out = mcp.ask_access(hub, rana, "organization", roles=["clinic-front-desk", "clinic-nurse"], reason="scheduling", acknowledged=True)
+        mcp.ask_access(hub, rana, "organization", roles=["workshop-front-desk"], reason="x")
+    out = mcp.ask_access(hub, rana, "organization", roles=["workshop-front-desk", "workshop-assistant"], reason="scheduling", acknowledged=True)
     assert out["waiting"] and not mcp.server(hub, "organization")
     with pytest.raises(Exception):
         mcp.approve_access(hub, rana, "organization")  # not the one who asked
     mcp.approve_access(hub, amara, "organization")
     s = mcp.server(hub, "organization")
-    assert s["policy"]["roles"] == ["clinic-front-desk", "clinic-nurse"] and s["policy"]["approved_by"] == "dr-amara"
+    assert s["policy"]["roles"] == ["workshop-front-desk", "workshop-assistant"] and s["policy"]["approved_by"] == "amara"
     ev = next(e for e in hub.track.list(limit=500) if e["action"] == "mcp.enabled")
-    assert ev["actor"] == "dr-amara" and ev["data"]["residency"] == mcp.residency(hub)
+    assert ev["actor"] == "amara" and ev["data"]["residency"] == mcp.residency(hub)
     assert hub.track.trusted(ev)
     # narrowing applies at once; widening waits again
-    mcp.ask_access(hub, rana, "organization", roles=["clinic-front-desk"], reason="front desk only", acknowledged=True)
-    assert mcp.server(hub, "organization")["policy"]["roles"] == ["clinic-front-desk"] and not mcp.request_of(hub, "organization")
-    mcp.ask_access(hub, rana, "organization", roles=["clinic-front-desk"], members=["noor"], reason="noor too", acknowledged=True)
+    mcp.ask_access(hub, rana, "organization", roles=["workshop-front-desk"], reason="front desk only", acknowledged=True)
+    assert mcp.server(hub, "organization")["policy"]["roles"] == ["workshop-front-desk"] and not mcp.request_of(hub, "organization")
+    mcp.ask_access(hub, rana, "organization", roles=["workshop-front-desk"], members=["noor"], reason="noor too", acknowledged=True)
     assert mcp.server(hub, "organization")["policy"]["members"] == [] and mcp.request_of(hub, "organization")
 
 
 def test_an_mcp_token_opens_only_its_servers_for_allowed_members(hub, server):
-    enable(hub, "organization", roles=["clinic-front-desk", "clinic-physician"])
-    enable(hub, "core", roles=["clinic-front-desk"])
+    enable(hub, "organization", roles=["workshop-front-desk", "workshop-technician"])
+    enable(hub, "core", roles=["workshop-front-desk"])
     tok = token(hub, "jo", ["organization"], on=False)
     assert rpc(server, "organization", tok, "ping")[0] == 200
     assert rpc(server, "core", tok, "ping")[0] == 403  # on, but not this token's server
@@ -176,9 +176,9 @@ def test_an_mcp_token_opens_only_its_servers_for_allowed_members(hub, server):
     assert rpc(server, "organization", api, "ping")[0] == 403  # an API token is not for MCP
     assert hub.authenticate(api)["id"] == "jo" and hub.authenticate(tok) is None  # nor an MCP token for the API
     with pytest.raises(Exception):
-        token(hub, "noor", ["organization"], on=False)  # a nurse is not let in
+        token(hub, "noor", ["organization"], on=False)  # an assistant is not let in
     # a member let in and later left out is refused on the next message, and the refusal is on the track
-    mcp.ask_access(hub, M(hub, "rana"), "organization", roles=["clinic-physician"], reason="doctors only", acknowledged=True)
+    mcp.ask_access(hub, M(hub, "rana"), "organization", roles=["workshop-technician"], reason="doctors only", acknowledged=True)
     assert rpc(server, "organization", tok, "ping")[0] == 403
     ref = [e for e in hub.track.list(limit=500) if e["action"] == "mcp.refused"]
     assert ref and ref[0]["data"]["stage"] == "connect" and ref[0]["data"]["client"]["name"] == "test client"
@@ -196,7 +196,7 @@ def test_a_client_outside_the_residency_is_refused_unless_attested(hub, server):
                    clients=[{"name": "Cloud chat", "runs_in": "Elsewhere"}], reason="vendor agreement",
                    acknowledged=True)
     assert mcp.request_of(hub, "organization")  # attesting a client widens: a second policy owner approves
-    mcp.approve_access(hub, M(hub, "dr-amara"), "organization")
+    mcp.approve_access(hub, M(hub, "amara"), "organization")
     tok = token(hub, "jo", ["organization"], client="Cloud chat", runs_in="Elsewhere")
     assert rpc(server, "organization", tok, "ping")[0] == 200
     issued = next(e for e in hub.track.list(limit=500) if e["action"] == "credential.issued"
@@ -209,44 +209,44 @@ def test_a_client_outside_the_residency_is_refused_unless_attested(hub, server):
 
 
 def test_connections_and_calls_are_on_the_track_with_the_client(hub, server):
-    tok = token(hub, "jo", ["clinic"])
-    _, h, _ = rpc(server, "clinic", tok, "initialize",
+    tok = token(hub, "jo", ["organization"])
+    _, h, _ = rpc(server, "organization", tok, "initialize",
                   {"protocolVersion": "2025-06-18", "clientInfo": {"name": "Desk app", "version": "2.1"}})
     sess = {"Mcp-Session-Id": h["Mcp-Session-Id"]}
-    _, _, body = rpc(server, "clinic", tok, "tools/call", {"name": "search_patient", "arguments": {}}, headers=sess)
+    _, _, body = rpc(server, "organization", tok, "tools/call", {"name": "search_customer", "arguments": {}}, headers=sess)
     found = json.loads(body)["result"]["structuredContent"]["records"]
     assert found
     evs = hub.track.list(limit=5000)
     conn = next(e for e in evs if e["action"] == "mcp.connected")
     assert conn["actor"] == "jo" and conn["data"]["client_info"] == {"name": "Desk app", "version": "2.1"}
     assert conn["data"]["client"] == {"name": "test client", "runs_in": mcp.residency(hub)}
-    called = next(e for e in evs if e["action"] == "mcp.called" and e["data"]["tool"] == "search_patient")
+    called = next(e for e in evs if e["action"] == "mcp.called" and e["data"]["tool"] == "search_customer")
     assert called["data"]["client_info"]["name"] == "Desk app" and called["data"]["credential"]
-    # the search is on each listed patient's access report, as a list page's is
+    # the search is on each listed customer's access report, as a list page's is
     listed = next(e for e in evs if e["action"] == "records.listed" and e["actor"] == "jo")
-    assert listed["data"]["how"] == "mcp" and listed["subject"] == "records:Patient"
+    assert listed["data"]["how"] == "mcp" and listed["subject"] == "records:Customer"
     assert {r["ref"] for r in found} <= set(listed["data"]["refs"])
     pid = found[0]["ref"]
     rows = [r for r in hub.access_report(M(hub, "rana"), pid) if r["who"] == "jo"]
     assert any("mcp" in r["how"] for r in rows)
     # opening one is a view of its own
-    rpc(server, "clinic", tok, "tools/call", {"name": "read_patient", "arguments": {"id": pid.split("/")[1]}},
+    rpc(server, "organization", tok, "tools/call", {"name": "read_customer", "arguments": {"id": pid.split("/")[1]}},
         headers=sess)
     assert any(e["action"] == "record.viewed" and e["subject"] == pid and e["actor"] == "jo"
                for e in hub.track.list(limit=5000))
 
 
 def test_the_tool_list_is_made_once_per_message(hub, server, monkeypatch):
-    tok = token(hub, "jo", ["clinic"])
-    _, h, _ = rpc(server, "clinic", tok, "initialize", {"protocolVersion": "2025-06-18"})
+    tok = token(hub, "jo", ["organization"])
+    _, h, _ = rpc(server, "organization", tok, "initialize", {"protocolVersion": "2025-06-18"})
     sess = {"Mcp-Session-Id": h["Mcp-Session-Id"]}
     made = []
     real = mcp.tools
     monkeypatch.setattr(mcp, "tools", lambda *a, **k: made.append(1) or real(*a, **k))
-    rpc(server, "clinic", tok, "tools/call", {"name": "search_patient", "arguments": {}}, headers=sess)
+    rpc(server, "organization", tok, "tools/call", {"name": "search_customer", "arguments": {}}, headers=sess)
     assert len(made) == 1
     made.clear()
-    rpc(server, "clinic", tok, "tools/list", headers=sess)
+    rpc(server, "organization", tok, "tools/list", headers=sess)
     assert len(made) == 1
 
 
@@ -254,8 +254,8 @@ def test_the_tool_list_is_made_once_per_message(hub, server, monkeypatch):
 def test_every_installed_module_has_a_server_with_tools_from_its_definitions(hub):
     install_dms(hub)
     hub.set_roles(M(hub, "rana"), "jo", M(hub, "jo")["roles"] + ["document-author"])
-    hub.approve_roles(M(hub, "dr-amara"), "jo")  # documents are beyond the practice manager's own reach
-    assert [s["id"] for s in mcp.servers(hub)] == ["core", "organization", "clinic", "correspondence", "dms"]
+    hub.approve_roles(M(hub, "amara"), "jo")  # documents are beyond the workshop manager's own reach
+    assert [s["id"] for s in mcp.servers(hub)] == ["core", "organization", "correspondence", "dms"]
     jo = {t["name"]: t for t in mcp.tools(hub, "dms", M(hub, "jo"))}
     assert {"search_document", "read_document", "create_document", "update_document", "move_document",
             "view_dms_documents"} <= set(jo)
@@ -267,56 +267,56 @@ def test_every_installed_module_has_a_server_with_tools_from_its_definitions(hub
     assert "review" in move and "released" not in move  # only the review workflow approves
     assert jo["search_document"]["annotations"]["readOnlyHint"] is True
     assert jo["move_document"]["annotations"]["destructiveHint"] is True
-    # what the clinic's types say, on the clinic server, and nothing of another module's
-    assert "search_patient" in names(hub, "clinic", "jo") and "search_document" not in names(hub, "clinic", "jo")
+    # what the workshop's own types say, on the organization's server, and nothing of a module's
+    assert "search_customer" in names(hub, "organization", "jo") and "search_document" not in names(hub, "organization", "jo")
     # references are Type/id strings; choices are enums
-    appt = {t["name"]: t for t in mcp.tools(hub, "clinic", M(hub, "jo"))}["create_encounter"]["inputSchema"]
-    assert "reasonCode" not in appt["properties"]  # a visit's reason is clinical: not the front desk's to write
-    refs = [p for p in appt["properties"].values() if "pattern" in p and "Patient" in p["pattern"]]
-    every = [p for t in mcp.tools(hub, "clinic", M(hub, "jo")) if t["name"].startswith("create_")
+    appt = {t["name"]: t for t in mcp.tools(hub, "organization", M(hub, "jo"))}["create_encounter"]["inputSchema"]
+    assert "reasonCode" not in appt["properties"]  # a visit's reason is service: not the front desk's to write
+    refs = [p for p in appt["properties"].values() if "pattern" in p and "Customer" in p["pattern"]]
+    every = [p for t in mcp.tools(hub, "organization", M(hub, "jo")) if t["name"].startswith("create_")
              for p in t["inputSchema"]["properties"].values()]
     assert refs and any("enum" in p or "enum" in p.get("items", {}) for p in every)
 
 
 def test_the_tool_list_is_filtered_to_the_member(hub):
-    jo, agent = names(hub, "clinic", "jo"), names(hub, "clinic", "intake-agent")
-    assert "create_patient" in jo and "create_patient" not in agent
-    assert "start_clinic_new_patient_intake" in jo
-    assert "search_claim" not in names(hub, "clinic", "jo")  # billing data: not the front desk's
+    jo, agent = names(hub, "organization", "jo"), names(hub, "organization", "intake-agent")
+    assert "create_customer" in jo and "create_customer" not in agent
+    assert "start_workshop_new_customer_intake" in jo
+    assert "search_claim" not in names(hub, "organization", "jo")  # billing data: not the front desk's
     assert "propose_decision" in names(hub, "core", "intake-agent") and "propose_decision" not in names(hub, "core", "jo")
-    every = {n for sid in ("core", "organization", "clinic") for m in ("rana", "jo", "intake-agent", "dr-amara")
+    every = {n for sid in ("core", "organization") for m in ("rana", "jo", "intake-agent", "amara")
              for n in names(hub, sid, m)}
     assert not [n for n in every if n.startswith(("sign", "approve", "decide"))]
 
 
 def test_an_approved_definition_change_changes_the_tools(hub, server):
-    tok = token(hub, "jo", ("core", "clinic"))
-    _, h, _ = rpc(server, "clinic", tok, "initialize", {"protocolVersion": "2025-06-18"})
+    tok = token(hub, "jo", ("core", "organization"))
+    _, h, _ = rpc(server, "organization", tok, "initialize", {"protocolVersion": "2025-06-18"})
     sess = {"Mcp-Session-Id": h["Mcp-Session-Id"]}
-    _, _, body = rpc(server, "clinic", tok, "tools/list", headers=sess)
+    _, _, body = rpc(server, "organization", tok, "tools/list", headers=sess)
     before = {t["name"]: t for t in json.loads(body)["result"]["tools"]}
     assert "plan_code" not in before["create_coverage"]["inputSchema"]["properties"]
     data = remarks.raw(hub.record_type("Coverage").source)
     data["field"].append({"name": "plan_code", "label": "Plan code"})
     src = remarks.dumps(data)
     p = hub.propose("type", M(hub, "scribe-agent"), src, "add a plan code")
-    assert "plan_code" not in mcp.tools(hub, "clinic", M(hub, "jo"))[0]["inputSchema"]["properties"]  # proposed only
-    st, _, body = rpc(server, "clinic", tok, "ping", headers=sess)
+    assert "plan_code" not in mcp.tools(hub, "organization", M(hub, "jo"))[0]["inputSchema"]["properties"]  # proposed only
+    st, _, body = rpc(server, "organization", tok, "ping", headers=sess)
     assert "list_changed" not in body
     hub.approve(M(hub, "rana"), "type", "Coverage", p["version"])
-    st, h2, body = rpc(server, "clinic", tok, "ping", headers=sess)
+    st, h2, body = rpc(server, "organization", tok, "ping", headers=sess)
     assert h2["Content-Type"].startswith("text/event-stream") and "notifications/tools/list_changed" in body
-    _, _, body = rpc(server, "clinic", tok, "tools/list", headers=sess)
+    _, _, body = rpc(server, "organization", tok, "tools/list", headers=sess)
     after = {t["name"]: t for t in json.loads(body)["result"]["tools"]}
     assert "plan_code" in after["create_coverage"]["inputSchema"]["properties"]
-    assert "list_changed" not in rpc(server, "clinic", tok, "ping", headers=sess)[2]  # told once
+    assert "list_changed" not in rpc(server, "organization", tok, "ping", headers=sess)[2]  # told once
 
 
 # ------------------------------------------------------------------ calls go through the hub
 def test_create_search_and_move_go_through_the_hub_and_are_logged(hub, server):
     install_dms(hub)
     hub.set_roles(M(hub, "rana"), "jo", M(hub, "jo")["roles"] + ["document-author"])
-    hub.approve_roles(M(hub, "dr-amara"), "jo")  # documents are beyond the practice manager's own reach
+    hub.approve_roles(M(hub, "amara"), "jo")  # documents are beyond the workshop manager's own reach
     out = call(hub, "dms", "jo", "create_document", {"title": "Hand hygiene", "number": "SOP-001", "owned_by": a_document_space(hub)})
     assert not out["isError"], out
     ref = out["structuredContent"]["ref"]
@@ -351,15 +351,15 @@ def test_create_search_and_move_go_through_the_hub_and_are_logged(hub, server):
 
 
 def test_unreadable_records_are_refused(hub):
-    pat = hub.records.search("Patient", limit=1)[0]
-    assert "read_claim" not in names(hub, "clinic", "scheduling-agent")  # not even listed
-    out = call(hub, "clinic", "scheduling-agent", "read_claim", {"id": "x"})
+    pat = hub.records.search("Customer", limit=1)[0]
+    assert "read_claim" not in names(hub, "organization", "scheduling-agent")  # not even listed
+    out = call(hub, "organization", "scheduling-agent", "read_claim", {"id": "x"})
     assert out["isError"] and out["structuredContent"]["error"] == "denied"
     claims = hub.records.search("Claim", limit=1)
     if claims:
-        out = call(hub, "clinic", "jo", "read_claim", {"id": claims[0]["id"]})
+        out = call(hub, "organization", "jo", "read_claim", {"id": claims[0]["id"]})
         assert out["isError"]
-    ok = call(hub, "clinic", "jo", "read_patient", {"id": pat["id"]})
+    ok = call(hub, "organization", "jo", "read_customer", {"id": pat["id"]})
     assert not ok["isError"]
     assert any(e["action"] == "mcp.refused" for e in hub.track.list(limit=5000))
 
@@ -379,8 +379,8 @@ def test_resources_are_types_and_documents_in_force(hub):
 def test_an_agent_cannot_sign_or_approve(hub):
     install_dms(hub)
     hub.set_roles(M(hub, "rana"), "jo", M(hub, "jo")["roles"] + ["document-author"])
-    hub.approve_roles(M(hub, "dr-amara"), "jo")  # documents are beyond the practice manager's own reach
-    for m in ("intake-agent", "scheduling-agent", "clinical-admin-agent"):
+    hub.approve_roles(M(hub, "amara"), "jo")  # documents are beyond the workshop manager's own reach
+    for m in ("intake-agent", "scheduling-agent", "service-admin-agent"):
         for sid in ("core", "organization", "dms"):
             assert not [n for n in names(hub, sid, m) if n.startswith(("sign", "approve", "decide"))]
     rt = hub.record_type("Document")
@@ -394,10 +394,10 @@ def test_an_agent_cannot_sign_or_approve(hub):
 
 GATE = '''id = "mcp-check"
 title = "MCP check"
-record = "Patient"
+record = "Customer"
 summary = "A low-risk check an agent may decide within its criteria."
 [trigger]
-starters = ["clinic-intake-coordinator"]
+starters = ["workshop-intake-coordinator"]
 [[input]]
 name = "kind"
 type = "string"
@@ -435,7 +435,7 @@ def test_an_agents_decision_is_only_a_proposal_its_sponsor_signs(hub):
     role, skill = agent["roles"][0], agent["profile"]["skills"][0]
     p = hub.propose_workflow(M(hub, "jo"), GATE % (role, skill), "a check")
     hub.approve_workflow(M(hub, "rana"), "mcp-check", p["version"])
-    pat = "Patient/" + hub.records.search("Patient", limit=1)[0]["id"]
+    pat = "Customer/" + hub.records.search("Customer", limit=1)[0]["id"]
     run = hub.engine.start(M(hub, "jo"), "mcp-check", record=pat, inputs={"kind": "routine"})
     iid = hub.db.items.find_one({"run_id": run["id"], "step_id": "check"})["id"]
     ctx = call(hub, "core", "intake-agent", "read_item", {"item": iid})
@@ -454,7 +454,7 @@ def test_the_mcp_core_names_no_module_or_organization(hub):
     import nova
     from nova import pack as packmod
     words = set(packmod.MODULES_DIR.glob("*/module.json"))
-    banned = {d.parent.name for d in words} | {"Document", "Patient", "clinic"}
+    banned = {d.parent.name for d in words} | {"Document", "Customer", "workshop"}
     root = Path(nova.__file__).parent
     for f in (root / "mcp.py", root / "mcp_bridge.py", root / "web" / "mcp_pages.py"):
         for node in ast.walk(ast.parse(f.read_text())):
@@ -465,23 +465,23 @@ def test_the_mcp_core_names_no_module_or_organization(hub):
 
 def test_a_call_the_hub_cannot_finish_is_an_error_to_the_agent_and_a_failure_on_the_track(hub, monkeypatch):
     from nova.store import Transient
-    pat = hub.records.search("Patient", limit=1)[0]
+    pat = hub.records.search("Customer", limit=1)[0]
 
     def broken(*a, **k):
         raise KeyError("a bug")
     monkeypatch.setattr(mcp, "_run", broken)
-    out = call(hub, "clinic", "jo", "read_patient", {"id": pat["id"]})
+    out = call(hub, "organization", "jo", "read_customer", {"id": pat["id"]})
     assert out["isError"] and out["structuredContent"]["error"] == "failed"
     assert "a bug" not in json.dumps(out)  # the detail goes to the log, not to the agent
     (failed,) = [e for e in hub.track.list(limit=5000) if e["action"] == "mcp.failed"]
     called = next(e for e in hub.track.list(limit=5000) if e["action"] == "mcp.called" and e["seq"] == failed["cause"])
-    assert failed["data"]["tool"] == "read_patient" and failed["data"]["error"] == "KeyError"
-    assert called["data"]["tool"] == "read_patient"
+    assert failed["data"]["tool"] == "read_customer" and failed["data"]["error"] == "KeyError"
+    assert called["data"]["tool"] == "read_customer"
 
     def busy(*a, **k):
         raise Transient("the database stayed busy")
     monkeypatch.setattr(mcp, "_run", busy)
-    out = call(hub, "clinic", "jo", "read_patient", {"id": pat["id"]})
+    out = call(hub, "organization", "jo", "read_customer", {"id": pat["id"]})
     assert out["isError"] and out["structuredContent"]["error"] == "busy"
     assert hub.track.verify()["ok"]
 
@@ -491,29 +491,29 @@ def test_find_by_key_names_a_record_or_work_and_nothing_to_who_may_not_read_it(h
     the subject's access report); work on no record gives the item to read; a member who may not read the record, or
     a key nothing has, gets nothing."""
     assert "find_by_key" in names(hub, "core", "jo")
-    p = hub.db.records.find_one({"type": "Patient"}, sort="kn")
-    before = hub.db.events.count({"action": "records.listed", "actor": "dr-amara"})
-    out = call(hub, "core", "dr-amara", "find_by_key", {"key": f" {p['key'].lower()} "})
+    p = hub.db.records.find_one({"type": "Customer"}, sort="kn")
+    before = hub.db.events.count({"action": "records.listed", "actor": "amara"})
+    out = call(hub, "core", "amara", "find_by_key", {"key": f" {p['key'].lower()} "})
     assert not out["isError"]
     got = out["structuredContent"]
     assert (got["key"], got["ref"]) == (p["key"], p["_id"]) and got["title"] and "href" not in got
-    assert hub.db.events.count({"action": "records.listed", "actor": "dr-amara"}) == before + 1
+    assert hub.db.events.count({"action": "records.listed", "actor": "amara"}) == before + 1
     hub.add_member(M(hub, "rana"), {"id": "kim", "kind": "person", "name": "Kim Lee", "roles": []})
-    assert not hub.may_read(M(hub, "kim"), "Patient")
-    for mid, key in (("kim", p["key"]), ("dr-amara", "PAT-99999"), ("dr-amara", "not a key")):
+    assert not hub.may_read(M(hub, "kim"), "Customer")
+    for mid, key in (("kim", p["key"]), ("amara", "CUS-99999"), ("amara", "not a key")):
         out = call(hub, "core", mid, "find_by_key", {"key": key})
         assert out["isError"] and "nothing you may read has the key" in out["content"][0]["text"], (mid, key)
     code = hub.organization_code()
     hub.db.runs.insert({"_id": "run-loose", "id": "run-loose", "record": None, "status": "running"})
     hub.db.items.insert({"_id": "item-loose", "id": "item-loose", "n": 999, "run_id": "run-loose", "kind": "notice",
-                         "role": "clinic-physician", "status": "open", "title": "On no record"})
-    got = call(hub, "core", "dr-amara", "find_by_key", {"key": f"{code}-999"})["structuredContent"]
+                         "role": "workshop-technician", "status": "open", "title": "On no record"})
+    got = call(hub, "core", "amara", "find_by_key", {"key": f"{code}-999"})["structuredContent"]
     assert got == {"key": f"{code}-999", "item": "item-loose"}
 
 
 POLICY = '''id = "Policy"
 key = "PLC"
-data_class = "clinic-visits"
+data_class = "workshop-visits"
 [[field]]
 name = "title"
 required = true
@@ -521,9 +521,9 @@ required = true
 name = "body"
 type = "markdown"
 [[field]]
-name = "patient"
+name = "customer"
 type = "reference"
-target = ["Patient"]
+target = ["Customer"]
 rel = "subject"
 [[field]]
 name = "status"
@@ -541,20 +541,20 @@ label = "Approve it"
 
 
 def test_resources_do_not_list_a_document_withheld_from_the_member(hub):
-    """A document in force that the patient it is about has withheld from the member is not listed to them (the list
+    """A document in force that the customer it is about has withheld from the member is not listed to them (the list
     reads records as the member may see them, never raw), and is to someone the directive allows."""
-    rana, amara, jo = M(hub, "rana"), M(hub, "dr-amara"), M(hub, "jo")
+    rana, amara, jo = M(hub, "rana"), M(hub, "amara"), M(hub, "jo")
     hub.approve(amara, "type", "Policy", hub.propose("type", rana, POLICY)["version"])
-    pat = hub.records.search("Patient", limit=1)[0]
+    pat = hub.records.search("Customer", limit=1)[0]
     rec = hub.create_record(amara, "Policy", {"title": "Hand washing", "body": "Wash them.",
-                                              "patient": {"reference": f"Patient/{pat['id']}"}})
+                                              "customer": {"reference": f"Customer/{pat['id']}"}})
     hub.update_record(amara, f"Policy/{rec['id']}", {"status": "approved"})
     uri = f"nova://organization/records/Policy/{rec['id']}"
     listed = lambda m: [r["uri"] for r in mcp.resources(hub, "organization", m)]  # noqa: E731
     assert uri in listed(amara) and uri in listed(jo)
     hub.create_record(rana, "Consent", {
-        "patient": {"reference": f"Patient/{pat['id']}"}, "status": "active", "received": "2026-11-01",
+        "customer": {"reference": f"Customer/{pat['id']}"}, "status": "active", "received": "2026-11-01",
         "request": "Please keep these from the desk.", "withhold_types": ["Policy"],
-        "allow_members": [{"reference": "Practitioner/dr-amara"}]})
+        "allow_members": [{"reference": "Practitioner/amara"}]})
     assert uri in listed(amara)
     assert uri not in listed(jo)

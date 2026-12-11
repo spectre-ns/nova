@@ -45,7 +45,7 @@
       "type": "list",
       "required": true,
       "advanced": true,
-      "help": "FHIR HumanName list: [{given: [...], family}]"
+      "help": "Name list: [{given: [...], family}]"
     },
     {
       "remark": "match: with the name, how a second registration of the same person is noticed",
@@ -150,7 +150,7 @@
       "label": "Addresses",
       "type": "list",
       "advanced": true,
-      "help": "FHIR Address list: [{line, city, state, postalCode, country}]"
+      "help": "Address list: [{line, city, state, postalCode, country}]"
     },
     {
       "name": "contact",

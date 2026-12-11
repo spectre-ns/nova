@@ -236,7 +236,7 @@
           "channel": "customer-portal",
           "to": "{{run.subject}}",
           "subject": "Your appointment",
-          "body": "You are booked on {{book-chosen.when}} with {{book-chosen.member_name}} at Harbourview Repair Workshop. Reply to change or cancel."
+          "body": "You are booked on {{book-chosen.when}} with {{book-chosen.member_name}} at Fairhaven Repair Workshop. Reply to change or cancel."
         }
       },
       {
@@ -724,7 +724,7 @@
             "channel": "customer-portal",
             "to": "{{run.subject}}",
             "subject": "Your appointment",
-            "body": "You are booked on {{book-slot.when}} with {{book-slot.member_name}} at Harbourview Repair Workshop. Reply to change or cancel."
+            "body": "You are booked on {{book-slot.when}} with {{book-slot.member_name}} at Fairhaven Repair Workshop. Reply to change or cancel."
           }
         },
         {
@@ -829,7 +829,7 @@
             "channel": "customer-portal",
             "to": "{{run.subject}}",
             "subject": "Your appointment",
-            "body": "You are booked on {{book.when}} with {{book.member_name}} at Harbourview Repair Workshop. Reply to change or cancel."
+            "body": "You are booked on {{book.when}} with {{book.member_name}} at Fairhaven Repair Workshop. Reply to change or cancel."
           }
         },
         {
@@ -1146,7 +1146,7 @@
                   "mode": {
                     "coding": [
                       {
-                        "system": "http://hl7.org/fhir/composition-attestation-mode",
+                        "system": "https://fairhaven.example/codes/attestation-mode",
                         "code": "legal"
                       }
                     ],

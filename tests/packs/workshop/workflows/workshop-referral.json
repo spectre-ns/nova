@@ -5,7 +5,7 @@
   "summary": [
     "One referral, from asked for to closed: the referral is this workflow's record, about the customer, and its stage is",
     "where the work is: being written, the letter to finalize, to sign, sent (waiting for the specialist to book), booked",
-    "(waiting for the report), declined by the specialist, then the report received or cancelled. Its FHIR status says the",
+    "(waiting for the report), declined by the specialist, then the report received or cancelled. Its stored status says the",
     "same in the standard's words, set on the way: draft, active once signed and sent, completed with the report, revoked",
     "when not sent or declined. Asked for on the customer's history, the run makes the referral; written at a visit, the",
     "visit makes it (a sub-record of the visit) and this workflow walks it.",

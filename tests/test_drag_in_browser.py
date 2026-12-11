@@ -25,7 +25,7 @@ from test_page_editor import _chrome
 
 JOB = '''id = "Job"
 key = "JOB"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 [[field]]
 name = "title"
 [[field]]
@@ -119,7 +119,7 @@ def _fragment(hub, member, widget: dict) -> str:
 def _crated(hub):
     """Two crates and parcels a, b (north) and c, d (south), e in none, each in the order written."""
     _types(hub)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     north = f"Crate/{hub.create_record(amara, 'Crate', {'title': 'north'})['id']}"
     south = f"Crate/{hub.create_record(amara, 'Crate', {'title': 'south'})['id']}"
     a, b, c, d, e = _parcels(hub, "a", "b", "c", "d", "e")
@@ -137,7 +137,7 @@ LIST = {"kind": "list", "type": "Parcel", "columns": ["name"], "order": "rank", 
 
 def test_a_row_dropped_between_two_others_is_placed_between_them_in_one_version(hub, server):
     north, south, (a, b, c, d, e) = _crated(hub)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     page = _fragment(hub, amara, LIST)
     got = _in_chrome(page, f"""
     const row = (ref) => document.querySelector('[data-place="' + ref + '"]');
@@ -152,7 +152,7 @@ def test_a_row_dropped_between_two_others_is_placed_between_them_in_one_version(
     assert (asked["after"], asked["before"], asked["rank"], asked["sections"], asked["section"]) == \
         (a, b, "place", "crate", north)
     seen, seq = {r: _versions(hub, r) for r in (a, b, c, d, e)}, hub.db.events.max("seq") or 0
-    code, _ = call(server, "POST", urllib.parse.urlparse(post["url"]).path, token(hub, "dr-amara"),
+    code, _ = call(server, "POST", urllib.parse.urlparse(post["url"]).path, token(hub, "amara"),
                    form={**asked, "_back": "/views/parcels"})
     assert code == 303
     assert _order(hub) == ["a", "d", "b", "c", "e"]
@@ -163,7 +163,7 @@ def test_a_row_dropped_between_two_others_is_placed_between_them_in_one_version(
 
 def test_a_row_dropped_in_another_section_sets_its_field_with_its_place_in_one_version(hub, server):
     north, south, (a, b, c, d, e) = _crated(hub)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     page = _fragment(hub, amara, LIST)
     got = _in_chrome(page, f"""
     const row = (ref) => document.querySelector('[data-place="' + ref + '"]');
@@ -180,7 +180,7 @@ def test_a_row_dropped_in_another_section_sets_its_field_with_its_place_in_one_v
     mine = _form(got["posted"][0])
     assert (mine["after"], mine.get("before"), mine["sections"], mine["section"]) == (d, None, "crate", south)
     seen, seq = {r: _versions(hub, r) for r in (a, b, c, d, e)}, hub.db.events.max("seq") or 0
-    code, _ = call(server, "POST", urllib.parse.urlparse(got["posted"][0]["url"]).path, token(hub, "dr-amara"),
+    code, _ = call(server, "POST", urllib.parse.urlparse(got["posted"][0]["url"]).path, token(hub, "amara"),
                    form={**mine, "_back": "/x"})
     assert code == 303
     assert hub.records.read(*a.split("/"))["crate"] == {"reference": south}
@@ -199,8 +199,8 @@ def test_a_row_the_reader_may_not_place_has_nothing_to_drag(hub):
 # ------------------------------------------------------------------------------------------------ lanes
 @pytest.fixture
 def jobs(hub):
-    hub.approve(M(hub, "dr-amara"), "type", "Job", hub.propose("type", M(hub, "rana"), JOB)["version"])
-    amara = M(hub, "dr-amara")
+    hub.approve(M(hub, "amara"), "type", "Job", hub.propose("type", M(hub, "rana"), JOB)["version"])
+    amara = M(hub, "amara")
     made, prev = {}, None
     for title, owner, status in (("one", "bo", "todo"), ("two", "ada", "doing"), ("three", "bo", "doing"),
                                  ("four", None, "todo"), ("five", "ada", "todo"), ("six", "bo", "todo"),
@@ -220,7 +220,7 @@ COLUMNS = [{"label": "To do", "states": ["todo"], "wip": 3}, {"label": "Under wa
 
 def test_a_card_dragged_to_another_column_of_its_row_moves_and_to_another_row_does_not(jobs):
     hub, made = jobs
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     page = _fragment(hub, amara, {**BOARD, "column": COLUMNS})
     got = _in_chrome(page, f"""
     const card = (ref) => document.querySelector('[data-card="' + ref + '"]');
@@ -256,7 +256,7 @@ def test_a_card_dragged_to_another_column_of_its_row_moves_and_to_another_row_do
 
 def test_the_manual_order_script_places_a_card_within_its_column_of_its_row(jobs):
     hub, made = jobs
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     page = _fragment(hub, amara, {**BOARD, "order": "rank"})
     assert page.count("data-ranked='") == 3  # a board a row, each ranked
     got = _in_chrome(page, f"""
@@ -306,7 +306,7 @@ def call_place(hub, post: dict, asked: dict):
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:
         return call(f"http://127.0.0.1:{httpd.server_port}", "POST", urllib.parse.urlparse(post["url"]).path,
-                    token(hub, "dr-amara"),
+                    token(hub, "amara"),
                     form={**asked, "_back": "/views/t"})
     finally:
         httpd.shutdown()

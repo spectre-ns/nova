@@ -65,7 +65,7 @@
     "remark": [
       "Written as the request's states (where it stops, and the work done there) and the edges between them (what the",
       "person working it chose, with the automations that run on the way). See nova/states.py. Preparing, To",
-      "decide, Issuing, Not on the history, Writing and To sign are stops FHIR's status has no code for: the request's type",
+      "decide, Issuing, Not on the history, Writing and To sign are stops the stored status has no code for: the request's type",
       "lists them as values of its status all the same, so the record says where it is until an edge makes it the active",
       "order or closes it (cancelled)."
     ],
@@ -405,7 +405,7 @@
             "to": "{{input.supplier}}",
             "subject": "Parts reorder: {{details.name}}",
             "body": [
-              "Parts reorder from Harbourview Repair Workshop.",
+              "Parts reorder from Fairhaven Repair Workshop.",
               "Customer: {{details.name}}, date of birth {{details.birth_date}}, NS customer card {{details.customer_card}}.",
               "Part: {{prepare.part}}. Directions: {{prepare.dosage}}.",
               "Dispense: {{prepare.quantity}} {{prepare.unit}} ({{prepare.days_supply}} days), {{prepare.repeats}} repeat(s). Valid until {{details.valid_until}}.",
@@ -520,7 +520,7 @@
             "to": "{{input.supplier}}",
             "subject": "New parts order: {{details.name}}",
             "body": [
-              "New parts order from Harbourview Repair Workshop.",
+              "New parts order from Fairhaven Repair Workshop.",
               "Customer: {{details.name}}, date of birth {{details.birth_date}}, NS customer card {{details.customer_card}}.",
               "Part: {{write-rx.part}}. Directions: {{write-rx.directions}}.",
               "Dispense: {{write-rx.quantity}} {{write-rx.unit}} ({{write-rx.days_supply}} days), {{write-rx.repeats}} repeat(s). Valid until {{details.valid_until}}.",

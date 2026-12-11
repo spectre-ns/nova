@@ -11,18 +11,18 @@ import pytest
 from conftest import M
 from nova import views as viewmod
 from nova.web import assets, timeline
-from test_view_numbers import _patients, _type
+from test_view_numbers import _customers, _type
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 BOOKING = '''id = "Window"
 key = "WNX"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 [[field]]
 name = "memo"
 [[field]]
-name = "patient"
+name = "customer"
 type = "reference"
-target = ["Patient"]
+target = ["Customer"]
 rel = "subject"
 [[field]]
 name = "desk"
@@ -159,11 +159,11 @@ def test_a_view_refuses_a_timeline_whose_dates_or_groups_the_type_does_not_have(
     assert _problems(hub, end="memo") == [
         "widget 1: end: Memo is not a date or a time (string): a timeline's start and end are date fields "
         "(its date fields: opens_on, closes_on, logged_at)"]
-    assert _problems(hub, start="patient") and "is not a date or a time (reference)" in _problems(hub, start="patient")[0]
+    assert _problems(hub, start="customer") and "is not a date or a time (reference)" in _problems(hub, start="customer")[0]
     assert _problems(hub, group_by="nope") == [
-        "widget 1: Window has no field 'nope' (its fields: memo, patient, desk, opens_on, closes_on, logged_at)"]
-    assert _problems(hub, group_by="patient.name") == [
-        "widget 1: a timeline groups by a field of its own records, not one a reference reaches (patient.name)"]
+        "widget 1: Window has no field 'nope' (its fields: memo, customer, desk, opens_on, closes_on, logged_at)"]
+    assert _problems(hub, group_by="customer.name") == [
+        "widget 1: a timeline groups by a field of its own records, not one a reference reaches (customer.name)"]
     one, _ = viewmod.widget({"kind": "timeline", "type": "Nothing", "start": "a", "end": "b"}, 0)
     assert hub.check_view(viewmod.View(id="t", title="T", widgets=[one])) == [
         "widget 1: there is no record type 'Nothing'"]
@@ -180,11 +180,11 @@ def test_the_editor_writes_a_timeline_and_reads_it_back_the_same():
 
 
 # ---------------------------------------------------------------------------------------------- the records
-def _window(hub, patient, memo, desk="", opens=None, closes=None, logged=None):
-    data = {"memo": memo, "patient": {"reference": patient}, **({"desk": desk} if desk else {}),
+def _window(hub, customer, memo, desk="", opens=None, closes=None, logged=None):
+    data = {"memo": memo, "customer": {"reference": customer}, **({"desk": desk} if desk else {}),
             **({"opens_on": opens} if opens else {}), **({"closes_on": closes} if closes else {}),
             **({"logged_at": logged} if logged else {})}
-    return f"Window/{hub.create_record(M(hub, 'dr-amara'), 'Window', data)['id']}"
+    return f"Window/{hub.create_record(M(hub, 'amara'), 'Window', data)['id']}"
 
 
 def _show(hub, **kw):
@@ -192,12 +192,12 @@ def _show(hub, **kw):
     assert not wrong, wrong
     view = viewmod.View(id="t", title="T", widgets=[one])
     assert hub.check_view(view) == []
-    return viewmod.compute(hub, M(hub, "dr-amara"), view)[0]
+    return viewmod.compute(hub, M(hub, "amara"), view)[0]
 
 
 def test_a_timeline_reads_each_record_as_a_span_a_point_or_nothing_and_counts_what_it_does_not_draw(hub):
     _type(hub, BOOKING, "Window")
-    p1, _ = _patients(hub)
+    p1, _ = _customers(hub)
     a = _window(hub, p1, "span", "Front", "2026-03-02", "2026-03-11")
     b = _window(hub, p1, "opens only", "Back", "2026-04-01")
     c = _window(hub, p1, "closes only", "Back", closes="2026-05-01")
@@ -227,11 +227,11 @@ def test_a_timeline_reads_each_record_as_a_span_a_point_or_nothing_and_counts_wh
 
 def test_a_timeline_for_a_reader_who_may_not_read_the_type_says_so_and_draws_nothing(hub):
     _type(hub, BOOKING, "Window")
-    p1, _ = _patients(hub)
+    p1, _ = _customers(hub)
     _window(hub, p1, "span", "Front", "2026-03-02", "2026-03-11")
     one, _ = viewmod.widget({"kind": "timeline", "type": "Window", "start": "opens_on", "end": "closes_on"}, 0)
     view = viewmod.View(id="t", title="T", widgets=[one])
-    got = viewmod.compute(hub, M(hub, "sam"), view)[0]  # the front desk reads no clinical record
+    got = viewmod.compute(hub, M(hub, "sam"), view)[0]  # the front desk reads no service record
     assert got["note"] and "needs access" in got["note"] and got["rows"] == []
 
 
@@ -248,9 +248,9 @@ end = "closes_on"
 group_by = "desk"
 '''
 
-VIEW_OF = '''id = "patient-windows"
+VIEW_OF = '''id = "customer-windows"
 title = "Windows"
-of = "Patient"
+of = "Customer"
 
 [[widget]]
 kind = "timeline"
@@ -263,13 +263,13 @@ end = "closes_on"
 
 def test_a_timeline_page_draws_the_bars_the_today_line_and_a_count_of_the_rest(hub, server):
     _type(hub, BOOKING, "Window")
-    p1, _ = _patients(hub)
+    p1, _ = _customers(hub)
     a = _window(hub, p1, "A fortnight", "Front", "2026-03-02", "2026-03-16")
     b = _window(hub, p1, "A point", "Back <i>", "2026-04-01")
     _window(hub, p1, "No date", "Back <i>")
     p = hub.propose("view", M(hub, "rana"), VIEW)
-    hub.approve(M(hub, "dr-amara"), "view", "windows-over-time", p["version"])
-    code, page = call(server, "GET", "/views/windows-over-time", token(hub, "dr-amara"))
+    hub.approve(M(hub, "amara"), "view", "windows-over-time", p["version"])
+    code, page = call(server, "GET", "/views/windows-over-time", token(hub, "amara"))
     assert code == 200 and "<svg class=\"tl-svg\"" in page and 'class="tl-today"' in page and ">Today</text>" in page
     assert f'href="/records/{a}"' in page and f'href="/records/{b}"' in page  # each bar opens its record
     assert page.count('class="tl-bar') == 2 and "<polygon" in page and "<rect class=\"tl-mark\"" in page
@@ -281,13 +281,13 @@ def test_a_timeline_page_draws_the_bars_the_today_line_and_a_count_of_the_rest(h
 
 def test_a_timeline_in_a_view_of_one_record_draws_only_the_records_about_it(hub, server):
     _type(hub, BOOKING, "Window")
-    p1, p2 = _patients(hub)
+    p1, p2 = _customers(hub)
     mine = _window(hub, p1, "theirs", "Front", "2026-03-02", "2026-03-16")
     other = _window(hub, p2, "not theirs", "Front", "2026-03-03", "2026-03-04")
     p = hub.propose("view", M(hub, "rana"), VIEW_OF)
-    hub.approve(M(hub, "dr-amara"), "view", "patient-windows", p["version"])
+    hub.approve(M(hub, "amara"), "view", "customer-windows", p["version"])
     q = urllib.parse.urlencode({"of": p1})
-    code, page = call(server, "GET", f"/views/patient-windows?{q}", token(hub, "dr-amara"))
+    code, page = call(server, "GET", f"/views/customer-windows?{q}", token(hub, "amara"))
     assert code == 200 and f'href="/records/{mine}"' in page and f'href="/records/{other}"' not in page
 
 
