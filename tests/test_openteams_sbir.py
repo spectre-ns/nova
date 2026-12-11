@@ -2821,7 +2821,8 @@ def test_a_batch_names_next_only_the_state_its_work_reaches_and_its_board_has_no
     rt = firm.record_type("SbirBatch")
     assert viewmod.card_states(firm, rt, []) == ["draft", "released"]
     assert viewmod.card_states(firm, rt, [read(firm, ref)]) == ["draft", "released"]
-    assert _board(web, firm, "priya", "openteams-sbir-batches")[0] == ["draft", "released"]
+    stop = firm.stops_of(firm.member("priya"), [read(firm, ref)])[ref]       # where its own work waits, Draft · the stop
+    assert _board(web, firm, "priya", "openteams-sbir-batches")[0] == ["draft", stop["at"], "released"]  # its stage, a column
     assert viewmod.card_states(firm, firm.record_type("SbirProposal"), []) == ["draft", "review", "released", "discarded"]
 
 
@@ -2876,10 +2877,11 @@ def test_an_outcome_is_told_alike_on_the_records_linked_to_it_on_the_board_and_a
         li = next(r.split("</li>", 1)[0] for r in page.split("<li>")[1:] if f"{title}</a>" in r)
         assert lozenges(li) == ["Released · Selected for award"], linked
     cols, moves = _board(web, firm, "ethan", "openteams-sbir-proposals")
-    assert cols.index("released") < cols.index("selected") < cols.index("discarded")
+    waiting = firm.stops_of(firm.member("ethan"), [read(firm, other)])[other]["at"]         # Released · Submitted
+    assert cols.index("released") < cols.index(waiting) < cols.index("selected") < cols.index("discarded")
     page = call(web, "GET", "/views/openteams-sbir-proposals", tok)[1]
     column = lambda c: page.split(f'data-col="{c}"', 1)[1].split("</section>", 1)[0]          # noqa: E731
-    assert ref in column("selected") and ref not in column("released") and other in column("released")
+    assert ref in column("selected") and ref not in column("released") and other in column(waiting)  # a stage, a column
     assert firm.came_from(firm.member("ethan"), ref) == "released"
     got = call(web, "GET", f"/records/{ref}", tok)[1]
     came = got.split('class="wfs-came"', 1)[1].split("</li>", 1)[0]

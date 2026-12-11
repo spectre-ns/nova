@@ -6113,13 +6113,16 @@ function dashEditor(root) {
         f.rules[i] = { path: v, op: "==" };
         const nf = fs.find((x) => x.path === v), ch = choicesOf(nf);
         if (ch.length) f.rules[i].value = ch[0][0]; else if (isDate(nf)) { f.rules[i].op = "<="; f.rules[i].today = ""; }
-        else if (nf && nf.type === "boolean") f.rules[i].value = true; else f.rules[i].value = "";
+        else if (nf && nf.type === "boolean") f.rules[i].value = true;
+        else if (nf && nf.type === "member") f.rules[i].me = true;
+        else f.rules[i].value = "";
         commit(true);
       });
       fsel.setAttribute("aria-label", `Condition ${i + 1}: field`);
       const osel = select_(opsFor(fd), r.op, (v) => {
         r.op = v;
-        if (v === "empty" || v === "set") { delete r.value; delete r.today; }
+        if (r.me && v !== "==" && v !== "!=") { delete r.me; r.value = ""; }
+        if (v === "empty" || v === "set") { delete r.value; delete r.today; delete r.me; }
         else if (v === "in" || v === "not in") { delete r.today; r.value = Array.isArray(r.value) ? r.value : r.value != null && r.value !== "" ? [r.value] : []; }
         else if (Array.isArray(r.value)) r.value = r.value[0] ?? "";
         else if (isDate(fd) && !("value" in r) && !("today" in r)) r.today = "";
@@ -6137,7 +6140,7 @@ function dashEditor(root) {
       el("button", { type: "button", class: "subtle", disabled: !fs.length, onclick: () => {
         const x = fs[0], ch = choicesOf(x);
         f.rules.push(ch.length ? { path: x.path, op: "==", value: ch[0][0] } : isDate(x) ? { path: x.path, op: "<=", today: "" }
-          : { path: x.path, op: "==", value: "" });
+          : x.type === "member" ? { path: x.path, op: "==", me: true } : { path: x.path, op: "==", value: "" });
         commit(true);
       } }, "+ Add a condition"),
       el("button", { type: "button", class: "link", onclick: async () => {
@@ -6191,6 +6194,17 @@ function dashEditor(root) {
         wrap.append(hs);
       };
       draw();
+      return wrap;
+    }
+    if (fd && fd.type === "member" && (r.op === "==" || r.op === "!=")) {  // the reader's own, written as the member, not as text
+      const wrap = el("div", { class: "dz-date" });
+      const who = select_([["me", "the person looking at it"], ["one", "a member (by id)"]], r.me ? "me" : "one", (v) => {
+        if (v === "me") { r.me = true; delete r.value; } else { delete r.me; r.value = ""; }
+        commit(true);
+      });
+      who.setAttribute("aria-label", lab);
+      wrap.append(who);
+      if (!r.me) wrap.append(input(r.value || "", (v) => { r.value = v; commit(); }, { type: "text", "aria-label": `${lab} (a member's id)` }));
       return wrap;
     }
     const numeric = fd && (fd.type === "number" || fd.type === "decimal" || fd.type === "integer");

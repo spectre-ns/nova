@@ -1463,7 +1463,9 @@ A `block` that is a python or engine block is an automation. A prompt block is a
   `[question: see block-input.question in the context]` and the value travels as data (`block-input.question`), so a
   patient's words can never become an instruction. A param may read the run's record too: `"question": "{{record.title}}"`
   gives the block that field of the record as it stands when the work is opened, as the member doing it may see it (a
-  field of a data class they may not read is empty), and it travels as data like the rest.
+  field of a data class they may not read is empty), and it travels as data like the rest. The step's `context` must
+  hold `record:<class>` for the field's data class, so the rules about who may read it apply; a workflow that does not
+  is refused, saying which.
 - A block is proposed and approved like a workflow: a different policy owner approves and signs it, after a warning
   about what it changes (new Python code, a new prompt, a new engine call) and which workflows use it.
 - A run keeps the block versions that were active when it started (`run.blocks`).

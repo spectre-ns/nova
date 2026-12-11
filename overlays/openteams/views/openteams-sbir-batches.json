@@ -22,7 +22,7 @@
       "title": "Batch work open",
       "source": "items",
       "workflow": "openteams-sbir-batch",
-      "status": ["open", "claimed"],
+      "status": ["open", "claimed", "waiting"],
       "grid": {
         "x": 0,
         "y": 5,
