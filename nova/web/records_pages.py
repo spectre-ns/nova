@@ -5117,6 +5117,9 @@ class RecordPages:
         first = w["value"](r, cols[0]["path"])
         more = cols[1:]
         title = self.hub.title(r) if w["source"] == "records" else ""
+        rtype = self.hub.record_type_for_reading(r.get("resourceType") or "") if title else None
+        if rtype is not None and title in (rtype.label, rtype.id) and not rtype.title:
+            title = ""  # a type nothing titles is named by its kind: that tells the cards apart no better than a column does
         if title:  # the card is headed by the record's title, whatever column comes first (a status leads none)
             if cols[0]["path"] != "title" and str(self._cell_words(first) or "") != title:
                 more = cols
