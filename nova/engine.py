@@ -949,7 +949,8 @@ def _item_doc(hub, **fields) -> dict:
 
 def _run_doc(**fields) -> dict:
     """A new run with every field it has: what is not given takes its default."""
-    doc = {"id": None, "workflow_id": None, "version": None, "title": "", "record": None, "subject": None,
+    # ``n``: the run's number in the order they were made (a time is only to the second), for a stable order
+    doc = {"id": None, "n": None, "workflow_id": None, "version": None, "title": "", "record": None, "subject": None,
            "status": "running", "ctx": {}, "steps": {}, "started_by": None, "root_event": None, "item": None,
            "waits_on": None, "resting": False, "jobs": None, "picks": None, "at": None, "came": None, "laps": None,
            "deadline_at": None, "deadline_missed_at": None, "created_at": utcnow(), "updated_at": utcnow()}
@@ -966,7 +967,7 @@ def home_run(hub, wid: str, *, title: str, started_by: str, cause, record: str |
     (version 0), ended as it is made, its steps passed over. Returns its id."""
     wf, _ = hub.workflow(wid, 0)
     run_id = _new_id("run")
-    hub.db.runs.insert(_run_doc(id=run_id, workflow_id=wid, version=0, title=title, record=record,
+    hub.db.runs.insert(_run_doc(id=run_id, n=hub.db.next_seq("runs"), workflow_id=wid, version=0, title=title, record=record,
                                 status="completed", ctx=ctx or {}, steps={s.id: {"state": "skipped"} for s in wf.steps},
                                 started_by=started_by, root_event=cause))
     return run_id
@@ -1051,7 +1052,7 @@ class Engine:
             flt["record"] = record
         if status:
             flt["status"] = status
-        order = [("created_at", -1)]
+        order = [("created_at", -1), ("n", -1)]  # the newest first, and of runs made in the same second the later one
         if mentions:  # about it, or carrying it anywhere in its data: a run keeps the records it carries in ``refs``
             flt["refs"] = mentions
         reach = self.hub.reach(member) if member is not None else None
@@ -1277,7 +1278,7 @@ class Engine:
                 lc = lc_type.lifecycle if lc_type else None
                 ctx["run"]["start_state"] = schema.first(hub.records.read(*record.split("/", 1)), lc["path"]) \
                     if lc else None
-            hub.db.runs.insert(_run_doc(id=run_id, workflow_id=wid, version=row["version"], title=title,
+            hub.db.runs.insert(_run_doc(id=run_id, n=hub.db.next_seq("runs"), workflow_id=wid, version=row["version"], title=title,
                                         record=record, subject=subject, ctx=ctx, started_by=actor["id"],
                                         steps={s.id: {"state": "pending"} for s in wf.steps}))
             seq = hub.track.append(actor, "run.started", record or "", run_id=run_id, cause=cause,

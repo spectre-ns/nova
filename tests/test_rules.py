@@ -1897,7 +1897,7 @@ def test_every_member_reads_documents_and_the_approver_sees_what_they_sign(docs)
     hub.update_record(rana, dref, {"body": "Call back every critical result within one hour", "file": _a_file(hub, rana),
                                   "keeper": "liam"})  # the keeper is no approver, so Amara (its keeper) hands it on
     hub.update_record(rana, dref, {"status": "review"})
-    review = hub.engine.runs(record=dref)[0]
+    review = next(r for r in hub.engine.runs(record=dref) if r["workflow_id"] == "dms-document")  # the document's own, not whichever was made last
     i = item_for(hub, review, "approve")
     ctx = json.dumps(hub.engine.context(amara, i))
     assert "within one hour" in ctx  # what is signed is shown
@@ -1908,6 +1908,16 @@ def test_every_member_reads_documents_and_the_approver_sees_what_they_sign(docs)
         hub.engine.decide(amara, i, "approve", seen="0" * 64)
     hub.engine.decide(amara, i, "approve", seen=hub.engine.shown_digest(amara, i))
     assert hub.records.read(*dref.split("/"))["status"] == "released"
+
+
+def test_runs_made_in_the_same_second_come_back_newest_first_by_their_number(hub):
+    """A run's time is only to the second, so ``Engine.runs`` breaks a tie by the run's number (``n``, in the order they
+    were made), not by whatever order the store returns."""
+    from nova.engine import _run_doc
+    ref = "Thing/1"
+    for n, rid in ((1, "run-z"), (2, "run-m"), (3, "run-a")):   # ids that sort the other way to their numbers
+        hub.db.runs.insert(_run_doc(id=rid, n=n, workflow_id="w", version=0, record=ref, created_at="2026-01-01T00:00:00Z"))
+    assert [r["id"] for r in hub.engine.runs(record=ref)] == ["run-a", "run-m", "run-z"]
 
 
 def test_staff_keep_the_approved_version_while_a_document_is_revised(docs):
