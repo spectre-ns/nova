@@ -19,6 +19,7 @@ import hashlib
 import json
 import re
 import types
+from urllib.parse import urlsplit
 
 from .db import utcnow
 from .store import ASC, DESC
@@ -423,6 +424,18 @@ class PolicyMixin:
                     raise Invalid(f"{label}: each is at most 100 characters")
                 if f.get("required") and not v:
                     raise Invalid(f"{label}: give at least one")
+            elif kind == "url":
+                v = str(v or "").strip()
+                if v:
+                    try:
+                        parts = urlsplit(v) if len(v) <= 300 and not re.search(r"[\s\x00-\x1f\x7f]", v) else None
+                        host = parts.hostname if parts else None
+                    except ValueError:
+                        parts = host = None
+                    if parts is None or parts.scheme.lower() != "https" or not host or "@" in parts.netloc:
+                        raise Invalid(f"{label}: give an https address, such as https://example.org/page")
+                elif f.get("required"):
+                    raise Invalid(f"{label}: give an https address")
             elif kind == "person":
                 v = str(v or "").strip()
                 if v:
