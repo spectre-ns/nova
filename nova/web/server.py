@@ -3197,7 +3197,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             raise Invalid("this decision has already been made")
         label = self.outcome_word(step, outcome)
         need = ' <span class="req" aria-hidden="true">*</span>' if outcome in step.say_why else ""  # a comment this decision needs
-        required = f"Required: {step.why_words.get(outcome) or 'say why'}. " if need else ""
+        required = f"Required: {e(step.why_words.get(outcome) or 'say why')}. " if need else ""
         meaning = eng.meaning_for(me, run, step, outcome)
         about = self.hub.run_title(me, run)
         follows = eng.follows_said(run, step, outcome)  # steps of the workflow they are deciding in: theirs to see
