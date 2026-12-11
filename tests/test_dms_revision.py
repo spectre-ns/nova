@@ -2,11 +2,14 @@
 status in the Documents board's counts, its file for readers and its dates are those of the released revision; the draft
 is beside it, named "Revision 1 (draft, not in force)", with its own file for the people who write it. Revise clears the
 draft's dates and its release sets them again. Everything is invented and built in code (tests/dmstree.py)."""
+import json
 import re
 
 import pytest
 
-from conftest import M, snapshot_onto
+from nova.hub import Denied
+
+from conftest import M, item_for, snapshot_onto
 from dmstree import build_dms, decide, doc, pdf, read, ref, space
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
@@ -31,7 +34,7 @@ def _released_then_revised(h, title: str = "Sharps"):
     h.update_record(sam, d, {"status": "review"})
     decide(h, d, "approve", "dr-amara", workflow="dms-document")
     assert read(h, d)["status"] == "released" and read(h, d)["effective"] and read(h, d)["review_by"]
-    h.update_record(sam, d, {"status": "draft"})   # Revise
+    h.update_record(sam, d, {"status": "draft", "revision_reason": "Gloves"})   # Revise
     draft = h.add_file(sam, "Document", pdf("sharps two"), "Sharps v2.pdf", "application/pdf")
     h.update_record(sam, d, {"file": draft, "change_summary": "Gloves are now required"})
     return d, first, draft["blob"]
@@ -60,7 +63,7 @@ def test_a_document_being_revised_is_counted_as_released_in_the_documents_view(d
     decide(h, d, "approve", "dr-amara", workflow="dms-document")
     released = _counts(h, "dr-liam")
     assert released.get("released", 0) == before.get("released", 0) + 1
-    h.update_record(sam, d, {"status": "draft"})   # Revise
+    h.update_record(sam, d, {"status": "draft", "revision_reason": "Gloves"})   # Revise
     assert read(h, d)["status"] == "draft"
     for who in ("dr-liam", "sam", "dr-amara"):
         assert _counts(h, who) == released          # still Released for everyone, and no draft is counted
@@ -197,3 +200,149 @@ def test_the_status_of_a_document_being_written_for_the_first_time_is_its_own(dm
     code, page = call(server, "GET", "/records/Document?as=list&f.status=draft", token(h, "dr-liam"))
     assert "Visitors" in page
     assert ref_.startswith("Document/")
+
+
+# ----------------------------------------------------------------------------- who is shown the draft: one rule (Hub.sees_draft)
+def _revising_with_the_same_file(h, title: str = "Sharps"):
+    """Sharps, released, then revised with nothing changed yet: the draft holds the very file that is in force."""
+    sam = M(h, "sam")
+    d = ref(doc(h, "sam", title, space(h, "Policies"), ("Sharps.pdf", pdf("sharps one")), keeper="sam"))
+    first = read(h, d)["file"]["blob"]
+    h.update_record(sam, d, {"status": "review"})
+    decide(h, d, "approve", "dr-amara", workflow="dms-document")
+    h.update_record(sam, d, {"status": "draft", "revision_reason": "Gloves"})   # Revise
+    assert read(h, d)["file"]["blob"] == first
+    return d, first
+
+
+def test_a_reader_has_a_read_only_session_of_the_released_file_of_their_own_while_the_author_works_on_it(dms):
+    from nova.integrations.wopi import Wopi
+    h = dms
+    d, first = _revising_with_the_same_file(h)
+    w = Wopi(h, None)
+    sam, liam = M(h, "sam"), M(h, "dr-liam")
+    author = w.open(sam, d, "file", first)                           # the author's session, on the blob both hold
+    assert not author.get("in_force")
+    typed = h.add_file(sam, "Document", pdf("sharps typed, not saved"), "Sharps.pdf", "application/pdf")["blob"]
+    for working in (None, typed):                                    # before an autosave, then after one
+        w.db.set(author["_id"], {"working": working, "editors": [sam["id"]] if working else [], "joined": [sam["id"]],
+                                 "lock": {"id": "L1", "exp": "2999-01-01T00:00:00.000Z", "by": sam["id"]}})
+        mine = w.open(liam, d, "file", first)
+        assert mine["_id"] != author["_id"] and mine["in_force"] and mine["base"] == first and not mine["working"]
+        claims = w.verify(w.issue(liam, mine["_id"], write=True, origin="")[0], mine["_id"])
+        info = w.check_file_info(liam, claims, mine)
+        assert info["Version"] == first and info["ReadOnly"] and not info["UserCanWrite"]   # read only, even with a write token
+        assert w.get_file(liam, mine)[2] == h.read_file(liam, d, first)[0]                  # the released bytes, not the typing
+        with pytest.raises(Denied):
+            w.put_file(liam, claims, mine, {}, b"overwritten")
+        kept = w.db.get(author["_id"])                               # the author's session is as it was
+        assert kept["working"] == working and kept["lock"]["id"] == "L1" and kept["joined"] == [sam["id"]]
+        assert w.open(liam, d, "file", first)["_id"] == mine["_id"]  # asked again: the same session
+    w.commit(sam, w.db.get(author["_id"]))                           # the author saves: the draft is a new file
+    assert w.db.get(author["_id"])["base"] == typed
+    again = w.open(liam, d, "file", first)                           # a reader opening the released file now
+    assert again["_id"] == mine["_id"] and again["in_force"]
+    assert w.db.get(author["_id"])["base"] == typed and w.db.get(author["_id"])["lock"]["id"] == "L1"   # still not replaced
+    assert w.open(sam, d, "file", typed)["_id"] == author["_id"]
+
+
+def test_read_record_gives_a_reader_the_revision_in_force_and_who_writes_it_the_draft(dms):
+    h = dms
+    d, first, draft = _released_then_revised(h)
+    liam, sam = M(h, "dr-liam"), M(h, "sam")
+    got = h.read_record(liam, d)
+    assert got["file"]["blob"] == first and got["status"] == "released" and got["revision"] == 0
+    assert "change_summary" not in got or got["change_summary"] != "Gloves are now required"
+    assert draft not in json.dumps(got, default=str)                  # none of the draft's file, anywhere in it
+    mine = h.read_record(sam, d)
+    assert mine["file"]["blob"] == draft and mine["status"] == "draft" and mine["change_summary"] == "Gloves are now required"
+    assert h.read_record(liam, d, stored=True)["file"]["blob"] == draft    # what the page that draws it beside the other reads
+    h.update_record(sam, d, {"status": "review"})
+    decide(h, d, "approve", "dr-amara", workflow="dms-document")
+    assert h.read_record(liam, d)["file"]["blob"] == draft            # released: the one in force now
+
+
+def test_the_draft_s_file_is_not_attached_cited_or_given_to_an_agent_for_someone_who_is_not_shown_the_draft(dms):
+    from types import SimpleNamespace
+    from nova import sources
+    from nova.hub import Denied
+    h = dms
+    d, first, draft = _released_then_revised(h)
+    liam, sam = M(h, "dr-liam"), M(h, "sam")
+    assert h.may_read_file(liam, d, first) and not h.may_read_file(liam, d, draft)
+    assert h.may_read_file(sam, d, draft)
+    with pytest.raises(Denied, match="may not attach the file"):      # naming it in another record is no way to read it
+        h._check_files_named(liam, {"resourceType": "Document", "file": {"blob": draft, "name": "x.pdf"}}, None)
+    assert h._check_files_named(sam, {"resourceType": "Document", "file": {"blob": draft, "name": "x.pdf"}}, None) == [draft]
+    cite = lambda who, blob: sources.readable(h, M(h, who), {"ref": d, "kind": "file", "blob": blob}, {})
+    assert cite("dr-liam", first) and not cite("dr-liam", draft) and cite("sam", draft)
+    step = SimpleNamespace(context=["record:documents", "file:file"])
+    context = lambda who: h.engine._file_context(M(h, who), {"record": d}, step, "file")
+    assert context("dr-liam")["blob"] == first and context("sam")["blob"] == draft
+
+
+def test_someone_with_work_on_the_draft_and_no_write_on_the_type_opens_the_draft_file(dms):
+    from nova.integrations.wopi import Wopi
+    h = dms
+    d, first, draft = _released_then_revised(h)
+    liam = M(h, "dr-liam")
+    assert not h.may_write(liam, "Document") and not h.sees_draft(liam, d)
+    h.update_record(M(h, "sam"), d, {"status": "review"})              # in review: the approval is waiting
+    assert not h.sees_draft(liam, d) and h.read_record(liam, d)["file"]["blob"] == first
+    run = next(r for r in h.engine.runs(record=d, status="running", limit=10))
+    item = item_for(h, run, "approve")
+    h.db.items.set(item, {"assignee": liam["id"]})                    # the approval is named to him
+    assert h.sees_draft(liam, d)
+    assert h.read_record(liam, d)["file"]["blob"] == draft
+    assert h.may_read_file(liam, d, draft) and h.read_file(liam, d, draft)[0]
+    w = Wopi(h, None)
+    sess = w.open(liam, d, "file", draft)
+    claims = w.verify(w.issue(liam, sess["_id"], write=False, origin="")[0], sess["_id"])
+    assert sess["base"] == draft and not sess.get("in_force")
+    assert w.check_file_info(liam, claims, sess)["Version"] == draft and w.get_file(liam, sess)[0] == 200
+
+
+def test_a_status_a_directive_withholds_stays_null_to_a_filter_and_a_revising_document_is_found_by_who_sees_the_draft(dms, monkeypatch):
+    from nova import listing
+    from nova import views_query as vq
+    h = dms
+    d, _first, _draft = _released_then_revised(h)
+    other = ref(doc(h, "sam", "Visitors", space(h, "Policies"), ("Visitors.pdf", pdf("visitors")), keeper="sam"))
+    titles = lambda who, q: sorted(r["title"] for r in _search(h, who, q))
+    demo = "Handling a critical lab result"                          # the one released document the demo has
+    assert titles("dr-liam", {"f.status": "released"}) == [demo, "Sharps"]
+    assert titles("dr-liam", {"f.status": "draft"}) == ["Visitors"]
+    real = vq.Pipeline.masked
+
+    def masked(self, v, rt, path, subj, rid):   # what a subject's directive does to a value: null where it withholds
+        v = real(self, v, rt, path, subj, rid)
+        return {"$cond": [{"$eq": [rid, d]}, None, v]} if path == "status" else v
+    monkeypatch.setattr(vq.Pipeline, "masked", masked)
+    assert titles("dr-liam", {"f.status": "released"}) == [demo]      # not released to a filter: it is withheld
+    assert titles("dr-liam", {"f.status": "none"}) == ["Sharps"]      # nothing there, as the reader is shown
+    monkeypatch.setattr(vq.Pipeline, "masked", real)
+    # who writes it finds the documents being revised; a reader finds none, and is told nothing
+    assert titles("sam", {"f.status": "revising"}) == ["Sharps"]
+    assert titles("sam", {"f.status": "!revising"}) == [demo, "Visitors"]
+    assert titles("dr-liam", {"f.status": "revising"}) == []
+    lst = listing.parse(h, M(h, "sam"), h.record_type("Document"), {"f.status": "released,being revised"})
+    assert lst.chips[0].words == "Released, being revised" and not lst.problems
+    assert other.startswith("Document/")
+
+
+def _search(h, who, query):
+    from nova import listing
+    lst = listing.parse(h, M(h, who), h.record_type("Document"), query)
+    return h.search_records(M(h, who), "Document", limit=None, match=lst.match, order=lst.order)
+
+
+def test_a_list_says_a_document_is_being_revised_to_who_is_shown_the_draft_and_the_filter_has_no_cap(dms, server):
+    h = dms
+    d, _first, _draft = _released_then_revised(h)
+    for who, says in (("sam", True), ("dr-liam", False)):
+        code, page = call(server, "GET", "/records/Document?as=list", token(h, who))
+        row = next(r for r in page.split('<div class="tablewrap">')[1].split("<tr>") if "Sharps" in r)
+        assert "Released" in row and "Draft" not in row and ("being revised" in row) is says, who
+    assert h.in_force_refs("Document") == {d: "released"}             # every one, however many: no limit to give up at
+    import inspect
+    assert "limit" not in inspect.signature(h.in_force_refs).parameters

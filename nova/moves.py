@@ -391,7 +391,7 @@ class MovesMixin:
         out of where it is that they may not make, each with why in words."""
         rtype, _, rid = ref.partition("/")
         rt = self._type(rtype)
-        rec = self.read_record(actor, ref)
+        rec = self.read_record(actor, ref, stored=True)
         if not rt.lifecycle:
             return {"state": None, "state_label": "", "may": [], "may_not": []}
         raw = self.records.read(rtype, rid)

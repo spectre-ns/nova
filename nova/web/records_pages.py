@@ -2006,6 +2006,9 @@ class RecordPages:
             state = bool(rt.lifecycle) and f["path"] == rt.lifecycle.get("path")
             opts = [(str(c), rt.state_label(c) if state else self._choice_label(f, c))
                     for c in ((viewmod.list_states(self.hub, rt, me) if state else None) or f.get("choices") or [])]
+            lc = rt.lifecycle or {}
+            if state and lc.get("in_use") and lc.get("revising") and self.hub.may_write(me, rt.id):
+                opts.append((listing.REVISING_WORDS[0], "Being revised"))  # the documents whose draft they are shown
         else:
             return ""
         name = f"value.{f['name']}"
@@ -3178,14 +3181,8 @@ class RecordPages:
 
     def _holds_work_on(self, me, ref: str) -> bool:
         """Whether the member has work to do on the record now: an open step is theirs (named or claimed by them, or one
-        they may take), so they are shown what a draft changes as those who write it are."""
-        hub = self.hub
-        for run, _wf in self.own_runs(me, ref):
-            item = hub.db.items.get(run["item"]) if run.get("item") else None
-            if item and item.get("status") in ("open", "claimed", "held") \
-                    and (me["id"] in (item.get("assignee"), item.get("claimed_by")) or hub.engine.eligibility(me, item)[0]):
-                return True
-        return False
+        they may take), so they are shown what a draft changes as those who write it are (``Hub.holds_work_on``)."""
+        return self.hub.holds_work_on(me, ref)
 
     def _draft_changes(self, rt, rec: dict, used: dict, unseen) -> str:
         """The fields the draft changes from the revision in force, as table rows: the old value, then the new."""
@@ -3335,7 +3332,7 @@ class RecordPages:
             got = hub.resolve_ref(ref)
             if got and got != ref:
                 raise self._redirect(self.record_href(got))
-        rec = keep.framed_for(hub, me, hub.read_record(me, ref))  # an agent reads a kept-outside page's text framed
+        rec = keep.framed_for(hub, me, hub.read_record(me, ref, stored=True))  # an agent reads a kept-outside page's text framed; the draft is drawn beside the revision in force
         rt = hub.type_for(rt, rec)  # the moves of the workflow this record follows
         lc = rt.lifecycle
         st = schema.first(rec, lc["path"]) if lc else None
@@ -3595,9 +3592,9 @@ class RecordPages:
             content.append(self._prose_html(prose, face))
         content.append(graphs)
         waiting = None if is_page else (parts["waits"][0] if parts.get("waits") else "")  # a page's text is its content
-        if used and not editing and may_write:  # writing the revision: its file leads, the one in force is folded under it
-            content.append(self._draft_beside(me, rt, rec, ref, st, unseen, beside, may_write, used["data"],
-                                              may_write or self._holds_work_on(me, ref)))
+        drafted = bool(used) and (may_write or self._holds_work_on(me, ref))  # ``Hub.sees_draft``: theirs is the draft's file too
+        if used and not editing and drafted:  # writing or working on the revision: its file leads, the one in force is folded under it
+            content.append(self._draft_beside(me, rt, rec, ref, st, unseen, beside, drafted, used["data"], drafted))
             in_force_file = self.files_html(me, rt, face, ref, unseen)
             if in_force_file:
                 content.append(f'<details class="in-force-file"><summary>The {e(lc["in_use"])} revision, in force now'
@@ -3605,8 +3602,7 @@ class RecordPages:
         else:
             content.append(self.files_html(me, rt, face, ref, unseen, waiting=waiting))
             if used and not editing:  # the revision being written, beside the one in force
-                content.append(self._draft_beside(me, rt, rec, ref, st, unseen, beside, may_write, used["data"],
-                                              may_write or self._holds_work_on(me, ref)))
+                content.append(self._draft_beside(me, rt, rec, ref, st, unseen, beside, drafted, used["data"], drafted))
         if lead:
             content.append(f'<section class="rec-lead" aria-label="{e(of_views[lead].title)}">'
                            f'{self.view_of_html(req, me, of_views[lead], ref, keep={"tab": lead})}</section>')
@@ -4225,7 +4221,7 @@ class RecordPages:
         rt = hub.record_type(rtype)
         if not rt or not rt.lifecycle:
             raise Invalid(f"{schema.a_an(rtype)} has no lifecycle")
-        rec = keep.framed_for(hub, me, hub.read_record(me, f"{rtype}/{rid}"))
+        rec = keep.framed_for(hub, me, hub.read_record(me, f"{rtype}/{rid}", stored=True))
         return self._move_page(req, rt, rec, req["query"].get("to", ""),
                                back=self.safe_back(req["query"].get("_back")))
 
@@ -4342,7 +4338,7 @@ class RecordPages:
             raise Invalid(f"there is no record type {rtype}")
         f = self.form(req)
         if verb == "edit":
-            before = hub.read_record(me, ref)
+            before = hub.read_record(me, ref, stored=True)
             base = f.get("_base") or f.get("_version") or None  # the version this form was opened from
             found: dict = {}
             try:
@@ -4387,7 +4383,7 @@ class RecordPages:
         rtype, _, rid = ref.partition("/")
         if not rt.lifecycle:
             raise Invalid(f"{a_an(schema.mid_sentence(rt.label))} has no lifecycle")
-        rec = hub.read_record(me, ref)
+        rec = hub.read_record(me, ref, stored=True)
         rt = hub.type_for(rt, rec)  # the moves of the workflow this record follows
         st, to = schema.first(rec, rt.lifecycle["path"]), f.get("to", "")
         t = rt.transition(st, to)
@@ -4487,7 +4483,7 @@ class RecordPages:
             raise Invalid("choose a file to attach")
         name, ctype, data = form["file"]
         att = hub.add_file(me, rtype, data, name, ctype)
-        before = hub.read_record(me, ref)
+        before = hub.read_record(me, ref, stored=True)
         path = f["path"].removesuffix(".*")
         now = before.get(path)
         value = ([*now, att] if isinstance(now, list) else [att]) if f["path"].endswith(".*") else att
