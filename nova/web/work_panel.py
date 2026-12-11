@@ -164,7 +164,7 @@ class WorkPanel:
         # the move of another record whose automation started the work walking this one (``workflow.start``,
         # ``record.create``): "Started by “Needs a call” on <the lab result>"; one from before moves were noted on
         # their spawns (or started by an action with no edge) says "Started from <the record>"
-        runs = sorted(hub.db.runs.find({"record": ref}), key=lambda r: str(r.get("created_at") or ""))
+        runs = sorted(hub.db.runs.find({"record": ref}), key=lambda r: (str(r.get("created_at") or ""), r.get("n") or 0))
         # the latest of its runs that another record's move started: a run a trigger started (its triage), made in
         # the same moment, is not the one that says where the record came from
         by = next((b for b in (hub.engine.started_by(r) for r in reversed(runs)) if b), None)

@@ -2812,7 +2812,7 @@ class Engine:
         hub, tz = self.hub, self.zone()
         out = []
         for row in hub.db.runs.find({"status": "running", "deadline_at": {"$ne": None, "$lte": clock.stamp(now_utc, tz)},
-                                     "deadline_missed_at": None}, sort=[("deadline_at", 1)]):
+                                     "deadline_missed_at": None}, sort=[("deadline_at", 1), ("n", 1)]):
             run = _plain(row)
             try:
                 wf, _ = hub.workflow(run["workflow_id"], run["version"])
@@ -2836,7 +2836,7 @@ class Engine:
         q = {"status": "running", **_WAITING}
         if ref:
             q["waits_on"] = {"$in": [ref, "*"]}
-        rows = self.hub.db.runs.find(q, fields=["id"])
+        rows = self.hub.db.runs.find(q, fields=["id"], sort=RUNS_OLDEST)   # the oldest first, the same on every run
         for r in rows:
             if r["id"] in self._advancing:
                 continue  # that run is advancing now and checks its waits itself
@@ -6205,7 +6205,7 @@ class Engine:
         is final, or reaches a state its lifecycle marks done or ended (``on_record``): nothing is left to do about it.
         Each closing is on the track with why."""
         rows = self.hub.db.items.find({"kind": "notice", "status": {"$in": ["open", "claimed"]},
-                                       "output.about": {"$in": refs}}, fields=["run_id"])
+                                       "output.about": {"$in": refs}}, fields=["run_id"], sort="n")
         for row in rows:
             self.hub.db.items.set(row["_id"], {"status": "done", "updated_at": utcnow()})
             self.hub.track.append(actor, "notice.closed", f"item:{row['_id']}", run_id=row.get("run_id"), cause=cause,
@@ -6223,7 +6223,7 @@ class Engine:
         if item_id:
             where["escalates"] = item_id
         closed = []
-        for row in self.hub.db.items.find(where, fields=["run_id", "escalates", "step_id"]):
+        for row in self.hub.db.items.find(where, fields=["run_id", "escalates", "step_id"], sort="n"):
             late = self.hub.db.items.get(row["escalates"])
             if late and late["status"] in ("open", "claimed") and late.get("step_id") == row.get("step_id"):
                 continue  # still late, and still at that step
