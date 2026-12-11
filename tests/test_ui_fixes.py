@@ -161,8 +161,15 @@ def test_the_side_panel_shows_one_primary_move(hub, server):
 
 
 def test_a_reply_that_stays_reloads_however_the_dialog_closes():
+    # closed by Esc or the backdrop, the dialog is put away by its "close" event or, if that has not come yet, by the
+    # next click (``putAwayIfClosed``): either way a reply that stayed reloads the page
     listener = JS.split('dlg.addEventListener("close"', 1)[1].split("});", 1)[0]
-    assert "if (stayed) { stayed = false; location.reload(); }" in listener
+    assert "putAwayIfClosed();" in listener
+    put_away = JS.split("function putAwayIfClosed()", 1)[1].split("\n  }", 1)[0]
+    assert "if (stayed) { stayed = false; location.reload(); return true; }" in put_away
+    modal = JS.split("function putAwayIfClosed()", 1)[1]
+    for caller in ("function frame(title)", "async function open(href, words, from)"):   # each new opening puts it away first
+        assert "putAwayIfClosed()" in modal.split(caller, 1)[1].split("\n  }", 1)[0]
     stay = JS.split('indexOf("data-modal-stay")', 1)[1].split("return;", 1)[0]
     assert "advice.tabIndex = -1; advice.focus();" in stay
 
