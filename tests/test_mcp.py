@@ -283,7 +283,7 @@ def test_the_tool_list_is_filtered_to_the_member(hub):
     assert "create_customer" in jo and "create_customer" not in agent
     assert "start_workshop_new_customer_intake" in jo
     assert "search_claim" not in names(hub, "organization", "jo")  # billing data: not the front desk's
-    assert "propose_decision" in names(hub, "core", "intake-agent") and "propose_decision" not in names(hub, "core", "jo")
+    assert "propose_decision" not in names(hub, "core", "intake-agent") and "propose_decision" not in names(hub, "core", "jo")  # decisions are people's alone
     every = {n for sid in ("core", "organization") for m in ("rana", "jo", "intake-agent", "amara")
              for n in names(hub, sid, m)}
     assert not [n for n in every if n.startswith(("sign", "approve", "decide"))]
@@ -321,6 +321,8 @@ def test_create_search_and_move_go_through_the_hub_and_are_logged(hub, server):
     assert not out["isError"], out
     ref = out["structuredContent"]["ref"]
     assert out["structuredContent"]["state"] == "draft"
+    jo = M(hub, "jo")  # a document is its file: it is sent for review only once it has one
+    hub.update_record(jo, ref, {"file": hub.add_file(jo, "Document", b"Wash your hands.", "hygiene.txt", "text/plain")})
     found = call(hub, "dms", "jo", "search_document", {"text": "hygiene"})["structuredContent"]["records"]
     assert [r["ref"] for r in found] == [ref]
     rid = ref.split("/")[1]

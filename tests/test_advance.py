@@ -311,7 +311,7 @@ def test_a_pick_of_someone_who_does_not_hold_the_role_fails_the_step(chores):
     run = _go(hub, ref, "checking", '[start.do.params.answer]\nnote = "x"\n[start.do.params.assign]\n'
                                     '"chore-flow/check" = "jo"\n')  # jo is front desk
     st = run["steps"]["close"]
-    assert st["state"] == "failed" and "workshop-technician" in st["error"]
+    assert st["state"] == "failed" and "technician role" in st["error"]
     assert _status(hub, ref) == "working" and hub.engine.run(_run(hub, ref)["id"])["steps"]["do"]["state"] == "active"
 
 
@@ -606,7 +606,7 @@ def test_a_pick_that_is_refused_leaves_nothing_of_the_move_on_the_track(chores):
     actor = hub.engine.automation_actor(caller)
     step = hub.workflow("the-caller")[0].step("close")
     before = hub.db.events.count({"run_id": walked["id"], "action": "item.claimed"})
-    with pytest.raises(Exception, match="workshop-technician"):  # jo is front desk: not for the work the move sets going
+    with pytest.raises(Exception, match="holds the technician role"):  # jo is front desk: not for the work the move sets going
         engmod.act_record_advance(hub.engine, caller, step, {
             "ref": ref, "to": "checking", "answer": {"note": "x"}, "assign": {"chore-flow/check": "jo"}}, actor)
     assert hub.db.events.count({"run_id": walked["id"], "action": "item.claimed"}) == before

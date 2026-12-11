@@ -67,7 +67,7 @@ def test_the_work_offers_its_edges_and_the_edge_runs_its_automations():
     tell = wf.step("tell")
     assert tell.on_edge == "yes" and tell.needs == ["decide"] and tell.when == "decide.outcome == 'yes'"
     esc = wf.step("escalate")
-    assert esc.state == "held" and esc.after == ["decide"]  # it reads nothing "tell" made: it does not wait for it
+    assert esc.state == "held" and esc.after == ["decide", "tell"]  # an edge automation waits for every earlier one (it says run_anyway otherwise)
     assert arrive_after(wf) == ["decide", "tell", "escalate"]
     arrive = wf.step("yes--to")
     assert arrive.state == "done" and "not (input.big == true)" in arrive.when  # a diversion wins
