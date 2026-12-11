@@ -11,13 +11,13 @@ import urllib.parse
 import pytest
 
 from chrome_helper import chrome_json
-from conftest import M
+from conftest import M, set_access
 from nova import views as viewmod
 from nova.web.server import App
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 CHORE = '''id = "Chore"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 title = "{title}"
 {top}
 [[field]]
@@ -45,7 +45,6 @@ label = "Waiting"
 id = "take"
 title = "Take it up"
 kind = "task"
-role = "workshop-technician"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -61,7 +60,6 @@ label = "Working"
 id = "do"
 title = "Do it"
 kind = "task"
-role = "workshop-technician"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -82,6 +80,7 @@ def chores(hub):
     flow = 'workflow = { id = "chore-flow", when = "record.status in [\'waiting\', \'working\']" }'
     hub.approve(amara, "type", "Chore", hub.propose("type", rana, CHORE.replace("{top}", ""), "chores")["version"])
     hub.approve_workflow(amara, "chore-flow", hub.propose_workflow(rana, CHORE_FLOW, "chores")["version"])
+    set_access(hub, "chore-flow", exits={"took": ["workshop-technician"], "did": ["workshop-technician"]})
     hub.approve(amara, "type", "Chore", hub.propose("type", rana, CHORE.replace("{top}", flow), "walked")["version"])
     return hub
 
