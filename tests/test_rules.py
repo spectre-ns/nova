@@ -10,7 +10,9 @@ from bson import json_util
 
 import defs
 
-from conftest import M, claim_run, workshop_overlay, item_for, quiet, run_of, snapshot_onto, visit_run, make_doc, a_document_space, remove_module
+from conftest import M, claim_run, workshop_overlay, item_for, quiet, run_of, snapshot_onto, visit_run, a_document_space, remove_module
+from conftest import make_doc as _make_doc
+
 from nova.agents.runner import AgentRunner, LocalClient, Refused, run_all_local
 from nova.hub import Denied, Invalid, NotFound, member_ref
 from nova import decimals, models, remarks, visibility
@@ -1074,6 +1076,14 @@ def install(hub, name, by="rana"):
 def _dms_code_runs(hub) -> bool:
     """The dms module's pack.py is running in this organization: only its own ``summarize`` names a document this way."""
     return hub.pack.summarize({"resourceType": "Document", "number": "SOP-1", "title": "T"}) == "SOP-1 T"
+
+
+def make_doc(hub, actor, data):
+    """A controlled document, with a file unless ``data`` gives one: a document is its file, and none is sent for review
+    without it."""
+    if "file" not in data:
+        data = {**data, "file": hub.add_file(actor, "Document", b"The document, as written.", "document.txt", "text/plain")}
+    return _make_doc(hub, actor, data)
 
 
 @pytest.fixture
