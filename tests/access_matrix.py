@@ -1,0 +1,90 @@
+"""What every member of an organization may do, read off a hub as it stands: each record type's five actions (view, create,
+edit, delete, move), each workflow's start and each of its exits, and the organization's powers, asked of ``Hub.allowed``.
+The tests of access that must not change when the definitions change hands (tests/test_access_unchanged.py) compare this
+against a table taken before. ``python tests/access_matrix.py <overlay dir> <out.json> [module ...]`` writes it for one
+overlay, with the modules named required, from whatever definitions are on disk."""
+from __future__ import annotations
+
+import json
+import sys
+
+ACTIONS = ("view", "create", "edit", "delete", "move")
+POWERS = ("policy_owner", "member_admin", "break_glass")
+
+
+def matrix(hub) -> dict[str, list[str]]:
+    """``{member id: sorted list of what they may do}``, each as ``<target>:<action>``; the members are everyone the
+    hub holds, people, agents and services, and a probe for each group (``probe:<group id>``)."""
+    targets: list[tuple[str, tuple, str]] = []
+    for tid in sorted(hub.record_types()):
+        targets += [(f"type:{tid}", ("type", tid), a) for a in ACTIONS]
+    for item in hub.workflows():
+        wf = item["workflow"]
+        targets.append((f"workflow:{wf.id}", ("workflow", wf.id), "start"))
+        for edge in sorted(e["id"] for e in (wf.shape or {}).get("edges", [])):
+            targets.append((f"exit:{wf.id}/{edge}", ("exit", wf.id, edge), "take"))
+    targets += [("organization", ("org",), p) for p in POWERS]
+    people = sorted(hub.members(), key=lambda x: x["id"])
+    # a probe is a person who holds one group and nothing else (and, as every person does, ``everyone``): what holding a
+    # group is worth, whether or not anyone in the organization holds it
+    from nova.hub import member_ref
+    for gid in sorted({r["id"] for r in hub.roles()} | {"everyone"}):
+        pid = f"probe:{gid}"
+        hub.authz.write([(f"group:{g}", "member", member_ref(pid)) for g in {gid, "everyone"}])
+        people.append({"id": pid, "kind": "person", "status": "active", "roles": sorted({gid} - {"everyone"})})
+    out: dict[str, list[str]] = {}
+    for m in people:
+        out[m["id"]] = sorted(f"{name}:{action}" for name, target, action in targets if hub.allowed(m, action, target))
+    return out
+
+
+def build(overlay: str):
+    """A hub with ``overlay`` installed, no demo."""
+    from nova.hub import Hub
+    h = Hub(None, pack=overlay)
+    h.install(overlay)
+    return h
+
+
+def requiring(src: str, dest: str, requires=None) -> str:
+    """A copy of the overlay directory ``src`` under ``dest`` whose pack.json requires ``requires`` and nothing else
+    (as it is when ``requires`` is None); the directory keeps its name: its scripts' ids start with it."""
+    import shutil
+    from pathlib import Path
+
+    from nova import remarks
+    s = Path(src)
+    d = Path(dest) / s.name
+    shutil.copytree(s, d, ignore=shutil.ignore_patterns("__pycache__"))
+    data = remarks.raw((d / "pack.json").read_text())
+    if requires is not None:
+        data["requires"] = list(requires)
+    (d / "pack.json").write_text(remarks.dumps(data))
+    return str(d)
+
+
+# The organizations whose access is held to a table: name -> (overlay directory from the repository's root, the modules it is
+# made to require, or None to leave what its pack.json says). The workshop also runs with document control.
+CASES = {
+    "openteams": ("overlays/openteams", None),
+    "workshop": ("tests/packs/workshop", ()),
+    "workshop-dms": ("tests/packs/workshop", ("dms",)),
+    "office": ("tests/packs/office", None),
+    "neutral": ("tests/packs/neutral", None),
+    "flows": ("tests/packs/flows", None),
+    "sailing-school": ("tests/packs/sailing-school", None),
+}
+
+
+def case_matrix(root, name: str, tmp) -> dict[str, list[str]]:
+    """The matrix of one case, built from the definitions under ``root`` (a checkout, or a copy of one kept apart)."""
+    from pathlib import Path
+
+    from nova import pack as packmod
+    overlay, requires = CASES[name]
+    old = packmod.MODULES_DIR
+    packmod.MODULES_DIR = Path(root) / "modules"
+    try:
+        return matrix(build(requiring(str(Path(root) / overlay), str(tmp), requires)))
+    finally:
+        packmod.MODULES_DIR = old
