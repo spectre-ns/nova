@@ -1023,6 +1023,40 @@ field `owner` names the run's record: `each` is each of them and `each_record` r
 records at most, so narrow them first`, and nothing is done. A wait may do the same (`until` over each); a task may
 not, as it is done once per person. The type must exist and the field must be a reference, or the workflow is refused.
 
+#### notice.send: tell people in the app
+
+`notice.send` puts a notice on the board of the members or the role it names, from the workflow and not from a person: the
+inbox shows it under the workflow that sent it. Use it to tell someone something that is not work (a message sent to a
+member waits for a delivery connector; a comment that @mentions them reads as a person's). `to` is a member's id,
+`member:<id>`, `role:<id>` or a list of those. A role's notice goes to each person on duty holding it, by name, so one
+acknowledging does not clear it for the others, and to the organization's escalation role when nobody on duty holds it.
+An agent reads no board and is left out.
+
+```json
+{
+  "edge": [
+    {
+      "id": "approve",
+      "do": [
+        {
+          "id": "tell-the-owner",
+          "action": "notice.send",
+          "params": {
+            "to": ["role:reviewer", "{{review.by}}"],
+            "text": "{{record.title}} was approved",
+            "link": "{{run.record}}",
+            "priority": "normal"
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+`text` is the notice's title (200 characters at most). `link` is the record the notice opens, and `about` a record
+whose being done closes the notice. It writes none of the record's fields.
+
 #### record.comment: a note on the record's comment thread
 
 `record.comment` appends a comment to the run's own record, written by the person a step names, so a note a person gave at
@@ -1450,7 +1484,11 @@ A `block` that is a python or engine block is an automation. A prompt block is a
 
 - **Plain params in a prompt block are written into the prompt; params read from the run are not.** The prompt says
   `[question: see block-input.question in the context]` and the value travels as data (`block-input.question`), so a
-  patient's words can never become an instruction.
+  patient's words can never become an instruction. A param may read the run's record too: `"question": "{{record.title}}"`
+  gives the block that field of the record as it stands when the work is opened, as the member doing it may see it (a
+  field of a data class they may not read is empty), and it travels as data like the rest. The step's `context` must
+  hold `record:<class>` for the field's data class, so the rules about who may read it apply; a workflow that does not
+  is refused, saying which.
 - A block is proposed and approved like a workflow: a different policy owner approves and signs it, after a warning
   about what it changes (new Python code, a new prompt, a new engine call) and which workflows use it.
 - A run keeps the block versions that were active when it started (`run.blocks`).

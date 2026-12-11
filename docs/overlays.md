@@ -1790,9 +1790,9 @@ A view (`views/<id>.json`) is a page of widgets on a 12-column grid. Whoever ope
 | `source` | `records` (the default), `items`, `runs` or `signatures` |
 | `type` | the record type (for records: required; for sign-offs: those on that type, else on every type the reader may read) |
 | `where` | a condition over `record` (records) or `row` (the rest) |
-| `columns`, `sort`, `descending`, `limit` | a table's or list's columns, its order, and at most how many rows (25, up to 1000) |
-| `group_by` | a board's columns, a chart's bars, a timeline's bands |
-| `lanes` | a board only: a row of columns for each value of this field (as it is, not a date by month), the ones with no value last as "None" ("Unassigned" for a person field). A row is titled as a card shows the field: a person by name, a reference by its record's key and title, a choice by its label; the rows are in the order of those titles. A card is dragged to the columns of its own row; the field is not the one that makes the columns |
+| `columns`, `sort`, `descending`, `limit` | a table's or list's columns (a column's heading is its `label`, else the field's own label, else its path in words), its order, and at most how many rows (25, up to 1000). A choice sorts in the order its field lists its values (a lifecycle's in the lifecycle's), never alphabetically; the rows with no value come last |
+| `group_by` | a board's columns, a chart's bars, a timeline's bands. A choice's columns and bars follow its own order too, the group with no value last (a board names it "Not set") |
+| `lanes` | a board only: a row of columns for each value of this field (as it is, not a date by month), the ones with no value last as "Not set" ("Unassigned" for a person field). A row is titled as a card shows the field: a person by name, a reference by its record's key and title, a choice by its label; the rows are in the order of those titles. A card is dragged to the columns of its own row; the field is not the one that makes the columns |
 | `order` | `"rank"`, for a list or board of records: the order people gave them by dragging (see Manual order, below) |
 | `sections`, `unsectioned` | a list in manual order, split by a reference field, and the words for the last section (the rows that point at none) |
 | `start`, `end` | a timeline's two date fields (dates or times of the type): a bar runs from one to the other, both days included |
@@ -1814,6 +1814,11 @@ An unknown key is refused, with the nearest key it may mean.
 
 A board of a lifecycle has a column for each state its cards can be in: the states of the workflow each card follows
 (a type whose workflow its scope record chooses has several), those a person moves a record to by hand and the ones the cards are in (not every value the type's state field takes).
+It is columned by stage: a card whose own workflow waits at a stop its status has no value for (a batch that is a Draft
+while it is Collecting topics), or ended at an outcome that is none (Selected for award, while it stays Released), is in
+a column of that stage, named as the workflow strip names it and placed after the status it is in (`Hub.stage_of` and
+`Hub.stops_of`, the one reading every list, board, count and "Now at" takes). A card is headed by the record's title,
+whatever column comes first; the other columns follow on its second line.
 `column` names the columns instead:
 
 ```json
@@ -2152,7 +2157,16 @@ id. `me` has no fields (`me.name` is refused). A type's `check` and a workflow's
 say `me`: they are the same for whoever writes the record or whatever starts the run, so no one is reading.
 
 A reference in a condition (`record.client == 'Client/7f3a'`) is the record it names, however it is written: plainly,
-or with its display, in a list widget and in a number worked out in the database alike.
+or with its display, in a list widget and in a number worked out in the database alike. It may be compared with the
+record's key or its title as well (`record.client == 'ENX-12'`, `record.client in ['Harbour Co.']`, `!=` too): the text
+is read as the records the field may point at that have that key, or that title in any case and without accents, among
+those the reader reaches. A text that names none matches nothing.
+
+The view designer's "mine" filter on a member field (`"rules": [{"path": "sme", "op": "==", "me": true}]`) writes
+`record.sme == me`, the member looking at it, not the text `'me'`; a filter that says `me` comes back as that rule.
+
+A work-item widget's `status` may be `open`, `claimed`, `waiting` (work of a workflow walking its states, between people's
+steps), `held`, `done` or `cancelled`; it lists `open` and `claimed` when it says none.
 
 ## Skills
 

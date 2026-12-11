@@ -1995,7 +1995,24 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 swf = self.hub.workflow(wid)[0]
             except (NotFound, KeyError):
                 swf = None
-        if swf is not None:
+        stages = [st for st in ((swf.shape or {}).get("states") or []) if st.get("work")] if swf is not None else []
+        if stages:  # a workflow of states and edges: a column for each stage with work, named as the strip names it
+            at_of = {}  # the stage each item is at: the one its run is at, else the one its step is in
+
+            def stage_of(it):
+                if it["id"] not in at_of:
+                    here = run_of(it["run_id"]).get("at")
+                    step = swf.step(it["step_id"]) if it.get("step_id") else None
+                    at_of[it["id"]] = here if here in {x["id"] for x in stages} else getattr(step, "at_state", None)
+                return at_of[it["id"]]
+            cols = [(f"stage-{st['id']}", st.get("label") or st["id"], "") for st in stages] + \
+                   [("done", "Done recently", "done")]
+
+            def column(it):  # noqa: F811 - the stage board's columns
+                if it["status"] == "done":
+                    return "done"
+                return f"stage-{stage_of(it)}" if stage_of(it) else f"stage-{stages[0]['id']}"
+        elif swf is not None:
             sids = [st.id for st in swf.steps if st.kind in ("task", "gate", "wait")]
             cols = [(f"step-{sid}", swf.step(sid).title, "") for sid in sids] + [("done", "Done recently", "done")]
 
@@ -2166,12 +2183,21 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         wfs = {w["workflow"].id: w["workflow"] for w in self.hub.workflows()}
         rows = []
         viewer = Viewer(self.hub, req["me"])
+        # where each run's record is, as its page and the strip say it (``Hub.stage_of``): the one reading
+        held = {r["record"]: self.hub.records.read(*r["record"].split("/", 1))
+                for r in runs if r.get("record") and "/" in str(r["record"])}
+        stage = self.hub.stage_of(req["me"], [x for x in held.values() if x])
         for r in runs:
             wf = viewer.workflow_of_run(r["id"])
             shown = viewer.run_steps(wf, r) if wf else {}
             now = [wf.step(sid).title for sid, st in shown.items() if st["state"] == "active"]
             if wf and any(st["state"] == "active" for st in r["steps"].values()) and not now:
                 now = ["a step you may not see"]
+            if not now and r.get("record") in stage:
+                now = [stage[r["record"]]]  # a record's own workflow is at a stage, not at a step
+            elif not now and wf and r.get("at"):
+                here = next((x for x in (wf.shape or {}).get("states") or [] if x["id"] == r["at"]), None)
+                now = [(here or {}).get("label") or r["at"]] if here else now
             wf = wf or wfs.get(r["workflow_id"])
             # Work is done on its record's page (as in Jira): a row opens the record, not the run's steps
             href = self.run_href(r)

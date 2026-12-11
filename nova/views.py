@@ -219,7 +219,7 @@ from . import decimals
 ID = re.compile(r"[a-z][a-z0-9\-]*")
 WIDGETS = ("count", "table", "list", "board", "chart", "line", "history", "tree", "timeline", "links")
 SOURCES = ("items", "runs", "records", "signatures")
-ITEM_STATUS = ("open", "claimed", "held", "done", "cancelled")
+ITEM_STATUS = ("open", "claimed", "waiting", "held", "done", "cancelled")
 RUN_STATUS = ("running", "completed", "cancelled")
 RESERVED = {"new"}
 COLUMNS = 12          # the grid's columns
@@ -611,22 +611,27 @@ def card_states(hub, rt, cards, scope: dict | None = None, *, outcomes: bool = F
 
 
 def board_key(hub, member: dict, w: dict, rows: list):
-    """What puts a record on a board of its type's states in its column: its state, or, when its own work ended at
-    an outcome that is no state (``Hub.stops_of``: Selected for award, while it stays Released), that outcome, so the
-    card is where its page and every list say it is. A board by any other field groups by the field as it is."""
+    """What puts a record on a board of its type's states in its column: its state, or, when its own work is at a stop
+    that is no state (Collecting topics, while the batch is a Draft) or ended at an outcome that is none (``Hub.stops_of``:
+    Selected for award, while it stays Released), that stage, so the card is where its page and every list say it is. A board by any other field groups by the field as it is."""
     def plain(r):
         return str(_value(r, w["group_by"]) or "none")
     rt = hub.record_type(w["type"]) if w.get("source") == "records" and w.get("type") else None
     if not (rt and rt.lifecycle and w["group_by"] in (rt.lifecycle["path"], rt.lifecycle.get("field"))):
         return plain
-    ended = {ref: s["at"] for ref, s in hub.stops_of(member, rows).items() if s["ended"]}
+    stops = hub.stops_of(member, rows)
+    ended = {ref: s["at"] for ref, s in stops.items() if s["ended"]}
+    waiting = {ref: s["at"] for ref, s in stops.items() if not s["ended"]}  # a stop it waits at, as the strip names it
     # a record being revised while a version of it is in use (a released document with a draft revision) is counted
     # where it is in use, as its page says it is: the revision in force, not the draft beside it
     in_force = hub.in_force_states(rows) if rt.lifecycle.get("in_use") else {}
-    if not (ended or in_force):
+    if not (ended or in_force or waiting):
         return plain
-    return lambda r: ended.get(f"{r.get('resourceType') or w['type']}/{r.get('id')}") \
-        or in_force.get(f"{r.get('resourceType') or w['type']}/{r.get('id')}") or plain(r)
+
+    def key(r):
+        ref = f"{r.get('resourceType') or w['type']}/{r.get('id')}"
+        return ended.get(ref) or in_force.get(ref) or waiting.get(ref) or plain(r)
+    return key
 
 
 def list_states(hub, rt, member) -> list[str]:
@@ -1144,7 +1149,9 @@ def where_of(f: dict, source: str | None = "records") -> str:
         if op == "set":
             parts.append(f"{left} != null")
             continue
-        if "today" in r:
+        if r.get("me") and op in ("==", "!="):  # the member reading the view, not the text 'me'
+            right = "me"
+        elif "today" in r:
             shift = str(r.get("today") or "").replace(" ", "")
             m = SHIFT.fullmatch(shift)
             if shift and not m:
@@ -1174,6 +1181,8 @@ def _rule(node, pre: str) -> dict | None:
     if node[0] != "cmp" or node[2][0] != "path" or not node[2][1].startswith(pre):
         return None
     op, path, right = node[1], node[2][1][len(pre):], node[3]
+    if right == ("path", "me") and op in ("==", "!="):  # the reader's own: it is written back as ``me``
+        return {"path": path, "op": op, "me": True}
     if right[0] == "lit":
         if right[1] is None and op in ("==", "!="):
             return {"path": path, "op": "empty" if op == "==" else "set"}
@@ -1486,9 +1495,12 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None) -> tuple[list[
         else:
             rows = hub.search_records(member, w["type"], limit=None)  # a filter sees only what the member sees
         today = hub.engine.now().date().isoformat()
-        rows = [r for r in rows if not w["where"] or expr.holds(w["where"], {"record": r, "row": r, "today": today,
-                                                                             **scope(ctx)})]
         rt = hub.record_type(w["type"])
+        if w["where"]:  # a reference compared with a key or a title (``owner == 'ENX-12'``) matches the record it names
+            node = views_query.reference_words(hub, member, rt, expr.Parser(w["where"]).parse()) if rt else None
+            rows = [r for r in rows if (expr.evaluate(node, {"record": r, "row": r, "today": today, **scope(ctx)})
+                                        if node is not None else
+                                        expr.holds(w["where"], {"record": r, "row": r, "today": today, **scope(ctx)}))]
         rows.sort(key=lambda r: schema.record_date(rt, r), reverse=True)
         if member.get("kind") == "agent":  # an agent is given a kept-outside page's text framed, in a list as on the page
             from . import keep
@@ -1610,6 +1622,24 @@ def _mark_current(hub, rows: list[dict], member: dict) -> None:
             r["covers"] = hub.signed_covers(member, r["record"], sig)
 
 
+def choice_rank(hub, rtype: str | None, path: str | None) -> dict | None:
+    """The place of each value of a choice field in its own order (the order its field lists them, a lifecycle's states in
+    the lifecycle's order), by the field's ``path`` or name; None when the path is no choice of the type. A board's columns,
+    a list's sort and a chart's bars follow it, not the alphabet."""
+    rt = hub.record_type(rtype) if rtype and path else None
+    f = (rt.field(path) or next((g for g in rt.fields if g["path"] == path), None)) if rt else None
+    if f is None or f["type"] != "choice" or f.get("list"):
+        return None
+    seq = rt.states() if rt.lifecycle and f["path"] == rt.lifecycle["path"] else f.get("choices") or []
+    return {str(c): i for i, c in enumerate(seq)} or None
+
+
+def _by_rank(rank: dict | None):
+    """The sort key of a group's name: its place in the choice's order, a value the field does not list (and "none") after
+    them, by name."""
+    return (lambda k: ((rank.get(k, len(rank)) if k != "none" else len(rank) + 1), k)) if rank else (lambda k: (0, k))
+
+
 def _sort_key(v):
     """Rows by a value: numbers as numbers, the rest as text (the numbers in it by value: Stage 2 before Stage 10), the
     empty ones last."""
@@ -1659,6 +1689,21 @@ def context(hub, member: dict, view: View, of: str | None = None, start: str | N
                              f"{b.isoformat()})")
         out["period"] = {"from": a.isoformat(), "through": b.isoformat(), "before": (a - timedelta(days=1)).isoformat()}
     return out
+
+
+def _labelled(hub, w: dict) -> dict:
+    """The widget with each column that has no label of its own headed by its field's label (``Topic count`` of
+    ``topic_count`` is the field's "Topics found"), not by its path put into words. A path the type has no field for keeps
+    the words made of it."""
+    rt = hub.record_type(w["type"]) if w.get("source") == "records" and w.get("type") else None
+    if rt is None or not w.get("columns"):
+        return w
+    out = []
+    for c in w["columns"]:
+        f = rt.field(c["path"]) or next((g for g in rt.fields if g["path"] == c["path"]), None)
+        made = c["path"].split(".")[-1].replace("_", " ").capitalize()
+        out.append({**c, "label": f["label"]} if f and f.get("label") and c["label"] == made else c)
+    return {**w, "columns": out}
 
 
 def _rank_of(hub, w: dict) -> dict | None:
@@ -1755,7 +1800,7 @@ def scope(ctx: dict | None) -> dict:
     return {k: ctx[k] for k in ("of", "period", "me") if k in (ctx or {})}
 
 
-def _reach(hub, w: dict, rows: list, ctx: dict | None) -> list[str] | None:
+def _reach(hub, member: dict, w: dict, rows: list, ctx: dict | None) -> list[str] | None:
     """The states a board's cards can be in or be moved to (``card_states``), when it is of a lifecycle's states; its
     own columns for states none of them can reach are not drawn. A board of the records of the one a view is of, by
     the field that chooses their workflow, has that record's choice too, with no card yet."""
@@ -1764,10 +1809,39 @@ def _reach(hub, w: dict, rows: list, ctx: dict | None) -> list[str] | None:
         return None
     scope_field = schema.scope_of(rt) if rt.workflow else None
     scope = (ctx or {}).get("of") if scope_field and w.get("via") == scope_field[0] else None
-    return card_states(hub, rt, rows, scope, outcomes=True)
+    states = card_states(hub, rt, rows, scope, outcomes=True)
+    placed: dict[str, list[str]] = {}
+    for stop in _running_stops(hub, member, rt, rows):  # a stage a card waits at: after the status it is in
+        if stop["at"] in states:
+            continue
+        near = [states.index(x) for x in ([stop["status"]] if stop["status"] in states else []) + placed.get(stop["status"], [])]
+        states.insert(max(near, default=len(states) - 1) + 1, stop["at"])
+        placed.setdefault(stop["status"], []).append(stop["at"])
+    return states
 
 
-def _lanes(d: dict, rows: list, w: dict, hub=None, member: dict | None = None, key=None) -> None:
+def _running_stops(hub, member: dict, rt, rows: list) -> list[dict]:
+    """The stops (``Hub.stops_of``) the cards of a board wait at while their own work is at one its status has no value
+    for (Collecting topics, while the batch is a Draft), each once, in the workflow's order: ``at`` and the ``status``
+    they are in."""
+    out: dict = {}
+    for s in hub.stops_of(member, rows).values():
+        if not s["ended"]:
+            out.setdefault(s["at"], {"at": s["at"], "status": s["status"], "order": [
+                x["id"] for x in (s["wf"].shape or {}).get("states") or []]})
+    return sorted(out.values(), key=lambda x: x["order"].index(x["at"]) if x["at"] in x["order"] else len(x["order"]))
+
+
+def _stage_words(hub, member: dict, w: dict, rows: list) -> dict:
+    """The words of each stop a board's cards are at, as the workflow strip names them (the stop's label)."""
+    out: dict = {}
+    for s in hub.stops_of(member, rows).values():
+        here = next((x for x in (s["wf"].shape or {}).get("states") or [] if x["id"] == s["at"]), None)
+        out[s["at"]] = (here or {}).get("label") or s["at"]
+    return out
+
+
+def _lanes(d: dict, rows: list, w: dict, hub=None, member: dict | None = None, key=None, places=None) -> None:
     """A board's lanes: ``d["lanes_of"]`` is each value of the ``lanes`` field (none last) with its own columns, a
     column's rows at most ``limit``, and ``d["lane_counts"]`` how many rows each holds; ``d["groups"]`` is then what
     is shown, a column's rows from every lane, as one column without lanes shows them. ``d["lane_names"]``: each
@@ -1794,13 +1868,15 @@ def _lanes(d: dict, rows: list, w: dict, hub=None, member: dict | None = None, k
     order = sorted((k for k in by if k != "none"), key=lambda k: (names.get(k, k).casefold(), k)) + \
         (["none"] if "none" in by else [])
     d["lane_names"] = names
-    d["lanes_of"] = {k: {c: v[: w["limit"]] for c, v in sorted(by[k].items())} for k in order}
+    by_place = _by_rank(places)  # the columns in the board's order (a choice's own, a lifecycle's)
+    d["lanes_of"] = {k: {c: v[: w["limit"]] for c, v in sorted(by[k].items(), key=lambda kv: by_place(kv[0]))}
+                     for k in order}
     d["lane_counts"] = {k: sum(len(v) for v in by[k].values()) for k in order}
     shown: dict = {}
     for lane in d["lanes_of"].values():
         for c, v in lane.items():
             shown.setdefault(c, []).extend(v)
-    d["groups"] = dict(sorted(shown.items()))
+    d["groups"] = dict(sorted(shown.items(), key=lambda kv: by_place(kv[0])))
 
 
 def quick_chosen(query: dict | None, view: View) -> dict[int, list[int]]:
@@ -1843,7 +1919,7 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
                 {**w, "note": None, "total": len(w["links"]), "rows": [], "value": _value} for w in view.widgets]
     out = []
     for n, w in enumerate(view.widgets, 1):
-        w = _with_quick(w, n, quick)
+        w = _labelled(hub, _with_quick(w, n, quick))
         if w["kind"] == "links":
             out.append({**w, "note": None, "total": len(w["links"]), "rows": [], "value": _value})
             continue
@@ -1879,7 +1955,13 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
         if w.get("sort"):
             filled = [r for r in rows if value(r, w["sort"]) not in (None, "")]
             empty = [r for r in rows if value(r, w["sort"]) in (None, "")]
-            rows = sorted(filled, key=lambda r: _sort_key(value(r, w["sort"])), reverse=w.get("descending", False))
+            order_of = choice_rank(hub, w.get("type"), w["sort"]) if w["source"] == "records" else None
+            if order_of:  # a choice sorts in its own order, not by the words
+                raw = lambda r: _value(r, (hub.record_type(w["type"]).field(w["sort"]) or {"path": w["sort"]})["path"])
+                rows = sorted(filled, key=lambda r: order_of.get(str(raw(r)), len(order_of)),
+                              reverse=w.get("descending", False))
+            else:
+                rows = sorted(filled, key=lambda r: _sort_key(value(r, w["sort"])), reverse=w.get("descending", False))
             rows += empty
         d = {**w, "note": note, "total": len(rows)}
         if w["kind"] == "tree":
@@ -1901,12 +1983,17 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
                 (lambda r: str(_value(r, w["group_by"]) or "none"))
             for r in rows:
                 groups.setdefault(key(r), []).append(r)
-            d["groups"] = {k: v[: w["limit"]] for k, v in sorted(groups.items())}
-            d["counts"] = {k: len(v) for k, v in sorted(groups.items())}
+            reach = _reach(hub, member, w, rows, ctx) if w["kind"] == "board" and w["source"] == "records" else None
+            places = {s: i for i, s in enumerate(reach)} if reach else \
+                choice_rank(hub, w.get("type"), w["group_by"]) if w["source"] == "records" else None
+            ordered = sorted(groups.items(), key=lambda kv: _by_rank(places)(kv[0]))  # a choice in its own order
+            d["groups"] = {k: v[: w["limit"]] for k, v in ordered}
+            d["counts"] = {k: len(v) for k, v in ordered}
             if w["kind"] == "board" and w.get("lanes"):
-                _lanes(d, rows, w, hub, member, key)
+                _lanes(d, rows, w, hub, member, key, places)
             if w["kind"] == "board" and w["source"] == "records":
-                d["reach"] = _reach(hub, w, rows, ctx)
+                d["reach"] = reach
+                d["stage_words"] = _stage_words(hub, member, w, rows)
         else:
             d["rows"] = rows[: w["limit"]]
             if w.get("sections") and rank:

@@ -2821,7 +2821,8 @@ def test_a_batch_names_next_only_the_state_its_work_reaches_and_its_board_has_no
     rt = firm.record_type("SbirBatch")
     assert viewmod.card_states(firm, rt, []) == ["draft", "released"]
     assert viewmod.card_states(firm, rt, [read(firm, ref)]) == ["draft", "released"]
-    assert _board(web, firm, "priya", "openteams-sbir-batches")[0] == ["draft", "released"]
+    stop = firm.stops_of(firm.member("priya"), [read(firm, ref)])[ref]       # where its own work waits, Draft · the stop
+    assert _board(web, firm, "priya", "openteams-sbir-batches")[0] == ["draft", stop["at"], "released"]  # its stage, a column
     assert viewmod.card_states(firm, firm.record_type("SbirProposal"), []) == ["draft", "review", "released", "discarded"]
 
 

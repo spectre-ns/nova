@@ -598,6 +598,81 @@ def _reads_record(n) -> bool:
     return any(p.split(".")[0] in ("record", "row", "it") for p in _paths_in(n))
 
 
+# ---------------------------------------------------------------------------------------- a reference named in words
+def _reference_field(rt, path: str) -> dict | None:
+    """The one reference field of ``rt`` that ``path`` (of ``record.<path>`` or ``row.<path>``) names, else None."""
+    return next((f for f in rt.fields if f["type"] == "reference" and not f.get("list") and path in (f["name"], f["path"])),
+                None)
+
+
+def named_refs(hub, member, f: dict, text: str) -> list[str]:
+    """The records a reference field ``f`` may point at that ``text`` names, as ``Type/id``: the one whose key it is
+    (``T1-12``, in any case) and those whose title it is (case and accents aside), among the types the field targets,
+    as ``member`` reaches them. A condition on a reference reads a key or a title, not only the record's address."""
+    from .records import fold
+    targets = f.get("target") or []
+    kin = None if not targets or any(x in ("*", schema.ROOT) for x in targets) else \
+        {k for t in targets for k in hub.family(t)}
+    for t in sorted(kin or ()):  # the titles of each type are indexed the first time they are asked for
+        krt = hub.record_type(t)
+        if krt is not None:
+            hub._index_titles(krt)
+    refs: list[str] = []
+    found = hub.find_key(member, text)
+    if found and found.get("ref"):
+        refs.append(found["ref"])
+    key = fold(text).strip()
+    if key:
+        refs += [r["_id"] for r in hub.db.titles.find({"key": key, **({} if kin is None else {"type": {"$in": sorted(kin)}})})]
+    reach = hub.reach(member)
+    return [r for r in dict.fromkeys(refs) if (kin is None or r.partition("/")[0] in kin) and not reach.keeps_from(r)]
+
+
+def reference_words(hub, member, rt, node):
+    """``node`` (a parsed condition over records of ``rt``) with each comparison of a reference field to a text that is
+    no address (``owner == 'ENX-12'``, ``parent in ['Spring batch']``) made over the references that text names
+    (:func:`named_refs`): ``==`` and ``in`` hold for any of them, ``!=`` for none. A text that names nothing is left as it
+    was, so it matches nothing, as before. Each comparison with an address (``Batch/7f3a``) is untouched."""
+    def field_of(n):
+        if isinstance(n, tuple) and n and n[0] == "path":
+            root, _, rest = n[1].partition(".")
+            if root in ("record", "row") and rest:
+                return _reference_field(rt, rest)
+        return None
+
+    def wordy(n):
+        return isinstance(n, tuple) and n and n[0] == "lit" and isinstance(n[1], str) and n[1].strip() \
+            and not schema.REF_TEXT.fullmatch(n[1].strip())
+
+    def pick(f, lits):
+        refs = []
+        for lit in lits:
+            refs += named_refs(hub, member, f, lit[1].strip()) if wordy(lit) else [lit[1]]
+        return ("list", [("lit", r) for r in dict.fromkeys(refs)])
+
+    def walk(n):
+        if not isinstance(n, tuple) or not n:
+            return n
+        if n[0] == "cmp" and n[1] in ("==", "!=", "in"):
+            sym, a, b = n[1], n[2], n[3]
+            f = field_of(a)
+            if f is not None and sym in ("==", "!=") and wordy(b):
+                hit = pick(f, [b])
+                if hit[1]:
+                    node_in = ("cmp", "in", a, hit)
+                    return node_in if sym == "==" else ("not", node_in)
+            elif f is not None and sym == "in" and isinstance(b, tuple) and b[0] == "list" \
+                    and all(x[0] == "lit" for x in b[1]) and any(wordy(x) for x in b[1]):
+                return ("cmp", "in", a, pick(f, b[1]))
+            return n
+        if n[0] in ("and", "or"):
+            return (n[0], walk(n[1]), walk(n[2]))
+        if n[0] in ("not", "truthy"):
+            return (n[0], walk(n[1]))
+        return n
+    return walk(node)
+
+
 class Where:
     """A view's condition as a database expression that holds exactly where ``expr.holds`` would over the
     member's records: ``column(path)`` gives the expression of ``record.<path>``, ``it(path)`` of ``it.<path>`` (a
@@ -1034,7 +1109,7 @@ class Labels:
 
 
 def order(hub, col: Col, keys, names: dict) -> list:
-    """A chart's bars: a bucket's in time, a lifecycle's in its order, others by their words; none last."""
+    """A chart's bars: a bucket's in time, a choice's (a lifecycle's too) in its own order, others by their words; none last."""
     if col.bucket:
         return sorted(keys, key=lambda k: (k is None, str(k or "")))
     rank: dict = {}
@@ -1042,6 +1117,8 @@ def order(hub, col: Col, keys, names: dict) -> list:
         rt = hub.record_type(col.owner)
         if rt is not None and rt.lifecycle and (col.field or {}).get("path") == rt.lifecycle["path"]:
             rank = {s: i for i, s in enumerate(rt.states())}
+        elif col.field is not None and not col.field.get("list"):  # a choice in the order its field lists them
+            rank = {str(c): i for i, c in enumerate(col.field.get("choices") or [])}
     return sorted(keys, key=lambda k: (k is None, rank.get(k, len(rank)), names[k].casefold()))
 
 
@@ -1160,6 +1237,8 @@ def records_numbers(hub, member, w: dict, ctx: dict | None = None) -> tuple[dict
         node = expr.Parser(w["where"]).parse() if w.get("where") else None
     except (ValueError, expr.ExprError) as exc:
         return empty(f"it cannot be worked out: {exc}"), []
+    if node is not None:
+        node = reference_words(hub, member, rt, node)  # a reference compared with a key or a title
     wpaths = [p.split(".", 1)[1] for p in (_paths_in(node) if node else [])
               if p.split(".")[0] in ("record", "row") and "." in p]
     if cols["rows"]:

@@ -464,6 +464,32 @@ class MovesMixin:
                 out[ref] = {"at": at, "ended": True, "status": st, "run": run, "wf": wf}
         return out
 
+    def stage_of(self, member: dict, recs) -> dict[str, str]:
+        """Where each of ``recs`` is, in the words the workflow strip says it (``Draft · Collecting topics``, ``Released ·
+        Selected for award``, or the status alone: ``Draft``), by reference: its status, after which the stop its own work is at
+        or ended at (``stops_of``, the one reading). A record out of ``member``'s reach, or of a type with no lifecycle, is
+        not in it. Every list, board and count that names where a record is reads it here."""
+        recs = [r for r in recs if r.get("resourceType") and r.get("id")]
+        stops = self.stops_of(member, recs)
+        reach = self.reach(member)
+        out: dict[str, str] = {}
+        for r in recs:
+            t, ref = r["resourceType"], f"{r['resourceType']}/{r['id']}"
+            rt = self.record_type(t)
+            if rt is None or not rt.lifecycle or reach.keeps_from(ref):
+                continue
+            rt = self.type_for(rt, r)
+            st = schema.first(r, rt.lifecycle["path"])
+            status = rt.status_label(st) if st is not None and st in rt.states() else None
+            stop = stops.get(ref)
+            if stop:
+                here = next((x for x in (stop["wf"].shape or {}).get("states") or [] if x["id"] == stop["at"]), None)
+                words = (here or {}).get("label") or stop["at"]
+                out[ref] = f"{status} · {words}" if status and status != words else words
+            elif status:
+                out[ref] = status
+        return out
+
     def came_from(self, viewer: dict, ref: str) -> str | None:
         """The state a record was in before the one it is in now: while its own work keeps it at a stop its status
         has no value for (``stops_of``: a decision stop, an outcome), the state or stop that work came to it from

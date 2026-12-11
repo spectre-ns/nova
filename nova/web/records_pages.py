@@ -2474,6 +2474,8 @@ class RecordPages:
         """A board column grouped by something other than a lifecycle, in words: a choice by its label where its field
         gives one, a code (in-progress) as words, and anything written (a title, AB-12 Roof repair; a name) just
         as it is."""
+        if str(k) == "none":  # no value: a lane or column of the records that have none
+            return "Not set"
         f = next((x for x in (rt.fields if rt is not None else []) if w["group_by"] in (x["path"], x["name"])), None)
         if f is not None and f["type"] == "choice" and str(k) in (f.get("labels") or {}):
             return schema.choice_words(f, k)
@@ -4380,7 +4382,8 @@ class RecordPages:
             back = self.here(req)
             lifecycle = bool(srt and srt.lifecycle and w["group_by"] in (srt.lifecycle["path"],
                                                                          srt.lifecycle.get("field")))
-            named = (lambda k: self._state_words(srt, k)) if lifecycle else (lambda k: self._group_words(srt, w, k))
+            named = ((lambda k: (w.get("stage_words") or {}).get(k) or self._state_words(srt, k)) if lifecycle
+                     else (lambda k: self._group_words(srt, w, k)))
             placing = bool(live and w.get("rank") and srt and self._may_write(me, srt.id))  # in manual order
             cols = "".join(self._board_column(c, named, w, moving, back, me, placing)
                            for c in viewmod.board_columns(w.get("board_columns") or [], groups, counts,
@@ -4541,7 +4544,8 @@ class RecordPages:
             groups, counts = self._board_order(w["groups"], w["counts"], moving, w.get("reach"))
             lifecycle = bool(srt and srt.lifecycle and w["group_by"] in (srt.lifecycle["path"],
                                                                          srt.lifecycle.get("field")))
-            named = (lambda k: self._state_words(srt, k)) if lifecycle else (lambda k: self._group_words(srt, w, k))
+            named = ((lambda k: (w.get("stage_words") or {}).get(k) or self._state_words(srt, k)) if lifecycle
+                     else (lambda k: self._group_words(srt, w, k)))
             heads = "".join(self._board_column({**c, "rows": []}, named, w, None, "", me)
                             for c in viewmod.board_columns(spec, groups, counts, w.get("reach")))
             top = f"<div class='board lane-head' aria-label='Column limits, over all rows'>{heads}</div>"
@@ -4735,12 +4739,18 @@ class RecordPages:
         from ..views import shown_columns
         cols = shown_columns(w)
         first = w["value"](r, cols[0]["path"])
+        more = cols[1:]
+        title = self.hub.title(r) if w["source"] == "records" else ""
+        if title:  # the card is headed by the record's title, whatever column comes first (a status leads none)
+            if cols[0]["path"] != "title" and str(self._cell_words(first) or "") != title:
+                more = cols
+            first = title
 
         def said(c, x):  # a bare number on a card says what it counts by its column: "Revision 5", never "5"
             words = self._cell_words(x)
             number = isinstance(x, (int, float, decimals.Decimal)) and not isinstance(x, bool)
             return f"{c['label']} {words}" if number and c.get("label") else words
-        rest = " · ".join(said(c, x) for c, x in ((c, w["value"](r, c["path"])) for c in cols[1:]) if x not in (None, ""))
+        rest = " · ".join(said(c, x) for c, x in ((c, w["value"](r, c["path"])) for c in more) if x not in (None, ""))
         inner = (f'<div class="t">{self._key_tag(w, r)}{keep_dates(self._cell_words(first) or r.get("id", ""))}</div>'
                  + (f'<div class="about">{keep_dates(rest)}</div>' if rest else ""))
         if not moving:

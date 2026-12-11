@@ -9517,10 +9517,18 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         head = path.split(".")[0]
                         if head in ("run",) or path in covered or any(path.startswith(c + ".") for c in covered):
                             continue
-                        if head == "record":
-                            problems.append(f"{where}: params read {{{{{path}}}}}: a prompt block is filled from the "
-                                            f"run, not the live record; have an earlier step read it, so the rules "
-                                            f"about who may read the record apply")
+                        if head == "record":  # the record as it stands, as the member doing the work may read it
+                            rt = self.record_type(wf.record) if wf.record else None
+                            name = path.partition(".")[2]
+                            f = (rt.field(name) or next((g for g in rt.fields if g["path"] == name), None)) \
+                                if rt is not None and name else None
+                            if f is None:
+                                problems.append(f"{where}: params read {{{{{path}}}}}, but "
+                                                + (f"{rt.label} has no field {name!r}" if rt is not None and name else
+                                                   "the workflow names no record type with that field"))
+                            elif f"record:{rt.field_class(f)}" not in covered:
+                                problems.append(f"{where}: params read {{{{{path}}}}}; add 'record:{rt.field_class(f)}' "
+                                                f"to the step's context, so the rules about who may read it apply")
                         elif head in ids or head == "input":
                             problems.append(f"{where}: params read {{{{{path}}}}}; add {path!r} (or {head!r}) to the "
                                             f"step's context, so the rules about who may read it apply")
