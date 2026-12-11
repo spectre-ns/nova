@@ -9,7 +9,7 @@ from nova.hub import Denied, Invalid
 
 FOLDER = '''id = "Binder"
 title = "{name}"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 [[field]]
 name = "name"
 required = true
