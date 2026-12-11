@@ -54,7 +54,7 @@
       "work": [
         {
           "remark": [
-            "role: a document author; an agent that holds it and the skill may take it. fields_from: the form asks each of the",
+            "assign_to: the person who started the fill-in supplies the values (named, not the role's queue); the role only limits who may be picked, and an agent that holds it and the skill may still take it. role: a document author. fields_from: the form asks each of the",
             "document's own fill-in fields on its own, labelled by its title in Word, with what it holds or shows now in words below it (read by the start's",
             "fields action); a document whose fields could not be listed is asked as the skill's one JSON object. The answer is",
             "held to the document's fields (dms-document-values guard)."
@@ -63,6 +63,7 @@
           "title": "Supply the values for the document's fields",
           "kind": "task",
           "role": "document-author",
+          "assign_to": "{{run.started_by}}",
           "skill": "dms-document-values",
           "risk": "low",
           "due": "5d",
@@ -87,7 +88,7 @@
   "edge": [
     {
       "id": "fill",
-      "label": "Fill in the fields",
+      "label": "Fill in its fields",
       "from": "supplying",
       "to": "filled",
       "do": [

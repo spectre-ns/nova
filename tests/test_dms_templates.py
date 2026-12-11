@@ -962,9 +962,57 @@ def test_the_owner_of_a_draft_with_a_fill_in_started_sees_the_moves_of_both_of_t
     hub.engine.claim(sam, supply)   # both are theirs now
     page = App(hub, dev=False).handle("GET", f"/records/{ref}", {"authorization": f"Bearer {token(hub, 'sam')}"}, b"")[2].decode()
     strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
-    assert f"/items/{supply}/answer" in strip and "Fill in the fields…" in strip   # the fill-in's own move
+    assert f"/items/{supply}/answer" in strip and "Fill in its fields…" in strip   # the fill-in's own move
     assert "/move?to=review" in strip and "Send for review…" in strip               # beside the draft's own
     assert 'role="group" aria-label="Supply the values for the document&#x27;s fields"' in strip   # named for its step
     assert strip.count('class="wfs-about') == 2   # the words of both steps, neither hides the other
     work = App(hub, dev=False).handle("GET", f"/records/{ref}?tab=work", {"authorization": f"Bearer {token(hub, 'sam')}"}, b"")[2].decode()
     assert work.count("Do it: it is at the top of this page") == 2 and 'id="work"' in work   # a pointer for each, and where it points is there
+
+
+def _two_steps_page(hub, fake, *, fill: bool):
+    """sam's page for his own draft, with or without the fill-in run started (so with one open step or two)."""
+    from dmstree import doc, space
+    from nova.web.server import App
+    from test_web import token
+    fake()
+    sam = M(hub, "sam")
+    ref = f"Document/{doc(hub, 'sam', 'Brief', space(hub, 'Work'), ('Brief.docx', docx(para('Client: ', sdt(1, 'client', 'Client')))))['id']}"
+    open_run(hub, "dms-document", ref)
+    if fill:
+        hub.engine.claim(sam, item_for(hub, hub.engine.start(sam, "dms-document-fill", record=ref), "supply"))
+    page = App(hub, dev=False).handle("GET", f"/records/{ref}", {"authorization": f"Bearer {token(hub, 'sam')}"}, b"")[2].decode()
+    return page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
+
+
+def test_with_two_open_steps_each_steps_moves_sit_under_a_line_that_names_it(tree, fake):
+    """W5 ui5 item 1: the strip said which step a group of moves was for only to a screen reader, and Discard draft sat below the
+    fill-in's Waiting line as if it were the fill-in's. With two open steps each group of moves has its step's title in sight, and
+    Discard draft is in the revision step's. Undo: in ``workflow_strip`` make ``multi`` always False."""
+    strip = _two_steps_page(tree, fake, fill=True)
+    revise, supply = "Write the revision and send it for review", "Supply the values for the document&#x27;s fields"
+    groups = re.findall(r'<div class="wfs-act wfs-step" role="group" aria-label="([^"]*)"><span class="wfs-k">([^<]*)</span>(.*?)</div>',
+                        strip, re.S)
+    assert sorted((a, k) for a, k, _ in groups) == sorted([(revise, revise), (supply, supply)])   # the title is text, not only a label
+    by = {a: body for a, _, body in groups}
+    assert "Discard draft…" in by[revise] and "Discard draft" not in by[supply]
+    assert "Fill in its fields…" in by[supply] and "Fill in" not in by[revise]
+    assert "Other moves" not in strip
+
+
+def test_with_one_open_step_the_strip_is_as_before(tree, fake):
+    """W5 ui5 item 1: one step only, no heading per step: Discard draft stays in the group of other moves. Undo: in
+    ``workflow_strip`` make ``multi`` always True."""
+    strip = _two_steps_page(tree, fake, fill=False)
+    assert "wfs-step" not in strip and 'aria-label="Other moves"' in strip and "Discard draft…" in strip
+    assert 'class="wfs-k">Other moves' not in strip
+
+
+def test_the_fill_in_waits_for_the_person_who_started_it_by_name(tree, fake):
+    """W5 docs5 finding 5: the fill-in's step waited for the role Document author, not for whoever started it. It is theirs by
+    name (the role only limits who may be picked). Undo: take assign_to off the supply step in dms-document-fill.json."""
+    hub = tree
+    fake()
+    run = hub.engine.start(M(hub, "sam"), "dms-document-fill", record=made_from_template(hub))
+    item = hub.db.items.get(item_for(hub, run, "supply"))
+    assert item["assignee"] == "sam" and item["role"] == "document-author"

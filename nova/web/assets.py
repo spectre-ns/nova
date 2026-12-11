@@ -6907,6 +6907,7 @@ ol.wfs{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-item
 ol.wfs-stages{margin:12px 0}
 .wfs-do{display:flex;flex-wrap:wrap;gap:4px}.wfs-do form.inline{margin:0}
 .wfs-step{max-width:32ch;font-size:13px;line-height:18px;font-weight:600;overflow-wrap:anywhere}
+.wfs-act.wfs-step>.wfs-k{display:block;font-weight:600;color:var(--fg)}
 .wfs-act{padding-left:16px;border-left:2px solid var(--border)}.wfs-act>.wfs-k{text-transform:none;letter-spacing:0;font-size:13px;overflow-wrap:anywhere}
 .wfs-about{flex-basis:100%;margin:0;max-width:80ch}
 .wfs-end{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-left:auto}
