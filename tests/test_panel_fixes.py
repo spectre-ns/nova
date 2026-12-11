@@ -199,7 +199,7 @@ def test_an_answer_is_not_taken_unchecked_while_the_code_that_checks_it_waits_fo
     code.write_text(code.read_text() + "\n# a newer image ships a newer script\n")
     hub = Hub(state)
     agent = M(hub, "report-agent")
-    assert hub.pack_problem and "office-report-prep" not in hub.pack.guards  # the changed code is not run (the crm module's own, unchanged, still is)
+    assert hub.pack_problem and "office-report-prep" not in hub.pack.guards  # the changed code is not run
     with pytest.raises(Invalid, match="cannot be checked"):
         hub.engine.complete(agent, item, {"hours": 52000, "summary": "over the line"})
     with pytest.raises(Invalid, match="cannot be checked"):

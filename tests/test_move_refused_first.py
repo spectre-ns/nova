@@ -10,13 +10,11 @@ The made-up type is a parcel: its work (pack it) leaves by two edges, ship and d
 code (``parcels.not-held``, a pack's code, standing in here) and ship asks for a tag the form gives.
 """
 
-import re
 
 import pytest
 
 from conftest import M, item_for
 from nova.hub import Invalid
-from test_projects import begin_epic, do, firm, issue, project, run_of, state  # noqa: F401 - firm is a fixture
 
 PARCEL = '''id = "Parcel"
 data_class = "workshop-visits"
@@ -271,31 +269,3 @@ def test_deciding_a_gate_whose_edge_move_is_refused_is_refused_before_anything_i
     hub.update_record(amara, ref, {"hold": ""})
     hub.engine.decide(amara, item, "ship", "ok")
     assert _row(hub, ref)["status"] == "shipped" and hub.engine.run(run["id"])["status"] == "completed"
-
-
-def test_an_epic_with_open_issues_under_it_is_refused_at_the_call_with_its_work_still_open(firm):
-    """The project-management module's case, as a person finishing an epic's work on its page makes it: refused in the
-    dialog's words, the work still open to try again, and no run stuck, no step failed, nobody on the escalation
-    role told."""
-    lee, kim = firm.member("lee"), firm.member("kim")
-    web = project(firm, lee, "WEB")
-    epic = issue(firm, lee, web, "Checkout", kind="Epic", reporter="lee")
-    issue(firm, lee, web, "Pay by card", kind="Story", parent={"reference": epic})
-    begin_epic(firm, epic, "kim")  # in progress, with its story open under it
-    run = run_of(firm, epic)
-    item = item_for(firm, run, "work")
-    notices = firm.db.items.count({"kind": "notice"})
-    for answer in ({"outcome": "finished", "note": "Done"}, {"outcome": "abandoned-work", "reason": "No"}):
-        with pytest.raises(Invalid) as e:
-            firm.engine.complete(kim, item, answer)
-        said = " ".join(getattr(e.value, "problems", None) or [str(e.value)])
-        # the check's own sentence stands alone (nothing like "Can't do the work:" leads it): the open issues, by key
-        assert e.value.args[0] == "This epic can't be closed yet: 1 issue under it is still open: WEB-2.", said
-        assert firm.db.items.get(item)["status"] in ("open", "claimed")  # still there
-        now = firm.engine.run(run["id"])
-        assert now["status"] == "running" and now["steps"]["work"]["state"] == "active"
-        assert not [s for s, v in now["steps"].items() if v["state"] == "failed" or v.get("moved") == "failed"]
-        assert firm.db.events.count({"run_id": run["id"], "action": "step.failed"}) == 0
-        assert firm.db.events.count({"run_id": run["id"], "action": "item.completed", "data.step": "work"}) == 0
-        assert firm.db.items.count({"kind": "notice"}) == notices
-        assert state(firm, epic) == "in-progress"

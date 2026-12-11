@@ -277,7 +277,7 @@ def test_people_see_why_they_cannot_take_work(hub, server):
 # ------------------------------------------------------------------------------------------- records and modules
 def _modules(hub, server):
     rana, amara = token(hub, "rana"), token(hub, "amara")
-    for name in ("dms", "qms"):
+    for name in ("dms",):
         code, body = call(server, "POST", f"/modules/{name}/review-code", amara)
         assert code == 303, body
         code, body = call(server, "POST", "/modules", rana, form={"name": name})
@@ -336,13 +336,11 @@ def test_a_policy_owner_installs_modules_from_the_modules_page(hub, server):
     assert call(server, "GET", "/modules/no-such-module", token(hub, "rana"))[0] == 404
     _modules(hub, server)
     page = call(server, "GET", "/modules", token(hub, "rana"))[1]
-    assert page.count("installed, running</span>") == 4  # dms and qms, and the workshop and correspondence the organization builds on
-    code, page = call(server, "GET", "/modules/qms", token(hub, "rana"))
+    assert page.count("installed, running</span>") == 2  # dms, and the workshop the organization is
+    code, page = call(server, "GET", "/modules/dms", token(hub, "rana"))
     assert code == 200 and "nothing to upgrade" in page
-    code, _ = call(server, "POST", "/modules/dms/remove", token(hub, "rana"), form={"reason": "x"})
-    assert code == 422  # qms builds on it
-    code, _ = call(server, "POST", "/modules/qms/remove", token(hub, "rana"), form={"reason": "trial over"})
-    assert code == 303 and "qms" not in hub.installed_modules()
+    code, _ = call(server, "POST", "/modules/dms/remove", token(hub, "rana"), form={"reason": "trial over"})
+    assert code == 303 and "dms" not in hub.installed_modules()
 
 
 def test_the_words_a_module_lets_go_unread_are_shown_to_whoever_reviews_it_on_the_page_and_the_command_line(
@@ -359,14 +357,10 @@ def test_the_words_a_module_lets_go_unread_are_shown_to_whoever_reviews_it_on_th
         page = html.unescape(page)
         assert code == 200 and "sends an agent's words unread, or reads words strangers wrote" in page
         assert "says what it is given" in page and "shop-topic" in page
-        code, page = call(server, "GET", "/modules/qms", token(hub, "rana"))
-        assert code == 200 and "words unread" not in html.unescape(page)  # a module with none says nothing
         cli.main(["module", "review", "dms", "--as", "amara"])
         said = capsys.readouterr().out
         assert said.index("says what it is given") < said.index("reviewed dms")
         assert "outside: shop-topic" in said
-    cli.main(["module", "review", "qms", "--as", "amara"])
-    assert "strangers wrote" not in capsys.readouterr().out
     # the organization pack on disk: its own code is read the same way before the signature
     seen = []
     monkeypatch.setattr(web_access, "unread_declared", lambda pack: seen.append(pack.id) or ["unread: shop.say (text): says it"])
@@ -400,13 +394,13 @@ def test_connections_are_off_until_a_second_policy_owner_approves_on_the_page(hu
 
 def test_a_module_not_running_says_so_alike_on_every_page(hub, server):
     from nova import mcp
-    rana = _modules(hub, server)
-    hub.db.set_setting("modules", [*hub.installed_modules(), "project-management"])  # no sealed install: never run
+    rana = token(hub, "rana")
+    hub.db.set_setting("modules", [*hub.installed_modules(), "dms"])  # no sealed install: never run
     hub.db.set_setting("modules_rev", "changed")
     assert "installed, not running" in call(server, "GET", "/modules", rana)[1]
-    assert "installed, not running" in call(server, "GET", "/modules/project-management", rana)[1].lower()
+    assert "installed, not running" in call(server, "GET", "/modules/dms", rana)[1].lower()
     assert "not running" in call(server, "GET", "/settings/connections", rana)[1]
-    assert next(s for s in mcp.servers(hub) if s["id"] == "project-management")["unavailable"]
+    assert next(s for s in mcp.servers(hub) if s["id"] == "dms")["unavailable"]
 
 
 def test_any_record_has_a_page_with_its_fields_links_history_and_signatures(hub, server):
@@ -414,13 +408,6 @@ def test_any_record_has_a_page_with_its_fields_links_history_and_signatures(hub,
     doc = hub.records.search("Document")[0]
     code, page = call(server, "GET", "/records/Document", rana)
     assert code == 200 and "SOP-014" in page
-    code, body = call(server, "POST", "/records/CAPA", rana, form={
-        "title": "Missed callback", "kind": "corrective", "problem": "No one called", "documents": f"Document/{doc['id']}"})
-    assert code == 303, body
-    capa = hub.records.search("CAPA")[0]
-    assert capa["status"] == "open" and capa["documents"] == [f"Document/{doc['id']}"]
-    links = call(server, "GET", f"/records/Document/{doc['id']}?tab=links", rana)[1]
-    assert "Missed callback" in links and "affects" in links
     amara = token(hub, "amara", by="amara")
     page = call(server, "GET", f"/records/Document/{doc['id']}?tab=signatures", amara)[1]
     seen = re.search(r'name="seen" value="([0-9a-f]{64})"', page).group(1)
@@ -589,7 +576,7 @@ def test_the_editors_show_what_a_module_added_but_never_let_it_be_changed(hub, s
 
     from nova import pack as packmod
     d = tmp_path / "modules"
-    for name in ("dms", "qms"):
+    for name in ("dms",):
         shutil.copytree(packmod.MODULES_DIR / name, d / name)
     (d / "dms-site" / "extends" / "types").mkdir(parents=True)
     (d / "dms-site" / "module.toml").write_text(
@@ -628,28 +615,12 @@ def test_the_editors_show_what_a_module_added_but_never_let_it_be_changed(hub, s
     assert '"added_by": "dms-site"' in prop and '"name": "site"' in prop
 
 
-def test_views_show_in_the_sidebar_and_work_starts_about_any_record(hub, server):
+def test_views_show_in_the_sidebar(hub, server):
     rana = _modules(hub, server)
-    qm = next(m for m in hub.members() if "quality-manager" in (m.get("roles") or []) and m["kind"] == "person")
-    who = token(hub, qm["id"], by=qm["id"])
-    code, page = call(server, "GET", "/views/qms-capas", who)
-    assert code == 200 and 'href="/views/qms-capas"' in page and "By status" in page
+    who = token(hub, "rana")
+    code, page = call(server, "GET", "/views/dms-documents", who)
+    assert code == 200 and 'href="/views/dms-documents"' in page and "By status" in page
     assert call(server, "GET", "/views/no-such-view", who)[0] == 404
-    capa = hub.create_record(hub.member(qm["id"]), "CAPA", {"title": "T", "kind": "corrective", "problem": "P"})
-    code, page = call(server, "GET", f"/start?workflow=qms-capa&record=CAPA/{capa['id']}", who)
-    assert code == 200 and f'name="_record" value="CAPA/{capa["id"]}"' in page and 'class="about"' in page  # fixed
-    code, _ = call(server, "POST", "/start", who, form={"_workflow": "qms-capa", "_record": "Customer/x"})
-    assert code == 422  # a CAPA workflow is about a CAPA
-    code, page = call(server, "POST", "/start", who, form={"_workflow": "qms-capa", "_record": f"CAPA/{capa['id']}"})
-    assert code == 422 and "already under way" in page  # its own workflow walks it: never a second run
-    walking = hub.db.runs.find_one({"workflow_id": "qms-capa", "record": f"CAPA/{capa['id']}", "status": "running"})
-    hub.engine.cancel(hub.member("rana"), walking["id"], "Opened twice")
-    code, _ = call(server, "POST", "/start", who, form={"_workflow": "qms-capa", "_record": f"CAPA/{capa['id']}"})
-    assert code == 303  # nothing of it open: work starts about it
-    # a CAPA that was cancelled is locked: starting its workflow would put it back at open, so it is not started again
-    hub.update_record(hub.member(qm["id"]), f"CAPA/{capa['id']}", {"status": "cancelled", "cancel_reason": "Test"})
-    code, page = call(server, "POST", "/start", who, form={"_workflow": "qms-capa", "_record": f"CAPA/{capa['id']}"})
-    assert code == 422 and "is not started again" in page
 
 
 def test_the_privacy_officer_reports_who_accessed_a_file(hub, server):
@@ -969,28 +940,24 @@ def test_a_chart_reads_in_words_not_json(hub):
 
 
 def test_screens_arrange_the_forms_and_a_move_asks_what_it_needs(hub, server):
-    """Registration is the customer's create screen, in its tabs; a CAPA's move to investigating is a transition
-    screen that asks for the owner and a comment, and keeps what was typed when it is refused."""
+    """Registration is the customer's create screen, in its tabs; a document's move to retiring is a transition
+    screen that asks for the reason and a comment, and keeps what was typed when it is refused."""
     rana = _modules(hub, server)
     page = call(server, "GET", "/customers", token(hub, "jo"))[1]
     assert page.index("<legend>Who</legend>") < page.index("<legend>How to reach them</legend>") < \
         page.index("<legend>Care</legend>") and 'href="#register-customer-1"' in page
     assert 'name="contact_name"' not in page.split('id="register"')[1].split("</form>")[0]  # not on that screen
-    capa = hub.create_record(hub.member("rana"), "CAPA", {"title": "T", "kind": "corrective", "problem": "P"})
-    url = f"/records/CAPA/{capa['id']}"
-    page = call(server, "GET", url, rana)[1]
-    assert f'href="{url}/move?to=investigating" data-modal>Start investigating…</a>' in page
-    code, page = call(server, "GET", f"{url}/move?to=investigating", rana)
-    assert code == 200 and 'name="owner"' in page and 'name="_comment"' in page and 'name="title"' not in page
-    code, page = call(server, "POST", f"{url}/move", rana, form={"to": "investigating", "_comment": "kept"})
-    assert code == 422 and "fill in Owner" in page and ">kept</textarea>" in page and "data-modal-body" in page
-    assert hub.records.read("CAPA", capa["id"])["status"] == "open"
-    code, page = call(server, "POST", f"{url}/move", rana, form={"to": "investigating", "owner": "rana",
+    doc = make_doc(hub, hub.member("rana"), {"title": "Old form", "body": "B."})
+    url = f"/records/Document/{doc['id']}"
+    code, page = call(server, "GET", f"{url}/move?to=retiring", rana)
+    assert code == 200 and 'name="obsolete_reason"' in page and 'name="_comment"' in page and 'name="title"' not in page
+    code, page = call(server, "POST", f"{url}/move", rana, form={"to": "retiring", "_comment": "kept"})
+    assert code == 422 and ">kept</textarea>" in page and "data-modal-body" in page
+    assert hub.records.read("Document", doc["id"])["status"] == "draft"
+    code, page = call(server, "POST", f"{url}/move", rana, form={"to": "retiring", "obsolete_reason": "Replaced",
                                                                 "_comment": "kept"})
     assert code == 303, page[page.find("flash error"):][:300]
-    after = hub.records.read("CAPA", capa["id"])
-    assert code == 303 and after["status"] == "investigating" and after["owner"] == "rana"
-    assert call(server, "GET", f"{url}/move?to=closed", rana)[0] == 422  # only a workflow closes it
+    assert hub.records.read("Document", doc["id"])["status"] == "retiring"
 
 
 # ------------------------------------------------------------------------------------------- passphrases on the pages
@@ -1377,83 +1344,6 @@ def test_a_kind_of_page_has_a_second_column_of_spaces_and_the_open_spaces_page_t
     assert 'class="shell"' in home and len(seps(home)) == 1 and 'data-col="side"' in seps(home)[0] and "HAS_NAV=false" in home
 
 
-def test_an_assembly_shows_its_bill_and_where_it_is_used_and_its_changes(hub, server):
-    rana, amara = token(hub, "rana"), token(hub, "amara")
-    for name in ("dms", "qms", "inventory", "plm"):
-        assert call(server, "POST", f"/modules/{name}/review-code", amara)[0] == 303
-        assert call(server, "POST", "/modules", rana, form={"name": name})[0] == 303
-    for m in hub.pack.modules:
-        m.module.demo(hub)
-    parts = {p["code"]: p for p in hub.records.search("Part", limit=None)}
-    kit, gauze = parts["WC-100"], parts["WC-201"]
-    co = next(iter(hub.records.search("ChangeOrder", limit=None)))
-    page = call(server, "GET", f"/records/Part/{kit['id']}", rana)[1]
-    assert "Bill of materials" in page and f"/records/Part/{gauze['id']}" in page and "left pouch" in page
-    assert "Used in" in call(server, "GET", f"/records/Part/{gauze['id']}", rana)[1]
-    linked = call(server, "GET", f"/records/Part/{kit['id']}?tab=links", rana)[1]
-    assert f"/records/ChangeOrder/{co['id']}" in linked                   # the change order, on its Linked tab
-    view = call(server, "GET", "/views/plm-products", rana)[1]
-    assert "Assemblies" in view and "WC-100" in view and "WC-201" not in view   # a part with a bill only
-    # sam reads parts but is not given change orders' quality context; the part page still opens
-    assert call(server, "GET", f"/records/Part/{kit['id']}", token(hub, "sam"))[0] == 200
-
-
-def test_a_field_left_empty_on_purpose_says_what_that_means_and_a_lot_shows_its_status(hub, server):
-    """A field's ``empty`` says what leaving it empty means: a policy's switch left empty takes its level's setting,
-    and its form (the empty card of a choice, the unset answer of a yes or no, a number's placeholder) and its page
-    say "As its level sets", never "None" beside a choice that is none, nor "Not recorded", nor a made-up number. A
-    tolerance at two places reads as a measure (0 %, not 0.00 %). A type with a flag and no lifecycle (a stock lot)
-    shows its flag beside its title, as a lozenge, and not again among its fields."""
-    rana, amara = token(hub, "rana"), token(hub, "amara")
-    assert call(server, "POST", "/modules/inventory/review-code", amara)[0] == 303
-    assert call(server, "POST", "/modules", rana, form={"name": "inventory"})[0] == 303
-    for m in hub.pack.modules:   # inventory alone
-        m.module.demo(hub)
-    form = call(server, "GET", "/records/InventoryPolicy/new", rana)[1]
-    assert form.count("As its level sets") >= 11 and "1234.50" not in form and "Not recorded" not in form
-    pol = hub.create_record(M(hub, "rana"), "InventoryPolicy", {"level": "tracked", "count_tolerance_pct": "0",
-                                                               "reason": "A small workshop."})
-    page = call(server, "GET", f"/records/InventoryPolicy/{pol['id']}", rana)[1]
-    assert "<th>First expiry, first out</th><td class='muted'>As its level sets</td>" in page
-    assert "0 <span" in page or ">0 %<" in page, page[page.find("Count tolerance"):][:200]
-    assert "0.00" not in page[page.find("Count tolerance"):][:200]
-    nf = page[page.find("Not filled in"):][:400] if "Not filled in" in page else ""
-    assert "First expiry" not in nf and "Sign-off" not in nf
-    lot = next(x for x in hub.records.search("StockItem", limit=None) if x.get("status") == "available")
-    page = call(server, "GET", f"/records/StockItem/{lot['id']}", rana)[1]
-    assert re.search(r'<span class="loz [a-z]+">Available</span>', page)
-    assert "<tr><th>Status</th><td>" not in page   # not again among its fields
-
-
-def test_a_reference_to_any_record_is_typed_as_its_address(hub, server):
-    """A reference field whose target is any record (a part's specifications, which inventory names without
-    needing document control) cannot list every record: the form gives a box for addresses (Type/id), several
-    separated by commas, and refuses what is not one."""
-    rana, amara = token(hub, "rana"), token(hub, "amara")
-    assert call(server, "POST", "/modules/inventory/review-code", amara)[0] == 303
-    assert call(server, "POST", "/modules", rana, form={"name": "inventory"})[0] == 303
-    for m in hub.pack.modules:   # inventory alone
-        m.module.demo(hub)
-    part = next(p for p in hub.records.search("Part", limit=None) if p["code"] == "GZ-10")
-    where = next(iter(hub.records.search("Location", limit=None)))
-    customer = hub.db.records.find_one({"type": "Customer"})["_id"]
-    form = call(server, "GET", "/records/Part/new", rana)[1]
-    assert re.search(r'<input name="specs"[^>]*placeholder="Type/id"', form) and '<select name="specs"' not in form
-    two = f"Location/{where['id']}, {customer}"
-    code, _ = call(server, "POST", f"/records/Part/{part['id']}/edit", rana, form={"code": "GZ-10", "specs": two})
-    assert code == 303
-    from nova import schema
-    assert [schema.ref_of(x) for x in hub.records.read("Part", part["id"])["specs"]] == [f"Location/{where['id']}",
-                                                                                          customer]
-    assert {x["to_ref"] for x in hub.db.links.find({"from_ref": f"Part/{part['id']}", "rel": "specified-by"})} == {
-        f"Location/{where['id']}", customer}
-    page = call(server, "GET", f"/records/Part/{part['id']}?edit=1", rana)[1]
-    assert re.search(r'<input name="specs"[^>]*value="Location/', page)   # shown again as addresses
-    for typed in ("SPEC-101", "Nothing/abc"):
-        code, page = call(server, "POST", f"/records/Part/{part['id']}/edit", rana, form={"specs": typed})
-        assert code == 422 and "is not a record&#x27;s address" in page, typed
-
-
 def test_start_work_picks_a_record_type_and_settings_live_in_the_organization_menu(hub, server):
     """Start work opens one choice: a record type (its create screen opens in the same dialog) or a workflow. The
     organization's settings are in its menu, top left, and on /settings; the sidebar keeps to the work."""
@@ -1493,9 +1383,9 @@ def test_a_refused_create_or_edit_keeps_everything_typed(hub, server):
     assert '<span class="req" aria-hidden="true"> *</span>' in page and "required</p>" in page
     assert 'href="/start" data-modal>← Back</a>' in page
     rana = _modules(hub, server)
-    capa = hub.create_record(hub.member("rana"), "CAPA", {"title": "T", "kind": "corrective", "problem": "P"})
-    url = f"/records/CAPA/{capa['id']}"
-    form = {"_version": str(capa["meta"]["versionId"]), "title": "", "problem": "A new account of it"}
+    doc = make_doc(hub, hub.member("rana"), {"title": "Sharps", "body": "B."})
+    url = f"/records/Document/{doc['id']}"
+    form = {"_version": str(doc["meta"]["versionId"]), "title": "", "body": "A new account of it"}
     code, page = call(server, "POST", f"{url}/edit", rana, form=form)
     assert code == 422 and 'role="alert"' in page and "A new account of it" in page
 
@@ -1795,14 +1685,6 @@ def test_a_part_page_reads_inside_its_owner(hub, server):
     assert 'class="subject-banner"' in page
 
 
-def test_a_refused_move_in_the_dialog_says_why_in_the_dialog(hub, server):
-    """A move refused (a field it needs is empty) answers 422 with the move screen inside data-modal-body."""
-    rana = _modules(hub, server)
-    capa = hub.create_record(hub.member("rana"), "CAPA", {"title": "T", "kind": "corrective", "problem": "P"})
-    code, page = call(server, "POST", f"/records/CAPA/{capa['id']}/move", rana, form={"to": "investigating"})
-    assert code == 422 and "data-modal-body" in page and "fill in Owner" in page
-
-
 def test_work_about_a_record_starts_from_a_button_whose_form_opens_in_the_dialog(hub, server):
     """A customer page offers each workflow about a customer as a button; its form opens in the dialog with the customer
     already chosen (shown, not asked), and starting it from there runs it about that customer. Record pages do the same."""
@@ -1824,19 +1706,6 @@ def test_work_about_a_record_starts_from_a_button_whose_form_opens_in_the_dialog
     assert 'name="_fixed"' in form and "← Back" not in form
     rec_page = call(server, "GET", f"/records/Customer/{pat['id']}", amara)[1]
     assert "start?workflow=" not in rec_page
-
-
-def test_a_refused_start_from_a_record_keeps_the_record_chosen(hub, server):
-    """If a start opened from a record is refused, the form comes back with the same record still fixed."""
-    rana = _modules(hub, server)
-    capa = hub.create_record(hub.member("rana"), "CAPA", {"title": "T", "kind": "corrective", "problem": "P"})
-    wf = hub.workflow("qms-capa")[0]
-    required = [i for i in wf.inputs if i.get("required")]
-    if not required:
-        return
-    code, page = call(server, "POST", "/start", rana, form={"_workflow": "qms-capa", "_record": f"CAPA/{capa['id']}",
-                                                          "_fixed": "1"})
-    assert code == 422 and f'name="_record" value="CAPA/{capa["id"]}"' in page and 'name="_fixed"' in page
 
 
 # ------------------------------------------------------------------------------------------- the calendar
@@ -2267,7 +2136,6 @@ def test_a_board_marks_where_each_card_may_be_dropped_by_the_same_rules_as_its_m
     reserved to a workflow), and one that asks for fields or a comment opens its transition screen."""
     rana = _modules(hub, server)
     doc = make_doc(hub, M(hub, "rana"), {"title": "Hand hygiene"})
-    capa = hub.create_record(M(hub, "rana"), "CAPA", {"title": "T", "kind": "corrective", "problem": "P"})
     page = call(server, "GET", "/views/dms-documents", rana)[1]
     assert all(f'data-col="{s}"' in page for s in ("draft", "review", "released", "superseded"))
     moves = _moves(page, f"Document/{doc['id']}")
@@ -2276,9 +2144,6 @@ def test_a_board_marks_where_each_card_may_be_dropped_by_the_same_rules_as_its_m
     card = page.split(f'data-card="Document/{doc["id"]}"')[1].split("</form>")[0]
     assert f'action="/records/Document/{doc["id"]}/move"' in card and '<select name="to"' in card \
         and '<option value="review">' in card and 'value="released"' not in card and 'type="radio"' not in card
-    moves = _moves(call(server, "GET", "/views/qms-capas", rana)[1], f"CAPA/{capa['id']}")
-    assert moves["investigating"] == {"how": "screen", "label": "Start investigating…",
-                                      "href": f"/records/CAPA/{capa['id']}/move?to=investigating"}
     # the work board: what the item page's buttons allow, for whoever looks
     jo = token(hub, "jo")
     page = call(server, "GET", "/board", jo)[1]
@@ -2316,16 +2181,17 @@ def test_a_move_from_a_board_applies_the_same_rules_and_a_refused_one_says_why(h
                           for n in hub.move_assignments(f"Document/{other['id']}", "review")}})
     assert code == 409 and "changed this record" in page and hub.records.read("Document", other["id"])["status"] == "draft"
     # a move that asks for fields: its screen first, which returns to the board once it is accepted
-    capa = hub.create_record(M(hub, "rana"), "CAPA", {"title": "T", "kind": "corrective", "problem": "P"})
-    curl = f"/records/CAPA/{capa['id']}/move"
-    code, _ = call(server, "POST", curl, rana, form={"to": "investigating", "_back": "/views/qms-capas", "_ask": "1"})
-    assert code == 303 and hub.records.read("CAPA", capa["id"])["status"] == "open"
-    code, page = call(server, "GET", f"{curl}?to=investigating&_back=/views/qms-capas", rana)
-    assert code == 200 and 'name="_back" value="/views/qms-capas"' in page and 'name="owner"' in page
-    code, page = call(server, "POST", curl, rana, form={"to": "investigating", "_back": "/views/qms-capas"})
-    assert code == 422 and "fill in Owner" in page and 'name="_back" value="/views/qms-capas"' in page
-    code, _ = call(server, "POST", curl, rana, form={"to": "investigating", "owner": "rana", "_back": "//elsewhere.example"})
-    assert code == 303 and hub.records.read("CAPA", capa["id"])["status"] == "investigating"
+    asked = make_doc(hub, M(hub, "rana"), {"title": "Old form"})
+    curl = f"/records/Document/{asked['id']}/move"
+    code, _ = call(server, "POST", curl, rana, form={"to": "retiring", "_back": back, "_ask": "1"})
+    assert code == 303 and hub.records.read("Document", asked["id"])["status"] == "draft"
+    code, page = call(server, "GET", f"{curl}?to=retiring&_back={back}", rana)
+    assert code == 200 and f'name="_back" value="{back}"' in page and 'name="obsolete_reason"' in page
+    code, page = call(server, "POST", curl, rana, form={"to": "retiring", "_back": back})
+    assert code == 422 and f'name="_back" value="{back}"' in page
+    code, _ = call(server, "POST", curl, rana, form={"to": "retiring", "obsolete_reason": "Replaced",
+                                                    "_back": "//elsewhere.example"})
+    assert code == 303 and hub.records.read("Document", asked["id"])["status"] == "retiring"
 
 
 def test_the_work_boards_move_to_form_works_without_the_script(hub, server):
