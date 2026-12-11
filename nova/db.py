@@ -86,8 +86,10 @@ SHAPES = {
     "demo_picks": ("the Tapas name", "id member at"),
     # people_only: 1 when only a person may hold the role (an agent or service is refused it); made_by: the person who proposed
     # a role or data class made under Settings (approved by another): None for one a pack or module brought
-    "roles": ("id", "id name description module people_only made_by"),
-    "data_classes": ("id", "id name description module made_by"),
+    # changed_by: the person who proposed the organization's change to a role or data class its own pack brought (approved by
+    # another); pack_text: what the pack said of it when that was first changed, which an upgrade of the pack is compared with
+    "roles": ("id", "id name description module people_only made_by changed_by pack_text"),
+    "data_classes": ("id", "id name description module made_by changed_by pack_text"),
     # a change to the organization's access, settings and outside reach proposed under Settings, one document per version, approved
     # by a policy owner other than whoever proposed it: kind is data_class, role, setting, hosted or internet; key says which
     # (the class or role id, the setting's key, "agent|model", "allow_domains"); payload is what it would put in force
@@ -131,7 +133,7 @@ SHAPES = {
     "links": ('"from_ref|rel|to_ref"', "from_ref rel to_ref hand"),
     "titles": ('"Type/id"', "type key"),                 # the title folded, for types with formatted text
     "mention_names": ('"Type/id|key"', "from_ref type key"),   # a title, key or identifier named by [[...]] in it
-    "mentions": ("id", "id ref who member kind by anchor field file quote around at item run answered answered_at declined declined_at"),
+    "mentions": ("id", "id ref who member kind by anchor field file quote around at item run answered answered_at declined declined_at source deleted"),
     # a person's own choice about a record (nova/following.py): asked (they chose to follow), commented (following
     # came with their comment) or off (they stopped, which also stops a type's ``followers`` naming them); a person a
     # type's ``followers`` names and who never chose has no row
@@ -143,7 +145,7 @@ SHAPES = {
     "live_ops": ('"session@seq"', "session seq cid op by at outside"),
     "live_ended": ("the session's", "reason at text seq"),
     "live_comments": ("id", "id ref field file quote before after body by agent at mentions replies resolved "
-                                "resolved_at resolved_by kept outside seq"),
+                                "resolved_at resolved_by kept outside seq run deleted deleted_by deleted_at"),
     # Nova's own chat with an agent was removed (Tapas is the chat); what it kept stays here untouched, shown by nothing,
     # and copied by ``nova backup``: a conversation was its person's
     "chats": ("id", "id person agent title at updated_at busy n resources thinking thinking_level archived context"),

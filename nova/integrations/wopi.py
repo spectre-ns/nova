@@ -29,6 +29,11 @@ makes nobody one), until the last of them leaves. They are named in
 the version's comment and are its ``authors``, so a review that is "not by the record's editors" excludes each of
 them, whoever's save it was. Opening a document to read (Open) makes nobody an author.
 
+**Comments in the file.** A comment may be written in the document itself (Collabora's own comments), and a mention in one
+is a link to the member's page. When Nova keeps a save, each member the file's comments newly link to is mentioned
+(``_tell_mentioned``, ``filecomments.py``), by whoever saved, as a comment on the record would; a comment written and
+left, or never saved, sends nothing, and a mention already in the file before is not sent again.
+
 A signature covers a record's contents, the attachment's blob included, so a new version is not signed by a
 signature on the old one; the record page says so.
 
@@ -64,6 +69,7 @@ from .. import schema
 from ..hub import Conflict, Denied, HubError, Invalid, NotFound
 from . import collabora as cool
 from .. import decimals
+from .. import filecomments
 
 TOKEN_TTL = 10 * 3600  # seconds
 LOCK_TTL = 30 * 60
@@ -273,7 +279,39 @@ class Wopi:
         self.db.update({"_id": sess["_id"]}, {"$set": {"base": work, "working": None, "editors": [], "refused": None,
                                                         "updated_at": _iso(_now())},
                                               "$addToSet": {"was": sess["base"]}})  # an address naming it still finds the file
+        self._tell_mentioned(member, sess, was, new)
         return rec
+
+    def _tell_mentioned(self, member: dict, sess: dict, was: dict, new: dict) -> None:
+        """A save Nova keeps: each member the file's comments now link to (``filecomments``: Collabora writes a mention as a
+        link to the member's page) and the file before did not is mentioned, by the person who saved, with that comment as
+        the quote. Only the kept save sends: a comment written and left, or taken out before the save, sends nothing, and
+        a mention in the file before is not sent again. A member who may not read the record is left out, as in any
+        comment. Noting it never fails the save."""
+        ext = cool.extension(sess["name"], sess.get("contentType") or "")
+        if ext not in ("docx", "odt"):
+            return
+        try:
+            after, before = self.hub.db.get_file(new["blob"]), self.hub.db.get_file(was["blob"])
+            if not after or not before:  # without the file before, what is new cannot be told
+                return
+            named = filecomments.mentioned(filecomments.comments_in(after[0], ext))
+            if not named:
+                return
+            old = filecomments.mentioned(filecomments.comments_in(before[0], ext))
+            from ..mentions import mentions_of
+            mentions = mentions_of(self.hub)
+            ref, field = sess["ref"], sess["field"]
+            for mid, words in named.items():
+                if mid in old or mid == member["id"]:
+                    continue
+                quote = words[:500]
+                if self.hub.db.mentions.find_one({"ref": ref, "member": mid, "anchor": f"field:{field}", "quote": quote}):
+                    continue  # this comment has told them already (the file went back and forth)
+                mentions.mention(member, ref, f"@{mid} " + words.replace("@", ""), anchor=f"field:{field}", quote=quote,
+                                 field=field, skip_refused=True)
+        except Exception:  # noqa: BLE001 - a notice that cannot be sent never costs the person their save
+            return
 
     def _may_still_write(self, mid: str, rtype: str) -> bool:
         try:
@@ -431,9 +469,6 @@ class Wopi:
             "DisablePrint": False, "DisableExport": False, "DisableCopy": False, "HidePrintOption": False,
             "HideExportOption": False, "HideSaveOption": False, "EnableShare": False, "IsAdminUser": False,
             "UserExtraInfo": {},
-            # a comment is always on the record (``LivePages.comments_section``), never in the document: Collabora
-            # refuses the commands ``restricted_commands`` lists (``scripts/tapas_cool_setup.py``) to a restricted user
-            "IsUserRestricted": True,
         }
 
     def get_file(self, member: dict, sess: dict):

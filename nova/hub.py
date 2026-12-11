@@ -31,6 +31,7 @@ from . import visibility
 from . import reach as reachmod
 from . import connectors
 from . import pack as packmod
+from . import overlay_diff
 from . import overlay_scripts
 from . import workflows as wfmod
 from .authz import Authorizer, LocalAuthorizer
@@ -46,6 +47,7 @@ from .owners import OwnersMixin, Package
 from .tapas_people import TapasMixin
 from .retype import RetypeMixin
 from .policy import PolicyMixin
+from .leaveout import LeaveOutMixin
 from .models import default_model
 from .records import LocalRecordStore, RecordStore, new_id
 from .anchors import choose as anchors_for
@@ -241,6 +243,11 @@ class _OutsideCalls:
     def post(self, path: str, body: dict, only: str | None = None):
         return self._call("POST", path, lambda: self.service.post(path, body, only))
 
+    def submit_form(self, page: str, *, fields: dict | None = None, button: tuple | None = None, **more):
+        """A declared search form of a public service submitted (``Service.submit_form``): on the track as a POST to
+        ``page``, never with the values of its fields, its hidden inputs or any cookie."""
+        return self._call("POST", page, lambda: self.service.submit_form(page, fields=fields, button=button, **more))
+
     def _call(self, method: str, path: str, call):
         from . import outside
         status, error = None, None
@@ -264,7 +271,7 @@ class _OutsideCalls:
 
 
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, OwnersMixin,
-          RetypeMixin, TapasMixin, PolicyMixin):
+          RetypeMixin, TapasMixin, PolicyMixin, LeaveOutMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None):
         self.state_dir = Path(state_dir) if state_dir else None
@@ -432,16 +439,19 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         (subject, calendar, events, labels, the organization's own) are the ones put into force, whatever the files on
         disk say now. A change on disk waits for ``pack review`` and ``pack upgrade``, by two policy owners."""
         trusted = self._pack_in_force()
+        changed_here = self.left_out_local()  # what was changed in the browser of the overlay's own leave_out: read with it
+        changed_here = changed_here if changed_here["add"] or changed_here["back"] else None
         if trusted is None:  # installed (it is in the settings) with no sealed record of what: fail closed
-            p = packmod.load(name, run_code=False, in_force=True)
+            p = packmod.load(name, run_code=False, in_force=True, leave_out_change=changed_here)
             self.pack_problem = ("there is no signed record of the organization pack put into force, so its code is not "
                                  "run: a policy owner reviews it and another upgrades to it (pack review / pack upgrade)")
             trusted = {}
         else:
             try:
-                p = packmod.load(name, expect_sha256=trusted.get("pack_py_sha256"), run_modules=False, in_force=True)
+                p = packmod.load(name, expect_sha256=trusted.get("pack_py_sha256"), run_modules=False, in_force=True,
+                                 leave_out_change=changed_here)
             except ValueError as exc:
-                p = packmod.load(name, run_code=False, in_force=True)  # its definitions only; its code is not run
+                p = packmod.load(name, run_code=False, in_force=True, leave_out_change=changed_here)  # its definitions only; its code is not run
                 self.pack_problem = str(exc)
         cfg = self.db.get_setting("pack_config")
         if cfg is None:
@@ -469,10 +479,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         pinned["internet"] = web_access.first_pin(disk["internet"])
                 cfg = {**cfg, **pinned}
                 self.db.set_setting("pack_config", cfg)
-            changed = sorted(k for k in self.PACK_CONFIG if k in cfg and cfg[k] != self._pack_config(p)[k])
+            changed = sorted(k for k in self.PACK_CONFIG if k in cfg and cfg[k] != self._pack_config(p)[k]
+                             and not (k == "left_out" and changed_here))
             for k in self.PACK_CONFIG:
                 if k in cfg:
                     setattr(p, k, cfg[k])
+            if "left_out" in cfg:  # the overlay's own list, as the organization changed it here
+                p.left_out = self.left_out_effective(cfg["left_out"])
             last = trusted.get("digest")
             if last and not self._digest_ok(last, p) and not self.pack_problem:
                 self.pack_problem = ("the organization pack changed on disk since it was put into force"
@@ -607,14 +620,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Denied("the organization pack as it is on disk has not been reviewed by another policy owner")
         before = self.db.get_setting("pack_config") or {}
         cfg = self._pack_config(p)
-        new_grants = {tuple(t) for t in self._grant_tuples(p)}
+        # a role the organization changed here keeps its grants: what the pack says of it now is proposed, not put in force
+        mine = {f"role:{r['id']}#assignee" for r in self.db.roles.find({"changed_by": {"$ne": None}}, fields=["id"])}
+        new_grants = {tuple(t) for t in self._grant_tuples(p) if t[2] not in mine}
         # what access the organization's roles hold now, not what a pack object in memory (or on disk) says they should:
         # a grant the reviewed pack no longer gives is taken away whatever put it there. A role the pack grants to is
         # one of them too, whoever defines it: a root over a module gives (and later drops) grants on its module's roles
         roles = {f"role:{r}#assignee" for r in [EVERYONE, *(x["id"] for x in p.roles), *p.grants,
                                                  *(x["id"] for x in (self.pack.roles if self.pack else [])),
                                                  *(self.pack.grants if self.pack else [])]}
-        old_grants = {tuple(t) for t in self.authz.read() if t[2] in roles and (
+        old_grants = {tuple(t) for t in self.authz.read() if t[2] in roles and t[2] not in mine and (
             (t[0].startswith("data_class:") and t[1] in ("reader", "writer")) or
             (t[0] == "organization:main" and t[1] in ("policy_owner", "member_admin", "break_glass")))}
         new_roles = [r for r in p.roles if not self.db.roles.exists({"_id": r["id"]})]
@@ -658,9 +673,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _upgrade_pack_in(self, actor, p, cfg, before, new_grants, old_grants, new_roles, new_classes, held) -> dict:
         with self.db:
             self.db.set_setting("pack_config", cfg)
+            self.left_out_settled(cfg["left_out"])  # what the new overlay says the same as a change made here: that change is done
             if held is not None:
                 for k in self.PACK_CONFIG:
                     setattr(self.pack, k, cfg[k])
+                self.pack.left_out = self.left_out_effective(cfg["left_out"])
                 self.pack.internet = self._internet_with_local(self.pack.internet)
                 self._defs_reset()
             # what the reviewed settings say about access takes effect now, not only on paper
@@ -698,6 +715,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     self.db.roles.set(rid, dict(words))
                     self.track.append(actor, "role.words_set", f"role:{rid}", cause=root,
                                       data={"words": dict(words), "was": {k: row.get(k) for k in words}})
+            asked = self._pack_policy_upgrade(actor, p, root)  # the pack's own roles and access classes: words, or a proposal
             # the pack's types, workflows, views, skills and blocks: a new one arrives active, as on install; a
             # changed one is proposed, for a policy owner other than the one upgrading to approve
             added_defs, proposed, remarked = [], [], []
@@ -719,6 +737,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     proposed.append({"kind": kind, "id": did, **self._propose(
                         kind, actor, did, src, f"The organization pack {p.version} changes this", module=None)})
             retired = self._retire_left_out(actor, p, root)
+            overlay_diff.propose_changes(self, actor, before, cfg)   # what the organization changed here stands; a diff asks
             self._defs_reset()
             self.retire_undefined_role_assignments(actor, f"the organization pack {p.version}")
             self._scopes_ready()
@@ -727,7 +746,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         # upgrade stands whether or not they finish here, and what they did not finish goes on at the next start
         self._upgrades_after(actor)
         return {"pack": p.id, "version": p.version, "restart": True, "added": added_defs, "proposed": proposed,
-                "remarked": remarked, "retired": [f"{r['kind']} {r['id']}" for r in retired], "in_flight": [
+                "policy_proposed": asked, "remarked": remarked, "retired": [f"{r['kind']} {r['id']}" for r in retired], "in_flight": [
                     r for r in retired if r["runs"] or r["records"]],
                 "unread": web_access.unread_list(self.pack),
                 **reach}
@@ -740,9 +759,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         ``{"kind", "id", "words", "runs", "records"}``. ``runs`` and ``records``: the runs of a workflow under way and the records
         walked by it, which go on as they are (finishing on the version they started on); nothing is deleted."""
         out = []
+        left = self.left_out_effective(p.left_out)   # what was brought back here stays in use whatever the overlay says
         for key in self.LEFT_OUT_ORDER:
             kind, _ = packmod.LEAVE_OUT[key]
-            for did in (p.left_out or {}).get(key, ()):
+            for did in left.get(key, ()):
                 if self._active_row(kind, did) is None:
                     continue
                 runs = self.db.runs.count({"workflow_id": did, "status": "running"}) if kind == "workflow" else 0
@@ -1363,20 +1383,22 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return [{"module": r, "state": self.module_status(r, sync=False)["state"]} for r in self.module_requires(mid)]
 
     def outside(self, service_id: str, *, base: str, read_env: str | None = None, write_env: str | None = None,
-                public: bool = False, actor=None):
+                public: bool = False, forms: tuple | list | None = None, actor=None):
         """A credentialed client for the outside service ``service_id`` (``nova.outside.Service``: ``get`` and ``post``
         of JSON under ``base``, the bearer the value of the environment variable NAMED by ``read_env`` or
         ``write_env``), each call on the track as ``outside.called``. ``public=True`` is a keyless, read only client for
         a public JSON service (a statistics API, say): no variable is named, a GET carries no Authorization header and
-        a POST is refused. For reviewed module code (ACTIONS, TICKS,
-        PROVIDERS) only: an agent that only answers (a web agent) is refused, and nothing in the web agent's tools or MCP
+        a POST is refused. A public service may also name ``forms`` (paths such as ``("/search",)``): the client then
+        has ``submit_form(page, fields=..., button=...)``, which submits the HTML search form on one of those pages
+        (its hidden inputs kept; a CSV or any file comes back as bytes), and nothing else is ever posted. For reviewed
+        module code (ACTIONS, TICKS, PROVIDERS) only: an agent that only answers (a web agent) is refused, and nothing in the web agent's tools or MCP
         calls it. ``actor`` (a member row or an automation actor) is who the track names;
         the hub's own automation when not given."""
         from .outside import Service
         actor = actor or {"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}
         if actor.get("kind") == "agent" and self.is_web_agent(actor):
             raise Denied("an agent that only answers does not call an outside service")
-        return _OutsideCalls(self, str(service_id), Service(base, read_env, write_env, public=public), actor)
+        return _OutsideCalls(self, str(service_id), Service(base, read_env, write_env, public=public, forms=forms), actor)
 
     def module_version(self, mid: str) -> str | None:
         """The version of a module installed here: as loaded, else as its last install or upgrade signed it."""
@@ -3488,7 +3510,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for r in roles:
             row = self.db.roles.get(r["id"])
             want = 1 if r.get("people_only") else 0
-            if not row or row.get("made_by") or (row.get("people_only") or 0) == want:
+            if not row or row.get("made_by") or row.get("changed_by") or (row.get("people_only") or 0) == want:
                 continue
             self.db.roles.set(r["id"], {"people_only": want})
             self.track.append(actor, "role.people_only_set", f"role:{r['id']}", data={"people_only": bool(want)})
@@ -3890,6 +3912,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             out.append({"what": f"Retiring the {name} {'record type' if kind == 'type' else kind}"
                                 + (f": {req['reason']}" if req.get("reason") else ""),
                         "by": req.get("by"), "at": req.get("at") or "", "href": pages[kind].format(did)})
+        out += self.leave_out_waiting(actor)
         for kind, (table, col) in self.KINDS.items():  # a type, view, skill, workflow or block change somebody proposed
             for row in self.db[table].find({"status": "proposed"}):
                 if row.get("module") or self.approval_refusal(actor, row):
@@ -4683,8 +4706,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 for r in self.db.hosted_listings.find({}, sort=[("agent_id", ASC), ("spec", ASC)])]
 
     def hosted_policy(self) -> list[dict]:
-        """Every model off the premises the organization has listed: the pack's (``[[models.hosted]]``) and its own."""
-        return list((getattr(self.pack, "models", None) or {}).get("hosted") or []) + self.organization_hosted()
+        """Every model off the premises the organization has listed: the pack's (``[[models.hosted]]``, less what the
+        organization stopped using) and its own."""
+        return self.pack_hosted_now() + self.organization_hosted()
 
     def _hostable(self, spec: str) -> dict | None:
         """``{provider, region}`` for a model off the premises that a second policy owner's approval may list for an

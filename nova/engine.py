@@ -359,8 +359,9 @@ def act_context_set(engine, run, step, params, actor):
 def act_record_comment(engine, run, step, params, actor):
     """record.comment: a comment appended to the thread of the run's own record (``Live.comment``), written by the member
     the step names (``by``: a person's id, e.g. ``{{decide.by}}``, the one who made the move), so the thread reads as that
-    person's and @names in it notify as they do for a comment typed by hand. ``body`` is the text; an empty one writes
-    nothing. Each pass adds one more comment: earlier ones stay, in order."""
+    person's and @names in it notify as they do for a comment typed by hand. It is marked as the workflow's (``run``):
+    a note written with a move is part of the record of that decision, so nobody deletes it. ``body`` is the text; an
+    empty one writes nothing. Each pass adds one more comment: earlier ones stay, in order."""
     ref = str(run.get("record") or "")
     if "/" not in ref:
         raise ValueError("record.comment: the run has no record to comment on")
@@ -372,7 +373,7 @@ def act_record_comment(engine, run, step, params, actor):
     if not body:
         return {"commented": False}
     from .live import live_of
-    made = live_of(engine.hub).comment(member, ref, body)
+    made = live_of(engine.hub).comment(member, ref, body, run=str(run.get("id") or ""))
     return {"commented": True, "comment": made["id"]}
 
 

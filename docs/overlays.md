@@ -150,7 +150,8 @@ What an overlay says:
 - **Settings and people**: `organization`, `subjects` (one or more, or none), roles, access classes, grants, members and agents, the calendar.
 - **Settings of its own** (core 1.31): `settings` is a list of groups, each a table the overlay keeps in `organization`
   (`organization.sbir`) with a `key`, a `label`, a `description` and its `fields`: each a `name`, a `label`, a `kind` (`text`,
-  `number` with `min` and `max`, `yes_no`, `words`, `person` or `choice` with its `choices`), a `help` and `required`. Settings
+  `number` with `min` and `max`, `yes_no`, `words`, `person`, `url` (an https address, checked when it is proposed) or
+  `choice` with its `choices`), a `help` and `required`. Settings
   shows the group on a page of its own and proposes a change to its fields, which a second policy owner approves
   (`Hub.propose_setting`); a key of the table that no field names stays as the overlay writes it, and what was approved stays on
   top of the overlay's table (`organization_local`). A role may say `"people_only": true`: an agent or a service is refused it.
@@ -258,7 +259,8 @@ What the lines say:
 - A member that is an agent needs a `sponsor`: an active person.
 
 A key the overlay says replaces the base's whole (`roles`, `members`...), except `organization`, which is said a key at a
-time, and `types.X` and `role_words.X`, which are said a type or a role at a time. `leave_out` is the overlay's alone.
+time, and `types.X` and `role_words.X`, which are said a type or a role at a time. `leave_out` is said a list at a time, and what
+the organization changes of it in the browser is kept apart from it ("Not used here", below).
 
 A module or overlay names an event it declares (an `events` list of objects with an `id`, a `label` and the `fields` it carries). The
 track names the event by that label, so a module's or a connector's own events (`mailbox.fetched`: "Mail fetched") read
@@ -477,12 +479,29 @@ way and 12 records following it: kept as they are)`), and `nova overlay review` 
 active version of each (`workflow.retired` on the track, signed, with the reason): workflows first, then views, then types.
 Nothing is deleted: the retired versions, the runs under way (which finish on the version they started on), the
 records and every event stay, and a retired type's records stay readable (their page opens, read-only, and says the kind was taken out). A later module upgrade does not propose what is
-left out again. Taking an id out of the list brings it back through the module's upgrade, as a change a policy owner approves.
+left out again.
+
+#### Not used here, in the browser
+
+The list is not only the overlay's file. On the page of a module's workflow, record type or view, a policy owner proposes
+**Not used here**, with a reason (and, in *Together with*, the ids of others the same change is about: a type and the workflow
+it is walked by go together, as they do in the file); a second policy owner approves it, signing it. It is refused, in words,
+while anything in force names it (the same checks the file is held to, and those of retiring). On approval the active versions
+are retired as the upgrade above retires them (work under way finishes, records and history stay) and the ids join the
+organization's list. **Use it here again** is the same proposal reversed: the module's text comes back in force as a new
+version, with what other modules add to it.
+
+What is changed here is kept apart from the overlay's own list (the setting `left_out_local`: `add` and `back`), and the list in
+force is the overlay's with it applied (`pack.left_out_merged`). So a change made here wins over the file: an entry of the
+overlay's list that was brought back here stays in use, and an overlay upgrade never overwrites a change (an upgrade that now
+says the same simply makes the change redundant, and it is dropped). The overlay's own entries show, under **Workflows**, **Record
+types** and **Views** (Define), as *Not used here*, *from the organization's pack*, with a button to use one again; what was
+said here shows as *set here*. A module upgrade does not propose what is not used here, however it was said.
 
 #### Dropping a workflow the overlay itself defines
 
 `leave_out` is for what a module or connector brings; it refuses an id the overlay defines itself. A workflow of the module is
-never retired in the browser either: its Retire section says it comes with the module, and `retire` refuses it. A workflow in
+never retired in the browser either: its page offers **Not used here** (above) in place of Retire, and `retire` refuses it. A workflow in
 the overlay's own `workflows/` folder is the organization's own, so it is retired like any other definition, by two people:
 **Workflows → (the workflow) → Retire** (a policy owner proposes it, another approves it; the approver finds it in Your work
 and on the workflow's page). It is refused while it is in use, in words with a link to what to change first: a record type
@@ -594,9 +613,12 @@ and writes what it read into the record's fields; the agent off the premises wor
 reading model off the premises is refused, and so is a profile whose `model` is off the premises and that names a
 vision or reading model: an overlay that does either does not load.
 
-**Who can change the list.** What the overlay lists is part of its pinned settings, so only a reviewed upgrade of the
-overlay changes it or takes it away. Beside it, a policy owner proposes a listing for Claude under Settings and a second
-one approves it; an approved listing can be taken away the same way, once the agent answers with another model.
+**Who can change the list.** The overlay's list is where the organization starts. Under Settings, Where data goes, a
+policy owner proposes to stop using a model the overlay lists, to replace it with another, or to list one for Claude, and a
+second policy owner approves it; the organization's version then stands over the overlay's. An agent whose profile still names
+a model that was stopped is told so on its profile and on that page: what it asks of the model is refused until it is moved to
+another model or the model is listed again. A later overlay upgrade that changes the very model the organization changed is
+not applied over it: it arrives as a proposal with the difference, and a second policy owner decides.
 
 **What is refused.** Each of these is refused, whoever asks:
 
@@ -804,6 +826,20 @@ source does not hand it to an agent as company knowledge:
 
 A `type:Type` source (`nova/sources.py`) leaves out a record with that box ticked, and what a `pattern` package holds; a source that
 names the record (`record:Type/id`, `tree:Type/id`) still reads it. Lists and views still show it. A type under it keeps the key. Core 1.37.
+
+### A type whose records hold one file: `one_file`
+
+A type says that each of its records holds one file:
+
+```json
+{ "one_file": true }
+```
+
+The type has at most one attachment field, and that field is a single file (`"list"` is not set, and it is neither a
+column of a table nor inside an object). A type under it keeps the rule: it adds no second attachment field and cannot
+say `"one_file": false`; a pack that does is refused when it loads, naming both fields (`a Document holds one file (file);
+extra would be a second. Keep that file in its own Document and link it`). A type that does not say it may hold several
+attachment fields, as before. Core 1.42.
 
 ### A type whose records may hold an agent's kept words: `keep`
 
@@ -2375,6 +2411,26 @@ that only answers (a web agent) is refused it, and no MCP call reaches it.
 A service with no key (a public JSON API, core contract 1.14) is `hub.outside("weather", base="https://api.example.org/public/api", public=True)`: no variable is named
 (naming one with `public=True` is refused), a GET sends no `Authorization` header, a POST is refused (a public service is read only), and every other rule above
 still holds.
+
+**A public site's search form** (a public website whose search page has a Download button, an HTML form whose POST returns
+the results as a CSV, and no API): `hub.outside("register", base="https://grants.example.org", public=True, forms=("/search",))`
+declares the pages whose own form may be submitted, and the client then has
+`submit_form(page, *, fields=None, button=None, max_bytes=10_000_000)` returning `(status, headers, raw bytes)`:
+
+```python
+reg = hub.outside("register", base="https://grants.example.org", public=True, forms=("/search",))
+status, headers, raw = reg.submit_form("/search", fields={"q": "solar"}, button=("op", "Download"))   # raw is the CSV
+```
+
+It GETs the page, reads the HTML form that posts to that page (or the page's only form), keeps the form's hidden inputs as
+they are (a build id, a form id: such sites need them back), adds `fields` (a field with a hidden input's name replaces it)
+and the `button` (a `(name, value)` pair), and POSTs them urlencoded to the form's action. Cookies the page set go back on
+that one POST only, held in memory, never kept or logged. It is refused in words, before anything is posted, when: the
+service is not public, or the page is not one named in `forms`; the form has a password or a file input, or does not post;
+the form's action is on another host, is not https, or is not the address of a declared form; the answer is a redirect (never
+followed) or is larger than `max_bytes` (at most 50 MB). `post()` on a public service is still refused, and a public
+service without `forms` is exactly as before. Each submission is `outside.called` as a POST to the page's path, with its
+status: never a field's value, a hidden input or a cookie.
 
 **`OUTSIDE` and `UNREAD` are literal tables.** Write each out as a dict in pack.py (a table built in code is refused):
 

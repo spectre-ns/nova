@@ -74,6 +74,8 @@ class DefinitionPages:
         R("POST", r"/define/(?P<kinds>types|views|skills|workflows|blocks)/(?P<did>[\w-]+)/"
                   r"(?P<verb>retire|approve-retire|withdraw-retire)",
           self.post_definition_retire)
+        R("POST", r"/define/not-used/(?P<kind>workflow|type|view)/(?P<did>[\w-]+)/(?P<verb>propose|approve|withdraw)",
+          self.post_not_used)
 
     # ------------------------------------------------------------------------------------------ list
     def page_definitions(self, req, kinds):
@@ -112,6 +114,7 @@ class DefinitionPages:
                 f'<div class="tablewrap"><table><thead><tr><th scope="col">{e(noun.capitalize())}</th>'
                 f'<th scope="col">What it has</th><th scope="col">Active</th><th scope="col">From</th></tr></thead>'
                 f'<tbody>{"".join(rows)}</tbody></table></div>')
+        body += self.not_used_list(req, kind) if kind in ("type", "view") else ""
         structure = '<a class="btn secondary" href="/define/structure">Structure</a>' if kind == "type" else ""
         return self.layout(req, title, body, actions=structure + f'<a class="btn primary" href="/define/{kinds}/new">'
                                                                  f'New {e(noun)}</a>')
@@ -245,6 +248,9 @@ class DefinitionPages:
         kind, _, noun = KINDS[kinds]
         hub, me = self.hub, req["me"]
         owner = me["kind"] == "person" and hub.is_policy_owner(me)
+        if kind in ("workflow", "type", "view") and (hub.leave_out_state(kind, did) or hub.leave_out_request(kind, did)
+                                                     or (active and hub.module_of(kind, did))):
+            return self.not_used_section(req, kind, did)   # what a module brings is not used here, not retired
         if not active:
             return ""
         asked = hub.retire_request(kind, did)
@@ -264,9 +270,7 @@ class DefinitionPages:
         table, col = hub.KINDS[kind]
         mine = hub.db[table].find_one({col: did, "status": "active"}) or {}
         if kind == "workflow" and hub.workflow_module(did, mine):
-            return (f'<div class="section" id="retire"><h2>Retire</h2><p class="muted">This workflow comes with the '
-                    f'{e(hub.workflow_module(did, mine))} module, so it is not retired here: an organization that does not want it '
-                    f'leaves it out of the modules it uses.</p></div>')
+            return self.not_used_section(req, kind, did)   # a workflow found by the module that ships it, whatever the row says
         blockers = hub.retire_blockers(kind, did)
         if blockers:
             items = "".join("<li>" + (f'<a href="{e(href)}">{e(text)}</a>' if href else e(text)) + "</li>"
@@ -282,6 +286,120 @@ class DefinitionPages:
                 f'<form method="post" action="/define/{kinds}/{e(did)}/retire"><label>Why *'
                 f'<input name="reason" required></label><button class="danger">Propose stopping it</button>'
                 f'</form></div>')
+
+    # ------------------------------------------------------------------------------------------ not used here
+    @staticmethod
+    def _not_used_form(kind: str, did: str, back: str, out: bool, hint: str = "") -> str:
+        """The proposal: why, and which others it is about, then the button (a second policy owner approves)."""
+        return (f'<form method="post" action="/define/not-used/{kind}/{e(did)}/propose" class="card">'
+                f'<input type="hidden" name="back" value="{e(back)}">'
+                f'<label>Why *<input name="reason" required></label>'
+                f'<label>Together with<input name="together" placeholder="ids of others, if the change is about more than '
+                f'this one" autocomplete="off"></label>{hint}'
+                f'<button class="{"secondary" if out else "primary"}">{"Use it here again" if out else "Not used here"}'
+                f'</button></form>')
+
+    def _not_used_waiting(self, ask: dict, kind: str, me: dict, owner: bool, back: str) -> str:
+        """A proposal waiting for a second policy owner: who asked, what, why, and its buttons."""
+        hub = self.hub
+        names = ", ".join([ask["id"], *[d for _, d in ask.get("with") or []]])
+        what = "not using" if ask["mode"] == "leave" else "using again"
+        btns = ""
+        if owner and ask["by"] != me["id"]:
+            btns += (f'<form method="post" action="/define/not-used/{ask["kind"]}/{e(ask["id"])}/approve" class="inline">'
+                     f'<input type="hidden" name="back" value="{e(back)}"><button class="primary">Approve and sign</button></form>')
+        if owner or ask["by"] == me["id"]:
+            btns += (f'<form method="post" action="/define/not-used/{ask["kind"]}/{e(ask["id"])}/withdraw" class="inline">'
+                     f'<input type="hidden" name="back" value="{e(back)}"><button class="secondary">Withdraw the proposal'
+                     f'</button></form>')
+        return (f'<p><b>Waiting for a second policy owner:</b> {self.who(ask["by"])} proposed {what} {e(names)} here: '
+                f'{e(ask["reason"])}</p><div class="filters">{btns}</div>')
+
+    def not_used_section(self, req, kind: str, did: str) -> str:
+        """The part of a module's workflow, record type or view that says whether this organization uses it: not used here
+        (and from where: its pack or a change made here), a proposal waiting for a second policy owner, or, for a policy owner,
+        what keeps it in use or the form that proposes it is not used here. Used again is the same proposal reversed."""
+        from ..leaveout import NOUNS, PAGES
+        hub, me = self.hub, req["me"]
+        owner = me["kind"] == "person" and hub.is_policy_owner(me)
+        noun = NOUNS[kind]
+        state = hub.leave_out_state(kind, did)
+        ask = hub.leave_out_request(kind, did)
+        back = PAGES[kind].format(did) if hub.has_versions(kind, did) else \
+            {"workflow": "/workflows"}.get(kind, f"/define/{kind}s")
+        top = '<div class="section" id="not-used"><h2>Not used here</h2>'
+        if state:
+            top += (f'<p>This {noun} is <b>not used here</b>'
+                    + (" (from the organization's pack)" if state == "pack" else "") + ': it is not in force for this organization.</p>')
+        if ask:
+            return top + self._not_used_waiting(ask, kind, me, owner, back) + "</div>"
+        if not owner:
+            return top + "</div>" if state else ""
+        if state:
+            return top + ('<p class="muted">Using it here again is a proposal: a second policy owner approves it, and the '
+                          'module\'s version comes back in force.</p>' + self._not_used_form(kind, did, back, True) + "</div>")
+        blockers = hub.leave_out_blockers([(kind, did)])
+        if blockers:
+            items = "".join("<li>" + (f'<a href="{e(href)}">{e(text)}</a>' if href else e(text)) + "</li>"
+                            for text, href in blockers)
+            return (top + f'<p class="muted">It comes with the {e(hub.module_of(kind, did) or "")} module, and it is in use '
+                    f'here, so it cannot be said to be not used yet:</p><ul>{items}</ul>'
+                    f'<p class="muted">Change those first, or propose them together with it.</p>'
+                    + self._not_used_form(kind, did, back, False) + "</div>")
+        return (top + f'<p class="muted">It comes with the {e(hub.module_of(kind, did) or "")} module. Say it is not used '
+                f'here: it stops being in force. {"Work already under way finishes on the version it began on. " if kind == "workflow" else "Records of it stay readable, with their history and signatures. " if kind == "type" else ""}'
+                f'Another policy owner approves it before it stops.</p>'
+                + self._not_used_form(kind, did, back, False) + "</div>")
+
+    def not_used_list(self, req, kind: str) -> str:
+        """What this organization does not use of its modules, of one kind, listed under that kind's page so it can be
+        found and brought back: the id, where it was said (the organization's pack, or here), and a policy owner's button."""
+        from ..leaveout import NOUNS, PAGES
+        hub, me = self.hub, req["me"]
+        entries = hub.left_out_entries(kind)
+        if not entries:
+            return ""
+        owner = me["kind"] == "person" and hub.is_policy_owner(me)
+        back = {"workflow": "/workflows"}.get(kind, f"/define/{kind}s")
+        rows = []
+        for ent in entries:
+            did = ent["id"]
+            named = (f'<a href="{e(PAGES[kind].format(did))}">{e(did)}</a>'
+                     if hub.has_versions(kind, did) else f"<code>{e(did)}</code>")
+            say = "From the organization's pack" if ent["state"] == "pack" else "Set here"
+            if ent["request"]:
+                act = self._not_used_waiting(ent["request"], kind, me, owner, back)
+            elif owner:
+                act = (f'<form method="post" action="/define/not-used/{kind}/{e(did)}/propose" class="inline">'
+                       f'<input type="hidden" name="back" value="{e(back)}">'
+                       f'<label class="visually-hidden" for="nu-{e(did)}">Why</label>'
+                       f'<input id="nu-{e(did)}" name="reason" placeholder="Why" required>'
+                       f'<label class="visually-hidden" for="nt-{e(did)}">Together with</label>'
+                       f'<input id="nt-{e(did)}" name="together" placeholder="Together with (ids)" autocomplete="off">'
+                       f'<button class="secondary">Use it here again</button></form>')
+            else:
+                act = ""
+            rows.append(f"<tr><td>{named}</td><td>{say}</td><td>{act}</td></tr>")
+        return (f'<div class="section" id="not-used"><h2>Not used here</h2><p class="muted">These {NOUNS[kind]}s come with a '
+                f'module, and this organization does not use them. Using one here again is a proposal a second policy owner '
+                f'approves.</p><div class="tablewrap"><table><thead><tr><th scope="col">{e(NOUNS[kind].capitalize())}</th>'
+                f'<th scope="col">Said by</th><th scope="col"><span class="visually-hidden">Change</span></th></tr></thead>'
+                f'<tbody>{"".join(rows)}</tbody></table></div></div>')
+
+    def post_not_used(self, req, kind, did, verb):
+        """Propose, approve or withdraw "not used here" (or using it here again) for a workflow, record type or view."""
+        from ..leaveout import PAGES
+        f, hub, me = self.form(req), self.hub, req["me"]
+        back = str(f.get("back") or "")
+        if not back.startswith("/") or back.startswith("//") or "\\" in back:
+            back = PAGES[kind].format(did)
+        if verb == "propose":
+            hub.propose_leave_out(me, kind, did, f.get("reason", ""), f.get("together", ""))
+        elif verb == "approve":
+            hub.approve_leave_out(me, kind, did)
+        else:
+            hub.withdraw_leave_out(me, kind, did)
+        raise self._redirect(back)
 
     def _name_of(self, kind: str, did: str, versions: list[dict]) -> str:
         """What a definition is called on its page: a record type's label (the newest text's when none is in force),
@@ -749,7 +867,8 @@ def _written_defaults(s, p: str, fd: dict) -> None:
     ``"type": "string"`` or a ``"required": false`` the writer set out is only what the default says, but it was
     written, so it stays (a hidden ``type_kept`` or ``required_kept`` rides along with it, ``_kept_defaults``)."""
     typ = s(p + "type")
-    if typ and (typ != "string" or s(p + "type_kept")):
+    inherited = s(p + "type_inherited")  # a narrowing that gave no type shows its parent's: left alone, it stays unsaid
+    if typ and (typ != inherited if inherited else typ != "string" or s(p + "type_kept")):
         fd["type"] = typ
     if s(p + "required"):
         fd["required"] = True
@@ -1236,7 +1355,11 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
     ftypes = sorted(((t, schema.field_type_words(t)) for t in schema.FIELD_TYPES), key=lambda o: o[1].casefold())
     for i, fd in enumerate(fields):
         p, a = f"f.{i}.", f"b-f{i}"
-        name, typ = str(fd.get("name", "")), str(fd.get("type", "string"))
+        name = str(fd.get("name", ""))
+        under = parent.field(name) if parent is not None and name else None  # the parent's field this one narrows
+        said = fd.get("type")  # a narrowing that gives no type of its own is the field it narrows: its kind
+        typ = str(said or (under or {}).get("type") or "string")
+        kind = {**{k: under[k] for k in ("list",) if under and k in under}, **fd, "type": typ}
         title = str(fd.get("label") or (schema.default_label(name) if name else "New field"))
         tg = fd.get("target")
         tg = [tg] if isinstance(tg, str) else [str(x) for x in tg or []]
@@ -1252,10 +1375,10 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
         dis = lambda on: "" if on else " hidden"  # noqa: E731
         opened = " open" if (not name or any(k == a or k.startswith(a + "-") for k in errs)
                              or focus.startswith(a + "-")) else ""
-        gist = " · ".join([schema.field_type_words({**fd, "type": typ})] + (["required"] if fd.get("required") else [])
-                          + ([f"narrows {parent_words}'s"] if parent is not None and parent.field(name) else [])
+        gist = " · ".join([schema.field_type_words(kind)] + (["required"] if fd.get("required") else [])
+                          + ([f"narrows the field from {schema.mid_sentence(parent_words)}"] if under else [])
                           + ([", ".join(map(str, fd.get("choices") or []))] if fd.get("choices") and not is_lc else [])
-                          + (["→ " + ", ".join(tg)] if tg else []))
+                          + (["→ " + ", ".join(dict(_type_options(tg, labels)).get(t, t) for t in tg)] if tg else []))
         dflt = fd.get("default")
         cols = [c for c in fd.get("column") or [] if isinstance(c, dict)]
         extras = (
@@ -1295,7 +1418,9 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
             + text(f"{a}-max_rows", p + "max_rows", "Most rows", fd.get("max_rows", ""), extra=' inputmode="numeric"')
             + '</div></div>')
         form.append(
-            f'<div class="fb-field fb-fd"{at(a)}>{_kept_defaults(p, fd)}<details{opened}><summary><b>{i + 1}. {e(title)}</b>'
+            f'<div class="fb-field fb-fd"{at(a)}>{_kept_defaults(p, fd)}'
+            + (f'<input type="hidden" name="{p}type_inherited" value="{e(typ)}">' if under and not said else "")
+            + f'<details{opened}><summary><b>{i + 1}. {e(title)}</b>'
             + (f' <code>{e(name)}</code>' if name else "") + f' <span class="muted">{e(gist)}</span></summary>'
             f'<div class="fb-body" role="group" aria-label="{e(title)}">{err(a)}<div class="fb-grid">'
             + text(f"{a}-name", p + "name", "Name", name, req=False, help_="The key in the record: letters, digits, _.")

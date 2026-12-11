@@ -2075,6 +2075,52 @@ def test_an_escalated_redraft_goes_to_the_proposal_s_sme_by_name_with_the_title_
     assert stop(firm, ref) == "to-keep-again" and "My own words." in words_of(firm, ref)
 
 
+AGENT_ONLY_WORDS = ("your context", "You are not shown", "you can answer", "you cannot", "you were not", "You only draft", "plain markdown")
+
+
+def test_an_escalated_first_draft_and_the_redraft_read_as_words_for_a_person_with_no_markdown_or_your_context(firm):
+    """The analyst agent gives up the proposal's first draft: the SME has it by name, and the step and its fields speak to a person
+    (no "your context", no "You only draft", no "plain markdown"; the Application help says what the field is for). Undo: put
+    "(in your context)" or "plain markdown" back into the draft step or either Application help and this fails."""
+    ref = kept(firm)
+    assign_topics(firm, ref, {"DEMO-N02-01": "chloe"})
+    accept(firm, ref)
+    run = run_of(firm, pref(firm, "DEMO-N02-01"), "openteams-sbir-proposal")
+    iid = item_for(firm, run, "draft")
+    firm.engine.claim(firm.member(AGENT), iid)
+    firm.engine.release(firm.member(AGENT), iid, "I could not find the company's past work", escalate=True)
+    item = firm.engine.item(iid)
+    assert item["persons_only"] and item["assignee"] == "chloe"
+    got = firm.engine.context(firm.member("chloe"), iid)
+    words = " ".join(str(f.get("help", "")) + " " + str(f.get("label", "")) for f in got["fields"]) + " " + got["step"]["instructions"]
+    for agent_words in AGENT_ONLY_WORDS:
+        assert agent_words not in words
+    assert "Word document" in {f["name"]: f for f in got["fields"]}["body"]["help"]       # what the field is for a person
+    assert "What this step reads" in got["step"]["instructions"]                           # where the package fields are listed
+
+
+def test_no_person_visible_text_of_the_proposal_workflow_is_written_to_the_agent():
+    """Every title, instruction, field label and help and meaning of the proposal workflow (what a person who has an escalated step
+    reads) is free of agent-only phrasing. Undo: restore "plain markdown" in an Application help and this fails."""
+    wf = json.loads((OVERLAY / "workflows" / "openteams-sbir-proposal.json").read_text())
+    texts = []
+
+    def walk(x, key=""):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                walk(v, k)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v, key)
+        elif isinstance(x, str) and key in ("title", "instructions", "label", "help", "meaning", "context_note"):
+            texts.append(x)
+    for st in wf["state"]:
+        walk(st)
+    joined = " ".join(texts)
+    for agent_words in AGENT_ONLY_WORDS + ("markdown",):
+        assert agent_words not in joined
+
+
 def test_the_deciding_step_does_not_say_no_person_has_checked_a_draft_a_person_wrote(firm):
     ref, iid = _passed_up_redraft(firm)
     firm.engine.complete(firm.member("chloe"), iid, {"body": "My own words, written myself."})
@@ -3831,6 +3877,10 @@ def test_the_sidebar_s_views_are_the_modules_and_the_overlay_s_and_no_generated_
     shown = {v.id for v in app._sidebar_views(lee)}
     for left_out in ("base-sbirbatch-list", "base-sbirproposal-list", "base-page-tree", "base-document-list"):      # documents hang under their space: its page browses them
         assert left_out in listed and left_out not in shown and firm.view(left_out).generated
+    # someone with none of the SBIR roles is not offered the generated SBIR lists (the written views are for those roles)
+    firm._create_member(lee, {"id": "olivia2", "kind": "person", "name": "Olivia Two", "roles": ["director"]})
+    outsider = {v.title for v in app._sidebar_views(firm.member("olivia2"))}
+    assert not {"SBIR batches", "SBIR proposals"} & outsider
     tok = token(firm, "priya")
     assert call(web, "GET", "/views/base-page-tree", tok)[0] == 200
     side = call(web, "GET", "/", tok)[1]

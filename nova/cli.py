@@ -15,6 +15,9 @@
     nova analytics --as daniel --days 30        where time goes in each workflow (a policy owner)
     nova backup /backups/2026-11-21              a consistent copy of the database, its files and the anchors (not the secret)
     nova restore /backups/2026-11-21 --force     put a backup back; then `track restored` records what was lost
+    nova seed save /seeds/demo                   the whole state as a seed: no secret, no anchors, a manifest of versions
+    nova seed load /seeds/demo --database demo   a seed into a new, empty database; the track is sealed under this hub's secret
+    nova init --overlay <name or path> --seed /seeds/demo   init from a seed
     nova export --as daniel --type Client --format csv --out clients.csv  every record of a type (a policy owner)
     nova export --as daniel --all --out /exports/2026-11-21  the whole hub: one .ndjson per type and a manifest
     nova owners recover --grant sophie           the server holder grants policy_owner when too few are left
@@ -137,6 +140,12 @@ def cmd_init(args):
         packmod.load(path, run_code=False)  # refused (not an overlay on the base, unreadable) before anything is dropped
     except (FileNotFoundError, ValueError) as exc:
         raise SystemExit(str(exc)) from None
+    seed_dir, manifest = getattr(args, "seed", None), None
+    if seed_dir:
+        from . import seed as seedmod
+        if args.demo:
+            raise SystemExit("a seed holds its own records: pass --seed or --demo, not both")
+        manifest = seedmod.read(Path(seed_dir), path)  # refused before anything is dropped
     with database() as store:
         if _has_hub(store) and getattr(args, "if_new", False) and not args.force:
             print(f"the database {store.name} already holds an organization: nothing to set up")
@@ -148,6 +157,11 @@ def cmd_init(args):
             kept = _set_aside_anchors(store, sd)  # the dropped track's: the new hub's start afresh
             store.drop_database()
         name = store.name
+    if manifest:
+        if kept:
+            print(f"The anchors of the track it replaced are kept in {kept}.")
+        seedmod.load(args, Path(seed_dir), manifest, path)
+        return
     hub = build_hub(args, pack=path)
     hub.install(path, demo=args.demo)
     hub.db.set_setting("overlay", str(hub.pack.dir))  # alongside `pack`: later commands know the overlay
@@ -725,6 +739,16 @@ def cmd_restore(args):
           f"records what was lost: nova track restored --as <policy owner>, then nova verify.")
 
 
+def cmd_seed_save(args):
+    from . import seed
+    seed.cmd_seed_save(args)
+
+
+def cmd_seed_load(args):
+    from . import seed
+    seed.cmd_seed_load(args)
+
+
 def cmd_track_restored(args):
     sd = state_dir(args)
     if not os.environ.get("NOVA_SECRET") and not (sd / ".secret").exists():
@@ -996,6 +1020,9 @@ def cmd_pack_upgrade(args):
     for d in out.get("proposed", []):
         print(f"  proposed: {d['kind']} {d['id']} version {d['version']} (a policy owner other than you approves it; "
               f"if the organization had changed it, compare before approving)")
+    for label in out.get("policy_proposed", []):
+        print(f"  proposed: {label}: the organization changed it here, so the overlay's new text waits for a policy owner "
+              f"other than you to approve or decline it")
     for label in out.get("retired", []):
         print(f"  retired: {label} (the organization leaves it out)")
     for r in out.get("in_flight", []):
@@ -1175,6 +1202,8 @@ def main(argv=None):
     p.add_argument("--demo", action="store_true", help="add the overlay's demo records and start some work")
     p.add_argument("--force", action="store_true",
                    help="replace an existing organization: drops its database and sets its track's anchors aside")
+    p.add_argument("--seed", help="start from a seed (`nova seed save`) instead of installing the overlay: its records, "
+                                  "files and track, sealed under this hub's secret")
     p.add_argument("--if-new", action="store_true",
                    help="do nothing if the database already holds an organization (for a container's first start)")
     p.set_defaults(fn=cmd_init)
@@ -1350,6 +1379,18 @@ def main(argv=None):
     p.add_argument("--force", action="store_true", help="replace the current database (it is backed up into the "
                                                         "state directory first)")
     p.set_defaults(fn=cmd_restore)
+    sd_ = sub.add_parser("seed", help="a hub's whole state saved as data, to start a new hub from").add_subparsers(
+        dest="sub", required=True)
+    p = sd_.add_parser("save", help="write the database and its files, with a manifest of versions, into a new "
+                                    "directory (no secret, no anchors)")
+    p.add_argument("dest")
+    p.set_defaults(fn=cmd_seed_save)
+    p = sd_.add_parser("load", help="put a seed into a new, empty database: its track is sealed under this hub's secret")
+    p.add_argument("src")
+    p.add_argument("--database", help="the database to load into (default NOVA_DATABASE_NAME); it must be empty")
+    p.add_argument("--overlay", help="the overlay to run it on (a directory, or the name of an example); default: the "
+                                     "one the seed was made on")
+    p.set_defaults(fn=cmd_seed_load)
     ow = sub.add_parser("owners", help="policy owners").add_subparsers(dest="sub", required=True)
     p = ow.add_parser("recover", help="the server holder grants policy_owner to a person, when fewer than two "
                                       "active policy owners are left (needs the secret)")

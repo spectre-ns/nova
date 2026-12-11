@@ -15,7 +15,7 @@ Some models send data off the premises: Claude, an Ollama server off the organiz
 models, a LiteLLM route to a hosted provider (:meth:`ModelGateway.external`). Under PHIA (and most professional-secrecy
 rules) that is a decision for the organization, made twice: the server allows it (``NOVA_ALLOW_EXTERNAL_MODELS=1``),
 and the organization names each such model, who runs it and where, and the agents that may use it: in its pack
-(``[[models.hosted]]``, pinned like the rest of its configuration: changed only by a reviewed upgrade), or, for a
+(``[[models.hosted]]``, pinned like the rest of its configuration: the organization stops using or replaces an entry under Settings, and its version stands over an upgrade), or, for a
 provider whose key the server holds (Claude), by a second policy owner approving the agent's profile
 (:meth:`Hub.organization_hosted`; the profile's change is the reviewed decision). A model off the premises is refused
 unless both say so, for that agent; a profile naming one that is neither listed nor allowed to be asked for is refused
@@ -1247,7 +1247,10 @@ class ModelGateway:
     def policy(self) -> list[dict]:
         """The organization's hosted models: ``[{provider, region, models, agents}]``. The pack's (``[[models.hosted]]``),
         and what the organization listed itself: a second policy owner's approval of an agent's profile (:meth:`Hub.
-        organization_hosted`), which the pack's own listing never loses."""
+        organization_hosted`), less the pack's entries the organization stopped using (:meth:`Hub.pack_hosted_now`)."""
+        own = getattr(self.hub, "hosted_policy", None)
+        if own and getattr(self.hub, "pack", None) is not None:   # the hub's own reading: the overlay's less what was stopped, and the organization's
+            return own()
         listed = getattr(self.hub, "organization_hosted", None)
         return list((getattr(getattr(self.hub, "pack", None), "models", None) or {}).get("hosted") or []) + (
             listed() if listed else [])

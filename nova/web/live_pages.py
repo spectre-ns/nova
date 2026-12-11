@@ -39,8 +39,10 @@ class LivePages:
         R("POST", base + r"/done", self.api_live_done)
         R("POST", rf"/api/records/{T}/{I}/title", self.api_record_title)
         R("POST", rf"/records/{T}/{I}/comments", self.post_comment)
-        R("POST", rf"/records/{T}/{I}/comments/(?P<cid>c-[0-9a-f]+)/(?P<verb>reply|resolve|reopen)",
+        R("POST", rf"/records/{T}/{I}/comments/(?P<cid>c-[0-9a-f]+)/(?P<verb>reply|resolve|reopen|delete)",
           self.post_comment_verb)
+        R("POST", rf"/records/{T}/{I}/comments/(?P<cid>c-[0-9a-f]+)/replies/(?P<reply>r-[0-9a-f]+)/delete",
+          self.post_reply_delete)
         R("POST", rf"/records/{T}/{I}/comments/(?P<cid>c-[0-9a-f]+)/suggestions/(?P<sid>r-[0-9a-f]+)/"
                   r"(?P<verb>accept|reject)", self.post_suggestion)
         R("GET", r"/api/mentions/candidates", self.api_mention_candidates)
@@ -370,7 +372,8 @@ class LivePages:
                           f'{self._agent_mark(r)} <span class="muted">{self._at(r["at"])}'
                           f'</span></p><p>{self._comment_text(r["body"], bool(r.get("outside")))}</p>'
                           f'{self._outside_note(r)}'
-                          f'{self._suggestion_html(me, c, r, url=url, may_write=may_write, back=back)}</li>'
+                          f'{self._suggestion_html(me, c, r, url=url, may_write=may_write, back=back)}'
+                          f'{self._delete_form(me, r, f"{url}/comments/{e(c["id"])}/replies/{e(r["id"])}/delete", nxt)}</li>'
                           for r in c["replies"])
         may_resolve = c["by"] == me["id"] or may_write
         verb = "reopen" if c["resolved"] else "resolve"
@@ -380,19 +383,32 @@ class LivePages:
         return (f'<li class="thread{" resolved" if c["resolved"] else ""}{" by-agent" if c.get("agent") else ""}" '
                 f'id="{e(c["id"])}" data-comment="{e(c["id"])}">'
                 f'{f"<p class=\"muted c-on-file\">About the file {e(on)}</p>" if on else ""}'
-                f'{quote}<p class="c-by">{self.who(c["by"])}{self._agent_mark(c)} <span class="muted">'
-                f'{self._at(c["at"])}</span>'
-                f'{" <span class=loz>resolved</span>" if c["resolved"] else ""}'
-                f'{" <span class=loz>kept from an agent</span>" if c.get("kept") else ""}</p>'
-                # an answer kept from an agent is its markdown: read as formatted text, as a page is (the "@"s in
-                # it stay words); a person's comment is plain text
-                + (self.markdown_html(c["body"], None, me) if c.get("kept") else f'<p>{self._comment_text(c["body"], bool(c.get("outside")))}</p>')
-                + self._outside_note(c)
+                f'{quote}'
+                + (f'<p class="muted c-deleted">{e(self.live.DELETED_WORDS)}</p>' if c.get("deleted") else
+                   f'<p class="c-by">{self.who(c["by"])}{self._agent_mark(c)} <span class="muted">'
+                   f'{self._at(c["at"])}</span>'
+                   f'{" <span class=loz>resolved</span>" if c["resolved"] else ""}'
+                   f'{" <span class=loz>kept from an agent</span>" if c.get("kept") else ""}</p>'
+                   # an answer kept from an agent is its markdown: read as formatted text, as a page is (the "@"s in
+                   # it stay words); a person's comment is plain text
+                   + (self.markdown_html(c["body"], None, me) if c.get("kept") else f'<p>{self._comment_text(c["body"], bool(c.get("outside")))}</p>')
+                   + self._outside_note(c)
+                   + self._delete_form(me, c, f"{url}/comments/{e(c['id'])}/delete", nxt))
                 + (f'<ul class="plain replies">{replies}</ul>' if replies else "")
                 + f'<details class="c-reply"><summary>Reply</summary><form method="post" '
                   f'action="{url}/comments/{e(c["id"])}/reply" class="stack">{nxt}<label>Reply<textarea name="body" '
                   f'rows="2" required data-at="{e(ref)}"></textarea></label><button>Reply</button></form></details>'
                   f'{act}</li>')
+
+    DELETE_ASK = "Delete this comment? It is removed from the page; the record keeps it."
+
+    def _delete_form(self, me, x, action: str, nxt: str = "") -> str:
+        """The Delete button on a comment or reply, for the person who wrote it (never an agent's, nor a workflow's note:
+        the server refuses those in words as well)."""
+        if me.get("kind") != "person" or x.get("by") != me["id"] or x.get("agent") or x.get("run") or x.get("suggestion"):
+            return ""
+        return (f'<form method="post" action="{action}" class="inline c-delete">{nxt}<button class="subtle" '
+                f'data-confirm="{e(self.DELETE_ASK)}" data-confirm-label="Delete" data-confirm-danger>Delete</button></form>')
 
     OUTSIDE_NOTE = ("An agent wrote it after reading words written outside the organization: check what it says before "
                     "you rely on it.")
@@ -543,8 +559,14 @@ class LivePages:
         ref = f"{rtype}/{rid}"
         if verb == "reply":
             self.live.reply(req["me"], ref, cid, str(self.form(req).get("body", "")))
+        elif verb == "delete":
+            self.live.delete(req["me"], ref, cid)
         else:
             self.live.resolve(req["me"], ref, cid, resolved=verb == "resolve")
+        self._back(rtype, rid, cid, req)
+
+    def post_reply_delete(self, req, rtype, rid, cid, reply):
+        self.live.delete(req["me"], f"{rtype}/{rid}", cid, reply)
         self._back(rtype, rid, cid, req)
 
     # ------------------------------------------------------------------ versions

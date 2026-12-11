@@ -59,6 +59,12 @@ MENTION_SOURCE = acts_only_source(
 _AT = markup.AT_MENTION
 
 
+def _live():
+    """``Live`` (a comment's reading rules; it imports this module, so it is read when wanted)."""
+    from .live import Live
+    return Live
+
+
 def mentioned_ids(text: str) -> list[str]:
     """The ids written as ``@id`` in a text, in the order first written (not checked against the members)."""
     seen: list[str] = []
@@ -183,9 +189,10 @@ class Mentions:
 
     # ------------------------------------------------------------------ mentioning
     def mention(self, author: dict, ref: str, text: str, *, anchor: str = "", quote: str = "", field: str = "",
-                file: str = "", cause: int | None = None, skip_refused: bool = False) -> list[dict]:
+                file: str = "", cause: int | None = None, skip_refused: bool = False, source: str = "") -> list[dict]:
         """Record and send each mention in ``text`` (written by ``author`` on ``ref``). ``anchor`` is where it was
-        written (a comment thread's id, or a field of the record); ``quote`` the passage it is about; ``file`` the name of
+        written (a comment thread's id, or a field of the record); ``source`` the comment or reply it is in (so deleting that
+        comment can be told to the one who is later given it); ``quote`` the passage it is about; ``file`` the name of
 the file in ``field`` it is about, when it is about a file rather than the field's text. With
         ``skip_refused`` (text saved by several people at once), a member who may not read ``ref`` is left out and
         the refusal is tracked, instead of stopping the save."""
@@ -201,10 +208,10 @@ the file in ``field`` it is about, when it is about a file rather than the field
             if m["id"] == author["id"]:
                 continue
             out.append(self._send(author, ref, m, text=text, anchor=anchor, quote=quote, field=field, file=file,
-                                  cause=cause))
+                                  cause=cause, source=source))
         return out
 
-    def _send(self, author, ref, m, *, text, anchor, quote, field, file="", cause) -> dict:
+    def _send(self, author, ref, m, *, text, anchor, quote, field, file="", cause, source="") -> dict:
         hub = self.hub
         from .engine import _item_doc, _new_id, home_run
         mid = newid.new("mn-")
@@ -227,7 +234,7 @@ the file in ``field`` it is about, when it is about a file rather than the field
                 output={"about": ref, "mention": mid}))
             doc = {"_id": mid, "id": mid, "ref": ref, "who": member_ref(m["id"]), "member": m["id"],
                    "kind": m["kind"], "by": author["id"], "anchor": anchor, "field": field, "file": file or "",
-                   "quote": quote[:500],
+                   "quote": quote[:500], **({"source": source} if source else {}),
                    "around": _around(text, m["id"]), "at": utcnow(), "item": item_id, "run": run_id,
                    "answered": False}
             self.db.mentions.insert(doc)
@@ -244,6 +251,7 @@ the file in ``field`` it is about, when it is about a file rather than the field
     def thread(self, ref: str, anchor: str) -> dict | None:
         """The comment thread at ``anchor`` (comments on any record are kept in ``live_comments``)."""
         c = self.db.live_comments.get(anchor) if anchor else None
+        c = _live().shown(c) if c else None  # what was deleted is not read: a deleted first comment says so
         if not c or c["ref"] != ref:
             return None
         out = {k: c.get(k) for k in ("id", "quote", "body", "by", "at", "resolved", "replies", "field", "file")}
@@ -253,7 +261,17 @@ the file in ``field`` it is about, when it is about a file rather than the field
             out["body"] = framed_outside(out["body"])
         out["replies"] = [{**r, "body": framed_outside(r.get("body"))} if r.get("outside") else r
                           for r in out["replies"] or []]
+        if c.get("deleted"):
+            out["body"], out["deleted"] = _live().DELETED_WORDS + ".", True
         return out
+
+    def deleted(self, ref: str, anchor: str, source: str, by: str) -> None:
+        """The comment (or reply) ``source`` in the thread ``anchor`` was deleted: each mention made in it forgets the words
+        around it, so whoever is given it later is told it was deleted. The notice already sent stays (deleting does not
+        unsay it). A mention stored before it said which comment it was in is taken as in one of the author's own."""
+        for row in self.db.mentions.find({"ref": ref, "anchor": anchor}):
+            if row.get("source") == source or (not row.get("source") and row["by"] == by):
+                self.db.mentions.set(row["_id"], {"around": "", "deleted": True})
 
     # ------------------------------------------------------------------ a file as an anchor
     @staticmethod
@@ -311,6 +329,8 @@ the file in ``field`` it is about, when it is about a file rather than the field
         thread = self.thread(ref, row["anchor"])
         mention = {k: row[k] for k in ("id", "ref", "by", "anchor", "field", "quote", "around", "at")}
         mention["file"] = row.get("file") or ""
+        if row.get("deleted"):  # the comment it was made in was deleted since: not what it said
+            mention["around"] = _live().DELETED_WORDS + "."
         rt = self.hub.record_type_for_reading(ref.split("/", 1)[0])
         hidden = bool(row.get("field")) and any(f["name"] == row["field"] or f["path"] == row["field"]
                                                 for f in visibility.hidden_fields(self.hub, member, rt))
@@ -396,6 +416,7 @@ the file in ``field`` it is about, when it is about a file rather than the field
                     walk(x)
         walk(self.hub.read_record(member, ref))
         c = self.db.live_comments.get(row["anchor"]) if row.get("anchor") else None
+        c = _live().shown(c) if c else None
         if c and c["ref"] == ref:
             out.append(c.get("body") or "")
             out += [r.get("body") or "" for r in c.get("replies") or []]
