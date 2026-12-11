@@ -79,7 +79,8 @@ def act_make_package(engine, run, step, params, actor):
     (``sbir_pages.month_folders``: the month of the batch it was picked from, in the space the proposal is kept in), with every
     field of every document required (``every_field_required``: it cannot go for review, approval or release while one is empty,
     shows the template's guidance or is marked ``{REQUIRES INPUT}``) and the fields Nova already knows filled in (``known_values``,
-    each saying it was filled from the proposal's key), and gives its keeper no task of its own (``no_task``: the SME's one task is
+    each saying it was filled from the proposal's key), makes it as an ``SbirPackage`` (a kind of package that only the proposal's work sends
+    for review), and gives its keeper no task of its own (``no_task``: the SME's one task is
     the proposal's, which lists what is left).
     Like ``dms.make-package`` it never fails the workflow: what goes wrong is said in the record's note."""
     hub = engine.hub
@@ -96,6 +97,7 @@ def act_make_package(engine, run, step, params, actor):
         into = pages.month_folders(hub, actor, space, period, run.get("id"))["submissions"]
     make = hub.pack.actions.get("dms.make-package")
     return make(engine, run, step, {**params, "into": into, "every_field_required": True, "no_task": True,
+                                    "kind": "SbirPackage",
                                     "values": known_values(hub, ref, prop), "values_from": hub.key_of(ref) or ""}, actor)
 
 
