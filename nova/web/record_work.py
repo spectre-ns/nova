@@ -133,6 +133,8 @@ class RecordWork:
         for ref, state in self.hub.in_force_states(recs).items():
             if ref not in ended:
                 out[ref] = self._state_loz(state, self.hub.record_type(ref.split("/", 1)[0]))
+                if self.hub.sees_draft(me, ref):  # who is shown the draft is told there is one
+                    out[ref] += ' <span class="muted">being revised</span>'
         return out
 
     def _has_outside_stop(self, rt) -> bool:

@@ -313,9 +313,10 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
     def handle(self, method: str, raw_path: str, headers: dict, body: bytes) -> tuple[int, dict, bytes]:
         """A request, answered. In Tapas mode (``NOVA_AUTH=tapas``) an HTML page goes out with the app's prefix on its
         addresses and with the page script (``prefix.py``)."""
-        if not tapas.enabled():
-            return self.respond(method, raw_path, headers, body)
-        return prefixmod.on_the_way_out(prefixmod.taken(headers), *self.respond(method, raw_path, headers, body))
+        with self.hub.kind_changes_kept():  # one look at the track's kind changes for the whole request, never kept past it
+            if not tapas.enabled():
+                return self.respond(method, raw_path, headers, body)
+            return prefixmod.on_the_way_out(prefixmod.taken(headers), *self.respond(method, raw_path, headers, body))
 
     def respond(self, method: str, raw_path: str, headers: dict, body: bytes) -> tuple[int, dict, bytes]:
         url = urllib.parse.urlsplit(raw_path)

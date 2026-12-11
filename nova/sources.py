@@ -363,7 +363,7 @@ def readable(hub, person: dict, d: dict, memo: dict, reach=None, *, but_model: b
     rec = _record(hub, ref, memo["rec"])
     if d["kind"] == "file":
         return hub.may_read_file(person, ref, d["blob"], but_model=but_model)
-    seen = visibility.redact(hub, person, rec, reach=reach)
+    seen = hub.face_of(person, rec, reach=reach)  # a record being revised, as they may see it: the revision in force, not the draft
     if not seen or visibility.withheld(seen):
         return False
     vals = [v for v in schema.get(seen, d["field"]) if isinstance(v, str) and v.strip()]

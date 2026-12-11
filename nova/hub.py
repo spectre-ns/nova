@@ -960,8 +960,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.track.append(actor, "record.converted", new_ref,
                               data={"from": ref, "subject": self.subject_of(rec), "summary": self.title_for_the_record(rec),
                                     **{k: v for k, v in keys.items() if v}, **(track_extra or {})})
-            if (track_extra or {}).get("kind_change"):
-                self._forget_kind_changes()  # the track names where this record came from now
+        if (track_extra or {}).get("kind_change"):
+            self._forget_kind_changes()  # committed: the track names where this record came from now
         return rec
 
     def _carry_versions(self, ref: str, new_ref: str) -> None:
@@ -5116,19 +5116,59 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Denied(f"{member['name']} may not {what}: an agent changes records through the work it is given, "
                          f"not directly (its profile does not allow direct writes)")
 
-    def read_record(self, member: dict, ref: str, *, raw: bool = False) -> dict:
+    def read_record(self, member: dict, ref: str, *, raw: bool = False, stored: bool = False) -> dict:
         """The record as the member may see it: without the fields of a data class they may not read (``raw``: the
-        whole record, for what is computed over it and never shown, like a signature's hash)."""
+        whole record, for what is computed over it and never shown, like a signature's hash). A record being revised
+        is, to a member who has no part in the revision (``sees_draft``), the revision in force: its values and its
+        files, never the draft's. ``stored``: the record as it is kept, the draft, for what works out where it stands
+        (the page that draws the draft beside the revision in force, a move, a signature) and shows the draft's
+        words to no one who may not see them."""
         rtype, rid = ref.split("/", 1)
         self.require(member, "reader", f"data_class:{self.class_of(rtype)}", f"read {self.records_words(rtype)}")
         rec = self.records.read(rtype, rid)
         if not rec:
             raise NotFound(f"there is no {ref}")
         self._require_reach(member, rec, f"open this {self._label_of(rtype)}")
-        out = self.redact(member, rec)
+        out = self.redact(member, rec) if raw or stored else self.face_of(member, rec)
         gone = visibility.withheld(out)
         self.note_view(member, ref, how="withheld" if gone and gone.get("whole") else "opened")
         return rec if raw else out
+
+    def sees_draft(self, member: dict | None, ref: str) -> bool:
+        """Whether the member is shown the draft of a document being revised, rather than the revision in force: they
+        may write the record, or have work on it (an open step is theirs: named or claimed by them, or one they may
+        take). The one rule every place that gives a reader the released face of a revised document asks. The hub's
+        own automation sees all of it."""
+        if member is None or member.get("kind") == "automation":
+            return True
+        return self.may_write(member, ref.split("/", 1)[0]) or self.holds_work_on(member, ref)
+
+    def holds_work_on(self, member: dict, ref: str) -> bool:
+        """Whether the member has work to do on the record now: an open step of a run walking it is theirs (named or
+        claimed by them, or one they may take)."""
+        for run in self.engine.runs(record=ref, status="running", limit=200):
+            for item in self.db.items.find({"run_id": run["id"], "kind": {"$ne": "notice"},
+                                            "status": {"$in": ["open", "claimed", "held"]}}):
+                if member["id"] in (item.get("assignee"), item.get("claimed_by")) \
+                        or self.engine.eligibility(member, item)[0]:
+                    return True
+        return False
+
+    def _in_force_for(self, member: dict | None, rec: dict) -> dict | None:
+        """The version row in force of a record being revised, when this member is not shown its draft; else None."""
+        rt = self.record_type(rec.get("resourceType") or "")
+        lc = rt.lifecycle if rt else None
+        if not lc or not lc.get("in_use") or schema.first(rec, lc["path"]) not in lc.get("revising", []) \
+                or self.sees_draft(member, f"{rt.id}/{rec['id']}"):
+            return None
+        return self._in_force_row(rt, rec)
+
+    def face_of(self, member: dict | None, rec: dict | None, reach=None) -> dict | None:
+        """The stored record as the member may see it: redacted, and, for a record being revised that they have no
+        part in, the revision in force in the draft's place (its values and files; the record's own meta)."""
+        row = self._in_force_for(member, rec) if rec else None
+        shown = {**row["data"], "meta": rec.get("meta")} if row else rec
+        return visibility.redact(self, member, shown, reach=reach)
 
     def _refuse_reach(self, member: dict, ref: str, rtype: str, scope: str | None, what: str, words: str) -> None:
         """A write is refused for want of reach: ``access.denied`` (kept though the write's transaction is undone: ref
@@ -5558,7 +5598,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if cur is None:
             return False
         masked = self.restrictions.mask(member, cur)
+        rt = self.record_type(rtype)
+        lc = (rt.lifecycle if rt else None) or {}
+        in_force = lc.get("in_use") if self._in_force_for(member, cur) else None  # a revised record: its released files only
         for v in self.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", DESC)], fields=["data"]):
+            if in_force and schema.first(v["data"], lc["path"]) != in_force:
+                continue
             seen = self.restrictions.apply(member, v["data"]) if masked else v["data"]
             if any(a["blob"] == blob for a in _files_in(seen)):
                 return True
@@ -5646,7 +5691,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         # and every record that was ever about the subject, even if it is about someone else now
         refs |= {f"{r['type']}/{r['id']}" for r in self.db.record_versions.find({"refs": subject},
                                                                                 fields=["type", "id"])}
-        ordered = sorted({x for r in refs for x in self.refs_of(r)})
+        with self.kind_changes_kept():  # one look at the kind changes for every record of the file
+            ordered = sorted({x for r in refs for x in self.refs_of(r)})
         rows = self.db.events.find({"$or": [{"subject": {"$in": ordered}, "action": {"$in": list(self.ACCESS_ACTIONS)}},
                                             {"action": self.LISTED, "data.refs": {"$in": ordered}}]},
                                    sort=[("seq", ASC)], fields=["seq", "at", "actor", "actor_kind", "action", "subject",
@@ -5834,7 +5880,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         lc = rt.lifecycle if rt else None
         if not lc or not lc.get("in_use"):
             return None
-        rec = self.read_record(member, ref)
+        rec = self.read_record(member, ref, stored=True)
         if schema.first(rec, lc["path"]) not in lc.get("revising", []):
             return None  # in use now, or withdrawn (obsolete): nothing older is to be followed
         said = self._said_fn(rt)
@@ -5898,33 +5944,45 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         use (a released document with a draft revision): views count it where it is in use, as its page says it is."""
         return {ref: self.record_type(ref.split("/", 1)[0]).lifecycle["in_use"] for ref in self.in_force_rows(rows)}
 
-    def in_force_refs(self, rtype: str, limit: int = 2000) -> dict[str, str]:
+    def in_force_refs(self, rtype: str) -> dict[str, str]:
         """``{Type/id: the in_use state}`` for every record of the type (and its kinds) that is being revised while a
-        version of it is in use: what a list's status filter reads in place of the draft's state. Nothing for a type
-        with no ``in_use`` state, or when more records than ``limit`` are being revised (the filter then reads the
-        stored state)."""
+        version of it is in use: what a list's status filter reads in place of the draft's state. All of them, however
+        many (their versions are read a few hundred at a time). Nothing for a type with no ``in_use`` state."""
         out: dict[str, str] = {}
         for tid in self.family(rtype):
             rt = self.record_type(tid)
             lc = rt.lifecycle if rt else None
             if not lc or not lc.get("in_use") or not lc.get("revising"):
                 continue
-            rows = self.db.records.find({"type": tid, f"data.{lc['path']}": {"$in": list(lc["revising"])}}, limit=limit + 1,
+            rows = self.db.records.find({"type": tid, f"data.{lc['path']}": {"$in": list(lc["revising"])}},
                                         fields=["data"])
-            if len(rows) > limit:
-                continue
             out.update(self.in_force_states([r["data"] for r in rows]))
         return out
 
+    def revising_refs(self, member: dict, rtype: str, held: dict[str, str] | None = None) -> list[str]:
+        """The records of the type being revised whose draft this member is shown (``sees_draft``): what a list's
+        "being revised" filter finds. ``held``: ``in_force_refs`` of the type, when the caller has it."""
+        held = self.in_force_refs(rtype) if held is None else held
+        writes: dict[str, bool] = {}
+        out = []
+        for ref in sorted(held):
+            t = ref.split("/", 1)[0]
+            if t not in writes:
+                writes[t] = member.get("kind") == "automation" or self.may_write(member, t)
+            if writes[t] or self.holds_work_on(member, ref):
+                out.append(ref)
+        return out
+
     def only_in_force_files(self, member: dict, rtype: str, rid: str) -> str | None:
-        """While a record is revised, a member who may read it but not write it is given the files of the version in
-        use, not the draft's: the in_use state whose versions' files they may read, or None (no such limit)."""
+        """While a record is revised, a member who has no part in the revision (``sees_draft``: they neither write the
+        record nor have work on it) is given the files of the version in use, not the draft's: the in_use state whose
+        versions' files they may read, or None (no such limit)."""
         rt = self.record_type(rtype)
         lc = rt.lifecycle if rt else None
-        if not lc or not lc.get("in_use") or member.get("kind") == "automation" or self.may_write(member, rtype):
+        if not lc or not lc.get("in_use") or member.get("kind") == "automation":
             return None
         rec = self.records.read(rtype, rid)
-        return lc["in_use"] if rec and self._in_force_row(rt, rec) else None
+        return lc["in_use"] if rec and self._in_force_for(member, rec) else None
 
     def hand_links(self, member: dict, ref: str) -> dict[str, list[str]]:
         """The links made by hand from this record that the member may read, by rel: {rel: [Type/id]}."""
@@ -9060,7 +9118,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Denied("an inactive member cannot sign")
         rtype, rid = ref.split("/", 1)
         rt = self._type(rtype)
-        rec = self.read_record(member, ref)
+        rec = self.read_record(member, ref, stored=True)
         meaning = (meaning or "").strip()
         if not meaning:
             raise Invalid("say what your signature means")
