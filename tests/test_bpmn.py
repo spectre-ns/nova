@@ -61,9 +61,40 @@ def test_the_export_maps_each_kind_of_step():
     start = proc.find(f"{B}startEvent[@id='Start_event']/{B}messageEventDefinition")
     msg = root.find(f"{B}message[@id='{start.get('messageRef')}']")
     assert msg.get("name") == "reorder.requested"
-    capa = ET.fromstring(bpmn.export_bpmn(wfmod.parse((ROOT / "modules/qms/workflows/qms-capa.json").read_text())))
-    wait = capa.find(f"{B}process/{B}intermediateCatchEvent[@id='documents-approved']")
+    held = ET.fromstring(bpmn.export_bpmn(wfmod.parse(WAIT_EACH)))
+    wait = held.find(f"{B}process/{B}intermediateCatchEvent[@id='documents-approved']")
     assert "each_record.status == 'released'" in wait.find(f"{B}conditionalEventDefinition/{B}condition").text
+
+
+# A state whose only work is a wait over linked records: the wait is a conditional catch event on what each must reach
+WAIT_EACH = """id = "release"
+title = "Release"
+record = "PartsOrder"
+
+[trigger]
+starters = ["workshop-technician"]
+
+[start]
+to = "actions"
+
+[[state]]
+id = "actions"
+[[state.work]]
+id = "documents-approved"
+title = "Wait until every linked document is released"
+kind = "wait"
+role = "workshop-technician"
+for_each = "{{record.documents}}"
+until = "each_record.status == 'released' or each_record.status == 'superseded'"
+
+[[state]]
+id = "done"
+
+[[edge]]
+id = "ready"
+from = "actions"
+to = "done"
+"""
 
 
 def test_schedules_and_durations_convert_both_ways():

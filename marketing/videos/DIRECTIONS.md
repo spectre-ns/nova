@@ -280,12 +280,11 @@ page with the strip up, `tools/page_shot.py ... --track "Received,Triage,Closed"
 
 **The organization's clock decides what a tick starts.** A daily schedule fires once a day, at or after its time on the
 organization's wall clock: America/Halifax for the medical-device demo
-(this machine's zone too), America/New_York for ironbound (an hour behind). The times are 06:00
-(inventory's expiry check), 06:15 (document control asks for training), 06:30 (training due; calibration due) and
-07:00 (document periodic review; inventory's supplier review). The recording's hub
+(this machine's zone too), America/New_York for ironbound (an hour behind). The times are 06:15 (document control
+asks for training), 06:30 (training due; calibration due) and 07:00 (document periodic review). The recording's hub
 is a fresh demo whose schedules have never fired, and its own clock is off: nothing fires until a step ticks. So:
 
-- A tick made before 07:00 organization time starts nothing from the 07:00 schedules, and before 06:00 nothing at all.
+- A tick made before 07:00 organization time starts nothing from the 07:00 schedules, and before 06:15 nothing at all.
   A recording that ticks has to wait until its ticks fall between 07:00 and midnight organization time: on this
   machine's clock, after 07:00 for the Halifax demos and after 08:00 for ironbound. After midnight the day turns over
   and a tick waits for the times again. The pipeline never moves the hub's clock: `nova tick` takes no time to

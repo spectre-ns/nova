@@ -1399,7 +1399,7 @@ class Engine:
 
     def _re_enter(self, run: dict, cause) -> None:
         """A lifecycle that loops back to one of the record's statuses (a document revised after it was approved, a
-        change order sent back, a CAPA found not effective) is walked one pass per run, so such a run never loops: a
+        request sent back, an action found not effective) is walked one pass per run, so such a run never loops: a
         run that ends with its record moved since it started and back where its type's workflow starts hands the
         record on to a new run of it, of the version in force now, which walks the next pass. A loop back to a stop
         inside a status (a send-back to a review the record's status has no value for) is no such end: the run goes
@@ -1858,12 +1858,12 @@ class Engine:
     @staticmethod
     def cant(step, refused: str) -> str:
         """What cannot be done and why, as a step's refusal says it: ``Can't send it on: <why>.`` (the step's title
-        in lower case, a first word of capitals such as CAPA kept; the full stop added when ``refused`` has none).
+        in lower case, a first word of capitals such as SOP kept; the full stop added when ``refused`` has none).
         The answer's dialog and the record page's list of what may not be done there both say it. A refusal that is
         a whole sentence of its own (``schema.Sentence``, from a check that names code) stands alone, as it is."""
         if isinstance(refused, schema.Sentence):
             return str(refused)
-        first, _, rest = step.title.partition(" ")  # "Send it on" -> "send it on"; "CAPA review" stays
+        first, _, rest = step.title.partition(" ")  # "Send it on" -> "send it on"; "SOP review" stays
         lead = first if len(first) > 1 and first.isupper() else first[:1].lower() + first[1:]
         return f"Can't {lead} {rest}".rstrip() + f": {refused}" + ("" if refused[-1:] in ".!?" else ".")
 
@@ -3532,7 +3532,7 @@ class Engine:
                                              "claimed_by": mid, "output.decided": "approve"}))
 
     def _did_before(self, run: dict, step_id: str, mid: str) -> bool:
-        """A record's earlier passes (``run.previous``: a CAPA reopened, a change order sent back) are one piece of
+        """A record's earlier passes (``run.previous``: an action reopened, a request sent back) are one piece of
         work: whoever did the step in any pass before this one is kept off a ``not_by`` naming it, all the way back
         along the chain of passes, not only in the last pass that did it."""
         seen = {run["id"]}

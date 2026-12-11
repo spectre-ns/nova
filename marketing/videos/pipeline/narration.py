@@ -110,7 +110,7 @@ def split_forms(text: str, lex: Lexicon) -> tuple[str, str]:
                 break
         else:
             for n in range(min(4, len(words)), 0, -1):  # "21 CFR 820": digits and capitals belong together,
-                phrase = words[-n:]  # but not a capitalised word ("Take REQ-2": only REQ-2)
+                phrase = words[-n:]  # but not a capitalised word ("Take DOC-2": only DOC-2)
                 if all(re.fullmatch(r"[\dA-Z][\dA-Z./%-]*", w) for w in phrase):
                     cut = n
                     break

@@ -5,7 +5,7 @@ or module ships the first versions in ``types/*.json``; an organization changes 
 record the hub writes is checked against its type, whoever writes it: a person's form, an automation, an agent's
 answer that becomes a record, an engine calling the API.
 
-    id = "Observation"            # the record type (a module's own: Document, CAPA, Part)
+    id = "Observation"            # the record type (a module's own: Document, Folder)
     label = "Result"
     plural = "Results"
     key = "LAB"                   # its records' keys, counted per type: LAB-1, LAB-2... (one to eight capital letters
@@ -775,7 +775,7 @@ def default_label(name: str) -> str:
 
 
 def mid_sentence(label: str) -> str:
-    """A label or name lower-cased for the middle of a sentence, keeping acronyms (CAPA, SOP) as they are:
+    """A label or name lower-cased for the middle of a sentence, keeping acronyms (SOP, PDF) as they are:
     "Quality manager" is "quality manager", "Partner (CPA)" is "partner (CPA)"."""
     return " ".join(w if w.isupper() and len(w) > 1 or w[:-1].isupper() and len(w) > 2 else w.lower()
                     for w in str(label).split())
@@ -3969,7 +3969,7 @@ def link_rels(doc: dict) -> set[str]:
 
 def _check_links(raw, rt: RecordType) -> tuple[list[dict], list[str]]:
     """``[[link]]``: the links a person may make from a record of this type to another record, by hand (a referral
-    letter to its referral, a CAPA to the complaint that raised it): a rel, a label, the types it may point at, and
+    letter to its referral, a finding to the complaint that raised it): a rel, a label, the types it may point at, and
     whether more than one may be made. Its rel is never one of its reference fields' (those are made by the field)."""
     problems, out = [], []
     if not isinstance(raw, list) or not all(isinstance(x, dict) for x in raw):
@@ -4053,7 +4053,7 @@ def written_by(rt: RecordType, f: dict) -> str:
 def reopened_by(rt: RecordType, st) -> dict[str, list[str]]:
     """How a record locked in state ``st`` comes to be edited again, as the labels of the moves out of it: ``hand``,
     those a person makes to a state that is edited (neither locked nor final: Revise); ``workflow``, those to such a
-    state only a workflow makes (a change order holding an approved requirement in draft for its revision); ``on``,
+    state only a workflow makes (a change holding an approved document in draft for its revision); ``on``,
     the rest, which move it on and never reopen it (Make obsolete, Release for use); ``cancelled``, the states its
     work being cancelled part way leaves it in (``abandoned``), when that reopens it. A workflow's entry (where a run
     started again puts it) is no way out, and a decision that moves it on is not named as reopening it where, refused,

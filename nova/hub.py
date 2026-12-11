@@ -1229,7 +1229,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return str(rows[0]["data"].get("version")) if rows and rows[0]["data"].get("version") is not None else None
 
     def _check_builds_on(self, m: packmod.Pack, verb: str) -> None:
-        """What a module builds on is installed here at the version it needs (``requires = ["inventory>=6"]``)."""
+        """What a module builds on is installed here at the version it needs (``requires = ["dms>=24"]``)."""
         old = packmod.too_old(m, {r: self.module_version(r) for r in m.requires_version if r in self.installed_modules()})
         if old:
             raise Invalid(f"the {m.id} module builds on {', '.join(old)}: upgrade "
@@ -5245,7 +5245,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def named_refs(self, ref: str | None, name: str) -> list[str]:
         """The records a record names in one of its reference fields (``name``: the field, or the list it sits in,
-        as a change order's ``parts``), in order, each once."""
+        as a request's ``items``), in order, each once."""
         if not ref or "/" not in ref:
             return []
         rtype, rid = ref.split("/", 1)
@@ -6588,7 +6588,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def state_move_refusal(self, rt, ref: str, t: dict, after: dict, run_id: str | None) -> str | None:
         """Why a move of a record whose type names its workflow is refused, or None. That workflow alone moves its
         state while a run of it walks the record: its own run, or a person or another workflow's run (an import, the
-        portal, a CAPA revising the documents it names) only through a move the run is waiting on now (a wait whose
+        portal, a review revising the documents it names) only through a move the run is waiting on now (a wait whose
         ``until`` holds of the record as moved, or a state the open step lists in ``moves``). A correction open from
         every state (``from = ["*"]``, entered in error) stays anyone's who may write the record.
 
@@ -6629,7 +6629,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 f"not before then")
 
     def _unwalked_move_refusal(self, rt, ref: str, rec: dict, run: dict) -> str | None:
-        """A run moving a record its type's workflow is not walking (a CAPA opening a document approved before the
+        """A run moving a record its type's workflow is not walking (a review opening a document approved before the
         upgrade, a renewal closing the order it replaces): only one about the same subject as the record, when the
         record is about one (a renewal run never moves another client's order)."""
         about = self.subject_of({**rec, "resourceType": rt.id, "id": ref.split("/", 1)[1]})

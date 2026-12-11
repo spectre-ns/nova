@@ -72,5 +72,5 @@ The user asked for narration that is as lifelike as possible. The voice model do
   - SOP [S-O-P]
   - UDI [U-D-I]
   - eMDR [e-M-D-R]
-  - REQ-3 [requirement three]
+  - DOC-5 [document five]
 - Each scene's narration fits its shots: about 2.5 words a second, never more.

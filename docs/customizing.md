@@ -145,70 +145,12 @@ Useful `organization` settings:
 | `shortcuts` | record types listed first in the sidebar; `"start:<workflow>"` puts a workflow on the top bar |
 | `agent_rules` | sentences said to every agent of the organization in its system prompt, such as "You never give legal advice" (but not to a skill that says `"organization_rules": false`: a module's, whose work is in no trade's words) |
 | `organization.outbox.<channel>` | how long a queued message may wait before someone is asked to deliver it by hand |
-| `organization.<module>` | what a module the organization runs does for it; see the module's own settings, such as qms's below |
+| `organization.<module>` | what a module the organization runs does for it; see the module's own settings |
 | `connectors.github` | an overlay's table for the github connector (not under `organization`): `api`, the NAMES of the environment variables holding its read and write tokens (`read_env`, `write_env`), `poll_seconds`, `stand_in` (true only in a demo: no call is made to GitHub, and the poll reads nothing), `connectors.github.repo` (a repository and the project its pull requests belong to) and `connectors.github.logins` (a GitHub login and the member it is), and for the review agent `review_env`, `review_max_lines`, `review_max_files`, `review_per_hour` and `"review": "comment"` on a repository; see [docs/github.md](github.md) |
 | `organization.crm` | with the crm module: `services`, the services an enquiry may be about (`{value, label}`; the agent picks one or `other`), and `organization.crm.won`, what a won enquiry opens, in order: `id`, `type`, `when` (over `record`, the enquiry) and `values` (the new record's fields, with `{{record.<field>}}`, `{{enquiry.who}}`, `{{enquiry.consent}}`, `{{enquiry.services}}`, `{{enquiry.year}}`, `{{enquiry.reference}}`, `{{run.today}}` and an earlier one's `{{<id>.reference}}`). Of rules with the same `id`, the first whose `when` holds is opened; Became points at the first record opened, and each starts its own workflow. With none, Became is picked by hand. An overlay may open a `Client` and the service's `Engagement` |
 
 A module's settings sit under its id, so an overlay inherits them with the rest of `organization`, and they change by a
-reviewed overlay upgrade. The quality module's management reviews count CAPAs and audits; `organization.qms.review_figures`
-names more records for them to count:
-
-```json
-{
-  "organization": {
-    "qms": {
-      "review_figures": [
-        {
-          "type": "Complaint",
-          "topic": "complaints",
-          "measure": "complaints received"
-        },
-        {
-          "type": "AdverseEventReport",
-          "topic": "regulatory-reporting",
-          "measure": "adverse event reports filed",
-          "date": "submitted_on",
-          "by": ["regulator"]
-        }
-      ]
-    }
-  }
-}
-```
-
-Each item has a `type`; a `topic` of a review's figures (complaints, regulatory-reporting, product...); a `measure`, its words
-(else the type's plural: "complaints received in the period"); a `date`, the date field that puts a record in the period
-(else the type's own date, or the day it was made), so a report not yet filed is not counted; and `by`, the choice fields to
-count them by too (else the state each is in now, in its words: "..., now: Investigation"), which gives "..., regulator: FDA"
-by the field's words for each value. A type the organization does not have is passed over. An organization that names none gets the CAPA and audit figures alone.
-
-`review_inputs_required` names the inputs every management review covers, by the topics of a review's inputs. A review
-being prepared starts with a row for each, what it showed left to write, and it is not recorded as held until each
-says what it showed; the refusal names those that do not, in words. An organization that names none gets no rows laid out,
-and its reviews are held to the rows they have. An organization built on ISO 13485 can name the twelve inputs its clause 5.6.2 asks for:
-
-```json
-{
-  "organization": {
-    "qms": {
-      "review_inputs_required": [
-        "feedback",
-        "complaints",
-        "regulatory-reporting",
-        "audits",
-        "processes",
-        "product",
-        "corrective-action",
-        "preventive-action",
-        "previous-reviews",
-        "changes",
-        "recommendations",
-        "regulatory-requirements"
-      ]
-    }
-  }
-}
-```
+reviewed overlay upgrade.
 
 ## 3. Agents: who they are and what they may do
 
@@ -804,8 +746,8 @@ type's list, nor on the list of the type above or under it), and while they may 
 
 ## 5. A capability any organization can install: a module
 
-A module adds record types, views, workflows, skills and roles to whatever organization installs it. Document control,
-quality, inventory and the CRM in `modules/` are all modules. Write one when the capability is not
+A module adds record types, views, workflows, skills and roles to whatever organization installs it. Document control
+and the CRM in `modules/` are both modules. Write one when the capability is not
 specific to one kind of business.
 
 ```
@@ -853,7 +795,7 @@ modules/visitors/
 }
 ```
 
-Here `requires` lists the modules this one builds on (`"inventory>=6"` also names the least version; its types may extend only
+Here `requires` lists the modules this one builds on (`"dms>=24"` also names the least version; its types may extend only
 the core's, its own and those of the modules it requires), and `shortcuts` are listed in the sidebar. A later version that
 drops a workflow lists it in `"replaces"` (for example `"replaces": ["visitors-old-flow"]`), so an upgrade stops the runs of the
 workflow it no longer has.
@@ -885,7 +827,7 @@ the module's text ([Overlays and modules](overlays.md)). A module can rename one
 (`replaces_types`) and keep the records.
 
 A module can also read settings an organization gives it, under its own id in the organization's `organization` table
-(`organization.visitors`), the way qms reads `organization.qms.review_figures` (section 2). Its code reads them from
+(`organization.visitors`). Its code reads them from
 `hub.organization`; an organization that sets none gets what the module does by itself.
 
 ## 6. Another kind of business: a module and an overlay
@@ -1062,14 +1004,14 @@ To bring a running hub up to an overlay that has gained modules and agents (the 
 
 Until step 4 is done, the work these agents do has no agent to take it: it falls to a person or waits.
 
-A module that builds on a version of another names it (`"requires": ["inventory>=6"]`). Installing or upgrading it is
+A module that builds on a version of another names it (`"requires": ["dms>=24"]`). Installing or upgrading it is
 refused until that module is at least that version, and upgrading that module down below what an installed module
 needs is refused too. Installing a module is also refused while a module it builds on has changes from its own upgrade
 waiting for approval (it names them: approve them first, then install). What it adds would go on top of the version in force,
 and the waiting proposal could then no longer be approved. An upgrade is refused when it would remove a record type that still has records, or a workflow
 with work under way. Finish the work, then remove the module (its records stay readable) and install it again.
 
-An overlay names the modules it runs the same way, in `requires` (`"requires": ["dms", "qms", "inventory>=7"]`): they are
+An overlay names the modules it runs the same way, in `requires` (`"requires": ["dms>=24", "visitors"]`): they are
 installed with it, each after the ones it requires, and none of them is removed while the organization runs.
 
 ## A checklist for a new organization

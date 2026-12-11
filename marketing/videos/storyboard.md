@@ -21,9 +21,6 @@ and person in them is made up.
 |---|---|---|---|---|
 | 1 | Nova: one piece of work, start to finish | scripts/overview.md | 188 s | the workflow marks the steps an agent may do (2); the complaint agent reads and sorts (4); its sponsor is told (5); the agent drafts the reports and lists what it doesn't know (7) |
 | 2 | A quality system for medical devices, on one platform | scripts/medical-device.md | 121 s | the complaint agent reads (3); it drafts and lists what it doesn't know (4); who decides what (6) |
-| 3 | Design inputs you can trace (PLM) | scripts/plm.md | 112 s | none, on purpose: scene 1 says so ("No step here is open to an agent") |
-| 4 | One module, three levels (inventory) | scripts/inventory.md | 118 s | the complaint agent triaged the complaint that puts a lot on hold (4); scene 2 says the supplier work is people's |
-| 5 | Quality, signed by the right people (QMS) | scripts/qms.md | 108 s | none, on purpose: scene 1 says so ("no step here is open to an agent") |
 | 6 | Document control (DMS) | scripts/dms.md | 130 s | none, on purpose: scene 2 says so ("No step here is open to an agent") |
 
 Scene numbers are in brackets. The lengths are the scripts' targets. Each video's timeline.json gives its narration
@@ -63,15 +60,6 @@ each with who decides and, where it is signed, what the signature means. The Clo
 
 Each module video opens on its own record type and ends on the rule it is about.
 
-- **PLM.** A requirement written by one person and approved by another. The hub refuses a set that isn't fully
-  approved. June runs a verification and Paul signs that it passed. An approved requirement changes only under a
-  change order.
-- **Inventory.** One module at three levels. At the device maker: a signed policy, an approved supplier, required
-  receiving tests, an order approved by someone other than its writer, and two receipts (one passes and one is
-  held). The goods-receipt shortcut is refused. A complaint triaged by the agent puts a lot on hold, and a person
-  signs the disposition.
-- **QMS.** The lead auditor signs the audit report, and auditors don't audit their own work. A CAPA names the record
-  it came from. A complaint can raise a CAPA too. Top management signs the management review.
 - **DMS.** A procedure is revised, not edited. Someone other than its writer approves it and signs, and everyone who
   must read it signs that they did. Unread copies go overdue, and a document doesn't go stale. No agent appears, and
   scene 2 says so.
