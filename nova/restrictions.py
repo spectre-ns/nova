@@ -432,6 +432,8 @@ class Restrictions:
             else:
                 at = {**at, "record": ref}
             return t, w, at
+        with hub.reading_as(None):  # the run's stored title is for no reader in particular
+            title = hub.short_title(subject_rec) or "a file"
         start, until = _now(), _now() + OVERRIDE_WINDOW
         try:
             from . import clock
