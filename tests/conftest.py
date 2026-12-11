@@ -629,7 +629,7 @@ def run_served_page(doc: str, width: int, height: int, path: str = "/") -> dict:
     server = ThreadingHTTPServer(("127.0.0.1", 0), One)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        return chrome_json(url=f"http://127.0.0.1:{server.server_port}{path}", window=(width, height), budget=8000, tries=3)
+        return chrome_json(url=f"http://127.0.0.1:{server.server_port}{path}", window=(width, height), budget=24000)
     finally:
         server.shutdown()
 

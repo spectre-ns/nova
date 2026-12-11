@@ -177,7 +177,7 @@ def test_an_editor_nobody_touched_gives_the_text_back_unchanged_and_one_that_was
 
 
 def _run_in_page(page: str) -> str:
-    said = chrome_say(doc=page, budget=8000, tries=3)
+    said = chrome_say(doc=page, budget=24000)
     assert "error" not in json.loads(said), said
     return said
 
