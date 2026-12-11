@@ -14,6 +14,7 @@ import io
 import json
 import re
 import zipfile
+from html import unescape
 
 from nova import filetext
 
@@ -389,8 +390,9 @@ def _own(hub, ref: str) -> tuple[dict, bytes]:
 
 
 def fields_left(data: bytes) -> list[str]:
-    """The tags of the fill-in fields of a Word document that still show their placeholder (still to be filled): none when
-    every field holds words. Read from the document part itself, so no call is made to Collabora."""
+    """The tags of the fill-in fields of a Word document that still show their placeholder, or hold ``{REQUIRES INPUT}``
+    (still to be filled): none when every field holds words. Read from the document part itself, so no call is made to
+    Collabora."""
     try:
         flat = lib.office_flip   # noqa: F821
         zf = flat.open_zip(data)
@@ -398,8 +400,8 @@ def fields_left(data: bytes) -> list[str]:
     except (lib.office_flip.OfficeError, zipfile.BadZipFile, OSError, ValueError):   # noqa: F821
         return []
     wc = lib.word_controls   # noqa: F821
-    return list(dict.fromkeys(c.tag for c in wc.scan(xml)
-                              if c.tag and c.kind in wc.FILL_IN and re.search(r"<w:showingPlcHdr\b", c.props)))
+    return list(dict.fromkeys(c.tag for c in wc.scan(xml) if c.tag and c.kind in wc.FILL_IN
+                              and (re.search(r"<w:showingPlcHdr\b", c.props) or wc.MARK in unescape(c.shown))))
 
 
 def fill_start_guard(values, ctx, hub=None) -> list[str]:
@@ -445,6 +447,19 @@ def _has_fields(hub, doc: dict) -> bool:
     return any(c.tag and c.kind in wc.FILL_IN for c in wc.scan(xml))
 
 
+def _unmarked(data: bytes, tags: list) -> bytes:
+    """The filled document with the red of ``{REQUIRES INPUT}`` taken off the fields just written (Collabora keeps the look of
+    the words it replaces)."""
+    if not tags:
+        return data
+    flat, wc = lib.office_flip, lib.word_controls   # noqa: F821
+    zf = flat.open_zip(data)
+    main = flat.main_part(zf, "word/document.xml")
+    xml = flat.xml_text(zf, main) or ""
+    new = wc.unmark(xml, tags)
+    return flat.rewrite(data, {main: new.encode("utf-8")}) if new != xml else data
+
+
 def act_document_fields(engine, run, step, params, actor):
     """``dms.document-fields``: the draft's own fields and its words, for whoever supplies the values."""
     doc, data = _own(engine.hub, params.get("document") or run.get("record"))
@@ -469,6 +484,7 @@ def act_fill_document(engine, run, step, params, actor):
     if problems:
         raise ValueError(" ".join(problems))
     made = _fill_controls(data, controls, values)
+    made = _unmarked(made, [t for t, v in values.items() if str(v).strip()])
     att = doc["file"]
     new = hub.add_file(actor, "Document", made, att.get("name") or f"{hub.short_title(doc)}.docx", DOCX)
     left = fields_left(made)

@@ -397,7 +397,9 @@ def act_use_template(engine, run, step, params, actor, released: dict | None = N
     by ``keeper``, from the released template (the run's record, or ``template``): its folders and documents as it was
     last released, made again as new drafts, each said to be made from it. A template with no released revision, or
     one that cannot be read, makes the package empty and says why in its ``gaps``. Filling Word and Excel fields is a
-    later step: the files made from a ``.dotx`` or ``.xltx`` are marked to be filled. ``released``: ``released_revision``'s answer
+    later step: the files made from a ``.dotx`` or ``.xltx`` are marked to be filled; ``values`` (an object keyed by a field's
+    tag or ``fill_`` name) fills those a new package's documents already know, and ``every_field_required`` holds the
+    package back until each of its fields is filled (dms 26). ``released``: ``released_revision``'s answer
     for the template and the one who starts the run, when the caller has just got it (``_make_package``)."""
     hub = engine.hub
     tpl = _ref(params.get("template") or run.get("record"))
@@ -414,18 +416,34 @@ def act_use_template(engine, run, step, params, actor, released: dict | None = N
         raise ValueError(f"{_name(hub, tpl)} cannot be read by the one using it, so nothing is made from it.")
     info = released or released_revision(hub, reader, tpl)[0]
     package, made_now = _make_or_find(hub, actor, "DocumentPackage", where, title, tpl, {
-        "keeper": keeper, **({"made_from_revision": info["revision"]} if info and info["revision"] is not None else {})},
+        "keeper": keeper, **({"made_from_revision": info["revision"]} if info and info["revision"] is not None else {}),
+        **({"every_field_required": True} if params.get("every_field_required") is True else {})},
         run["id"], "package")
     result = copy_tree(hub, actor, tpl, package, keeper=keeper, mode="use", run_id=run["id"], reader=reader,
                        released=info)
     if result["gaps"]:
         rec = hub.records.read(*package.split("/", 1))
         hub.update_record(actor, package, {**rec, "gaps": _gap_text(result["gaps"])}, run_id=run["id"])
+    filled = _known_values(hub, actor, package, made_now, params, run["id"])
     said = f"{_name(hub, package)} made from {result['from']}" + (
         f" revision {result['revision']}" if result["revision"] is not None else "")
     return {"reference": package, "package": package, "made": result["made"], "to_fill": result["to_fill"],
             "gaps": result["gaps"], "folders": result["folders"], "documents": result["documents"], "found": result["found"],
-            "revision": result["revision"], "summary": _words(result, said)}
+            "revision": result["revision"], "filled": filled,
+            "summary": _words(result, said) + (f" Filled {filled} field(s) from what was already known." if filled else "")}
+
+
+def _known_values(hub, actor, package: str, made_now: bool, params: dict, run_id) -> int:
+    """On a package just made: each field of its documents that ``values`` gives (by tag, or ``fill_`` name) filled, the
+    history of each document saying which. How many were filled. A package found again is left as it is."""
+    if not made_now:
+        return 0
+    values = lib.package_fields._values(params.get("values"))   # noqa: F821 - lib/package_fields.py
+    values = {k: v for k, v in values.items() if v not in (None, "", []) and not isinstance(v, (dict, bool))}
+    if not values:
+        return 0
+    return lib.package_fields.fill_package(hub, actor, package, values, run_id=run_id,   # noqa: F821
+                                           said="Filled from what was known when it was made")["filled"]
 
 
 def act_template_from_folder(engine, run, step, params, actor):
@@ -588,8 +606,9 @@ def _make_package(engine, run, step, params, actor, ref: str, rec: dict) -> tupl
     found = _find_package(hub, where, tpl, title, ref, str(params.get("link") or ""))
     if found:
         return found, []
-    made = act_use_template(engine, as_keeper, step, {"template": tpl, "where": where, "title": title, "keeper": keeper}, actor,
-                            released=info)   # the release was just checked for this reader: it is not read back again
+    made = act_use_template(engine, as_keeper, step, {"template": tpl, "where": where, "title": title, "keeper": keeper,
+                                                      **{k: params[k] for k in ("values", "every_field_required") if k in params}},
+                            actor, released=info)   # the release was just checked for this reader: it is not read back again
     return str(made["package"]), list(made.get("gaps") or [])
 
 

@@ -157,6 +157,36 @@ another module's code (as `lib/word_write.py` writes a Word file); nothing in dm
 Filling an Excel template (`xlsx_fill.fill`) is unchanged: its writing of cells is now its own function, `write_cells`,
 which `set_cells` uses too.
 
+## Every field required (version 27)
+
+A document package may say that every field of its documents is required (`every_field_required`, set when it is made by
+`dms.make-package` or `dms.use-template` with `"every_field_required": true`). Such a package is not sent for review, approved or
+released while any document in it has a field that is empty, still shows the template's guidance, or holds `{REQUIRES INPUT}`
+(the check `dms.package-filled`, on the moves **Send for review**, **Approve** and **Release**). A field is a Word content control
+with a tag (of a kind whose words are written) or a workbook's `fill_` name. The refusal is one sentence naming each document
+by its key and title and each field by its title and how it is unfilled ("DOC-12 Cover sheet: Principal investigator (marked
+{REQUIRES INPUT})"), and says to write them in the office editor (**Edit**) or with **Fill in its fields**. The approval is
+checked as sending it is, before anyone signs: its dialog says first that approving it is refused, with the same words (in place
+of the warning of version 22), and deciding **Approve** is refused at the call, so no signature is recorded, no step fails and
+the approval stays open; **Return to the keeper** still goes. (A package reaches review unfilled only if the option was set
+after it was sent.) The release is checked too. A package without the option keeps the warning of version 22 and is never
+stopped by it.
+
+- **Values known when it is made**: `dms.make-package` and `dms.use-template` take `values`, an object keyed by a field's tag
+  (Word) or `fill_` name, with or without `fill_` (Excel). On a package just made, each field still unfilled that a value is
+  given for is written (Word in the file's own XML, Excel through `xlsx_fill`), and each document's history says which: "Filled
+  from what was known when it was made". A package found again is left as it is.
+- **`dms.package-fields`** (`package`, the run's record when not given): each draft document with a field still to fill, by
+  its key and title, and each such field's key, title and state (empty, guidance, marked).
+- **`dms.fill-package`** (`package`, `values`, `mark`, `said`): fills the package's draft documents from one map of values. A
+  field already filled is never written over. With `mark`, every field still unfilled after holds `{REQUIRES INPUT}` in red:
+  a run coloured FF0000 in Word (the guidance look is taken off), a copy of the cell's style with a red font in Excel. A value
+  written later into a marked field takes the red off (here, and in **Fill in its fields**). `said` leads what each document's
+  history says it filled ("Filled by the analyst agent"); the history lists what was marked too.
+
+**Fill in its fields** counts a marked field as still to fill, so the button is offered for a document that holds a mark.
+Typing over a mark in the office editor fills the field, but the words keep the red until the person changes their colour.
+
 ## Version 11 (from 10)
 
 | Before | Now |

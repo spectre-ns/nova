@@ -95,6 +95,18 @@
       "help": "what could not be made from the template, in words: a file that could not be read, a limit that was reached"
     },
     {
+      "remark": [
+        "by: set when the package is made (dms.make-package or dms.use-template, every_field_required); while it is, the",
+        "package is not sent for review, approved or released until every field of every document in it is filled (none",
+        "empty, none still showing the template's guidance, none marked {REQUIRES INPUT}): the check dms.package-filled"
+      ],
+      "name": "every_field_required",
+      "label": "Every field required",
+      "type": "boolean",
+      "by": "workflow",
+      "help": "every field of every document in it must be filled before it is sent for review, approved or released"
+    },
+    {
       "remark": "by: the controller's comment when they returned it, shown to whoever holds the package while they revise it",
       "name": "returned_because",
       "label": "Returned because",
@@ -131,7 +143,37 @@
       {
         "from": ["drafting"],
         "to": "review",
-        "label": "Send for review"
+        "label": "Send for review",
+        "check": [
+          {
+            "remark": "code: a package whose every field is required goes on only once each is filled (dms 26)",
+            "code": "dms.package-filled"
+          }
+        ]
+      },
+      {
+        "remark": "The workflow's approval (dms-package, its edge Approve): checked as sending it for review is.",
+        "from": ["review"],
+        "to": "approved",
+        "by": "workflow",
+        "label": "Approve",
+        "check": [
+          {
+            "code": "dms.package-filled"
+          }
+        ]
+      },
+      {
+        "remark": "The workflow's release (dms-package, its edge Release): checked as sending it for review is.",
+        "from": ["approved"],
+        "to": "released",
+        "by": "workflow",
+        "label": "Release",
+        "check": [
+          {
+            "code": "dms.package-filled"
+          }
+        ]
       },
       {
         "remark": "Withdrawing a package puts it out of work: it says why, and nothing below it is changed again.",
