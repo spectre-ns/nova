@@ -42,7 +42,7 @@ def test_a_thin_root_loads_over_the_module_it_requires():
     p = packmod.load(THIN)
     assert p.requires == ["kit"] and [m.id for m in p.modules] == ["kit"]
     # the root defines nothing of the trade itself; the module does
-    assert p.roles == [] and p.data_classes == [] and set(p.grants) == {"kit-desk"} and not p.type_sources and p.workflow_sources == {}
+    assert p.roles == [] and p.data_classes == [] and p.access["schemes"]["kit-notes"]["view"] == ["kit-lead", "kit-desk"] and not p.type_sources and p.workflow_sources == {}
     assert p.module is None and p.module_sha256 == "" and p.actions == {}
     assert {"kit-lead", "kit-worker"} <= p.role_ids() and p.record_types() == ["Widget"]
     assert p.subject_type == "Widget" and p.subject_decl("Widget/3")["path"] == "widgets"
@@ -213,8 +213,8 @@ def test_a_root_with_no_code_opens_with_no_problem_about_code(tmp_path):
 
 
 def test_a_grant_the_root_gives_a_module_s_role_is_taken_back_when_a_reviewed_upgrade_drops_it(marina, tmp_path):
-    """The root's own grants (here, on the module's role and data class) are the root's to give and to drop; the
-    module's grants to the same role stay."""
+    """The root's own lists (here, who views the module's data class) are the root's to give and to drop; the lists of
+    its other schemes stay."""
     lee, kai = M(marina, "lee"), M(marina, "kai")
     held = lambda: {tuple(t) for t in marina.authz.read()}  # noqa: E731
     root_grant = ("data_class:kit-notes", "reader", "role:kit-desk#assignee")
@@ -222,7 +222,7 @@ def test_a_grant_the_root_gives_a_module_s_role_is_taken_back_when_a_reviewed_up
     assert root_grant in held() and module_grant in held()
     copy = tmp_path / "thin"
     shutil.copytree(THIN, copy)
-    defs.edit(copy / "pack", lambda d: d["grants"].pop("kit-desk") and None)
+    defs.edit(copy / "pack", lambda d: d["access"]["schemes"]["kit-notes"]["view"].remove("kit-desk"))
     marina.db.set_setting("pack", str(copy))
     marina.review_pack(lee)
     marina.upgrade_pack(kai)

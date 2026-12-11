@@ -40,7 +40,8 @@ def places(monkeypatch):
 def marina():
     """The thin root with the beacon attached (``[connectors.beacon] site = "north"``: not a stand-in), installed. Lee and
     Kai lead the kit (policy owners, who read what the beacon brings); Wren is a kit worker; Dale is at the desk."""
-    pack = overlay_on(str(HERE / "thin-root"), connectors={"beacon": {"site": "north"}})
+    pack = overlay_on(str(HERE / "thin-root"), connectors={"beacon": {"site": "north"}},
+                      schemes={"beacon": {"view": ["beacon-reader", "kit-lead"]}})
     h = Hub(None, pack=pack)
     h.install(pack)
     return h

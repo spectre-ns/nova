@@ -549,9 +549,9 @@ def workshop_overlay(dest: Path | None = None, requires=()) -> str:
     return str(d)
 
 
-def overlay_on(base_pack: str, modules=(), connectors=None) -> str:
+def overlay_on(base_pack: str, modules=(), connectors=None, schemes=None) -> str:
     """The path of a copy of the test overlay ``base_pack`` that also runs ``modules`` and attaches ``connectors`` (a dict:
-    connector id -> its settings table), written once into a directory named for what it holds (a hash of every file of
+    connector id -> its settings table), with ``schemes`` (scheme id -> its access lists) added to its ``access``, written once into a directory named for what it holds (a hash of every file of
     the overlay and of the pack.json made), shared by every test process and never removed or changed while any runs
     (the copy keeps the overlay's directory name: its scripts' ids start with it). A connector comes with an
     overlay, not by installing it on a running hub (connectors/<id>/)."""
@@ -562,6 +562,8 @@ def overlay_on(base_pack: str, modules=(), connectors=None) -> str:
     data = {"modules": list(modules), **remarks.raw((src / "pack.json").read_text())}   # top-level keys first
     for cid, table in (connectors or {}).items():
         data.setdefault("connectors", {})[cid] = dict(table)
+    for sid, lists in (schemes or {}).items():   # the lists of a scheme a connector or module declares: the organization's say
+        data.setdefault("access", {}).setdefault("schemes", {})[sid] = {a: list(g) for a, g in lists.items()}
     text = remarks.dumps(data)
     h = hashlib.sha256(f"{src.name}\0{text}".encode())
     for p in sorted(src.rglob("*")):
