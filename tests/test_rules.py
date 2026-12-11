@@ -1894,7 +1894,8 @@ def test_every_member_reads_documents_and_the_approver_sees_what_they_sign(docs)
     with pytest.raises(Denied):
         hub.update_record(liam, dref, {"status": "draft"})
     hub.update_record(rana, dref, {"status": "draft", "revision_reason": "Revised"})
-    hub.update_record(rana, dref, {"body": "Call back every critical result within one hour", "file": _a_file(hub, rana)})
+    hub.update_record(rana, dref, {"body": "Call back every critical result within one hour", "file": _a_file(hub, rana),
+                                  "keeper": "liam"})  # the keeper is no approver, so Amara (its keeper) hands it on
     hub.update_record(rana, dref, {"status": "review"})
     review = hub.engine.runs(record=dref)[0]
     i = item_for(hub, review, "approve")
@@ -2110,7 +2111,7 @@ def test_only_the_authors_of_this_revision_may_not_approve_it(docs):
 
     def revise(by, text, approver):
         hub.update_record(by, dref, {"status": "draft", "revision_reason": "Revised"})
-        hub.update_record(by, dref, {"body": text, "file": _a_file(hub, by)})  # a document is its file
+        hub.update_record(by, dref, {"body": text, "file": _a_file(hub, by), "keeper": "liam"})  # a document is its file; neither controller keeps it
         hub.update_record(by, dref, {"status": "review"})
         run = hub.db.runs.find_one({"workflow_id": "dms-document", "status": "running"})
         i = item_for(hub, hub.engine.run(run["id"]), "approve")
@@ -3732,7 +3733,8 @@ def test_retiring_a_workflow_takes_a_second_policy_owner(hub):
     # a workflow no record type names (a type that names its workflow is changed first: see the rule below)
     src = ('id = "greet-simple"\ntitle = "Greet"\nrecord = "Customer"\n[trigger]\nstarters = ["workshop-front-desk"]\n'
            '[start]\nto = "greeting"\n[[state]]\nid = "done"\n[[edge]]\nid = "greeted"\nfrom = "greeting"\nto = "done"\n'
-           '[[state]]\nid = "greeting"\n[[state.work]]\nid = "greet"\ntitle = "Greet"\nkind = "task"\nrole = "workshop-front-desk"\n')
+           '[[state]]\nid = "greeting"\n[[state.work]]\nid = "greet"\ntitle = "Greet"\nkind = "task"\nrole = "workshop-front-desk"\n'
+           '[[state.work.fields]]\nname = "met"\ntype = "boolean"\n')
     hub.approve_workflow(rana, "greet-simple", hub.propose_workflow(jo, src, "greetings")["version"])
     hub.retire(rana, "workflow", "greet-simple", "we stopped greeting this way")
     assert "greet-simple" in {w["workflow"].id for w in hub.workflows()}  # still runs until approved
@@ -4758,9 +4760,11 @@ def test_a_loop_is_walked_by_the_next_run_which_knows_who_did_what_before(shelf)
     hub.engine.claim(amara, i)
     hub.engine.decide(amara, i, "reject", "count again")
     assert hub.records.read("Slip", count["id"])["status"] == "rejected"
+    assert _own_run(hub, ref, "slip-post")["id"] == first["id"]  # sent on to "sent back": the same run waits there
+    hub.update_record(liam, ref, {"status": "draft"})  # revised: an edge back to a status, so this run ends
+    assert hub.engine.run(first["id"])["status"] == "completed"
     second = _own_run(hub, ref, "slip-post")
     assert second["id"] != first["id"] and second["ctx"]["run"]["previous"] == first["id"]
-    hub.update_record(liam, ref, {"status": "draft"})
     hub.update_record(liam, ref, {"status": "submitted"})
     with pytest.raises(Denied):
         hub.engine.claim(liam, item_for(hub, second, "sign-off"))
@@ -6090,7 +6094,7 @@ def test_a_running_hub_loads_a_module_the_command_line_installed(tmp_path, monke
     served.install_module(M(served, "rana"), "dms-site")
     with pytest.raises(Invalid, match="dms-site builds on dms"):
         cli.uninstall_module(M(cli, "rana"), "dms")  # the command line saw dms-site arrive, from the database
-    cli.uninstall_module(M(cli, "rana"), "dms-site", "not used")
+    remove_module(cli, M(cli, "rana"), "dms-site", "not used")  # a second policy owner approves the removal
     served.sync_modules()
     assert {m.id for m in served.pack.modules} - set(ROOT_MODULES) == {"dms"} and "dms-site" not in {s["id"] for s in mcp.servers(served)}
 
@@ -8862,9 +8866,10 @@ def test_a_task_with_one_way_on_says_what_follows_it_and_asks_who_does_that(hub)
     page = page.decode()
     assert code == 200 and "What follows" in page and "<li>Note its value</li>" in page and "Rush it" not in page
     assert "Who does “Check it”" in page and 'name="assign:one-way/check"' in page and "See it at once" not in page
-    # the button says the edge's own name (its label, else its id as words), not a bare Done that reads as finished
-    assert '<button class="primary">Gathered</button>' in page and "Done" not in page.split("<form", 1)[1]
-    assert ">Gathered…</a>" in App(hub, dev=False).handle("GET", f"/items/{iid}", {"authorization": f"Bearer {tok}"},
+    # a state with two tasks side by side has no task that is the edge's move: each task's button says Done (the
+    # edge's own name is on a task that is alone in its state: tests/test_state_work_together.py)
+    assert '<button class="primary">Done</button>' in page
+    assert ">Done…</a>" in App(hub, dev=False).handle("GET", f"/items/{iid}", {"authorization": f"Bearer {tok}"},
                                                          b"")[2].decode()
     with pytest.raises(Invalid, match="choose who does “Check it”"):
         hub.engine.complete(noor, iid, {"value": "1200"}, assign={}, assign_required=True)
