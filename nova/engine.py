@@ -363,6 +363,54 @@ def act_record_comment(engine, run, step, params, actor):
     return {"commented": True, "comment": made["id"]}
 
 
+def act_notice_send(engine, run, step, params, actor):
+    """notice.send: a notice on the board of the members or the role it names, at once, from the workflow and not from a
+    person (it hangs on the run, so the inbox shows the workflow it came from). ``to`` is ``member:<id>``, ``role:<id>``, a
+    member's id, or a list of those; a role's notice goes to each person on duty holding it, each by name (one acknowledging
+    does not clear it for the others), and to the organization's escalation role when nobody on duty holds it. ``text`` is
+    the notice's title (``priority``: ``urgent`` or ``normal``). ``link`` (a record reference) is what the notice opens;
+    ``about`` (a record reference) closes it once that record is done. An agent reads no board and is left out. The output
+    says, in words, whom it told."""
+    hub = engine.hub
+    text = str(params.get("text") or "").strip()[:200]
+    if not text:
+        raise ValueError("a notice needs its words")
+    wanted = params.get("to")
+    wanted = [wanted] if not isinstance(wanted, (list, tuple)) else list(wanted)
+    wanted = [str(w).strip() for w in wanted if str(w or "").strip()]
+    if not wanted:
+        raise ValueError("there is no one to tell")
+    prio = "urgent" if params.get("priority") == "urgent" else "normal"
+    link, about = str(params.get("link") or ""), str(params.get("about") or "")
+    told: dict[str, str] = {}  # member id -> name, once each
+    waiting: list[str] = []
+    for to in wanted:
+        if to.startswith("role:"):
+            people = hub.active_holders(to[5:], persons_only=True)
+            for m in people:
+                told.setdefault(m["id"], m["name"])
+            if not people:  # nobody on duty holds it: the organization's escalation role, as for any late work
+                waiting.append(to[5:])
+            continue
+        mid = to.removeprefix("member:")
+        m = hub.db.members.find_one({"_id": mid}, fields=["status", "kind", "name"])
+        if m is None:
+            raise ValueError(f"there is no one called {mid} to tell")
+        if m["status"] == "active" and m["kind"] == "person":
+            told.setdefault(mid, m["name"])
+    ids = []
+    for mid in told:
+        iid = engine._notice(run, step, text, assignee=mid, priority=prio, about=about or None)
+        if link:
+            hub.db.items.set(iid, {"output": {"summary": text, "visit": link, **({"about": about} if about else {})}})
+        ids.append(iid)
+    for rid in waiting:
+        ids += engine.alert(run, step, text, role=rid, priority=prio, about=about or None)
+    return {"told": list(told.values()), "notices": ids,
+            "summary": (f"Told {', '.join(told.values())}" if told else
+                        "Nobody on duty holds the role: the next in line was told" if waiting else "Nobody on duty to tell")}
+
+
 def act_record_child(engine, run, step, params, actor):
     """record.child: a sub-record of this run's record (see ``Engine.make_child_record``)."""
     return engine.make_child_record(run, params, actor, step)
@@ -582,6 +630,7 @@ CORE_ACTIONS = {
     "record.child": act_record_child,
     "record.comment": act_record_comment,
     "record.update": act_record_update,
+    "notice.send": act_notice_send,
     "workflow.start": act_workflow_start,
     "context.set": act_context_set,
 }
@@ -1942,7 +1991,7 @@ class Engine:
                 continue
             if s.state or s.params.get("by_signature"):  # sends the record elsewhere, or moves it itself
                 return None
-            if s.action in ("message.send", "context.set", "record.comment"):
+            if s.action in ("message.send", "context.set", "record.comment", "notice.send"):
                 continue
             ref = re.sub(r"\s+", "", str(s.params.get("ref") or "{{run.record}}"))
             if s.action != "record.update" or ref != "{{run.record}}" or s.skill:
@@ -4733,7 +4782,11 @@ class Engine:
         block = self.block_of(run, step)
         if block and block.runtime == "prompt":
             # the injected prompt: author-written values are filled in; values read from the run stay data
-            params = self._render(step.params, run["ctx"])
+            # ``{{record.x}}`` reads the run's record as this member may see it (no field of a class they may not
+            # read), and travels as data like any value read from the run
+            live = self._live_ctx(run)
+            live["record"] = hub.redact(member, live["record"]) if live["record"] else {}
+            params = self._render(step.params, live)
             inputs = self._block_inputs(block, step, params)
             literal = {k for k, v in step.params.items() if not wfmod.TEMPLATE.search(str(v))}
             literal |= {f["name"] for f in block.inputs if f["name"] not in step.params}

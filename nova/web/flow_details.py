@@ -477,6 +477,11 @@ class FlowDetails:
             how = {"page": "a page", "internal": "a message inside Nova", "email": "an email", "sms": "a text message",
                    "portal": "a message in the portal"}.get(str(p.get("channel", "message")), "a message")
             return f"Sends {how} to {to}{about}{each}{keep}."
+        if act == "notice.send":
+            to = p.get("to")
+            who = _list([ctx.recipient(t) for t in to]) if isinstance(to, list) else ctx.recipient(to)
+            text = str(p.get("text") or "")
+            return f"Tells {who} in the app" + (f": “{ctx.say(text)}”" if text else "") + f"{each}{keep}."
         if act == "context.set":
             return f"Keeps {_list([self.human(k) for k in p])} for the steps after it."
         if act == "booking.book":
