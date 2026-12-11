@@ -32,7 +32,7 @@ def test_a_document_with_no_file_yet_says_what_will_come_and_from_whom(dms, serv
     d = ref(doc(h, "sam", "Sharps", space(h, "Policies"), keeper="sam"))
     content = _content(_page(server, h, "sam", d))
     assert 'class="rec-file rec-file-box rec-file-wait"' in content and "It is not here yet." in content
-    assert "Waiting for" in content.split("rec-file-wait", 1)[1].split("</figure>", 1)[0]   # who writes it: the step that waits
+    assert "Waiting for" not in content.split("rec-file-wait", 1)[1].split("</figure>", 1)[0]   # who writes it: the strip says, once
     reader = _content(_page(server, h, "liam", d))
     assert "It is not here yet." in reader
     with_file = ref(doc(h, "sam", "Gloves", space(h, "Policies"), ("Gloves.pdf", pdf("gloves")), keeper="sam"))

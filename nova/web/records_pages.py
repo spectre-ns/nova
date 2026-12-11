@@ -3297,8 +3297,9 @@ class RecordPages:
         an image as an image, an office file in Collabora's frame (the one the person may edit when they may edit
         it, else a read only one; when Collabora is set up, else a box with its name, its size and a link to download
         it, saying the live view comes with Collabora), any other file as such a box. Each file once. Nothing for a
-        record that holds none, unless ``waiting`` is given (the sentence saying who it waits for, "" for none): then
-        a box in place of its main file (the first of its attachment fields) says what will come and from whom."""
+        record that holds none, unless ``waiting`` is given (a sentence on who it waits for, "" for none: the record
+        page gives none, as its workflow strip says who it waits for once): then a box in place of its main file (the
+        first of its attachment fields) says it is not here yet."""
         out = []
         main = None
         for f in rt.fields:
@@ -3668,7 +3669,9 @@ class RecordPages:
                     + "</ul></details>")
             content.append(self._prose_html(prose, face))
         content.append(graphs)
-        waiting = None if is_page else (parts["waits"][0] if parts.get("waits") else "")  # a page's text is its content
+        # a record with no file yet gets a box saying so (a page's text is its content); who it waits for is said once,
+        # in the strip (or beside the title where there is none), never again in the box
+        waiting = None if is_page else ""
         drafted = bool(used) and (may_write or self._holds_work_on(me, ref))  # ``Hub.sees_draft``: theirs is the draft's file too
         if used and not editing and drafted:  # writing or working on the revision: its file leads, the one in force is folded under it
             content.append(self._draft_beside(me, rt, rec, ref, st, unseen, beside, drafted, used["data"], drafted))

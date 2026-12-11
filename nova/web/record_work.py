@@ -339,7 +339,11 @@ class RecordWork:
                 wait = self._open_wait(run, wf)
                 # the engine's words: "waiting: <a wait step>", "waiting until <when>", "waiting on 2 of 3"
                 what = item.get("waiting") or "waiting for the workflow to go on"
-                said = (f'<span class="muted">Waiting:</span> {e(what.split(": ", 1)[1])}' if what.startswith("waiting: ")
+                # a wait where the record has settled (in force, ended) holds nothing back: it says where the record is
+                at = getattr(step, "at_state", None) if step else None
+                settled = bool(at) and rt is not None and self._state_tone(at, rt) in ("success", "removed")
+                said = ((e(what.split(": ", 1)[1]) if settled else
+                         f'<span class="muted">Waiting:</span> {e(what.split(": ", 1)[1])}') if what.startswith("waiting: ")
                         else e(what[:1].upper() + what[1:]))   # "Waiting until 2026-12-14", whole
                 waits.append(said if visible or not step else
                              '<span class="muted">Waiting at a step you may not see.</span>')
@@ -449,7 +453,8 @@ class RecordWork:
             also = ([f'<span class="rs-item"><span class="muted">In force:</span> {in_force_loz}</span>']
                     if in_force_loz else []) + status[1:]
             if also:  # beside the stage: the revision in force, the draft beside it, a pass, other work about the record
-                now += f'<p class="wfs-also small">{"".join(also)}</p>'
+                sep = '<span class="wfs-sep muted" aria-hidden="true"> · </span>'  # text readers and copy-paste read two things
+                now += f'<p class="wfs-also small">{sep.join(also)}</p>'
         # what is wrong or was refused (the page shows it above the content) and the step of the member's own with what
         # it is read with (under the content); a pass strip or a note alone asks nothing of them
         alerts = [p for p in stuck if p]
