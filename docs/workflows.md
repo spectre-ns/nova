@@ -794,8 +794,10 @@ changes hands afterwards.
   the queue. The choice is required in the browser (a select for each piece, on the person's page and in a policy
   owner's request to switch them off, which a second policy owner approves). Over the API, `work`
   (`{"<item>": "<person>" | "queue"}`) on `set_status` and `request_switch_off`, and `GET /api/members/<id>/dependents`
-  lists the pieces; what is not named goes back to the queue, as it always did. A choice that no longer holds when the
-  request is approved goes to the queue. The track's `member.disabled` holds `work`, and each piece's `item.released`
+  lists the pieces; what is not named goes back to the queue, as it always did. A person is named only for a piece the
+  one switching them off may reassign (`Engine.may_reassign`: a step's `reassign_by` names who, else the escalation role
+  or a policy owner); for any other piece the form says it goes back to the queue, `may_name` is false in the list, and
+  the API refuses a named pick in words. A choice that no longer holds when the request is approved goes to the queue. The track's `member.disabled` holds `work`, and each piece's `item.released`
   (to the queue) or `item.taken_over` (to the person) says `switched_off`.
 - **Who is told.** Whoever is given work by name, in any of these ways, and whoever work is sent back to by a move,
   gets a notice in Notices naming who gave it, and the reason when there is one ("Note from …"); they also follow the
@@ -803,7 +805,10 @@ changes hands afterwards.
   themselves. Work sent to a role's queue tells no one by name: they find it in Your work.
 - **History** tells who has the work as it happens: taken, given back, given to a person or back to the queue,
   passed up by an agent, sent back to the agent, late, and a switch-off ("Daniel was switched off: Review the draft
-  went to Priya", not "Daniel gave it back").
+  went to Priya", not "Daniel gave it back"). A hand-off's note ("Bo knows the pump") is read in History only by its
+  parties (who gave it, who it was given to, who it was taken from) and by whoever may reassign that work, or a policy
+  owner; everyone else reads the line without it. A switch-off line never carries the reason it was made for: that is
+  for the person given the work, in their notice.
 
 **Where work opens.** Every link to a piece of work (a board card, a row in Your work, a row of the Work tab, an
 Urgent row, "in the work" beside a signature) opens its record's page on the **Work** tab with that work expanded

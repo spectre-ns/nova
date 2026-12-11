@@ -993,6 +993,7 @@ class Engine:
         # member id (``assignments_needed``); read by ``_route`` for work that names no one itself
         self._picks: dict = {}
         self._answer: dict = {}  # a move by hand that does the open step: that step's own answers, beside the move's
+        self._answer_ref: str | None = None  # the record they were given for: no other record's step takes them
         # the words ``record.advance`` gives the move it makes, by the run whose work it finishes: the move's History
         # line says them (taken by the first move that run makes, while the advance is under way)
         self._saying: dict = {}
@@ -1677,11 +1678,9 @@ class Engine:
             st = run["steps"].get(s.id) or {}
             if st.get("state") != "active" or s.kind not in ("task", "gate") or s.for_each:
                 continue
-            if not companion and s.kind == "task" and s.state == new_state \
-                    and not any(f.get("required") for f in s.fields):
+            if not companion and s.kind == "task" and s.state == new_state:
                 how, done = "moved", {"state": "done", "item": st.get("item"), "by": actor["id"], "moved": True}
-                names = {f["name"] for f in self.fields_for(s, run)}
-                said = {k: v for k, v in self._answer.items() if k in names}  # what the move's dialog asked of the step
+                said = self._moved_answer(s, run, live)  # what the move's dialog asked of the step, checked
                 run["ctx"][s.id] = {**said, "by": actor["id"], "by_kind": actor.get("kind"),
                                     "by_name": actor.get("name") or actor["id"], "moved_to": new_state}
             elif s.when and not expr.holds(s.when, live):
@@ -1706,6 +1705,24 @@ class Engine:
                              run_id=run_id, cause=cause, data={"step": s.id, "moved_to": new_state,
                                                                **({"when": s.when} if how == "withdrawn" else {})})
         return True
+
+    def _moved_answer(self, step, run: dict, live: dict) -> dict:
+        """What the move by hand's dialog answered of the task the move does, checked as ``complete`` checks an answer:
+        each of the step's own fields by its type, its choices, and what it requires, and a person picked in it by whom
+        it may name (``_pick_problems``). Only the step's own fields are taken, never ``outcome``. Refused in words
+        (Invalid) before the move is made when a required field is empty or a value is not one the field takes."""
+        from .hub import Invalid
+        fields = [f for f in self.fields_for(step, run) if f["name"] != "outcome"]
+        names = {f["name"] for f in fields}
+        given = {k: v for k, v in self.answer_for(run).items() if k in names}
+        try:
+            values = coerce(fields, given, self._choice_ctx(fields, live, run))
+        except FieldError as exc:
+            raise Invalid(f"{step.title}: " + "; ".join(exc.problems), exc.problems) from None
+        picked = self._pick_problems(fields, values)
+        if picked:
+            raise Invalid(f"{step.title}: " + "; ".join(picked), picked)
+        return {k: v for k, v in values.items() if v not in (None, "", [], {})}
 
     def _make_record(self, wf, row, run_id: str, subject_field: dict, subject: str, ctx: dict, cause) -> str:
         """The record a run started on its subject makes: the workflow's ``[new_record]`` fields (placeholders over
@@ -3097,20 +3114,27 @@ class Engine:
                 self._picks = saved
         return held()
 
-    def answering(self, answer: dict | None):
-        """While a move of the record by hand is made that does the open step (``Hub._step_by_move``): ``answer`` is
-        what the person wrote for the step's own fields, the ones the move itself does not ask. One submit answers
-        the task and moves the record."""
+    def answering(self, answer: dict | None, ref: str | None = None):
+        """While a move of the record ``ref`` by hand is made that does the open step (``Hub._step_by_move``):
+        ``answer`` is what the person wrote for the step's own fields, the ones the move itself does not ask. One
+        submit answers the task and moves the record. Only a step of that record takes them (``answer_for``): the move
+        may set other records' runs going in the same transaction."""
         import contextlib
 
         @contextlib.contextmanager
         def held():
-            saved, self._answer = self._answer, dict(answer or {})
+            saved = self._answer, self._answer_ref
+            self._answer, self._answer_ref = dict(answer or {}), ref
             try:
                 yield
             finally:
-                self._answer = saved
+                self._answer, self._answer_ref = saved
         return held()
+
+    def answer_for(self, run: dict) -> dict:
+        """The answer a move by hand was given (``answering``), for a step of ``run``: only when the move is of the
+        record the run walks."""
+        return self._answer if self._answer_ref is not None and self._answer_ref == run.get("record") else {}
 
     def pick_problems(self, needed: list[dict], assign: dict | None, *, required: bool = False) -> dict:
         """``assign`` checked against ``needed``: the picks by key, or Invalid saying what is missing or wrong. Work
@@ -3702,7 +3726,8 @@ class Engine:
         else:
             head = (f"{giver} gave you \u201c{what}\u201d" if giver else f"\u201c{what}\u201d is yours to do")
         text = head + (f". {note}" if note else ".")
-        self.told_of_work(run, step, who, text, cause=cause if isinstance(cause, int) else None)
+        self.told_of_work(run, step, who, text, cause=cause if isinstance(cause, int) else None,
+                          by=hub.member(by) if giver else None)
 
     def _people_of(self, run: dict, step) -> list[str]:
         """The members a step done once per person is for: its ``for_each``, as member ids."""
@@ -4598,6 +4623,23 @@ class Engine:
         roles = {r for r in (getattr(step, "escalate_to", None), self.hub.organization.get("escalation_role")) if r}
         return bool(roles & set(member["roles"])) or self.hub.is_policy_owner(member)
 
+    def may_read_handoff_note(self, viewer: dict, ev: dict) -> bool:
+        """The note on a hand-off event (work given back, passed up or given to a named person) is for its parties: whoever
+        gave it, whoever it was given to, the person it was taken from, and people who may reassign that work, or a
+        policy owner. A switch-off's note is the reason someone is away, and is never read in History."""
+        data = ev.get("data") or {}
+        if data.get("switched_off") or not isinstance(viewer, dict):
+            return False
+        if viewer["id"] in (ev.get("actor"), data.get("to"), data.get("from")):
+            return True
+        if self.hub.is_policy_owner(viewer):
+            return True
+        try:
+            item = self.item(str(ev.get("subject") or "").partition(":")[2])
+        except Exception:
+            return False
+        return self.may_reassign(viewer, item)
+
     def reassign_refusal(self, member: dict, item: dict) -> str:
         """Why ``member`` may not move this work to someone else, in words: who does."""
         _, _, step = self.step_of(item)
@@ -4614,14 +4656,18 @@ class Engine:
         policy owner."""
         return bool(item["escalated"]) and bool(self.holder(item)) and self.may_reassign(member, item)
 
-    def reassign_options(self, item: dict) -> list[dict]:
-        """The active people who could do this step, but for the one who has it now."""
+    def reassign_options(self, item: dict, reaches: dict | None = None) -> list[dict]:
+        """The active people who could do this step, but for the one who has it now. ``reaches``: a dict a caller
+        asking about many items keeps, so each person's Reach is built once."""
         held = self.holder(item)
         out = []
         for m in self.hub.members("person"):
             if m["id"] == held or m.get("status") != "active":
                 continue
-            if self.eligibility(m, {**item, "status": "open", "claimed_by": None, "assignee": None})[0]:
+            if reaches is not None and m["id"] not in reaches:
+                reaches[m["id"]] = self.hub.reach(m)
+            reach = None if reaches is None else reaches[m["id"]]
+            if self.eligibility(m, {**item, "status": "open", "claimed_by": None, "assignee": None}, reach)[0]:
                 out.append(m)
         return out
 
@@ -4674,14 +4720,16 @@ class Engine:
             if assignee and assignee != member["id"]:  # the person it is given to is told, and follows the record
                 run, _, step = self.step_of(item)
                 self.told_of_work(run, step, assignee, f"{member['name']} gave you \u201c{self.what(item)}\u201d: {note}",
-                                  cause=seq)
+                                  cause=seq, by=member)
         return self.item(item_id)
 
-    def told_of_work(self, run: dict, step, person: str, text: str, *, cause: int | None = None) -> str | None:
+    def told_of_work(self, run: dict, step, person: str, text: str, *, cause: int | None = None,
+                     by: dict | None = None) -> str | None:
         """Work was given to the person ``person`` by name (a move that picked them, a reassignment, a switch-off that
         handed it on) or returned to them with its reason: they are told in Notices, and follow the record it is about
         (``following``, unless they stopped following it). Only a person switched on is told; never an agent, and not
-        the one who made the hand-off. Returns the notice made."""
+        the one who made the hand-off. Returns the notice made. ``by``: who gave the work (the actor of the follow on
+        the track); else the run's own automation."""
         hub = self.hub
         m = hub.db.members.find_one({"_id": person}, fields=["status", "kind"])
         if not m or m["status"] != "active" or m["kind"] != "person":
@@ -4694,7 +4742,7 @@ class Engine:
             fol = following_of(hub)
             try:
                 if fol._chosen(ref).get(person) != "off":
-                    fol.follow(hub.member(person), ref, "assigned")
+                    fol.follow(hub.member(person), ref, "assigned", by=by or self.automation_actor(run))
             except (Denied, NotFound):
                 pass  # out of reach of the record: they are told of the work, and follow nothing
         return told
@@ -4863,7 +4911,7 @@ class Engine:
                                                                  "note": reason, "step": row["step_id"],
                                                                  "switched_off": off})
                 self.told_of_work(run, step, to, f"{name} cannot do \u201c{self.what(row)}\u201d now ({reason}): "
-                                                 f"it is yours", cause=seq)
+                                                 f"it is yours", cause=seq, by=actor)
                 released.append(row["id"])
                 continue
             if not row.get("role"):  # one person's own work (assign_to, no role): it stays theirs, and is raised

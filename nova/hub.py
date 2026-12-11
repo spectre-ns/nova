@@ -4379,27 +4379,35 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                           problems)
         return {"hand_over": hand_over, "stop": stop}
 
-    def switch_off_work(self, mid: str) -> list[dict]:
+    def switch_off_work(self, mid: str, viewer: dict | None = None) -> list[dict]:
         """The pieces of people's work a person holds, each told as the switch-off form asks about it: ``{"id",
-        "title", "role", "people"}``. ``people`` are the active people who could take it (``Engine.reassign_options``,
-        but for the one going), where there is a role to hold it; a piece of one person's own work (no role) goes
-        to no one else, so it is only left raised, as it always was."""
-        out = []
+        "title", "about", "role", "people", "may_name"}``. ``people`` are the active people who could take it
+        (``Engine.reassign_options``, but for the one going), where there is a role to hold it; a piece of one person's
+        own work (no role) goes to no one else, so it is only left raised, as it always was. ``viewer`` is who asks
+        (and, in the form, who chooses): ``about`` is the record's title as they may read it, and ``may_name`` says
+        whether they may give the piece to a named person (``Engine.may_reassign``: a step's ``reassign_by``, or the
+        escalation role, or a policy owner); otherwise it can only go back to the queue."""
+        out, reaches = [], {}  # (a person's reach is built once for every piece)
+        if viewer:
+            reaches[viewer["id"]] = self.reach(viewer)
         for item in self.engine.work_of(mid):
             if not item.get("role"):
                 continue
             run = self.engine.run(item["run_id"])
-            out.append({"id": item["id"], "title": self.engine.what(item), "about": run.get("title") or "",
+            out.append({"id": item["id"], "title": self.engine.what(item),
+                        "about": (self.run_title(viewer, run, reaches[viewer["id"]]) if viewer else run.get("title")) or "",
                         "role": item["role"], "due_at": item.get("due_at"),
-                        "people": [m for m in self.engine.reassign_options(item) if m["id"] != mid]})
+                        "may_name": viewer is None or self.engine.may_reassign(viewer, item),
+                        "people": [m for m in self.engine.reassign_options(item, reaches) if m["id"] != mid]})
         return out
 
-    def _work_plan(self, target: dict, work: dict | None, *, strict: bool = True) -> dict:
+    def _work_plan(self, target: dict, work: dict | None, *, actor: dict | None = None, strict: bool = True) -> dict:
         """Who takes each piece of ``target``'s work when they are switched off, as ``{item: person | "queue"}``, checked:
-        each item is one of theirs and each person is switched on, is not them and could do the work. ``strict``
-        refuses a choice that no longer holds in words; else it goes back to the queue (an approval some time after
-        the choice). A piece of work not named goes back to the queue, as it always did."""
-        mine = {w["id"]: w for w in self.switch_off_work(target["id"])}
+        each item is one of theirs and each person is switched on, is not them, could do the work, and is named by
+        someone who may reassign that piece (``actor``; ``Engine.may_reassign``). ``strict`` refuses a choice that no
+        longer holds in words; else it goes back to the queue (an approval some time after the choice). A piece of work
+        not named goes back to the queue, as it always did."""
+        mine = {w["id"]: w for w in self.switch_off_work(target["id"], actor)}
         out, problems = {}, []
         for iid, to in (work or {}).items():
             to = str(to or "").strip()
@@ -4412,6 +4420,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 continue
             if to == "queue":
                 out[iid] = "queue"
+            elif not piece["may_name"]:
+                if strict:
+                    problems.append(f"“{piece['title']}” cannot be given to a named person by {actor['name']}: "
+                                    + self.engine.reassign_refusal(actor, self.engine.item(iid)) + "; it goes back to "
+                                    "the queue")
+                else:
+                    out[iid] = "queue"
             elif to in {m["id"] for m in piece["people"]}:
                 out[iid] = to
             elif strict:
@@ -4445,7 +4460,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise Invalid(f"{target['name']}'s sponsor {sp['name']} is not active: give it a new sponsor first")
         plan = self._dependents_plan(target, hand_over, stop) if status == "disabled" else None
         if plan is not None:
-            plan["work"] = self._work_plan(target, work)
+            plan["work"] = self._work_plan(target, work, actor=actor)
         return self._switch(actor, target, status, reason, plan)
 
     def _switch(self, actor: dict, target: dict, status: str, reason: str, plan: dict | None,
@@ -4522,7 +4537,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid("say why they are being switched off")
         plan = self._dependents_plan(target, hand_over, stop)
         self._not_handed_to_asker(plan, actor["id"])
-        plan["work"] = self._work_plan(target, work)
+        plan["work"] = self._work_plan(target, work, actor=actor)
         req = {"by": actor["id"], "reason": reason.strip(), **plan, "at": utcnow()}
         with self.db:
             self.db.set_setting(f"off_request:{mid}", req)
@@ -4546,7 +4561,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"{target['name']} is already switched off")
         plan = self._dependents_plan(target, req["hand_over"], req["stop"])  # their agents may have changed since
         self._not_handed_to_asker(plan, req["by"])
-        plan["work"] = self._work_plan(target, req.get("work"), strict=False)  # and their work: what no longer holds
+        plan["work"] = self._work_plan(target, req.get("work"), actor=actor, strict=False)  # and their work: what no longer holds
         with self.db:                                                          # goes back to the queue
             self.db.del_setting(f"off_request:{mid}")
             return self._switch(actor, target, "disabled", req["reason"], plan, asked_by=req["by"])
@@ -4575,7 +4590,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         holder = {"id": "server-holder", "kind": "installer", "name": "the server holder"}
         plan = self._dependents_plan(target, req["hand_over"], req["stop"])
         self._not_handed_to_asker(plan, req["by"])
-        plan["work"] = self._work_plan(target, req.get("work"), strict=False)
+        plan["work"] = self._work_plan(target, req.get("work"), actor=self.member(req["by"]), strict=False)  # (as the asker may name it)
         with self.db:
             self.db.del_setting(f"off_request:{mid}")
             return self._switch(holder, target, "disabled", req["reason"], plan, asked_by=req["by"], keep=False)

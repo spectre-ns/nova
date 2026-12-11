@@ -27,6 +27,7 @@ from .. import blocks as blockmod
 from .. import expr
 from .. import defaults
 from .. import listing
+from .. import views_query as vq
 from .. import export as exportmod
 from .. import fields as fieldmod
 from .. import pack as packmod
@@ -328,6 +329,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         self._local.me = None
         self._local.activity = {}  # Hub.record_activity per (member, record), once a request (RecordWork.activity_of)
         self._local.reach = None  # what the reader may reach under scopes, built once a request (RecordsPages.reach_of)
+        self._local.memos = {}  # what a list of work asks again of each row, asked once a request (``_memo``)
         SIGNED_IN_THROUGH.set(None)  # how a signer signed in is said by this request alone (``confirm_tapas_signer``)
         try:
             if path not in self.STATIC and not path.startswith("/static/fonts/"):
@@ -558,12 +560,28 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 or not ref or "/" not in str(ref)):
             return None  # (work that is over keeps its own page: its result, its steps so far)
         rtype = ref.split("/", 1)[0]
-        if (self.is_subject_type(rtype) or rtype in self.hub.member_types() or not self._may_read(me, rtype)
-                or Viewer(self.hub, me).run_withheld(run)):
+        if self.is_subject_type(rtype) or rtype in self.hub.member_types() or not self._may_read(me, rtype):
             return None
+        held = self._memo("withheld")
+        key = (me["id"], run.get("id") or run.get("_id"))
+        if not key[1]:
+            if Viewer(self.hub, me).run_withheld(run):
+                return None
+        else:
+            if key not in held:
+                held[key] = bool(Viewer(self.hub, me).run_withheld(run))
+            if held[key]:
+                return None
         if tail:
             return f"{self.record_href(ref)}#{tail}"
         return f"{self.record_href(ref)}?tab=work#work-{run.get('item') or item['id']}"
+
+    def _memo(self, kind: str) -> dict:
+        """A dict kept for this request alone (per thread), for what many rows of a page ask of the same run."""
+        memos = getattr(self._local, "memos", None)
+        if memos is None:
+            memos = self._local.memos = {}
+        return memos.setdefault(kind, {})
 
     def item_href(self, item, run: dict | None = None, *, tail: str = "") -> str:
         """The address of a piece of work for the member reading now: its record's Work tab, at that work
@@ -573,7 +591,10 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             return f"/items/{item}"
         iid = row.get("id") or row.get("_id")
         me = self.reader()
-        run = run or self.hub.db.runs.get(row.get("run_id") or "")
+        if not run:
+            runs = self._memo("runs")  # (a page of work asks of the same run for each of its rows)
+            rid = row.get("run_id") or ""
+            run = runs[rid] if rid in runs else runs.setdefault(rid, self.hub.db.runs.get(rid))
         home = self._item_home(me, {**row, "id": iid}, {**run, "id": run.get("id") or run.get("_id")}, tail) \
             if me and run else None
         return home or f"/items/{iid}" + (f"#{tail}" if tail else "")
@@ -854,7 +875,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
     def api_member_dependents(self, req, mid):
         return {"dependents": self.hub.dependents(mid), "switch_off_request": self.hub.off_request(mid),
                 "work": [{"id": w["id"], "title": w["title"], "about": w["about"], "role": w["role"],
-                          "people": [m["id"] for m in w["people"]]} for w in self.hub.switch_off_work(mid)]}
+                          "may_name": w["may_name"], "people": [m["id"] for m in w["people"]] if w["may_name"] else []}
+                         for w in self.hub.switch_off_work(mid, req["me"])]}
 
     def api_member_profiles(self, req, mid):
         return {"versions": [{k: v for k, v in r.items() if k != "_id"} for r in self.hub.agent_profile_versions(mid)]}
@@ -2010,6 +2032,23 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
 
     HOME_RECORDS = 12  # the records Home lists as the member's own, and 8 more it lists as recent
 
+    @staticmethod
+    def _naming(me: dict, rt, paths: list[str]) -> dict:
+        """A database condition (``Hub.search_records``'s ``match``): the record names ``me`` in one of the member fields at
+        ``paths`` (alone, or among a list), and is not in a final state."""
+        who = {"$literal": [me["id"], f"member:{me['id']}"]}
+        named = []
+        for path in paths:
+            named.append({"$let": {"vars": {"v": vq._walk("$data", path, index=False)}, "in": {"$cond": [
+                {"$isArray": "$$v"}, {"$gt": [{"$size": {"$setIntersection": ["$$v", who]}}, 0]},
+                {"$in": ["$$v", who]}]}}})
+        cond = {"$or": named}
+        finals = [x for x in rt.states() if rt.is_final(x)] if rt.lifecycle else []
+        if finals:
+            cond = {"$and": [cond, {"$not": [{"$in": [vq._walk("$data", rt.lifecycle["path"], index=False),
+                                                       {"$literal": finals}]}]}]}
+        return cond
+
     def _home_records(self, me) -> str:
         """The records the member leads (named in the type's keeper field, or one its ``followers`` name them in) or
         follows (asked to, or by commenting), whatever state they wait in, and the ones they opened lately, each with
@@ -2019,10 +2058,12 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         followed = {r["ref"] for r in hub.db.follows.find({"member": me["id"]}) if r.get("how") != "off"}
         off = {r["ref"] for r in hub.db.follows.find({"member": me["id"], "how": "off"})}
 
-        def row(ref, rt, rec, how):
+        def row(ref, rt, rec, how, redacted=False):  # (``rec`` is read once: it names the link too)
             st = schema.first(rec, rt.lifecycle["path"]) if rt.lifecycle else None
-            link = self._ref_html(me, ref)
-            if not link or ref in seen:
+            if ref in seen:
+                return
+            link = self._ref_html(me, ref, rec, redacted=redacted)
+            if not link:
                 return
             seen.add(ref)
             mine.append(f'<tr><td>{link}</td><td>{e(rt.label)}</td><td>{self._state_loz(st, rt) if st is not None else ""}'
@@ -2031,10 +2072,13 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         for tid, rt in sorted(hub.record_types().items()):
             keeper = rt.base_field("keeper")
             paths = ([keeper["path"]] if keeper and keeper["type"] == "member" else []) + list(rt.followers or [])
+            if len(mine) >= self.HOME_RECORDS:
+                break
             if not paths or not self._may_read(me, tid):
                 continue
-            try:
-                recs = hub.search_records(me, tid, limit=200)
+            try:  # the records that name them, asked of the database: a type with many records cannot hide theirs
+                recs = hub.search_records(me, tid, limit=self.HOME_RECORDS, match=self._naming(me, rt, paths)) \
+                    if not any("*" in x for x in paths) else hub.search_records(me, tid, limit=200)
             except HubError:
                 continue
             for rec in recs:
@@ -2047,9 +2091,9 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                     return {str(v).removeprefix("member:") for got in schema.get(rec, path)
                             for v in (got if isinstance(got, list) else [got]) if isinstance(v, str)}
                 if keeper and keeper["type"] == "member" and me["id"] in named(keeper["path"]):
-                    row(ref, rt, rec, "You lead it")
+                    row(ref, rt, rec, "You lead it", redacted=True)
                 elif ref in followed or (ref not in off and any(me["id"] in named(x) for x in rt.followers or [])):
-                    row(ref, rt, rec, "You follow it")
+                    row(ref, rt, rec, "You follow it", redacted=True)
         for ref in sorted(followed - seen):  # followed by asking (or by commenting), in a type that names no follower
             rtype, _, rid = ref.partition("/")
             rt = hub.record_type(rtype)
@@ -2071,7 +2115,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             if rt is None or not self._may_read(me, rtype) or rtype in hub.member_types():
                 continue
             rec = hub.records.read(rtype, rid)
-            link = self._ref_html(me, ref) if rec and not self.reach_of(me).keeps_from(ref) else None
+            link = self._ref_html(me, ref, rec) if rec and not self.reach_of(me).keeps_from(ref) else None
             if not link:
                 continue
             seen.add(ref)
@@ -4359,9 +4403,10 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
 
     REF_RE = re.compile(r"([A-Z][A-Za-z0-9]*)/([A-Za-z0-9][A-Za-z0-9_.-]*)")
 
-    def _ref_html(self, me: dict, v: str) -> str | None:
+    def _ref_html(self, me: dict, v: str, rec: dict | None = None, *, redacted: bool = False) -> str | None:
         """A value that is a reference to a known record, as a link named the way the record is named: its title
-        when this member may read its type, else its type's label. ``None`` when it is not a reference."""
+        when this member may read its type, else its type's label. ``None`` when it is not a reference. ``rec``: the
+        record, when the caller has read it (``redacted``: as this member may see it), so it is not read again."""
         m = self.REF_RE.fullmatch(v)
         if not m:
             return None
@@ -4376,11 +4421,11 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         text = rt.label
         if self._may_read(me, rtype):
             try:
-                rec = self.hub.redact(me, self.hub.records.read(rtype, rid))
+                shown = rec if redacted and rec else self.hub.redact(me, rec if rec else self.hub.records.read(rtype, rid))
             except HubError:
-                rec = None
-            if rec:
-                text = self.hub.title(rec) or text
+                shown = None
+            if shown:
+                text = self.hub.title(shown) or text
         return f'<a href="{e(self.record_href(v))}">{e(text)}</a>'
 
     def _output_html(self, out: dict, me: dict, run: dict | None = None) -> str:
@@ -5361,7 +5406,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         asks what becomes of it: handed to a new sponsor, or stopped. There is no default: someone chooses."""
         hub, mid = self.hub, m["id"]
         deps = hub.dependents(mid)
-        work = hub.switch_off_work(mid) if m["kind"] == "person" else []
+        work = hub.switch_off_work(mid, me) if m["kind"] == "person" else []
         reason = (f'<label>Why{"" if deps else " (for the track)"}<input name="reason" placeholder="reason" '
                   f'required></label>')
         if not deps and not work:
@@ -5409,11 +5454,16 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             return ""
         rows = []
         for w in work:
+            late = f' <span class="muted">· due {self._at(w["due_at"])}</span>' if w.get("due_at") else ""
+            if not w["may_name"]:  # (only whoever the step names gives work to a named person)
+                rows.append(f'<tr><td><b>{e(w["title"])}</b>{late}<div class="muted">{e(w["about"])}</div></td><td>'
+                            f'Goes back to the queue: anyone who can does it. You may not choose who takes it.'
+                            f'<input type="hidden" name="work:{e(w["id"])}" value="queue"></td></tr>')
+                continue
             opts = ('<option value="">Choose…</option>'
                     + "".join(f'<option value="{e(p["id"])}">Give it to {e(p["name"])}</option>'
                               for p in sorted(w["people"], key=lambda p: p["name"]))
                     + '<option value="queue">Back to the queue (anyone who can)</option>')
-            late = f' <span class="muted">· due {self._at(w["due_at"])}</span>' if w.get("due_at") else ""
             rows.append(f'<tr><td><b>{e(w["title"])}</b>{late}<div class="muted">{e(w["about"])}</div></td><td>'
                         f'<label class="visually-hidden" for="work-{e(w["id"])}">Who takes {e(w["title"])}</label>'
                         f'<select id="work-{e(w["id"])}" name="work:{e(w["id"])}" required>{opts}</select></td></tr>')
@@ -5428,7 +5478,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         skips the form leaves one to the queue."""
         got = {k[5:]: v for k, v in f.items() if k.startswith("work:") and isinstance(v, str) and v}
         if mid and self.hub.member(mid)["kind"] == "person":
-            left = [w["title"] for w in self.hub.switch_off_work(mid) if w["id"] not in got]
+            left = [self.hub.engine.what(i) for i in self.hub.engine.work_of(mid)
+                    if i.get("role") and i["id"] not in got]
             if left:
                 raise Invalid("choose who takes " + ", ".join(f"“{t}”" for t in left) + ", or send it back to the queue")
         return got

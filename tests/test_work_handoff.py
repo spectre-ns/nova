@@ -162,6 +162,58 @@ def test_history_tells_a_reassignment_and_the_queue(yard):  # noqa: F811
     assert "Una Falk gave" in said and "to Bo Zwicker" in said and "back to the queue" in said
 
 
+def _said(hub, who, ref) -> str:
+    return " | ".join(r["text"] for r in hub.record_timeline(hub.member(who), ref))
+
+
+def _handovers(hub, who, ref, what):
+    return [ln for st in hub.record_journey(hub.member(who), ref)["stages"] for ln in st["lines"]
+            if ln["kind"] == "handover" and ln["what"] == what]
+
+
+def test_history_never_tells_why_someone_was_switched_off_and_the_person_given_the_work_is(yard):  # noqa: F811
+    hub, ids = yard
+    una = hub.member("una")
+    iid = _bo_holds_work(hub, ids)
+    ref = hub.engine.run(hub.engine.item(iid)["run_id"])["record"]
+    hub.set_status(una, "bo", "disabled", "on medical leave", work={iid: "cam"})
+    app = App(hub, dev=True)
+    for who in ("una", "mel", "cam"):                             # the one who switched them off reads it no more than a reader
+        assert "when Bo Zwicker was switched off" in _said(hub, who, ref) and "medical leave" not in _said(hub, who, ref)
+        assert _handovers(hub, who, ref, "switched-off")[0]["note"] is None
+        assert "medical leave" not in get(app, f"{app.record_href(ref)}?tab=history", who)[2]
+    assert any("on medical leave" in n["title"] and "it is yours" in n["title"] for n in notices(hub, "cam"))
+
+
+def test_history_does_not_tell_why_work_went_back_to_the_queue_when_someone_was_switched_off(yard):  # noqa: F811
+    hub, ids = yard
+    iid = _bo_holds_work(hub, ids)
+    ref = hub.engine.run(hub.engine.item(iid)["run_id"])["record"]
+    hub.set_status(hub.member("una"), "bo", "disabled", "family emergency", work={iid: "queue"})
+    for who in ("una", "mel"):
+        assert "family emergency" not in _said(hub, who, ref)
+        assert all(ln["note"] is None for ln in _handovers(hub, who, ref, "switched-off"))
+
+
+def test_a_note_on_giving_work_to_a_person_is_read_by_its_parties_and_not_by_a_plain_reader(yard):  # noqa: F811
+    hub, ids = yard
+    una = hub.member("una")
+    hub._create_member(una, {"id": "cam", "kind": "person", "name": "Cam Rafuse", "roles": ["shipwright"]})
+    item = queued(hub, ids)
+    ref = hub.engine.run(item["run_id"])["record"]
+    hub.engine.take_over(una, item["id"], "Bo knows the pump", to="bo")
+    for who in ("una", "bo"):                                     # who gave it, and who it was given to
+        assert "Bo knows the pump" in _said(hub, who, ref)
+        assert _handovers(hub, who, ref, "reassigned")[0]["note"] == "Bo knows the pump"
+    for who in ("mel", "cam"):                                    # anyone else sees that it was given, not why
+        assert "given to Bo Zwicker by Una Falk" in _said(hub, who, ref) and "Bo knows the pump" not in _said(hub, who, ref)
+        assert _handovers(hub, who, ref, "reassigned")[0]["note"] is None
+    app = App(hub, dev=True)
+    assert "Bo knows the pump" in get(app, f"{app.record_href(ref)}?tab=history", "bo")[2]
+    assert "Bo knows the pump" not in get(app, f"{app.record_href(ref)}?tab=history", "mel")[2]
+    assert any("Bo knows the pump" in n["title"] for n in notices(hub, "bo"))       # the notice to the receiver keeps it
+
+
 # -------------------------------------------------------------------------------- the person given work is told
 LOOP = '''id = "loop"
 title = "Write and check"
@@ -316,10 +368,25 @@ def test_a_new_organization_is_offered_a_get_set_up_card_and_the_yard_is_not(yar
 
 
 # -------------------------------------------------------------------------------- one submit answers the task and moves
-def test_sending_a_document_for_review_asks_what_changed_in_the_same_dialog_and_one_submit_does_both(dms):
+def _step_asks(hub, monkeypatch, *extra):
+    """The revise step of document control asks one more thing of its own (the move itself asks the document's change
+    summary): each of ``extra`` is a field of it, as the step's form shows it."""
+    real = hub.engine.fields_for
+
+    def fields_for(step, run, *a, **k):
+        got = real(step, run, *a, **k)
+        return [*got, *({**got[0], **x} for x in extra)] if step.id == "revise" else got
+    monkeypatch.setattr(hub.engine, "fields_for", fields_for)
+
+
+NOTE = {"name": "note", "label": "What changed", "type": "text", "required": False}
+
+
+def test_sending_a_document_for_review_asks_what_changed_in_the_same_dialog_and_one_submit_does_both(dms, monkeypatch):
     from conftest import M, make_doc
     from test_module_workflows import open_run
     hub = dms
+    _step_asks(hub, monkeypatch, NOTE)
     rana = M(hub, "rana")
     d = make_doc(hub, rana, {"title": "Mooring procedure", "body": "Tie up fore and aft.", "keeper": "rana"})
     ref = f"Document/{d['id']}"
@@ -335,13 +402,203 @@ def test_sending_a_document_for_review_asks_what_changed_in_the_same_dialog_and_
     assert hub.engine.run(run["id"])["ctx"]["revise"]["note"] == "Fore and aft lines"
 
 
-def test_the_move_dialog_keeps_what_was_typed_when_a_pick_is_missing(dms):
+def test_the_move_dialog_keeps_what_was_typed_when_a_pick_is_missing(dms, monkeypatch):
     from conftest import M, make_doc
     from test_module_workflows import open_run
     hub = dms
+    _step_asks(hub, monkeypatch, NOTE)
     d = make_doc(hub, M(hub, "rana"), {"title": "Haul-out procedure", "body": "Chock the keel.", "keeper": "rana"})
     open_run(hub, "dms-document", f"Document/{d['id']}")
     app = App(hub, dev=True)
     code, _, page = post(app, f"/records/Document/{d['id']}/move", "rana", to="review", _screen="1", **{"task:note": "Chocks added"})
     assert code == 422 and "Chocks added" in page and 'name="assign:dms-document/approve"' in page
     assert hub.records.read("Document", d["id"])["status"] == "draft"
+
+
+# -------------------------------------------------------------------------------- the reviewers' fixes
+RELAY = LOOP.replace('id = "loop"', 'id = "relay"', 1).replace('assign_to = "bo"', 'assign_to = "bo"\nreassign_by = ["dock-office"]', 1)
+
+
+def _relay(hub):
+    """A step bo holds that only the dock office gives to someone else (``reassign_by``); una leads the yard and does not."""
+    una, finn, mel = hub.member("una"), hub.member("finn"), hub.member("mel")
+    hub._create_member(una, {"id": "cam", "kind": "person", "name": "Cam Rafuse", "roles": ["shipwright"]})
+    p = hub.propose_workflow(una, RELAY, "relay")
+    hub.approve_workflow(finn, "relay", p["version"])
+    holder = hub.records.search("Holder", limit=1)[0]["id"]
+    run = hub.engine.start(mel, "relay", record=f"Holder/{holder}")
+    return run, item_for(hub, run, "draft")
+
+
+def test_switching_someone_off_names_a_person_only_for_work_the_one_switching_them_off_may_reassign(yard):  # noqa: F811
+    import json
+    hub, _ = yard
+    una = hub.member("una")
+    run, iid = _relay(hub)
+    assert not hub.engine.may_reassign(una, hub.engine.item(iid))
+    app = App(hub, dev=True)
+    page = get(app, "/team/bo")[2]                                # the form offers no person, and says where it goes
+    assert f'<select id="work-{iid}"' not in page and "Give it to Cam Rafuse" not in page
+    assert "Goes back to the queue" in page and f'name="work:{iid}" value="queue"' in page
+    code, _, body = app.handle("GET", "/api/members/bo/dependents", as_("una"), b"")
+    piece = json.loads(body)["work"][0]
+    assert piece["may_name"] is False and piece["people"] == []
+    asked = {**as_("una"), "content-type": "application/json"}
+    code, _, body = app.handle("POST", "/api/members/bo/status", asked,
+                               json.dumps({"status": "disabled", "reason": "left", "work": {iid: "cam"}}).encode())
+    said = json.loads(body.decode())["error"]
+    assert code >= 400 and "Write it up" in said and "may not reassign" in said and "dock office" in said.lower()
+    assert hub.member("bo")["status"] == "active" and hub.engine.item(iid)["assignee"] == "bo"
+    with pytest.raises(Invalid):                                  # asking a second policy owner to switch them off, the same
+        hub.request_switch_off(una, "bo", "left", work={iid: "cam"})
+    hub.set_status(una, "bo", "disabled", "left")                 # named: the queue, as it always was
+    got = hub.engine.item(iid)
+    assert got["assignee"] is None and got["status"] == "open"
+
+
+def test_a_pick_the_approver_may_not_make_goes_back_to_the_queue_when_the_switch_off_is_approved(yard):  # noqa: F811
+    hub, _ = yard
+    una = hub.member("una")
+    run, iid = _relay(hub)
+    hub.engine.take_over(hub.member("mel"), iid, "Cam can", to="cam")    # the dock office may: it is cam's now
+    assert hub.engine.item(iid)["assignee"] == "cam"
+    plan = hub._work_plan(hub.member("cam"), {iid: "bo"}, actor=una, strict=False)
+    assert plan == {iid: "queue"}                                 # una may not name a person for it: the queue
+
+
+NOTE_FIELD = {"name": "note", "label": "What changed", "type": "text", "required": False}
+
+
+def _move_to_review(hub, who="rana", **answer):
+    from conftest import M, make_doc
+    d = make_doc(hub, M(hub, "rana"), {"title": "Slipway procedure", "body": "Wedge the cradle.", "keeper": "rana"})
+    ref = f"Document/{d['id']}"
+    return ref, lambda: hub.move_record(M(hub, who), ref, "review", {}, answer=answer,
+                                        assign={"dms-document/approve": "dr-amara"}, assign_required=True)
+
+
+def test_a_move_that_does_the_step_is_refused_when_a_field_it_requires_is_empty_and_nothing_changes(dms, monkeypatch):
+    from test_module_workflows import open_run, step_state
+    hub = dms
+    _step_asks(hub, monkeypatch, {**NOTE, "required": True})
+    ref, move = _move_to_review(hub, note="")
+    run = open_run(hub, "dms-document", ref)
+    with pytest.raises(Invalid, match="What changed is required"):
+        move()
+    assert hub.records.read(*ref.split("/", 1))["status"] == "draft" and step_state(hub, run, "revise") == "active"
+    app = App(hub, dev=True)                                      # on its page: the dialog again, what was typed kept
+    code, _, page = post(app, f"/records/{ref}/move", "rana", to="review", _screen="1",
+                         **{"task:note": "", "assign:dms-document/approve": "dr-amara"})
+    assert code == 422 and "What changed is required" in page and 'name="task:note"' in page
+    assert hub.records.read(*ref.split("/", 1))["status"] == "draft" and step_state(hub, run, "revise") == "active"
+
+
+def test_a_move_that_does_the_step_refuses_a_value_the_field_does_not_take(dms, monkeypatch):
+    from test_module_workflows import open_run, step_state
+    hub = dms
+    _step_asks(hub, monkeypatch, {**NOTE, "type": "choice", "choices": ["minor", "major"]})
+    ref, move = _move_to_review(hub, note="huge")
+    run = open_run(hub, "dms-document", ref)
+    with pytest.raises(Invalid, match="not one of the allowed values"):
+        move()
+    assert hub.records.read(*ref.split("/", 1))["status"] == "draft" and step_state(hub, run, "revise") == "active"
+    _, ok = _move_to_review(hub, note="minor")
+    ref2, ok = _move_to_review(hub, note="minor")
+    ok()
+    assert hub.engine.run(open_run(hub, "dms-document", ref2)["id"])["ctx"]["revise"]["note"] == "minor"
+
+
+def test_a_move_that_does_the_step_takes_no_outcome_and_no_field_the_step_does_not_ask(dms, monkeypatch):
+    from test_module_workflows import open_run
+    hub = dms
+    _step_asks(hub, monkeypatch, NOTE, {"name": "outcome", "label": "Outcome", "type": "text"})
+    ref, move = _move_to_review(hub, note="Wedges added", outcome="approve", hacked="yes")
+    run = open_run(hub, "dms-document", ref)
+    move()
+    ctx = hub.engine.run(run["id"])["ctx"]["revise"]
+    assert ctx["note"] == "Wedges added" and "outcome" not in ctx and "hacked" not in ctx
+
+
+def test_an_answer_given_with_a_move_is_for_that_records_steps_alone(yard):  # noqa: F811
+    hub, _ = yard
+    eng = hub.engine
+    with eng.answering({"note": "Wedges added"}, "Document/a"):
+        assert eng.answer_for({"record": "Document/a"}) == {"note": "Wedges added"}
+        assert eng.answer_for({"record": "Document/b"}) == {}      # another record's step moved in the same transaction
+    assert eng.answer_for({"record": "Document/a"}) == {}
+
+
+def test_the_work_tab_does_not_name_a_wait_the_member_may_not_see(yard, monkeypatch):  # noqa: F811
+    hub, ids = yard
+    app = App(hub, dev=True)
+    item = queued(hub, ids)
+    ref = hub.engine.run(item["run_id"])["record"]
+    hub.db.items.set(item["id"], {"status": "waiting", "waiting": "waiting: Secret clearance"})
+
+    def row(who):
+        page = get(app, f"{app.record_href(ref)}?tab=work", who)[2]
+        return page[page.index('<details class="work-row"'):].split("</details>")[0]
+    assert "Secret clearance" in row("una")
+    monkeypatch.setattr(App, "may_see_item", lambda self, me, item, run, reach=None: False)
+    hidden = row("una")
+    assert "Secret clearance" not in hidden and "Waiting at a step you may not see" in hidden
+
+
+def test_the_switch_off_screen_names_work_by_the_title_its_reader_may_see(yard, monkeypatch):  # noqa: F811
+    import json
+    hub, ids = yard
+    iid = _bo_holds_work(hub, ids)
+    una = hub.member("una")
+    run = hub.engine.run(hub.engine.item(iid)["run_id"])
+    assert hub.switch_off_work("bo", una)[0]["about"] == hub.run_title(una, run)
+    monkeypatch.setattr(type(hub), "run_title", lambda self, member, run, reach=None: f"as {member['id']} may read it")
+    assert hub.switch_off_work("bo", una)[0]["about"] == "as una may read it"
+    app = App(hub, dev=True)
+    assert "as una may read it" in get(app, "/team/bo")[2]
+    code, _, body = app.handle("GET", "/api/members/bo/dependents", as_("una"), b"")
+    assert json.loads(body)["work"][0]["about"] == "as una may read it"
+
+
+def test_the_switch_off_screen_builds_each_persons_reach_once_for_all_their_work(yard, monkeypatch):  # noqa: F811
+    hub, ids = yard
+    _bo_holds_work(hub, ids)
+    _loop_run, _ = _loop(hub)                                     # a second piece, assigned to bo
+    una = hub.member("una")
+    assert len(hub.switch_off_work("bo", una)) == 2
+    built: list[str] = []
+    real = hub.reach
+    monkeypatch.setattr(hub, "reach", lambda m, *a, **k: (built.append(m["id"]), real(m, *a, **k))[1])
+    hub.switch_off_work("bo", una)
+    assert built and max(built.count(who) for who in set(built)) == 1
+
+
+def test_a_follow_made_by_giving_work_is_on_the_track_as_made_by_whoever_gave_it(yard):  # noqa: F811
+    hub, _ = yard
+    eng = hub.engine
+    bo, una = hub.member("bo"), hub.member("una")
+    run, _ref = _loop(hub)                                        # the workflow gave bo the first step
+    eng.complete(bo, item_for(hub, run, "draft"), {"text": "Rudder fitted"}, assign={"loop/check-it": "una"})
+    follows = lambda who: [ev for ev in hub.db.events.find({"action": "follow.added", "data.member": who})]  # noqa: E731
+    assert [(ev["actor"], ev["data"]["how"]) for ev in follows("una")] == [("bo", "assigned")]
+    assert [ev["actor"].split("@")[0] for ev in follows("bo")] == ["workflow:loop"]
+    assert follows("bo")[0]["actor_kind"] == "automation"
+
+
+def test_home_lists_the_record_someone_leads_in_a_type_with_hundreds_of_records(dms):
+    from conftest import M, a_document_space
+    hub = dms
+    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    space = {"owned_by": {"reference": a_document_space(hub)}, "body": "Read it.", "start_workflow": False}
+    mine = hub.create_record(rana, "Document", {"title": "Rana's oldest procedure", "keeper": "rana",
+                                                **{k: v for k, v in space.items() if k != "start_workflow"}},
+                             start_workflow=False)
+    for n in range(205):                                          # newer, and kept by someone else
+        hub.create_record(amara, "Document", {"title": f"Procedure {n}", "keeper": "dr-amara",
+                                              **{k: v for k, v in space.items() if k != "start_workflow"}},
+                          start_workflow=False)
+    app = App(hub, dev=True)
+    page = get(app, "/", "rana")[2]
+    assert "Records you lead or follow" in page and "Rana&#x27;s oldest procedure" in page.replace("&#39;", "&#x27;") \
+        and "You lead it" in page
+    amaras = get(app, "/", "dr-amara")[2]
+    assert amaras.count("You lead it") == app.HOME_RECORDS and "oldest procedure" not in amaras   # the cap holds

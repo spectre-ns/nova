@@ -98,15 +98,16 @@ class Following:
         if not self.may_read(member, ref):
             raise Denied("you may not read this record, so you cannot follow it")
 
-    def follow(self, member: dict, ref: str, how: str = "asked") -> bool:
-        """``member`` follows ``ref``. Returns whether it changed anything. A person who may read it; never an agent."""
+    def follow(self, member: dict, ref: str, how: str = "asked", by: dict | None = None) -> bool:
+        """``member`` follows ``ref``. Returns whether it changed anything. A person who may read it; never an agent.
+        ``by``: who made them follow it (whoever gave them work, or the automation that did), the actor on the track."""
         if member.get("kind") != "person":
             raise Denied("an agent does not follow records: only people do")
         self._require_record(member, ref)
         if member["id"] in self.following_ids(ref):
             return False
         self._set(member, ref, how)
-        self.hub.track.append(member, "follow.added", ref, data={"member": member["id"], "how": how})
+        self.hub.track.append(by or member, "follow.added", ref, data={"member": member["id"], "how": how})
         return True
 
     def unfollow(self, member: dict, ref: str) -> bool:
