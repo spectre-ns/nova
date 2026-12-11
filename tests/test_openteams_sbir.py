@@ -407,7 +407,7 @@ def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=27"]
     members = {m["id"]: m for m in overlay["members"]}
     agent = members["sbir-analyst"]
-    assert agent["kind"] == "agent" and agent["roles"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-opus-5-5"
+    assert agent["kind"] == "agent" and agent["roles"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-sonnet-5-5"
     assert agent["profile"]["max_risk"] == "low" and agent["profile"]["thinking"] == "high"
     assert agent["profile"]["skills"] == ["openteams-sbir-review", "openteams-sbir-application"]
     assert "sbir-analyst" in overlay["internet"]["agents"] and overlay["internet"]["only"]["sbir-analyst"] == ["fetch"]

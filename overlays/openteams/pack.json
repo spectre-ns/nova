@@ -23,10 +23,10 @@
   "models": {
     "hosted": [
       {
-        "remark": "Owner decision, 2026-12-10: the analyst reads the company's released documents through Anthropic. Their words go to Anthropic, outside Canada, while it reviews topics and drafts (it is shown only the documents in force that the person its step is for may read). Without `files` it would be shown only their short body text and told so.",
+        "remark": "Owner decisions, 2026-12-10: the analyst runs on Sonnet while Nova is being tested, to spend fewer credits (it was on Opus); it reads the company's released documents through Anthropic. Their words go to Anthropic, outside Canada, while it reviews topics and drafts (it is shown only the documents in force that the person its step is for may read). Without `files` it would be shown only their short body text and told so.",
         "provider": "Anthropic",
         "region": "outside Canada",
-        "models": ["anthropic/claude-opus-5-5"],
+        "models": ["anthropic/claude-sonnet-5-5"],
         "agents": ["sbir-analyst"],
         "files": true
       }
@@ -180,7 +180,7 @@
       "sponsor": "sophie",
       "roles": ["sbir-analyst"],
       "profile": {
-        "model": "anthropic/claude-opus-5-5",
+        "model": "anthropic/claude-sonnet-5-5",
         "max_risk": "low",
         "skills": ["openteams-sbir-review", "openteams-sbir-application"],
         "thinking": "high"
