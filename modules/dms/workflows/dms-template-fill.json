@@ -21,7 +21,6 @@
       "is not in force, has no .docx file, or Collabora is not set up (the start guard: no run is made). Collabora is the",
       "core's connection (NOVA_COLLABORA_URL or NOVA_COLLABORA_CONVERT_URL)."
     ],
-    "starters": ["document-author"],
     "where": "record.template == true and record.status == 'released'",
     "where_says": "Only a released template is filled",
     "start_guard": "dms.template-start"
@@ -74,7 +73,6 @@
           "id": "supply",
           "title": "Supply the values for the template's fields",
           "kind": "task",
-          "role": "document-author",
           "skill": "dms-template-values",
           "risk": "low",
           "due": "5d",

@@ -32,6 +32,14 @@ def test_its_types_name_a_scheme_and_none_an_access_class():
         assert "data_class" not in doc and doc["scheme"] in ("documents", "document-spaces"), path.name
 
 
+def test_its_workflows_name_no_role_for_their_work_and_no_starter():
+    for path in sorted((MODULE / "workflows").glob("*.json")):
+        doc = remarks.raw(path.read_text())
+        assert "starters" not in (doc.get("trigger") or {}), path.name
+        for state in doc.get("state") or []:
+            assert not [w["id"] for w in state.get("work") or [] if "role" in w], (path.name, state.get("id"))
+
+
 def test_the_demo_puts_the_policy_owners_in_the_groups_its_work_is_for(hub):
     install(hub, "dms")
     rana = M(hub, "rana")

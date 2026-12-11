@@ -12,7 +12,6 @@
   ],
   "record": "DocumentFolder",
   "trigger": {
-    "starters": ["document-controller"],
     "start_guard": "dms.folder-template-start"
   },
   "input": [

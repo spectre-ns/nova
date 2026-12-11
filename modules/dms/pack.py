@@ -9,7 +9,6 @@ before someone read it withdraws their record; they are asked to read the new re
 
 from __future__ import annotations
 
-import json
 from datetime import date, timedelta
 
 from nova import schema
@@ -819,35 +818,27 @@ ACTION_PARAMS = {
 }
 
 
-def _work_groups(module) -> list[str]:
-    """The groups the work of the module's workflows is for (each step's role), as its own text names them: the groups a demo
-    gives the people it plays. The module itself defines none: the organization's groups carry these ids."""
+def _work_groups(hub, module) -> list[str]:
+    """The groups the organization's access lists give the module's workflows (who starts each, who takes each exit), in the
+    order they are listed: the groups a demo gives the people it plays. The module itself names none."""
     found: list[str] = []
-
-    def walk(node) -> None:
-        if isinstance(node, dict):
-            if isinstance(node.get("role"), str) and node["role"] not in found:
-                found.append(node["role"])
-            for v in node.values():
-                walk(v)
-        elif isinstance(node, list):
-            for v in node:
-                walk(v)
-    for src in module.workflow_sources.values():
-        walk(json.loads(src))
+    lists = (getattr(hub.pack, "access", None) or {}).get("workflows") or {}
+    for wid in sorted(set(module.workflow_sources) & set(lists)):
+        for groups in [lists[wid].get("start") or [], *(lists[wid].get("exits") or {}).values()]:
+            found += [g for g in groups if g not in found and g != "everyone"]
     return found
 
 
 def demo(hub) -> None:
-    """Demo only: the organization's policy owners are in the groups the module's work is for, and there is one released procedure."""
+    """Demo only: the organization's policy owners are in the groups its access lists give the module's workflows, and there is one released procedure."""
     from nova.hub import member_ref
 
     owners = [m for m in hub.members("person") if hub.is_policy_owner(m)]
     if not owners:
         return
     mine = next((m for m in hub.pack.modules if m.id == "dms"), None)
-    groups = [g for g in (_work_groups(mine) if mine else []) if hub.db.roles.get(g)]
-    hub.authz.write([(f"role:{r}", "assignee", member_ref(m["id"])) for m in owners for r in groups])
+    groups = [g for g in (_work_groups(hub, mine) if mine else []) if hub.db.roles.get(g)]
+    hub.authz.write([(f"group:{r}", "member", member_ref(m["id"])) for m in owners for r in groups])
     installer = {"id": "module:dms", "kind": "automation", "name": "Document control demo", "status": "active"}
     manual = hub.create_record(installer, "DocumentSpace", {
         "name": "Quality manual", "description": "The procedures and forms everyone here works under."})
