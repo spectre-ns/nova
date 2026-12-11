@@ -122,11 +122,8 @@ def test_scheduler_context_has_no_service_data(hub):
 def test_a_step_reading_a_service_step_needs_service_access(worked):
     """Whole outputs carry the classes their step read: a draft note is service, wherever it is passed."""
     hub = worked
-    src = edited(hub.workflow("workshop-appointment-request")[1]["source"], lambda d: next(
-        t for t in tables(d) if t.get("id") == "sign" and t.get("kind") == "gate" and t["role"] == "workshop-technician"
-    ).update(role="workshop-front-desk"))
-    out = hub.propose_workflow(M(hub, "jo"), src, "let the front desk sign notes (should not work for service data)")
-    hub.approve_workflow(M(hub, "rana"), "workshop-appointment-request", out["version"])
+    # the front desk takes the exits out of the signing state (should not work for service data)
+    set_lists(hub, "workshop-appointment-request", exits={"sign": ["workshop-front-desk"], "discard": ["workshop-front-desk"]})
     pat = hub.records.search("Customer")[0]
     run = _visit_filed(hub, "amara", f"Customer/{pat['id']}", "Customer: cough.\nAssessment: cold.\nPlan: rest.")
     from nova.agents.runner import run_all_local
@@ -243,7 +240,9 @@ def test_bad_workflows_are_refused_with_reasons(hub):
                                              '[[edge]]\nid = "did"\nfrom = "doing"\nto = "done"\n[[state]]\nid = "done"\n'
                                              '[[state]]\nid = "doing"\n[[state.work]]\nid = "a"\ntitle = "A"\nkind = "task"\n'
                                              'role = "astronaut"\n', "bad")
-    assert any("astronaut" in p for p in exc.value.problems)
+    assert any("role" in p and "no longer read" in p for p in exc.value.problems)  # who takes work is the exits' lists
+    with pytest.raises(Invalid, match="there is no group astronaut"):  # and a group that nothing defines is refused there
+        hub.propose_access(M(hub, "rana"), ("workflow", "workshop-referral"), {"exits": {"send": ["astronaut"]}})
 
 
 def test_a_scheduled_workflow_is_started_by_hand_only_on_a_record_its_where_picks(hub):
@@ -254,12 +253,13 @@ def test_a_scheduled_workflow_is_started_by_hand_only_on_a_record_its_where_pick
     jo, rana = M(hub, "jo"), M(hub, "rana")
     pats = hub.records.search("Customer", limit=None)
     picked, other = (next(f"Customer/{p['id']}" for p in pats if p.get("gender") == g) for g in ("female", "male"))
-    src = ('id = "recall"\ntitle = "Recall"\nrecord = "Customer"\n[trigger]\nstarters = ["workshop-front-desk"]\n'
+    src = ('id = "recall"\ntitle = "Recall"\nrecord = "Customer"\n[trigger]\n'
            'schedule = "daily 07:00"\nfor_each = "Customer"\nwhere = "record.gender == \'female\'"\n'
            '[start]\nto = "calling"\n[[state]]\nid = "done"\n[[edge]]\nid = "called"\nfrom = "calling"\nto = "done"\n'
-           '[[state]]\nid = "calling"\n[[state.work]]\nid = "call"\ntitle = "Call"\nkind = "task"\nrole = "workshop-front-desk"\n'
+           '[[state]]\nid = "calling"\n[[state.work]]\nid = "call"\ntitle = "Call"\nkind = "task"\n'
            '[[state.work.fields]]\nname = "reached"\ntype = "boolean"\n')
     hub.approve_workflow(rana, "recall", hub.propose_workflow(jo, src, "recalls")["version"])
+    set_lists(hub, "recall", start=["workshop-front-desk"])
     app = App(hub, dev=False)
     assert "/start/recall" in app.start_buttons(jo, "Customer", picked)
     assert "/start/recall" not in app.start_buttons(jo, "Customer", other)
@@ -280,12 +280,13 @@ def test_a_workflow_started_by_hand_alone_is_offered_only_on_a_record_its_where_
     jo, rana = M(hub, "jo"), M(hub, "rana")
     pats = hub.records.search("Customer", limit=None)
     picked, other = (next(f"Customer/{p['id']}" for p in pats if p.get("gender") == g) for g in ("female", "male"))
-    src = ('id = "greet"\ntitle = "Greet"\nrecord = "Customer"\n[trigger]\nstarters = ["workshop-front-desk"]\n'
+    src = ('id = "greet"\ntitle = "Greet"\nrecord = "Customer"\n[trigger]\n'
            'where = "record.gender == \'female\'"\n'
            '[start]\nto = "greeting"\n[[state]]\nid = "done"\n[[edge]]\nid = "greeted"\nfrom = "greeting"\nto = "done"\n'
-           '[[state]]\nid = "greeting"\n[[state.work]]\nid = "greet"\ntitle = "Greet"\nkind = "task"\nrole = "workshop-front-desk"\n'
+           '[[state]]\nid = "greeting"\n[[state.work]]\nid = "greet"\ntitle = "Greet"\nkind = "task"\n'
            '[[state.work.fields]]\nname = "met"\ntype = "boolean"\n')
     hub.approve_workflow(rana, "greet", hub.propose_workflow(jo, src, "greetings")["version"])
+    set_lists(hub, "greet", start=["workshop-front-desk"])
     app = App(hub, dev=False)
     assert "/start/greet" in app.start_buttons(jo, "Customer", picked)
     assert "/start/greet" not in app.start_buttons(jo, "Customer", other)
@@ -294,8 +295,8 @@ def test_a_workflow_started_by_hand_alone_is_offered_only_on_a_record_its_where_
     assert hub.engine.start(jo, "greet", record=picked)["record"] == picked
     hub.update_record(jo, other, {"gender": "female"})
     assert "/start/greet" in app.start_buttons(jo, "Customer", other)
-    with pytest.raises(Invalid) as bad:  # a where with neither a schedule's for_each nor starters
-        hub.propose_workflow(jo, src.replace('starters = ["workshop-front-desk"]\n', ""), "no starters")
+    with pytest.raises(Invalid) as bad:  # a where with neither a schedule's for_each nor a record of its own type
+        hub.propose_workflow(jo, src.replace('record = "Customer"\n', ""), "no record")
     assert any(p.startswith("trigger.where:") for p in bad.value.problems)
 
 
@@ -307,12 +308,13 @@ def test_a_start_the_where_refuses_may_say_why_in_the_workflows_own_words(hub):
     jo, rana = M(hub, "jo"), M(hub, "rana")
     pats = hub.records.search("Customer", limit=None)
     picked, other = (next(f"Customer/{p['id']}" for p in pats if p.get("gender") == g) for g in ("female", "male"))
-    src = ('id = "greet"\ntitle = "Greet"\nrecord = "Customer"\n[trigger]\nstarters = ["workshop-front-desk"]\n'
+    src = ('id = "greet"\ntitle = "Greet"\nrecord = "Customer"\n[trigger]\n'
            'where = "record.gender == \'female\'"\nwhere_says = "choose a customer the workshop greets first"\n'
            '[start]\nto = "greeting"\n[[state]]\nid = "done"\n[[edge]]\nid = "greeted"\nfrom = "greeting"\nto = "done"\n'
-           '[[state]]\nid = "greeting"\n[[state.work]]\nid = "greet"\ntitle = "Greet"\nkind = "task"\nrole = "workshop-front-desk"\n'
+           '[[state]]\nid = "greeting"\n[[state.work]]\nid = "greet"\ntitle = "Greet"\nkind = "task"\n'
            '[[state.work.fields]]\nname = "met"\ntype = "boolean"\n')
     hub.approve_workflow(rana, "greet", hub.propose_workflow(jo, src, "greetings")["version"])
+    set_lists(hub, "greet", start=["workshop-front-desk"])
     assert "/start/greet" not in App(hub, dev=False).start_buttons(jo, "Customer", other)
     with pytest.raises(Invalid) as no:
         hub.engine.start(jo, "greet", record=other)
@@ -331,7 +333,7 @@ def test_a_workflow_that_ends_when_not_withdraws_an_unbegun_run_once_its_record_
     src = ('id = "greet-new"\ntitle = "Greet a new customer"\nrecord = "Customer"\n[trigger]\n'
            'event = "record.created:Customer"\nwhere = "record.gender == \'female\'"\nends_when_not = true\n'
            '[start]\nto = "greeting"\n[[state]]\nid = "done"\n[[edge]]\nid = "greeted"\nfrom = "greeting"\nto = "done"\n'
-           '[[state]]\nid = "greeting"\n[[state.work]]\nid = "greet"\ntitle = "Greet"\nkind = "task"\nrole = "workshop-front-desk"\n'
+           '[[state]]\nid = "greeting"\n[[state.work]]\nid = "greet"\ntitle = "Greet"\nkind = "task"\n'
            '[[state.work.fields]]\nname = "met"\ntype = "boolean"\n')
     hub.approve_workflow(rana, "greet-new", hub.propose_workflow(jo, src, "greet new customers")["version"])
     body = {"name": [{"given": ["Ada"], "family": "Lane"}], "birthDate": "1990-02-03"}
@@ -367,7 +369,7 @@ def test_a_claim_that_was_given_back_is_not_a_beginning_so_the_run_is_still_with
     src = ('id = "greet-new"\ntitle = "Greet a new customer"\nrecord = "Customer"\n[trigger]\n'
            'event = "record.created:Customer"\nwhere = "record.gender == \'female\'"\nends_when_not = true\n'
            '[start]\nto = "greeting"\n[[state]]\nid = "done"\n[[edge]]\nid = "greeted"\nfrom = "greeting"\nto = "done"\n'
-           '[[state]]\nid = "greeting"\n[[state.work]]\nid = "greet"\ntitle = "Greet"\nkind = "task"\nrole = "workshop-front-desk"\n'
+           '[[state]]\nid = "greeting"\n[[state.work]]\nid = "greet"\ntitle = "Greet"\nkind = "task"\n'
            '[[state.work.fields]]\nname = "met"\ntype = "boolean"\n')
     hub.approve_workflow(rana, "greet-new", hub.propose_workflow(jo, src, "greet new customers")["version"])
     body = {"name": [{"given": ["Ada"], "family": "Lane"}], "birthDate": "1990-02-03", "gender": "female"}
@@ -398,10 +400,10 @@ def test_a_start_guard_refuses_a_start_in_its_own_words_before_anything_is_writt
     a guard that is not loaded refuses every start."""
     jo, rana = M(hub, "jo"), M(hub, "rana")
     pat = next(f"Customer/{p['id']}" for p in hub.records.search("Customer", limit=None))
-    src = ('id = "greet-guarded"\ntitle = "Greet"\nrecord = "Customer"\n[trigger]\nstarters = ["workshop-front-desk"]\n'
+    src = ('id = "greet-guarded"\ntitle = "Greet"\nrecord = "Customer"\n[trigger]\n'
            'start_guard = "greet.open"\n[[input]]\nname = "note"\ntype = "string"\n'
            '[start]\nto = "greeting"\n[[state]]\nid = "done"\n[[edge]]\nid = "greeted"\nfrom = "greeting"\nto = "done"\n'
-           '[[state]]\nid = "greeting"\n[[state.work]]\nid = "greet"\ntitle = "Greet"\nkind = "task"\nrole = "workshop-front-desk"\n'
+           '[[state]]\nid = "greeting"\n[[state.work]]\nid = "greet"\ntitle = "Greet"\nkind = "task"\n'
            '[[state.work.fields]]\nname = "met"\ntype = "boolean"\n')
     with pytest.raises(Invalid) as bad:
         hub.propose_workflow(jo, src, "greetings")
@@ -416,6 +418,7 @@ def test_a_start_guard_refuses_a_start_in_its_own_words_before_anything_is_writt
         return ["The desk is closed today. Start it again tomorrow."] if values.get("note") == "closed" else []
     monkeypatch.setitem(hub.pack.guards, "greet.open", desk_open)
     hub.approve_workflow(rana, "greet-guarded", hub.propose_workflow(jo, src, "greetings")["version"])
+    set_lists(hub, "greet-guarded", start=["workshop-front-desk"])
     runs = lambda: [r for r in hub.engine.runs(record=pat) if r["workflow_id"] == "greet-guarded"]  # noqa: E731
     events = hub.db.events.count()
     with pytest.raises(Invalid) as no:
@@ -801,7 +804,6 @@ title = "Fee check"
 record = "Customer"
 summary = "The missed-appointment policy, applied on its own (the visit's workflow applies it to its visits)."
 [trigger]
-starters = ["workshop-front-desk"]
 [[input]]
 name = "notice_hours"
 type = "number"
@@ -839,6 +841,7 @@ def _fee_workflow(hub):
     except Exception:  # noqa: BLE001 - not there yet
         out = hub.propose_workflow(M(hub, "jo"), FEE_WF, "test the fee block")
         hub.approve_workflow(M(hub, "rana"), "fee-check", out["version"])
+        set_lists(hub, "fee-check", start=["workshop-front-desk"])
     return "fee-check"
 
 
@@ -862,6 +865,25 @@ def tables(node):
     elif isinstance(node, list):
         for v in node:
             yield from tables(v)
+
+
+def set_lists(hub, wid, *, start=None, exits=None, work=None):
+    """Change who may start a workflow by hand and who takes its exits (the organization's ``access``): one policy owner
+    (rana) proposes it, another (amara) approves it. ``exits`` is each edge's id with the groups that take it; ``work`` is
+    a state's id with the group (or groups) that take the work in it: they take every exit out of that state."""
+    exits = dict(exits or {})
+    for edge in hub.workflow_lists(wid)["exits"]:
+        if work and edge["from"] in work:
+            groups = work[edge["from"]]
+            exits.setdefault(edge["id"], [groups] if isinstance(groups, str) else list(groups))
+    lists = {k: v for k, v in (("start", start), ("exits", exits or None)) if v is not None}
+    try:
+        row = hub.propose_access(M(hub, "rana"), ("workflow", wid), lists)
+    except Invalid as exc:
+        if "nothing to propose" in str(exc):   # the lists are as they were
+            return
+        raise
+    hub.approve_policy(M(hub, "amara"), "access", f"workflow:{wid}", row["version"])
 
 
 def edited(source, change):
@@ -1015,7 +1037,6 @@ def test_an_engine_block_sends_its_inputs_and_checks_the_answer(hub, monkeypatch
 title = "Post a claim"
 record = "Customer"
 [trigger]
-starters = ["workshop-billing"]
 [[input]]
 name = "amount"
 type = "number"
@@ -1041,6 +1062,7 @@ amount = "{{input.amount}}"
 '''
     out = hub.propose_workflow(M(hub, "jo"), wf, "post claims")
     hub.approve_workflow(M(hub, "rana"), "post-claim", out["version"])
+    set_lists(hub, "post-claim", start=["workshop-billing"])
     sam = M(hub, "sam")
     # no engine set up: the step fails and a person is told, nothing is guessed
     monkeypatch.delenv("NOVA_ENGINE_WEBHOOK_URL", raising=False)
@@ -1207,12 +1229,12 @@ def test_a_record_type_change_is_proposed_and_approved_by_someone_else(hub):
 
 
 def test_a_type_must_point_at_types_that_exist(hub):
-    src = 'id = "Widget"\ndata_class = "workshop-service"\n[[field]]\nname = "x"\ntype = "reference"\ntarget = ["Nope"]\n'
+    src = 'id = "Widget"\nscheme = "workshop-service"\n[[field]]\nname = "x"\ntype = "reference"\ntarget = ["Nope"]\n'
     with pytest.raises(Invalid) as e:
         hub.propose("type", M(hub, "rana"), src)
     assert any("Nope" in p for p in e.value.problems)
     with pytest.raises(Invalid):
-        hub.propose("type", M(hub, "rana"), 'id = "Widget"\ndata_class = "no-such-class"\n')
+        hub.propose("type", M(hub, "rana"), 'id = "Widget"\nscheme = "no-such-class"\n')
 
 
 def test_a_lifecycle_move_reserved_to_workflows_is_refused_to_people(docs):
@@ -1352,7 +1374,7 @@ def test_cancelled_work_hands_the_record_back_instead_of_stranding_it(docs):
 
 
 def test_a_lifecycle_whose_states_only_workflows_leave_must_say_where_abandoned_work_goes(hub):
-    src = ('id = "Widget"\ndata_class = "workshop-service"\n[[field]]\nname = "status"\ntype = "choice"\n'
+    src = ('id = "Widget"\nscheme = "workshop-service"\n[[field]]\nname = "status"\ntype = "choice"\n'
            'choices = ["a", "b", "c"]\n[lifecycle]\nfield = "status"\ninitial = "a"\n'
            '[[lifecycle.transition]]\nfrom = ["a"]\nto = "b"\n'
            '[[lifecycle.transition]]\nfrom = ["b"]\nto = "c"\nby = "workflow"\n')
@@ -1377,7 +1399,7 @@ def test_a_signature_that_moves_a_record_waits_for_open_work_on_it(docs):
 
 def test_a_retired_record_type_s_records_can_still_be_read(hub):
     rana, amara = M(hub, "rana"), M(hub, "amara")
-    p = hub.propose("type", rana, 'id = "Widget"\ndata_class = "workshop-service"\n[[field]]\nname = "x"\n')
+    p = hub.propose("type", rana, 'id = "Widget"\nscheme = "workshop-service"\n[[field]]\nname = "x"\n')
     hub.approve(amara, "type", "Widget", p["version"])
     w = hub.create_record(amara, "Widget", {"x": "1"})
     hub.retire(amara, "type", "Widget")
@@ -1603,7 +1625,7 @@ def test_an_upgrades_new_types_may_point_at_each_other_as_on_install(hub, mods):
     install(hub, "dms")
     types = mods / "dms" / "types"
     (types / "Binder.toml").write_text(
-        'id = "Binder"\ndata_class = "documents"\n'
+        'id = "Binder"\nscheme = "documents"\n'
         '[[field]]\nname = "title"\ntype = "string"\n'
         '[[field]]\nname = "front"\ntype = "reference"\ntarget = ["Sheet"]\nrel = "binder-front"\n'
         '[[field]]\nname = "status"\ntype = "choice"\nchoices = ["open", "closed"]\n'
@@ -1611,7 +1633,7 @@ def test_an_upgrades_new_types_may_point_at_each_other_as_on_install(hub, mods):
         '[[lifecycle.transition]]\nfrom = ["open"]\nto = "closed"\n'
         '[[lifecycle.transition.check]]\nmust = "count(linked.Sheet.binder.*) > 0"\nmessage = "it holds a sheet"\n')
     (types / "Sheet.toml").write_text(
-        'id = "Sheet"\ndata_class = "documents"\n'
+        'id = "Sheet"\nscheme = "documents"\n'
         '[[field]]\nname = "title"\ntype = "string"\n'
         '[[field]]\nname = "binder"\ntype = "reference"\ntarget = ["Binder"]\nrel = "sheet-in"\n')
     assert {"type Binder", "type Sheet"} <= set(hub.module_plan("dms")["new"])
@@ -1628,9 +1650,9 @@ def test_an_upgrade_whose_new_type_has_problems_puts_in_none_of_them(hub, mods):
     rana, amara = M(hub, "rana"), M(hub, "amara")
     install(hub, "dms")
     types = mods / "dms" / "types"
-    (types / "Binder.toml").write_text('id = "Binder"\ndata_class = "documents"\n'
+    (types / "Binder.toml").write_text('id = "Binder"\nscheme = "documents"\n'
                                        '[[field]]\nname = "title"\ntype = "string"\n')
-    (types / "Sheet.toml").write_text('id = "Sheet"\ndata_class = "documents"\n'
+    (types / "Sheet.toml").write_text('id = "Sheet"\nscheme = "documents"\n'
                                       '[[field]]\nname = "binder"\ntype = "reference"\ntarget = ["Nope"]\n'
                                       'rel = "sheet-in"\n')
     hub.approve_module_code(amara, "dms")
@@ -1673,7 +1695,7 @@ def test_changed_module_code_is_not_run_until_someone_upgrades_to_it(tmp_path, m
 
 def test_for_each_is_for_automations_over_one_list():
     from nova import workflows as wfmod
-    base = ('id = "w"\ntitle = "W"\nrecord = "Customer"\n[trigger]\nstarters = ["x"]\n[start]\nto = "s"\n'
+    base = ('id = "w"\ntitle = "W"\nrecord = "Customer"\n[trigger]\n[start]\nto = "s"\n'
             '[[edge]]\nid = "e"\nfrom = "s"\nto = "t"\n[[state]]\nid = "t"\n'
             '[[state]]\nid = "s"\n[[state.work]]\nid = "a"\nkind = "automation"\naction = "record.update"\n')
     wfmod.parse(base + 'for_each = "{{record.documents}}"\nwhere = "each_record.status == \'approved\'"\n')
@@ -1721,21 +1743,21 @@ def test_new_is_never_a_definition_id_because_it_names_the_page_for_a_new_one(hu
     from nova import schema
     from nova.pack import parse_skill
     with pytest.raises(Exception):
-        schema.parse('id = "new"\ndata_class = "workshop-service"\n[[field]]\nname = "x"\nlabel = "X"\ntype = "text"\n')
+        schema.parse('id = "new"\nscheme = "workshop-service"\n[[field]]\nname = "x"\nlabel = "X"\ntype = "text"\n')
     with pytest.raises(Exception):
         parse_skill('id = "new"\ntitle = "New"\ninstructions = "x"\n')
 
 
-def test_a_removed_module_installs_again_with_its_roles_and_its_definitions_back(hub, mods):
+def test_a_removed_module_installs_again_with_its_scheme_lists_and_its_definitions_back(hub, mods):
     rana = M(hub, "rana")
     install(hub, "dms")
-    assert hub.authz.check("role:document-controller#assignee", "writer", "data_class:documents")
+    assert hub.authz.check("group:document-controller#member", "editor", "scheme:documents")
     remove_module(hub, rana, "dms", "trying it again later")
     assert hub.view("dms-documents") is None
-    assert not hub.authz.check("role:document-controller#assignee", "writer", "data_class:documents")  # taken back
+    assert not hub.authz.check("group:document-controller#member", "editor", "scheme:documents")  # taken back
     install(hub, "dms")
     assert hub.view("dms-documents") is not None and hub.record_type("Document")
-    assert hub.authz.check("role:document-controller#assignee", "writer", "data_class:documents")
+    assert hub.authz.check("group:document-controller#member", "editor", "scheme:documents")
     assert hub.track.verify()["ok"]
 
 
@@ -1834,10 +1856,10 @@ def test_a_module_extends_another_modules_workflow_by_adding_only(hub, mods):
     ext.write_text(
         '[[edge]]\nedge = "approve"\n[[edge.do]]\nid = "tell-owner"\naction = "message.send"\nafter = ["publish"]\n'
         '[edge.do.params]\nto = "{{record.owner}}"\nsubject = "Reviewed"\nbody = "Your document was reviewed."\n'
-        '[[state]]\nstate = "draft"\n[[state.work]]\nid = "proofread"\nkind = "task"\nrole = "document-author"\n'
+        '[[state]]\nstate = "draft"\n[[state.work]]\nid = "proofread"\nkind = "task"\n'
         'title = "Proofread it"\n[[state.work.fields]]\nname = "typos"\ntype = "text"\n'
         '[[edge]]\nid = "hold"\nfrom = "review"\nto = "on-hold"\n'
-        '[[state]]\nid = "on-hold"\n[[state.work]]\nid = "unhold"\nkind = "task"\nrole = "document-controller"\n'
+        '[[state]]\nid = "on-hold"\n[[state.work]]\nid = "unhold"\nkind = "task"\n'
         '[[state.work.fields]]\nname = "why"\ntype = "text"\n'
         '[[edge]]\nid = "resume"\nfrom = "on-hold"\nto = "review"\n')
     install(hub, "dms-notify")
@@ -1864,7 +1886,7 @@ def test_a_module_extends_another_modules_workflow_by_adding_only(hub, mods):
     ('[[edge]]\nid = "approve"\nfrom = "review"\nto = "draft"\n', "has this edge"),  # redefines it
     ('[[state]]\nid = "draft"\n', "has this state"),                                  # a state it already has
     ('[[state]]\nstate = "draft"\nlabel = "Scribbles"\n', "adds only its work"),       # relabels a state
-    ('[[state]]\nstate = "draft"\n[[state.work]]\nid = "revise"\nkind = "task"\nrole = "document-author"\n',
+    ('[[state]]\nstate = "draft"\n[[state.work]]\nid = "revise"\nkind = "task"\n',
      "ids of its own"),                                                                # replaces its work
     ('[[edge]]\nedge = "approve"\n[[edge.do]]\nid = "publish"\naction = "message.send"\n', "ids of its own"),
     ('[[edge]]\nedge = "nowhere"\n[[edge.do]]\nid = "x"\naction = "message.send"\n', "name one the workflow has"),
@@ -1958,7 +1980,7 @@ def test_staff_keep_the_approved_version_while_a_document_is_revised(docs):
 
 LEAFLET = '''id = "Leaflet"
 key = "LFT"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 [[field]]
 name = "text"
 [[field]]
@@ -2058,13 +2080,13 @@ def test_what_changed_since_the_version_in_use_is_only_what_the_records_page_sho
 
 def test_a_wait_step_is_checked(hub):
     from nova.workflows import DefinitionError, parse
-    head = ('id = "w"\ntitle = "W"\nrecord = "Customer"\n[trigger]\nstarters = ["workshop-assistant"]\n[start]\nto = "s"\n'
+    head = ('id = "w"\ntitle = "W"\nrecord = "Customer"\n[trigger]\n[start]\nto = "s"\n'
             '[[edge]]\nid = "e"\nfrom = "s"\nto = "t"\n[[state]]\nid = "t"\n'
             '[[state]]\nid = "s"\n[[state.work]]\nid = "x"\ntitle = "X"\n')
     with pytest.raises(DefinitionError, match="a wait needs until"):
         parse(head + 'kind = "wait"\n')
     with pytest.raises(DefinitionError, match="until is for wait"):
-        parse(head + 'kind = "task"\nrole = "workshop-assistant"\nuntil = "record.done"\n[[state.work.fields]]\nname = "a"\n')
+        parse(head + 'kind = "task"\nuntil = "record.done"\n[[state.work.fields]]\nname = "a"\n')
     assert parse(head + 'kind = "wait"\nuntil = "record.done == true"\n').step("x").kind == "wait"
     # or on time: for a while, or until a moment; one of the three (tests/test_engine_timing.py has the rest)
     assert parse(head + 'kind = "wait"\nfor = "3d"\n').step("x").wait_for == "3d"
@@ -2076,7 +2098,7 @@ def test_a_step_setting_cannot_hide_among_its_parameters(hub):
     """Written among a step's params, when (or after, due...) becomes a parameter and the step runs every time;
     the check refuses it and says where it goes."""
     from nova.workflows import DefinitionError, parse
-    src = ('id = "w"\ntitle = "W"\nrecord = "Customer"\n[trigger]\nstarters = ["workshop-assistant"]\n[start]\nto = "s"\n'
+    src = ('id = "w"\ntitle = "W"\nrecord = "Customer"\n[trigger]\n[start]\nto = "s"\n'
            '[[edge]]\nid = "e"\nfrom = "s"\nto = "t"\n[[state]]\nid = "t"\n'
            '[[state]]\nid = "s"\n[[state.work]]\nid = "x"\ntitle = "X"\n'
            'kind = "automation"\naction = "message.send"\n[state.work.params]\nto = "a"\nwhen = "input.x == 1"\n')
@@ -2320,7 +2342,7 @@ def test_a_module_the_pack_lists_runs_only_the_code_that_was_installed(tmp_path,
     assert not marker.exists()  # reviewing reads the files, it runs nothing
 
 
-def test_pack_data_classes_and_roles_are_under_change_control(tmp_path, monkeypatch):
+def test_pack_schemes_and_groups_are_under_change_control(tmp_path, monkeypatch):
     import shutil
     from nova import pack as packmod
     from nova.hub import Hub
@@ -2329,7 +2351,7 @@ def test_pack_data_classes_and_roles_are_under_change_control(tmp_path, monkeypa
     state = tmp_path / "state"
     Hub(state, pack=str(copy)).install(str(copy))
     before = Hub(state).pack.data_classes
-    defs.edit(copy / "pack", lambda d: d.setdefault("data_classes", []).append({"id": "sneaky", "record_types": ["Referral2"]}))
+    defs.edit(copy / "pack", lambda d: d.setdefault("schemes", []).append({"id": "sneaky", "name": "Sneaky", "record_types": ["Referral2"]}))
     hub = Hub(state)
     assert hub.pack_problem and "data_classes" in hub.pack_problem
     assert hub.pack.data_classes == before
@@ -2394,14 +2416,13 @@ def test_a_reviewed_pack_upgrade_takes_break_glass_away(tmp_path, monkeypatch):
     """Overriding a customer's directive is a grant like any other: a pack that no longer gives it takes it away."""
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    copy = Path(workshop_overlay(tmp_path))   # the workshop's own grants give break-glass to technicians and assistants
+    copy = Path(workshop_overlay(tmp_path))   # the workshop's own access gives break-glass to technicians and assistants
     state = tmp_path / "state"
     Hub(state, pack=str(copy)).install(str(copy))
     hub = Hub(state)
     assert hub.restrictions.may_override(M(hub, "noor"))
     def stop(d):
-        for g in ("workshop-technician", "workshop-assistant"):
-            d["grants"][g].pop("break_glass")
+        d["access"]["organization"]["break_glass"] = []
     defs.edit(copy / "pack", stop)
     hub = Hub(state)
     hub.review_pack(M(hub, "rana"))
@@ -2412,9 +2433,9 @@ def test_a_reviewed_pack_upgrade_takes_break_glass_away(tmp_path, monkeypatch):
     assert any("break_glass" in str(t) for t in ev["data"]["grants_revoked"]), out
 
 
-def test_a_pack_upgrade_checks_a_new_workflow_against_the_data_classes_it_brings(tmp_path, monkeypatch):
-    """A pack that adds a data class and a workflow reading it upgrades: the workflow is checked against the
-    upgraded pack's classes and roles, not the ones in force before it. A refused upgrade leaves those as they were."""
+def test_a_pack_upgrade_checks_a_new_workflow_against_the_schemes_it_brings(tmp_path, monkeypatch):
+    """A pack that adds a scheme and a workflow reading it upgrades: the workflow is checked against the
+    upgraded pack's schemes and groups, not the ones in force before it. A refused upgrade leaves those as they were."""
     import shutil
     from nova import pack as packmod
     from nova.hub import Hub, Invalid
@@ -2422,14 +2443,17 @@ def test_a_pack_upgrade_checks_a_new_workflow_against_the_data_classes_it_brings
     copy = Path(workshop_overlay(tmp_path))
     state = tmp_path / "state"
     Hub(state, pack=str(copy)).install(str(copy))
-    defs.edit(copy / "pack", lambda d: d.setdefault("data_classes", []).append(
-        {"id": "audit-notes", "name": "Audit notes", "description": "Notes kept for an audit", "record_types": []}))
+    def bring_audit_notes(d):
+        d.setdefault("schemes", []).append(
+            {"id": "audit-notes", "name": "Audit notes", "description": "Notes kept for an audit", "record_types": []})
+        d["access"]["workflows"]["audit-note"] = {"exits": {"looked": ["workshop-manager"]}}   # the manager takes the work
+    defs.edit(copy / "pack", bring_audit_notes)
     (copy / "workflows").mkdir(exist_ok=True)   # the pack's own: its service workflows are the workshop module's
     wf = copy / "workflows" / "audit-note.toml"
     wf.write_text('id = "audit-note"\ntitle = "Audit note"\nrecord = "Customer"\n\n[start]\nto = "looking"\n'
                   '[[edge]]\nid = "looked"\nfrom = "looking"\nto = "looked"\n[[state]]\nid = "looked"\n'
                   '[[state]]\nid = "looking"\n[[state.work]]\nid = "look"\nkind = "task"\n'
-                  'role = "workshop-manager"\ntitle = "Look at it"\ncontext = ["record:audit-notes"]\n'
+                  'title = "Look at it"\ncontext = ["record:audit-notes"]\n'
                   '\n[[state.work.fields]]\nname = "seen"\ntype = "boolean"\n')
     hub = Hub(state)
     classes = {d["id"] for d in hub.pack.all_data_classes()}
@@ -2443,10 +2467,12 @@ def test_a_pack_upgrade_checks_a_new_workflow_against_the_data_classes_it_brings
     wf.write_text('id = "audit-note-2"\ntitle = "Broken"\nrecord = "Customer"\n\n[start]\nto = "looking"\n'
                   '[[edge]]\nid = "looked"\nfrom = "looking"\nto = "looked"\n[[state]]\nid = "looked"\n'
                   '[[state]]\nid = "looking"\n[[state.work]]\nid = "look"\nkind = "task"\n'
-                  'role = "no-such-role"\ntitle = "Look"\n')
+                  'title = "Look"\n')
     (copy / "workflows" / "audit-note-2.toml").write_text(wf.read_text())
-    defs.edit(copy / "pack", lambda d: d["data_classes"].append(
-        {"id": "more-notes", "name": "More", "description": "More", "record_types": []}))
+    def bring_more_notes(d):
+        d["schemes"].append({"id": "more-notes", "name": "More", "description": "More", "record_types": []})
+        d["access"]["workflows"]["audit-note-2"] = {"exits": {"looked": ["no-such-group"]}}   # a group nothing defines
+    defs.edit(copy / "pack", bring_more_notes)
     hub = Hub(state)
     before = {d["id"] for d in hub.pack.all_data_classes()}
     hub.review_pack(M(hub, "rana"))
@@ -2519,7 +2545,7 @@ def _firm_on_disk(tmp_path, monkeypatch, *, version=1, clients=0):
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     copy = _office_alone(tmp_path / "overlays")
-    defs.edit(copy / "pack", lambda d: d["members"].append({"id": "pat", "name": "Pat Comeau", "roles": ["partner"]}))
+    defs.edit(copy / "pack", lambda d: d["members"].append({"id": "pat", "name": "Pat Comeau", "groups": ["partner"]}))
     if version == 2:
         _version_2_arrives(copy)
     state = tmp_path / "state"
@@ -2769,7 +2795,7 @@ def test_work_under_way_follows_a_record_to_its_new_ref_and_finished_work_keeps_
     office = _office_alone(tmp_path)
     firm = Hub(None, pack=str(office))
     firm.install(str(office))
-    firm.authz.write([("data_class:messages", "reader", member_ref("lee"))])  # the firm names no message class
+    firm.authz.write([("scheme:messages", "viewer", member_ref("lee"))])  # the firm names no message class
     lee, kim = M(firm, "lee"), M(firm, "kim")
     old, new = (f"Client/{firm.create_record(kim, 'Client', {'name': [{'text': name}]})['id']}"
                 for name in ("Avery Boudreau", "Avery Boudreau-Roy"))  # one client, filed twice
@@ -2934,19 +2960,19 @@ def test_an_unsealed_install_row_never_stands_in_for_a_review(tmp_path, monkeypa
 
 
 def test_an_approved_pack_change_to_access_takes_effect(tmp_path, monkeypatch):
-    """Reviewed and upgraded: a grant taken away is taken away, and a new role can be given to someone."""
+    """Reviewed and upgraded: a list a group is taken off is taken off, and a new group can be given to someone."""
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    copy = Path(workshop_overlay(tmp_path))   # the scheduler reads demographics by the pack's own grant
-    assert defs.meaning(copy / "pack")["grants"]["workshop-scheduler"]["read"] == ["workshop-demographics"]
+    copy = Path(workshop_overlay(tmp_path))   # the scheduler views demographics by the pack's own access
+    assert "workshop-scheduler" in defs.meaning(copy / "pack")["access"]["schemes"]["workshop-demographics"]["view"]
     state = tmp_path / "state"
     Hub(state, pack=str(copy)).install(str(copy), demo=True)
     assert Hub(state).may_read(M(Hub(state), "scheduling-agent"), "Customer")
 
     def change(d):
-        del d["grants"]["workshop-scheduler"]["read"]
-        d.setdefault("roles", []).append({"id": "parts-clerk", "name": "Parts clerk"})
-        d["grants"]["parts-clerk"] = {"read": ["workshop-service"]}
+        d["access"]["schemes"]["workshop-demographics"]["view"].remove("workshop-scheduler")
+        d.setdefault("groups", []).append({"id": "parts-clerk", "name": "Parts clerk"})
+        d["access"]["schemes"]["workshop-service"]["view"].append("parts-clerk")
     defs.edit(copy / "pack", change)
     hub = Hub(state)
     hub.review_pack(M(hub, "rana"))
@@ -3133,16 +3159,20 @@ def test_a_reviewed_pack_change_to_a_screen_is_proposed_not_dropped(tmp_path, mo
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     copy = Path(workshop_overlay(tmp_path))
     state = tmp_path / "state"
-    # a root over the workshop module that gives its scheduler a grant of its own
-    defs.edit(copy / "pack", lambda d: d["grants"].update({"workshop-scheduler": {"read": ["workshop-demographics"]}}))
+    # a root over the workshop module that gives its scheduler a list of its own (it views the demographics)
+    def schedule_views_demographics(d):
+        view = d["access"]["schemes"]["workshop-demographics"]["view"]
+        if "workshop-scheduler" not in view:
+            view.append("workshop-scheduler")
+    defs.edit(copy / "pack", schedule_views_demographics)
     (copy / "types").mkdir(exist_ok=True)   # a type of the pack's own (its service types are the workshop module's)
     pt = copy / "types" / "Supplier.toml"
-    pt.write_text('id = "Supplier"\nextends = "Record"\nlabel = "Supplier"\ndata_class = "workshop-demographics"\n'
+    pt.write_text('id = "Supplier"\nextends = "Record"\nlabel = "Supplier"\nscheme = "workshop-demographics"\n'
                   '[[field]]\nname = "name"\ntype = "string"\nrequired = true\n')
     Hub(state, pack=str(copy)).install(str(copy), demo=True)
     pt.write_text(pt.read_text() + '\n[[field]]\nname = "email"\nlabel = "Email"\ntype = "string"\n')
     hub = Hub(state)
-    hub.authz.write([("data_class:workshop-service", "reader", "role:workshop-scheduler#assignee")])  # held, granted by nothing
+    hub.authz.write([("scheme:workshop-service", "viewer", "group:workshop-scheduler#member")])  # held, granted by nothing
     hub.review_pack(M(hub, "rana"))
     out = hub.upgrade_pack(M(hub, "amara"))
     prop = next(d for d in out["proposed"] if d["kind"] == "type" and d["id"] == "Supplier")
@@ -3152,7 +3182,7 @@ def test_a_reviewed_pack_change_to_a_screen_is_proposed_not_dropped(tmp_path, mo
         hub.approve(M(hub, "amara"), "type", "Supplier", prop["version"])
     hub.approve(M(hub, "rana"), "type", "Supplier", prop["version"])
     assert "email" in [f["name"] for f in Hub(state).record_type("Supplier").fields]
-    assert not hub.can(M(hub, "scheduling-agent"), "reader", "data_class:workshop-service")
+    assert not hub.can(M(hub, "scheduling-agent"), "viewer", "scheme:workshop-service")
 
 
 def test_a_change_is_approved_by_someone_who_could_not_have_written_it(hub):
@@ -3392,7 +3422,7 @@ def test_a_screen_arranges_fields_and_a_bad_one_is_refused():
     """Screens say which fields a form shows, in what tabs; what a field is stays with the field."""
     from nova import schema
     from nova.workflows import DefinitionError
-    head = ('id = "Lot"\ndata_class = "x"\n[[field]]\nname = "code"\nrequired = true\n[[field]]\nname = "note"\n'
+    head = ('id = "Lot"\nscheme = "x"\n[[field]]\nname = "code"\nrequired = true\n[[field]]\nname = "note"\n'
             '[[field]]\nname = "status"\ntype = "choice"\nchoices = ["open", "shut"]\n'
             '[lifecycle]\ninitial = "open"\n[[lifecycle.transition]]\nfrom = ["open"]\nto = "shut"\n')
     for bad, says in ((head + '[[screen]]\nid = "create"\nfields = ["note"]\n', "code is required"),
@@ -3758,9 +3788,9 @@ def test_nobody_makes_themselves_an_agents_sponsor(hub):
 def test_retiring_a_workflow_takes_a_second_policy_owner(hub):
     rana, amara, jo = M(hub, "rana"), M(hub, "amara"), M(hub, "jo")
     # a workflow no record type names (a type that names its workflow is changed first: see the rule below)
-    src = ('id = "greet-simple"\ntitle = "Greet"\nrecord = "Customer"\n[trigger]\nstarters = ["workshop-front-desk"]\n'
+    src = ('id = "greet-simple"\ntitle = "Greet"\nrecord = "Customer"\n[trigger]\n'
            '[start]\nto = "greeting"\n[[state]]\nid = "done"\n[[edge]]\nid = "greeted"\nfrom = "greeting"\nto = "done"\n'
-           '[[state]]\nid = "greeting"\n[[state.work]]\nid = "greet"\ntitle = "Greet"\nkind = "task"\nrole = "workshop-front-desk"\n'
+           '[[state]]\nid = "greeting"\n[[state.work]]\nid = "greet"\ntitle = "Greet"\nkind = "task"\n'
            '[[state.work.fields]]\nname = "met"\ntype = "boolean"\n')
     hub.approve_workflow(rana, "greet-simple", hub.propose_workflow(jo, src, "greetings")["version"])
     hub.retire(rana, "workflow", "greet-simple", "we stopped greeting this way")
@@ -3948,7 +3978,7 @@ def test_a_member_admin_issues_a_one_time_setup_code(hub):
 
 PAPER = '''id = "Paper"
 key = "PAP"
-data_class = "correspondence"
+scheme = "correspondence"
 [[field]]
 name = "title"
 [[field]]
@@ -4091,7 +4121,7 @@ def _critical_page(hub):
 def _connector(hub, mid="pager", channels=("page",), reads=("workshop-service", "correspondence")):
     rana = M(hub, "rana")
     hub.add_member(rana, {"id": mid, "kind": "service", "name": mid.capitalize(), "sponsor": "amara", "roles": []})
-    hub.authz.write([(f"data_class:{c}", "reader", f"member:{mid}") for c in reads])
+    hub.authz.write([(f"scheme:{c}", "viewer", f"member:{mid}") for c in reads])
     for c in channels:
         hub.grant_channel(rana, mid, c)
     return M(hub, mid)
@@ -4270,7 +4300,7 @@ def test_a_page_links_a_record_by_its_key_or_the_number_people_call_it_and_only_
         [("mentions", sref)]
     for bad in ('type = "number"\nidentifier = true\n', 'type = "list"\nidentifier = true\n'):
         with pytest.raises(DefinitionError, match="identifier is for a string field of one value"):
-            schema.parse('id = "X"\ndata_class = "documents"\n[[field]]\nname = "n"\n' + bad)
+            schema.parse('id = "X"\nscheme = "documents"\n[[field]]\nname = "n"\n' + bad)
 
 
 def test_a_key_or_number_begun_offers_the_records_whose_names_start_so_shortest_first_and_only_to_their_readers(docs):
@@ -4308,7 +4338,7 @@ def test_a_folder_never_sits_under_itself(docs):
     from nova.workflows import DefinitionError
     from nova import schema
     with pytest.raises(DefinitionError, match="parent"):
-        schema.parse('id = "X"\ndata_class = "documents"\nparent = "up"\n[[field]]\nname = "up"\ntype = "reference"\n'
+        schema.parse('id = "X"\nscheme = "documents"\nparent = "up"\n[[field]]\nname = "up"\ntype = "reference"\n'
                      'target = ["Y"]\n')
 
 
@@ -4344,7 +4374,7 @@ def test_a_note_is_a_workflow_s_field_of_its_own_and_a_type_under_it_keeps_it():
     under another keeps its parent's notes as they are."""
     from nova import schema
     from nova.workflows import DefinitionError
-    head = 'id = "X"\ndata_class = "x"\n[[field]]\nname = "n"\ntype = "reference"\ntarget = ["X"]\n'
+    head = 'id = "X"\nscheme = "x"\n[[field]]\nname = "n"\ntype = "reference"\ntarget = ["X"]\n'
     assert schema.parse(head + 'by = "workflow"\nnote = true\n').field("n")["note"]
     assert [f["name"] for f in schema.notes(schema.parse(head + 'by = "workflow"\nnote = true\n'))] == ["n"]
     assert not schema.parse(head + 'by = "workflow"\n').field("n")["note"]
@@ -4353,7 +4383,7 @@ def test_a_note_is_a_workflow_s_field_of_its_own_and_a_type_under_it_keeps_it():
         with pytest.raises(DefinitionError, match="note is for a field only a workflow writes"):
             schema.parse(head + bad)
     # a table's column only a workflow writes may be one, said on the column: it is left out of each row
-    column = ('id = "X"\ndata_class = "x"\n[[field]]\nname = "t"\ntype = "table"\n'
+    column = ('id = "X"\nscheme = "x"\n[[field]]\nname = "t"\ntype = "table"\n'
               '[[field.column]]\nname = "a"\n[[field.column]]\nname = "c"\nnote = true\n')
     for bad in (column, column + 'by = "anyone"\n'):
         with pytest.raises(DefinitionError, match="note is for a field only a workflow writes"):
@@ -4366,7 +4396,7 @@ def test_a_note_is_a_workflow_s_field_of_its_own_and_a_type_under_it_keeps_it():
     assert rec["t"][0]["c"] == "1" and schema.unnoted(rt, {"other": 1}) == {"other": 1}   # a copy; no rows made
     with pytest.raises(DefinitionError, match="pin is said of the table"):
         schema.parse(column + 'by = "workflow"\npin = true\n')
-    stamp = ('id = "X"\ndata_class = "x"\n[[field]]\nname = "by_whom"\ntype = "member"\nby = "workflow"\n'
+    stamp = ('id = "X"\nscheme = "x"\n[[field]]\nname = "by_whom"\ntype = "member"\nby = "workflow"\n'
              'note = true\n[[field]]\nname = "status"\ntype = "choice"\nchoices = ["a", "b"]\n'
              '[lifecycle]\nfield = "status"\ninitial = "a"\n[[lifecycle.transition]]\nfrom = ["a"]\nto = "b"\n'
              'stamp = ["by_whom"]\n')
@@ -4378,11 +4408,11 @@ def test_a_note_is_a_workflow_s_field_of_its_own_and_a_type_under_it_keeps_it():
 
 
 def test_a_navigator_is_only_for_a_tree_and_hides_only_its_own_states(hub):
-    base = 'id = "Binder"\ndata_class = "workshop-service"\n[[field]]\nname = "name"\n'
+    base = 'id = "Binder"\nscheme = "workshop-service"\n[[field]]\nname = "name"\n'
     with pytest.raises(Invalid) as e:
         hub.propose("type", M(hub, "rana"), base.replace("\n[[field]]", '\n[navigator]\ntops = "Areas"\n[[field]]', 1))
     assert any("navigator" in p for p in e.value.problems)
-    tree = ('id = "Binder"\ndata_class = "workshop-service"\nparent = "up"\n[navigator]\ntops = "Areas"\nhide = ["gone"]\n'
+    tree = ('id = "Binder"\nscheme = "workshop-service"\nparent = "up"\n[navigator]\ntops = "Areas"\nhide = ["gone"]\n'
             '[[field]]\nname = "name"\n[[field]]\nname = "up"\ntype = "reference"\ntarget = ["Binder"]\nrel = "up"\n'
             '[[field]]\nname = "status"\ntype = "choice"\nchoices = ["open", "gone"]\n[lifecycle]\nfield = "status"\n'
             'initial = "open"\n[[lifecycle.transition]]\nfrom = ["open"]\nto = "gone"\n')
@@ -4401,7 +4431,7 @@ def _own_run(hub, ref, wid):
 # A test fixture, not a module: a counted item walked by its reorder cycle, and the slip that moves its count, walked by
 # its posting. The core rules below ride on it so that no shipped module's shape can change them.
 TALLY = """id = "Tally"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 {top}
 [[field]]
 name = "code"
@@ -4435,7 +4465,7 @@ from = ["discontinued"]
 to = "stocked"
 """
 SLIP = """id = "Slip"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 {top}
 [[field]]
 name = "kind"
@@ -4525,7 +4555,6 @@ tone = "attention"
 id = "order"
 title = "Order more"
 kind = "task"
-role = "workshop-technician"
 when = "record.status == 'low'"
 moves = ["stocked", "discontinued"]
 [[state.work.fields]]
@@ -4673,7 +4702,6 @@ tone = "attention"
 id = "sign-off"
 title = "Sign off the count"
 kind = "gate"
-role = "workshop-technician"
 signer = "person"
 when = "record.kind == 'count'"
 not_by = ["record.editors"]
@@ -4723,9 +4751,10 @@ def shelf(hub):
     for src in (TALLY, SLIP):
         p = hub.propose("type", rana, src.replace("{top}", ""), "shelf")
         hub.approve(amara, "type", src.split('"')[1], p["version"])
-    for src in (TALLY_REORDER, SLIP_POST):
+    for src, signs in ((TALLY_REORDER, "low"), (SLIP_POST, "submitted")):
         w = hub.propose_workflow(rana, src, "shelf")
         hub.approve_workflow(amara, src.split('"')[1], w["version"])
+        set_lists(hub, src.split('"')[1], work={signs: "workshop-technician"})   # technicians order and sign off
     for src, wid, when in ((TALLY, "tally-reorder", "['stocked', 'low', 'on-order']"),
                            (SLIP, "slip-post", "['draft', 'submitted', 'rejected']")):
         p = hub.propose("type", rana, src.replace("{top}", f'workflow = {{ id = "{wid}", when = "record.status in {when}" }}'),
@@ -4832,7 +4861,6 @@ tone = "attention"
 id = "count"
 title = "Count the shelf"
 kind = "gate"
-role = "workshop-technician"
 meaning = "I counted the shelf"
 when = "record.status != 'discontinued'"
 
@@ -4868,6 +4896,7 @@ def test_a_move_withdraws_the_open_work_whose_when_no_longer_holds_in_every_run_
     hub, rana, amara, liam = shelf, M(shelf, "rana"), M(shelf, "amara"), M(shelf, "liam")
     w = hub.propose_workflow(rana, TALLY_CHECK, "a count")
     hub.approve_workflow(amara, "tally-check", w["version"])
+    set_lists(hub, "tally-check", work={"due": "workshop-technician"})
     ref = f"Tally/{_tally(hub, 'SY-3')['id']}"
     check = hub.engine.start(liam, "tally-check", record=ref, via_automation=True)
     count = item_for(hub, check, "count")
@@ -4972,7 +5001,7 @@ def test_an_overdue_notice_is_closed_once_the_work_it_is_about_is_done_by_whoeve
 
 def test_an_overdue_notice_goes_when_someone_who_took_the_work_over_does_it(hub):
     from nova.hub import member_ref
-    hub.authz.write([("role:workshop-assistant", "assignee", member_ref("amara"))])
+    hub.authz.write([("group:workshop-assistant", "member", member_ref("amara"))])
     run, iid = _late_technician_item(hub)
     note = next(n for n in _open_overdue_notices(hub, run) if hub.engine.escalated_item(M(hub, "amara"), n))
     hub.engine.take_over_from_notice(M(hub, "amara"), note["id"], "I have it")
@@ -5006,7 +5035,7 @@ def test_unclaimed_overdue_work_reaches_its_escalate_to_role_even_someone_who_al
     work they never took, so a holder of that role who also holds the step's own role is told all the same (the
     only workshop director is also a technician)."""
     from nova.hub import member_ref
-    hub.authz.write([("role:workshop-assistant", "assignee", member_ref("amara"))])
+    hub.authz.write([("group:workshop-assistant", "member", member_ref("amara"))])
     run = hub.engine.start(M(hub, "jo"), "workshop-customer-question", record=_customer(hub),
                            inputs={"question": "My knee hurts"})
     iid = item_for(hub, run, "technician")
@@ -5042,7 +5071,7 @@ def test_a_run_moving_a_record_nothing_walks_moves_it_and_its_workflow_picks_it_
 
 def test_increment_and_decrement_take_amounts_and_for_each_takes_one_reference(hub):
     from nova.workflows import parse
-    base = ('id = "w"\ntitle = "W"\nrecord = "Customer"\n[trigger]\nstarters = ["workshop-technician"]\n[start]\nto = "s"\n'
+    base = ('id = "w"\ntitle = "W"\nrecord = "Customer"\n[trigger]\n[start]\nto = "s"\n'
             '[[edge]]\nid = "e"\nfrom = "s"\nto = "t"\n[[state]]\nid = "t"\n[[state]]\nid = "s"\n'
             '[[state.work]]\nid = "a"\n'
             'title = "A"\nkind = "automation"\naction = "record.update"\nfor_each = "{{run.record}}"\n'
@@ -5073,12 +5102,12 @@ def test_a_gate_signs_the_sentence_for_the_outcome_chosen(worked):
                                              '[[edge]]\nid = "yes"\nfrom = "s"\nto = "t"\n'
                                              '[[edge]]\nid = "no"\nfrom = "s"\nto = "t"\n[[state]]\nid = "t"\n'
                                              '[[state]]\nid = "s"\n[[state.work]]\nid = "a"\ntitle = "A"\nkind = "gate"\n'
-                                             'role = "workshop-technician"\nmeaning = "I agree"\n'
+                                             'meaning = "I agree"\n'
                                              'meanings = { maybe = "I am not sure" }\n', "bad")
     assert any("maybe" in p for p in exc.value.problems)
 
 
-_OWNED = ('id = "Hazard"\nlabel = "Hazard"\nplural = "Hazards"\ndata_class = "workshop-service"\n'
+_OWNED = ('id = "Hazard"\nlabel = "Hazard"\nplural = "Hazards"\nscheme = "workshop-service"\n'
           '[[field]]\nname = "customer"\ntype = "reference"\ntarget = ["Customer"]\nrequired = true\n'
           '[[field]]\nname = "substance"\ntype = "string"\n')
 
@@ -5087,7 +5116,7 @@ def test_a_part_never_moves_to_another_owner(hub):
     rana = M(hub, "rana")
     src = 'part_of = "customer"\n' + _OWNED.replace(
         'id = "Hazard"\nlabel = "Hazard"\nplural = "Hazards"', 'id = "Allergy2"\nlabel = "Allergy"\nplural = "Allergies"').replace(
-        'data_class = "workshop-service"', f'data_class = "{hub.record_type("Customer").data_class}"')
+        'scheme = "workshop-service"', f'scheme = "{hub.record_type("Customer").data_class}"')
     p = hub.propose("type", M(hub, "scribe-agent"), src, "parts")
     hub.approve(rana, "type", "Allergy2", p["version"])
     a, b = hub.records.search("Customer")[:2]
@@ -5138,7 +5167,7 @@ def test_a_record_type_stored_before_a_stricter_check_is_set_aside_not_a_failure
 # dropped (a state no edge reaches); cancelled while being done it stays where it is; cancelled while being checked
 # it counts as done, the move its workflow's own edge makes.
 ERRAND = """id = "Errand"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 {top}
 [[field]]
 name = "title"
@@ -5159,7 +5188,6 @@ ERRAND_FLOW = """id = "errand-flow"
 title = "Run the errand"
 record = "Errand"
 [trigger]
-starters = ["workshop-technician"]
 [start]
 to = "asked"
 [[state]]
@@ -5168,7 +5196,6 @@ id = "asked"
 id = "go"
 title = "Set off"
 kind = "task"
-role = "workshop-technician"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -5182,7 +5209,6 @@ id = "doing"
 id = "do"
 title = "Do it"
 kind = "task"
-role = "workshop-technician"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -5196,7 +5222,6 @@ id = "checking"
 id = "check"
 title = "Check it"
 kind = "task"
-role = "workshop-technician"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -5210,7 +5235,7 @@ id = "done"
 """
 ERRAND_OWN = 'workflow = { id = "errand-flow", when = "record.status == \'asked\'" }'
 # A type alone, for what a lifecycle may say: {life} goes under [lifecycle], {rows} after its one move by hand.
-WIDGET = ('id = "Widget"\ndata_class = "workshop-service"\n[[field]]\nname = "status"\ntype = "choice"\n'
+WIDGET = ('id = "Widget"\nscheme = "workshop-service"\n[[field]]\nname = "status"\ntype = "choice"\n'
           'choices = ["a", "b", "c"]\n[[field]]\nname = "note"\n[[signature]]\nmeaning = "Checked"\n'
           '[lifecycle]\nfield = "status"\ninitial = "a"\n{life}'
           '[[lifecycle.transition]]\nfrom = ["a"]\nto = "b"\n{rows}')
@@ -5317,6 +5342,7 @@ def _errands(hub, type_more="", flow_more=""):
         if not top:
             w = hub.propose_workflow(rana, ERRAND_FLOW + flow_more, "errands")
             hub.approve_workflow(amara, "errand-flow", w["version"])
+            set_lists(hub, "errand-flow", work={s: "workshop-technician" for s in ("asked", "doing", "checking")})
     return rana, amara
 
 
@@ -5454,7 +5480,7 @@ def test_a_state_only_its_workflow_leaves_says_where_cancelled_work_leaves_it(hu
         hub.propose("type", rana, bare)
     assert e.value.problems == [ERRAND_STRANDED]
     filing = ('[[state]]\nid = "done"\n[[state.work]]\nid = "file"\ntitle = "File it"\nkind = "task"\n'
-              'role = "workshop-technician"\n[[state.work.fields]]\nname = "note"\ntype = "text"\n'
+              '[[state.work.fields]]\nname = "note"\ntype = "text"\n'
               '[[edge]]\nid = "filed"\nfrom = "done"\nto = "dropped"\n[[state]]\nid = "dropped"\n')
     with pytest.raises(Invalid) as e:  # from the workflow's side: an edge out of a state the type leaves nowhere
         hub.propose_workflow(rana, ERRAND_FLOW.replace('[[state]]\nid = "done"\n', filing))
@@ -5847,7 +5873,7 @@ def test_a_suggestion_on_a_file_is_never_applied_by_the_hub(docs):
     from nova.live import Live
     lv = hub._live = Live(hub)
     rana, agent = M(hub, "rana"), M(hub, "scribe-agent")
-    hub.authz.write([("data_class:documents", "reader", member_ref("scribe-agent"))])
+    hub.authz.write([("scheme:documents", "viewer", member_ref("scribe-agent"))])
     att = hub.add_file(rana, "Document", b"Visitors sign in at the desk.", "Visitors.txt", "text/plain")
     rec = make_doc(hub, rana, {"title": "Visitors", "status": "draft", "file": att})
     ref = f"Document/{rec['id']}"
@@ -6085,7 +6111,7 @@ def test_a_front_desk_move_keeps_the_reason(hub):
 def test_a_field_names_a_declared_data_class(hub):
     src = hub.record_type("Visit")
     good = defs.text(Path(__file__).parent / "packs" / "workshop" / "types" / "Visit")
-    bad = good.replace('"data_class": "workshop-service"', '"data_class": "no-such-class"', 1)
+    bad = good.replace('"scheme": "workshop-service"', '"scheme": "no-such-class"', 1)
     assert bad != good and src is not None
     with pytest.raises(Invalid) as e:
         hub.propose("type", M(hub, "rana"), bad)
@@ -6482,7 +6508,7 @@ def test_a_persons_move_out_of_an_automated_state_heads_what_it_set_going(docs):
 
 READING = '''id = "Memo"
 key = "MMO"
-data_class = "workshop-service"
+scheme = "workshop-service"
 date = "due_on"
 [[field]]
 name = "title"
@@ -6806,7 +6832,7 @@ def test_a_search_finds_only_what_the_member_reads(hub):
 
 def test_the_reach_sweep_names_an_agent_whose_sponsor_no_longer_reaches_it(hub):
     assert not hub.sponsors_out_of_reach()
-    hub.authz.write([("data_class:workshop-service", "reader", "member:portal")])  # widened past jo, its sponsor
+    hub.authz.write([("scheme:workshop-service", "viewer", "member:portal")])  # widened past jo, its sponsor
     got = hub.reach_sweep(None, "a test widened a grant")
     assert [x["id"] for x in got["sponsors_out_of_reach"]] == ["portal"]
     assert hub.db.events.find_one({"action": "access.reach_checked"})
@@ -6839,7 +6865,7 @@ def test_a_page_about_a_restricted_file_tells_the_excluded_only_that_there_is_on
 
 LENDER = '''id = "Lender"
 key = "LND"
-data_class = "correspondence"
+scheme = "correspondence"
 title = "{name}"
 contact = { fax = "fax", email = "email" }
 [[field]]
@@ -6911,7 +6937,7 @@ def test_a_message_to_an_outside_party_goes_to_its_address_and_carries_its_files
     with pytest.raises(Denied):
         hub.outbox_file(amara, row["id"], letter["blob"])
     # the connector: the address and files, once it reads the message; their bytes only while it sends it
-    hub.authz.write([("data_class:correspondence", "reader", "member:portal")])
+    hub.authz.write([("scheme:correspondence", "viewer", "member:portal")])
     portal = M(hub, "portal")
     hub.grant_channel(M(hub, "rana"), "portal", "fax")
     seen = next(m for m in hub.outbox_pending(portal) if m["id"] == row["id"])
@@ -6965,16 +6991,22 @@ def test_an_agent_is_given_no_role_its_sponsor_does_not_reach_and_nothing_is_wri
 
 
 # ------------------------------------------------------------------------------------------- what a signature says
-SIGNED = ('id = "{wid}"\ntitle = "Note check"\nrecord = "Customer"\n[trigger]\nstarters = ["workshop-front-desk"]\n'
+SIGNED = ('id = "{wid}"\ntitle = "Note check"\nrecord = "Customer"\n[trigger]\n'
           '[start]\nto = "writing"\n[[edge]]\nid = "written"\nfrom = "writing"\nto = "signing"\n'
           '[[edge]]\nid = "sign"\nfrom = "signing"\nto = "done"\n[[edge]]\nid = "return"\nfrom = "signing"\nto = "done"\n'
           '[[state]]\nid = "done"\n'
           '[[state]]\nid = "writing"\n'
-          '[[state.work]]\nid = "write"\ntitle = "Write it"\nkind = "task"\nrole = "workshop-technician"\n'
+          '[[state.work]]\nid = "write"\ntitle = "Write it"\nkind = "task"\n'
           '[[state.work.fields]]\nname = "done"\ntype = "boolean"\n'
           '[[state]]\nid = "signing"\n'
-          '[[state.work]]\nid = "sign"\ntitle = "Sign it"\nkind = "gate"\nrole = "workshop-technician"\nsigner = "person"\n'
+          '[[state.work]]\nid = "sign"\ntitle = "Sign it"\nkind = "gate"\nsigner = "person"\n'
           'meaning = "I reviewed this note"\n{extra}')
+def _note_check(hub, wid, src):
+    """A note check in force: jo proposes it and rana approves it; the front desk starts it, technicians write and sign."""
+    hub.approve_workflow(M(hub, "rana"), wid, hub.propose_workflow(M(hub, "jo"), src, "note check")["version"])
+    set_lists(hub, wid, start=["workshop-front-desk"], work={"writing": "workshop-technician", "signing": "workshop-technician"})
+
+
 AUTHOR = 'meanings_if_did = { write = "I wrote this note and it is accurate" }\n'
 
 
@@ -6998,8 +7030,7 @@ def test_a_signature_says_authorship_when_the_signer_wrote_it():
 ])
 def test_the_signed_meaning_is_the_one_for_whoever_did_the_step(hub, writer, signer, meaning):
     wid = "note-check"
-    p = hub.propose_workflow(M(hub, "jo"), SIGNED.format(wid=wid, extra=AUTHOR), "authorship")
-    hub.approve_workflow(M(hub, "rana"), wid, p["version"])
+    _note_check(hub, wid, SIGNED.format(wid=wid, extra=AUTHOR))
     run = hub.engine.start(M(hub, "jo"), wid, record=_customer(hub))
     iid = item_for(hub, run, "write")
     if writer == "taken-over":  # amara took it, then it moved to liam, who wrote it
@@ -7026,7 +7057,7 @@ def test_a_signed_decision_on_a_record_says_the_way_it_went_by_its_edge_s_label(
     src = SIGNED.format(wid=wid, extra="").replace('[[edge]]\nid = "sign"\nfrom = "signing"\nto = "done"\n',
                                                    '[[edge]]\nid = "sign"\nlabel = "Sign and close"\n'
                                                    'from = "signing"\nto = "done"\n')
-    hub.approve_workflow(M(hub, "rana"), wid, hub.propose_workflow(M(hub, "jo"), src, "close")["version"])
+    _note_check(hub, wid, src)
     app = App(hub, dev=False)
     for way, said in (("sign", "Sign and close"), ("return", "Return")):
         customer = _customer(hub)
@@ -7042,7 +7073,7 @@ def test_an_outcome_with_its_own_meaning_says_it_even_for_the_author(hub):
     """The author who returns (or discards) the note does not sign "I wrote this note and it is accurate"."""
     wid = "note-return"
     src = SIGNED.format(wid=wid, extra=AUTHOR + 'meanings = { return = "I return this note" }\n')
-    hub.approve_workflow(M(hub, "rana"), wid, hub.propose_workflow(M(hub, "jo"), src, "return")["version"])
+    _note_check(hub, wid, src)
     run = hub.engine.start(M(hub, "jo"), wid, record=_customer(hub))
     iid = item_for(hub, run, "write")
     hub.engine.complete(M(hub, "amara"), iid, {"done": True})
@@ -7059,8 +7090,7 @@ def test_a_decline_is_not_signed_and_is_kept_in_the_history_with_who_and_why(hub
     asks for no passphrase and no hash of what was shown; who decided it and their comment are in the history, and
     the record has no signature for it. The comment ``say_why`` asks for is still needed; signing still signs."""
     wid = "note-decline"
-    hub.approve_workflow(M(hub, "rana"), wid,
-                         hub.propose_workflow(M(hub, "jo"), SIGNED.format(wid=wid, extra=UNSIGNED), "decline")["version"])
+    _note_check(hub, wid, SIGNED.format(wid=wid, extra=UNSIGNED))
     customer = _customer(hub)
     run = hub.engine.start(M(hub, "jo"), wid, record=customer)
     hub.engine.complete(M(hub, "amara"), item_for(hub, run, "write"), {"done": True})
@@ -7093,8 +7123,7 @@ def test_a_decline_dialog_asks_no_passphrase_and_an_approval_still_does(hub, ser
     deciding it from the dialog goes through without one. The approval's dialog still signs."""
     from test_web import call, token
     wid = "note-decline-web"
-    hub.approve_workflow(M(hub, "rana"), wid,
-                         hub.propose_workflow(M(hub, "jo"), SIGNED.format(wid=wid, extra=UNSIGNED), "decline")["version"])
+    _note_check(hub, wid, SIGNED.format(wid=wid, extra=UNSIGNED))
     run = hub.engine.start(M(hub, "jo"), wid, record=_customer(hub))
     hub.engine.complete(M(hub, "amara"), item_for(hub, run, "write"), {"done": True})
     iid = item_for(hub, run, "sign")
@@ -7123,8 +7152,7 @@ def test_unsigned_names_only_the_gate_s_own_outcomes_and_never_all_of_them():
         with pytest.raises(wfmod.DefinitionError) as exc:
             wfmod.parse(SIGNED.format(wid="w", extra=bad))
         assert any(why in p for p in exc.value.problems), exc.value.problems
-    task = SIGNED.format(wid="w", extra="").replace('kind = "task"\nrole = "workshop-technician"\n',
-                        'kind = "task"\nrole = "workshop-technician"\nunsigned = ["written"]\n', 1)
+    task = SIGNED.format(wid="w", extra="").replace('kind = "task"\n', 'kind = "task"\nunsigned = ["written"]\n', 1)
     with pytest.raises(wfmod.DefinitionError) as exc:
         wfmod.parse(task)
     assert any("only a decision is signed" in p for p in exc.value.problems), exc.value.problems
@@ -7301,7 +7329,7 @@ def test_a_field_with_roles_names_only_a_member_holding_one(hub):
     from nova import schema
     for bad in ('roles = "lead"\ntype = "reference"\ntarget = ["Practitioner"]', 'roles = ["lead"]\ntype = "string"'):
         with pytest.raises(schema.DefinitionError):
-            schema.parse(f'id = "Thing"\ndata_class = "workshop-service"\n[[field]]\nname = "x"\n{bad}\n')
+            schema.parse(f'id = "Thing"\nscheme = "workshop-service"\n[[field]]\nname = "x"\n{bad}\n')
     jo = hub.member("jo")
     body = {"name": [{"given": ["Ada"], "family": "Lane"}], "birthDate": "1990-02-03"}
     with pytest.raises(Invalid):
@@ -7326,7 +7354,7 @@ def test_a_record_type_names_its_workflow_and_a_step_names_the_state_it_puts_the
     from nova.workflows import DefinitionError, parse
 
     def job(top="", fields="", life=True):
-        return ('id = "Job"\ndata_class = "x"\n' + top + '[[field]]\nname = "status"\ntype = "choice"\n'
+        return ('id = "Job"\nscheme = "x"\n' + top + '[[field]]\nname = "status"\ntype = "choice"\n'
                 'choices = ["asked", "done"]\n' + fields
                 + ('[lifecycle]\ninitial = "asked"\nabandoned = { asked = "asked" }\n'
                    '[[lifecycle.transition]]\nfrom = ["asked"]\nto = "done"\nby = "workflow"\n' if life else ""))
@@ -7343,13 +7371,12 @@ def test_a_record_type_names_its_workflow_and_a_step_names_the_state_it_puts_the
     assert schema.starts_workflow(rt, {"status": "done"}) is None  # filed closed: nothing to walk
     assert not any("due" in p for p in schema.validate(rt, {"status": "asked"}))
     assert any("due" in p.lower() for p in schema.validate(rt, {"status": "done"}))
-    wf = ('id = "w"\ntitle = "W"\n[trigger]\nstarters = ["workshop-front-desk"]\n[start]\nto = "planned"\n'
+    wf = ('id = "w"\ntitle = "W"\n[trigger]\n[start]\nto = "planned"\n'
           '[[state]]\nid = "planned"\n[[state.work]]\nid = "a"\ntitle = "A"\nkind = "automation"\naction = "workshop.clock-now"\n'
           '[[edge]]\nid = "e"\nfrom = "planned"\nto = "done"\n[[state]]\nid = "done"\n')
     for bad, says in ((wf, "the workflow is about none"),
                       (wf + '[new_record]\nstatus = "asked"\n', "say which type"),
-                      (wf.replace('starters = ["workshop-front-desk"]\n', 'starters = ["workshop-front-desk"]\n'
-                                  'one_open_while = "record.status == \'asked\'"\n'), "with one_open_per")):
+                      (wf.replace('[trigger]\n', '[trigger]\none_open_while = "record.status == \'asked\'"\n'), "with one_open_per")):
         with pytest.raises(DefinitionError) as exc:
             parse(bad)
         assert any(says in p for p in exc.value.problems), (says, exc.value.problems)
@@ -7369,11 +7396,11 @@ def test_a_step_lists_the_moves_it_waits_on_and_a_trigger_refuses_only_the_same_
     record to while it is open. ``one_open_within`` (a duration) and ``one_open_same`` (the workflow's inputs) go with
     one_open_per and narrow it to the same submission twice."""
     from nova.workflows import DefinitionError, parse
-    head = ('id = "w"\ntitle = "W"\nrecord = "Visit"\n[trigger]\nstarters = ["workshop-front-desk"]\n{trig}'
+    head = ('id = "w"\ntitle = "W"\nrecord = "Visit"\n[trigger]\n{trig}'
             '[[input]]\nname = "reason"\ntype = "text"\n'
             '[start]\nto = "in-progress"\n[[edge]]\nid = "e"\nfrom = "in-progress"\nto = "finished"\n'
             '[[state]]\nid = "finished"\n[[state]]\nid = "in-progress"\n'
-            '[[state.work]]\nid = "a"\ntitle = "A"\nkind = "{kind}"\nrole = "workshop-front-desk"\n{step}'
+            '[[state.work]]\nid = "a"\ntitle = "A"\nkind = "{kind}"\n{step}'
             '[[state.work.fields]]\nname = "done"\ntype = "boolean"\n')
     ok = parse(head.format(trig="", kind="task", step='moves = ["onleave"]\n'))
     assert ok.step("a").moves == ["onleave"]
@@ -7407,7 +7434,7 @@ def test_record_update_appends_one_entry_per_pass_and_never_an_empty_one():
     assert _record_update_append({}, {"append": {"done": "one"}, "set": {"x": 1}})["set"] == {"x": 1, "done": ["one"]}
     with pytest.raises(ValueError, match="not a list"):
         _record_update_append({"done": "text"}, {"append": {"done": "more"}})
-    wf = ('id = "w"\ntitle = "W"\nrecord = "Customer"\n[trigger]\nstarters = ["workshop-front-desk"]\n[start]\nto = "s"\n'
+    wf = ('id = "w"\ntitle = "W"\nrecord = "Customer"\n[trigger]\n[start]\nto = "s"\n'
           '[[edge]]\nid = "e"\nfrom = "s"\nto = "t"\n[[state]]\nid = "t"\n[[state]]\nid = "s"\n'
           '[[state.work]]\nid = "a"\ntitle = "A"\n'
           'kind = "automation"\naction = "record.update"\n[state.work.params]\nref = "x/1"\n{append}')
@@ -7479,7 +7506,7 @@ def test_the_portal_books_only_through_workflows_and_never_reads_the_chart(hub):
     seen = json.dumps(hub.read_record(p.member, new[0]["record"]))
     assert "a form for school" not in seen, "why the person comes is service: the portal's member never reads it"
     with pytest.raises(Denied):
-        hub.require(p.member, "reader", "data_class:workshop-service", "read the chart")
+        hub.require(p.member, "viewer", "scheme:workshop-service", "read the chart")
 
 
 def test_the_portal_answers_the_same_whoever_is_on_file(hub):
@@ -7526,7 +7553,7 @@ def _workshop_taking_files(tmp_path):
     """A copy of the workshop whose portal takes files: each a SentFile about the customer, which the front desk files."""
     copy = Path(workshop_overlay(tmp_path))
     defs.write(copy / "types" / "SentFile", {
-        "id": "SentFile", "key": "SENT", "label": "File sent", "plural": "Files sent", "data_class": "workshop-files",
+        "id": "SentFile", "key": "SENT", "label": "File sent", "plural": "Files sent", "scheme": "workshop-files",
         "strict": True, "title": "{file}", "date": "received_on", "part_of": "customer",
         "workflow": {"id": "workshop-file-intake", "when": "record.status == 'received'"},
         "field": [{"name": "customer", "label": "Customer", "type": "reference", "target": ["Customer"],
@@ -7540,19 +7567,18 @@ def _workshop_taking_files(tmp_path):
                       "transition": [{"from": ["received"], "to": "filed", "label": "Filed"}]}})
     defs.write(copy / "workflows" / "workshop-file-intake", {
         "id": "workshop-file-intake", "title": "A file a customer sent", "record": "SentFile",
-        "trigger": {"starters": ["workshop-customer-portal", "workshop-front-desk"]},
         "start": {"to": "with-desk"},
         "state": [{"id": "with-desk", "label": "With the front desk",
-                   "work": [{"id": "file", "title": "File what the customer sent", "kind": "task",
-                             "role": "workshop-front-desk", "persons_only": True,
+                   "work": [{"id": "file", "title": "File what the customer sent", "kind": "task", "persons_only": True,
                              "fields": [{"name": "filed_under", "label": "Filed under", "type": "text"}]}]},
                   {"id": "done", "label": "Filed"}],
         "edge": [{"id": "filed", "from": "with-desk", "to": "done"}]})
 
     def takes_files(d):
-        d["data_classes"].append({"id": "workshop-files", "name": "Files customers sent", "record_types": ["SentFile"]})
-        d["grants"]["workshop-customer-portal"]["write"].append("workshop-files")
-        d["grants"]["workshop-front-desk"]["write"].append("workshop-files")
+        d["schemes"].append({"id": "workshop-files", "name": "Files customers sent", "record_types": ["SentFile"]})
+        both = ["workshop-customer-portal", "workshop-front-desk"]   # the portal sends them and the front desk files them
+        d["access"]["schemes"]["workshop-files"] = {a: list(both) for a in ("view", "create", "edit", "delete", "move")}
+        d["access"]["workflows"]["workshop-file-intake"] = {"start": list(both), "exits": {"filed": ["workshop-front-desk"]}}
         d["portal"]["uploads"] = {"files": {
             "label": "Send us your documents", "type": "SentFile", "accept": ["pdf", "picture", "csv", "ofx"],
             "file": "file", "values": {"status": "received", "source": "portal"}, "today": ["received_on"],
@@ -7637,7 +7663,7 @@ def test_a_new_portal_setting_on_an_existing_hub_is_not_taken_from_disk(tmp_path
 
 # ------------------------------------------------------------------ unique keys: one code, one serial within its batch
 GAUGE = """id = "Gauge"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 {top}
 [[field]]
 name = "code"
@@ -7705,7 +7731,7 @@ def test_no_two_records_share_a_unique_key_whoever_writes_them(hub):
 
 # ------------------------------------------------------------------ record transitions: moving a record on its page
 JOB = """id = "Job"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 {top}
 [[field]]
 name = "title"
@@ -7756,7 +7782,6 @@ JOB_FLOW_HEAD = """id = "job-flow"
 title = "Do the job"
 record = "Job"
 [trigger]
-starters = ["workshop-technician"]
 [start]
 to = "open"
 [[state]]
@@ -7765,7 +7790,6 @@ id = "open"
 id = "work"
 title = "Do the work"
 kind = "task"
-role = "workshop-technician"
 moves = ["doing"]
 context = ["record:workshop-service"]
 [[state.work.fields]]
@@ -7785,7 +7809,6 @@ id = "done"
 id = "file"
 title = "File the job sheet"
 kind = "task"
-role = "workshop-technician"
 when = "record.status == 'done'"
 context = ["record:workshop-service"]
 [[state.work.fields]]
@@ -7799,6 +7822,7 @@ to = "filed"
 id = "filed"
 """
 JOB_FLOW = JOB_FLOW_HEAD + 'label = "Filed"\n'
+JOB_WORK = {"open": "workshop-technician", "done": "workshop-technician"}   # technicians do the work and file the sheet
 
 
 def _jobs(hub, *, walked=True):
@@ -7809,6 +7833,7 @@ def _jobs(hub, *, walked=True):
     if walked:
         w = hub.propose_workflow(rana, JOB_FLOW, "jobs")
         hub.approve_workflow(amara, "job-flow", w["version"])
+        set_lists(hub, "job-flow", work=JOB_WORK)
         p = hub.propose("type", rana, JOB.format(top='workflow = { id = "job-flow", when = "record.status == \'open\'" }'),
                         "walked")
         hub.approve(amara, "type", "Job", p["version"])
@@ -8076,6 +8101,7 @@ def test_a_signed_move_a_step_lets_through_is_its_signers_whoever_holds_the_step
     hub.approve(amara, "type", "Job", p["version"])
     w = hub.propose_workflow(rana, flow, "jobs")
     hub.approve_workflow(amara, "job-flow", w["version"])
+    set_lists(hub, "job-flow", work=JOB_WORK)
     p = hub.propose("type", rana, job.format(top='workflow = { id = "job-flow", when = "record.status == \'open\'" }'),
                     "walked")
     hub.approve(amara, "type", "Job", p["version"])
@@ -8106,6 +8132,7 @@ def test_a_move_that_does_a_step_is_judged_on_the_record_it_found_not_on_what_it
     assert flow != JOB_FLOW
     w = hub.propose_workflow(rana, flow, "jobs")
     hub.approve_workflow(amara, "job-flow", w["version"])
+    set_lists(hub, "job-flow", work=JOB_WORK)
     p = hub.propose("type", rana, JOB.format(top='workflow = { id = "job-flow", when = "record.status == \'open\'" }'),
                     "walked")
     hub.approve(amara, "type", "Job", p["version"])
@@ -8165,7 +8192,7 @@ def _first(hub, rtype, **match) -> str:
 # whoever wrote it (second), or by them too. {head} is how a run comes to walk the move to proposed: started by it,
 # the policy read on the start edge, or walking it already, read on the edge out of draft.
 VENDOR = """id = "Vendor"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 {top}
 [[field]]
 name = "title"
@@ -8192,7 +8219,6 @@ id = "proposed"
 id = "approve"
 title = "Approve the vendor"
 kind = "gate"
-role = "workshop-technician"
 meaning = "I approve this vendor"
 when = "policy.signoff == 'second'"
 not_by = ["record.editors"]
@@ -8200,7 +8226,6 @@ not_by = ["record.editors"]
 id = "approve-own"
 title = "Approve the vendor"
 kind = "gate"
-role = "workshop-technician"
 meaning = "I approve this vendor"
 when = "policy.signoff != 'second'"
 [[edge]]
@@ -8234,6 +8259,7 @@ def test_work_a_move_s_own_automations_decide_goes_to_the_person_chosen_whicheve
     _type(hub, VENDOR.format(top=""), "Vendor")
     hub.approve_workflow(amara, "vendor-flow", hub.propose_workflow(
         rana, VENDOR_FLOW.format(head=VENDOR_WALKED if walked else VENDOR_STARTED), "vendors")["version"])
+    set_lists(hub, "vendor-flow", work={"proposed": "workshop-technician"})
     _type(hub, VENDOR.format(top='workflow = { id = "vendor-flow", when = "record.status in %s" }'
                              % (["draft", "proposed"] if walked else ["proposed"])).replace(
         'initial = "draft"', 'initial = "draft"\nabandoned = { proposed = "draft" }'), "Vendor")
@@ -8512,7 +8538,7 @@ def test_a_value_reads_as_a_person_writes_it_while_what_leaves_the_hub_stays_exa
 
 LISTED = '''id = "Listed"
 key = "LSX"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "title"
 [[field]]
@@ -8663,7 +8689,6 @@ FOLLOWS = '''id = "follows"
 title = "Follows"
 record = "Customer"
 [trigger]
-starters = ["workshop-front-desk"]
 [start]
 to = "review"
 [[state]]
@@ -8672,7 +8697,6 @@ id = "review"
 id = "decide"
 kind = "gate"
 title = "Decide it"
-role = "workshop-technician"
 meaning = "I decided it"
 [[edge]]
 id = "accept"
@@ -8718,7 +8742,6 @@ label = "Accepted"
 id = "follow-up"
 kind = "task"
 title = "Follow it up"
-role = "workshop-assistant"
 [[state.work.fields]]
 name = "done"
 type = "boolean"
@@ -8729,7 +8752,6 @@ label = "Returned"
 id = "rework"
 kind = "task"
 title = "Rework it"
-role = "workshop-manager"
 [[state.work.fields]]
 name = "done"
 type = "boolean"
@@ -8757,6 +8779,8 @@ def test_what_a_decision_says_follows_it_is_read_as_if_its_move_goes_through(hub
     jo, rana, amara = M(hub, "jo"), M(hub, "rana"), M(hub, "amara")
     p = hub.propose_workflow(jo, FOLLOWS, "follows")
     hub.approve_workflow(rana, "follows", p["version"])
+    set_lists(hub, "follows", start=["workshop-front-desk"],
+              work={"review": "workshop-technician", "accepted": "workshop-assistant", "returned": "workshop-manager"})
     pat = "Customer/" + hub.records.search("Customer", limit=1)[0]["id"]
     assert hub.records.read(*pat.split("/")).get("gender") != "none"
     run = hub.engine.run(hub.engine.start(jo, "follows", record=pat)["id"])
@@ -8782,7 +8806,6 @@ ONE_WAY = '''id = "one-way"
 title = "One way"
 record = "Customer"
 [trigger]
-starters = ["workshop-front-desk"]
 [start]
 to = "workshop-intake"
 [[state]]
@@ -8791,7 +8814,6 @@ id = "workshop-intake"
 id = "gather"
 kind = "task"
 title = "Gather it"
-role = "workshop-assistant"
 [[state.work.fields]]
 name = "value"
 type = "string"
@@ -8802,7 +8824,6 @@ type = "boolean"
 id = "sign"
 kind = "task"
 title = "Sign it in"
-role = "workshop-front-desk"
 [[state.work.fields]]
 name = "done"
 type = "boolean"
@@ -8829,7 +8850,6 @@ label = "Review"
 id = "check"
 kind = "task"
 title = "Check it"
-role = "workshop-technician"
 [[state.work.fields]]
 name = "done"
 type = "boolean"
@@ -8840,7 +8860,6 @@ label = "Urgent"
 id = "see"
 kind = "task"
 title = "See it at once"
-role = "workshop-manager"
 [[state.work.fields]]
 name = "done"
 type = "boolean"
@@ -8868,6 +8887,9 @@ def test_a_task_with_one_way_on_says_what_follows_it_and_asks_who_does_that(hub)
     jo, rana, noor = M(hub, "jo"), M(hub, "rana"), M(hub, "noor")
     p = hub.propose_workflow(jo, ONE_WAY, "one-way")
     hub.approve_workflow(rana, "one-way", p["version"])
+    set_lists(hub, "one-way", start=["workshop-front-desk"], work={   # the intake's two tasks are taken by the same exit
+        "workshop-intake": ["workshop-assistant", "workshop-front-desk"], "review": "workshop-technician",
+        "urgent": "workshop-manager"})
     pat = "Customer/" + hub.records.search("Customer", limit=1)[0]["id"]
     run = hub.engine.run(hub.engine.start(jo, "one-way", record=pat)["id"])
     step = hub.workflow("one-way")[0].step("gather")
@@ -8901,7 +8923,6 @@ PICK_BILLER = '''id = "pick-biller"
 title = "Pick a biller"
 record = "Customer"
 [trigger]
-starters = ["workshop-front-desk"]
 [start]
 to = "choose"
 [[state]]
@@ -8910,7 +8931,6 @@ id = "choose"
 id = "pick"
 kind = "task"
 title = "Pick who bills it"
-role = "workshop-front-desk"
 [[state.work.fields]]
 name = "biller"
 label = "Who bills it"
@@ -8928,7 +8948,6 @@ id = "bill"
 id = "send"
 kind = "task"
 title = "Send the claim"
-role = "workshop-billing"
 skill = "workshop-claim-submit"
 PEOPLE
 assign_to = "{{pick.biller}}"
@@ -8949,6 +8968,7 @@ def _biller_dialog(hub, flow: str, wid: str) -> tuple[str, str, dict]:
     from nova.web.server import App
     jo, rana = M(hub, "jo"), M(hub, "rana")
     hub.approve_workflow(rana, wid, hub.propose_workflow(jo, flow, wid)["version"])
+    set_lists(hub, wid, start=["workshop-front-desk"], work={"choose": "workshop-front-desk", "bill": "workshop-billing"})
     pat = "Customer/" + hub.records.search("Customer", limit=1)[0]["id"]
     run = hub.engine.run(hub.engine.start(jo, wid, record=pat)["id"])
     iid = item_for(hub, run, "pick")
@@ -9032,7 +9052,6 @@ JOB_SHEET = """id = "job-sheet"
 title = "Send the job sheet"
 record = "Job"
 [trigger]
-starters = ["workshop-technician"]
 [start]
 to = "sent"
 label = "Sent the sheet"
@@ -9170,7 +9189,6 @@ title = "Check the job"
 record = "Job"
 cancel_by = ["workshop-technician"]
 [trigger]
-starters = ["workshop-assistant", "workshop-technician"]
 [start]
 to = "open"
 [[edge]]
@@ -9185,7 +9203,6 @@ id = "open"
 id = "check"
 title = "Check the job"
 kind = "task"
-role = "workshop-technician"
 [[state.work.fields]]
 name = "ok"
 type = "boolean"
@@ -9213,8 +9230,7 @@ def test_on_cancel_actions_run_in_the_cancel_and_cancel_by_gives_cancelling_to_t
     lists roles: once a step for one of them is claimed, only someone holding that role, or a policy owner, may
     cancel the run; until then, whoever started it or a policy owner (``Engine.cancel_refusal``, in words)."""
     from nova.workflows import DefinitionError, parse
-    for bad, says in ((JOB_CHECK.replace('cancel_by = ["workshop-technician"]', 'cancel_by = ["workshop-assistant"]'), "no step"),
-                      (JOB_CHECK.replace('action = "message.send"\nwhen', 'when'), "name the action"),
+    for bad, says in ((JOB_CHECK.replace('action = "message.send"\nwhen', 'when'), "name the action"),
                       (JOB_CHECK.replace('id = "fails"', 'id = "check"'), "not a step's id")):
         with pytest.raises(DefinitionError) as exc:
             parse(bad)
@@ -9223,6 +9239,7 @@ def test_on_cancel_actions_run_in_the_cancel_and_cancel_by_gives_cancelling_to_t
     rana, amara, liam, noor = M(hub, "rana"), M(hub, "amara"), M(hub, "liam"), M(hub, "noor")
     w = hub.propose_workflow(rana, JOB_CHECK, "checks")
     hub.approve_workflow(amara, "job-check", w["version"])
+    set_lists(hub, "job-check", start=["workshop-assistant", "workshop-technician"], work={"open": "workshop-technician"})
     ref = f"Job/{hub.create_record(amara, 'Job', {'title': 'Fix the autoclave'})['id']}"
     first = hub.engine.start(noor, "job-check", record=ref)
     assert hub.engine.cancel_refusal(liam, first) == "only whoever started it or a policy owner may cancel a run"
@@ -9337,7 +9354,6 @@ title = "Spawn"
 record = "Visit"
 summary = "A test: a visit asks for a referral of its own."
 [trigger]
-starters = ["workshop-front-desk"]
 [start]
 to = "finished"
 [[edge]]
@@ -9366,6 +9382,7 @@ urgency = "routine"
 '''
     out = hub.propose_workflow(jo, src, "test sub-records")
     hub.approve_workflow(M(hub, "rana"), "spawn", out["version"])
+    set_lists(hub, "spawn", start=["workshop-front-desk"])
     importer = {"id": "import", "kind": "automation", "name": "Import", "status": "active"}  # a visit already done
     visit = hub.create_record(importer, "Visit", {
         "status": "finished", "subject": {"reference": pat}, "plannedStartDate": "2026-11-20T10:00"})
@@ -9400,7 +9417,7 @@ def test_a_person_makes_a_record_only_in_its_initial_state_or_one_its_lifecycle_
 _TIMED = '''
 id = "Slot"
 label = "Slot"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "status"
 type = "choice"
@@ -9595,7 +9612,6 @@ SIGNED_FLOW = JOB_FLOW_HEAD + """[[state.work]]
 id = "approve"
 title = "Approve the job"
 kind = "task"
-role = "workshop-technician"
 context = ["record:workshop-service"]
 [[state.work.fields]]
 name = "note"
@@ -9618,6 +9634,7 @@ def test_a_step_whose_move_is_signed_is_refused_on_its_item_and_done_by_the_sign
     rana, amara = M(hub, "rana"), M(hub, "amara")
     w = hub.propose_workflow(rana, SIGNED_FLOW, "signed approval")
     hub.approve_workflow(amara, "job-flow", w["version"])
+    set_lists(hub, "job-flow", work={**JOB_WORK, "filed": "workshop-technician"})
     p = hub.propose("type", rana, JOB.format(top='workflow = { id = "job-flow", when = "record.status == \'open\'" }'),
                     "walked")
     hub.approve(amara, "type", "Job", p["version"])
@@ -9644,7 +9661,6 @@ OWN_WORK = """id = "own-reading"
 title = "Read the policy"
 record = "Customer"
 [trigger]
-starters = ["workshop-front-desk"]
 [[input]]
 name = "who"
 required = true
@@ -9670,30 +9686,17 @@ id = "read"
 
 
 def test_a_task_with_no_role_is_its_one_persons_own_work_and_nobody_else_does_it(hub):
-    """Rule: a task with ``assign_to`` and no ``role`` is that one person's own work (``workflows.parse``,
-    ``Engine._route``, ``Engine.eligibility``, ``Engine.may_reassign``): it goes to them when they are an active
-    person; nobody else takes it, does it or is given it, and no agent ever does; it has no ``escalate_to`` or
-    ``people_role``. A task with neither a role nor ``assign_to``, and a gate with no role, are refused as before. When
-    the one it names is not an active person here (an agent, say), it is raised, never left to wait unseen
+    """Rule: a task with ``assign_to`` whose exits list no group of their own is that one person's own work
+    (``Hub.work_takers``, ``Engine._route``, ``Engine.eligibility``, ``Engine.may_reassign``): it goes to them when
+    they are an active person; nobody else takes it, does it or is given it, and no agent ever does. When the one it
+    names is not an active person here (an agent, say), it is raised, never left to wait unseen
     (``Engine._nobody_holds``)."""
     from nova import workflows as wfmod
-    from nova.workflows import DefinitionError
     assert not wfmod.parse(OWN_WORK).step("read").role
-    for bad, says in ((OWN_WORK.replace('assign_to = "{{input.who}}"\n', ""), "say which role does this step"),
-                      (OWN_WORK.replace('assign_to = "{{input.who}}"\n',
-                                        'assign_to = "{{input.who}}"\ndue = "2d"\nescalate_to = "workshop-manager"\n'),
-                       "no escalate_to or people_role"),
-                      (OWN_WORK.replace('assign_to = "{{input.who}}"\n',
-                                        'assign_to = "{{input.who}}"\npeople_role = "workshop-assistant"\n'),
-                       "no escalate_to or people_role"),
-                      (OWN_WORK.replace('kind = "task"', 'kind = "gate"\nsigner = "person"\nmeaning = "I read it"'),
-                       "say which role does this step")):
-        with pytest.raises(DefinitionError) as exc:
-            wfmod.parse(bad)
-        assert any(says in p for p in exc.value.problems), (says, exc.value.problems)
     jo, rana, noor = M(hub, "jo"), M(hub, "rana"), M(hub, "noor")
     w = hub.propose_workflow(jo, OWN_WORK, "own reading")
     hub.approve_workflow(rana, "own-reading", w["version"])
+    set_lists(hub, "own-reading", start=["workshop-front-desk"])
     run = hub.engine.start(jo, "own-reading", record=_customer(hub), inputs={"who": "noor"})
     item = hub.engine.item(item_for(hub, hub.engine.run(run["id"]), "read"))
     assert item["assignee"] == "noor" and not item["role"]
@@ -9718,7 +9721,6 @@ NAMED_WORK = """id = "named-sort"
 title = "Sort what comes in"
 record = "Customer"
 [trigger]
-starters = ["workshop-front-desk"]
 [[input]]
 name = "who"
 required = true
@@ -9730,7 +9732,6 @@ id = "asked"
 id = "sort"
 title = "Sort it"
 kind = "task"
-role = "workshop-service-assistant"
 skill = "workshop-reading-triage"
 assign_to = "{{input.who}}"
 context = ["input"]
@@ -9743,13 +9744,14 @@ id = "sorted"
 """
 
 
-def _named(hub, who, source=NAMED_WORK):
-    """The run of ``source`` (made and approved the first time) started to give its first step to ``who`` by
-    ``assign_to``, and that step's item."""
+def _named(hub, who, source=NAMED_WORK, group="workshop-service-assistant"):
+    """The run of ``source`` (made and approved the first time, its work waiting for ``group``) started to give its
+    first step to ``who`` by ``assign_to``, and that step's item."""
     wid = source.split('"')[1]
     if not hub.db.workflows.find_one({"id": wid}):
         w = hub.propose_workflow(M(hub, "jo"), source, "named work")
         hub.approve_workflow(M(hub, "rana"), wid, w["version"])
+        set_lists(hub, wid, start=["workshop-front-desk"], work={"asked": group})
     run = hub.engine.start(M(hub, "jo"), wid, record=_customer(hub), inputs={"who": who})
     return run, hub.engine.item(item_for(hub, hub.engine.run(run["id"]), "sort"))
 
@@ -9805,7 +9807,7 @@ def test_a_persons_only_step_refuses_the_agent_assign_to_names(hub):
     assert not [i for i in hub.engine.inbox(M(hub, "service-admin-agent")) if i["run_id"] == run["id"]]
     assert hub.db.events.find_one({"action": "item.unstaffed", "subject": f"item:{item['id']}"})  # raised: no person
     signed = NAMED_WORK.replace('id = "named-sort"', 'id = "named-signed"').replace(
-        'kind = "task"\nrole', 'kind = "gate"\nsigner = "person"\nmeaning = "I sorted it"\nrole').replace(
+        'kind = "task"\n', 'kind = "gate"\nsigner = "person"\nmeaning = "I sorted it"\n').replace(
         'skill = "workshop-reading-triage"\n', "").replace('[[state]]\nid = "sorted"', '[[edge]]\nid = "back"\nfrom = "asked"\nto = "asked"\n'
                                               '[[state]]\nid = "sorted"')
     assert not hub.engine.agents_could(parse(signed).step("sort"))
@@ -9817,9 +9819,8 @@ def test_a_persons_only_step_refuses_the_agent_assign_to_names(hub):
 def test_a_person_named_by_assign_to_still_has_the_work(hub):
     """Rule: ``assign_to`` naming a person who holds the role gives them the work, as before: others who hold the
     role do not take it in their place."""
-    src = NAMED_WORK.replace('id = "named-sort"', 'id = "named-person"').replace(
-        'role = "workshop-service-assistant"', 'role = "workshop-technician"')
-    run, item = _named(hub, "amara", src)
+    src = NAMED_WORK.replace('id = "named-sort"', 'id = "named-person"')
+    run, item = _named(hub, "amara", src, "workshop-technician")
     assert item["assignee"] == "amara" and item["role"] == "workshop-technician"
     assert hub.engine.eligibility(M(hub, "amara"), item)[0]
     assert hub.engine.eligibility(M(hub, "liam"), item) == (False, "it is assigned to someone else")
@@ -9836,6 +9837,7 @@ def test_one_persons_own_work_is_listed_to_them_alone_and_late_is_in_their_urgen
     jo, rana = M(hub, "jo"), M(hub, "rana")
     w = hub.propose_workflow(jo, OWN_WORK, "own reading")
     hub.approve_workflow(rana, "own-reading", w["version"])
+    set_lists(hub, "own-reading", start=["workshop-front-desk"])
     run = hub.engine.start(jo, "own-reading", record=_customer(hub), inputs={"who": "noor"})
     iid = item_for(hub, hub.engine.run(run["id"]), "read")
     hub.db.items.set(iid, {"due_at": "2020-01-01T00:00:00Z"})   # past its time
@@ -9901,9 +9903,10 @@ def test_a_signature_on_a_record_starts_the_workflows_that_listen_and_may_make_i
     rana, amara = M(hub, "rana"), M(hub, "amara")
     for src in (JOB_SIGNED, JOB_SIGNED.replace('id = "job-signed"', 'id = "job-by-hand"').replace(
             '[trigger]\nevent = "record.signed:Job"\nwhen = "event.meaning == \'Approved\' and event.by != \'\'"',
-            '[trigger]\nstarters = ["workshop-technician"]')):
+            '[trigger]')):
         w = hub.propose_workflow(rana, src, "signed")
         hub.approve_workflow(amara, src.split('"')[1], w["version"])
+    set_lists(hub, "job-by-hand", start=["workshop-technician"])   # started by hand, not by a signature
     ref = f"Job/{hub.create_record(amara, 'Job', {'title': 'Fix the autoclave'})['id']}"
     hub.move_record(amara, ref, "doing")
     hub.move_record(amara, ref, "done", {"outcome": "New seal fitted"})
@@ -9932,7 +9935,7 @@ def test_a_type_declares_the_links_people_make_by_hand_and_the_hub_refuses_any_o
     rel the type does not declare, a target of a type the link does not allow, a second one of a single link, and
     a field's own rel; hand links survive the record's saves (which rebuild its field links)."""
     from nova import schema
-    head = 'id = "X"\nlabel = "X"\ndata_class = "workshop-service"\n[[field]]\nname = "who"\ntype = "reference"\ntarget = ["Customer"]\n'
+    head = 'id = "X"\nlabel = "X"\nscheme = "workshop-service"\n[[field]]\nname = "who"\ntype = "reference"\ntarget = ["Customer"]\n'
     with pytest.raises(schema.DefinitionError, match="name this one apart"):
         schema.parse(head + '[[link]]\nrel = "who"\nto = ["Customer"]\n')
     with pytest.raises(schema.DefinitionError, match="colour"):
@@ -10025,7 +10028,7 @@ def test_a_started_record_of_a_type_the_member_may_not_read_is_never_named_or_li
     from tests.test_workshop_records import _flagged_review
     rana = M(hub, "rana")
     hub.add_member(rana, {"id": "locum", "name": "Dr. Locum", "roles": []})
-    hub.authz.write([("data_class:workshop-service", "reader", "member:locum")])
+    hub.authz.write([("scheme:workshop-service", "viewer", "member:locum")])
     locum = M(hub, "locum")
     assert hub.may_read(locum, "Reading") and not hub.may_read(locum, "Visit")
     _, ref = _flagged_review(hub, "book-visit")
@@ -10113,7 +10116,7 @@ def test_every_run_is_written_with_every_field_a_run_has(worked):
 
 
 MEMO = """id = "Memo"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 {top}
 [[field]]
 name = "title"
@@ -10135,7 +10138,6 @@ MEMO_READ = """id = "memo-read"
 title = "{title}"
 record = "Memo"
 [trigger]
-starters = ["workshop-technician"]
 [start]
 to = "unread"
 [[state]]
@@ -10144,7 +10146,6 @@ id = "unread"
 id = "read"
 title = "Read the memo"
 kind = "task"
-role = "workshop-technician"
 [[state.work.fields]]
 name = "read"
 type = "boolean"
@@ -10167,6 +10168,7 @@ def test_a_run_that_never_moved_its_record_starts_nothing_when_it_ends_whatever_
     hub.approve(amara, "type", "Memo", p["version"])
     w = hub.propose_workflow(rana, MEMO_READ.format(title="Read a memo"), "memos")
     hub.approve_workflow(amara, "memo-read", w["version"])
+    set_lists(hub, "memo-read", work={"unread": "workshop-technician"})
     p = hub.propose("type", rana, MEMO.format(top='workflow = { id = "memo-read", when = "record.status == \'open\'" }'),
                     "walked")
     hub.approve(amara, "type", "Memo", p["version"])
@@ -10206,7 +10208,7 @@ def test_a_run_that_never_moved_its_record_starts_nothing_when_it_ends_whatever_
 def _widget(hub, extra=""):
     """A type of the hub's own, keyed WID unless ``extra`` says otherwise."""
     rana, amara = M(hub, "rana"), M(hub, "amara")
-    src = 'id = "Widget"\nlabel = "Widget"\ndata_class = "workshop-service"\n' + extra + '[[field]]\nname = "x"\n'
+    src = 'id = "Widget"\nlabel = "Widget"\nscheme = "workshop-service"\n' + extra + '[[field]]\nname = "x"\n'
     p = hub.propose("type", rana, src)
     hub.approve(amara, "type", "Widget", p["version"])
     return src
@@ -10282,12 +10284,12 @@ def test_a_type_keeps_its_key_and_no_other_type_takes_it_even_once_retired(hub):
     with pytest.raises(Invalid):
         hub.propose("type", rana, src.replace('label = "Widget"', 'label = "Gadget"\nkey = "GAD"'))
     with pytest.raises(Invalid) as e:  # another type, while this one is in use
-        hub.propose("type", rana, 'id = "Wodget"\nkey = "WID"\ndata_class = "workshop-service"\n')
+        hub.propose("type", rana, 'id = "Wodget"\nkey = "WID"\nscheme = "workshop-service"\n')
     assert any("already has the key 'WID'" in p for p in e.value.problems)
     hub.retire(amara, "type", "Widget")
     hub.approve_retirement(rana, "type", "Widget")
     with pytest.raises(Invalid) as e:  # and once it is retired: its records still carry the key
-        hub.propose("type", rana, 'id = "Wodget"\nkey = "WID"\ndata_class = "workshop-service"\n')
+        hub.propose("type", rana, 'id = "Wodget"\nkey = "WID"\nscheme = "workshop-service"\n')
     assert any("WID" in p for p in e.value.problems)
 
 
@@ -10297,7 +10299,7 @@ def test_a_type_key_and_the_organization_code_never_meet(hub):
     rana = M(hub, "rana")
     code = hub.organization_code()
     with pytest.raises(Invalid) as e:
-        hub.propose("type", rana, f'id = "Widget"\nkey = "{code}"\ndata_class = "workshop-service"\n')
+        hub.propose("type", rana, f'id = "Widget"\nkey = "{code}"\nscheme = "workshop-service"\n')
     assert any("the organization's code" in p for p in e.value.problems)
     with pytest.raises(Invalid):
         hub.set_organization(rana, {"code": "CUS"})
@@ -10335,9 +10337,9 @@ def test_a_key_names_one_record_and_only_to_who_may_read_it(hub):
     for nothing in ("WID-2", "WID-1x", "WID", "-1", "", "WID-1 OR 1", "W I D-1"):
         assert hub.find_key(amara, nothing) is None, nothing
     outsider = M(hub, "scheduling-agent")
-    assert not hub.can(outsider, "reader", "data_class:workshop-service")
+    assert not hub.can(outsider, "viewer", "scheme:workshop-service")
     assert hub.find_key(outsider, "WID-1") is None  # not told the record is there
-    p = hub.propose("type", rana, 'id = "Gadget"\nkey = "GAD"\ndata_class = "workshop-service"\n[[field]]\nname = "x"\n')
+    p = hub.propose("type", rana, 'id = "Gadget"\nkey = "GAD"\nscheme = "workshop-service"\n[[field]]\nname = "x"\n')
     hub.approve(amara, "type", "Gadget", p["version"])
     hub.convert_record(amara, ref, "Gadget", {"x": "1"})
     assert hub.find_key(amara, "WID-1") == {"key": "GAD-1", "ref": f"Gadget/{w['id']}", "was": "WID-1"}
@@ -10357,7 +10359,7 @@ def test_a_key_names_one_record_and_only_to_who_may_read_it(hub):
 
 CRATE = '''id = "Crate"
 key = "CRT"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "lines"
 type = "table"
@@ -10413,7 +10415,7 @@ def test_a_key_typed_in_a_reference_box_names_its_record_not_one_whose_words_hol
 LETTER = '''id = "Letter"
 label = "Letter"
 key = "LET"
-data_class = "workshop-service"
+scheme = "workshop-service"
 date = "sent_on"
 [number]
 field = "ref_no"
@@ -10486,7 +10488,7 @@ def test_a_number_is_given_once_by_the_write_that_numbers_it_and_never_changes(h
     with pytest.raises(Invalid, match="L-2026-001 is numbered by its date, which it keeps"):
         hub.update_record(amara, ref, {"sent_on": "2026-03-05"})
     assert hub.update_record(amara, ref, {"status": "void"})["ref_no"] == "L-2026-001"
-    p = hub.propose("type", M(hub, "rana"), 'id = "Note2"\nkey = "NTE"\ndata_class = "workshop-service"\n[[field]]\nname = "x"\n')
+    p = hub.propose("type", M(hub, "rana"), 'id = "Note2"\nkey = "NTE"\nscheme = "workshop-service"\n[[field]]\nname = "x"\n')
     hub.approve(amara, "type", "Note2", p["version"])
     with pytest.raises(Invalid, match="has a number of its own"):
         hub.convert_record(amara, ref, "Note2", {"x": "1"})
@@ -10530,7 +10532,7 @@ def test_numbers_in_a_series_have_no_gaps_and_each_year_starts_again(hub):
 
 
 # ----------------------------------------------------------------------------------- references that make a graph
-_KIT_HEAD = 'id = "Kit"\ndata_class = "products"\n[[field]]\nname = "code"\n'
+_KIT_HEAD = 'id = "Kit"\nscheme = "products"\n[[field]]\nname = "code"\n'
 
 
 @pytest.mark.parametrize("fields, words", [
@@ -10545,7 +10547,7 @@ _KIT_HEAD = 'id = "Kit"\ndata_class = "products"\n[[field]]\nname = "code"\n'
      'target = ["Document"]\nrel = "made-of"\ngraph = { down = "Has", up = "In" }\n', "its own type"),  # a column too
     ('[[field]]\nname = "x"\ntype = "object"\n[[field]]\nname = "up"\npath = "x.up"\ntype = "reference"\n'
      'target = ["Kit"]\nrel = "made-of"\ngraph = { down = "Has", up = "In" }\n', "a table's column"),
-    ('[[field]]\nname = "up"\ntype = "reference"\ntarget = ["Kit"]\nrel = "made-of"\ndata_class = "workshop-billing"\n'
+    ('[[field]]\nname = "up"\ntype = "reference"\ntarget = ["Kit"]\nrel = "made-of"\nscheme = "workshop-billing"\n'
      'graph = { down = "Has", up = "In" }\n', "is traced for whoever reads"),
     ('[[field]]\nname = "up"\ntype = "reference"\ntarget = ["Kit"]\nrel = "made-of"\n'
      'graph = { down = "Has", up = "In" }\n[[field]]\nname = "down"\ntype = "reference"\ntarget = ["Kit"]\n'
@@ -10743,7 +10745,7 @@ def test_a_module_needs_the_version_it_names_of_what_it_builds_on_and_an_upgrade
 # ------------------------------------------------------------------------------------- sign-off that holds
 POSTING = '''id = "Posting"
 key = "PST"
-data_class = "workshop-service"
+scheme = "workshop-service"
 reverses = "reversal_of"
 [[link]]
 rel = "see"
@@ -10860,7 +10862,7 @@ def test_a_final_record_is_corrected_by_one_record_that_reverses_it(hub):
 def test_an_upgrade_does_not_convert_a_final_record(hub):
     """Converting a record to another type (a pack upgrade merging two) rewrites it: a final record keeps its type."""
     _type(hub, POSTING, "Posting")
-    _type(hub, 'id = "Note3"\nkey = "NT3"\ndata_class = "workshop-service"\n[[field]]\nname = "memo"\n', "Note3")
+    _type(hub, 'id = "Note3"\nkey = "NT3"\nscheme = "workshop-service"\n[[field]]\nname = "memo"\n', "Note3")
     amara = M(hub, "amara")
     ref = _posted(hub, amara)
     with pytest.raises(Invalid, match="nothing changes it, so it keeps its type and is not converted"):
@@ -10868,10 +10870,10 @@ def test_an_upgrade_does_not_convert_a_final_record(hub):
     assert hub.read_record(amara, ref)["status"] == "posted"
 
 
-CHIT = 'id = "Chit"\nkey = "CHT"\ndata_class = "workshop-service"\n[[field]]\nname = "amount"\ntype = "number"\n'
+CHIT = 'id = "Chit"\nkey = "CHT"\nscheme = "workshop-service"\n[[field]]\nname = "amount"\ntype = "number"\n'
 FILE = '''id = "Packet"
 key = "PKT"
-data_class = "workshop-service"
+scheme = "workshop-service"
 covers = ["Entry"]
 [[field]]
 name = "title"
@@ -10902,7 +10904,7 @@ to = "filed"
 '''
 ENTRY = '''id = "Entry"
 key = "ENT"
-data_class = "workshop-service"
+scheme = "workshop-service"
 part_of = "packet"
 [[field]]
 name = "packet"
@@ -10988,7 +10990,7 @@ def test_a_pin_names_the_version_it_keeps_as_its_record_s_type_numbers_them(hub)
     the pin compares. A change that keeps the number is a change since. Where the reader may not read that field,
     or the type names none, it is the hub's count."""
     _type(hub, CHIT.replace('key = "CHT"\n', 'key = "CHT"\nversion = "edition"\n')
-          + '[[field]]\nname = "edition"\ntype = "number"\ndata_class = "workshop-billing"\n', "Chit")
+          + '[[field]]\nname = "edition"\ntype = "number"\nscheme = "workshop-billing"\n', "Chit")
     _type(hub, FILE.replace('covers = ["Entry"]\n', ''), "Packet")
     amara = M(hub, "amara")  # a technician: writes the chits, reads their billing class
     chit = f"Chit/{hub.create_record(HUB_ITSELF, 'Chit', {'amount': 10, 'edition': 3})['id']}"
@@ -11040,10 +11042,10 @@ def test_a_covered_part_is_not_added_or_changed_while_its_record_is_locked(hub):
         hub.update_record(HUB_ITSELF, line, {"amount": 7})
 
 
-ACCT = 'id = "Ledger2"\nkey = "LG2"\ndata_class = "workshop-service"\n[[field]]\nname = "name"\n'
+ACCT = 'id = "Ledger2"\nkey = "LG2"\nscheme = "workshop-service"\n[[field]]\nname = "name"\n'
 CLOSE = '''id = "Close"
 key = "CLS"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [closing]
 through = "through"
 states = ["closed"]
@@ -11073,7 +11075,7 @@ sign = "I reopen this period"
 '''
 TXN = '''id = "Txn"
 key = "TXN"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [period]
 closed_by = "Close"
 date = "on"
@@ -11164,7 +11166,7 @@ def test_a_period_and_its_close_are_declared_soundly(hub):
 # ------------------------------------------------------------------ exact numbers, tables and checks (phase C)
 BILL = '''id = "Bill"
 key = "BIL"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "memo"
 [[field]]
@@ -11375,8 +11377,8 @@ def test_a_field_asked_only_for_some_of_its_task_s_outcomes_is_required_and_take
     required one must be filled in; any other way, it is neither required nor taken, whatever was sent. Its outcomes
     are ways its task ends, or the workflow is refused; a model is told when it is asked and may send it as null."""
     from nova import fields as fieldmod, models, workflows as wfmod
-    text = ('id = "w"\ntitle = "W"\nrecord = "Customer"\n[trigger]\nstarters = ["x"]\n[start]\nto = "s"\n'
-            '[[state]]\nid = "s"\n[[state.work]]\nid = "a"\ntitle = "Call"\nkind = "task"\nrole = "r"\n'
+    text = ('id = "w"\ntitle = "W"\nrecord = "Customer"\n[trigger]\n[start]\nto = "s"\n'
+            '[[state]]\nid = "s"\n[[state.work]]\nid = "a"\ntitle = "Call"\nkind = "task"\n'
             '[[state.work.fields]]\nname = "on"\nlabel = "Reached on"\ntype = "date"\nrequired = true\n'
             'outcomes = ["reached"]\n'
             '[[edge]]\nid = "reached"\nfrom = "s"\nto = "t"\n[[edge]]\nid = "missed"\nfrom = "s"\nto = "t"\n'
@@ -11459,7 +11461,7 @@ def test_a_types_check_reads_fields_by_their_names_and_today(hub):
     """A check reads a field by its name wherever its path puts it, and ``today``."""
     _type(hub, '''id = "Promise"
 key = "PRM"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "due"
 type = "date"
@@ -11495,7 +11497,7 @@ def test_a_type_whose_check_only_a_workflow_meets_is_offered_to_nobody_by_hand(h
     src = '''id = "Handout"
 key = "HND"
 label = "Handout"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "customer"
 type = "reference"
@@ -11541,7 +11543,7 @@ message = "a handout names who it is for: the intake workflow makes it"
 
 DOSSIER = '''id = "Dossier"
 key = "DOS"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 [[field]]
 name = "title"
 [[field]]
@@ -11565,7 +11567,7 @@ message = "every review point is signed"
 '''
 POINT = '''id = "Point"
 key = "PNT"
-data_class = "workshop-service"
+scheme = "workshop-service"
 part_of = "dossier"
 [[field]]
 name = "dossier"
@@ -11629,7 +11631,7 @@ def test_a_moves_check_reads_only_parts_of_its_own_record(hub):
 
 NOTE = '''id = "Note"
 key = "NTE"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "about"
 type = "reference"
@@ -11788,6 +11790,7 @@ def test_a_task_that_would_make_a_refused_move_is_not_finished(hub):
     rana, amara = M(hub, "rana"), M(hub, "amara")
     hub.approve(amara, "type", "Job", hub.propose("type", rana, JOB_CHECKED.format(top=""), "jobs")["version"])
     hub.approve_workflow(amara, "job-flow", hub.propose_workflow(rana, JOB_FLOW, "jobs")["version"])
+    set_lists(hub, "job-flow", work=JOB_WORK)
     walked = JOB_CHECKED.format(top='workflow = { id = "job-flow", when = "record.status == \'open\'" }')
     hub.approve(amara, "type", "Job", hub.propose("type", rana, walked, "walked")["version"])
     assert hub.record_type("Job").transition("doing", "done")["check"][0]["message"] == "a job takes at most 8 hours"
@@ -11813,6 +11816,7 @@ def test_a_task_whose_move_requires_a_field_left_empty_is_not_finished(hub):
     loose = JOB_FLOW.replace('name = "outcome"\ntype = "text"\nrequired = true\n', 'name = "outcome"\ntype = "text"\n')
     assert loose != JOB_FLOW
     hub.approve_workflow(amara, "job-flow", hub.propose_workflow(rana, loose, "jobs")["version"])
+    set_lists(hub, "job-flow", work=JOB_WORK)
     walked = JOB.format(top='workflow = { id = "job-flow", when = "record.status == \'open\'" }')
     hub.approve(amara, "type", "Job", hub.propose("type", rana, walked, "walked")["version"])
     assert hub.record_type("Job").transition("doing", "done")["requires"] == ["outcome"]
@@ -11838,6 +11842,7 @@ def test_a_step_whose_answer_its_record_would_refuse_is_not_finished(hub):
     rana, amara = M(hub, "rana"), M(hub, "amara")
     hub.approve(amara, "type", "Job", hub.propose("type", rana, JOB.format(top=""), "jobs")["version"])
     hub.approve_workflow(amara, "job-flow", hub.propose_workflow(rana, JOB_FLOW, "jobs")["version"])
+    set_lists(hub, "job-flow", work=JOB_WORK)
     walked = JOB.format(top='workflow = { id = "job-flow", when = "record.status == \'open\'" }')
     hub.approve(amara, "type", "Job", hub.propose("type", rana, walked, "walked")["version"])
     ref, run = _job(hub)
@@ -11875,7 +11880,7 @@ def test_every_row_of_a_table_is_checked_rounded_and_its_reference_column_links(
 
 COUNTED_TALLY = '''id = "Tally"
 key = "TAL"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "lines"
 type = "table"
@@ -12073,6 +12078,7 @@ def _stamped_jobs(hub, flow=None):
     hub.approve(amara, "type", "Job", hub.propose("type", rana, STAMPED_JOB.format(top=""), "jobs")["version"])
     if flow:
         hub.approve_workflow(amara, "job-flow", hub.propose_workflow(rana, flow, "jobs")["version"])
+        set_lists(hub, "job-flow", work=JOB_WORK)
         walked = STAMPED_JOB.format(top='workflow = { id = "job-flow", when = "record.status == \'open\'" }')
         hub.approve(amara, "type", "Job", hub.propose("type", rana, walked, "walked")["version"])
 
@@ -12183,7 +12189,7 @@ def test_a_field_only_a_move_gives_is_asked_for_by_one_not_required_and_on_no_cr
                        "given only by the move that asks for it, not on the create form")):
         with pytest.raises(DefinitionError, match=says):
             schema.parse(bad)
-    rt = schema.parse('id = "Log"\ndata_class = "x"\n[[field]]\nname = "title"\n[[field]]\nname = "entries"\n'
+    rt = schema.parse('id = "Log"\nscheme = "x"\n[[field]]\nname = "title"\n[[field]]\nname = "entries"\n'
                       'type = "list"\nby = "workflow"\n[[field]]\nname = "entry"\npath = "entries.*"\n'
                       'type = "reference"\ntarget = ["Log"]\n')
     assert schema.written_by(rt, rt.field("entry")) == "workflow"
@@ -12192,7 +12198,7 @@ def test_a_field_only_a_move_gives_is_asked_for_by_one_not_required_and_on_no_cr
 
 # ------------------------------------------------------------------ unique over a reference
 TAG = """id = "Tag"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 unique = [["gauge", "side"]]
 [[field]]
 name = "gauge"
@@ -12227,7 +12233,7 @@ def test_unique_over_a_reference_compares_the_record_it_names_however_it_is_writ
 
 PARTY = '''id = "Party"
 abstract = true
-data_class = "workshop-service"
+scheme = "workshop-service"
 key = "PTY"
 unique = ["code"]
 [[field]]
@@ -12319,7 +12325,7 @@ def test_any_record_of_a_family_may_sit_under_any_other_and_none_under_itself_or
     """Under one abstract type whose parent field targets the whole family, every type under it may sit under any other
     (an Oak under an Oak, a Leaf under a Twig, to any depth), and a write that would put a record under itself or under
     anything below it, across the types, is refused in words (``Hub._check_record``)."""
-    top = ('id = "Growth"\nabstract = true\ndata_class = "workshop-service"\ntitle = "{name}"\nparent = "up"\n'
+    top = ('id = "Growth"\nabstract = true\nscheme = "workshop-service"\ntitle = "{name}"\nparent = "up"\n'
            '[[field]]\nname = "name"\nrequired = true\n[[field]]\nname = "up"\ntype = "reference"\n'
            'target = ["Growth"]\nrel = "up"\n')
     _in_force(hub, top)
@@ -12350,14 +12356,14 @@ def test_a_subtype_never_changes_what_is_its_parent_s(hub):
     a reference to a type not under the parent's target."""
     _in_force(hub, PARTY)
     head = 'id = "Person"\nextends = "Party"\n'
-    for bad, says in ((head + 'data_class = "workshop-demographics"\n', "data_class is Party's"),
+    for bad, says in ((head + 'scheme = "workshop-demographics"\n', "data_class is Party's"),
                       (head + '[[field]]\nname = "email"\ntype = "number"\n', "its type is Party's"),
                       (head + '[[field]]\nname = "name"\nrequired = false\n', "Party requires it"),
                       (head + '[[field]]\nname = "tier"\nchoices = ["gold", "platinum"]\n', "'platinum'"),
                       (head + '[[field]]\nname = "score"\nmax = 200\n', "max is 100 at Party"),
                       (head + '[[field]]\nname = "score"\nmin = -5\n', "min is 0 at Party")):
         assert any(says in p for p in _refused(hub, bad)), (says, _refused(hub, bad))
-    refs = 'id = "Note"\ndata_class = "workshop-service"\n[[field]]\nname = "about"\ntype = "reference"\ntarget = ["Party"]\n'
+    refs = 'id = "Note"\nscheme = "workshop-service"\n[[field]]\nname = "about"\ntype = "reference"\ntarget = ["Party"]\n'
     _in_force(hub, refs)
     _in_force(hub, PERSON)
     _in_force(hub, 'id = "Memo"\nextends = "Note"\n[[field]]\nname = "about"\ntarget = ["Person"]\n')  # under Party
@@ -12369,7 +12375,7 @@ def test_a_type_under_another_keeps_its_graph_and_its_bound_above(hub):
     """A graph (a reference to the type's own records, traced both ways) is inherited: a type under it points at the
     family's records, and the trace follows its records too. Its words are the parent's; a bound above, as min, is
     kept or raised."""
-    _in_force(hub, 'id = "Node"\ndata_class = "workshop-service"\n[[field]]\nname = "name"\n[[field]]\nname = "next"\n'
+    _in_force(hub, 'id = "Node"\nscheme = "workshop-service"\n[[field]]\nname = "name"\n[[field]]\nname = "next"\n'
                    'type = "reference"\ntarget = ["Node"]\nrel = "leads-to"\ngraph = { down = "Leads to", up = "Comes from" }\n'
                    '[[field]]\nname = "weight"\ntype = "number"\nabove = 0\n')
     leaf = _in_force(hub, 'id = "Leaf"\nextends = "Node"\n[[field]]\nname = "colour"\n')
@@ -12411,7 +12417,7 @@ def test_inheritance_has_no_loops(hub):
     problems = _refused(hub, PARTY.replace('abstract = true\n', 'abstract = true\nextends = "Person"\n'))
     assert any("Party would be under itself (Party → Person → Party)" in p for p in problems), problems
     assert any("would be under itself" in p for p in _refused(hub, 'id = "Loop"\nextends = "Loop"\n'))
-    _in_force(hub, 'id = "T0"\ndata_class = "workshop-service"\n')
+    _in_force(hub, 'id = "T0"\nscheme = "workshop-service"\n')
     for i in range(1, 8):
         _in_force(hub, f'id = "T{i}"\nextends = "T{i - 1}"\n')
     assert any("at most 8 types" in p for p in _refused(hub, 'id = "T8"\nextends = "T7"\n'))
@@ -12433,7 +12439,7 @@ def test_an_abstract_type_has_no_records_of_its_own(hub):
     person = hub.create_record(amara, "Person", {"name": "Ann", "email": "ann@example.org"})
     with pytest.raises(Invalid, match="abstract"):
         hub.convert_record(amara, f"Person/{person['id']}", "Party", {"name": "Ann"})
-    _in_force(hub, 'id = "Note"\ndata_class = "workshop-service"\n[[field]]\nname = "about"\ntype = "reference"\n'
+    _in_force(hub, 'id = "Note"\nscheme = "workshop-service"\n[[field]]\nname = "about"\ntype = "reference"\n'
                    'target = ["Party"]\n')
     note = hub.create_record(amara, "Note", {"about": f"Person/{person['id']}"})
     assert note["about"] == f"Person/{person['id']}"
@@ -12473,7 +12479,6 @@ id = "looking"
 id = "look"
 title = "Look at it"
 kind = "task"
-role = "workshop-technician"
 [[state.work.fields]]
 name = "seen"
 type = "text"
@@ -12493,6 +12498,7 @@ def test_naming_a_type_takes_in_every_type_under_it(hub):
     _in_force(hub, 'id = "Resident"\nextends = "Customer"\n[[field]]\nname = "farm"\nlabel = "Farm"\n')
     p = hub.propose_workflow(M(hub, "jo"), SALE_LOOK, "look at each sale")
     hub.approve_workflow(M(hub, "rana"), "sale-look", p["version"])
+    set_lists(hub, "sale-look", work={"looking": "workshop-technician"})
     p1, p2 = _customers(hub)
     res = hub.create_record(M(hub, "jo"), "Resident", {"name": [{"given": ["Ida"], "family": "Roy"}],
                                                        "birthDate": "1970-02-03", "farm": "North 40"})
@@ -12531,8 +12537,7 @@ def test_naming_a_type_takes_in_every_type_under_it(hub):
     found = mcp.call_tool(hub, "organization", amara, "search_sale", {"text": "refund"})["structuredContent"]["records"]
     assert [r["ref"] for r in found] == [rref]
     # a workflow about an abstract type works on its family's records; it makes none
-    makes = SALE_LOOK.replace('record = "Sale"', 'record = "Party"').replace('event = "record.created:Sale"',
-                                                                         'starters = ["workshop-front-desk"]')
+    makes = SALE_LOOK.replace('record = "Sale"', 'record = "Party"').replace('event = "record.created:Sale"\n', "")
     assert hub.check_workflow(makes).record == "Party"
     from nova.workflows import DefinitionError
     with pytest.raises(DefinitionError) as exc:
@@ -12613,7 +12618,7 @@ def test_a_record_moved_within_its_family_keeps_its_key_and_number(hub):
     nxt = hub.create_record(amara, "Person", {"name": "Bob", "email": "bob@example.org"})
     assert (nxt["meta"]["key"], nxt["ref_no"]) == ("PTY-2", "P-002"), "nothing given twice, nothing skipped"
     # out of the family, a numbered record keeps its type
-    _in_force(hub, 'id = "Contact"\ndata_class = "workshop-service"\n[[field]]\nname = "name"\n')
+    _in_force(hub, 'id = "Contact"\nscheme = "workshop-service"\n[[field]]\nname = "name"\n')
     with pytest.raises(Invalid, match="has a number of its own"):
         hub.convert_record(amara, f"Person/{nxt['id']}", "Contact", {"name": "Bob"})
 
@@ -12621,7 +12626,7 @@ def test_a_record_moved_within_its_family_keeps_its_key_and_number(hub):
 VOUCHER = '''id = "Voucher"
 label = "Voucher"
 key = "VCH"
-data_class = "workshop-service"
+scheme = "workshop-service"
 date = "on"
 [number]
 field = "no"
@@ -12722,7 +12727,7 @@ def test_records_of_a_type_made_abstract_stay_and_change_only_by_moving_under_it
     """A type with records may become abstract: its records stay, are read and found as before, and change only
     by moving each to a type under it, keeping its key. The approval note counts them."""
     amara = M(hub, "amara")
-    account = 'id = "Account"\ndata_class = "workshop-service"\nkey = "ACC"\n[[field]]\nname = "name"\n'
+    account = 'id = "Account"\nscheme = "workshop-service"\nkey = "ACC"\n[[field]]\nname = "name"\n'
     _in_force(hub, account)
     old = hub.create_record(amara, "Account", {"name": "Old one"})
     p = hub.propose("type", M(hub, "rana"), account.replace('key = "ACC"\n', 'key = "ACC"\nabstract = true\n'))
@@ -12767,7 +12772,7 @@ def test_the_runtime_is_the_standard_library_pymongo_and_pypdf():
 
 FILED_LETTER = """id = "Letter"
 key = "LTX"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 [[field]]
 name = "subject"
 [[field]]
@@ -12822,7 +12827,6 @@ LOOK = """id = "letter-look"
 title = "Look at a letter"
 record = "Letter"
 [trigger]
-starters = ["workshop-front-desk"]
 [start]
 to = "looking"
 [[state]]
@@ -12831,7 +12835,6 @@ id = "looking"
 id = "look"
 title = "Look at the letter"
 kind = "task"
-role = "workshop-scheduler"
 skill = "workshop-slot-proposal"
 context = ["record:workshop-visits", "file:file", "provider:free-slots"]
 [[edge]]
@@ -12850,6 +12853,7 @@ def test_a_picture_is_shown_only_to_the_vision_model_the_agent_s_profile_names(h
     _filed_letters(hub)
     jo, rana, amara, agent = M(hub, "jo"), M(hub, "rana"), M(hub, "amara"), "scheduling-agent"
     hub.approve_workflow(rana, "letter-look", hub.propose_workflow(jo, LOOK, "a look")["version"])
+    set_lists(hub, "letter-look", start=["workshop-front-desk"], work={"looking": "workshop-scheduler"})
     photo = hub.add_file(jo, "Letter", PNG_BYTES, "letter.png", "image/png")
     ref = "Letter/" + hub.create_record(jo, "Letter", {"subject": "Referral", "file": photo})["id"]
     asked = []
@@ -12908,6 +12912,7 @@ def test_a_hosted_model_answers_only_for_an_agent_the_pack_lists_is_given_no_fil
     monkeypatch.setattr(hub.pack, "models", HOSTED)
     jo, rana, amara, agent = M(hub, "jo"), M(hub, "rana"), M(hub, "amara"), "scheduling-agent"
     hub.approve_workflow(rana, "letter-look", hub.propose_workflow(jo, LOOK, "a look")["version"])
+    set_lists(hub, "letter-look", start=["workshop-front-desk"], work={"looking": "workshop-scheduler"})
     words = b"Dear Amara, please see Mr. Zebrafinch."
     blob = hub.add_file(jo, "Letter", words, "letter.txt", "text/plain")
     ref = "Letter/" + hub.create_record(jo, "Letter", {"subject": "Referral", "file": blob})["id"]
@@ -13059,6 +13064,7 @@ def test_work_sent_off_the_premises_goes_to_people_when_the_track_cannot_say_so(
     monkeypatch.setattr(hub.pack, "models", HOSTED)
     jo, rana, amara, agent = M(hub, "jo"), M(hub, "rana"), M(hub, "amara"), "scheduling-agent"
     hub.approve_workflow(rana, "letter-look", hub.propose_workflow(jo, LOOK, "a look")["version"])
+    set_lists(hub, "letter-look", start=["workshop-front-desk"], work={"looking": "workshop-scheduler"})
     pdf = hub.add_file(jo, "Letter", PDF_BYTES, "letter.pdf", "application/pdf")
     ref = "Letter/" + hub.create_record(jo, "Letter", {"subject": "Referral", "file": pdf})["id"]
 
@@ -13144,6 +13150,7 @@ def test_a_picture_is_read_first_by_the_reading_model_and_the_step_answered_from
     _filed_letters(hub)
     jo, rana, amara, agent = M(hub, "jo"), M(hub, "rana"), M(hub, "amara"), "scheduling-agent"
     hub.approve_workflow(rana, "letter-look", hub.propose_workflow(jo, LOOK, "a look")["version"])
+    set_lists(hub, "letter-look", start=["workshop-front-desk"], work={"looking": "workshop-scheduler"})
     hub.approve(amara, "skill", "workshop-slot-proposal",
                 hub.propose("skill", rana, edited(hub.skill("workshop-slot-proposal").source, lambda d: d.update(
                     output=[*d["output"], *READS["output"]], reading=READS["reading"])))["version"])
@@ -13341,14 +13348,14 @@ def test_the_mcp_search_takes_about_only_for_a_type_that_is_about_another_record
 # ------------------------------------------------------------------ records come in from a file
 
 IMP_BOOK = '''id = "Book"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{name}"
 [[field]]
 name = "name"
 required = true
 '''
 IMP_ACCT = '''id = "Acct"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{code} {name}"
 unique = [["book", "code"]]
 [[field]]
@@ -13367,7 +13374,7 @@ name = "active"
 type = "boolean"
 '''
 IMP_VOUCHER = '''id = "Voucher"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{ref}"
 unique = [["book", "ref"]]
 [[field]]
@@ -13550,7 +13557,7 @@ def test_an_import_with_a_failing_row_writes_nothing(hub, monkeypatch, tmp_path,
 
 
 SENT_MEMO = '''id = "Memo"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 title = "{subject}"
 {top}
 [[field]]
@@ -13585,7 +13592,6 @@ tone = "active"
 id = "write"
 title = "Write the memo"
 kind = "task"
-role = "workshop-technician"
 [[state.work.fields]]
 name = "body"
 type = "text"
@@ -13623,7 +13629,6 @@ tone = "attention"
 id = "answer"
 title = "Say what became of it"
 kind = "task"
-role = "workshop-technician"
 [[state.work.fields]]
 name = "how"
 type = "text"
@@ -13652,6 +13657,7 @@ def test_an_edge_automation_that_fails_lands_the_record_where_on_fail_says_and_t
     _type(hub, SENT_MEMO.replace("{top}", ""), "Memo")
     w = hub.propose_workflow(rana, MEMO_SEND, "memo")
     hub.approve_workflow(amara, "memo-send", w["version"])
+    set_lists(hub, "memo-send", work={"draft": "workshop-technician", "unsent": "workshop-technician"})
     _type(hub, SENT_MEMO.replace("{top}", 'workflow = { id = "memo-send", when = "record.status in [\'draft\', \'unsent\']" }'),
           "Memo")
     wf = hub.workflow("memo-send")[0]
@@ -13723,7 +13729,7 @@ def test_a_message_goes_to_the_address_a_field_in_a_list_holds(hub):
 # (``workflow = { id, from = "client.workflow" }``), and the abstract engagement type under which audits and reviews sit.
 CLIENT = """id = "Client"
 label = "Client"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{name}"
 [[field]]
 name = "name"
@@ -13741,7 +13747,7 @@ choices = {choices}
 ENGAGEMENT = """id = "Engagement"
 label = "Engagement"
 abstract = true
-data_class = "workshop-service"
+scheme = "workshop-service"
 key = { from = "client.code" }
 title = "{title}"
 {top}
@@ -13776,7 +13782,6 @@ ENGAGEMENT_SIMPLE = """id = "engagement-simple"
 title = "Simple engagement"
 record = "Engagement"
 [trigger]
-starters = ["workshop-technician"]
 [start]
 to = "todo"
 
@@ -13788,7 +13793,6 @@ tone = "waiting"
 id = "begin"
 title = "Begin the work"
 kind = "task"
-role = "workshop-technician"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -13805,7 +13809,6 @@ tone = "active"
 id = "finish"
 title = "Finish the work"
 kind = "task"
-role = "workshop-technician"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -13838,7 +13841,6 @@ tone = "attention"
 id = "check"
 title = "Review the work"
 kind = "task"
-role = "workshop-technician"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -13934,7 +13936,7 @@ def test_writing_a_code_claims_it_at_once_so_no_type_takes_it_and_a_changed_one_
     amara, web, ops = _keyed(hub)
     assert hub.type_keys()["WEB"] == "" and hub.db.counters.get("key:WEB")["n"] == 0
     with pytest.raises(Invalid) as e:
-        _in_force(hub, 'id = "Webpage"\nlabel = "Webpage"\nkey = "WEB"\ndata_class = "workshop-service"\n'
+        _in_force(hub, 'id = "Webpage"\nlabel = "Webpage"\nkey = "WEB"\nscheme = "workshop-service"\n'
                        '[[field]]\nname = "title"\n')
     assert any("key: WEB is the code of the client Acme, which starts the keys of the records it scopes (WEB-1)" in p
                for p in e.value.problems), e.value.problems
@@ -14043,7 +14045,7 @@ def test_a_type_is_keyed_from_a_reference_it_requires_and_a_field_marked_as_the_
     from nova.workflows import DefinitionError
     from nova import schema
     _in_force(hub, CLIENT_CODED)
-    head = 'id = "Job"\ndata_class = "workshop-service"\n'
+    head = 'id = "Job"\nscheme = "workshop-service"\n'
     ref = '[[field]]\nname = "client"\ntype = "reference"\ntarget = "Client"\nrequired = true\n'
     cases = [
         (head + 'key = { from = "client" }\n' + ref, "key.from: name a reference field of this type and, after a dot, "
@@ -14065,7 +14067,7 @@ def test_a_type_is_keyed_from_a_reference_it_requires_and_a_field_marked_as_the_
         with pytest.raises(DefinitionError) as e:
             schema.parse(src, hub)
         assert any(why in p for p in e.value.problems), (why, e.value.problems)
-    _in_force(hub, 'id = "Plain"\ndata_class = "workshop-service"\n[[field]]\nname = "code"\nrequired = true\n')
+    _in_force(hub, 'id = "Plain"\nscheme = "workshop-service"\n[[field]]\nname = "code"\nrequired = true\n')
     with pytest.raises(Invalid) as e:
         _in_force(hub, head.replace("Job", "Task2") + 'key = { from = "client.title" }\n' + ref.replace("Client", "Plain"))
     assert any("has no field 'title'" in p for p in e.value.problems), e.value.problems
@@ -14073,11 +14075,11 @@ def test_a_type_is_keyed_from_a_reference_it_requires_and_a_field_marked_as_the_
         _in_force(hub, head.replace("Job", "Task3") + 'key = { from = "client.code" }\n' + ref.replace("Client", "Plain"))
     assert any("Plain's code is not marked \"key_code\": true" in p for p in e.value.problems), e.value.problems
     for bad in ('type = "number"\nrequired = true\n', 'required = false\n', 'list = true\nrequired = true\n'):
-        src = 'id = "X"\ndata_class = "x"\n[[field]]\nname = "c"\nkey_code = true\n' + bad
+        src = 'id = "X"\nscheme = "x"\n[[field]]\nname = "c"\nkey_code = true\n' + bad
         with pytest.raises(DefinitionError, match="key_code is for a required string field of one value"):
             schema.parse(src)
     with pytest.raises(DefinitionError, match="field d: key_code: c is the code already; a type has one"):
-        schema.parse('id = "X"\ndata_class = "x"\n[[field]]\nname = "c"\nrequired = true\nkey_code = true\n'
+        schema.parse('id = "X"\nscheme = "x"\n[[field]]\nname = "c"\nrequired = true\nkey_code = true\n'
                      '[[field]]\nname = "d"\nrequired = true\nkey_code = true\n')
 
 
@@ -14117,7 +14119,9 @@ def _put(hub, kind, src, note="engagements"):
     try:
         if kind == "workflow":
             wid = src.split('"')[1]
-            return hub.approve_workflow(amara, wid, hub.propose_workflow(rana, src, note)["version"])
+            done = hub.approve_workflow(amara, wid, hub.propose_workflow(rana, src, note)["version"])
+            set_lists(hub, wid, work={s: "workshop-technician" for s in ("todo", "doing", "review")})   # technicians do it
+            return done
         return _in_force(hub, src, note)
     except Invalid as exc:
         raise AssertionError(f"{exc}: {exc.problems}") from None
@@ -14178,7 +14182,7 @@ def test_a_workflow_about_an_abstract_type_walks_the_types_under_it(hub):
     ref = _audit(hub, "Year end", _client(hub, "Acme"))
     assert _running(hub, ref) == "engagement-simple"
     assert _moves_of(hub, ref) == {"doing", "done"}
-    event = ENGAGEMENT_SIMPLE.replace('[trigger]\nstarters = ["workshop-technician"]', '[trigger]\nevent = "record.created:Engagement"')
+    event = ENGAGEMENT_SIMPLE.replace('[trigger]\n', '[trigger]\nevent = "record.created:Engagement"\n', 1)
     hub.approve_workflow(amara, "engagement-simple", hub.propose_workflow(rana, event, "starts itself")["version"])
     assert hub.record_workflow(audit) is None  # it starts itself on the records of the abstract type: not the type's
 
@@ -14628,7 +14632,7 @@ def test_a_type_keeps_how_its_records_are_keyed_whichever_of_its_records_shows_i
     _in_force(hub, CLIENT_CODED)
     amara = M(hub, "amara")
     web = f"Client/{hub.create_record(amara, 'Client', {'name': 'Acme', 'code': 'WEB'})['id']}"
-    own = 'id = "Job"\ndata_class = "workshop-service"\nkey = "JOB"\n[[field]]\nname = "title"\n' \
+    own = 'id = "Job"\nscheme = "workshop-service"\nkey = "JOB"\n[[field]]\nname = "title"\n' \
           '[[field]]\nname = "client"\ntype = "reference"\ntarget = "Client"\n'
     _in_force(hub, own)
     none = hub.create_record(amara, "Job", {"title": "Loose"})
@@ -14745,7 +14749,7 @@ def keep_notes(hub):
     import notes
     snapshot_onto(hub, "mentions:notes", notes.build, modules=["dms"])
     hub._live = Live(hub)
-    hub.authz.write([("role:document-author", "assignee", member_ref("scribe-agent"))])
+    hub.authz.write([("group:document-author", "member", member_ref("scribe-agent"))])
     return hub
 
 
