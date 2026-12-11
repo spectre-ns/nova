@@ -1,6 +1,6 @@
 # Plan: fixes from the UI review panel
 
-Status: planned 2026-12-10, not started. Written for an agent to carry out: start with "How to run it", then read
+Status: implemented on branch `plans-int` on 2026-12-11; the end walk is pending. Written for an agent to carry out: start with "How to run it", then read
 `AGENTS.md`. Progress is kept in the table at the end.
 
 Read it beside `docs/plans/workflow-panel-fixes.md`, the workflow panel of the same day. Where both panels found the
@@ -715,38 +715,38 @@ The lead keeps this table: one row per item, filled in as each one is merged.
 
 | Item | State | Commit on main | Notes |
 |---|---|---|---|
-| 1.1 | not started | | |
-| 1.2 | not started | | |
-| 1.3 | not started | | |
-| 1.4 | not started | | |
-| 1.5 | not started | | |
-| 1.6 | done | ui-tree | tree roles, dot, counted noun, Locked once |
-| 2.1 | not started | | |
-| 2.2 | not started | | |
-| 2.3 | not started | | |
-| 2.4 | not started | | |
-| 3.1 | not started | | |
-| 3.2 | not started | | |
-| 3.3 | done | edit-conflict | merged edit with a choice per field both changed |
-| 3.4 | not started | | |
-| 3.5 | not started | | |
-| 3.6 | not started | | |
-| 3.7 | not started | | |
-| 4.1 | not started | | |
-| 4.2 | not started | | |
-| 4.3 | not started | | |
-| 5.1 | not started | | |
-| 5.2 | not started | | |
-| 5.3 | not started | | |
-| 5.4 | not started | | |
-| 5.5 | not started | | |
-| 5.6 | done | place-start | one Location (a space or a folder by its path) that leaves out places the record may not go; Use this template and Make a template from this folder refuse a locked place in their dialog; a retried step that works clears Stuck (tested) |
-| 5.7 | done | place-start | `made_by` (core 1.35): the SBIR batch and proposal are made only by their workflow; Start lists only workflows about no record or that make one, whole descriptions, and is hidden when empty; a folder's "+" follows `made_by` |
-| 5.8 | not started | | |
-| 6.1 | not started | | |
-| 6.2 | not started | | |
-| 7.1 | not started | | |
-| 7.2 | not started | | |
-| 7.3 | not started | | |
-| 7.4 | not started | | |
-| 8 | not started | | |
+| 1.1 | done | 91d7d093, 5ab1e568 | Settings, the sidebar line and Connections are built from the `models.hosted` entries (agents as agents, provider, place, and whether files go too); the sidebar line is one sentence that links to Settings |
+| 1.2 | done | 91d7d093 | The switch is `--o:home_mode.enable=true` (`welcome.enable` does nothing on CODE 26.04.5.2, recorded in a test); in the compose file, `tapas-start.sh` and a new `scripts/test-collabora.sh` |
+| 1.3 | done | a900a6a4 | A required value of only spaces is empty wherever it is checked: text, list, table column, tool argument, move, `say_why` |
+| 1.4 | done | 91d7d093, 5ab1e568 | An upload over the limit gets the normal error page with both sizes and a link back; file inputs carry the limit and the page script refuses a larger file; `/api` and `/mcp` get JSON |
+| 1.5 | partly | a900a6a4 | Article and plural come from `schema.a_an` and `schema.counted` with a test; help text is cut at a word end; the `assets.py` docstring is fixed. Not done: `.issue` side column is still used by workflow and block pages, and `.cal-*` rules stay because the calendar uses them |
+| 1.6 | done | 4fc4efc2, 5ab1e568 | tree roles, dot, counted noun, Locked once |
+| 2.1 | done | 4e42b6bd, 76b1dde6 | While a document is revised its header, dates, file, counts and views are those of the revision in force; the draft shows beside it with its own file for whoever may see it; Revise clears the draft's dates |
+| 2.2 | done | 8ded9500, 2e2084ec | The move an edge makes is checked before its first automation runs, with what `record.update` will write; a failed automation stops the edge and History says what ran; the Stuck box asks for a missing value and retries with it |
+| 2.3 | done | b87c4794 | A type under another shows the parent's fields read only and saves only its own part; saving a type unchanged is the same text |
+| 2.4 | done | 6e067fd1, 407c171b | Forward order and loops come from a walk of the graph; "+ State" goes after the state its first way in comes from; a state with no way in says what to add |
+| 3.1 | done | 38fd1237, aeb63121 | `change_kind_by` (core 1.26): only the keeper or a controller; refused while a run is open and between kinds with other stages; the new key shown, the old one still opens; comments, followers, history and links carry across; the button is in the header menu |
+| 3.2 | done | 3d717fa3 | Revise is the keeper's or a controller's; the approval task is reassigned only by a controller (`reassign_by`); a draft is edited only by its keeper, authors and a controller (`edit_by`, core 1.26) |
+| 3.3 | done | 54c20616 | merged edit with a choice per field both changed |
+| 3.4 | done | 3d717fa3, 890392b7 | A superseded document says when and by what, has a muted badge and no review date, its readers are told, PDFs are stamped OBSOLETE (other files say so in the name), and templates and sources leave it out |
+| 3.5 | done | 40c7003f, f0e4cb72 | Document numbers are unique across controlled documents and the refusal names the holder; a discarded document frees its number |
+| 3.6 | done | 3d717fa3, 5fc9564c | Revise asks what changes and why, shown to the reviewer; Send for review asks what changed, prefilled from Revise; a return needs its reason and tells the author; a required comment shows an asterisk |
+| 3.7 | done | 40c7003f | A record a released or reviewed template holds offers no Edit, Attach, Change kind or add-under (the tree's "+" too) and shows one banner: "Locked: part of released template ..." |
+| 4.1 | done | e0ad0e91, 3d6658b8 | The package fill-in form uses field titles and says where a prefilled value came from; a field Nova filled loses its mark once a person writes different words |
+| 4.2 | done | e0ad0e91, 3d6658b8 | Submitting asks for the portal confirmation and a document controller picked by name; the proposal is Submitted only once its package is released; a package withdrawn by document control withdraws the proposal |
+| 4.3 | done | e0ad0e91 | One task per SME per proposal, with the package left to fill as its checklist |
+| 5.1 | done | 6b7195e9, e0ad0e91 | The strip draws the workflow's stages: the current one ringed with the slow pulse, past plain, future grey, one sentence on what it waits for and who; the batch shows its own stages; no supersede on a never-released document |
+| 5.2 | done | a1d0cf23 | Every link to work opens its record's Work tab with that work expanded (`#work-<item>`); `/items` and `/runs` of work on a record redirect there; the pages that stay are one column |
+| 5.3 | done | a1d0cf23, 3c17ae74, e0337759 | Every hand-off and return notifies the person who must act, a pending definition change reaches the approvers, Home lists records a person leads or follows and a "Get set up" card for a new organization |
+| 5.4 | done | 6b7195e9, 5f1e5ded | A record page always draws its content area (file, placeholder, or a contents table on containers) with the open work under it; the embedded view is the editable one where the person may edit; the tree starts folded below 1366 px |
+| 5.5 | done | 6b7195e9, 2e2084ec | The frame takes focus only on a click or Enter, with skip links before and after it; back from the editor the view opens the record's file as it is now; an old editor address redirects to it |
+| 5.6 | done | 17e0e84d, 549fe3e4 | one Location (a space or a folder by its path) that leaves out places the record may not go; Use this template and Make a template from this folder refuse a locked place in their dialog; a retried step that works clears Stuck (tested) |
+| 5.7 | done | 17e0e84d, 549fe3e4 | `made_by` (core 1.35): the SBIR batch and proposal are made only by their workflow; Start lists only workflows about no record or that make one, whole descriptions, and is hidden when empty; a folder's "+" follows `made_by` |
+| 5.8 | done | 6b7195e9 | One header for every kind: key and title, one primary move, the rest in a "..." menu (Follow, Export, Change kind); status only in the strip |
+| 6.1 | done | 0963cb83 | Conditions and signatures are said in words (raw text behind "For builders"); one issue number (Revision, or Version only where the type has none); "Waiting for the SBIR analyst agent"; problems name states and work by title |
+| 6.2 | done | 0963cb83 | The glossary is on screen and in docs (Owner, Assignee, Released on, Proposed for withdrawal, Type, stage, records); ids and keys unchanged; `tests/test_glossary_words.py` fails on a word of the Not column |
+| 7.1 | done | 5edd5b96, f0e4cb72 | Where a record is is read once (`Hub.stage_of`): boards are columned by stage, Now at is filled, a workflow's work board is by stage, empty lanes read Not set |
+| 7.2 | done | b87c4794, 5edd5b96, 5f1e5ded, 08f3feb3 | A type page opens on what it keeps, where it can be, what is signed and who decides, with JSON folded below; the view designer writes `me`; a member admin can issue a passphrase in the browser |
+| 7.3 | done | 5f1e5ded | Focus clears the sticky bar; pills and diagram labels reach 4.5:1 with no fading by opacity; the All work filters have labels |
+| 7.4 | done | 5f1e5ded, 1d467811 | A rail of icons from 901 to 1300 px, the navigator folded below 1366 px, search and stacked rows on a phone, boards that scroll by column; fixes for stacked cells, flyouts and width queries |
+| 8 | partly | 426ab30c, 5fc9564c, bcea0e15, 6b7195e9, 5f1e5ded, 1d467811, 0963cb83 | Done: Details, Linked and tab counts, Edit page, Team and member pages, Navigation, Errors, Speed (under 1 s), Files, Agent sign-in, History, Empty states, Accessibility, Task panel, Visual system (six type sizes), most Polish rows. Not found on plans-int: the batch title made rather than typed, "Propose" with problems saying so, Settings and start-card copy, a shorter fill-in form for templates, the work-panel lists not repeated |
