@@ -118,7 +118,7 @@ SHAPES = {
                                                                  "total pages cut note at"),
     "source_passages": ('"doc:n"', "doc ref n where text terms tf len"),
     # records
-    "records": ('"Type/id"', "type id key kn workflow number number_of subject scope scope_members scope_closed data "
+    "records": ('"Type/id"', "type id key kn workflow number number_of subject scope scope_members scope_roles scope_closed data "
                              "version updated_at words search_parts ix"),
     "record_versions": ('"Type/id@version"', "type id version data refs actor run_id at comment authors"),
     "links": ('"from_ref|rel|to_ref"', "from_ref rel to_ref hand"),
@@ -183,6 +183,7 @@ INDEXES = {
     "records": [("type", "updated_at"), ("subject", "updated_at"), "updated_at", ("type", "ix"),
                 ("scope", "updated_at"),   # what falls under a scope record (nova/reach.py): a list a member reaches
                 "scope_members",           # the scope records a member is in: one indexed read per scope type
+                "scope_roles",             # the scope records that list a role of the member's
                 ("type", "workflow"),   # the workflows a type's records follow: a list's status picker (list_states)
                 "words",
                 ("search_parts.c", "search_parts.w"),

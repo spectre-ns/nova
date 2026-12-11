@@ -1700,6 +1700,19 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         return ('<table class="list"><tr><th>Key</th><th>Work</th><th>About</th><th>Role</th><th>Held by</th>'
                 f'<th>Status</th><th>Created</th></tr>{"".join(rows)}</table>')
 
+    def _modules_stopped_band(self, me) -> str:
+        """A module installed here whose code does not run (changed after it was reviewed, or its files are gone): said on the
+        home page, since its work and actions stop. A policy owner is told why and where to put it right."""
+        stopped = self.hub.modules_not_running()
+        if not stopped:
+            return ""
+        owner = me.get("kind") == "person" and self.hub.is_policy_owner(me)
+        lines = "".join(
+            f'<li><b>{e(mid.replace("-", " "))}</b> is not running: its work and actions have stopped'
+            + (f' ({e(why["why"])}). <a href="/modules/{e(mid)}">Put it right: {e(why["next"])}</a>' if owner
+               else ". A policy owner puts it right.") + "</li>" for mid, why in sorted(stopped.items()))
+        return f'<div class="flash error" role="alert"><p><b>A module has stopped.</b></p><ul>{lines}</ul></div>'
+
     def _approvals_section(self, me) -> str:
         """Changes that wait for a second policy owner and that this member may approve: a role change, what an
         agent may do, a reviewed module. Empty for anyone who approves none."""
@@ -1900,7 +1913,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         urgent = self._urgent(me, items)
         folded = {n["id"] for g in urgent for n in g["notices"]}
         notices = [n for n in notices if n["id"] not in folded]
-        parts = [self._urgent_band(me, urgent)]
+        parts = [self._modules_stopped_band(me), self._urgent_band(me, urgent)]
         if holds:
             parts.append(f'<h2>Waiting for your approval ({len(holds)})</h2>'
                          f'<p class="muted">High-risk work by agents you sponsor. Nothing happens until you decide.</p>'

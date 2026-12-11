@@ -18,7 +18,7 @@ its own: `scripts/`"); the three `openteams-sbir-` workflows are the organizatio
 | `openteams-sbir-monthly` | The clock opens the month's batch on the first (a lead may also start it by hand; a second batch in a month is refused, in words) |
 | `openteams-sbir-batch` | Collecting, the analyst's review written into the batch's Word file, the lead keeping it, the lead assigning the topics in the topics workbook and accepting the batch (a proposal for each assigned topic) or rejecting it |
 | `openteams-sbir-proposal` | The analyst's application draft written into the proposal's Word file, the SME keeping it, SME review, management review (send back with a note that becomes a comment, or approve it for submission), the agency's answer, withdrawal |
-| `sbir-lead`, `sbir-manager`, `sbir-sme` | The people's roles. They reach the private SBIR space (below) and read and write the class `sbir` (the agencies); give them to people only. The lead and each SME also need `document-author` to write on a batch or a proposal |
+| `sbir-lead`, `sbir-manager`, `sbir-sme` | The people's roles. They reach the private SBIR space (below: the space lists the four SBIR roles itself, so no other private space is open to them) and read and write the class `sbir` (the agencies); give them to people only. The lead and each SME also need `document-author` to write on a batch or a proposal |
 | `sbir-analyst`, `openteams-sbir-review`, `openteams-sbir-application` | The agent's role and skills. The role reaches the private SBIR space so the analyst can do its batch and proposal work, and may read SBIR batches and proposals as company documents |
 | `openteams-sbir-batches`, `openteams-sbir-proposals` | The views of each |
 | Agency (`Agency`, key `AGY`), a kind of the core's `Subject` | The agency a solicitation comes from (name; code: DOE, NSF, NASA), the one thing the organization's work is about, as every organization names one. The demo makes one for each code `organization.sbir.agencies` lists, and a proposal links to its agency (`agency_record`) when its topic's agency matches one by name or code, and leaves it blank when none does |
@@ -74,7 +74,7 @@ Withdrawing a proposal, at any stage, withdraws its package too (`dms.withdraw-p
 prepare it, or a controller's approval of it after submission, is closed, so nobody is left with work on a withdrawn proposal. A
 package already released is left as it is, and the proposal's history says so under the withdrawal.
 
-The SBIR space is private. Only the lead, the managers, the SMEs and the analyst agent reach it and everything in it (its folders,
+The SBIR space is private, and lists the four SBIR roles itself (`reach_roles`, set when the space is made or found): no other private space is open to them, so a Quality space kept to two people stays theirs. Only the lead, the managers, the SMEs and the analyst agent reach it and everything in it (its folders,
 batches and proposals); reading and writing still need the document grants (`documents`), so a person who holds none of the SBIR roles
 sees neither the space, nor a batch, nor a proposal, nor a mention of them in a tree, a search, a title link or by key. A document
 controller who holds no SBIR role cannot release the space's packages. The analyst may read SBIR batches and proposals as company documents.

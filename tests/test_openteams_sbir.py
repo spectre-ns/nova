@@ -69,7 +69,7 @@ def firm(monkeypatch):
             raise AssertionError(f"{exc}: {exc.problems}") from None
         h._create_member(h.member("priya"), {"id": "jacob", "kind": "person", "name": "Jacob Martin", "roles": []})   # holds nothing of it
         h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["openteams-sbir-review", "openteams-sbir-application"]}})
-        h.create_record(h.member("priya"), "DocumentSpace", {"name": "SBIR documents", "private": True})   # the private space the SBIR records live in
+        h.create_record(h.member("priya"), "DocumentSpace", {"name": "SBIR documents", "private": True, "reach_roles": ["sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"]})   # the private space the SBIR records live in
         home = h.create_record(h.member("priya"), "DocumentSpace", {"name": COMPANY})   # an open space, with the company's own document
         make_doc(h, h.member("priya"), {"title": HANDBOOK, "body": "How the team works: weekly planning, review before release.",
                                         "keeper": "priya", "owned_by": {"reference": f"DocumentSpace/{home['id']}"}})
@@ -396,7 +396,7 @@ def test_the_sbir_class_is_the_agencies_alone_and_the_batches_and_proposals_are_
     assert {r["id"] for r in doc["roles"]} >= {"sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"}
     assert [d["id"] for d in doc["data_classes"]] == ["sbir"]
     space = defs.meaning(OVERLAY / "types" / "DocumentSpace")
-    assert space["members"] == {"field": "people", "override": ["sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"], "restricted": "private"}
+    assert space["members"] == {"field": "people", "restricted": "private", "roles": "reach_roles"}   # no role reaches every space: the SBIR space lists its own
     for tid in ("SbirBatch", "SbirProposal"):
         t = defs.meaning(OVERLAY / "types" / tid)
         assert t["extends"] == "Document" and "data_class" not in t and t["layout"] == "record"   # a controlled document whose words are its Word file
@@ -3079,6 +3079,19 @@ def test_a_member_without_an_sbir_role_sees_neither_the_space_nor_the_batch_nor_
     for who in ("priya", "daniel", "ethan", "chloe"):    # the lead, a manager and the SMEs reach all of it
         assert firm.read_record(firm.member(who), ref)["id"] and firm.read_record(firm.member(who), space)["name"] == "SBIR documents"
     assert HANDBOOK in [r["title"] for _, r in firm.tree(wes, "Document")]   # the company's other documents are still theirs, in a space that is open
+
+
+def test_a_private_space_of_another_kind_stays_private_to_the_sbir_roles(firm):
+    """Owner decision D5 (2026-12-10): the SBIR roles reach the SBIR space because that space lists them, not every private space."""
+    quality = firm.create_record(firm.member("priya"), "DocumentSpace", {"name": "Quality manual", "private": True, "people": ["jacob", "priya"]})
+    ref = ref_of("DocumentSpace", quality)
+    for who in ("daniel", "ethan", "chloe", AGENT):   # managers, SMEs and the analyst: no SBIR role is a key to it
+        assert firm.reach(firm.member(who)).keeps_from(ref), who
+        with pytest.raises(Denied):
+            firm.read_record(firm.member(who), ref)
+    assert all(firm.read_record(firm.member(who), ref)["name"] == "Quality manual" for who in ("jacob", "priya"))   # the people it lists
+    mine = ref_of("DocumentSpace", space_page(firm))
+    assert not firm.reach(firm.member("daniel")).keeps_from(mine) and not firm.reach(firm.member(AGENT)).keeps_from(mine)
 
 
 def test_the_analyst_reaches_the_private_space_and_does_its_batch_and_proposal_work_and_reads_what_is_released(firm):

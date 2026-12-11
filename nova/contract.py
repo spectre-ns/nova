@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.29"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.30"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -76,6 +76,7 @@ CORE_CONTRACT = "1.29"  # 1.1: a decimal field (exact text) and a table field (a
 # 1.27: a record type's ``change_kind_by`` (who changes a record's kind: a member named in one of its fields, or one holding a role), and a kind change keeps the record's comments, followers, history and links
 # 1.28: a choice field's ``default`` (one of its choices: what a new record's form starts with)
 # 1.29: the workflow action ``notice.send`` (a notice in the app for members or a role, from the workflow and not from a person); prompt block parameters read ``{{record.x}}``
+# 1.30: a scope type's ``[members] roles``: a field of each scope record listing the roles that reach that record alone (the override of one record, where ``override`` is the override of every record of the type)
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

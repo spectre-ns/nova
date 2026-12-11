@@ -1086,6 +1086,20 @@ waiting for approval (it names them: approve them first, then install). What it 
 and the waiting proposal could then no longer be approved. An upgrade is refused when it would remove a record type that still has records, or a workflow
 with work under way. Finish the work, then remove the module (its records stay readable) and install it again.
 
+**Removing a module takes two policy owners**, as every retirement does. One asks (`nova module remove <id> --as <owner> --reason ...`, or
+"Ask to remove the module" on its page); another approves it (`--approve`, or "Approve removing it"), or the one who asked
+withdraws it (`--withdraw`). The ask is refused at once, and the approval again, while another module or the organization builds on it, or
+its work is under way: the refusal names the work. Removing it retires its definitions and takes back the access it gave; **people keep
+their roles** (a removed module's roles are hidden and give nothing, until the module is installed again, which shows them again and
+gives back any an earlier Nova took away). Its records stay readable, with their history and signatures: their page, their key and
+a search open them (the page says the kind of record was taken out with its module) and nothing is written to them.
+
+A module's page says what installing or upgrading does: what it builds on and whether that runs, what arrives in force (an install
+puts everything in force at once and nothing waits for approval) or is proposed (an upgrade), the roles no one holds (with a form to give
+each to someone), and who installed it and who reviewed it (the list shows both). A definition two policy owners retired in the browser
+stays retired when a module upgrade comes: it is proposed again only if the module changed it. A module installed here that does not run
+is said on the home page, and on the record pages of its kinds.
+
 An overlay names the modules it runs the same way, in `requires` (`"requires": ["dms", "qms", "inventory>=7"]`): they are
 installed with it, each after the ones it requires, and none of them is removed while the organization runs.
 

@@ -10,7 +10,7 @@ from bson import json_util
 
 import defs
 
-from conftest import M, acct, claim_run, clinic_overlay, item_for, quiet, run_of, snapshot_onto, visit_run, openteams_full, make_doc, a_document_space
+from conftest import M, acct, claim_run, clinic_overlay, item_for, quiet, run_of, snapshot_onto, visit_run, openteams_full, make_doc, a_document_space, remove_module
 from test_accounting_office import firm  # noqa: F401 - firm is a fixture: the accounting firm's hub
 from device_maker import company  # noqa: F401 - company is a fixture: the device maker's hub (tests/device_maker.py)
 from nova.agents.runner import AgentRunner, LocalClient, Refused, run_all_local
@@ -1562,7 +1562,7 @@ def test_a_module_adds_fields_to_another_modules_type_and_takes_them_back(hub, m
     assert hub.record_type("Document").field("site")
     with pytest.raises(Invalid):  # dms-site builds on dms
         hub.uninstall_module(rana, "dms")
-    hub.uninstall_module(rana, "dms-site", "no longer needed")
+    remove_module(hub, rana, "dms-site", "no longer needed")
     assert not hub.record_type("Document").field("site")
     assert "dms-site" not in hub.installed_modules()
 
@@ -1835,7 +1835,7 @@ def test_a_removed_module_installs_again_with_its_roles_and_its_definitions_back
     rana = M(hub, "rana")
     install(hub, "dms")
     assert hub.authz.check("role:document-controller#assignee", "writer", "data_class:documents")
-    hub.uninstall_module(rana, "dms", "trying it again later")
+    remove_module(hub, rana, "dms", "trying it again later")
     assert hub.view("dms-documents") is None
     assert not hub.authz.check("role:document-controller#assignee", "writer", "data_class:documents")  # taken back
     install(hub, "dms")
@@ -1951,7 +1951,7 @@ def test_a_module_extends_another_modules_workflow_by_adding_only(hub, mods):
     assert wf.step("unhold").at_state == "on-hold"
     assert wf.step("approve").outcomes == ["approve", "return", "hold"]  # the base's edges, unchanged, then the new one
     assert wf.step("publish").on_edge == "approve"
-    hub.uninstall_module(M(hub, "rana"), "dms-notify", "not needed")
+    remove_module(hub, M(hub, "rana"), "dms-notify", "not needed")
     wf = hub.workflow("dms-document")[0]
     assert not any(st.id in ("tell-owner", "proofread", "unhold") for st in wf.steps)
     assert wf.step("approve").outcomes == ["approve", "return"]
@@ -3082,7 +3082,7 @@ def test_modules_the_pack_lists_are_installed_and_stay_installed(tmp_path, monke
     assert [m for m in hub.installed_modules() if m not in ROOT_MODULES] == ["dms", "qms"]
     assert not hub.module_problems, hub.module_problems
     assert {m.id for m in hub.pack.modules} - set(ROOT_MODULES) == {"dms", "qms"}
-    hub.uninstall_module(M(hub, "rana"), "qms", "not used")
+    remove_module(hub, M(hub, "rana"), "qms", "not used")
     assert [m for m in Hub(state).installed_modules() if m not in ROOT_MODULES] == ["dms"]
 
 
@@ -6301,7 +6301,7 @@ def test_a_resting_wait_is_rechecked_only_by_its_own_record_is_not_open_work_and
     monkeypatch.setattr(hub.engine, "advance", real)
     from nova import analytics
     assert all(f["open"] == 0 for f in analytics.report(hub, rana)["workflows"] if f["id"] == "dms-document")
-    hub.uninstall_module(rana, "dms", "no longer needed")
+    remove_module(hub, rana, "dms", "no longer needed")
     assert all(hub.engine.run(r["id"])["status"] == "cancelled" for r in runs)
 
 
@@ -7632,7 +7632,7 @@ def test_a_running_hub_loads_a_module_the_command_line_installed(tmp_path, monke
     served.install_module(M(served, "rana"), "qms")
     with pytest.raises(Invalid, match="qms builds on dms"):
         cli.uninstall_module(M(cli, "rana"), "dms")  # the command line saw qms arrive, from the database
-    cli.uninstall_module(M(cli, "rana"), "qms", "not used")
+    remove_module(cli, M(cli, "rana"), "qms", "not used")
     served.sync_modules()
     assert {m.id for m in served.pack.modules} - set(ROOT_MODULES) == {"dms"} and "qms" not in {s["id"] for s in mcp.servers(served)}
 
