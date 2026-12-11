@@ -74,20 +74,31 @@ def _words(raw, key: str) -> list[str]:
     return [" ".join(r.split()) for r in rows if r.strip()]
 
 
-def followed(hub, listed: list[str]) -> list[str]:
-    """The agencies asked for topics, by the code the API is asked for (the agency's code, else its name): the organization's Agency records
-    that are not retired, in the order of their names; the setting's ``listed`` while it has no Agency record at all. Raises ValueError,
-    in words, when every agency it has is retired: there would be none to ask."""
+def followed_split(hub, listed: list[str]) -> tuple[list[str], list[str]]:
+    """``(codes, skipped)``: the agencies asked for topics by the code the API is asked for, and the names of the ones left out because
+    they have no code (the API is asked for a code, never a full name). The organization's Agency records that are not retired, in the
+    order of their names; the setting's ``listed`` while it has no Agency record at all. Raises ValueError, in words, when every
+    agency it has is retired, or none of the live ones has a code: there would be none to ask."""
     try:
         rows = hub.records.search("Agency", limit=None)
     except Exception:  # noqa: BLE001 - no Agency type here: the setting is all there is
         rows = []
     if not rows:
-        return listed
+        return listed, []
     live = sorted((r for r in rows if not r.get("retired")), key=lambda r: str(r.get("name") or "").casefold())
     if not live:
         raise ValueError("Every agency is retired, so there is none to ask for topics: add an agency, or take one off retirement")
-    return [" ".join(str(r.get("identifier") or r.get("name") or "").split()) for r in live if str(r.get("identifier") or r.get("name") or "").strip()]
+    codes = [" ".join(str(r.get("identifier") or "").split()) for r in live]
+    skipped = [" ".join(str(r.get("name") or "").split()) for r, c in zip(live, codes) if not c]
+    kept = [c for c in codes if c]
+    if not kept:
+        raise ValueError("None of the agencies has a code, so there is none to ask for topics: give each agency its code (DOE, NSF, NASA)")
+    return kept, skipped
+
+
+def followed(hub, listed: list[str]) -> list[str]:
+    """The agency codes asked for topics (``followed_split``'s first part)."""
+    return followed_split(hub, listed)[0]
 
 
 def settings(hub) -> dict:
@@ -108,7 +119,8 @@ def settings(hub) -> dict:
         raise ValueError(f"[organization.sbir] max_topics is a whole number from 1 to {MAX_TOPICS}")
     lead = str(raw.get("lead") or "").strip()
     name = " ".join(str(raw.get("name") or NAME).split())[:40] or NAME
-    return {"name": name, "api": api, "stand_in": raw.get("stand_in") is True, "agencies": followed(hub, _words(raw, "agencies")),
+    codes, skipped = followed_split(hub, _words(raw, "agencies"))
+    return {"name": name, "api": api, "stand_in": raw.get("stand_in") is True, "agencies": codes, "agencies_skipped": skipped,
             "programs": [p.upper() for p in _words(raw, "programs")], "keywords": _words(raw, "keywords"),
             "max_topics": most, "lead": lead, "space": " ".join(str(raw.get("space") or SPACE.format(name=name)).split()),
             "folders": {k: plain(raw.get(f"{k}_folder") or default, 60) or default for k, default in FOLDERS.items()}}

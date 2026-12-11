@@ -15,6 +15,7 @@ its own: `scripts/`"); the three `openteams-sbir-` workflows are the organizatio
 |---|---|
 | SBIR batch (`SbirBatch`, key `SBIRB`), a kind of the document control module's `Document`, kept in its month's `Topics` folder (below) | "SBIR topics: December 2026": one month's new topics, who leads the review, and two files. The document itself is a Word file ("Summary and review"): a note on who drafted and who kept it, then the monthly summary, then the review. The topics workbook (`workbook`, an Excel file, "Topics") has one row a topic: the topic's details, the analyst's fit, recommendation and reason once the review is kept, the Assignee the lead picks and the key of the proposal made for it. The batch also holds a `topics` table, Nova's own copy of what was collected, written by the workflow alone and shown nowhere. It is a draft while the analyst and the lead work, and released, signed by the lead ("I close this month's batch": the batch has no read-and-understood signature), when it closes |
 | SBIR proposal (`SbirProposal`, key `SBIR`), a kind of `Document`, kept in the `Proposals` folder of its batch's month | The proposal for one topic: its SME, the application (its own Word file, "Application"), its manager, when it was submitted and the agency's answer. A draft while the SME writes, in review for management and then for its package, released when its package is released (the manager's sign-off is its signature), or discarded when it is withdrawn before submission |
+| `openteams-sbir-withdraw-late` | By hand, by management or a lead: withdraws a proposal already submitted for its package (unsigned, with a reason) |
 | `openteams-sbir-monthly` | The clock opens the month's batch on the first (a lead may also start it by hand; a second batch in a month is refused, in words) |
 | `openteams-sbir-batch` | Collecting, the analyst's review written into the batch's Word file, the lead keeping it, the lead assigning the topics in the topics workbook and accepting the batch (a proposal for each assigned topic) or rejecting it |
 | `openteams-sbir-proposal` | The analyst's application draft written into the proposal's Word file, the SME keeping it, SME review, management review (send back with a note that becomes a comment, or submit it: the portal's confirmation and the document controller who approves its package), the package taken for review and released, the agency's answer, withdrawal |
@@ -40,7 +41,7 @@ recorded on the proposal in its `result` field while it stays released.
 |---|---|
 | Drafting, Being redrafted, SME review | Draft |
 | Management review | In review: the manager's approval is the signature |
-| With document control, Package in review | Still in review: the controller takes the package for review, approves it, and the proposal waits for it to be released |
+| With document control, Package in review, Its package left review, Package to fix | Still in review: the controller takes the package for review, approves it, and the proposal waits for it to be released; if the package leaves review (returned, refused, withdrawn) the sorting stop sends it on, and the SME fixes it in Package to fix |
 | Submitted | Released once its package is released; the agency's answer then sets `result` to selected, not selected or withdrawn, and the status stays released |
 | Withdrawn (before submission) | Discarded, with the reason |
 
@@ -68,12 +69,25 @@ approves the package, picked by name; the manager's signature is the proposal's.
 released**: it goes to the controller, who takes the package for review (`openteams.sbir-release-package`: the package is sent for review and its
 approval is theirs, `approver`), approves it with their signature, which releases every document in it through the document control module's own path
 (a controller who wrote none of it), and then the proposal is marked Submitted, the day its package was released. A package a controller returns goes back
-to its SME with the reason, and comes round again.
+to its SME with the reason, and comes round again (below). The controller who takes it is never one who wrote any of it (`not_by`
+`record.package.editors`, which counts the package's writers as well as its revisions' authors): the pick list leaves the writers out,
+and a manager who signed the submission may take it if they hold the document controller role. The note they may leave when they take it
+("Note for the package's review") is posted as a comment on the package, by them, when it is not empty.
 **Submit it to the agency** is refused before the manager signs, in words that name each document by its key and title and each field by its title,
 while the proposal's draft package has a field still to fill (below; the skill's guard `sbir_guards.manage_decision`), and the proposal stays
 in review for the SME to fill them; the manager's task says so first, above its form (the provider `openteams-sbir-package-left`). A proposal with no
 package is marked Submitted at once, and its documents are not sent; the proposal then says so in a comment by the manager who submitted it, naming its SME.
-While it waits for its package it cannot be withdrawn from the proposal's page: its package is withdrawn on its own page.
+A submitted proposal does not wait for ever. Management or an SBIR lead may withdraw it while it is With document control, in Package in
+review, or in Package to fix (the workflow **Withdraw a submitted proposal**, `openteams-sbir-withdraw-late`, started from the proposal's
+page: unsigned, a reason is required and becomes a comment on the proposal; the proposal ends Withdrawn with that reason, its package is
+withdrawn if it is not released, and the lead is told). If document control withdraws the package, the proposal leaves its wait for
+Withdrawn, with the package's `withdrawn_because` as the reason, and the SBIR lead is told. If the package leaves review in any other
+way (a controller returns it, or the move to review is refused because a field was emptied after the proposal was submitted, which also
+leaves the package in drafting with a reason), the proposal moves to **Package to fix**: the SME has an open task, **Fix the package and
+send it again**, and a comment on the proposal says why; sending it again (refused while a field is still to fill) sends the package to
+review again, and the proposal is back in Package in review; or the SME may withdraw it with a reason. The proposal never shows Package
+in review while its package is not in review. (The package's own **Write the package** task for its keeper, `no_task` lifted by the
+return, is still given as well: both lead to the same package.)
 Withdrawing a proposal, from the SME's review on, withdraws its package too (`dms.withdraw-package`, with the same reason): the SME's task to
 prepare it, or a controller's approval of it after submission, is closed, so nobody is left with work on a withdrawn proposal. A
 package already released is left as it is, and the proposal's history says so under the withdrawal.
@@ -267,6 +281,16 @@ starts the month's, and it runs as a real month does, collected from the stand-i
 without them.
 
 ## Changes
+
+- 2026-12-11 (a submitted proposal can always leave its wait; no overlay `version` key exists, so the change is recorded here): withdraw
+  by management or a lead from With document control, Package in review and Package to fix; a package withdrawn by document control
+  withdraws the proposal and tells the lead; a returned package, or a refused move to review, gives the SME the task "Fix the package and
+  send it again" (new stops Its package left review, Package to fix; new action `openteams.sbir-package-ended`, new guard
+  `openteams.sbir-withdraw-start`); the controller's pick leaves out the package's writers (`not_by`) and a writer is never made the
+  approver; the take note is a comment on the package. In collecting: when every agency is retired, or none has a code, the clock's collection
+  fails in words (the engine tells the escalation role after three failures in a row) instead of skipping silently; the lead
+  the settings name is still the lead when the agencies cannot be read; an agency with no code is not asked by its full name and
+  the batch's collection message says it was left out.
 
 - 2026-12-10 (the submission path, one track for each SME, the batch's own signature): submitting a proposal asks for the portal's
   confirmation and the document controller, picked by name, who takes its package for review and approves it; the proposal is marked

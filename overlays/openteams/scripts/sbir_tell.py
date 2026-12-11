@@ -17,12 +17,13 @@ def _active_person(hub, mid) -> bool:
 
 
 def lead_ids(hub) -> list[str]:
-    """The contracts lead: the person ``[organization.sbir] lead`` names when they are an active person, else each active person
+    """The SBIR lead: the person ``[organization.sbir] lead`` names when they are an active person, else each active person
     holding ``sbir-lead``."""
     try:
         named = scripts.sbir_config.settings(hub)["lead"]   # noqa: F821
-    except ValueError:
-        named = ""
+    except ValueError:   # the settings cannot say (every agency retired, say): the lead they name is still the lead
+        raw = (hub.organization or {}).get("sbir")
+        named = str(raw.get("lead") or "").strip() if isinstance(raw, dict) else ""
     if _active_person(hub, named):
         return [named]
     return [m["id"] for m in hub.active_holders("sbir-lead", persons_only=True)]

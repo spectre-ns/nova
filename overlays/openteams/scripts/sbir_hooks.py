@@ -5,7 +5,7 @@ leads, and the space the batches sit in are the overlay's settings (``[organizat
 
 What it holds: ``ACTIONS`` (open the month's batch, read an export, write the analyst's draft review or application into the record's own
 Word document, keep it or drop it, accept a batch (one proposal for each topic the lead assigned in its topics workbook), write the closed
-batch's summary into its Word document, send a submitted proposal's package for release, tell the lead and the managers of a withdrawal
+batch's summary into its Word document, send a submitted proposal's package for release and see how it left review, tell the lead and the managers of a withdrawal
 or the agency's answer),
 ``PROVIDERS`` (what the analyst is shown: the topics, framed as words from outside, a proposal's kept review, and the fields of its
 package still to fill), ``GUARDS`` (the hard
@@ -37,7 +37,8 @@ ACTIONS = {"openteams.sbir-open-batch": _act("collect", "act_open_batch"), "open
            "openteams.sbir-write-summary": _act("summary", "act_write_summary"),
            "openteams.sbir-make-package": _act("release", "act_make_package"),
            "openteams.sbir-release-package": _act("release", "act_release_package"),
-           "openteams.sbir-package-missing": _act("release", "act_package_missing")}
+           "openteams.sbir-package-missing": _act("release", "act_package_missing"),
+           "openteams.sbir-package-ended": _act("release", "act_package_ended")}
 
 
 # --------------------------------------------------------------------------------------------------------- providers
@@ -101,7 +102,12 @@ def _start_guard(values, ctx, hub=None):
     return scripts.sbir_guards.start_allowed(values, ctx, hub=hub)   # noqa: F821
 
 
-GUARDS = {"openteams-sbir-review": _review_guard, "openteams-sbir-application": _application_guard, "openteams.sbir-start": _start_guard}
+def _withdraw_start_guard(values, ctx, hub=None):
+    return scripts.sbir_guards.withdraw_late_allowed(values, ctx, hub=hub)   # noqa: F821
+
+
+GUARDS = {"openteams-sbir-review": _review_guard, "openteams-sbir-application": _application_guard, "openteams.sbir-start": _start_guard,
+          "openteams.sbir-withdraw-start": _withdraw_start_guard}
 
 
 # ----------------------------------------------------------------------------------------------------------- stand-ins
