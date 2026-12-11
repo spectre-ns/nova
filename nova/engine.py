@@ -2884,9 +2884,14 @@ class Engine:
             except Exception:  # noqa: BLE001 - over what is not there yet: it does not follow (yet)
                 continue
         # written as states and edges: where the record lands, then the work waiting for it there
+        ref = str(run.get("record") or "")
+        rt = self.hub.record_type(ref.split("/", 1)[0]) if "/" in ref else None
         for s in [s for s in out if s.on_edge and s.state]:
+            landed = live  # the work waiting there is read with the record as the move leaves it (a draft's task asks for a draft)
+            if rt is not None and rt.lifecycle and s.state in rt.states() and isinstance(live.get("record"), dict):
+                landed = {**live, "record": schema.put(dict(live["record"]), rt.lifecycle["path"], s.state)}
             out += [w for w in wf.steps if w.at_state == s.state and w.kind != "automation" and w not in out
-                    and (not w.when or self._holds_quietly(w.when, live))]
+                    and (not w.when or self._holds_quietly(w.when, landed))]
         return out
 
     @staticmethod

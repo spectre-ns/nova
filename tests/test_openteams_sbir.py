@@ -4080,3 +4080,10 @@ def test_how_an_agent_is_told_shows_on_a_work_page_only_for_an_agent_s_step_or_t
         return app._work_form(firm.member(who), item, iid, firm.engine.step_of(item)[2])
     assert "How an agent is told" not in page(one, "ethan", "read")            # a person's task: not instructions for them to read
     assert "How an agent is told" in page(two, "sophie", "manage")             # a policy owner may change the skill, so may read it
+
+
+def test_the_batch_and_proposal_forms_never_offer_the_stamps_revised_by_and_proposed_by(firm):
+    from nova import schema
+    for kind in ("SbirBatch", "SbirProposal"):
+        typed = {f["name"] for f in schema.form_fields(firm.record_type(kind))}
+        assert typed and not typed & {"revised_by", "proposed_by"}, kind

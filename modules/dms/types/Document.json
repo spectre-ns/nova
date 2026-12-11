@@ -166,10 +166,11 @@
       "help": "why this revision was opened and what it is meant to change: kept on the revision and shown to whoever reviews it"
     },
     {
-      "remark": "stamp: Revise names who made it, so whoever opened a revision does not also approve it",
+      "remark": "stamp: Revise names who made it, so whoever opened a revision does not also approve it. by: a stamp is already a workflow's field here, but a kind with moves of its own (a batch, a proposal) does not stamp it, so it says so for them: never typed on a form",
       "name": "revised_by",
       "label": "Revised by",
       "type": "member",
+      "by": "workflow",
       "help": "who opened its latest revision (Revise): they do not also approve it"
     },
     {
@@ -177,6 +178,7 @@
       "name": "proposed_by",
       "label": "Proposed by",
       "type": "member",
+      "by": "workflow",
       "help": "who proposed superseding it: they do not also decide it"
     },
     {

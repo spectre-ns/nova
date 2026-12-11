@@ -119,7 +119,7 @@ def test_whoever_sent_a_document_for_review_does_not_approve_it_and_the_refusal_
 def test_whoever_opened_a_revision_does_not_approve_it_and_a_controller_does(dms):
     h = dms
     d = released(h, "Spills", space(h, "Policies"))
-    h.move_record(M(h, "rana"), d, "draft", {"revision_reason": "The spill kit changed"})   # a controller opens the revision
+    h.move_record(M(h, "rana"), d, "draft", {"revision_reason": "The spill kit changed"}, assign={"dms-document/revise": "sam"})   # a controller opens the revision
     assert read(h, d)["revised_by"] == "rana"
     h.update_record(M(h, "sam"), d, {"title": "Spill response"})   # its keeper writes it and sends it
     h.move_record(M(h, "sam"), d, "review", {"change_summary": "New kit"})
@@ -137,7 +137,7 @@ def test_what_an_approval_covers_names_each_stop_since_a_revision_and_its_resend
         sig = next(s for s in h._signatures_of(d, read(h, d)) if s["meaning"].lower().startswith("i approve"))
         return h.signed_covers(amara, d, sig)
     assert covers() == "This version"
-    h.move_record(M(h, "rana"), d, "draft", {"revision_reason": "The spill kit changed"})
+    h.move_record(M(h, "rana"), d, "draft", {"revision_reason": "The spill kit changed"}, assign={"dms-document/revise": "sam"})
     h.move_record(M(h, "sam"), d, "review", {"change_summary": "New kit"})   # revised, then sent again: two moves
     assert "it moved to Draft, then In review" in covers(), covers()
 
@@ -584,13 +584,13 @@ def test_revising_or_returning_asks_who_writes_the_revision_among_the_document_a
     assert h.db.items.get(item_for(h, open_run(h, "dms-document", d), "revise"))["assignee"] == "sam"   # a return asks too
 
 
-def test_the_edit_form_leaves_out_the_fields_a_move_stamps_but_the_page_still_reads_them(dms):
-    """S1: Revised by and Proposed by are set by moves alone, so the form that types fields does not offer them."""
+def test_revised_by_and_proposed_by_are_a_workflow_s_fields_the_edit_form_never_offers_in_a_kind_of_document(dms):
+    """S1: a kind with moves of its own does not stamp them, so Document says by = workflow itself (the SBIR batch's form offered them)."""
     from nova import schema
     rt = dms.record_type("Document")
+    assert rt.field("revised_by")["by"] == "workflow" == rt.field("proposed_by")["by"]
     typed = {f["name"] for f in schema.form_fields(rt)}
     assert "revised_by" not in typed and "proposed_by" not in typed and "title" in typed
-    assert {"revised_by", "proposed_by"} <= {f["name"] for f in schema.form_fields(rt, moves=True)}
 
 
 def test_a_package_s_return_needs_its_reason_as_a_document_s_does(dms):
@@ -632,7 +632,7 @@ def test_default_to_is_for_a_step_given_to_a_role_and_names_a_member_or_the_move
     import json
     from nova import workflows
     wf, _ = dms.workflow("dms-document")
-    assert wf.step("revise").default_to == ["mover", "{{record.keeper}}"]
+    assert wf.step("revise").default_to == ["mover", "{{record.revised_by}}", "{{record.keeper}}"]
     from pathlib import Path
     src = json.loads((Path(__file__).parent.parent / "modules/dms/workflows/dms-document.json").read_text())
     work = src["state"][0]["work"][0]
