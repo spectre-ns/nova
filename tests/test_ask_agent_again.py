@@ -181,7 +181,7 @@ def test_the_history_tells_the_hand_up_and_the_ask_again_and_keeps_both_attempts
         eng.think(agent, iid, 1, "late")
     assert [t["text"] for t in hub.db.thoughts.find({"item": iid}, sort=[("attempt", 1)])][0] == "First take: no doctor here"
     chart = addr(hub, run["record"])
-    page = call(server, "GET", f"{chart}?tab=history", token(hub, "jo"))[1]
+    page = call(server, "GET", f"{chart}?tab=history", token(hub, "rana"))[1]  # a policy owner reads a hand-off's note
     text = html.unescape(page)
     assert "Scheduling agent passed this to people" in text and "customer asked for &lt;b&gt;a doctor&lt;/b&gt; not here" in page
     assert "<b>a doctor</b>" not in page

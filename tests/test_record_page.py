@@ -17,6 +17,17 @@ from test_rules import PAPER, _in_force, _jobs
 from test_web import _ellen, addr, call, follow, passphrase, server, token  # noqa: F401 - server is a fixture
 
 
+def _strip(page):
+    """The workflow strip of a record's page: its stages, the work waiting, the other moves."""
+    return page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
+
+
+def _ringed(page):
+    """The words of the state the workflow strip rings as the record's own."""
+    now = _strip(page).split('class="wfs-now"', 1)[1].split("</li>", 1)[0]
+    return re.search(r'<span class="wfs-ring"><span class="loz[^"]*">([^<]*)</span>', now).group(1)
+
+
 def _job(hub, title="Fix the autoclave"):
     _jobs(hub, walked=False)
     rec = hub.create_record(M(hub, "amara"), "Job", {"title": title})
@@ -30,8 +41,7 @@ def test_a_move_that_asks_opens_its_screen_with_the_fields_the_required_marked_a
     code, _ = call(server, "POST", f"{url}/move", amara, form={"to": "doing"})  # asks nothing: made at once
     assert code == 303 and hub.records.read(*ref.split("/"))["status"] == "doing"
     page = call(server, "GET", url, amara)[1]
-    status = page.split('class="rec-status"', 1)[1].split("</div>", 1)[0]
-    assert "Doing" in status  # its state, beside the title
+    assert _ringed(page) == "Doing"  # its state, the one the workflow strip rings
     moves = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
     assert f'href="{url}/move?to=done" data-modal>Finish…</a>' in moves  # it asks: its screen first
     code, screen = call(server, "GET", f"{url}/move?to=done", amara)
@@ -114,7 +124,7 @@ def test_no_page_links_work_about_a_record_to_the_run(hub, server):
                 continue
             assert not re.search(r'href="/runs/run-', page), (who, path)
     api = call(server, "GET", f"/api/runs/{run['id']}", token(hub, "amara"))[1]
-    assert f'"href": "{addr(hub, run["record"])}#work"' in api.replace('":"', '": "')
+    assert f'"href": "{addr(hub, run["record"])}?tab=work#work-item-' in api.replace('":"', '": "')  # its work is a tab of the record
 
 
 def test_the_history_tells_the_steps_and_folds_what_the_member_may_not_read(hub, server):
@@ -224,7 +234,7 @@ def test_on_the_record_a_decision_leads_its_step_before_the_request_it_is_about(
     # the request's own status is where its reorder is, said in the workflow's words and tone
     assert hub.records.read(*run["record"].split("/", 1))["status"] == "deciding" and run.get("at") is None
     head = page.split('class="wf-strip"', 1)[0]
-    assert '<span class="loz moved">To decide</span>' in head and ">Draft</span>" not in head
+    assert _ringed(page) == "To decide" and ">Draft</span>" not in strip + head
 
 
 def test_a_long_parts_section_shows_the_latest_fifty_and_lists_every_one(hub, server):
@@ -370,16 +380,17 @@ def test_an_outcome_that_leads_to_no_state_shown_is_in_a_group_named_for_the_ste
     rt, rec = hub.record_type(ref.split("/", 1)[0]), hub.records.read(*ref.split("/", 1))
     st = schema.first(rec, rt.lifecycle["path"])
     parts = app.record_work_parts({"me": me}, ref, rt, rec, st, f"/records/{ref}")
-    assert parts["act"] and all(to for to, _ in parts["act"]["buttons"])  # each leads to a state shown: beside it
+    shown = {x["id"] for x in app.workflow_stages(rt, st, parts.get("stop_at"))[0]}
+    assert parts["act"] and [to in shown for to, _ in parts["act"]["buttons"]] == [True, False]  # Done is shown; not reached is a stop off the main course
     strip = app.workflow_strip(me, ref, rt, rec, st, f"/records/{ref}", parts)
-    assert 'class="wfs-act"' not in strip
-    # a way to end it that leads to no state shown (it stays here, or the workflow does not say) is grouped
+    group = strip.split('class="wfs-act"', 1)[1].split("</div>", 1)[0]  # the way that leads to no stage shown is grouped, the other is beside its stage
+    assert 'role="group" aria-label="Call the customer"' in strip and "Could not reach" in group and group.count("<a ") == 1
+    # another way to end it that leads to no state shown (it stays here, or the workflow does not say) is grouped too
     parts["act"]["buttons"] = [(None, '<a class="btn primary" data-x="stay">Stay…</a>'), *parts["act"]["buttons"]]
     strip = app.workflow_strip(me, ref, rt, rec, st, f"/records/{ref}", parts)
-    group = strip.split('class="wfs-act"', 1)[1].split("</li>", 1)[0]
+    group = strip.split('class="wfs-act"', 1)[1].split("</div>", 1)[0]
     assert 'data-x="stay"' in group and 'role="group" aria-label="Call the customer"' in group and "Call the customer" in group
-    assert group.count("<a ") == 1 and strip.count('data-x="stay"') == 1  # and not also beside a state
-
+    assert group.count("<a ") == 2 and strip.count('data-x="stay"') == 1  # with the other, and not also beside a state
 
 
 def test_a_part_is_addressed_under_its_owner_layer_by_layer(hub, server):
@@ -536,7 +547,7 @@ def test_the_history_tells_a_move_once_with_what_it_ran_and_nothing_of_the_edges
     listed = move.split('<ul class="plain ra-list">', 1)[1].split("</details>", 1)[0]
     assert "Ask an assistant to call the customer" in listed and "Note who reviewed the result, and when" in listed
     assert 'class="plain ra-started"' in listed  # the follow-up it started, as it is now
-    assert "other ways out not taken" in move and "not needed" in move
+    assert "other ways out not taken" not in move and "not needed" in move  # no fold for the edges not taken; the step not needed is told
     for gone in ("Tell the customer it is normal", "Ask for a visit", "Page the technicians"):
         assert gone not in journey, gone  # automations of the edges not taken are told nowhere
     assert "skipped" not in journey and not re.search(r'href="/runs/run-', journey)
@@ -898,9 +909,10 @@ def test_a_record_reads_its_own_status_while_work_about_it_shows_where_it_is_apa
     tok = token(hub, "amara")
 
     def head():
+        """The state the strip rings, and the words of what it says beside it (the check, apart)."""
         page = call(server, "GET", f"/records/{ref}", tok)[1]
-        status = page.split('class="rec-status"', 1)[1].split("</div>", 1)[0]
-        return re.findall(r'<span class="loz [\w ]*">([^<]*)</span>', status), html.unescape(re.sub(r"<[^>]+>", " ", status))
+        also = _strip(page).split('class="wfs-also', 1)[1].split("</p>", 1)[0] if 'class="wfs-also' in _strip(page) else ""
+        return [_ringed(page)], html.unescape(re.sub(r"<[^>]+>", " ", also))
     lozenges, said = head()
     assert lozenges == ["Open"]  # the record's own status, not "Being checked"
     assert "Check the job:" in said and "Being checked" in said  # the check, apart
