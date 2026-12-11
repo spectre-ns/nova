@@ -8,8 +8,6 @@ from nova import workflows as wfmod
 HEAD = '''id = "w"
 title = "W"
 record = "Reading"
-[trigger]
-starters = ["workshop-technician"]
 '''
 
 
@@ -31,7 +29,6 @@ id = "open"
 [[state.work]]
 id = "decide"
 kind = "gate"
-role = "workshop-technician"
 meaning = "I decided"
 [[edge]]
 id = "yes"
@@ -115,7 +112,6 @@ id = "a"
 [[state.work]]
 id = "w"
 kind = "task"
-role = "workshop-technician"
 ''')
     assert "says when it diverts" in problems(PICK.replace('when = "input.big == true"\n', ""))
     assert "not as a list of [[steps]]" in problems(PICK + '[[steps]]\nid = "x"\ntitle = "x"\nkind = "task"\n')
@@ -163,7 +159,7 @@ def test_an_edge_automation_may_say_where_the_record_goes_if_it_fails():
     to the state named; it lands there like any move (that state's work follows it)."""
     wf = parse(PICK.replace('id = "tell"\n', 'id = "tell"\non_fail = "held"\n').replace(
         '[[state]]\nid = "held"\n', '[[state]]\nid = "held"\n[[state.work]]\nid = "look"\nkind = "task"\n'
-        'role = "workshop-technician"\nskill = "x"\n') + '''
+        'skill = "x"\n') + '''
 [[edge]]
 id = "looked"
 from = "held"
@@ -189,7 +185,6 @@ id = "open"
 [[state.work]]
 id = "write"
 kind = "task"
-role = "workshop-technician"
 [[edge]]
 id = "written"
 from = "open"
@@ -208,8 +203,6 @@ id = "done"
 ROUTED = '''id = "routed"
 title = "Routed"
 record = "Customer"
-[trigger]
-starters = ["workshop-front-desk"]
 [start]
 to = "checking"
 [[state]]
@@ -253,9 +246,10 @@ def test_an_automated_state_chooses_its_edge_once():
 
 
 def test_a_record_routed_on_its_own_field_goes_one_way(hub):
-    from conftest import M
+    from conftest import M, give_workflow_to
     p = hub.propose_workflow(M(hub, "jo"), ROUTED, "routing")
     hub.approve_workflow(M(hub, "rana"), "routed", p["version"])
+    give_workflow_to(hub, "routed", "workshop-front-desk")
     pat = "Customer/" + hub.records.search("Customer", limit=1)[0]["id"]
     run = hub.engine.run(hub.engine.start(M(hub, "jo"), "routed", record=pat)["id"])
     assert hub.records.read(*pat.split("/"))["gender"] == "other"  # the local edge changed what its condition read
@@ -267,8 +261,6 @@ def test_a_record_routed_on_its_own_field_goes_one_way(hub):
 ACTS = '''id = "acts"
 title = "Acts"
 record = "Customer"
-[trigger]
-starters = ["workshop-front-desk"]
 [start]
 label = "Swept"
 [[start.do]]
@@ -297,9 +289,10 @@ def test_a_workflow_that_only_acts_never_moves_its_record():
 
 
 def test_a_run_of_a_workflow_that_only_acts_ends_once_its_automations_are_done(hub):
-    from conftest import M
+    from conftest import M, give_workflow_to
     p = hub.propose_workflow(M(hub, "jo"), ACTS, "sweeping")
     hub.approve_workflow(M(hub, "rana"), "acts", p["version"])
+    give_workflow_to(hub, "acts", "workshop-front-desk")
     pat = "Customer/" + hub.records.search("Customer", limit=1)[0]["id"]
     before = hub.records.read(*pat.split("/"))
     run = hub.engine.run(hub.engine.start(M(hub, "jo"), "acts", record=pat)["id"])
@@ -335,8 +328,6 @@ def test_the_hubs_own_workflows_are_written_as_workflows_that_only_act(hub):
 SAYS_WHY = '''id = "says-why"
 title = "Says why"
 record = "Customer"
-[trigger]
-starters = ["workshop-front-desk"]
 [start]
 to = "review"
 [[state]]
@@ -344,7 +335,6 @@ id = "review"
 [[state.work]]
 id = "decide"
 kind = "gate"
-role = "workshop-front-desk"
 meaning = "I decided"
 say_why = ["send-back"]
 [[edge]]
@@ -366,10 +356,11 @@ id = "returned"
 def test_a_refused_decision_names_the_move_by_its_label_not_its_edge_id(hub):
     """A decision ``say_why`` asks a comment of, made without one, is refused in the words of the move as people see
     it, saying what to do; a decision that is none of the gate's ways out lists them by their labels too."""
-    from conftest import M, item_for
+    from conftest import M, give_workflow_to, item_for
     from nova.hub import Invalid
     p = hub.propose_workflow(M(hub, "jo"), SAYS_WHY, "saying why")
     hub.approve_workflow(M(hub, "rana"), "says-why", p["version"])
+    give_workflow_to(hub, "says-why", "workshop-front-desk")
     pat = "Customer/" + hub.records.search("Customer", limit=1)[0]["id"]
     run = hub.engine.start(M(hub, "jo"), "says-why", record=pat)
     iid = item_for(hub, run, "decide")
@@ -388,11 +379,12 @@ def test_a_refused_decision_names_the_move_by_its_label_not_its_edge_id(hub):
 
 def test_a_gate_says_what_the_comment_of_an_outcome_is_for_when_it_is_not_why(hub):
     """``why_words``: the comment an outcome needs may be a receipt, not a reason; the refusal and the dialog say so."""
-    from conftest import M, item_for
+    from conftest import M, give_workflow_to, item_for
     from nova.hub import Invalid
     doc = SAYS_WHY.replace('say_why = ["send-back"]', 'say_why = ["approve", "send-back"]\nwhy_words = { approve = "give the receipt" }')
     p = hub.propose_workflow(M(hub, "jo"), doc.replace('id = "says-why"', 'id = "says-receipt"'), "saying what for")
     hub.approve_workflow(M(hub, "rana"), "says-receipt", p["version"])
+    give_workflow_to(hub, "says-receipt", "workshop-front-desk")
     pat = "Customer/" + hub.records.search("Customer", limit=1)[0]["id"]
     run = hub.engine.start(M(hub, "jo"), "says-receipt", record=pat)
     iid = item_for(hub, run, "decide")
@@ -407,8 +399,6 @@ def test_a_gate_says_what_the_comment_of_an_outcome_is_for_when_it_is_not_why(hu
 GOES_ROUND = '''id = "goes-round"
 title = "Goes round"
 record = "Customer"
-[trigger]
-starters = ["workshop-front-desk"]
 [start]
 to = "drafting"
 [[start.do]]
@@ -420,7 +410,6 @@ id = "drafting"
 [[state.work]]
 id = "write"
 kind = "task"
-role = "workshop-front-desk"
 [[state.work.fields]]
 name = "done"
 type = "boolean"
@@ -433,7 +422,6 @@ id = "checking"
 [[state.work]]
 id = "check"
 kind = "task"
-role = "workshop-front-desk"
 [[state.work.fields]]
 name = "done"
 type = "boolean"
@@ -446,7 +434,6 @@ id = "review"
 [[state.work]]
 id = "decide"
 kind = "gate"
-role = "workshop-front-desk"
 meaning = "I decided"
 [[edge]]
 id = "approve"
@@ -471,9 +458,10 @@ def test_a_send_back_to_a_stop_of_the_run_goes_round_in_the_same_run(hub):
     for) goes round within the run: its work there is open again, with the Note of the send-back that sent it, and
     nothing before the stop (the start edge's automations, the drafting) runs again. No new run starts, however many
     times it goes round; the run keeps each time round (``laps``)."""
-    from conftest import M, item_for
+    from conftest import M, give_workflow_to, item_for
     p = hub.propose_workflow(M(hub, "jo"), GOES_ROUND, "going round")
     hub.approve_workflow(M(hub, "rana"), "goes-round", p["version"])
+    give_workflow_to(hub, "goes-round", "workshop-front-desk")
     assert hub.workflow("goes-round")[0].shape["edges"][3]["ends_pass"] == ["checking"]
     pat = "Customer/" + hub.records.search("Customer", limit=1)[0]["id"]
     run = hub.engine.start(M(hub, "jo"), "goes-round", record=pat)
@@ -547,7 +535,7 @@ def test_a_key_a_workflow_does_not_have_is_refused_not_ignored():
     task with no ``due``). Each table of a workflow takes the keys it has; any other is named, with the nearest."""
     for old, new, says in (
             ('title = "W"\n', 'title = "W"\nsumary = "S"\n', 'workflow: unknown key "sumary" (did you mean "summary"?)'),
-            ('starters = ["workshop-technician"]\n', 'starters = ["workshop-technician"]\nscedule = "daily 07:00"\n',
+            ('record = "Reading"\n', 'record = "Reading"\n[trigger]\nscedule = "daily 07:00"\n',
              'trigger: unknown key "scedule" (did you mean "schedule"?)'),
             ('[start]\nto = "open"\n', '[start]\nto = "open"\nlable = "In"\n',
              'start: unknown key "lable" (did you mean "label"?)'),
@@ -586,14 +574,12 @@ id = "look"
 [[state.work]]
 id = "survey"
 kind = "task"
-role = "clinic-physician"
 [[state.work.fields]]
 name = "done"
 type = "boolean"
 [[state.work]]
 id = "quote"
 kind = "task"
-role = "clinic-physician"
 [[state.work.fields]]
 name = "done"
 type = "boolean"
@@ -608,7 +594,6 @@ id = "next"
 [[state.work]]
 id = "sign"
 kind = "task"
-role = "clinic-physician"
 [[state.work.fields]]
 name = "done"
 type = "boolean"
@@ -638,7 +623,6 @@ def test_no_one_task_of_a_state_with_several_pieces_of_work_moves_the_record():
     one = parse(SIDE_BY_SIDE.replace('''[[state.work]]
 id = "quote"
 kind = "task"
-role = "clinic-physician"
 [[state.work.fields]]
 name = "done"
 type = "boolean"
@@ -648,7 +632,7 @@ type = "boolean"
 
 def _cycle(order):
     """a goes to b or c, both go to d, and d goes back to a: written with the states in the order given."""
-    task = ('[[state.work]]\nid = "t-%s"\nkind = "task"\nrole = "yard-lead"\n[[state.work.fields]]\nname = "done"\n'
+    task = ('[[state.work]]\nid = "t-%s"\nkind = "task"\n[[state.work.fields]]\nname = "done"\n'
             'type = "boolean"\n')
     states = {s: f'[[state]]\nid = "{s}"\n' + task % s for s in "abcd"}
     edges = ('[[edge]]\nid = "a-b"\nfrom = "a"\nto = "b"\n[[edge]]\nid = "a-c"\nfrom = "a"\nto = "c"\n'
@@ -674,7 +658,6 @@ def test_a_task_beside_other_work_does_not_move_the_record_even_where_it_says_it
     one = both.replace('''[[state.work]]
 id = "quote"
 kind = "task"
-role = "clinic-physician"
 [[state.work.fields]]
 name = "done"
 type = "boolean"
@@ -768,7 +751,6 @@ id = "ask"
 [[state.work]]
 id = "q"
 kind = "task"
-role = "workshop-technician"
 skill = "x"
 [[state]]
 id = "after"

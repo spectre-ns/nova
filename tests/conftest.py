@@ -753,6 +753,14 @@ def set_access(hub, wid, *, start=None, exits=None, by="rana", approved_by="amar
     return hub.approve_policy(M(hub, approved_by), "access", f"workflow:{wid}", row["version"])
 
 
+def give_workflow_to(hub, wid, group, *, start=True, **who):
+    """``group`` starts workflow ``wid`` (unless ``start`` is False) and takes every exit out of a state that has work for a
+    person (what a step's ``role`` once said), as ``set_access`` puts it."""
+    exits = {e: [group] for st in hub.workflow(wid)[0].steps if st.kind in ("task", "gate") for e in st.exits}
+    if start or exits:
+        set_access(hub, wid, start=[group] if start else None, exits=exits, **who)
+
+
 def remove_module(hub, actor, name, reason=""):
     """Take a module out as the organization does: ``actor`` asks, another active policy owner approves it."""
     hub.uninstall_module(actor, name, reason)

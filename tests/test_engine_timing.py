@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from conftest import M, item_for, set_access
+from conftest import M, give_workflow_to, item_for
 from nova.engine import _slot
 from nova.workflows import DefinitionError, parse
 
@@ -34,9 +34,7 @@ def _install(hub, src, *, start=True):
     wid = src.split('"')[1]
     p = hub.propose_workflow(M(hub, "jo"), src, "timing")
     hub.approve_workflow(M(hub, "rana"), wid, p["version"])
-    exits = {e: ["workshop-front-desk"] for st in hub.workflow(wid)[0].steps if st.kind in ("task", "gate") for e in st.exits}
-    if start or exits:
-        set_access(hub, wid, start=["workshop-front-desk"] if start else None, exits=exits)
+    give_workflow_to(hub, wid, "workshop-front-desk", start=start)
     return wid
 
 
