@@ -162,9 +162,11 @@ def test_past_sixteen_fields_that_may_be_empty_the_rest_may_be_left_out_instead(
 
 # ------------------------------------------------------------------------------------------------ every shipped step
 def _parts():
-    """Every pack and overlay with its modules, as it loads, and every module alone."""
-    for top in ("overlays",):
-        for d in sorted((ROOT / top).iterdir()):
+    """Every shipped overlay with its modules, as it loads, the test organization that has choices read from the
+    organization (the workshop), and every module alone."""
+    for top in ("overlays", "tests/packs/workshop"):
+        dirs = sorted((ROOT / top).iterdir()) if top == "overlays" else [ROOT / top]
+        for d in dirs:
             if (d / "pack.json").exists():
                 p = packmod.load(str(d), run_code=False, run_modules=False)
                 yield d.name, p.all_parts()

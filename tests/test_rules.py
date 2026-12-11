@@ -107,12 +107,12 @@ def test_scheduler_context_has_no_service_data(hub):
     jo = M(hub, "jo")
     pat = hub.records.search("Customer")[0]
     run = hub.engine.start(jo, "workshop-appointment-request", record=f"Customer/{pat['id']}",
-                           inputs={"reason": "check-up", "urgency": "routine"})
+                           inputs={"reason": "annual check-up", "urgency": "routine"})
     iid = item_for(hub, run, "propose")
     ctx = hub.engine.context(M(hub, "scheduling-agent"), iid)
     assert all(k in ("record:workshop-demographics", "provider:free-slots", "input.urgency", "input.preferences",
                      "screen.admin_reason", "triage.outcome", "triage.note_for_scheduler") for k in ctx["context"])
-    assert ctx["context"]["screen.admin_reason"] == "check-up"
+    assert ctx["context"]["screen.admin_reason"] == "annual check-up"
     for rec in ctx["context"]["record:workshop-demographics"]:
         assert hub.pack.class_of(rec["resourceType"]) == "workshop-demographics"
 
@@ -2299,7 +2299,7 @@ def _office_alone(dest: Path) -> Path:
     import shutil
     copy = dest / "office"
     shutil.copytree(OFFICE, copy, ignore=shutil.ignore_patterns("__pycache__"))
-    defs.edit(copy / "pack", lambda d: d.pop("requires", None))
+    defs.edit(copy / "pack", lambda d: d.update(requires=[]))
     return copy
 
 
@@ -4188,7 +4188,7 @@ def test_documents_form_a_tree_and_link_each_other_by_title_even_before_the_docu
     # a folder knows what is above it and below it
     # (above the folder is its document space, which has a name, not a title: hub.title reads either)
     assert [hub.title(a) for a in hub.ancestors(amara, f"Document/{oncall['id']}")][-1] == "Procedures"
-    assert [k["title"] for k in hub.children(amara, folder)] == ["Workshop handbook", "On-call guide", "Handling a critical lab result"]
+    assert [k["title"] for k in hub.children(amara, folder)] == ["On-call guide", "Handling a critical lab result", "Workshop handbook"]  # by title (SOP-014 ...)
 
 
 def test_a_page_links_a_record_by_its_key_or_the_number_people_call_it_and_only_its_readers_are_told_which(docs):
@@ -5037,7 +5037,8 @@ _OWNED = ('id = "Hazard"\nlabel = "Hazard"\nplural = "Hazards"\ndata_class = "wo
 
 def test_a_part_never_moves_to_another_owner(hub):
     rana = M(hub, "rana")
-    src = 'part_of = "customer"\n' + _OWNED.replace('id = "Hazard"', 'id = "Allergy2"').replace(
+    src = 'part_of = "customer"\n' + _OWNED.replace(
+        'id = "Hazard"\nlabel = "Hazard"\nplural = "Hazards"', 'id = "Allergy2"\nlabel = "Allergy"\nplural = "Allergies"').replace(
         'data_class = "workshop-service"', f'data_class = "{hub.record_type("Customer").data_class}"')
     p = hub.propose("type", M(hub, "scribe-agent"), src, "parts")
     hub.approve(rana, "type", "Allergy2", p["version"])
@@ -6526,8 +6527,8 @@ def test_a_persons_move_out_of_an_automated_state_heads_what_it_set_going(docs):
     assert hub.db.events.find_one({"seq": revised["seq"]})["action"] == "record.transitioned"
 
 
-READING = '''id = "Reading"
-key = "RDX"
+READING = '''id = "Memo"
+key = "MMO"
 data_class = "workshop-service"
 date = "due_on"
 [[field]]
@@ -6583,17 +6584,17 @@ def test_a_record_shows_each_field_as_its_type_says_of_it(hub):
     from nova import schema
     from nova.web.server import App
     from test_view_numbers import _show, _type
-    _type(hub, READING, "Reading")
+    _type(hub, READING, "Memo")
     rana = M(hub, "amara")  # a technician: writes and reads service records
-    rt, app = hub.record_type("Reading"), App(hub, dev=False)
+    rt, app = hub.record_type("Memo"), App(hub, dev=False)
     app._local.me = rana
-    kept = hub.create_record(rana, "Reading", {"title": "SOP-110 Complaint handling", "revision": 5, "status": "open",
+    kept = hub.create_record(rana, "Memo", {"title": "SOP-110 Complaint handling", "revision": 5, "status": "open",
                                                "due_on": "2026-12-30", "readers": ["workshop-technician", "jo"]})
-    gone = hub.create_record(rana, "Reading", {"title": "SOP-111 Recalls", "due_on": "2026-12-29"})
-    hub.update_record(rana, f"Reading/{gone['id']}", {"status": "withdrawn", "why_withdrawn": "SOP-112 replaced it"})
+    gone = hub.create_record(rana, "Memo", {"title": "SOP-111 Recalls", "due_on": "2026-12-29"})
+    hub.update_record(rana, f"Memo/{gone['id']}", {"status": "withdrawn", "why_withdrawn": "SOP-112 replaced it"})
 
     def details(rec, **q):
-        page = app.page_record({"me": rana, "query": q, "path": f"/records/Reading/{rec['id']}"}, "Reading", rec["id"])
+        page = app.page_record({"me": rana, "query": q, "path": f"/records/Memo/{rec['id']}"}, "Memo", rec["id"])
         return page, re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page.split("<table class='kv'>", 1)[1]
                                                    .split("</table>", 1)[0]))
     page, shown = details(kept)
@@ -6604,21 +6605,21 @@ def test_a_record_shows_each_field_as_its_type_says_of_it(hub):
     assert "Due" not in shown and "2026-12-29" not in shown, shown  # withdrawn: why, not by when
     assert "Why withdraw it SOP-112 replaced it" in shown and "Kept by" not in shown
     assert "Not filled in Revision, Who must read it" in shown  # anyone may fill those in
-    assert "2026-12-29" not in app.record_words_html(hub.records.read("Reading", gone["id"]))
-    stored = hub.records.read("Reading", gone["id"])
+    assert "2026-12-29" not in app.record_words_html(hub.records.read("Memo", gone["id"]))
+    stored = hub.records.read("Memo", gone["id"])
     assert stored["due_on"] == "2026-12-29"  # kept: only not shown
     assert schema.record_date(rt, stored) == stored["meta"]["lastUpdated"]
-    assert schema.record_date(rt, hub.records.read("Reading", kept["id"])) == "2026-12-30"
-    listed = app.page_records({"me": rana, "query": {}, "path": "/records/Reading"}, "Reading")
+    assert schema.record_date(rt, hub.records.read("Memo", kept["id"])) == "2026-12-30"
+    listed = app.page_records({"me": rana, "query": {}, "path": "/records/Memo"}, "Memo")
     assert "2026-12-29" not in listed
-    edit = app.page_record({"me": rana, "query": {"edit": "1"}, "path": f"/records/Reading/{kept['id']}"}, "Reading",
+    edit = app.page_record({"me": rana, "query": {"edit": "1"}, "path": f"/records/Memo/{kept['id']}"}, "Memo",
                            kept["id"])
     assert 'name="title"' in edit and 'name="why_withdrawn"' not in edit and 'name="kept_by"' not in edit
     from nova.workflows import DefinitionError
     for cond in ("record.status ==", "no"):  # broken, or reads nothing of the record
         with pytest.raises(DefinitionError, match="show is true or false, or a condition over record"):
             schema.parse(READING.replace("show = \"record.status != 'withdrawn'\"", f'show = "{cond}"'))
-    w = _show(hub, "amara", kind="board", type="Reading", group_by="title", columns=["title", "revision", "due_on"])
+    w = _show(hub, "amara", kind="board", type="Memo", group_by="title", columns=["title", "revision", "due_on"])
     board = re.sub(r"<[^>]+>", " ", app.view_widget({"me": rana, "query": {}, "path": "/"}, rana, w, live=False))
     assert "SOP-110 Complaint handling" in board and "SOP 110" not in board, board
     assert "Revision 5" in board and "2026-12-30" in board
@@ -13377,7 +13378,7 @@ def test_the_mcp_search_takes_about_only_for_a_type_that_is_about_another_record
     from nova import mcp
     amara = M(hub, "amara")
     tools = {t["name"]: t for sv in mcp.servers(hub) if not sv.get("unavailable") for t in mcp.tools(hub, sv["id"], amara)}
-    assert "about" in tools["search_observation"]["inputSchema"]["properties"]
+    assert "about" in tools["search_reading"]["inputSchema"]["properties"]
     assert "about" not in tools["search_customer"]["inputSchema"]["properties"]  # a customer is about no other record
 
 
@@ -15093,27 +15094,12 @@ def test_the_internet_table_is_pinned_and_changes_only_by_a_reviewed_upgrade(tmp
     t.test_internet_is_pinned_so_an_edit_of_the_files_changes_nothing_in_force_until_it_is_reviewed(tmp_path, monkeypatch)
 
 
-def test_a_hub_made_before_the_internet_pin_takes_no_unreviewed_change_at_its_first_open(tmp_path, monkeypatch):
-    """At its first open on this version a hub with no ``internet`` pinned pins the files when they are those put into
-    force, and when they are not, keeps its web agents (isolated) with no tool and nothing else of the files."""
-    import test_internet_isolation as t
-    t.test_a_hub_made_before_the_pin_keeps_what_the_files_it_runs_say_and_never_takes_an_unreviewed_change(tmp_path, monkeypatch)
-
-
-def test_an_outside_server_in_force_that_names_no_tool_gives_none_and_is_told_but_new_files_are_refused(tmp_path, monkeypatch):
-    """A pack written for an earlier core with an empty ``tools`` list opens, its server gives no tool (never every tool)
-    and the hub says so with its pack problems; review, install, upgrade and the load of a pack refuse it."""
-    import test_internet_isolation as t
-    t.test_an_old_pack_whose_server_names_no_tool_opens_gives_none_and_says_so_but_is_refused_at_review(tmp_path, monkeypatch)
-
-
 def test_outside_and_unread_are_literal_tables_read_never_run_and_must_agree_with_what_runs(tmp_path):
     """``OUTSIDE`` and ``UNREAD`` are written as literal tables in pack.py: read with ``ast`` from the bytes that are hashed,
     for the checks on workflows and what owners are shown, where the code is not run; a pack.py whose run tables differ
     from them, or that builds one in code, is refused; a read table never makes an action runnable (tests/test_web_work.py)."""
     import test_web_work as t
     t.test_tables_read_where_the_code_is_not_run_are_only_for_the_checks()
-    t.test_the_overlay_that_names_a_module_s_unread_action_loads_wherever_its_code_is_not_run()
     t.test_a_module_that_builds_its_tables_in_code_is_refused_where_it_runs_and_says_why_where_it_does_not(tmp_path / "a")
     t.test_a_pack_py_whose_run_tables_differ_from_the_literal_ones_is_refused(tmp_path / "b")
 

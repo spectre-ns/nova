@@ -95,6 +95,9 @@ def test_a_second_press_names_the_open_item(hub, server):  # noqa: F811
     asked = {"workflow_id": "workshop-appointment-request", "ctx.run.start_state": "requested", "subject": f"Customer/{pat['id']}"}
     run = hub.db.runs.find_one(asked)
     code, page = call(server, "POST", "/start", jo, form=form)
+    assert code == 409  # the front desk may not see the assistant's item: it is named by its key only
+    assert "is already open for this" in page and f'href="/items/{run["item"]}"' not in page
+    code, page = call(server, "POST", "/start", token(hub, "noor"), form=form)  # whoever may see it is given the link
     assert code == 409
     assert f'href="/items/{run["item"]}"' in page and "is already open for this" in page
     assert "Start another anyway" not in page  # the workflow does not allow another
@@ -240,7 +243,8 @@ def test_the_board_by_step(hub, server):  # noqa: F811
     hub.engine.start(M(hub, "jo"), "workshop-appointment-request", record=f"Customer/{pat['id']}",
                      inputs={"reason": "check-up", "urgency": "routine"})
     wf = hub.workflow("workshop-appointment-request")[0]
-    code, page = call(server, "GET", "/board?group=step&workflow=workshop-appointment-request", token(hub, "jo"))
+    code, page = call(server, "GET", "/board?group=step&workflow=workshop-appointment-request",
+                      token(hub, "noor"))  # the assistant's: columns are drawn where the member may open an item
     assert code == 200
     shown = [s.title for s in wf.steps if s.kind in ("task", "gate", "wait")]
     assert shown and all(f'aria-label="{html.escape(t)}"' in page for t in shown)

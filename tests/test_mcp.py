@@ -149,13 +149,13 @@ def test_every_server_is_off_until_two_policy_owners_switch_it_on(hub, server):
         mcp.ask_access(hub, jo, "organization", roles=["workshop-front-desk"], reason="x", acknowledged=True)  # not a policy owner
     with pytest.raises(Exception):  # the residency acknowledgement is required
         mcp.ask_access(hub, rana, "organization", roles=["workshop-front-desk"], reason="x")
-    out = mcp.ask_access(hub, rana, "organization", roles=["workshop-front-desk", "workshop-assistant"], reason="scheduling", acknowledged=True)
+    out = mcp.ask_access(hub, rana, "organization", roles=["workshop-front-desk", "workshop-technician"], reason="scheduling", acknowledged=True)
     assert out["waiting"] and not mcp.server(hub, "organization")
     with pytest.raises(Exception):
         mcp.approve_access(hub, rana, "organization")  # not the one who asked
     mcp.approve_access(hub, amara, "organization")
     s = mcp.server(hub, "organization")
-    assert s["policy"]["roles"] == ["workshop-front-desk", "workshop-assistant"] and s["policy"]["approved_by"] == "amara"
+    assert s["policy"]["roles"] == ["workshop-front-desk", "workshop-technician"] and s["policy"]["approved_by"] == "amara"
     ev = next(e for e in hub.track.list(limit=500) if e["action"] == "mcp.enabled")
     assert ev["actor"] == "amara" and ev["data"]["residency"] == mcp.residency(hub)
     assert hub.track.trusted(ev)
@@ -270,7 +270,7 @@ def test_every_installed_module_has_a_server_with_tools_from_its_definitions(hub
     # what the workshop's own types say, on the organization's server, and nothing of a module's
     assert "search_customer" in names(hub, "organization", "jo") and "search_document" not in names(hub, "organization", "jo")
     # references are Type/id strings; choices are enums
-    appt = {t["name"]: t for t in mcp.tools(hub, "organization", M(hub, "jo"))}["create_encounter"]["inputSchema"]
+    appt = {t["name"]: t for t in mcp.tools(hub, "organization", M(hub, "jo"))}["create_visit"]["inputSchema"]
     assert "reasonCode" not in appt["properties"]  # a visit's reason is service: not the front desk's to write
     refs = [p for p in appt["properties"].values() if "pattern" in p and "Customer" in p["pattern"]]
     every = [p for t in mcp.tools(hub, "organization", M(hub, "jo")) if t["name"].startswith("create_")

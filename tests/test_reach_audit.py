@@ -50,10 +50,6 @@ FUNCTIONS = {
                                         "nothing of a record is returned to anyone",
     ("nova/live.py", "_framed"): "reads only the record's own kept mark to frame its words for an agent the "
                                  "caller already checked for reach; nothing of the record is returned",
-    ("nova/owners.py", "owner_chain"): "follows owner references to compute a key, a workflow choice or a loop "
-                                       "check; only refs come back, never a member's view of the records",
-    ("nova/owners.py", "owner_scope"): "finds the owner whose code starts a key or whose choice picks a workflow, "
-                                       "for the core's own writes; nothing is shown to a member",
     ("nova/owners.py", "owned_directly"): "lists the refs owned by a record to hand them over with it; the core's "
                                           "own bookkeeping, no content returned",
     ("nova/owners.py", "_owned_follow"): "hands owned records over to the owner's new workflow, all or none; the "
@@ -67,6 +63,17 @@ FUNCTIONS = {
                                    "title is of a record they reach",
     ("nova/live.py", "_record"): "its callers check the data class and, through _field and _reached, the "
                                  "member's reach first (join, watch, poll, comment); the text is theirs to edit",
+    ("nova/owners.py", "package_contents"): "lists the refs a package governs, for its hold, its manifest and its "
+                                            "signature; reads each only for its own put-aside mark; refs, never "
+                                            "content, and the core's own bookkeeping",
+    ("nova/owners.py", "package_holder"): "the name of whoever holds a package (the assignee of its open work, else "
+                                          "its keeper), as the package's own state says it; no record content",
+    ("nova/owners.py", "package_writers"): "the names of those who wrote what a package governs, for the two-person "
+                                           "rule (not_by); read as the core's own check, no record content shown",
+    ("nova/web/record_work.py", "_ended_stop"): "the lozenge of a record's own ended work, for a page the route opened "
+                                                "through read_record; what it reads is only worked out from, never shown",
+    ("nova/web/server.py", "_space_path"): "finds the owner chain of a record to light the sidebar entry of its space: "
+                                           "the path shown is a member's own, no content",
     ("nova/web/server.py", "_nav_path"): "finds the owner of a part to mark the sidebar: the path shown is a "
                                          "member's own, no content",
     ("nova/web/server.py", "page_access"): "the privacy officer's access report: an auditor's page, under the "

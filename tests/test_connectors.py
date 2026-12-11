@@ -215,7 +215,8 @@ def test_a_connector_may_not_have_a_modules_id(tmp_path, monkeypatch):
     shutil.copytree(modules / "kit", modules / "beacon")
     defs.write(modules / "beacon" / "module", {"module": {"id": "beacon", "name": "Beacon", "version": "1",
                                                           "requires_core": "1", "requires": []}})
-    shutil.rmtree(modules / "beacon" / "types"), shutil.rmtree(modules / "beacon" / "workflows")
+    for sub in ("types", "workflows", "views"):
+        shutil.rmtree(modules / "beacon" / sub)
     (modules / "beacon" / "pack.py").unlink()
     monkeypatch.setattr(packmod, "MODULES_DIR", modules)
     root = _overlay(tmp_path)

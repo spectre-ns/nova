@@ -250,7 +250,7 @@ label = "Dropped"
 def test_deciding_a_gate_whose_edge_move_is_refused_is_refused_before_anything_is_signed(hub, monkeypatch):
     """A decision is a person's signature: one whose move would be refused after it is refused at the call, as finishing work
     is, so no signature is recorded for a move that is not made, no step fails and nobody is told."""
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     assert 'kind = "gate"' in PARCEL_GATE and "fields" not in PARCEL_GATE
     hub.approve(amara, "type", "Parcel", hub.propose("type", rana, PARCEL.replace("{top}", ""), "parcels")["version"])
     hub.approve_workflow(amara, "parcel-flow", hub.propose_workflow(rana, PARCEL_GATE, "parcels")["version"])

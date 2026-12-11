@@ -119,9 +119,7 @@
           "kind": "task",
           "role": "guide",
           "assign_to": "{{record.assignee}}",
-          "instructions": [
-            "The legs under the trip are walked. Ask for more legs if the trip grew, finish it, or close it as Won't do."
-          ],
+          "instructions": "The legs under the trip are walked. Ask for more legs if the trip grew, finish it, or close it as Won't do.",
           "fields": [
             {
               "name": "changes",

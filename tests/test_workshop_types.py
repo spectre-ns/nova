@@ -64,8 +64,8 @@ OWNED = {"Hazard": "Customer", "Consent": "Customer", "Fault": "Customer", "Cali
          "InstalledPart": "Customer", "Coverage": "Customer", "RelatedPerson": "Customer",
          "QuestionnaireResponse": "Customer", "Visit": "Customer", "Reading": "Customer", "Composition": "Visit",
          "ChargeItem": "Visit", "PartsOrder": "Customer", "InspectionReport": "Customer",
-         "ServiceRequest": "Customer", "Claim": "Customer", "Communication": "Customer",
-         "Task": "Customer"}
+         "ServiceRequest": "Customer", "Claim": "Customer", "Task": "Customer",
+         "Communication": "Subject"}  # the core's own words: on the file of whatever subject the organization names
 
 
 @pytest.fixture

@@ -118,7 +118,7 @@ DMS = SCRIPT + """
     click(pick("edge:revised"));
     await until(() => !panel.hidden, "the panel");
     out.auto = { title: panel.querySelector("h3").textContent, chips: [...panel.querySelectorAll(".wf-chip")].map((c) => c.textContent), text: panel.textContent };
-    click(pick("state:in-review"));
+    click(pick("state:review"));
     await until(() => panel.querySelector("h3").textContent === "In review", "the decision");
     out.gate = { text: panel.textContent, ways: [...panel.querySelectorAll("button.wf-link")].map((b) => b.textContent) };
   } catch (e) { out.error = String(e) + " | done: " + Object.keys(out) + " | " + JSON.stringify(out.edge && out.edge.links); }
