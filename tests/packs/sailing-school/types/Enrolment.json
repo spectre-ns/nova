@@ -1,0 +1,39 @@
+{
+  "remark": "A sailor's enrolment for a season: the school keeps what it still needs from them, which their portal page lists.",
+  "id": "Enrolment",
+  "key": "ENR",
+  "label": "Enrolment",
+  "plural": "Enrolments",
+  "data_class": "sailors",
+  "part_of": "sailor",
+  "title": "{season} enrolment",
+  "field": [
+    {
+      "name": "sailor",
+      "label": "Sailor",
+      "type": "reference",
+      "target": ["Sailor"],
+      "rel": "subject",
+      "required": true
+    },
+    {
+      "name": "season",
+      "label": "Season",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "status",
+      "label": "Status",
+      "type": "choice",
+      "choices": ["open", "ready"],
+      "required": true
+    },
+    {
+      "name": "still_needed",
+      "label": "Still needed from the sailor",
+      "type": "list",
+      "help": "What the sailor's portal page lists as still to send"
+    }
+  ]
+}

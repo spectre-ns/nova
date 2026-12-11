@@ -1,0 +1,59 @@
+{
+  "remark": [
+    "A paper a sailor sends the school through its portal (a boating certificate, a signed waiver): a PDF or a photo, filed",
+    "as the portal's member, which a coach files once they have looked at it."
+  ],
+  "id": "Certificate",
+  "key": "CRT",
+  "label": "Certificate",
+  "plural": "Certificates",
+  "data_class": "sail-papers",
+  "date": "received_on",
+  "part_of": "sailor",
+  "title": "{file}",
+  "workflow": {
+    "id": "sail-certificate",
+    "when": "record.status == 'received'"
+  },
+  "field": [
+    {
+      "name": "sailor",
+      "label": "Sailor",
+      "type": "reference",
+      "target": ["Sailor"],
+      "rel": "subject",
+      "required": true
+    },
+    {
+      "name": "status",
+      "label": "Status",
+      "type": "choice",
+      "choices": ["received", "filed"],
+      "required": true
+    },
+    {
+      "name": "file",
+      "label": "File",
+      "type": "attachment",
+      "required": true
+    },
+    {
+      "name": "received_on",
+      "label": "Received on",
+      "type": "date"
+    },
+    {
+      "name": "source",
+      "label": "How it came in",
+      "type": "choice",
+      "choices": ["portal", "desk"]
+    }
+  ],
+  "lifecycle": {
+    "field": "status",
+    "initial": "received",
+    "abandoned": {
+      "received": "received"
+    }
+  }
+}
