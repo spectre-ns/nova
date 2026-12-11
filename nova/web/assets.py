@@ -2658,7 +2658,31 @@ function editor(root, boot) {
     };
     document.addEventListener("pointermove", move); document.addEventListener("pointerup", up);
   }
-  if (ro) { redraw(); return; }
+  // the box scrolls (it is no taller or wider than the window lets it be): when the diagram opens, what it draws in the box's first screen
+  // is in view, not the empty margin the canvas is wider than it (the ways back are drawn in lanes far down the page): centred when that
+  // is narrower than the box and from its left edge when it is not; a stage the drawing marks as the current one (aria-current) is
+  // kept in view too
+  function showDrawing() {
+    const svg = canvas.querySelector("svg.wf-graph");
+    if (!svg || !canvas.clientWidth) return;
+    const box = canvas.getBoundingClientRect();
+    let lo = Infinity, hi = -Infinity;
+    svg.querySelectorAll("path,rect,text,circle").forEach((e) => {
+      const r = e.getBoundingClientRect();
+      if (!r.width || r.bottom < box.top || r.top > box.bottom || e.classList.contains("hit")) return;
+      lo = Math.min(lo, r.left); hi = Math.max(hi, r.right);
+    });
+    if (lo === Infinity) return;
+    canvas.scrollLeft = Math.max(0, hi - lo < canvas.clientWidth ? canvas.scrollLeft + (lo + hi) / 2 - box.left - canvas.clientWidth / 2
+      : canvas.scrollLeft + lo - box.left - 8);
+    const now = canvas.querySelector("[aria-current]");
+    if (now) {
+      const r = now.getBoundingClientRect();
+      canvas.scrollLeft += r.left + r.width / 2 - box.left - canvas.clientWidth / 2;
+      canvas.scrollTop += r.top + r.height / 2 - box.top - canvas.clientHeight / 2;
+    }
+  }
+  if (ro) { redraw(); showDrawing(); return; }
   function changed(rebuild) {
     dirty = true;
     redraw();
