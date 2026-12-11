@@ -547,6 +547,16 @@ table.kv th{width:1%;white-space:nowrap;padding:4px 12px 4px 0;border:0;vertical
 font-weight:400;color:var(--subtlest)}
 table.kv td{padding:4px 12px 4px 0;color:var(--fg);font-weight:500;overflow-wrap:anywhere;min-width:0}
 table.kv tr:hover>td{background:transparent}
+/* on a narrow screen a label is a line of its own over its value (a long label no longer takes the width the value needs, and a
+   value breaks between words, only a string with none breaks inside it) */
+@media (max-width:640px){
+  table.kv,table.kv>tbody,table.kv>tbody>tr,table.kv>tbody>tr>th,table.kv>tbody>tr>td{display:block;width:auto;min-width:0;max-width:100%}
+  table.kv:has(tr.kv-wide){width:auto}
+  table.kv>tbody>tr{padding:0 0 8px}
+  table.kv>tbody>tr>th{white-space:normal;padding:4px 0 0}
+  table.kv>tbody>tr>td{padding:0;overflow-wrap:break-word}
+  table.kv>tbody>tr.kv-wide>td{padding:0 0 4px}
+}
 /* a table field in the details: its label, then its rows across the whole column (the box adds no width to the cell, so a
    wide table scrolls inside its box and never pushes the side panel); short columns stay as narrow as their words */
 table.kv:has(tr.kv-wide){width:100%}
@@ -674,7 +684,8 @@ fieldset.tabpanel:target>legend{color:var(--selected-fg)}
 form.tabbed fieldset.tabpanel{border-top:0;margin-top:0;padding-top:0}
 form.tabbed fieldset.tabpanel>legend{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 form.tabbed nav.form-tabs a[aria-selected=true]{color:var(--selected-fg);border-bottom-color:currentColor;font-weight:600}
-.tab-next{margin-top:12px}
+.tab-next{margin-top:12px}.filters .tab-next{margin-top:0}
+.tree-pick-folded{display:none}html.nav-hidden .tree-pick{display:none}html.nav-hidden .tree-pick-folded{display:block}
 table.kv th.group{padding-top:16px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle)}
 fieldset.choices legend{padding:0;margin:0 0 4px;font-size:12px;line-height:16px;font-weight:600;color:var(--subtle)}
 fieldset.choices label{display:flex;align-items:center;margin:4px 0;font-weight:400;font-size:14px;line-height:20px;color:var(--fg)}
@@ -880,7 +891,8 @@ color:var(--subtle)}.col>header .col-name{font-size:14px;line-height:20px;color:
 .wp-inline section{display:contents}.wp-inline section>h2{grid-column:1/-1;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle);margin:0}
 .wp-below{margin-top:24px}
 /* ---- the workflow editor's graph: states, the automations on the way, ways out */
-.wf-canvas{padding:8px;min-height:160px}.wf-canvas svg{margin:0}
+.wf-canvas{padding:8px;min-height:160px}
+.wf-view .wf-canvas{max-height:min(80vh,760px)}  /* a tall diagram scrolls down and across inside its own box: its scrollbars are in reach */.wf-canvas svg{margin:0}
 /* a workflow's page: the graph read only, and the details of what is selected beside it (under it on a narrow page) */
 .wf-split{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
 .wf-hint{margin:6px 4px 0;font-size:13px}
@@ -3202,6 +3214,7 @@ function formTabs(root) {
     form?.classList.add("tabbed");
     // the form's own button shows once its last part has been seen (Next leads there); a refused form shows it at once
     const submit = form ? [...form.querySelectorAll("button")].find((b) => b.type === "submit" && !b.closest("fieldset.tabpanel")) : null;
+    const bar = submit && submit.parentElement !== form ? submit.parentElement : null, nexts = [];
     const refused = !!(form && (form.parentElement || form).querySelector("[role=alert]"));
     const seen = new Set();
     function pick(i, focus) {
@@ -3212,6 +3225,7 @@ function formTabs(root) {
         a.tabIndex = on ? 0 : -1;
         panels[j].hidden = !on;
       });
+      nexts.forEach((b, j) => { b.hidden = j !== i; });
       if (submit) submit.hidden = !(refused || seen.has(links.length - 1) || seen.size === links.length);
       if (focus) links[i].focus();
     }
@@ -3230,7 +3244,8 @@ function formTabs(root) {
         next.className = "secondary tab-next";
         next.textContent = "Next: " + links[i + 1].textContent;
         next.addEventListener("click", () => { pick(i + 1); const f = panels[i + 1].querySelector("input:not([type=hidden]), select, textarea"); if (f) f.focus(); });
-        panels[i].appendChild(next);
+        if (bar) { next.hidden = true; nexts[i] = next; bar.insertBefore(next, bar.firstChild); }  // on the form's own row, with Save and Cancel
+        else panels[i].appendChild(next);
       }
     });
     nav.addEventListener("keydown", (ev) => {
@@ -6750,13 +6765,21 @@ RECPAGE_CSS = r"""
 ol.wfs{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 32px;flex:1 1 auto;min-width:0}
 .wfs>li{display:flex;flex-direction:column;align-items:flex-start;gap:4px;position:relative;min-width:0}
 .wfs-k{font-size:11px;line-height:16px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle)}
-@media (min-width:700px){.wfs>li+li::before{content:"\203A";content:"\203A" / "";position:absolute;left:-20px;top:0;font-size:20px;line-height:20px;color:var(--subtle)}}
+@media (min-width:641px){.wfs>li+li::before{content:"\203A";content:"\203A" / "";position:absolute;left:-20px;top:0;font-size:20px;line-height:20px;color:var(--subtle)}}
 /* a long strip (nine stages) is one row that scrolls sideways inside its own box, never rows of wrapped stages with a chevron
    at a row's start and moves under the wrong stage: each stage keeps its moves in its own column, and the page script brings the
-   current stage into view. The padding keeps the current stage's pulse from being clipped by the box. */
-@media (min-width:700px){
-  .wf-strip>ol.wfs{flex:1 1 0;flex-wrap:nowrap;overflow-x:auto;padding:8px 8px 8px 0;margin:-8px 0}
-  .wf-strip>ol.wfs>li{flex:none;max-width:260px}
+   current stage into view. The padding keeps the current stage's pulse from being clipped by the box. From 641 px (the breakpoint
+   at 640: a media width between two breakpoints is snapped up to the next one, so 700 would have meant 901). A shade at the edge
+   that has more behind it says that it scrolls (the shades are the box's own background: the one at an end goes when that end is
+   reached), and a stage stops at the box's start when it is scrolled to. */
+@media (min-width:641px){
+  .wf-strip>ol.wfs{flex:1 1 0;flex-wrap:nowrap;overflow-x:auto;padding:8px 8px 8px 0;margin:-8px 0;scrollbar-width:thin;
+    scroll-snap-type:x proximity;
+    background:linear-gradient(to right,var(--sunken) 30%,rgba(0,0,0,0)) left center/28px 100% no-repeat local,
+      linear-gradient(to left,var(--sunken) 30%,rgba(0,0,0,0)) right center/28px 100% no-repeat local,
+      linear-gradient(to right,rgba(0,0,0,.22),rgba(0,0,0,0)) left center/10px 100% no-repeat scroll,
+      linear-gradient(to left,rgba(0,0,0,.22),rgba(0,0,0,0)) right center/10px 100% no-repeat scroll}
+  .wf-strip>ol.wfs>li{flex:none;max-width:260px;scroll-snap-align:start}
 }
 .wfs-ring{display:inline-flex;padding:2px;border:2px solid var(--link);border-radius:var(--radius-sm);animation:wfs-pulse 3s ease-in-out infinite}
 @keyframes wfs-pulse{0%,100%{box-shadow:0 0 0 0 var(--link)}50%{box-shadow:0 0 0 5px transparent}}
@@ -7390,8 +7413,14 @@ WFS_JS = """
   function bring() {  // the strip scrolls sideways when its stages do not fit: the current one is brought into view
     document.querySelectorAll(".wf-strip>ol.wfs").forEach(function (ol) {
       var now = ol.querySelector(".wfs-now");
-      if (!now || ol.scrollWidth <= ol.clientWidth) return;
-      ol.scrollLeft += now.getBoundingClientRect().left - ol.getBoundingClientRect().left - 24;
+      if (!now || ol.scrollWidth <= ol.clientWidth) return;  // everything fits: it stays put, the first stage at the start
+      // the stages before it stay as far as they fit: the box starts at the first stage that still leaves the current one (with
+      // the end of its words) whole; never at a stage's middle, so no lone chevron is left at the edge
+      var at = ol.getBoundingClientRect().left, kids = [].slice.call(ol.children), end = now.getBoundingClientRect().right - at;
+      for (var i = 0; i < kids.length; i++) {
+        var left = kids[i].getBoundingClientRect().left - at;
+        if (end - left <= ol.clientWidth - 16 || kids[i] === now) { ol.scrollLeft += left; return; }
+      }
     });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bring); else bring();

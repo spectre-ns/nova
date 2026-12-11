@@ -1948,7 +1948,8 @@ class RecordPages:
         make = (f'<a class="btn primary" href="/records/{e(rtype)}/new" data-modal>New {e(self._lower(rt.label))}</a>'
                 if rtype not in covered and self._may_create(me, rtype) and not self.is_subject_type(rtype) and not rt.part_of
                 else "")
-        body = (f'<div class="tree-empty"><p class="muted">Pick something in the tree.</p>'
+        body = (f'<div class="tree-empty"><p class="muted tree-pick">Pick something in the tree.</p>'
+                f'<p class="muted tree-pick-folded">Open Navigator to pick a space or folder.</p>'
                 f'<p class="filters"><a class="muted" href="/records/{e(rtype)}?as=list">As a list</a>{make}</p></div>')
         return self.layout(req, rt.plural, body,   # the landing is titled (a record's page carries its own title instead)
                            crumbs=[("/records", "Records"), (None, rt.plural)], subnav=self.navigator(me, rtype, req["query"].get("at") or None, data=navdata))
