@@ -501,7 +501,7 @@ def _revised(hub, ref):
     rana = M(hub, "rana")
     hub.update_record(rana, ref, {"status": "review"})
     decide(hub, ref, "approve", "dr-amara", workflow="dms-document")
-    hub.update_record(rana, ref, {"status": "draft"})   # Revise: the draft holds the same file as the one in force
+    hub.update_record(rana, ref, {"status": "draft", "revision_reason": "Fix the wording"})   # Revise: the draft holds the same file as the one in force
     assert hub.records.read(*ref.split("/", 1))["status"] == "draft"
 
 
@@ -552,7 +552,10 @@ def test_someone_who_may_not_edit_a_draft_is_given_a_read_only_frame_on_its_page
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
     monkeypatch.setenv("NOVA_WOPI_BASE", "http://172.17.0.1:8204")
     app = App(hub, dev=True)
-    hub.set_roles(M(hub, "dr-amara"), "noor", [*M(hub, "noor")["roles"], "document-author"])   # writes documents, keeps and wrote none of this
+    hub.set_roles(M(hub, "rana"), "noor", [*M(hub, "noor")["roles"], "document-author"])   # writes documents, keeps and wrote none of this
+    if hub.role_request("noor"):
+        hub.approve_roles(M(hub, "dr-amara"), "noor")
+    assert hub.may_write(M(hub, "noor"), "Document")
     theirs = _page(app, f"/records/{ref}", "noor")[2].decode()
     assert ">Edit together<" not in theirs and "view=1&amp;embed=1" in theirs and "you can comment" in theirs
     mine = _page(app, f"/records/{ref}", "rana")[2].decode()
