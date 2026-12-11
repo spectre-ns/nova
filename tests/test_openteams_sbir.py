@@ -2326,6 +2326,23 @@ def test_a_withdrawal_asks_its_reason_alone_and_the_other_ways_on_keep_their_not
     assert 'name="comment"' not in page("withdraw-sme") and 'name="comment"' in page("to-management")
 
 
+def test_the_sme_deciding_on_the_draft_is_offered_to_withdraw_the_proposal_and_the_strip_prints_no_refusal(firm):
+    """Walk 2 blocker: the proposal's own move to Withdrawn (Discard draft) is only its workflow's, so the record's list
+    refuses it; that refusal hid the workflow's Withdraw edge to the same state and was printed into the step's words. The
+    edge's own move is asked, not another move to the same state: Keep, Drop, Ask for another draft and Withdraw are all
+    there, and the strip says nothing of "only its workflow"."""
+    from nova.web.server import App
+    proposed(firm)
+    ref = pref(firm, "DEMO-C01-01")
+    iid = item_for(firm, run_of(firm, ref, "openteams-sbir-proposal", status="running"), "read")
+    page = str(App(firm, dev=False).page_record({"me": firm.member("ethan"), "query": {}, "path": f"/records/{ref}"},
+                                                *ref.split("/", 1)))
+    strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
+    for outcome in ("keep", "redraft", "drop", "withdraw-draft"):
+        assert f'href="/items/{iid}/answer?outcome={outcome}' in strip, outcome
+    assert "only its workflow moves" not in strip and "Discard draft" not in strip, strip
+
+
 def test_work_given_and_not_yet_taken_offers_no_give_it_back_until_it_is_taken(firm, web):
     """Walk 4: under the analyst agent's draft, the SME's step given to them ("given, not yet taken") offered "Give it
     back", which only a taken step can be (``Engine.release``): pressing it failed. It is offered once they take it."""

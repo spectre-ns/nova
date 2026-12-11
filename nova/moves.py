@@ -142,6 +142,22 @@ class MovesMixin:
             return self.move_check_refusal(rt, ref, t, moved)
         return None
 
+    def edge_move_refusal(self, actor: dict, rt, ref: str, raw: dict, to: str) -> str | None:
+        """Why the move a workflow's edge makes of the record ``raw`` to ``to`` is refused by the record's own checks as
+        it is now (a document with no file is not sent for review), in words, or None. It is the move the engine makes
+        for the edge (``Engine._move_record``: the first of the type's moves to ``to``), and only its checks are asked:
+        who may make it is the step's (the person is already doing it), and a refusal of a move made by hand, or one
+        only the workflow makes, to the same state is no refusal of the edge."""
+        rt = self.type_for(rt, raw)
+        lc = rt.lifecycle
+        if not lc:
+            return None
+        cur = schema.first(raw, lc["path"])
+        t = rt.transition(cur, to) if to != cur else None
+        if t is None:
+            return None
+        return self._checks_now(actor, rt, ref, schema.put(dict(raw), lc["path"], to), t)
+
     def move_options(self, actor: dict, rt, ref: str, raw: dict, opened=None) -> list[dict]:
         """Each way out of where the record ``raw`` is now, as ``{"t", "why"}`` (``why``: in words, why ``actor`` may
         not make it now, else None), once per action: a move its workflow makes to one of several states along one
