@@ -19,7 +19,10 @@ from .. import views as viewmod
 from .. import decimals
 
 KINDS = {"types": ("type", "Record types", "record type"), "views": ("view", "Views", "view"),
-         "skills": ("skill", "Skills", "skill")}
+         "skills": ("skill", "Skills", "skill"), "workflows": ("workflow", "Workflows", "workflow"),
+         "blocks": ("block", "Blocks", "block")}
+# The pages of a workflow and of a block are their own (``/workflows``, ``/blocks``); here they are only retired.
+OWN_PAGES = {"workflows": "/workflows", "blocks": "/blocks"}
 HELP = {
     "type": ('<li><code>"field"</code>: a list of tables with <code>name</code>, <code>label</code>, <code>type</code> '
              '(text, number, date, datetime, choice, member, reference...), <code>required</code>, <code>choices</code>.</li>'
@@ -68,7 +71,8 @@ class DefinitionPages:
         R("GET", rf"/define/{k}/(?P<did>[\w-]+)/edit", self.page_definition_edit)
         R("POST", rf"/define/{k}/(?P<did>[\w-]+)/(?P<ver>\d{{1,9}})/(?P<verb>approve|withdraw|rollback)",
           self.post_definition_verb)
-        R("POST", rf"/define/{k}/(?P<did>[\w-]+)/(?P<verb>retire|approve-retire|withdraw-retire)",
+        R("POST", r"/define/(?P<kinds>types|views|skills|workflows|blocks)/(?P<did>[\w-]+)/"
+                  r"(?P<verb>retire|approve-retire|withdraw-retire)",
           self.post_definition_retire)
 
     # ------------------------------------------------------------------------------------------ list
@@ -164,7 +168,20 @@ class DefinitionPages:
                     '<th scope="col">Note</th><th scope="col">Approved by</th><th scope="col">'
                     '<span class="visually-hidden">Actions</span></th></tr></thead><tbody>' + "".join(rows)
                     + "</tbody></table></div></div>")
-        asked = hub.retire_request(kind, did) if active else None
+        main.append(self.retire_section(req, kinds, did, bool(active)))
+        return self.layout(req, did, "".join(main), crumbs=[(f"/define/{kinds}", title)],
+                           actions=f'<a class="btn" href="/define/{kinds}/{e(did)}/edit">Propose a change</a>')
+
+    def retire_section(self, req, kinds: str, did: str, active: bool) -> str:
+        """The Retire part of a definition's page (a type's, a view's, a skill's, and a workflow's or block's own): a
+        proposal waiting for a second policy owner (approve or withdraw it), or, for a policy owner, what keeps it in use
+        now (each with the page that changes it) or the form that proposes retiring it. A retired one says so."""
+        kind, _, noun = KINDS[kinds]
+        hub, me = self.hub, req["me"]
+        owner = me["kind"] == "person" and hub.is_policy_owner(me)
+        if not active:
+            return ""
+        asked = hub.retire_request(kind, did)
         if asked:
             btns = ""
             if owner and asked["by"] != me["id"]:
@@ -173,18 +190,32 @@ class DefinitionPages:
             if owner or asked["by"] == me["id"]:
                 btns += (f'<form method="post" action="/define/{kinds}/{e(did)}/withdraw-retire" class="inline">'
                          f'<button class="secondary">Withdraw the proposal</button></form>')
-            main.append(f'<div class="section"><h2>Retire</h2><div class="card"><p><b>Waiting for a second policy '
-                        f'owner:</b> {self.who(asked["by"])} proposed retiring it: {e(asked["reason"])}</p>'
-                        f'<div class="filters">{btns}</div></div></div>')
-        elif owner and active:
-            main.append(f'<div class="section"><h2>Retire</h2><p class="muted">Stop using it. Records of a retired '
-                        f'type stay readable, with their history and signatures, but are not written. Another policy '
-                        f'owner approves it before it stops.</p>'
-                        f'<form method="post" action="/define/{kinds}/{e(did)}/retire"><label>Why *'
-                        f'<input name="reason" required></label><button class="danger">Propose retiring it</button>'
-                        f'</form></div>')
-        return self.layout(req, did, "".join(main), crumbs=[(f"/define/{kinds}", title)],
-                           actions=f'<a class="btn" href="/define/{kinds}/{e(did)}/edit">Propose a change</a>')
+            return (f'<div class="section" id="retire"><h2>Retire</h2><div class="card"><p><b>Waiting for a second policy '
+                    f'owner:</b> {self.who(asked["by"])} proposed retiring it: {e(asked["reason"])}</p>'
+                    f'<div class="filters">{btns}</div></div></div>')
+        if not owner:
+            return ""
+        table, col = hub.KINDS[kind]
+        mine = hub.db[table].find_one({col: did, "status": "active"}) or {}
+        if kind == "workflow" and mine.get("module"):
+            return (f'<div class="section" id="retire"><h2>Retire</h2><p class="muted">This workflow comes with the '
+                    f'{e(mine["module"])} module, so it is not retired here: an organization that does not want it '
+                    f'leaves it out in its overlay (<code>leave_out</code>).</p></div>')
+        blockers = hub.retire_blockers(kind, did)
+        if blockers:
+            items = "".join("<li>" + (f'<a href="{e(href)}">{e(text)}</a>' if href else e(text)) + "</li>"
+                            for text, href in blockers)
+            return (f'<div class="section" id="retire"><h2>Retire</h2><p class="muted">It cannot be retired while it is '
+                    f'in use:</p><ul>{items}</ul></div>')
+        what = {"workflow": "Stop using it. Work already under way finishes on the version it began on; the records "
+                            "it walked keep their history. Another policy owner approves it before it stops.",
+                "block": "Stop using it. Another policy owner approves it before it stops."}.get(
+            kind, "Stop using it. Records of a retired type stay readable, with their history and signatures, but are "
+                  "not written. Another policy owner approves it before it stops.")
+        return (f'<div class="section" id="retire"><h2>Retire</h2><p class="muted">{e(what)}</p>'
+                f'<form method="post" action="/define/{kinds}/{e(did)}/retire"><label>Why *'
+                f'<input name="reason" required></label><button class="danger">Propose retiring it</button>'
+                f'</form></div>')
 
     # ------------------------------------------------------------------------------------------ change one
     def _in_force(self, kind: str, did: str | None) -> str | None:
@@ -362,14 +393,16 @@ class DefinitionPages:
     def post_definition_retire(self, req, kinds, did, verb="retire"):
         """Propose retiring a definition; a second policy owner approves (or anyone of them withdraws) it."""
         kind, _, _ = KINDS[kinds]
+        own = OWN_PAGES.get(kinds)
+        page = f"{own}/{did}" if own else f"/define/{kinds}/{did}"
         if verb == "retire":
             self.hub.retire(req["me"], kind, did, self.form(req).get("reason", ""))
-            raise self._redirect(f"/define/{kinds}/{did}")
+            raise self._redirect(page)
         if verb == "approve-retire":
             self.hub.approve_retirement(req["me"], kind, did)
-            raise self._redirect(f"/define/{kinds}")
+            raise self._redirect(own or f"/define/{kinds}")
         self.hub.withdraw_retirement(req["me"], kind, did)
-        raise self._redirect(f"/define/{kinds}/{did}")
+        raise self._redirect(page)
 
 
 # ============================================================================================== the type builder

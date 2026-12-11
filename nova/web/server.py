@@ -246,6 +246,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         R("GET", r"/runs/(?P<rid>[\w-]+)", self.page_run)
         R("POST", r"/runs/(?P<rid>[\w-]+)/cancel", self.post_cancel)
         R("POST", r"/runs/(?P<rid>[\w-]+)/steps/(?P<sid>[\w-]+)/retry", self.post_retry)
+        R("POST", r"/runs/(?P<rid>[\w-]+)/move-to-version-in-force", self.post_move_to_version)
         R("GET", r"/workflows", self.page_workflows)
         R("GET", r"/workflows/new", self.page_workflow_new)
         R("POST", r"/workflows/propose", self.post_propose)
@@ -3084,8 +3085,10 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         if kind == "workflow":
             try:
                 return e(self.hub.workflow(rest.split("@")[0])[0].title)
-            except HubError:
-                return "a workflow"
+            except HubError:  # retired (none in force): named by its newest version's title
+                return e(self.hub.definition_title("workflow", rest.split("@")[0]) or "a workflow")
+        if kind == "block" and rest:
+            return e(self.hub.definition_title("block", rest) or "a block")
         words = {"step": "a step", "item": "a work item", "member": "a member", "role": "a role", "block": "a block",
                  "type": "a record type", "view": "a view", "skill": "a skill", "module": "a module"}
         if kind in words and rest:
@@ -3095,7 +3098,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
 
     ACTION_WORDS = {
         "run.started": "started this work", "run.completed": "finished this work", "run.cancelled": "cancelled this work",
-        "run.deadline_missed": "noted that this work missed its deadline", "action.ran": "did an automatic step",
+        "run.deadline_missed": "noted that this work missed its deadline",
+        "run.moved_version": "moved this work to the version of its workflow in force", "action.ran": "did an automatic step",
         "step.activated": "started a step", "step.done": "finished a step", "step.skipped": "found a step not needed",
         "step.waiting": "is waiting", "step.failed": "could not do a step", "step.retried": "tried a step again",
         "step.queued": "put an automatic step in the queue", "step.started": "began an automatic step",
@@ -3698,6 +3702,10 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                         + (f'<tr><td colspan="5">{extra}</td></tr>' if extra else ""))
         main.append(f'<div class="section"><h2>Versions</h2><table><tr><th></th><th>Status</th><th>Author</th><th>Note</th>'
                     f'<th>Approved by</th></tr>{"".join(rows)}</table></div>')
+        main.append(self.retire_section(req, "workflows", wid, wf is not None))
+        if wf is None and any(v["status"] == "retired" for v in versions):
+            main.insert(0, '<div class="flash warning" role="status"><p>This workflow was retired: it is no longer '
+                           'started. Work that began on it finishes on the version it began on.</p></div>')
         details = ('<div class="issue-side"><aside class="details"><h3>Details</h3><dl>'
                    + "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in dl) + '</dl></aside><div id="wf-slot"></div></div>') if dl else "<div></div>"
         return self.layout(req, wf.title if wf else wid, f'<div class="issue"><div>{"".join(main)}</div>{details}</div>',
@@ -4516,6 +4524,12 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         f = self.form(req)
         self._run_verb(req, rid, f, lambda: self.hub.engine.retry(req["me"], rid, sid, f.get("reason", "")))
 
+    def post_move_to_version(self, req, rid):
+        """A policy owner moves work still on an older version of its workflow to the version in force
+        (``Hub.move_run_to_version_in_force``), from its record's page."""
+        f = self.form(req)
+        self._run_verb(req, rid, f, lambda: self.hub.move_run_to_version_in_force(req["me"], rid, f.get("reason", "")))
+
     def post_cancel(self, req, rid):
         """Cancel a piece of work, from its record's page (or its own, for work about no record); refused, the
         record's page says why (``Engine.cancel_refusal``)."""
@@ -4774,6 +4788,10 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                         + (f'<tr><td colspan="5">{extra}</td></tr>' if extra else ""))
         main.append(f'<div class="section"><h2>Versions</h2><table><tr><th></th><th>Status</th><th>Author</th><th>Note</th>'
                     f'<th>Approved by</th></tr>{"".join(rows)}</table></div>')
+        main.append(self.retire_section(req, "blocks", bid, blk is not None))
+        if blk is None and any(v["status"] == "retired" for v in versions):
+            main.insert(0, '<div class="flash warning" role="status"><p>This block was retired: no workflow can '
+                           'use it now. Work that began with it finishes with the version it began on.</p></div>')
         details = ('<aside class="details"><h3>Details</h3><dl>'
                    + "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in dl) + "</dl></aside>") if dl else "<div></div>"
         return self.layout(req, blk.title if blk else bid, f'<div class="issue"><div>{"".join(main)}</div>{details}</div>',

@@ -334,17 +334,23 @@ class CatalogMixin:
         return self._defs[key]
 
     def _own_workflow(self, rt):
-        """The workflow a type names (``workflow``), as its version in force reads, when that workflow is about this
-        type; else None (the type names none, none is in force, it cannot be read, or it is about another type)."""
+        """The workflow a type names (``workflow``), as its version in force reads (or the version a record's run
+        finishes on, when ``rt`` has that one: ``on_version``), when that workflow is about this type; else None (the
+        type names none, none is in force, it cannot be read, or it is about another type)."""
         if not rt.workflow:
             return None
-        wf = self._active_workflow(rt.workflow["id"])
+        wf = self._active_workflow(rt.workflow["id"], rt.on_version)
         return wf if wf is not None and wf.record and rt.is_a(wf.record) else None
 
-    def _active_workflow(self, wid: str):
-        """The workflow ``wid`` as its version in force reads, or None (none is in force, or it cannot be read)."""
-        wrow = self._row_once(("workflow row", wid), lambda: self.db.workflow_versions.find_one(
-            {"workflow_id": wid, "status": "active"}, fields=["_id", "version", "source"]))
+    def _active_workflow(self, wid: str, version: int | None = None):
+        """The workflow ``wid`` as its version in force reads (or as ``version`` reads, in force or not), or None (none
+        is in force, or it cannot be read)."""
+        if version is None:
+            wrow = self._row_once(("workflow row", wid), lambda: self.db.workflow_versions.find_one(
+                {"workflow_id": wid, "status": "active"}, fields=["_id", "version", "source"]))
+        else:
+            wrow = self._row_once(("workflow row", wid, version), lambda: self.db.workflow_versions.find_one(
+                {"workflow_id": wid, "version": version}, fields=["_id", "version", "source"]))
         if not wrow:
             return None
         key = ("own workflow", wrow["_id"], hashlib.sha256(wrow["source"].encode()).hexdigest())
@@ -359,7 +365,12 @@ class CatalogMixin:
     def type_for(self, rt, rec: dict | None):
         """``rt`` as ``rec`` has it: a type whose workflow is chosen by a scope record (``workflow.from``) has the
         moves of the workflow this record follows (``meta.workflow``, else the type's default), read as any type's
-        are (``_with_workflow_moves``, cached by workflow). Any other type, or no record, gives ``rt`` itself."""
+        are (``_with_workflow_moves``, cached by workflow). A record that has a run of its workflow under way has the
+        moves of the version that run started on, not the one in force now (``_on_run_version``): it finishes as it
+        began. Any other type, or no record, gives ``rt`` itself."""
+        return self._on_run_version(self._type_by_scope(rt, rec), rec)
+
+    def _type_by_scope(self, rt, rec: dict | None):
         w = rt.workflow
         if not w or not w.get("from") or not rec:
             return rt
@@ -373,6 +384,33 @@ class CatalogMixin:
             base.lifecycle = rt.bare_lifecycle or rt.lifecycle
             base.workflow = {**w, "id": wid, "default": w.get("default") or w["id"]}
             self._defs[key] = (rt, self._with_workflow_moves(base, None))
+        return self._defs[key][1]
+
+    def _on_run_version(self, rt, rec: dict | None):
+        """``rt`` with the moves of the version of its workflow that ``rec``'s run is on, when a run of it is under
+        way on a version other than the one in force (an edit, or a retirement, since it began): the record's page,
+        its moves and the checks of a move read that version's edges, so a run finishes on the workflow it started
+        on. Else ``rt``."""
+        w = rt.workflow
+        if not w or not rec or not rec.get("id") or not rt.lifecycle or rt.on_version is not None:
+            return rt
+        wid = w["id"]
+        run = self.db.runs.find_one({"workflow_id": wid, "record": f"{rec.get('resourceType') or rt.id}/{rec['id']}",
+                                     "status": "running"}, fields=["version"])
+        if not run:
+            return rt
+        now = self._row_once(("workflow row", wid), lambda: self.db.workflow_versions.find_one(
+            {"workflow_id": wid, "status": "active"}, fields=["_id", "version", "source"]))
+        if now and now["version"] == run["version"]:
+            return rt
+        key = ("type on version", id(rt), run["version"])
+        if key not in self._defs:
+            import copy
+            base = copy.copy(rt)
+            base.lifecycle = rt.bare_lifecycle or rt.lifecycle
+            base.on_version = run["version"]
+            on = self._with_workflow_moves(base, None)
+            self._defs[key] = (rt, on if on is not base else rt)
         return self._defs[key][1]
 
     def own_workflows(self, rt) -> set[str]:
@@ -1908,6 +1946,9 @@ class CatalogMixin:
             raise Denied("a definition is retired by a person, never an agent")
         self.require(actor, "policy_owner", "organization:main", f"retire {kind}s")
         row = self._retirable(kind, did)
+        if kind == "workflow" and row.get("module"):
+            raise Invalid(f"the workflow {did} comes with the {row['module']} module: an organization's overlay leaves "
+                          f"it out of its modules (leave_out); it is not retired here")
         if self.retire_request(kind, did):
             raise Invalid(f"retiring the {kind} {did} is already proposed: another policy owner approves or withdraws it")
         req = {"version": row["version"], "by": actor["id"], "reason": reason, "at": utcnow()}
@@ -1952,17 +1993,34 @@ class CatalogMixin:
             self.db.del_setting(f"retire_request:{kind}:{did}")
             self.track.append(actor, f"{kind}.retire_withdrawn", f"{kind}:{did}", data={"version": req["version"]})
 
-    def _retirable(self, kind: str, did: str, in_flight: bool = False) -> dict:
+    def _retirable(self, kind: str, did: str, in_flight: bool = False, by_module: bool = False) -> dict:
         """The active row of a definition nothing active still uses. ``in_flight``: records that follow a workflow, and the
-        types whose scope lists it, do not keep it (they are named by the caller): only another active definition does."""
+        types whose scope lists it, do not keep it (they are named by the caller): only another active definition does.
+        ``by_module``: a module's own change retires it (the module's types and the work under way are dealt with by
+        that change): a type that names a workflow, and the runs open on it, do not keep it."""
         from .hub import Invalid, NotFound
         table, col = self.KINDS[kind]
         row = self.db[table].find_one({col: did, "status": "active"})
         if not row:
             raise NotFound(f"there is no active {kind} {did!r}")
-        users = []
+        users = self.retire_blockers(kind, did, in_flight=in_flight, by_module=by_module)
+        if users:
+            words = [t for t, _ in users]
+            if kind == "workflow":
+                raise Invalid(f"it is still in use: {'; '.join(words)}")
+            raise Invalid(words[0] if words[0].startswith("record types are under") else
+                          f"active workflows still use it: {', '.join(words)}")
+        return row
+
+    def retire_blockers(self, kind: str, did: str, in_flight: bool = False, by_module: bool = False
+                        ) -> list[tuple[str, str | None]]:
+        """What keeps a definition from being retired, each as (words, a page that changes it, or None): a workflow
+        that uses a block, skill or record type; for a workflow, the types that name it, the records that follow it
+        and the runs open on it; for a record type, the types under it. ``retire`` and ``_retirable`` refuse while
+        there is any."""
+        users: list[tuple[str, str | None]] = []
         if kind == "workflow" and not in_flight:
-            users += self._followed_by(did)
+            users += self._follow_notes(did, own=not by_module)
         for w in self.workflows():
             wf = w["workflow"]
             if wf.id == did and kind == "workflow":
@@ -1970,16 +2028,15 @@ class CatalogMixin:
             if ((kind == "block" and any(s.block == did for s in wf.steps)) or
                     (kind == "skill" and any(s.skill == did for s in wf.steps)) or
                     (kind == "type" and wf.record == did)):
-                users.append(wf.title)
-        if users:
-            raise Invalid(f"active workflows still use it: {', '.join(users)}")
+                users.append((wf.title, f"/workflows/{wf.id}"))
         if kind == "type":
+            table, col = self.KINDS[kind]
             under = sorted(r[col] for r in self.db[table].find({"status": "active"})
                            if r[col] != did and self._extends_of(r["source"]) == did)
-            if under:
-                raise Invalid(f"record types are under it ({', '.join(under)}): retire those first, or move them "
-                              f"under another type")
-        return row
+            if under and not users:
+                users.append((f"record types are under it ({', '.join(under)}): retire those first, or move them "
+                              f"under another type", f"/define/types/{under[0]}"))
+        return users
 
     def _retire_replaced(self, actor: dict, did: str, new: str, reason: str) -> None:
         """Retire a record type a module now has under another id (``replaces_types``), at once: the module change that
@@ -1999,29 +2056,42 @@ class CatalogMixin:
                               data={"version": row["version"], "reason": reason, "renamed_to": new},
                               signed={"type": did, "version": row["version"], "meaning": f"I retire the type {did}"})
 
-    def _followed_by(self, wid: str) -> list[str]:
-        """What keeps a workflow in use that its types do not say: a scope record's choice field that lists it
-        (``workflow.from``), and the records that follow it (``records.workflow``): a workflow they are given is
-        not retired."""
-        out = []
+    def _followed_by(self, wid: str, own: bool = True) -> list[str]:
+        """What keeps a workflow in use that its types do not say, in words (``_follow_notes``)."""
+        return [t for t, _ in self._follow_notes(wid, own)]
+
+    def _follow_notes(self, wid: str, own: bool = True) -> list[tuple[str, str | None]]:
+        """What keeps a workflow in use that its types do not say, each as (words, the page that changes it): a scope
+        record's choice field that lists it (``workflow.from``), the records that follow it (``records.workflow``)
+        and, with ``own``, a type that names it and the runs under way on any version of it: a workflow they are given
+        or finish on is not retired."""
+        out: list[tuple[str, str | None]] = []
+        if own:
+            for rt in self.record_types().values():
+                if (rt.workflow or {}).get("id") == wid and not rt.workflow.get("from"):
+                    out.append((f"the {rt.label} record type names it: change the type first", f"/define/types/{rt.id}"))
         for rt in self.from_types():
             ids, _ = self._scope_choices(rt, {})
             if wid == rt.workflow["id"] or wid in ids:
                 where = ", ".join(sorted({self.record_type(t).label for t in self.workflow_scope_types(rt)
                                           if t != "*" and self.record_type(t)}))
-                out.append(f"the {rt.label} record type's scope ({where}) names it")
+                out.append((f"the {rt.label} record type's scope ({where}) names it", f"/define/types/{rt.id}"))
         n = self.db.records.count({"workflow": wid})
         if n:
-            out.append(f"{n} record{'s' if n != 1 else ''} follow{'' if n != 1 else 's'} it")
+            out.append((f"{n} record{'s' if n != 1 else ''} follow{'' if n != 1 else 's'} it", None))
+        n = self.db.runs.count({"workflow_id": wid, "status": "running", "resting": {"$ne": True}}) if own else 0
+        if n:
+            out.append((f"{n} run{'s are' if n != 1 else ' is'} open on it: let {'them' if n != 1 else 'it'} finish first",
+                        None))
         return out
 
     def _retire_now(self, actor: dict, kind: str, did: str, reason: str = "", proposed_by: str | None = None,
-                    in_flight: bool = False) -> None:
+                    in_flight: bool = False, by_module: bool = False) -> None:
         """Retire at once: after a second policy owner approved it, or when a module that brought it is removed or
         upgraded (the module change itself was reviewed by two people). ``in_flight``: the organization's own upgrade
         leaves it out (``Pack.left_out``), and what still follows it (records, runs under way) goes on as it is."""
         table, col = self.KINDS[kind]
-        row = self._retirable(kind, did, in_flight=in_flight)
+        row = self._retirable(kind, did, in_flight=in_flight, by_module=by_module)
         with self.db:
             self.db[table].update({col: did, "status": "active"}, {"$set": {"status": "retired"}}, many=True)
             self.db.del_setting(f"retire_request:{kind}:{did}")

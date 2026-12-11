@@ -1656,4 +1656,15 @@ passed up, and only while an active agent holds the step's role and could take i
    Nova checks it against the roles, skills, actions and data classes, and lists every problem.
 2. A *different* person who is a policy owner approves it. The approver sees the diff and the **agent impact**: work
    agents may now do that they could not before.
-3. New runs use the new version. Runs already started finish on their own version.
+3. New runs use the new version. Runs already started finish on their own version: a run's moves are checked against
+   the edges of the version it began on, and the page of a record in a run shows that version's strip and moves, so an
+   edit (a state renamed or taken out) never leaves a record unable to move. A policy owner can move a run still on an
+   older or broken version to the version in force (on the record's page: "Move it to version N", with a reason): it is
+   matched by state id, so the record must be in a state the version in force has (else it is refused, naming the
+   states it has). The old run is stopped, a run of the version in force takes the record up where it is, and the
+   History says who moved it and from which version to which (`run.moved_version` on the track).
+4. A workflow is retired like any definition (**Workflows → (workflow) → Retire**; a second policy owner approves it,
+   and the proposal shows in their Your work and on its page). It is refused while a record type names it ("change
+   the type first", with a link), while records follow it, and while runs are open on it. A workflow that comes with a
+   module is left out by the overlay (`leave_out`, `docs/overlays.md`), not retired. A retired workflow keeps its
+   history, and the record pages of its records say when it was retired.

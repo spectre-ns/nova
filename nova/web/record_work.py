@@ -83,6 +83,26 @@ class RecordWork:
             return None
         return self.stop_loz(run, wf, rt, st)
 
+    def _older_version(self, me, run: dict, wf) -> str:
+        """For a policy owner, a note under the work that is on an older version of its workflow than the one in force,
+        with the button that moves it there (``Hub.move_run_to_version_in_force``: matched by state id, refused in
+        words when the record's state is not one the version in force has). Else nothing."""
+        hub = self.hub
+        if run.get("status") != "running" or not hub.is_policy_owner(me) or me.get("kind") != "person":
+            return ""
+        try:
+            now = hub.workflow(run["workflow_id"])[1]["version"]
+        except Exception:  # noqa: BLE001 - none in force: nothing to move it to
+            return ""
+        if now == run["version"]:
+            return ""
+        return (f'<div class="flash warning older-version" role="status"><p>This work is on version {run["version"]} of '
+                f'{e(wf.title)}; version {now} is in force. It finishes on the version it began on, unless you move it.</p>'
+                f'<form method="post" action="/runs/{e(run["id"])}/move-to-version-in-force" class="inline">'
+                f'<input type="hidden" name="_back" value="{{back}}">'
+                f'<label>Why <input name="reason" required></label> <button class="secondary">'
+                f'Move it to version {now}</button></form></div>')
+
     def _ended_stop(self, me, ref: str, rt, st) -> str | None:
         """``ended_loz`` of the record's newest work of its own workflows, when that work is done (none runs now)."""
         rec = self.hub.records.read(*ref.split("/", 1))
@@ -152,6 +172,11 @@ class RecordWork:
         in_strip = rt is not None and bool(rt.lifecycle) and not editing  # the workflow strip carries the step's buttons
         act = None  # the open step the member may do, for the strip: its title, words and buttons (see ``workflow_strip``)
         stopped = None  # the lozenge of a stop only the run keeps: the strip rings it as the badge says it (``stop_loz``)
+        gone = hub.workflow_retired(rt.workflow["id"]) if rt is not None and rt.workflow else None
+        if gone:  # its own workflow was retired: no work of it starts or goes on for this record
+            stuck.append(f'<div class="flash warning" role="status"><p>Its workflow, {e(gone["title"])}, was retired '
+                         f'on {self._at(gone["at"])} by {self.who(gone["by"])}: '
+                         f'nothing of it starts or goes on for this {e(self._lower(rt.label))} now.</p></div>')
         for run, wf in self.own_runs(me, ref):
             here = next((x for x in wf.shape["states"] if x["id"] == run.get("at")), None)
             if here and rt is not None and wf.id not in hub.own_workflows(rt):
@@ -168,6 +193,9 @@ class RecordWork:
                        if ended else "")
                 status.append(f'<span class="rs-item" title="{e(f"{wf.title}, walked {n} times on this record{how}")}">'
                               f'{e(wf.title)}, {e(self._ordinal(n))} time</span>')
+            old_version = self._older_version(me, run, wf)
+            if old_version:
+                stuck.append(old_version.replace("{back}", e(back)))
             for sid, sst in (run.get("steps") or {}).items():
                 if (sst or {}).get("state") != "failed" or sst.get("failed_over"):
                     continue  # failed with the record sent on without it (on_fail): not stuck, and not retried
