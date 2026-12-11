@@ -3606,7 +3606,18 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             problems = exc.problems
         return {"ok": not problems, "problems": problems, "data": data, "source": source,
                 "old": is_old_form(data), "words": condition_words(data),
-                "agent_work": self._draft_agent_work(source)}
+                "agent_work": self._draft_agent_work(source), "ends": self._draft_ends(source)}
+
+    def _draft_ends(self, source: str) -> list[str]:
+        """The words of the states of a workflow's text, as it is edited, that no edge leaves: where a record ends
+        (``states.end_states``; none while it cannot be read)."""
+        from ..states import end_states
+        try:
+            shape = wfmod.parse(source).shape or {}
+        except Exception:  # noqa: BLE001 - its problems are said by the check, not here
+            return []
+        named = {st["id"]: st.get("label") or st["id"] for st in shape.get("states") or []}
+        return [named[i] for i in end_states(shape)]
 
     def _draft_agent_work(self, source: str) -> list[str]:
         """``_agent_work`` of a workflow's text as it is edited (none while it cannot be read)."""

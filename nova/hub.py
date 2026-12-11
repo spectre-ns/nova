@@ -6818,21 +6818,35 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _pick_up(self, rt, ref: str, rec: dict, member: dict, cause: int | None) -> bool:
         """Start the workflow ``rt`` names about ``ref`` where it is, if its ``when`` holds, nothing of it is open
-        about the record and its active version has never walked it (idempotent). A start that fails is noted
+        about the record and its active version has never walked it (idempotent). A record in a state where the
+        workflow starts (its start edge's) is walked from the start edge; one in a state with work of its own is taken
+        up in that state, with its work, not sent back to the start; one in a locked state the workflow has no work in
+        is left as it is (a type that starts naming a workflow moves no signed record). A start that fails is noted
         (``trigger.failed``) in a savepoint of its own. Whether it started."""
         owner = rt.workflow["id"]
         if schema.starts_workflow(rt, rec) != owner or self._governed(rt, rec):
             return False
         last = self.db.runs.find_one({"workflow_id": owner, "record": ref}, sort=[("created_at", DESC)],
                                      fields=["id", "status", "version"])
-        if last and (last["status"] == "running" or last["version"] >= self.workflow(owner)[1]["version"]):
+        wf, row = self.workflow(owner)
+        if last and (last["status"] == "running" or last["version"] >= row["version"]):
             return False
+        at = None
+        takes = self.engine.takes_up_in(wf, rt)
+        from .states import end_states
+        if takes is not None:
+            state = schema.first(rec, rt.lifecycle["path"])
+            if state not in takes[0]:
+                if state in takes[1]:
+                    at = state
+                elif state in end_states(wf.shape or {}) or state in (rt.lifecycle.get("locked") or []):
+                    return False  # an end (no edge out of it), or a locked state it has no work in: kept as it is
         starter = member if member.get("kind") in ("person", "agent", "service") else \
             {"id": f"type:{rt.id}", "kind": "automation", "name": rt.label, "status": "active"}
         try:
             with self.db:  # a savepoint: a record its workflow cannot pick up is still written
                 self.engine.start(starter, owner, record=ref, cause=cause, via_automation=True, on_create=True,
-                                  previous=last["id"] if last else None)
+                                  previous=last["id"] if last else None, at_state=at)
             return True
         except Exception as exc:  # noqa: BLE001
             self.track.append(starter, "trigger.failed", ref, cause=cause,

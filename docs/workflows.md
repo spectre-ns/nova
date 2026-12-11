@@ -198,7 +198,11 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
 - **An edge back** (a send-back: an edge to a state the record has already been through) is a loop. What counts as "already been through" comes from the graph: a walk from the start's state, along the edges as they are written, reaches the states in order, and an edge to a state reached earlier, that can come back to where the edge leaves from, is the loop. The order the states are listed in does not matter (the diagram's "+ State" puts a new state after the state its first way in comes from, only to keep the list readable). Where it lands
   decides what happens next:
   - *To a state the record's status has a value for*, the move changes the status, the run ends there, and a new
-    run takes the record up in that state.
+    run takes the record up in that state. A send-back resumes where it was sent: when that state has work of its
+    own (a request returned to its manager's review), the new run starts in that state with its work, not at the
+    start edge, so the start's automations and screening do not run again. The person picked in the move dialog
+    holds that work in the new run. A send-back to the state the start edge leads to is walked from the start edge,
+    as a first pass is.
   - *To a stop inside a status*, the same run goes back round to it. The record's status goes back to the status
     the stop is inside, by the edge's own move (named for the edge, such as "Send back to the SME"). The work of
     the stop and of every state after it is open again, while its outputs so far are kept. The work before the
@@ -210,7 +214,12 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   well as by hand or the clock: `"trigger": { "event": "record.transitioned:Issue" }` with a `trigger.where` over the record starts
   one for each record that move concerns, and it only acts on it (the project-management module's `project-management-epic-close` is one: when
   an issue is completed, it closes the epics above it, moving each by its own workflow's edge).
-- **A state with no edge out** is where the record ends. Every state with work needs an edge out, and an edge in.
+- **A state with no edge out** is where the record ends, by itself: the type need not list it as `lifecycle.final`.
+  A run that reaches an end ends for good. No new pass starts there: not when the run ends (a pass walks on only when
+  the record is back where the workflow starts or in a state with work of its own), and not when a type starts naming
+  the workflow (a record in an end, or in a locked state the workflow has no work in, is left as it is; one in a state
+  with work is taken up there, not sent back to the start). The workflow editor's check lists the end states. Every
+  state with work needs an edge out, and an edge in.
 - **A follow-up that outlives the decision** (calling the patient, booking a visit) is a record of its own, started
   by an edge's `workflow.start`, so the source record can close. Do not keep a record open only because something it
   asked for is still being done.

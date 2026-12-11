@@ -2638,16 +2638,17 @@ function editor(root, boot) {
         if (!agentWork || now.size !== agentWork.size || [...now].some((x) => !agentWork.has(x))) { agentWork = now; fresh = true; }
       }
       if (fresh) { redraw(); for (const [n, get] of sayers) n.textContent = get(); }
-      showProblems(res.problems || [res.error || "could not check"]);
+      showProblems(res.problems || [res.error || "could not check"], res.ends);
       return res;
     } catch (e) {
       status.textContent = "Could not reach Nova to check the workflow.";
     }
   }
-  function showProblems(problems) {
+  function showProblems(problems, ends) {
     status.textContent = "";
     if (!problems.length) {
       status.append(el("span", { class: "loz success" }, "ready"), " Nova accepts this workflow. Say what changes and propose it.");
+      if (ends && ends.length) status.append(el("div", { class: "muted" }, "Where a record ends: " + ends.join(", ") + ". Nothing starts work there again."));
     } else {
       status.append(el("span", { class: "loz removed" }, problems.length + (problems.length === 1 ? " problem" : " problems")),
         el("ul", { class: "ed-problems" }, problems.map((p) => el("li", {}, p))));
