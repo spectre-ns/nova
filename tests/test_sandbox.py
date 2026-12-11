@@ -147,7 +147,7 @@ def test_the_pack_block_runs_in_the_sandbox():
 def test_failures_are_sandbox_errors():
     with pytest.raises(sandbox.SandboxError, match="not a dict"):
         sandbox.run_code("def run(input):\n    return [1]", {})
-    with pytest.raises(sandbox.SandboxError, match="ZeroDivision"):
+    with pytest.raises(sandbox.SandboxError, match="division by zero"):
         sandbox.run_code("def run(input):\n    return {'x': 1 / 0}", {})
 
 

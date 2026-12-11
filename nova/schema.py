@@ -1013,9 +1013,9 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
     if "default" in raw and not (
             (typ in ("date", "datetime") and raw["default"] == "today") or (typ == "member" and raw["default"] == "me")
             or (typ == "boolean" and isinstance(raw["default"], bool))):
-        problems.append(f"{where}: default is for a date field (default = \"today\") or a member field "
-                        f"(default = \"me\", whoever is making the record, when a person) or a yes-or-no field "
-                        f"(default = true or false): what a new record's form starts with")
+        problems.append(f"{where}: default is for a date field (today) or a member field "
+                        f"(me: whoever is making the record, when a person) or a yes-or-no field "
+                        f"(yes or no): what a new record's form starts with")
     if "change_by" in raw and not _change_by_shape(raw["change_by"]):
         problems.append(f"{where}: change_by is a table of who may change the field once the record exists: "
                         f"{{ fields = [\"lead\"], roles = [\"admin\"] }} (fields: member fields of the record, "
@@ -1052,7 +1052,7 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
         problems.append(f"{where}: by is 'anyone', 'workflow' (only a workflow step changes it, like stock on hand) "
                         f"or 'move' (only the lifecycle move that asks for it)")
     elif by in ("workflow", "move") and raw.get("required") is True:
-        problems.append(f"{where}: a field only a {by} sets cannot be required: a person creating the record "
+        problems.append(f"{where}: a field only {a_an(by)} sets cannot be required: a person creating the record "
                         f"could never give it, so every new record would fail")
     if raw.get("note") is True and table is None and (by != "workflow" or raw.get("pin") is True
                                                       or "*" in str(raw.get("path") or "")):
@@ -2104,7 +2104,7 @@ def _check_number(rt: RecordType, raw) -> list[str]:
     if f is None:
         out.append(f"number.field: name the string field that holds it ({raw.get('field')!r} is not one of its fields)")
     elif f["type"] != "string" or f.get("list") or "*" in f["path"]:
-        out.append(f"number.field: {f['name']} is a {f['type']} field{' of several values' if f.get('list') else ''}"
+        out.append(f"number.field: {f['name']} is {a_an(f['type'])} field{' of several values' if f.get('list') else ''}"
                    f"; a number is held in a string field, one per record")
     elif f.get("required"):
         out.append(f"number.field: {f['name']} is not required: Nova writes it, when the record is numbered")
@@ -2155,6 +2155,22 @@ def _check_number(rt: RecordType, raw) -> list[str]:
         rt.number = {"field": f["name"], "path": f["path"], "pattern": pattern, "date": dated, "when": list(when),
                      "scope": sf["name"] if sf else None, "scope_path": sf["path"] if sf else None}
     return out
+
+
+def clip(text: str, limit: int) -> str:
+    """``text`` cut at a word end, with an ellipsis, when it is longer than ``limit``; whole otherwise."""
+    text = str(text or "").strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    if not text[limit].isspace():
+        cut = cut.rsplit(None, 1)[0] if len(cut.split()) > 1 else cut
+    return cut.rstrip(" ,;:.") + "…"
+
+
+def counted(n: int, noun: str, plural: str | None = None) -> str:
+    """``n`` with its noun in the right number: "1 signature", "2 signatures", "0 agencies"."""
+    return f"{n} {noun if n == 1 else plural or plural_of(noun)}"
 
 
 def plural_of(label: str) -> str:
@@ -2715,7 +2731,7 @@ def _check_followers(rt: RecordType, names) -> list[str]:
             near = difflib.get_close_matches(n, [g["name"] for g in rt.fields if g["type"] == "member"], n=1)
             out.append(f"followers: {n!r} is not a field of {rt.label}" + (f" (did you mean {near[0]!r}?)" if near else ""))
         elif f["type"] != "member" or "*" in f["path"]:
-            out.append(f"followers: {n!r} is a {f['type']} field; a follower is named by a member field")
+            out.append(f"followers: {n!r} is {a_an(f['type'])} field; a follower is named by a member field")
         elif f["path"] not in paths:
             paths.append(f["path"])
     if not out:
@@ -2749,7 +2765,7 @@ def _check_keep(rt: RecordType, raw) -> list[str]:
         if f is None and name is None:
             why = f'keep: say which field takes the {key}, as in {key} = "{"body" if key == "text" else key}"'
         if why is None and written_by(rt, f) != "anyone":
-            why = (f"keep.{key}: {f['name']} is written by a {written_by(rt, f)}, not by whoever makes the "
+            why = (f"keep.{key}: {f['name']} is written by {a_an(written_by(rt, f))}, not by whoever makes the "
                    f"{mid_sentence(rt.label)}; name one a person may write")
         if why:
             out.append(why)
@@ -3383,7 +3399,7 @@ def _narrows(pf: dict, f: dict, who: str, lf: str | None, catalog) -> list[str]:
         wider = [t for t in f["target"]
                  if not any(t == o or o in ("*", ROOT) or catalog.is_a(t, o) for o in pf["target"])]
         if wider:
-            out.append(f"{where}: {who}'s refers to a {' or '.join(pf['target'])}: a type under it refers to the "
+            out.append(f"{where}: {who}'s refers to {a_an(' or '.join(pf['target']))}: a type under it refers to the "
                        f"types under that, and {', '.join(wider)} is not one")
     return out
 
@@ -3804,7 +3820,7 @@ def _check_value(f: dict, v, members=None, is_a=None) -> str | None:
         t = ref.split("/")[0]
         if f["target"] and "*" not in f["target"] and t not in f["target"] and not (
                 is_a and any(is_a(t, x) for x in f["target"])):
-            return f"{label}: {ref} is not a {' or '.join(f['target'])}"
+            return f"{label}: {ref} is not {a_an(' or '.join(f['target']))}"
     elif t == "attachment":
         if not isinstance(v, dict) or not (v.get("blob") or v.get("url") or v.get("data")):
             return f"{label}: an attachment is {{blob: <sha256>, name, contentType}} or {{url}}"
@@ -3833,7 +3849,7 @@ def _check_table(f: dict, rows, members=None, is_a=None) -> str | None:
             return f"{label}, row {i}: {', '.join(extra)} {'is not a column' if len(extra) == 1 else 'are not columns'}"
         for c in f["columns"]:
             v = row.get(c["name"])
-            if v in (None, ""):
+            if (v.strip() if isinstance(v, str) else v) in (None, ""):
                 if c.get("required"):
                     return f"{label}, row {i}: {c['label']} is required"
                 continue
@@ -3926,7 +3942,7 @@ def is_required(f: dict, rec: dict | None) -> bool:
 
 def _field_problem(rt: RecordType, f: dict, rec: dict, partial_ok: bool, members, is_a) -> str | None:
     """The first problem with field ``f`` of ``rec``: missing when required, or a value its rules refuse."""
-    vals = [v for v in get(rec, f["path"]) if v not in (None, "", [], {})]
+    vals = [v for v in get(rec, f["path"]) if (v.strip() if isinstance(v, str) else v) not in (None, "", [], {})]
     if not vals:
         return f"{rt.label}: {f['label']} is required" if is_required(f, rec) and not partial_ok else None
     for v in vals:

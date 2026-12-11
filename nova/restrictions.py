@@ -329,7 +329,7 @@ class Restrictions:
                                   ("roles", hub.role_ids(), "role")):
             bad = [x for x in p.get(what) or [] if x not in known]
             if bad:
-                out.append(f"{rt.label}: {', '.join(map(repr, bad))} {'is' if len(bad) == 1 else 'are'} not a {word} "
+                out.append(f"{rt.label}: {', '.join(map(repr, bad))} {'is' if len(bad) == 1 else 'are'} not {schema.a_an(word)} "
                            f"of this organization (its {word}s: {', '.join(sorted(known))})")
         if p.get("active") is not False and not (p.get("classes") or p.get("types") or p.get("records")):
             out.append(f"{rt.label}: say what it withholds (data classes, record types or records)")

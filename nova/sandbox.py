@@ -192,7 +192,7 @@ def main():
         code = compile(req["code"], "<block>", "exec")
     except BaseException as exc:
         code = None
-        error = "%%s: %%s" %% (type(exc).__name__, exc)
+        error = "its code does not parse (%%s)" %% exc
     lim(resource.RLIMIT_FSIZE, 0)
     lim(resource.RLIMIT_NPROC, 0)
     lim(resource.RLIMIT_NOFILE, 3)
@@ -210,7 +210,7 @@ def main():
         payload = {"ok": True, "output": result}
     except BaseException as exc:
         try:
-            payload = {"ok": False, "error": ("%%s: %%s" %% (type(exc).__name__, exc)).rstrip(": ")}
+            payload = {"ok": False, "error": ("the block stopped: %%s" %% exc).rstrip(": ")}
         except BaseException:
             payload = {"ok": False, "error": "the block failed"}
     try:

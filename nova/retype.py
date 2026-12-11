@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import re
 
+from . import schema
 from .store import utcnow
 
 
@@ -132,7 +133,7 @@ class RetypeMixin:
                 old_ref, new_ref = f"{old}/{rid}", f"{new}/{rid}"
                 if self.db.records.exists({"_id": new_ref}):
                     from .hub import Invalid
-                    raise Invalid(f"there is a {new_ref} already: {old_ref} cannot take its id")
+                    raise Invalid(f"there is {schema.a_an(new_ref)} already: {old_ref} cannot take its id")
                 data = swap({**row["data"], "resourceType": new})
                 fresh = {**swap({k: v for k, v in row.items() if k != "data"}), "_id": new_ref, "type": new, "data": data}
                 if row.get("number_of") == old:

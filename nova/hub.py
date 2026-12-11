@@ -882,7 +882,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise Invalid(f"{ref} has a number of its own ({numbered}): it keeps its type and is not converted")
             there = self.records.read(rtype, new_id)
             if bool(there) != bool(into):
-                raise Invalid(f"there is a {new_ref} already" if there else f"there is no {new_ref}")
+                raise Invalid(f"there is {schema.a_an(new_ref)} already" if there else f"there is no {new_ref}")
             for r, x in ((before, self.record_type_for_reading(old_type)), (there, rt)):
                 st = schema.first(r, x.lifecycle["path"]) if r and x and x.lifecycle else None
                 if x and schema.sealed(x, st):  # nothing changes it: not a person, a workflow nor an upgrade
@@ -4635,7 +4635,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if self.records.read(t, rid) is not None:
                 if self._out_of_writers_reach(member, f"{t}/{rid}"):
                     raise Invalid(f"the id {rid} is already taken")
-                raise Invalid(f"there is a {t}/{rid} already: no two records of {self.root_of(rt)}'s types share "
+                raise Invalid(f"there is {schema.a_an(t)}/{rid} already: no two records of {self.root_of(rt)}'s types share "
                               f"an id")
 
     def class_of(self, rtype: str) -> str:
@@ -5291,7 +5291,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 rt = self.record_type(ref.split("/", 1)[0])
                 f = rt.field(m.group(1)) if rt else None
                 if not f or f["type"] != "member":
-                    return (f"it is kept from whoever {name} names, and a {schema.mid_sentence(rt.label) if rt else 'record'} has "
+                    return (f"it is kept from whoever {name} names, and {schema.a_an(schema.mid_sentence(rt.label) if rt else 'record')} has "
                             f"no such member field: nobody does it until that is mended")
                 rec = rec if rec is not None else (self.records.read(*ref.split("/", 1)) or {})
                 named = [v for got in schema.get(rec, f["path"]) for v in (got if isinstance(got, list) else [got])]
@@ -5415,8 +5415,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         ttype, tid = to.split("/", 1)
         trt = self.record_type(ttype)
         if not trt or ("*" not in x["to"] and ttype not in self.concrete(x["to"])):
-            raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))}'s {x['label'].lower()} is a {' or '.join(self._labels(x['to']))}, "
-                          f"not a {schema.mid_sentence(trt.label) if trt else ttype}")
+            raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))}'s {x['label'].lower()} is {schema.a_an(' or '.join(self._labels(x['to'])))}, "
+                          f"not {schema.a_an(schema.mid_sentence(trt.label) if trt else ttype)}")
         self.reached_record(member, to, f"{'link to' if make else 'unlink from'} this {self._label_of(ttype)}")
         with self.db:
             rec = self.records.read(rtype, rid)
@@ -5855,7 +5855,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     continue
                 if not set(f["roles"]) & set(self.roles_of(mid)):
                     names = [self.role(r)["name"] for r in f["roles"] if self._role_known(r)] or f["roles"]
-                    out.append(f"{f['label']}: only someone who is a {' or '.join(names).lower()} may be chosen")
+                    out.append(f"{f['label']}: only someone who is {schema.a_an(' or '.join(names).lower())} may be chosen")
         return out
 
     def _same_problems(self, rt: schema.RecordType, rec: dict, before: dict | None) -> list[str]:
@@ -8825,7 +8825,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if not row or row["status"] != "proposed":
             raise Invalid("only a proposed version can be approved")
         if actor["kind"] != "person":
-            raise Denied(f"a {kind} change is approved by a person, never an agent")
+            raise Denied(f"{schema.a_an(kind)} change is approved by a person, never an agent")
         self.require(actor, "policy_owner", "organization:main", f"approve {kind} changes")
         if row["author"] == actor["id"]:
             raise Denied("whoever proposed a change does not approve it")
@@ -8907,7 +8907,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             mine = rt.field(f["same"]) if rt else None
             where = f"input {f['name']}: same {f['same']!r}"
             if rt is None:
-                problems.append(f"{where}: the workflow is about no record for it to share a {f['same']} with")
+                problems.append(f"{where}: the workflow is about no record for it to share {schema.a_an(f['same'])} with")
             elif mine is None or mine.get("list") or "*" in mine["path"] or mine["type"] == "table":
                 problems.append(f"{where}: {rt.label} has no field {f['same']!r} of one value to share")
             else:
@@ -9017,15 +9017,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             fit = lifecycle_fit(written, wf)  # one its scope lists: it fits the type as its own does
         if not states:
             # written as states and edges, the run keeps where it is (``run["at"]``, Engine._move_record)
-            return made_here + [f"step {s.id}: state: a {wf.record} has no lifecycle to move" for s in wf.steps
+            return made_here + [f"step {s.id}: state: {schema.a_an(wf.record)} has no lifecycle to move" for s in wf.steps
                                 if s.state and not s.on_edge]
         # written as states and edges, a stop the state field has no value for is the run's own (``run["at"]``)
-        problems = [f"step {s.id}: state {s.state!r} is not a state of a {wf.record} ({', '.join(states)})"
+        problems = [f"step {s.id}: state {s.state!r} is not a state of {schema.a_an(wf.record)} ({', '.join(states)})"
                     for s in wf.steps if s.state and s.state not in states and not s.on_edge]
         field = (rt.lifecycle or {}).get("field")
         made = (wf.new_record or {}).get(field) if field else None
         if isinstance(made, str) and "{{" not in made and made not in states:
-            problems.append(f"new_record: {field} {made!r} is not a state of a {wf.record} ({', '.join(states)})")
+            problems.append(f"new_record: {field} {made!r} is not a state of {schema.a_an(wf.record)} ({', '.join(states)})")
         return made_here + problems + fit
 
     def _block_problems(self, wf: wfmod.Workflow, *, approving: bool) -> list[str]:
@@ -9046,7 +9046,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     continue
                 b = blockmod.parse(pending["source"], None)
             if b.step_kind != s.kind:
-                problems.append(f"{where}: the {b.runtime} block {b.id!r} is used by a {b.step_kind} step, not a {s.kind}")
+                problems.append(f"{where}: the {b.runtime} block {b.id!r} is used by {schema.a_an(b.step_kind)} step, not {schema.a_an(s.kind)}")
             names = {f["name"] for f in b.inputs}
             for k in s.params:
                 if k not in names:
@@ -9164,7 +9164,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except wfmod.DefinitionError as exc:
             raise Invalid("the block has problems", exc.problems) from None
         if actor.get("kind") != "person" and b.runtime != "prompt":
-            raise Denied(f"only a person may propose a {b.runtime} block: agents never write code or engine calls")
+            raise Denied(f"only a person may propose {schema.a_an(b.runtime)} block: agents never write code or engine calls")
         return self._propose_edit("block", actor, b.id, source, note)
 
     def approve_block(self, actor: dict, bid: str, version: int, meaning: str = "") -> dict:
@@ -9238,18 +9238,19 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     notes.append(f"'{s.title}' uses the block {s.block!r}, which is not approved yet.")
             if s.kind == "automation":
                 if s.id not in old_steps and not s.block:
-                    notes.append(f"New automation '{s.title}' runs {s.action}.")
+                    notes.append(f"New automation '{s.title}'" + (f" runs {s.action}." if s.action else " is added."))
                 continue
             agent_now = s.agents_may and (s.kind != "gate" or bool(s.agent_criteria))
             agent_before = bool(o) and o.agents_may and (o.kind != "gate" or bool(o.agent_criteria))
             if agent_now and not agent_before:
-                notes.append(f"Agents holding {s.role} may now do '{s.title}' (risk {s.risk}).")
+                notes.append((f"Agents holding the {self.role_name(s.role)}" if s.role else "Agents") + f" may now do '{s.title}' (risk {s.risk}).")
             if o and agent_now and RISK_ORDER[s.risk] < RISK_ORDER[o.risk]:
                 notes.append(f"'{s.title}' is now rated {s.risk} risk (was {o.risk}): more agents may take it.")
             if o and s.agent_criteria != o.agent_criteria and s.agent_criteria:
                 notes.append(f"'{s.title}': agents may decide when {s.agent_criteria} (was {o.agent_criteria or 'never'}).")
             if o and s.role != o.role:
-                notes.append(f"'{s.title}' moves from {o.role} to {s.role}.")
+                notes.append(f"'{s.title}' moves from {self.role_name(o.role) if o.role else 'a named person'} to "
+                             f"{self.role_name(s.role) if s.role else 'a named person'}.")
             if o and set(s.context) - set(o.context):
                 notes.append(f"'{s.title}' now reads {', '.join(sorted(set(s.context) - set(o.context)))}.")
         notes += web_access.unread_in(new, self.pack)  # what it sends from an agent's words without a person reading them

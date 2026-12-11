@@ -117,6 +117,11 @@ def choices_for(field: dict, ctx: dict) -> list | None:
     return None
 
 
+def blank(v) -> bool:
+    """Whether ``v`` says nothing: nothing, an empty list, or text of only spaces."""
+    return (v.strip() if isinstance(v, str) else v) in (None, "", [])
+
+
 def asked(field: dict, outcome) -> bool:
     """Whether a task's answer that ends with ``outcome`` asks this field: always, unless the field names the
     outcomes it is for (``outcomes``: why, only when a call was not reached). One not asked is neither required nor
@@ -148,7 +153,7 @@ def coerce(fields: list[dict], raw: dict, ctx: dict | None = None, *, model: boo
             out[name] = [] if typ == "list" else None
             continue
         val = raw.get(name, f.get("default"))
-        if val in (None, "", []) and typ != "boolean":
+        if blank(val) and typ != "boolean":
             if f.get("required"):
                 problems.append(f"{f['label']} is required")
             out[name] = [] if typ == "list" else None
@@ -207,6 +212,8 @@ def coerce(fields: list[dict], raw: dict, ctx: dict | None = None, *, model: boo
         except (TypeError, ValueError):
             problems.append(f"{f['label']}: {str(val)[:40]!r} is not a valid {typ}")
             continue
+        if f.get("required") and typ == "list" and not val:  # a list of only commas and spaces says nothing
+            problems.append(f"{f['label']} is required")
         out[name] = val
     if problems:
         raise FieldError(problems)

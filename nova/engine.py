@@ -1021,7 +1021,7 @@ class Engine:
             if targets:
                 allowed = hub.concrete([targets] if isinstance(targets, str) else targets)
                 if rtype not in allowed:
-                    bad.append(f"{f['label']}: {val} is not a {' or '.join(allowed)}")
+                    bad.append(f"{f['label']}: {val} is not {schema.a_an(' or '.join(allowed))}")
                     continue
             rec = hub.records.read(rtype, rid) if hub.record_type(rtype) else None
             if not rec or (reach and reach.keeps_from(rec)):
@@ -1092,7 +1092,7 @@ class Engine:
                 # started on what the record will be about (a person): the run makes its record, then works it
                 make = self._new_record_field(wf, record.split("/")[0])
                 if make is None:
-                    raise Invalid(f"a {wf.record} is not about a {record.split('/')[0]}; say which one")
+                    raise Invalid(f"{schema.a_an(wf.record)} is not about {schema.a_an(record.split('/')[0])}; say which one")
                 subject, record = record, None
                 own = self._own_record_input(wf, inputs or {}, subject)
                 if own:  # the start form names one already made (the result the lab filed): the run walks that one
@@ -1102,7 +1102,7 @@ class Engine:
                         self._same_submission(wf, walking[0], inputs or {})
                         return walking[0]
             elif not record or not hub.is_a(record.split("/")[0], wf.record):
-                raise Invalid(f"{wf.title} is about a {wf.record}; say which one")
+                raise Invalid(f"{wf.title} is about {schema.a_an(wf.record)}; say which one")
             at = record or subject
             # a run is started only on a record the starter reaches (as ``read_record`` refuses it), and one that is
             # not there is refused the same where it falls under a scope: the call says nothing of which ids exist
@@ -2930,7 +2930,7 @@ class Engine:
                                 f"so cannot be given this work")
                 continue
             if who not in {m["id"] for m in n["people"]}:
-                problems.append(f"“{n['title']}” is done by someone who holds {n['role']}: {who} does not")
+                problems.append(f"“{n['title']}” is done by someone who holds the {self.hub.role_name(n['role'])}: {who} does not")
                 continue
             picks.update(dict.fromkeys(keys, who))
         if problems:
@@ -3564,7 +3564,7 @@ class Engine:
         duty."""
         hub = self.hub
         what = "Urgent: " if step.priority == "urgent" else ""
-        text = (f"{what}nobody on duty holds the role {step.role}: \u201c{step.title}\u201d is waiting ({item_id})"
+        text = (f"{what}nobody on duty holds the {hub.role_name(step.role)}: \u201c{step.title}\u201d is waiting ({item_id})"
                 if step.role else  # one person's own work (assign_to, no role): they are not an active person here
                 f"{what}\u201c{step.title}\u201d is one person's own work, and they are not an active person here: it "
                 f"is waiting ({item_id})")
@@ -3605,7 +3605,7 @@ class Engine:
                                f"item:{item_id}", run_id=run["id"], cause=cause,
                                data={"role": step.role, "kept_out": [{"member": m["id"], "why": why}
                                                                      for m, why in blocked]})
-        text = (f"Nobody may take \u201c{step.title}\u201d ({item_id}): everyone holding the role {step.role} is "
+        text = (f"Nobody may take \u201c{step.title}\u201d ({item_id}): everyone holding the {self.hub.role_name(step.role)} is "
                 f"kept out: {who}. Give the role to someone else.")
         owners = [m["id"] for m in hub.members("person") if m.get("status") == "active" and hub.is_policy_owner(m)]
         for mid in owners:
@@ -5273,7 +5273,7 @@ class Engine:
             held = {m["id"] for r in f["roles"] for m in hub.active_holders(r)}
             if str(picked).removeprefix("member:") not in held:
                 names = [hub.role(r)["name"] for r in f["roles"] if hub._role_known(r)] or f["roles"]
-                out.append(f"{f['label']}: only someone who is a {' or '.join(names).lower()} may be chosen")
+                out.append(f"{f['label']}: only someone who is {schema.a_an(' or '.join(names).lower())} may be chosen")
         return out
 
     def shown_digest(self, member: dict, item_id: str) -> str:

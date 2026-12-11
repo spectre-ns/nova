@@ -83,8 +83,8 @@ class DefinitionPages:
             if df is None:
                 what = "no longer passes the checks: " + (d.get("problem") or "")
             elif kind == "type":
-                what = f"{len(df.fields)} fields" + (f", {len(df.lifecycle['states'])} states" if df.lifecycle else "") \
-                    + (f", {len(df.signatures)} signatures" if df.signatures else "")
+                what = schema.counted(len(df.fields), "field") + (f", {schema.counted(len(df.lifecycle['states']), 'state')}" if df.lifecycle else "") \
+                    + (f", {schema.counted(len(df.signatures), 'signature')}" if df.signatures else "")
             elif kind == "view":
                 n = len(getattr(df, "widgets", []))
                 what = f"{n} widget{'' if n == 1 else 's'}: " + ", ".join(
@@ -249,7 +249,7 @@ class DefinitionPages:
                   f'<div class="actions"><button class="primary">Propose</button>{to_form}</div></form>')
         body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it '
                 f'before the organization uses it.</p>{probs}'
-                f'<details class="card"><summary>How to write a {e(noun)}</summary><ul>{HELP[kind]}{HELP_REMARK}</ul></details>'
+                f'<details class="card"><summary>How to write {schema.a_an(e(noun))}</summary><ul>{HELP[kind]}{HELP_REMARK}</ul></details>'
                 + (f'<div class="fb-layout">{editor}{self._module_aside(additions)}</div>' if additions else editor))
         crumbs = [(f"/define/{kinds}", title)] + ([(f"/define/{kinds}/{did}", did)] if did else [])
         return self.layout(req, f"Propose a change: {did}" if did else f"New {noun}", body, crumbs=crumbs)

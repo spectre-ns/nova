@@ -1,10 +1,10 @@
 """Static assets for the web UI: one stylesheet and one script, served from /static.
 
 The layout follows the familiar shape of a work tracker: a top bar, a sidebar of places, a board of columns, and a
-work item page with the content on the left and its details on the right. The look borrows common work-tracker
+record page with the workflow strip on top, the content next, then the details tabs and comments (no side column). The look borrows common work-tracker
 design patterns (tokens, lozenges, section messages, modals); the palette, corners and type are Nebari's (below). The script draws
 workflow diagrams, runs the visual workflow editor, the avatar menu and the confirmation dialog. It never evaluates
-anything: the editor only builds TOML text, and the server checks it.
+anything: the editor only builds the definition's JSON text, and the server checks it.
 """
 
 from __future__ import annotations
@@ -5630,7 +5630,7 @@ DASH_JS = r"""
 "use strict";
 // ------------------------------------------------------------------ the dashboard editor (web/dashboard_pages.py)
 // The view is a document (views.doc_of): widgets with a grid place, set up with pickers. Every change is sent to
-// /api/views/draft, which writes the TOML, checks it and previews each widget with the editor's own data. The script
+// /api/views/draft, which writes the JSON, checks it and previews each widget with the editor's own data. The script
 // never builds the condition text itself: a filter goes as pickers and the server writes it.
 const { el } = window.PH || {};
 if (!el) return;
@@ -6110,7 +6110,7 @@ function dashEditor(root) {
   function choicesOf(f) {
     if (!f) return [];
     if (f.type === "role") return cat.roles.map((r) => [r.id, r.name]);
-    return (f.choices || []).map((c) => [c, c]);
+    return (f.choices || []).map((c) => [c, (f.labels && f.labels[c]) || c]);
   }
   function filterPanel(w) {
     const box = el("fieldset", { class: "dz-filter" }, el("legend", {}, "Only those where"));

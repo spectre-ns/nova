@@ -16,7 +16,7 @@ from __future__ import annotations
 import math
 import re
 
-from . import remarks
+from . import remarks, schema
 
 
 class OpError(ValueError):
@@ -210,7 +210,7 @@ def apply_ops(kind: str, text: str, ops: list, notes: list | None = None) -> str
         if name not in OP_NAMES:
             raise OpError(f"op {i}: op is one of {', '.join(OP_NAMES)}, not {name!r}")
         if kind not in FOR[name]:
-            raise OpError(f"op {i} ({name}): this changes a {' or '.join(FOR[name])}, and this is a {kind}"
+            raise OpError(f"op {i} ({name}): this changes {schema.a_an(' or '.join(FOR[name]))}, and this is {schema.a_an(kind)}"
                           + (f": use {_INSTEAD[(kind, name)]}" if (kind, name) in _INSTEAD else
                              ": use edits or source" if kind in ("view", "skill", "block") and name != "set_key" else ""))
         op = {**op, "_gave": [k for k in op if k != "op"]}
