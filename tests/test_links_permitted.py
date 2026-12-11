@@ -26,11 +26,11 @@ def rels(rt):
 
 # --------------------------------------------------------------------------------------------- the two forms
 def test_the_links_table_and_the_link_tables_make_the_same_links():
-    short = schema.parse(head() + '[links]\nblocks = ["Story", "Bug"]\nrelates = { to = ["A"], many = false, back = "Seen by" }\n')
-    long = schema.parse(head() + '[[link]]\nrel = "blocks"\nto = ["Story", "Bug"]\n'
+    short = schema.parse(head() + '[links]\nblocks = ["Leg", "Fault"]\nrelates = { to = ["A"], many = false, back = "Seen by" }\n')
+    long = schema.parse(head() + '[[link]]\nrel = "blocks"\nto = ["Leg", "Fault"]\n'
                         '[[link]]\nrel = "relates"\nto = ["A"]\nmany = false\nback = "Seen by"\n')
     assert short.links == long.links
-    assert rels(short)["blocks"]["to"] == ["Story", "Bug"] and rels(short)["relates"]["many"] is False
+    assert rels(short)["blocks"]["to"] == ["Leg", "Fault"] and rels(short)["relates"]["many"] is False
     both = schema.parse(head() + '[links]\nblocks = ["A"]\n[[link]]\nrel = "other"\nto = ["B"]\n')
     assert sorted(rels(both)) == ["blocks", "other"]
     assert sorted(x["rel"] for x in both.allowed_links()) == ["blocks", "other"]
@@ -61,19 +61,19 @@ def test_a_module_extension_may_write_the_links_table_beside_a_links_table_of_th
 
 # --------------------------------------------------------------------------------------------- inheritance
 def _family(child: str) -> dict:
-    return schema.parse_all({"P": head("P") + '[links]\nblocks = ["Story", "Bug", "Epic"]\nrelates = ["Story"]\n',
+    return schema.parse_all({"P": head("P") + '[links]\nblocks = ["Leg", "Fault", "Trip"]\nrelates = ["Leg"]\n',
                              "C": child})
 
 
 def test_a_type_under_another_inherits_its_links_and_adds_its_own():
     out = _family(head("C", "P") + '[links]\nbudget = ["Document"]\n')
     assert sorted(rels(out["C"])) == ["blocks", "budget", "relates"]
-    assert rels(out["C"])["blocks"]["to"] == ["Story", "Bug", "Epic"] and sorted(rels(out["P"])) == ["blocks", "relates"]
+    assert rels(out["C"])["blocks"]["to"] == ["Leg", "Fault", "Trip"] and sorted(rels(out["P"])) == ["blocks", "relates"]
 
 
 def test_a_type_under_another_narrows_a_link_to_some_of_its_targets():
-    out = _family(head("C", "P") + '[links]\nblocks = ["Story", "Bug"]\n')
-    assert rels(out["C"])["blocks"]["to"] == ["Story", "Bug"] and rels(out["P"])["blocks"]["to"] == ["Story", "Bug", "Epic"]
+    out = _family(head("C", "P") + '[links]\nblocks = ["Leg", "Fault"]\n')
+    assert rels(out["C"])["blocks"]["to"] == ["Leg", "Fault"] and rels(out["P"])["blocks"]["to"] == ["Leg", "Fault", "Trip"]
     assert rels(out["C"])["blocks"]["label"] == "Blocks"       # what it does not say stays its parent's
 
 
@@ -87,8 +87,8 @@ def test_a_type_under_another_may_not_make_a_single_link_many_and_may_make_many_
 
 def test_a_link_to_any_type_may_be_narrowed_to_some():
     out = schema.parse_all({"P": head("P") + '[links]\nrelates = ["*"]\n',
-                            "C": head("C", "P") + '[links]\nrelates = ["Story"]\n'})
-    assert rels(out["C"])["relates"]["to"] == ["Story"]
+                            "C": head("C", "P") + '[links]\nrelates = ["Leg"]\n'})
+    assert rels(out["C"])["relates"]["to"] == ["Leg"]
 
 
 # --------------------------------------------------------------------------------------------- modules reach
