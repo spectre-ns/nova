@@ -82,7 +82,7 @@ answer that becomes a record, an engine calling the API.
     states = ["closed"]           #   lifecycle states it closes in: locked, nothing changes it, and only a signed move
                                   #   (``sign`` on every transition out of them) reopens it
     scope = "book"                #   with [period] scope: the reference field naming what it closes
-    data_class = "restricted"       # who may read and write it (grants are per data class)
+    scheme = "restricted"           # its access scheme: who may view, create, edit, delete and move its records (the overlay's ``access.schemes``)
     subject = false               # true: work is about records of this type (Client, Matter)
     strict = true                 # refuse top-level keys no field declares
     # object_references = true    # its references are held as {"reference": "Type/id"} whoever wrote them (a form
@@ -196,8 +196,8 @@ answer that becomes a record, an engine calling the API.
                                   #   starting with a letter; no two records share one, and it is never a type's key or
                                   #   the organization's code. Writing it claims it at once. It changes only while no record
                                   #   is keyed by it
-    # data_class = "restricted"     # a field of its own data class: only who may read that class sees it (on every
-                                  #   page, list, export and history), only who may write it sets it. The type's class
+    # scheme = "restricted"         # a field of its own scheme: only who may view that scheme sees it (on every
+                                  #   page, list, export and history), only who may edit it sets it. The type's scheme
                                   #   still says who sees the record exists, lists it and creates it.
     # people = true               # a list (or a string) whose values name roles or members by id (who is to sign
                                   #   it off): each is shown by its name, a role's as the role's, never its id
@@ -388,7 +388,7 @@ definition is its parent's as in force, with what it says itself merged in.
     id = "Party"                  # abstract: no records of its own; the types under it have them
     abstract = true
     extends = "Subject"
-    data_class = "parties"
+    scheme = "parties"
     key = "PTY"                   # shared: a person's and an organization's keys are PTY-1, PTY-2, ...
     [[field]]
     name = "name"
@@ -404,7 +404,7 @@ definition is its parent's as in force, with what it says itself merged in.
     name = "email"
     required = true
 
-- Fixed, the parent's: data_class, [base], lifecycle, [number], reverses, covers, [package], [period], [closing],
+- Fixed, the parent's: [base], lifecycle, [number], reverses, covers, [package], [period], [closing],
   part_of, hidden, parent, consent, booking, strict, subject, active, date, flag, [members] and [access]. A type under it that says one
   otherwise is refused. (``object_references`` is its own when it says it, else its parent's.)
 - Added to: its fields, checks, signatures (each a meaning of its own), links (each a rel of its own) and unique keys
@@ -570,7 +570,7 @@ class RecordType:
     id: str
     label: str
     plural: str
-    data_class: str                 # the id of the access scheme its records are in (the key is ``scheme``, or its older name ``data_class``)
+    data_class: str                 # the id of the access scheme its records are in (the key is ``scheme``)
     fields: list[dict] = field(default_factory=list)
     subject: bool = False
     strict: bool = True
@@ -676,7 +676,7 @@ class RecordType:
 
     @property
     def scheme(self) -> str:
-        """The access scheme its records are in: its own, else its parent's (``data_class`` is the older name)."""
+        """The access scheme its records are in: its own, else its parent's."""
         return self.data_class
 
     def field_class(self, f: dict) -> str:
@@ -768,7 +768,7 @@ RESERVED_SEGMENTS = frozenset({"new", "export", "edit", "move", "sign", "attach"
 
 # Every key each table of a record type may hold: anything else is a typo, said so rather than quietly ignored.
 KEYS = {
-    "": {"id", "label", "plural", "data_class", "scheme", "subject", "strict", "object_references", "date", "flag", "flag_tones", "version", "alert", "active",
+    "": {"id", "label", "plural", "scheme", "subject", "strict", "object_references", "date", "flag", "flag_tones", "version", "alert", "active",
          "order",
          "field", "lifecycle", "summary", "signature", "abstract", "extends", "base", "title", "short_title", "screen", "parent",
          "part_of", "owner", "hidden", "slug", "link", "links", "key",
@@ -776,7 +776,7 @@ KEYS = {
          "package", "period", "closing", "check", "contact", "followers", "change_kind_by", "keep", "made_by", "pattern_field", "adds", "adds_when", "members", "access", "also", "one_file"},
     "field": {"name", "path", "type", "label", "required", "help", "target", "rel", "choices", "choices_from", "labels",
               "tones", "max_length", "min",
-              "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "data_class", "scheme", "pin",
+              "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "scheme", "pin",
               "roles", "required_unless", "scale", "unit", "column", "min_rows", "max_rows", "from_file", "graph",
               "identifier", "agents", "people", "empty", "note", "key_code", "rank", "same", "default", "change_by",
               "back", "row_key", "office", "attach", "accept"},
@@ -807,13 +807,19 @@ FIELD_BOOLS = ("required", "list", "show", "advanced", "fact", "match", "live", 
 # A key that is another table's word for what this one calls something else, and is nowhere near it in spelling: a
 # screen lists its ``fields``; a move ``asks`` for them.
 OTHER_WORD = {"transition": {"fields": "asks"}}
+# A key that is no longer read, and the one that says it now: refused with that said, not as a typo.
+REMOVED_KEY = {"": {"data_class": ("scheme", "the access scheme its records belong to")},
+               "field": {"data_class": ("scheme", "the access scheme a field of its own is read and changed in")}}
 
 
 def _unknown(where: str, table: dict, kind: str) -> list[str]:
     """``where: unknown key "requried" (did you mean "required"?)`` for each key the table may not hold."""
     out = []
     for k in table:
-        if k not in KEYS[kind]:
+        if k in REMOVED_KEY.get(kind, {}):
+            new, what = REMOVED_KEY[kind][k]
+            out.append(f'{where}: "{k}" is no longer read: say "{new}", {what}')
+        elif k not in KEYS[kind]:
             near = [w for w in [OTHER_WORD.get(kind, {}).get(k)] if w] \
                 or difflib.get_close_matches(str(k), sorted(KEYS[kind]), n=1)
             out.append(f'{where}: unknown key "{k}"' + (f' (did you mean "{near[0]}"?)' if near else ""))
@@ -902,7 +908,7 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
         problems.append(f"{where}: a column is one value in each row ({', '.join(COLUMN_TYPES)}), not {typ}")
     if table is not None:
         problems += [f"{where}: {k} is said of the table, not of a column" for k in
-                     ("path", "list", "data_class", "scheme", "pin", "column", "min_rows", "max_rows", "live", "fact",
+                     ("path", "list", "scheme", "pin", "column", "min_rows", "max_rows", "live", "fact",
                       "match", "advanced", "required_unless", "with", "from_file", "identifier", "key_code", "rank", "same",
                       "default", "change_by", "back", "office", "attach", "accept")
                      if k in raw]
@@ -965,7 +971,7 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
         if k in raw and not isinstance(raw[k], bool):
             problems.append(f"{where}: {k} is true or false, not {raw[k]!r}"
                             + (" (or a condition over record)" if k == "show" else ""))
-    for k in ("label", "help", "rel", "data_class", "scheme"):
+    for k in ("label", "help", "rel", "scheme"):
         if k in raw and not isinstance(raw[k], str):
             problems.append(f"{where}: {k} is text, not {raw[k]!r}")
     if "empty" in raw and (not isinstance(raw["empty"], str) or not raw["empty"].strip() or len(raw["empty"]) > 60):
@@ -1148,7 +1154,7 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
          "list": raw.get("list", False), "show": raw.get("show", True),
          "advanced": raw.get("advanced", False), "with": dict(raw.get("with") or {}),
          "fact": raw.get("fact", False), "match": raw.get("match", False), "by": by,
-         "live": raw.get("live", False), "data_class": raw.get("scheme") or raw.get("data_class") or None,
+         "live": raw.get("live", False), "data_class": raw.get("scheme") or None,
          "roles": list(raw.get("roles") or []), "required_unless": unless or None, "pin": raw.get("pin") is True,
          "scale": scale if typ == "decimal" else None, "unit": unit or None, "from_file": raw.get("from_file") or None,
          "graph": dict(graph) if graph else None, "identifier": raw.get("identifier") is True,
@@ -1367,7 +1373,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
     for k in ("subject", "strict", "alert", "abstract", "object_references", "hidden", "one_file"):
         if k in doc and not isinstance(doc[k], bool):
             problems.append(f"{k}: true or false, not {doc[k]!r}")
-    for k in ("label", "plural", "summary", "data_class", "scheme", "title", "short_title", "active", "date", "flag", "version",
+    for k in ("label", "plural", "summary", "scheme", "title", "short_title", "active", "date", "flag", "version",
               "parent", "extends", "part_of", "slug"):
         if k in doc and not isinstance(doc[k], str):
             problems.append(f"{k}: text, not {doc[k]!r}")
@@ -1400,11 +1406,8 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
     if isinstance(order, bool) or not isinstance(order, int):
         problems.append(f"order: a whole number (where it sits on a subject's page), not {order!r}")
         order = 100
-    if "scheme" in own and "data_class" in own and own["scheme"] != own["data_class"]:
-        problems.append(f"scheme: {own['scheme']!r} and data_class: {own['data_class']!r} are the same key, the older name "
-                        f"and the newer: say one")
-    if not (doc.get("scheme") or doc.get("data_class")) and not base_ok and not unresolved:  # unresolved: its parent's, when it is read
-        problems.append("data_class: say which access class the records belong to (permissions are per class)")
+    if not doc.get("scheme") and not base_ok and not unresolved:  # unresolved: its parent's, when it is read
+        problems.append("scheme: say which access scheme the records belong to (who may do what is per scheme)")
     owners = _owner_decl(doc, problems)  # the types that may own a record of it, or None
     fields, names, paths, refused = [], set(), set(), set()
     for i, raw in enumerate(_tables(doc, "field", problems, "field")):
@@ -1738,7 +1741,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
                             f"not on the {' or '.join(forms)} form")
     label = str(doc.get("label") or tid)
     rt = RecordType(id=tid, label=label, plural=str(doc.get("plural") or plural_of(label)),
-                    data_class=str(doc.get("scheme") or doc.get("data_class") or ""), fields=fields,
+                    data_class=str(doc.get("scheme") or ""), fields=fields,
                     subject=doc.get("subject") is True,
                     strict=doc.get("strict", True) is not False, date=doc.get("date"), flag=doc.get("flag"),
                     flag_tones=flag_tones,
@@ -3355,13 +3358,13 @@ def _inherit(base: RecordType, fields: list[dict], spec: dict) -> tuple[list[dic
 
 MAX_CHAIN = 8  # the most types a chain runs through, counting from Record (its depth: ``RecordType.depth``)
 # What a type under another says of its own: each of these is its parent's, and it may not say it otherwise.
-FIXED_KEYS = ("data_class", "base", "lifecycle", "number", "reverses", "covers", "package", "period", "closing",
+FIXED_KEYS = ("base", "lifecycle", "number", "reverses", "covers", "package", "period", "closing",
               "part_of", "hidden", "parent", "consent", "booking", "strict", "subject", "active", "date", "flag", "flag_tones",
               "version", "members", "access")
 NEVER_INHERITED = ("id", "label", "plural", "slug", "abstract")
 ADDED_KEYS = ("field", "check", "signature", "link", "unique", "screen")  # the parent's, then its own
 # A field it narrows keeps these as its parent's field has them.
-FIELD_STAYS = ("type", "path", "list", "data_class", "scheme", "by", "pin", "note", "rel", "with", "live", "scale", "unit",
+FIELD_STAYS = ("type", "path", "list", "scheme", "by", "pin", "note", "rel", "with", "live", "scale", "unit",
                "required_unless", "columns", "from_file", "graph", "identifier", "people", "key_code", "rank", "same", "change_by",
                "office")
 
@@ -3415,7 +3418,7 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
             out[k], more = _lifecycle_narrowed(parent, pdoc[k], v)  # fewer of its parent's moves: its own
             problems += more
         elif k in FIXED_KEYS:
-            if v != (parent.data_class if k == "data_class" else pdoc.get(k)) \
+            if v != pdoc.get(k) \
                     and not (k in ("subject", "strict") and v == getattr(parent, k)):
                 problems.append(f"{k} is {parent.id}'s: a type under it adds to it, never changes it")
         elif k == "one_file":  # a kind may ask for it, never drop it
@@ -3937,9 +3940,9 @@ def render_title(template: str, values: dict) -> str:
     return "".join(out).strip()
 
 
-def permissive(tid: str, data_class: str, label: str | None = None) -> RecordType:
+def permissive(tid: str, scheme: str, label: str | None = None) -> RecordType:
     """A type with no declared fields, for a pack that names a record type but ships no schema for it."""
-    src = f'id = "{tid}"\nlabel = "{label or tid}"\ndata_class = "{data_class}"\nstrict = false\n'
+    src = f'id = "{tid}"\nlabel = "{label or tid}"\nscheme = "{scheme}"\nstrict = false\n'
     return parse(src)
 
 

@@ -594,7 +594,7 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
                  "inputSchema": _obj(mprops, ["id", "version", "to"]),
                  "annotations": {**CHANGE, "title": f"Move {schema.a_an(lab.lower())}"}, "_call": ("move", rt.id)})
     for wf in _workflows(hub, sid):
-        if not wf.starters or not hub.can(member, "starter", f"workflow:{wf.id}"):
+        if not hub.can(member, "starter", f"workflow:{wf.id}"):
             continue
         ins = fieldmod.json_schema(wf.inputs)
         props = {"input": {**ins, "description": "the start form"}}

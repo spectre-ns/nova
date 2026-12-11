@@ -231,8 +231,11 @@ def export_bpmn(workflow) -> str:
     _ext(proc, "workflow", full)
 
     # ---- lanes: one per role, in order of appearance, then the automatic steps (and the start and end)
+    parsed = {x.id: x for x in wf.steps}
+
     def lane_of(s) -> str:
-        return s.get("role") or ""
+        step = parsed.get(s.get("id"))
+        return (step.role if step is not None else "") or ""   # the group that takes it, where the workflow was read by a hub
 
     lanes: list[str] = []
     for s in steps:
@@ -270,10 +273,8 @@ def export_bpmn(workflow) -> str:
     # start events
     starts = []
     start_lane = lane_of(steps[0])
-    if trig.get("starters") or not (trig.get("event") or trig.get("schedule")):
+    if not (trig.get("event") or trig.get("schedule")):
         ev = ET.SubElement(proc, q(BPMN, "startEvent"), {"id": "Start_manual", "name": "Started by hand"})
-        if trig.get("starters"):
-            _doc(ev, "Started by: " + ", ".join(_pretty(r) for r in trig["starters"]))
         starts.append("Start_manual")
     if trig.get("event"):
         ev = ET.SubElement(proc, q(BPMN, "startEvent"), {"id": "Start_event", "name": f"On {trig['event']}"})

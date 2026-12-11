@@ -851,7 +851,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
 
     def api_workflows(self, req):
         return {"workflows": [{"id": w["workflow"].id, "title": w["workflow"].title, "version": w["row"]["version"],
-                               "summary": w["workflow"].summary, "starters": w["workflow"].starters,
+                               "summary": w["workflow"].summary, "starters": self.hub.start_groups(w["workflow"].id),
                                "event": w["workflow"].event, "proposed": w["proposed"]} for w in self.hub.workflows()]}
 
     def api_propose(self, req):
@@ -1026,9 +1026,6 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                  ("/define/views", "Views", "boards and tables of records", "view"),
                  ("/blocks", "Blocks", "reusable steps", "block"),
                  ("/define/skills", "Skills", "what agents know how to do", "skill"),
-                 ("/settings/data-classes", "Access classes", "the kinds of information kept apart, and who may use each",
-                  "tag"),
-                 ("/settings/roles", "Roles", "what each role may read, change and do", "key"),
                  ("/settings/data-location", "Where data goes", "the law, models off the premises and internet access",
                   "globe"),
                  *[(f"/settings/declared/{g['key']}", g["label"], g["description"] or "this organization's own settings",
@@ -3960,7 +3957,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             prop = f' <span class="badge proposed">{w["proposed"]} proposed</span>' if w["proposed"] else ""
             rows.append(f'<tr><td><a href="/workflows/{e(wf.id)}"><b>{e(wf.title)}</b></a>{prop}'
                         f'<div class="muted">{e(schema.clip(wf.summary, 160))}</div></td><td>v{w["row"]["version"]}</td>'
-                        f'<td>{len(wf.steps)}</td><td>{agents}</td><td>{e(", ".join(wf.starters))}'
+                        f'<td>{len(wf.steps)}</td><td>{agents}</td><td>{e(", ".join(self.hub.start_groups(wf.id)))}'
                         f'{"<div class=muted>on " + e(wf.event) + "</div>" if wf.event else ""}</td>'
                         f'<td><a href="/workflows/{e(wf.id)}/edit">Edit</a></td></tr>')
         body = (f'<p class="muted">How this organization works, written down. Anyone may propose a change; a policy owner who '
@@ -4023,17 +4020,12 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         return self.page_workflow_edit(req, None)
 
     def _new_workflow(self, me) -> str:
-        """The workflow a new one starts from, in this organization's words: about its subject, started and done by a
-        role the author holds, approved by the role that hears when work is stuck, reading the subject's data
-        class."""
+        """The workflow a new one starts from, in this organization's words: about its subject, reading the subject's
+        scheme. Who starts it and who takes each way out are set on its Access tab once it is in force."""
         hub = self.hub
-        mine = hub.roles_of(me["id"])
-        starter = mine[0] if mine else next((r["id"] for r in hub.roles()), "everyone")
-        approver = hub.organization.get("escalation_role") or starter
         rt = hub.record_types().get(self.main["type"]) if self.main else None
         source = NEW_WORKFLOW
-        for word, value in (("SUBJECT", self.main["type"] if self.main else ""), ("STARTER", starter),
-                            ("APPROVER", approver), ("CLASS", rt.data_class if rt else "")):
+        for word, value in (("SUBJECT", self.main["type"] if self.main else ""), ("CLASS", rt.data_class if rt else "")):
             source = source.replace(word, value)
         if not self.main:  # about nothing in particular: the workflow names no record type
             source = source.replace('  "record": "",\n', "")
@@ -4199,7 +4191,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             could = self._agent_work(wf)
             agents = [s.title for s in wf.steps if s.id in could]
             dl = [("Active", f"v{active['version']}"), ("About", e(wf.record or "nothing in particular")),
-                  ("Started by", e(self._role_words(wf.starters) or "—")), ("On event", e(wf.event or "—")),
+                  ("Started by", e(self._role_words(self.hub.start_groups(wf.id)) or "—")), ("On event", e(wf.event or "—")),
                   ("Steps", str(len(wf.steps))), ("Agents may do", e(", ".join(agents) or "nothing"))]
             if wf.schedule:
                 dl.insert(4, ("On schedule", e(schedule_text(wf.schedule))))
@@ -6725,15 +6717,13 @@ NEW_BLOCKS = {
 ''',
 }
 
-# A workflow to start from, as JSON. SUBJECT, STARTER, APPROVER and CLASS are the organization's own (App._new_workflow).
+# A workflow to start from, as JSON. SUBJECT and CLASS are the organization's own (App._new_workflow). Who may start it and
+# who takes each way out are lists of groups in the organization's access (the workflow's Access tab), not written here.
 NEW_WORKFLOW = r'''{
   "id": "my-workflow",
   "title": "My workflow",
   "record": "SUBJECT",
   "summary": "What this workflow is for, in a sentence or two.",
-  "trigger": {
-    "starters": ["STARTER"]
-  },
   "input": [
     {
       "name": "reason",
@@ -6753,7 +6743,6 @@ NEW_WORKFLOW = r'''{
           "id": "do-it",
           "title": "Do the work",
           "kind": "task",
-          "role": "STARTER",
           "context": ["record:CLASS", "input.reason"],
           "fields": [
             {
@@ -6773,7 +6762,6 @@ NEW_WORKFLOW = r'''{
           "id": "approve",
           "title": "Approve",
           "kind": "gate",
-          "role": "APPROVER",
           "signer": "person",
           "meaning": "I approve this"
         }

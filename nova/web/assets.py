@@ -2890,9 +2890,8 @@ function editor(root, boot) {
   }
   function addWork(s) {
     const kind = automated(s) ? "automation" : "task";
-    const role = cat.roles.length ? cat.roles[0].id : undefined;
     const w = { id: fresh("work", stepIds()), title: kind === "task" ? "New task" : "Do it automatically", kind };
-    if (kind === "task") Object.assign(w, { role, risk: "low", fields: [{ name: "done", type: "boolean", label: "Done" }] });
+    if (kind === "task") Object.assign(w, { risk: "low", fields: [{ name: "done", type: "boolean", label: "Done" }] });
     else Object.assign(w, { action: "message.send", params: {} });
     s.work.push(w);
     sel = { type: "work", obj: w, owner: s }; changed(true);
@@ -3046,7 +3045,7 @@ function editor(root, boot) {
         ["automation", "Automation: a deterministic action"], ["wait", "Wait: until something holds, or for a time"]],
         { rebuild: true, help: "a state is worked by people (tasks, decisions) or automated (automations, waits), never both",
           after: () => { if (s.kind === "automation" && !s.action && !s.block) { s.action = "message.send"; s.params = {}; } } }) : null,
-      kind === "task" || kind === "gate" ? select("Role", s, "role", roles, { blank: "choose a role", help: "work names roles, never people" }) : null,
+      kind === "task" || kind === "gate" ? el("p", { class: "muted" }, "Who takes it: the groups that may take the ways out of this state (the workflow's Access tab, or the record's Move list).") : null,
       text("Only when", s, "when", { placeholder: "e.g. check.band in ['critical']", says: true,
         help: type === "do" ? "it runs on this way only when this holds" : "a condition on earlier work or what the starter gave; otherwise this work is skipped" }));
     const blk = s.block && (cat.blocks || {})[s.block];
@@ -3150,7 +3149,7 @@ function editor(root, boot) {
       select("About", wf, "record", aboutOptions(), { blank: "nothing in particular" }),
       text("Summary", wf, "summary", { area: true, rows: 3 }),
       el("fieldset", {}, el("legend", {}, "How it starts"),
-        checks("Roles that may start it", wf.trigger, "starters", roles),
+        el("p", { class: "muted" }, "Who may start it by hand: the workflow's Access tab."),
         text("Or when this event happens", wf.trigger, "event", { placeholder: "e.g. order.received" }),
         text("Or on a schedule", wf.trigger, "schedule", { placeholder: "e.g. weekdays 07:00", help: "hourly, every 15m, daily 07:00, weekdays 07:00, weekly mon,wed,fri 08:00, monthly 1 09:00 or monthly last 17:00" })),
       el("fieldset", {}, el("legend", {}, "Deadline"),

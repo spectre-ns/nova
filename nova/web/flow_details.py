@@ -400,8 +400,9 @@ class FlowDetails:
         wf, hub = ctx.wf, self.hub
         from . import server as srv
         starts = []
-        if wf.starters:
-            starts.append({"k": "By hand", "t": f"A person who holds {_list([self._role_name(r) for r in wf.starters])} may start it"})
+        starters = hub.start_groups(wf.id)
+        if starters:
+            starts.append({"k": "By hand", "t": f"A person in {_list([self._role_name(r) for r in starters])} may start it"})
         else:
             starts.append({"k": "By hand", "t": "No one starts it by hand"})
         if wf.event:

@@ -66,7 +66,7 @@ class AccessEditMixin:
 
     def workflow_lists(self, wid: str) -> dict:
         """A workflow's lists: ``start`` (the groups that may start it) and ``exits``: each exit (an edge out of a state)
-        with the groups that take it (empty: the work of the state it leaves is taken by its own role, as before)."""
+        with the groups that take it (empty: the Move list of the record's type takes it)."""
         wf, _ = self.workflow(wid)
         edges = [{"id": e_["id"], "label": e_.get("label") or e_["id"], "from": e_.get("from"), "to": e_.get("to")}
                  for e_ in (wf.shape or {}).get("edges", [])]
@@ -254,7 +254,7 @@ class AccessEditMixin:
             if "start" in p:
                 lines.append(f"Who may start {title_of}: {said(p['start'])} (now {said(lists['start'])})")
                 manual = wf is not None and not (wf.event or wf.schedule or wf.for_each)
-                if manual and not p["start"] and not wf.starters:
+                if manual and not p["start"]:
                     lines.append(f"Take care: Nobody may start {title_of}: its start list names no group, and no event or "
                                  f"schedule starts it.")
             exits = {x["id"]: x for x in lists["exits"]}
@@ -262,8 +262,8 @@ class AccessEditMixin:
                 label = (exits.get(edge) or {}).get("label") or edge
                 was = (exits.get(edge) or {}).get("groups") or []
                 lines.append(f"Who may take the exit {label} of {title_of}: "
-                             + (said(groups) if groups else "the work of the state it leaves, as before")
-                             + f" (now {said(was) if was else 'the work of the state it leaves'})")
+                             + (said(groups) if groups else "the Move list of the record's type")
+                             + f" (now {said(was) if was else 'the Move list of the record\'s type'})")
             title = f"Change who may start and move {title_of}"
         else:
             now = self.organization_lists()
@@ -360,8 +360,7 @@ class AccessEditMixin:
 
     def access_of_group(self, gid: str) -> dict:
         """What a group's members may do, read from the lists: the same shape as ``access_of_member``. An exit with no list of
-        its own is taken by the work of the state it leaves (``via_work``), whose role is the group, or, with no such work, by
-        whoever may move the records."""
+        its own is taken by whoever may move the records (``via_work``: the type's Move list)."""
         def has(groups):
             return gid in groups or (EVERYONE in groups and gid != EVERYONE) or (gid == EVERYONE and EVERYONE in groups)
         types = []
@@ -380,9 +379,8 @@ class AccessEditMixin:
                 if named:
                     ok = has(named)
                 else:
-                    roles = {s.role for s in wf.steps if s.at_state == x["from"] and s.role}
-                    via = True
-                    ok = gid in roles if roles else bool(wf.record) and has(self.scheme_lists(self.class_of(wf.record))["move"])
+                    via = True   # an exit with no list of its own is taken by the type's Move list
+                    ok = bool(wf.record) and has(self.scheme_lists(self.class_of(wf.record))["move"])
                 exits.append({**x, "can": ok, "via_work": via})
             flows.append({"id": wf.id, "title": wf.title, "start": has(self._groups_on(f"workflow:{wf.id}", "starter")),
                           "exits": exits})

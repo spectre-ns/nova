@@ -456,7 +456,7 @@ class CatalogMixin:
         if key not in self._defs:
             try:
                 from . import workflows as wfmod
-                self._defs[key] = wfmod.parse(wrow["source"])
+                self._defs[key] = self._with_takers(wfmod.parse(wrow["source"]))
             except Exception:  # noqa: BLE001 - an unreadable workflow is named on its own page; the type stands
                 self._defs[key] = None
         return self._defs[key]
@@ -1145,12 +1145,12 @@ class CatalogMixin:
         problems = []
         classes = self.data_class_ids()
         if rt.data_class and rt.data_class not in classes:
-            problems.append(f"data_class: there is no access class {rt.data_class!r} "
-                            f"(data classes: {', '.join(sorted(classes))})")
+            problems.append(f"scheme: there is no scheme {rt.data_class!r} "
+                            f"(schemes: {', '.join(sorted(classes))})")
         for f in rt.fields:
             if f.get("data_class") and f["data_class"] not in classes:
-                problems.append(f"field {f['name']}: there is no access class {f['data_class']!r} "
-                                f"(data classes: {', '.join(sorted(classes))})")
+                problems.append(f"field {f['name']}: there is no scheme {f['data_class']!r} "
+                                f"(schemes: {', '.join(sorted(classes))})")
         roles = self.role_ids()
         for g in rt.signatures:
             for r in g["roles"]:
@@ -2011,11 +2011,11 @@ class CatalogMixin:
         notes = []
         if kind == "type":
             if old is None:
-                notes.append(f"A new record type, {new.label}, in the {new.data_class} data class.")
+                notes.append(f"A new record type, {new.label}, in the {new.data_class} scheme.")
             else:
                 if old.data_class != new.data_class:
-                    notes.append(f"Its records move from the {old.data_class} to the {new.data_class} data class: "
-                                 f"who may read and write them changes.")
+                    notes.append(f"Its records move from the {old.data_class} to the {new.data_class} scheme: "
+                                 f"who may do what with them changes.")
                 before, after = {f["name"]: f for f in old.fields}, {f["name"]: f for f in new.fields}
                 for n in sorted(set(after) - set(before)):
                     notes.append(f"New field {after[n]['label']}" + (" (required: existing records without it can no"

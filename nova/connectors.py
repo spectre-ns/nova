@@ -178,7 +178,7 @@ def attach(pack: packmod.Pack, listed, *, run_code: bool = True) -> None:
 
 def add_connector(pack: packmod.Pack, c: packmod.Pack) -> None:
     """Merge a connector's code (actions, providers, guards, ticks, panels, pages...) and list it. Like a module it may
-    not replace what the organization or another part defines (code tables, roles)."""
+    not replace what the organization or another part defines (code tables, groups)."""
     for what in packmod.CODE_TABLES:
         mine, theirs = getattr(pack, what), getattr(c, what)
         clash = sorted(k for k in set(mine) & set(theirs) if mine[k] is not theirs[k])
@@ -187,8 +187,7 @@ def add_connector(pack: packmod.Pack, c: packmod.Pack) -> None:
     ids = {r["id"] for p in pack.all_parts() if p is not c for r in p.roles}
     clash = sorted(ids & {r["id"] for r in c.roles})
     if clash:
-        raise ValueError(f"connector {c.id}: roles {', '.join(clash)} already exist in this organization")
-    packmod.words_on_roles(pack, c)
+        raise ValueError(f"connector {c.id}: groups {', '.join(clash)} already exist in this organization")
     if c not in pack.connectors:
         pack.connectors.append(c)
     for what in packmod.CODE_TABLES:

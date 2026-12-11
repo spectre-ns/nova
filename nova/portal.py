@@ -355,8 +355,9 @@ def check_config(pack) -> list[str]:
         if isinstance(wf, list):
             problems.append(f"{where}: the workflow {wid} does not read: {'; '.join(wf)}")
             return None
-        if portal_roles and not set(wf.starters) & portal_roles:
-            problems.append(f"{where}: {mid} may not start {wid} (its trigger.starters name none of its roles)")
+        if portal_roles and not set(((pack.access or {}).get("workflows") or {}).get(wid, {}).get("start") or []) & portal_roles:
+            problems.append(f"{where}: {mid} may not start {wid} (the workflow's Start list in the overlay's access names none "
+                            f"of its groups)")
         if record is not None and wf.record not in record and not wf.new_record:
             # a workflow about another type is started on the person only when it makes its own record ([new_record]);
             # one about a type above theirs runs on them as on any of its kinds
@@ -628,11 +629,11 @@ def upload_problems(w: str, u, pack, up: list[str], roles: set[str], mid) -> lis
             out.append(f"{w}.values.{n}: {v!r} is not one of {tid}'s choices for {n}")
     out += [f"{w}.today: {tid} has no date field {n!r}" for n in today
             if (fields.get(n) or {}).get("type") != "date"]
-    dc = next((d.get("scheme") or d.get("data_class") for _, d in chain if d.get("scheme") or d.get("data_class")), None)
+    dc = next((d["scheme"] for _, d in chain if d.get("scheme")), None)
     writes = pack.writes_of(roles)
     if roles and dc not in writes:
-        out.append(f"{w}.type: {mid} may not write {dc} ({schema.a_an(tid)}'s access class): what a person sends is written as "
-                   f"the portal's member, so give one of its roles write = [\"{dc}\"] ([grants])")
+        out.append(f"{w}.type: {mid} may not write {dc} ({schema.a_an(tid)}'s scheme): what a person sends is written as "
+                   f"the portal's member, so list one of its groups in the Create or Edit list of access.schemes.{dc}")
     owner = next((d["workflow"] for _, d in chain if isinstance(d.get("workflow"), dict)), None)
     wid = (owner or {}).get("id")
     if not wid:
@@ -735,11 +736,11 @@ def ask_problems(w: str, a, pack, roles: set[str], mid) -> list[str]:
                and not (isinstance(f.get("required"), str))]
     if missing:
         out.append(f"{w}: {schema.a_an(tid)} needs {', '.join(missing)}: ask it (fields) or give it (values)")
-    dc = next((d.get("scheme") or d.get("data_class") for _, d in chain if d.get("scheme") or d.get("data_class")), None)
+    dc = next((d["scheme"] for _, d in chain if d.get("scheme")), None)
     writes = pack.writes_of(roles)
     if roles and dc not in writes:
-        out.append(f"{w}.type: {mid} may not write {dc} ({schema.a_an(tid)}'s access class): what a person sends is written as "
-                   f"the portal's member, so give one of its roles write = [\"{dc}\"] ([grants])")
+        out.append(f"{w}.type: {mid} may not write {dc} ({schema.a_an(tid)}'s scheme): what a person sends is written as "
+                   f"the portal's member, so list one of its groups in the Create or Edit list of access.schemes.{dc}")
     owner = next((d["workflow"] for _, d in chain if isinstance(d.get("workflow"), dict)), None)
     wid = (owner or {}).get("id")
     if not wid:

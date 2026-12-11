@@ -133,18 +133,18 @@ class MovesMixin:
         return self.state_move_refusal(rt, ref, t, rec, None)
 
     def takes_move(self, actor: dict, step, item: dict, to: str) -> bool:
-        """Whether the actor holds what takes the open step's move to ``to``: the groups of its exit when that exit lists
-        some, else the work's role (the groups of the exits out of its state, with it)."""
+        """Whether the actor holds what takes the open step's move to ``to``: the groups that take its exit, else (a move
+        that is no exit's) those that take the work."""
         edge = step.on_edge if self.step_makes_move(step, to) else None
-        if edge and item["role"] == step.role and self.exit_groups(step.workflow, edge):
+        if edge and self._is_work_role(step, item["role"]):
             return self.takes_exit(actor, step, item["role"], edge)
         return self.takes_work(actor, step, item["role"])
 
     def _move_groups(self, step, item: dict, to: str) -> list[str] | str:
         edge = step.on_edge if self.step_makes_move(step, to) else None
-        if edge and item["role"] == step.role and self.exit_groups(step.workflow, edge):
-            return self.exit_groups(step.workflow, edge)
-        return self.work_takers(step) if item["role"] == step.role and self.work_takers(step) else item["role"]
+        if edge and self._is_work_role(step, item["role"]):
+            return self.exit_takers(step.workflow, edge)
+        return self.work_takers(step) if self._is_work_role(step, item["role"]) and self.work_takers(step) else item["role"]
 
     def _checks_now(self, actor: dict, rt, ref: str, rec: dict, t: dict, step=None, *, bare: bool = False) -> str | None:
         """Why the move's checks refuse it for the record as it is (``rec``: moved there), said before anyone tries,
