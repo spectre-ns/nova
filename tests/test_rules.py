@@ -3190,7 +3190,7 @@ def test_when_someone_leaves_their_work_and_their_agents_approvals_are_not_stran
 
 def test_an_overdue_item_whose_escalation_role_is_empty_reaches_someone(hub):
     """The assistant's question escalates to technicians; with no technician on duty it goes to the workshop manager."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import timedelta
     run = hub.engine.start(M(hub, "jo"), "workshop-customer-question", record=_customer(hub),
                            inputs={"question": "My knee hurts"})
     iid = item_for(hub, run, "technician")
@@ -3199,7 +3199,7 @@ def test_an_overdue_item_whose_escalation_role_is_empty_reaches_someone(hub):
         hub.set_status(M(hub, "rana"), mid, "disabled", "away", stop="all")
     assert not hub.active_holders("workshop-technician", persons_only=True)
     hub.db.items.set(iid, {"due_at": "2000-01-01T00:00:00Z"})
-    hub.engine.tick(datetime.now(timezone.utc) + timedelta(minutes=1))
+    hub.engine.tick(clock.real() + timedelta(minutes=1))
     notes = hub.db.items.find({"kind": "notice", "title": {"$regex": "^Overdue"}, "run_id": run["id"]})
     assert notes and all(n["role"] == "workshop-manager" for n in notes)
 
@@ -3237,13 +3237,13 @@ def test_a_persons_credentials_are_their_own_and_can_be_revoked(hub):
 def test_overdue_work_keeps_escalating_past_whoever_is_late_and_can_be_taken_over(hub):
     """A claimed item that stays late is raised again (and higher), never only to the person who is late, and the
     escalation role takes it over."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import timedelta
     run = hub.engine.start(M(hub, "jo"), "workshop-customer-question", record=_customer(hub),
                            inputs={"question": "My knee hurts"})
     iid = item_for(hub, run, "technician")
     hub.engine.claim(M(hub, "noor"), iid)
     hub.db.items.set(iid, {"due_at": "2000-01-01T01:00:00Z", "created_at": "2000-01-01T00:00:00Z"})
-    now = datetime.now(timezone.utc)
+    now = clock.real()
     assert iid in hub.engine.tick(now)["overdue"]
     assert iid not in hub.engine.tick(now)["overdue"]              # not again before its time allowed has passed
     assert iid in hub.engine.tick(now + timedelta(hours=1, minutes=1))["overdue"]
@@ -3260,7 +3260,6 @@ def test_overdue_work_keeps_escalating_past_whoever_is_late_and_can_be_taken_ove
 def test_work_assigned_to_someone_away_can_be_moved_to_another_who_can_do_it(hub):
     """An item waiting, assigned to one technician, is not stuck when they are away: the escalation role moves it to
     another technician (or the queue) before it is late, or takes it over once it is; the one who had it is told."""
-    from datetime import datetime, timedelta, timezone
     run = hub.engine.start(M(hub, "jo"), "workshop-customer-question", record=_customer(hub),
                            inputs={"question": "My knee hurts"})
     iid = item_for(hub, run, "technician")
@@ -3286,7 +3285,7 @@ def test_work_assigned_to_someone_away_can_be_moved_to_another_who_can_do_it(hub
     assert told and "Noor is on holiday" in told["title"]
     # overdue and assigned (never claimed): the notice says "you may take it over", and it can be
     hub.db.items.set(iid, {"due_at": "2000-01-01T01:00:00Z", "created_at": "2000-01-01T00:00:00Z"})
-    hub.engine.tick(datetime.now(timezone.utc))
+    hub.engine.tick(clock.real())
     late = hub.engine.item(iid)
     assert late["escalated"] and hub.engine.may_take_over(M(hub, "rana"), late)
     out = hub.engine.take_over(M(hub, "rana"), iid, "Kim is in workshop all day")   # a manager never does it
@@ -4124,9 +4123,9 @@ def test_a_delivery_connector_delivers_only_on_its_channels_what_it_may_read(hub
 
 
 def test_a_page_still_queued_past_its_deadline_is_escalated_and_given_to_a_person_to_phone(hub):
-    from datetime import datetime, timedelta, timezone
+    from datetime import timedelta
     run, msg = _critical_page(hub)
-    now = datetime.now(timezone.utc)
+    now = clock.real()
     assert hub.channel_settings("page")["deadline_minutes"] == 5 and hub.channel_settings("fax")["deadline_minutes"] > 5
     assert hub.outbox_tick(now + timedelta(minutes=3)) == []  # not late yet
     assert hub.outbox_tick(now + timedelta(minutes=6)) == [msg["id"]]
@@ -4929,12 +4928,11 @@ def test_a_resting_wait_is_rechecked_only_by_its_own_record_is_not_open_work_and
 
 def _late_technician_item(hub):
     """An assistant's question left past its due time, and the notices the clock sent about it."""
-    from datetime import datetime, timezone
     run = hub.engine.start(M(hub, "jo"), "workshop-customer-question", record=_customer(hub),
                            inputs={"question": "My knee hurts"})
     iid = item_for(hub, run, "technician")
     hub.db.items.set(iid, {"due_at": "2000-01-01T01:00:00Z", "created_at": "2000-01-01T00:00:00Z"})
-    assert iid in hub.engine.tick(datetime.now(timezone.utc))["overdue"]
+    assert iid in hub.engine.tick(clock.real())["overdue"]
     return run, iid
 
 
@@ -4986,11 +4984,10 @@ def test_an_overdue_notice_goes_when_the_run_it_is_about_is_cancelled(hub):
 def test_the_clock_closes_an_overdue_notice_whose_work_ended_by_another_way(hub):
     """Work that ends without being finished (changed in the database by an operator, say) leaves its notices
     standing; the next tick closes them rather than leave a "take it over" for work that is not there."""
-    from datetime import datetime, timezone
     run, iid = _late_technician_item(hub)
     assert _open_overdue_notices(hub, run)
     hub.db.items.set(iid, {"status": "cancelled"})
-    hub.engine.tick(datetime.now(timezone.utc))
+    hub.engine.tick(clock.real())
     assert not _open_overdue_notices(hub, run)
 
 
@@ -4998,14 +4995,13 @@ def test_unclaimed_overdue_work_reaches_its_escalate_to_role_even_someone_who_al
     """Rule: an item no one claimed, past its due time, goes to the step's ``escalate_to`` role: no one is "late" on
     work they never took, so a holder of that role who also holds the step's own role is told all the same (the
     only workshop director is also a technician)."""
-    from datetime import datetime, timezone
     from nova.hub import member_ref
     hub.authz.write([("role:workshop-assistant", "assignee", member_ref("amara"))])
     run = hub.engine.start(M(hub, "jo"), "workshop-customer-question", record=_customer(hub),
                            inputs={"question": "My knee hurts"})
     iid = item_for(hub, run, "technician")
     hub.db.items.set(iid, {"due_at": "2000-01-01T01:00:00Z", "created_at": "2000-01-01T00:00:00Z"})
-    assert iid in hub.engine.tick(datetime.now(timezone.utc))["overdue"]
+    assert iid in hub.engine.tick(clock.real())["overdue"]
     notes = hub.db.items.find({"kind": "notice", "run_id": run["id"], "title": {"$regex": "^Overdue"}})
     reached = {n.get("role") for n in notes} | {n.get("assignee") for n in notes}
     assert "workshop-technician" in reached or "amara" in reached, notes
@@ -6376,48 +6372,37 @@ def _utc(*a):
     return datetime(*a, tzinfo=timezone.utc)
 
 
-def test_today_is_the_organizations_date_not_the_servers(hub, monkeypatch):
+def test_today_is_the_organizations_date_not_the_servers(hub, server_zone):
     """A Halifax organization on a server in another zone: at 00:30 UTC it is still 20:30 the evening before in Halifax
     (AST, -4), so a note signed then carries the organization's date and its visit period the organization's wall time."""
-    import time
     from datetime import datetime
     from zoneinfo import ZoneInfo
     from nova import expr
-    import os
-    was = os.environ.get("TZ")
-    monkeypatch.setenv("TZ", "Asia/Tokyo")  # whatever the server's own zone is, it is never used
-    time.tzset()
-    try:
-        assert hub.organization["timezone"] == "America/Halifax"
-        hub.engine._now = _utc(2026, 11, 23, 0, 30)
-        assert hub.engine.now() == datetime(2026, 11, 22, 20, 30) and hub.engine.now().tzinfo is None
-        when = hub.pack.scripts.workshop._when(hub.engine, {"valid_days": 30, "minutes": 20})  # what workshop.clock-now gives a note
-        assert when["today"] == "2026-11-22" and when["now"] == "2026-11-22T20:30:00"
-        assert when["valid_until"] == "2026-12-22"
-        assert (when["start"], when["end"]) == ("2026-11-22T20:10", "2026-11-22T20:30")
-        assert hub.engine.utc(hub.engine.now()) == "2026-11-23T00:30:00Z"  # instants are still stored in UTC
-        # a run's run.today, and date shifts from it, are the organization's
-        run = hub.engine.start(M(hub, "jo"), _fee_workflow(hub), record=_customer(hub),
-                               inputs={"notice_hours": 48})
-        today = hub.engine.run(run["id"])["ctx"]["run"]["today"]
-        assert today == "2026-11-22"
-        assert expr.holds("record.due <= run.today + 1d", {"record": {"due": "2026-11-23"}, "run": {"today": today}})
-        assert not expr.holds("record.due <= run.today", {"record": {"due": "2026-11-23"}, "run": {"today": today}})
-        # the clock's tick (schedules, overdue work) reads the organization's wall time from an instant
-        assert hub.engine.tick(_utc(2026, 11, 23, 0, 30))["at"] == "2026-11-22T20:30"
-        # in summer Halifax is on ADT (-3): 00:30 UTC on 1 July is 21:30 on 30 June
-        hub.engine._now = _utc(2026, 7, 1, 0, 30)
-        assert hub.engine.now() == datetime(2026, 6, 30, 21, 30)
-        # with no clock set, "now" is Halifax's, not Tokyo's
-        hub.engine._now = None
-        hfx = datetime.now(ZoneInfo("America/Halifax")).replace(tzinfo=None)
-        assert abs((hub.engine.now() - hfx).total_seconds()) < 60
-    finally:  # the process's zone back as it was, not left as the C library last read it
-        if was is None:
-            monkeypatch.delenv("TZ")
-        else:
-            monkeypatch.setenv("TZ", was)
-        time.tzset()
+    server_zone("Asia/Tokyo")  # whatever the server's own zone is, it is never used (put back, and told, after the test)
+    assert hub.organization["timezone"] == "America/Halifax"
+    hub.engine._now = _utc(2026, 11, 23, 0, 30)
+    assert hub.engine.now() == datetime(2026, 11, 22, 20, 30) and hub.engine.now().tzinfo is None
+    when = hub.pack.scripts.workshop._when(hub.engine, {"valid_days": 30, "minutes": 20})  # what workshop.clock-now gives a note
+    assert when["today"] == "2026-11-22" and when["now"] == "2026-11-22T20:30:00"
+    assert when["valid_until"] == "2026-12-22"
+    assert (when["start"], when["end"]) == ("2026-11-22T20:10", "2026-11-22T20:30")
+    assert hub.engine.utc(hub.engine.now()) == "2026-11-23T00:30:00Z"  # instants are still stored in UTC
+    # a run's run.today, and date shifts from it, are the organization's
+    run = hub.engine.start(M(hub, "jo"), _fee_workflow(hub), record=_customer(hub),
+                           inputs={"notice_hours": 48})
+    today = hub.engine.run(run["id"])["ctx"]["run"]["today"]
+    assert today == "2026-11-22"
+    assert expr.holds("record.due <= run.today + 1d", {"record": {"due": "2026-11-23"}, "run": {"today": today}})
+    assert not expr.holds("record.due <= run.today", {"record": {"due": "2026-11-23"}, "run": {"today": today}})
+    # the clock's tick (schedules, overdue work) reads the organization's wall time from an instant
+    assert hub.engine.tick(_utc(2026, 11, 23, 0, 30))["at"] == "2026-11-22T20:30"
+    # in summer Halifax is on ADT (-3): 00:30 UTC on 1 July is 21:30 on 30 June
+    hub.engine._now = _utc(2026, 7, 1, 0, 30)
+    assert hub.engine.now() == datetime(2026, 6, 30, 21, 30)
+    # with no clock set, "now" is Halifax's, not Tokyo's
+    hub.engine._now = None
+    hfx = clock.real().astimezone(ZoneInfo("America/Halifax")).replace(tzinfo=None)
+    assert abs((hub.engine.now() - hfx).total_seconds()) < 60
 
 
 def test_run_today_is_the_day_a_step_or_edge_is_done_not_the_day_its_run_began(docs):
@@ -9508,7 +9493,6 @@ def test_the_escalation_role_may_take_overdue_work_itself_from_its_notice(hub):
     """A person holding a step's escalate_to role may claim the step's item once it is overdue (not before; never
     an agent), and the overdue notice's Take it over claims the item and acknowledges the notice; one held by
     someone else is taken off them, and they are told."""
-    from datetime import datetime, timezone
     run = hub.engine.start(M(hub, "jo"), "workshop-customer-question", record=_customer(hub),
                            inputs={"question": "My knee hurts"})
     iid = item_for(hub, run, "technician")   # an assistant's step, escalated to the technicians
@@ -9516,7 +9500,7 @@ def test_the_escalation_role_may_take_overdue_work_itself_from_its_notice(hub):
     assert hub.engine.eligibility(liam, hub.engine.item(iid)) == (False, "it needs the assistant role")
     hub.engine.claim(M(hub, "noor"), iid)
     hub.db.items.set(iid, {"due_at": "2000-01-01T01:00:00Z", "created_at": "2000-01-01T00:00:00Z"})
-    hub.engine.tick(datetime.now(timezone.utc))
+    hub.engine.tick(clock.real())
     note = hub.db.items.find_one({"kind": "notice", "escalates": iid, "role": "workshop-technician"})
     assert note and hub.engine.escalated_item(liam, hub.engine.item(note["_id"]))["id"] == iid
     assert hub.engine.escalated_item(M(hub, "jo"), hub.engine.item(note["_id"])) is None
@@ -9533,13 +9517,13 @@ def test_the_escalation_role_may_take_overdue_work_itself_from_its_notice(hub):
 
 
 def test_repeated_escalations_of_one_item_are_one_notice_row_with_a_count(hub):
-    from datetime import datetime, timedelta, timezone
+    from datetime import timedelta
     run = hub.engine.start(M(hub, "jo"), "workshop-customer-question", record=_customer(hub),
                            inputs={"question": "My knee hurts"})
     iid = item_for(hub, run, "technician")
     hub.engine.claim(M(hub, "noor"), iid)
     hub.db.items.set(iid, {"due_at": "2000-01-01T01:00:00Z", "created_at": "2000-01-01T00:00:00Z"})
-    now = datetime.now(timezone.utc)
+    now = clock.real()
     for hours in (0, 2, 4):
         assert iid in hub.engine.tick(now + timedelta(hours=hours))["overdue"]
     rows = hub.db.items.find({"kind": "notice", "escalates": iid, "role": "workshop-technician"})
@@ -12080,7 +12064,7 @@ def _stamped_jobs(hub, flow=None):
         hub.approve(amara, "type", "Job", hub.propose("type", rana, walked, "walked")["version"])
 
 
-def test_a_moves_stamp_names_who_made_it_and_when_and_nothing_else_writes_it(hub):
+def test_a_moves_stamp_names_who_made_it_and_when_and_nothing_else_writes_it(hub, frozen_clock):
     """A move's ``stamp`` fields are set by that move as it is made, in its own write: a member field to who made it,
     a date to the organization's today, a time to now (to the second). A signature that makes the move covers them and
     the move's checks read them, so a check keeps whoever finished a job from approving it. Nobody writes a stamped
@@ -12117,7 +12101,7 @@ def test_a_moves_stamp_names_who_made_it_and_when_and_nothing_else_writes_it(hub
 
 
 @pytest.mark.parametrize("flow", [JOB_FLOW, ARRIVING_JOB_FLOW], ids=["the-work-is-the-move", "the-edge-moves-after"])
-def test_a_workflows_move_is_stamped_with_whoever_did_the_work_it_follows(hub, flow):
+def test_a_workflows_move_is_stamped_with_whoever_did_the_work_it_follows(hub, flow, frozen_clock):
     """A move its workflow makes is stamped with a person, never the workflow: whoever did the step that is the move
     or, when the edge makes the move once the work on the state is done, whoever did that work."""
     from nova import workflows

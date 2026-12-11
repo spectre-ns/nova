@@ -126,7 +126,7 @@ def test_a_returned_document_goes_back_to_its_author_and_the_next_pass_is_review
     assert gate["by"] == "amara" and gate.get("outcome") == "return"
 
 
-def test_a_documents_revision_and_effective_date_are_its_workflows_never_typed(docs):
+def test_a_documents_revision_and_effective_date_are_its_workflows_never_typed(docs, frozen_clock):
     """Only dms-document writes a document's Revision (revising it numbers the next) and Released on (approving it
     puts that revision in force): no form or tool offers either, a person who writes one is refused, at create as in
     a draft's edit, and a draft never lists them as not filled in."""
@@ -515,7 +515,7 @@ def _board(hub, run, step, who, outcome, note=None):
 
 
 # ------------------------------------------------------------------------------------------- dms: periodic review
-def test_a_controlled_documents_periodic_review_confirms_it_or_asks_for_a_revision_and_never_moves_it(docs, server):
+def test_a_controlled_documents_periodic_review_confirms_it_or_asks_for_a_revision_and_never_moves_it(docs, server, frozen_clock):
     from datetime import datetime, timedelta
     hub = docs
     rana, amara = M(hub, "rana"), M(hub, "amara")

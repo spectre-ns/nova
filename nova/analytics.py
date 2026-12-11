@@ -20,6 +20,7 @@ import math
 import statistics
 from datetime import datetime, timedelta, timezone
 
+from . import clock
 from .store import RUNS_NEWEST
 
 PERIODS = (7, 30, 90)
@@ -121,7 +122,7 @@ def report(hub, member, *, days: int = DEFAULT_DAYS, now: datetime | None = None
         raise Denied("process analytics are read by a policy owner")
     days = int(days) if int(days) in PERIODS else DEFAULT_DAYS
     if now is None:
-        now = datetime.now(timezone.utc)
+        now = clock.real()
     now = now.astimezone(timezone.utc) if now.tzinfo else now.replace(tzinfo=timezone.utc)
     since = now - timedelta(days=days)
     db = hub.db

@@ -37,6 +37,7 @@ import re
 import secrets
 from datetime import date, datetime, timedelta, timezone
 
+from . import clock as nova_clock
 from . import remarks
 from . import expr, filetext, schema
 from .store import RUNS_NEWEST
@@ -972,7 +973,7 @@ class Portal:
         from .hub import Denied, Invalid
         a = self.ask_kind(aid)
         key = f"portal ask {client_key(client) or 'unknown'}"
-        now = datetime.now(timezone.utc)
+        now = nova_clock.real()
         if self.hub._locked_until(key, now):
             raise Denied("Too many messages from here. Try again later, or call the organization.")
         self._ceiling()
@@ -1177,13 +1178,13 @@ class Portal:
 
     def _check_locked(self, client, identifier, also=()) -> None:
         from .hub import Denied
-        now = datetime.now(timezone.utc)
+        now = nova_clock.real()
         for key, _ in [*self._keys(client, identifier), *also]:
             if self.hub._locked_until(key, now):
                 raise Denied("Too many attempts. Wait a quarter of an hour and try again, or call the organization.")
 
     def _bump(self, keys, what: str | None) -> None:
-        now = datetime.now(timezone.utc)
+        now = nova_clock.real()
 
         def write():
             for key, limit in keys:
@@ -1196,7 +1197,7 @@ class Portal:
         """One more in this window for ``key``, atomically: how many there have been in it, this one included. Never
         inside a transaction (a count stays counted)."""
         from .store import DuplicateKey
-        now = datetime.now(timezone.utc)
+        now = nova_clock.real()
         bucket = int(now.timestamp() // seconds)
         _id = f"{key}|{seconds}|{bucket}"
         ends = _stamp(datetime.fromtimestamp((bucket + 1) * seconds, timezone.utc))
@@ -1269,7 +1270,7 @@ class Portal:
         cid = _sha(raw)
         length = int((self.cfg.get("code") or {}).get("length", CODE_LENGTH))
         code = "".join(secrets.choice("0123456789") for _ in range(length))
-        now = datetime.now(timezone.utc)
+        now = nova_clock.real()
         contact = None
         if ref:
             contact = schema.project(self._rt(), self.hub.records.read(*ref.split("/", 1)),
@@ -1308,7 +1309,7 @@ class Portal:
         cls = hub.message_class
         name = self.cfg.get("title") or organization.get("name") or "the organization"
         oid = hub.db.next_seq("outbox")
-        hub.db.outbox.insert({"_id": oid, "id": oid, "at": _stamp(datetime.now(timezone.utc)), "channel": channel,
+        hub.db.outbox.insert({"_id": oid, "id": oid, "at": _stamp(nova_clock.real()), "channel": channel,
                               "recipient": ref, "subject": "Your sign-in code",
                               "body": f"Your code to sign in to {name} is {code}. It expires in "
                                       f"{self.code_minutes()} minutes. If you did not ask for it, ignore this.",
@@ -1325,13 +1326,13 @@ class Portal:
         out = self.hub.db.outbox
         out.set(row["outbox"], {"body": "A sign-in code (removed: it was used or has expired)."})
         out.update({"_id": row["outbox"], "status": {"$in": ["queued", "failed"]}},
-                   {"$set": {"status": "withdrawn", "done_at": _stamp(datetime.now(timezone.utc)),
+                   {"$set": {"status": "withdrawn", "done_at": _stamp(nova_clock.real()),
                              "done_by": self.cfg["member"], "note": "a sign-in code, used or expired"}})
 
     def sweep(self, limit: int = 500) -> dict:
         """Take out what has run its time: expired codes (and their outbox messages), sessions, counts and form
         answers. ``nova tick`` runs it, and every sign-in runs a little of it."""
-        now = _stamp(datetime.now(timezone.utc))
+        now = _stamp(nova_clock.real())
         db = self.hub.db
         n = 0
         for row in db.portal_codes.find({"expires_at": {"$lte": now}}, limit=limit):
@@ -1354,7 +1355,7 @@ class Portal:
         row = self.hub.db.portal_codes.get(cid) if challenge else None
         person_key = [(f"portal id {row['identifier']}", PERSON_LIMIT)] if row else []
         self._check_locked(client, None, also=person_key)
-        now = datetime.now(timezone.utc)
+        now = nova_clock.real()
         typed = "".join(ch for ch in str(code or "") if ch.isdigit())
         live = None
         if row is not None:
@@ -1385,7 +1386,7 @@ class Portal:
         if not raw or not str(raw).startswith("pps_"):
             return None
         row = self.hub.db.portal_sessions.get(_sha(raw))
-        if not row or row.get("revoked") or _parse(row["expires_at"]) <= datetime.now(timezone.utc):
+        if not row or row.get("revoked") or _parse(row["expires_at"]) <= nova_clock.real():
             return None
         rtype, rid = row["record"].split("/", 1)
         rec = self.hub.records.read(rtype, rid)
@@ -1411,7 +1412,7 @@ class Portal:
         row = db.portal_submits.get(key)
         if row:
             return row["done"]
-        now = datetime.now(timezone.utc)
+        now = nova_clock.real()
         done = secrets.token_urlsafe(12)
         try:
             db.portal_submits.insert({"_id": key, "done": done, "record": person, "what": what, "state": "working",
@@ -1447,7 +1448,7 @@ class Portal:
 
     def sent_today(self, person: str, uid: str) -> int:
         """Files the person has sent of this upload in the last day (the forms' answers keep the count)."""
-        since = _stamp(datetime.now(timezone.utc) - timedelta(hours=24))
+        since = _stamp(nova_clock.real() - timedelta(hours=24))
         rows = self.hub.db.portal_submits.find({"record": person, "what": "upload"}, limit=1000)
         return sum(int((r.get("result") or {}).get("count") or 0) for r in rows
                    if (r.get("result") or {}).get("upload") == uid and str(r.get("created_at") or "") >= since)
@@ -1918,7 +1919,7 @@ class Portal:
         if not wid or not self.cfg.get("register"):
             raise Denied("New registrations are not taken online here. Call the organization.")
         key = f"portal new {client_key(client) or 'unknown'}"
-        now = datetime.now(timezone.utc)
+        now = nova_clock.real()
         if self.hub._locked_until(key, now):
             raise Denied("Too many requests from here. Try again later, or call the organization.")
         self._ceiling()

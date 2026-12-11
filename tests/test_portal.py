@@ -10,13 +10,14 @@ import json
 import re
 import threading
 import urllib.parse
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 import defs
 from conftest import M, workshop_overlay, item_for
+from nova import clock
 from nova import portal as portal_mod
 from nova.hub import Denied, Invalid
 from nova.portal import Clash, Portal, check_config
@@ -323,7 +324,7 @@ def test_a_code_expires(hub):
     person(hub)
     got = p.begin_sign_in(CARD, {"birthDate": BORN}, client="10.0.1.1")
     cid = portal_mod._sha(got["challenge"])
-    hub.db.portal_codes.set(cid, {"expires_at": portal_mod._stamp(datetime.now(timezone.utc) - timedelta(seconds=1))})
+    hub.db.portal_codes.set(cid, {"expires_at": portal_mod._stamp(clock.real() - timedelta(seconds=1))})
     with pytest.raises(Invalid):
         p.finish_sign_in(got["challenge"], got["dev_code"], client="10.0.1.1")
     msg = hub.db.outbox.get(code_rows(hub)[0]["id"])
@@ -1016,7 +1017,7 @@ def _pack_with(hub, change):
 
 
 def test_bookings_are_cards_with_the_next_step_and_why_not_cancel(hub):
-    today = datetime.now(timezone.utc)  # a Tuesday morning: on a Friday afternoon, the first free slot is days away
+    today = clock.real()  # a Tuesday morning: on a Friday afternoon, the first free slot is days away
     hub.engine._now = (today + timedelta(days=(1 - today.weekday()) % 7 or 7)).replace(hour=12, minute=0, second=0)
     p, ref, token = signed_in(hub)
     soon = next(s for s in p.free_slots("forms", limit=10000))

@@ -46,8 +46,9 @@ import hashlib
 import hmac
 import json
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
+from .. import clock
 from .. import schema
 from ..hub import Denied, HubError, Invalid, NotFound
 from . import collabora as cool
@@ -69,7 +70,7 @@ def _unb64(s: str) -> bytes:
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return clock.real()
 
 
 def _iso(dt: datetime) -> str:

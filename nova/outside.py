@@ -42,6 +42,7 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import unquote, urlencode, urlsplit
 
+from . import clock
 from . import internet
 
 DEADLINE = 15.0  # seconds for the whole call, name lookup to last byte
@@ -304,7 +305,7 @@ def _wait_until(status: int, headers: dict) -> datetime | None:
     try, else None. ``Retry-After`` is seconds or a date; ``X-RateLimit-Reset`` is a moment, in epoch seconds."""
     if status not in (403, 429):
         return None
-    now = datetime.now(timezone.utc)
+    now = clock.real()
     after = headers.get("retry-after", "").strip()
     when = None
     if after.isdigit():

@@ -210,7 +210,7 @@ def _norm(groups):
 
 
 # ---------------------------------------------------------------------------------------------- the measure
-def test_a_sum_is_worked_out_in_the_database_as_python_adds_it(hub):
+def test_a_sum_is_worked_out_in_the_database_as_python_adds_it(hub, frozen_clock):
     _types(hub)
     p1, p2 = _customers(hub)
     data = [("a", "won", "12.34", 2), ("b", "won", "0.66", 1), ("c", "lost", "5.00", 3), ("d", None, "1.25", None),
@@ -240,7 +240,7 @@ def test_a_sum_is_worked_out_in_the_database_as_python_adds_it(hub):
     assert _norm(vq.group_rows(rows)) == _norm(groups)
 
 
-def test_a_computed_where_holds_exactly_where_the_hub_s_condition_does(hub):
+def test_a_computed_where_holds_exactly_where_the_hub_s_condition_does(hub, frozen_clock):
     _types(hub)
     p1, _ = _customers(hub)
     rows = [dict(memo="m1", status="won", amount="0.10", qty=1, placed_on="2026-01-05", channel="web", flag=True),
@@ -483,7 +483,7 @@ def test_a_view_s_numbers_say_only_what_can_be_worked_out(hub):
 CASH, SALES = "Account (ACX-1)", "Account (ACX-2)"  # the accounts by their titles, as _books makes them
 
 
-def test_a_widget_counts_a_tables_rows_and_nets_two_of_its_columns(hub):
+def test_a_widget_counts_a_tables_rows_and_nets_two_of_its_columns(hub, frozen_clock):
     _books(hub)
     rows = dict(type="Entry", rows="lines")
     net = "sum(lines.*.amount_in - lines.*.amount_out)"
@@ -641,7 +641,7 @@ group_by = "text"
 '''
 
 
-def test_a_view_of_one_record_counts_what_is_about_it_over_its_period(hub):
+def test_a_view_of_one_record_counts_what_is_about_it_over_its_period(hub, frozen_clock):
     p1, p2, cash, sales = _books(hub)
     amara = M(hub, "amara")
     feb = [e for e in hub.search_records(amara, "Entry", limit=None) if e["on"] == "2026-02-03"][0]

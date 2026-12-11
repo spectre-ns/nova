@@ -17,6 +17,8 @@ import re
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
+from nova import clock
+
 # how a visit's status reads in its one-line label (planned is the stored word for booked)
 STATUS_WORDS = {"planned": "booked", "arrived": "checked in", "in-progress": "in progress", "onleave": "on leave", "noshow": "no-show",
                 "entered-in-error": "entered in error", "reading": "being read", "callback": "to call back",
@@ -223,13 +225,22 @@ def summarize(rec: dict) -> str:
 
 
 # ------------------------------------------------------------------------------------------------------ subject
+def _today(run: dict | None = None) -> date:
+    """The organization's date: the run's own (the hub gives it in the run's context), else the clock's, in the zone the run
+    names or the test organization's. Never the machine's date, which is another day for hours of every one."""
+    run = run or {}
+    if run.get("today"):
+        return date.fromisoformat(run["today"])
+    return clock.local(clock.real(), clock.zone(run.get("time_zone") or "America/Halifax")).date()
+
+
 def age(born, today: date | None = None) -> int | None:
     """Age in whole years from a birthDate (YYYY-MM-DD); None when it is missing or partial."""
     try:
         b = date.fromisoformat(str(born)[:10])
     except (TypeError, ValueError):
         return None
-    t = today or date.today()
+    t = today or _today()
     return t.year - b.year - ((t.month, t.day) < (b.month, b.day))
 
 
@@ -497,7 +508,7 @@ def guard_reorder_prep(values, ctxview):
     run = ctxview.get("run") or {}
     said = " ".join(str(c) for c in (values.get("concerns") or []))
     unsaid = [o for o, _ in _same_drug_reorders(recs, (ctxview.get("context") or {}).get("input.part"),
-                                                run.get("record"), run.get("today") or date.today().isoformat())
+                                                run.get("record"), _today(run).isoformat())
               if o not in said]
     if unsaid:
         return [f"concerns must name the other reorder work on this part: {', '.join(unsaid)}"]
@@ -666,7 +677,7 @@ def standin_reorder_prep(ctx):
     last_visit = visits[-1] if visits else None
     run = ctx.get("run") or {}
     concerns = _same_drug_concerns(_same_drug_reorders(_recs(ctx, "workshop-service"), asked, run.get("record"),
-                                                       run.get("today") or date.today().isoformat()))
+                                                       _today(run).isoformat()))
     for al in _recs(ctx, "workshop-service", "Hazard"):
         if word and word in _text(al.get("code")).lower():
             concerns.append(f"Hazard recorded: {summarize(al)}")
@@ -682,7 +693,7 @@ def standin_reorder_prep(ctx):
     if len(meds) > 1:
         concerns.append(f"{len(meds)} active parts orders match \"{asked}\"; reordering the newest")
     last_rx = (m.get("authoredOn") or "")[:10] or None
-    today = date.fromisoformat(ctx["run"]["today"]) if (ctx.get("run") or {}).get("today") else date.today()
+    today = _today(ctx.get("run"))
     due = not last_visit or (today - date.fromisoformat(last_visit)).days > 365
     if asked.lower() != _med_text(m).lower():
         concerns.append(f"Requested \"{asked}\", history has \"{_med_text(m)}\"")
