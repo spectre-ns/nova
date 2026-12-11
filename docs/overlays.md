@@ -805,6 +805,20 @@ source does not hand it to an agent as company knowledge:
 A `type:Type` source (`nova/sources.py`) leaves out a record with that box ticked, and what a `pattern` package holds; a source that
 names the record (`record:Type/id`, `tree:Type/id`) still reads it. Lists and views still show it. A type under it keeps the key. Core 1.37.
 
+### A type whose records hold one file: `one_file`
+
+A type says that each of its records holds one file:
+
+```json
+{ "one_file": true }
+```
+
+The type has at most one attachment field, and that field is a single file (`"list"` is not set, and it is neither a
+column of a table nor inside an object). A type under it keeps the rule: it adds no second attachment field and cannot
+say `"one_file": false`; a pack that does is refused when it loads, naming both fields (`a Document holds one file (file);
+extra would be a second. Keep that file in its own Document and link it`). A type that does not say it may hold several
+attachment fields, as before. Core 1.42.
+
 ### A type whose records may hold an agent's kept words: `keep`
 
 A type says that its records may hold words an agent wrote, kept by a person or by a workflow in a person's name:
