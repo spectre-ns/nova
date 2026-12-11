@@ -939,7 +939,9 @@ with a button per edge (unsigned).
   allows). It may name an agent: the work goes to it when it holds the step's role and could take the work (its
   risk, its skill, an active sponsor), and the agent's runner finds it in its inbox. An agent that could not, or any
   agent on a `persons_only` step or a decision a person signs, is not given it: the work waits for the role. Agents
-  never sign.
+  never sign. When an agent's work on the step goes back to people, it goes first to the person `assign_to` names, if they are
+  an active person who holds `people_role` (or the step's role) and may reach the record: a named person, the role only limiting
+  who may be picked; else as `people_role` says.
 - `"default_to": ["mover", "{{record.keeper}}"]` (core 1.39): on a task or decision given to a `role` (no `assign_to`), who it goes to
   when no move picked a person (a record just made, a revision a periodic review opened: no dialog), and whom the move's
   dialog offers first. A list, tried in order: `"mover"` is whoever makes a move of the record (only in a move's dialog: a decision's dialog has none, since a decision judges what others wrote and does not do the work), any other entry a placeholder

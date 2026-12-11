@@ -373,6 +373,18 @@ def test_a_dotx_is_read_and_filled_as_a_document_collabora_never_sees_the_templa
     assert f.calls and all(main_type(c["data"]) == WORD_DOC for c in f.calls)  # every call carried the document's type
 
 
+def test_the_fill_form_says_a_marked_field_needs_input_and_not_that_the_template_shows_it(lib, fake):
+    """A field a draft marked {REQUIRES INPUT} reads as needing the person's words; only a field still holding the template's own
+    guidance is said to show the template's words (walk 4)."""
+    fake()
+    got = lib.templates.read_fields(dotx(para("Owner: ", sdt(1, "owner", "Owner", shown="Name the owner")),
+                                         para("Agency: ", sdt(2, "agency", "Agency", shown="{REQUIRES INPUT}"))), "dotx")
+    helps = {f["name"]: f["help"] for f in got["form"]}
+    assert helps["owner"].startswith("The template shows: Name the owner.")
+    assert helps["agency"].startswith("Marked {REQUIRES INPUT}: it needs your input.")
+    assert "The template shows" not in helps["agency"]
+
+
 def test_a_new_line_in_a_block_level_field_starts_a_paragraph_in_its_style_and_collabora_writes_the_rest(lib, fake):
     f = fake()
     values = {"theme": "Moving", "scope": "First point.\nSecond & <third>.\n\n\tFourth point."}

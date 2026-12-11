@@ -116,8 +116,8 @@ a member field, keeps everyone off the step until the workflow is mended.
 With ``reassign_by = ["<role>"]`` on a task or decision, only people holding one of those roles (and whoever has the work
 in hand, who gives it back) move it to someone else: not the escalation role and not every policy owner.
 With ``escalate_to = "<role>"``, a notice goes to that role. When an agent's work on a task goes back to people
-(its sponsor rejected it, or the agent gave it up), it goes to ``people_role`` (to whoever started the run, if they
-hold it); with no ``people_role`` and no person holding the step's role, to whoever started the run. ``assign_to = "{{run.record.generalPractitioner}}"``
+(its sponsor rejected it, or the agent gave it up), it goes to the person ``assign_to`` names (if an active person who holds
+``people_role`` or the step's role), else to ``people_role`` (to whoever started the run, if they hold it); with no ``people_role`` and no person holding the step's role, to whoever started the run. ``assign_to = "{{run.record.generalPractitioner}}"``
 offers the item first to that member (still only if eligibility allows): an agent too, when it holds the step's role and
 could take the work, and the step is not ``persons_only`` or signed by a person. A task with ``assign_to`` and no ``role`` is
 that one person's own work (reading a document they must follow, and signing that they did): it goes to them if they

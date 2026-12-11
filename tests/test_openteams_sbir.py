@@ -2033,6 +2033,51 @@ def test_the_sme_asks_for_one_more_draft_which_takes_the_first_one_s_place_and_k
     assert stop(firm, ref2) == "sme-review" and "no draft kept" in note_of(firm, ref2)
 
 
+def _passed_up_redraft(firm, number="DEMO-N02-01", sme="chloe"):
+    """The SME asked for another draft, and the analyst agent gave the work up to people: (ref, the item's id)."""
+    proposed(firm)
+    ref = pref(firm, number)
+    decide(firm, sme, ref, "openteams-sbir-proposal", "read", "redraft", changes="Say more about the test plan.")
+    run = run_of(firm, ref, "openteams-sbir-proposal")
+    iid = item_for(firm, run, "redo")
+    firm.engine.claim(firm.member(AGENT), iid)
+    firm.engine.release(firm.member(AGENT), iid, "I could not find the company's past work", escalate=True)
+    return ref, iid
+
+
+def test_an_escalated_redraft_goes_to_the_proposal_s_sme_by_name_with_the_title_filled_in_and_words_for_a_person(firm):
+    ref, iid = _passed_up_redraft(firm)
+    item = firm.engine.item(iid)
+    assert item["persons_only"] and item["assignee"] == "chloe" and item["role"] == "sbir-sme"    # the person named, the role only limits who
+    assert firm.engine.eligibility(firm.member("chloe"), item)[0] and not firm.engine.eligibility(firm.member("ethan"), item)[0]
+    got = firm.engine.context(firm.member("chloe"), iid)
+    fields = {f["name"]: f for f in got["fields"]}
+    assert not fields["title"].get("required") and fields["title"]["default"] == proposal(firm, "DEMO-N02-01")["title"]   # held already: not asked again
+    words = " ".join(str(f.get("help", "")) + " " + str(f.get("label", "")) for f in got["fields"]) + " " + got["step"]["instructions"]
+    for agent_words in ("your context", "You are not shown", "you can answer", "you cannot", "you were not"):
+        assert agent_words not in words
+    edges = json.loads((OVERLAY / "workflows" / "openteams-sbir-proposal.json").read_text())["edge"]
+    said = [a["title"] for e in edges if e["id"] in ("drafted", "redrafted") for a in e["do"]]
+    assert said and all("analyst agent" not in t for t in said)                      # what follows is true of a person's draft too
+    # the person writes it without typing the title again, and the second draft goes on to the Deciding step
+    firm.engine.complete(firm.member("chloe"), iid, {"body": "## Technical objectives\n\nMy own words."})
+    assert stop(firm, ref) == "to-keep-again" and "My own words." in words_of(firm, ref)
+
+
+def test_the_deciding_step_does_not_say_no_person_has_checked_a_draft_a_person_wrote(firm):
+    ref, iid = _passed_up_redraft(firm)
+    firm.engine.complete(firm.member("chloe"), iid, {"body": "My own words, written myself."})
+    run = run_of(firm, ref, "openteams-sbir-proposal")
+    wf = firm.workflow("openteams-sbir-proposal")[0]
+    for sid in ("read", "read-again"):
+        step = wf.step(sid)
+        assert "no person has checked" not in (step.context_note + " " + str(step.instructions)).lower()
+        assert "who drafted it" in step.context_note                               # the note in the Word document says who did
+    got = firm.engine.context(firm.member("chloe"), item_for(firm, run, "read-again"))
+    assert "no person has checked" not in got["step"]["instructions"].lower()
+    assert "Drafted by Chloe" in note_of(firm, ref) and "No person has checked it" not in note_of(firm, ref)
+
+
 def test_the_hard_rules_on_the_application(firm):
     proposed(firm)
     ref = pref(firm, "DEMO-C01-01")
@@ -2891,7 +2936,7 @@ def test_the_lead_s_step_says_in_a_line_where_the_draft_is_and_shows_none_of_its
     run_all_local(firm, log=quiet)
     page = call(web, "GET", f"/records/{pref(firm, 'DEMO-C01-01')}", token(firm, "ethan"))[1]
     box = re.search(r"<b>What this step reads</b>.*?</details>", page, re.S).group(0)
-    assert "The analyst agent&#x27;s draft application is in this proposal&#x27;s Word document" in box and "Technical objectives" not in box
+    assert "The draft application is in this proposal&#x27;s Word document" in box and "Technical objectives" not in box
     sealed = call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]          # the batch, accepted: closed and final
     assert "Released</b>" in sealed and "under this one" not in sealed and "child-add" not in sealed
 
@@ -3557,7 +3602,7 @@ def test_the_words_on_screen_are_the_video_script_s_and_the_statuses_read_as_the
     assert [edges[e]["label"] for e in ("keep", "keep-again")] == ["Keep it", "Keep it"]
     assert dos["keep"] == dos["keep-again"] == ["Say in the Word document who kept the draft"]
     assert dos["drop"] == dos["drop-again"] == ["Make the proposal's Word document an outline to write in, in place of the draft"]
-    assert dos["drafted"] == ["Write the analyst agent's draft into the proposal's Word document"]
+    assert dos["drafted"] == ["Write the draft into the proposal's Word document"]
     assert works["read"]["title"] == "Read the draft application, then keep it, ask for another draft, or drop it"
     assert works["sme"]["title"] == "Write the proposal's package, then send it to management" and edges["to-management"]["label"] == "Send to management"
     assert works["manage"]["title"] == "Review the proposal for management, then submit it or send it back"

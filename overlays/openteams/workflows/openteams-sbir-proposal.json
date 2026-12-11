@@ -4,7 +4,7 @@
   "summary": [
     "A proposal for one solicitation topic, from picked to the agency's answer. The analyst agent drafts the application from the topic,",
     "the month's review and the company's own controlled documents, and its draft is written into the proposal's Word document at once,",
-    "under a note that no person has checked it; the SME reads it there and keeps it (what they changed in it stays), has it redrafted once",
+    "under a note that says who drafted it (an agent's is marked as not checked by a person); the SME reads it there and keeps it (what they changed in it stays), has it redrafted once",
     "(the new draft replaces it; the first stays in the History), or drops it for an outline to write in; the SME reviews and improves it",
     "in that Word document and sends it to management; a manager (picked when it is sent)",
     "submits it, which releases it and signs it, or sends it back to the SME with a note (a comment on the proposal, one for each time it is sent back); the SME records the agency's answer, selected for award or not selected, on the",
@@ -53,6 +53,7 @@
           "title": "Draft the application for the topic",
           "kind": "task",
           "role": "sbir-analyst",
+          "assign_to": "{{record.sme}}",
           "skill": "openteams-sbir-application",
           "risk": "low",
           "sources": ["type:Document@in_use"],
@@ -65,6 +66,34 @@
           "due": "2h",
           "escalate_to": "sbir-manager",
           "people_role": "sbir-sme",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Title",
+              "type": "string",
+              "default": "{{record.title}}",
+              "help": "the proposal's own title is filled in: change it only if the application needs another"
+            },
+            {
+              "name": "body",
+              "label": "Application",
+              "type": "text",
+              "required": true,
+              "help": "the application in plain markdown, with a section each for technical objectives, approach and work plan, relevant capability and past performance (cited from the company's documents), team, compliance checklist and open questions; write {REQUIRES INPUT} where a fact is missing"
+            },
+            {
+              "name": "fields",
+              "label": "Package fields",
+              "type": "list",
+              "help": "one line for each field of the package that can be answered: its tag, a bar, then the value (topic_number | N261-001); leave out one that cannot be answered, and it is marked {REQUIRES INPUT} for the SME"
+            },
+            {
+              "name": "gaps",
+              "label": "What could not be established",
+              "type": "text",
+              "help": "what was not established or not shown, in a few sentences; empty only if nothing was missing"
+            }
+          ],
           "instructions": [
             "Draft the application for the topic, from the topic, the month's review and the company's own controlled documents",
             "(search them for what bears on the topic, and cite each one you rely on; say plainly when they hold nothing that fits).",
@@ -90,12 +119,12 @@
           "assign_to": "{{record.sme}}",
           "skill": "openteams-sbir-application",
           "context": ["draft"],
-          "context_note": "The analyst agent's draft application is in this proposal's Word document, under a note that no person has checked it.",
+          "context_note": "The draft application is in this proposal's Word document, under a note that says who drafted it and whether a person has checked it.",
           "due": "3d",
           "escalate_to": "sbir-manager",
           "instructions": [
-            "Read the draft in the proposal's Word document: an agent wrote it after reading the agency's words, and no person has",
-            "checked it. You may correct it there before you decide. Keep it, or ask for another draft (once) and say what to change,",
+            "Read the draft in the proposal's Word document. The note at its top says who drafted it: a draft the analyst agent wrote,",
+            "after reading the agency's words, has not been checked by a person. You may correct it there before you decide. Keep it, or ask for another draft (once) and say what to change,",
             "or drop it to get an outline to write in yourself. Or withdraw the proposal."
           ],
           "fields": [
@@ -135,6 +164,7 @@
           "title": "Draft the application again, with what the SME asked to change",
           "kind": "task",
           "role": "sbir-analyst",
+          "assign_to": "{{record.sme}}",
           "skill": "openteams-sbir-application",
           "risk": "low",
           "sources": ["type:Document@in_use"],
@@ -148,9 +178,37 @@
           "due": "2h",
           "escalate_to": "sbir-manager",
           "people_role": "sbir-sme",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Title",
+              "type": "string",
+              "default": "{{record.title}}",
+              "help": "the proposal's own title is filled in: change it only if the application needs another"
+            },
+            {
+              "name": "body",
+              "label": "Application",
+              "type": "text",
+              "required": true,
+              "help": "the application in plain markdown, with a section each for technical objectives, approach and work plan, relevant capability and past performance (cited from the company's documents), team, compliance checklist and open questions; write {REQUIRES INPUT} where a fact is missing"
+            },
+            {
+              "name": "fields",
+              "label": "Package fields",
+              "type": "list",
+              "help": "one line for each field of the package that can be answered: its tag, a bar, then the value (topic_number | N261-001); leave out one that cannot be answered, and it is marked {REQUIRES INPUT} for the SME"
+            },
+            {
+              "name": "gaps",
+              "label": "What could not be established",
+              "type": "text",
+              "help": "what was not established or not shown, in a few sentences; empty only if nothing was missing"
+            }
+          ],
           "instructions": [
-            "The SME read a first draft and asked for another. Their note is in your context (changes): draft the application",
-            "again with it in mind. You are not shown the first draft."
+            "The SME read a first draft and asked for another. What they asked to change is under What this step reads (changes):",
+            "draft the application again with it in mind. The first draft is not shown with this work."
           ]
         }
       ]
@@ -169,7 +227,7 @@
           "assign_to": "{{record.sme}}",
           "skill": "openteams-sbir-application",
           "context": ["redo"],
-          "context_note": "The analyst agent's second draft is in this proposal's Word document, under a note that no person has checked it; the first is in its History.",
+          "context_note": "The second draft is in this proposal's Word document, under a note that says who drafted it and whether a person has checked it; the first is in its History.",
           "due": "3d",
           "escalate_to": "sbir-manager",
           "instructions": [
@@ -474,7 +532,7 @@
       "do": [
         {
           "id": "write-draft",
-          "title": "Write the analyst agent's draft into the proposal's Word document",
+          "title": "Write the draft into the proposal's Word document",
           "action": "openteams.sbir-write-application-draft",
           "unread": true,
           "params": {
@@ -594,7 +652,7 @@
       "do": [
         {
           "id": "write-draft-again",
-          "title": "Write the analyst agent's second draft into the proposal's Word document, in place of the first",
+          "title": "Write the second draft into the proposal's Word document, in place of the first",
           "action": "openteams.sbir-write-application-draft",
           "unread": true,
           "params": {

@@ -2906,8 +2906,13 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                           for f in self.hub.engine.fields_for(self.hub.engine.step_of(item)[2])}
             except Exception:  # noqa: BLE001 - only the words of the fields: the draft is shown with its own names
                 labels = {}
-            rows = "".join(f'<tr><th scope="row">{e(labels.get(k) or self.human(k))}</th><td>'
-                           f'{e(v if isinstance(v, str) else json.dumps(v, default=str, ensure_ascii=False))}</td></tr>'
+            def shown(v) -> str:  # words as the agent wrote them (Markdown) read as text: headings and lists, not their marks
+                if isinstance(v, str):
+                    return self.markdown_html(v, None, me) if v.strip() else ""
+                if isinstance(v, list) and all(isinstance(x, str) for x in v):
+                    return "".join(f"<p>{e(x)}</p>" for x in v)
+                return e(json.dumps(v, default=str, ensure_ascii=False))
+            rows = "".join(f'<tr><th scope="row">{e(labels.get(k) or self.human(k))}</th><td>{shown(v)}</td></tr>'
                            for k, v in kept["answer"].items())
             draft = (f'<details><summary>Its draft, to finish rather than start again</summary><div class="tablewrap">'
                      f'<table><tbody>{rows}</tbody></table></div></details>')
