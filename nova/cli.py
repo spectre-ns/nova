@@ -851,7 +851,7 @@ def cmd_export(args):
               + (f"; {left} records you may not read were left out" if left else ""))
         return
     ext = out.suffix.lstrip(".").lower()  # the format the file's name says, else CSV
-    fmt = args.format or (ext if ext in ("csv", "ods") else "csv")
+    fmt = args.format or (ext if ext in ("csv", "ods", "xlsx") else "csv")
     x = export.records_list(hub, me, args.type, fmt, every=True)
     if out.is_dir():
         out = out / x.filename
@@ -1315,8 +1315,8 @@ def main(argv=None):
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("--type", help="every record of this type")
     g.add_argument("--all", action="store_true", help="every record of every type, one file per type")
-    p.add_argument("--format", choices=["ndjson", "csv", "ods"], help="csv (the default), ods; --all takes "
-                   "ndjson (JSON lines, its default) or csv")
+    p.add_argument("--format", choices=["ndjson", "csv", "ods", "xlsx"], help="csv (the default), ods or xlsx; "
+                   "--all takes ndjson (JSON lines, its default) or csv")
     p.add_argument("--out", required=True, help="the file to write (a directory with --all)")
     p.set_defaults(fn=cmd_export)
     p = sub.add_parser("import", help="records from a CSV or NDJSON file, as a mapping says (nothing is written if "

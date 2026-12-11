@@ -4044,6 +4044,11 @@ class Engine:
         if not row:
             from .hub import NotFound
             raise NotFound(f"there is no work item {item_id}")
+        return self._item_row(row)
+
+    @staticmethod
+    def _item_row(row: dict) -> dict:
+        """An item as ``item`` gives it, from its row (already read, with a list of them)."""
         row = _plain(row)
         row.setdefault("output", None)
         return row
@@ -4324,15 +4329,21 @@ class Engine:
         return [s.split(":", 1)[1] for (_, _, s) in self.hub.authz.read(obj=f"role:{role}", relation="assignee")]
 
     @_as_reader
-    def inbox(self, member: dict, *, include_ineligible: bool = False) -> list[dict]:
+    def inbox(self, member: dict, *, include_ineligible: bool = False, titles: bool = True) -> list[dict]:
         """Open items this member may take or is working on (and, optionally, role items it may not take, with why).
         Work is listed to a member only in a role they hold or in their own hands (``holder``): someone else's work in
         a role they do not hold (one person's own work, ``assign_to`` with no role, above all) is not theirs to see
         here, taken or not. Escalated work reaches whom it was escalated to by its notice.
         Work about a record out of their reach is not listed (a list says nothing of what it hides), unless it is
-        theirs, assigned or claimed: that is listed, with the reason they may not take it."""
+        theirs, assigned or claimed: that is listed, with the reason they may not take it. ``titles=False``: the rows
+        say no ``run_title`` (a title costs the reads of its record: a caller that counts, or draws other words, leaves it
+        out)."""
         rows = self._open_items()
         out = []
+        self.hub.db.items.prefetch(r["id"] for r in rows)
+        self.hub.db.runs.prefetch(r["run_id"] for r in rows)   # every run these name, read in one query (a page's request)
+        walked = [self.hub.db.runs.get(i) for i in dict.fromkeys(r["run_id"] for r in rows)]
+        self.hub.db.records.prefetch(x["record"] for x in walked if x and x.get("record"))   # and each record they walk
         reach = self.hub.reach(member)  # one for the whole list: what it reads of the scopes is read once
         over = None  # web work a person may take over while the server's internet access is off (``people_now``)
 
@@ -4345,7 +4356,7 @@ class Engine:
                                                     for s in w["workflow"].steps if s.internet and s.people_role})
             return over and self.people_now(self.step_of(item)[2]) in member["roles"]
         for r in rows:
-            item = self.item(r["id"])
+            item = self._item_row(r)
             if item["kind"] != "notice" and self.holder(item) != member["id"] and item["role"] not in member["roles"] \
                     and not taken_over(item):
                 continue
@@ -4357,8 +4368,8 @@ class Engine:
             if ok or include_ineligible:
                 if item["kind"] == "notice" and not ok:
                     continue
-                item.update(eligible=ok, reason=why, run_title=self.hub.run_title(member, run, reach),
-                            record=run["record"])
+                item.update(eligible=ok, reason=why, record=run["record"],
+                            **({"run_title": self.hub.run_title(member, run, reach)} if titles else {}))
                 out.append(item)
         return out
 

@@ -605,7 +605,11 @@ _STYLES = {
             '</office:automatic-styles><office:master-styles><style:master-page style:name="Default" '
             'style:page-layout-name="PM1"/></office:master-styles>'),
 }
-BLANK_KINDS = {"docx": "Word document", "odt": "Text document", "ods": "Spreadsheet", "odp": "Presentation"}
+BLANK_KINDS = {"docx": "Word document", "xlsx": "Spreadsheet", "odt": "Text document", "ods": "Spreadsheet",
+               "odp": "Presentation"}
+# which of them New document offers, by the organization's choice of office files (``Hub.office_format``): Word and Excel,
+# or OpenDocument; a presentation is OpenDocument either way (no blank .pptx is made here). Both are always taken by name.
+BLANK_OFFERED = {"word": ("docx", "xlsx", "odp"), "opendocument": ("odt", "ods", "odp")}
 
 _W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _DOCX = {
@@ -628,7 +632,10 @@ _DOCX = {
 
 def blank_document(kind: str) -> bytes:
     """An empty office file: a Word file (``docx``), or an OpenDocument file (``odt``, ``ods`` or ``odp``: its ``mimetype``
-    entry comes first, uncompressed, as the OpenDocument package format requires)."""
+    entry comes first, uncompressed, as the OpenDocument package format requires), or an Excel workbook (``xlsx``)."""
+    if kind == "xlsx":
+        from .. import office_write
+        return office_write.blank("xlsx")
     if kind == "docx":
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:

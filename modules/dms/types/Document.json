@@ -107,9 +107,12 @@
       "name": "file",
       "type": "attachment",
       "office": true,
+      "accept": ["docx", "doc", "dotx", "xlsx", "xls", "xltx", "pptx", "ppt", "potx", "odt", "ods", "odp", "ott", "ots",
+                 "otp", "pdf", "rtf", "txt", "csv", "png", "jpg", "jpeg"],
       "help": [
         "the document itself: a Word file (.docx) or an OpenDocument file (.odt, .ods, .odp) is edited together in the",
-        "browser while it is a draft; a PDF is kept as filed"
+        "browser while it is a draft; a PDF is kept as filed. It takes Word, Excel, PowerPoint, OpenDocument, PDF, text and",
+        "picture files; another kind of file is refused. A document cannot be sent for review without it"
       ]
     },
     {
@@ -340,7 +343,14 @@
         "from": ["draft"],
         "to": "review",
         "label": "Send for review",
-        "asks": ["change_summary"]
+        "asks": ["change_summary"],
+        "check": [
+          {
+            "remark": "a document is its file: no review of an empty page (the main file is the one in file)",
+            "must": "record.file != null",
+            "message": "it has no file yet: write or attach the document's file before sending it for review"
+          }
+        ]
       },
       {
         "remark": [

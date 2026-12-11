@@ -246,8 +246,9 @@ class RecordPages:
         hub.require(me, "reader", f"data_class:{rt.data_class}", f"read {hub.records_words(rtype)}")
         rec = hub.read_record(me, ref)  # refused when out of their reach, as opening it is
         base = f"/records/{rtype}/{urllib.parse.quote(rid)}/export?format="
-        hints = {"json": "Its fields as JSON, for another system"}
-        picks = self._export_pick([(base + f, f, hints.get(f, "")) for f in exportmod.offered(hub, rtype, "record")])
+        hints = {"json": "Its fields as JSON, for another system",
+                 "file": "The file it holds, as it is kept: Word, Excel or a PDF, to open in its own program"}
+        picks = self._export_pick([(base + f, f, hints.get(f, "")) for f in exportmod.offered(hub, rtype, "record", rec)])
         return self._export_page(req, "Export", f"Export <b>{e(hub.short_title(rec))}</b> ({e(self._lower(rt.label))}):",
                                  picks, [("/records", "Records"), (f"/records/{rtype}", rt.plural),
                                          (self.record_href(ref), hub.short_title(rec)), (None, "Export")])
@@ -411,6 +412,7 @@ class RecordPages:
         word = sc["label"].lower()
         base = f"/{sc['path']}/{urllib.parse.quote(pid)}/export?format="
         hints = {"odt": "Every record's fields as a labelled table, to give to the person who asked",
+                 "docx": "Every record's fields as a labelled table, to give to the person who asked",
                  "json": "The whole file as JSON, for another system"}
         picks = self._export_pick([(base + f, f, hints.get(f, "")) for f in exportmod.offered(hub, st, "file")])
         name = hub.title(recs[0])

@@ -64,8 +64,24 @@ TPL-1 to change it.* (`Hub.package_lock`, `package_lock_words`).
 
 The document's `file` field says `office = true` (docs/overlays.md, "A file edited in the office suite"): a Word file
 (`.docx`) or an OpenDocument file (`.odt`, `.ods`, `.odp`) is edited together in Collabora Online while the document is a draft, and each save is a
-new version of the document. **New document** on a page makes a blank Word file, text document, spreadsheet or presentation to
-write in. Once it is sent for review the file opens read-only. A PDF is kept as it was filed.
+new version of the document. **New document** on a page makes a blank Word document, Excel workbook or presentation to
+write in (OpenDocument text and spreadsheet when the organization chose them, below). Once it is sent for review the file opens
+read-only. A PDF is kept as it was filed.
+
+**The kinds of file.** The `file` field takes Word, Excel, PowerPoint, OpenDocument, PDF, text and picture files (`accept`, core
+1.36: a list of extensions on an attachment field, docs/overlays.md); a write that names a new file of another kind is refused in
+words (a file already kept is never refused for it). **A document is its file:** it cannot be sent for review while it holds
+none (a check on the move: the page lists "Send for review" with the reason instead of offering it).
+
+**Export.** A document's Export offers *The document's own file* first: the file as it is kept (marked OBSOLETE once superseded),
+then its fields as a Word table, as JSON and as a print view. A list exports to CSV and an Excel workbook. **Print is marked
+"Uncontrolled copy"** (at the top and on the foot of every printed page): a paper copy is not the revision in force. It is said
+for any record whose type numbers its revisions (`version`), and Collabora's own print carries only the OBSOLETE watermark.
+
+**Word or OpenDocument.** What Nova makes for a person to open (New document, an exported record or list) is Word (`.docx`) and
+Excel (`.xlsx`) unless the organization chose OpenDocument: Settings > Organization > Office files (`office_format`, `word` or
+`opendocument`; a policy owner changes it, tracked). A file already made stays as it is, and both kinds are always taken by name
+(`?format=odt` and `?format=docx` both answer). A blank presentation is OpenDocument either way.
 
 Word files are written in the browser, with no download. Where Nova runs as a Tapas app, Collabora Online (the CODE
 edition) runs inside Nova's own pod and the browser reaches it through Nova (`<prefix>/cool/...`), so the document page

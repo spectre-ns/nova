@@ -3,6 +3,7 @@ served from a thread), so no Collabora runs in the tests."""
 
 import base64
 import io
+import re
 import json
 import random
 import sys
@@ -26,6 +27,8 @@ DISCOVERY = """<?xml version="1.0" encoding="utf-8"?>
 <action ext="odt" name="view" urlsrc="http://collabora.internal:9980/browser/x/cool.html?"/></app>
 <app name="calc"><action ext="ods" name="edit" urlsrc="http://collabora.internal:9980/browser/x/cool.html?&lt;ui=UI_LLCC&amp;&gt;"/></app>
 <app name="impress"><action ext="odp" name="edit" urlsrc="http://collabora.internal:9980/browser/x/cool.html?"/></app>
+<app name="word"><action ext="docx" name="edit" urlsrc="http://collabora.internal:9980/browser/x/cool.html?"/></app>
+<app name="excel"><action ext="xlsx" name="edit" urlsrc="http://collabora.internal:9980/browser/x/cool.html?"/></app>
 </net-zone>{proof}</wopi-discovery>"""
 
 
@@ -424,8 +427,35 @@ def test_a_new_blank_document(docs, mock_cool, monkeypatch):
     assert z.namelist()[0] == "mimetype" and z.read("mimetype") == cool.mime_of("ods").encode()
     assert z.infolist()[0].compress_type == zipfile.ZIP_STORED
     for kind in cool.BLANK_KINDS:
-        part, words = ("word/document.xml", b"<w:body>") if kind == "docx" else ("content.xml", b"office:document-content")
+        part, words = (("word/document.xml", b"<w:body>") if kind == "docx" else
+                       ("xl/worksheets/sheet1.xml", b"<worksheet") if kind == "xlsx" else
+                       ("content.xml", b"office:document-content"))
         assert words in zipfile.ZipFile(io.BytesIO(cool.blank_document(kind))).read(part)
+
+
+def _new_document_kinds(page: str) -> list[str]:
+    box = page.split("data-office-new", 1)[1].split("</form>", 1)[0]
+    return re.findall(r'name="kind" value="(\w+)"', box)
+
+
+def test_new_document_offers_word_and_excel_unless_the_organization_chose_opendocument(docs, mock_cool, monkeypatch):
+    """U3: a new document is a Word file (and an Excel workbook, and an OpenDocument presentation) by default; the
+    organization setting makes it OpenDocument. A kind asked for by name still works, whichever is offered."""
+    hub, _, _ = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    app = App(hub, dev=True)
+    rec = make_doc(hub, M(hub, "rana"), {"title": "Rota", "status": "draft"})
+    path = f"/records/Document/{rec['id']}"
+    assert _new_document_kinds(_page(app, path)[2].decode()) == ["docx", "xlsx", "odp"]
+    hub.set_organization(M(hub, "rana"), {"office_format": "opendocument"})
+    assert _new_document_kinds(_page(app, path)[2].decode()) == ["odt", "ods", "odp"]
+    hub.set_organization(M(hub, "rana"), {"office_format": "word"})
+    code, _, _ = _page(app, f"{path}/office/file/new", method="POST", body=b"kind=xlsx&name=Rota")
+    assert code == 303
+    att = hub.read_record(M(hub, "rana"), f"Document/{rec['id']}")["file"]
+    assert att["name"] == "Rota.xlsx" and att["contentType"] == cool.mime_of("xlsx")
+    z = zipfile.ZipFile(io.BytesIO(hub.read_file(M(hub, "rana"), f"Document/{rec['id']}", att["blob"])[0]))
+    assert b"<sheetData>" in z.read("xl/worksheets/sheet1.xml")
 
 
 def test_wopi_listener_serves_nothing_else(docs):

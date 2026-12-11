@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.37"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.38"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -84,6 +84,7 @@ CORE_CONTRACT = "1.37"  # 1.1: a decimal field (exact text) and a table field (a
 # 1.35: a record type's ``made_by`` (the one workflow that makes a record of it: no page offers New for it, and no person makes one by hand); a workflow's ``[start] open`` may name any start automation whose answer holds the ``reference`` of the record it made (not only ``record.create``); a start input's ``makes`` (the type of record kept in the place a reference input names, so the picker offers only places it may be kept in)
 # 1.36: a package's ``pattern`` (true: it is only a pattern to make others from: what it holds is left out of the lists and views of its contents' types)
 # 1.37: a record type's ``pattern_field`` (a yes/no field marking a record of it as only a pattern to make others from: a step's ``type:`` source leaves it out, a source that names the record still reads it); and a ``type:`` source leaves out what a pattern package holds
+# 1.38: an attachment field's ``accept`` (the kinds of file it takes, by extension: a write that names a new file of another kind is refused, in words); the organization setting ``office_format`` (word, the default, or opendocument: what a new document and an export are made as)
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

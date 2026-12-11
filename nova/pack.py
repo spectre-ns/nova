@@ -1428,7 +1428,7 @@ SETTING_KINDS = ("text", "number", "yes_no", "words", "person", "choice")
 SETTING_FIELD_KEYS = {"name", "label", "kind", "help", "choices", "min", "max", "required"}
 SETTING_GROUP_KEYS = {"key", "label", "description", "fields", "remark"}
 CORE_ORGANIZATION_KEYS = {"id", "name", "code", "kind", "timezone", "phone", "email", "address", "website", "escalation_role",
-                          "shortcuts", "jurisdiction", "privacy_law", "data_residency", "logo", "requires_core", "requires",
+                          "shortcuts", "office_format", "jurisdiction", "privacy_law", "data_residency", "logo", "requires_core", "requires",
                           "version", "replaces", "replaces_types", "needs"}
 
 

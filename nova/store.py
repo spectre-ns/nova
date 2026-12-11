@@ -25,12 +25,15 @@ A collection named in ``store.memoized`` (read on every write, written rarely: t
 once in a transaction: a transaction reads one snapshot, so the same read gives the same rows until the transaction writes
 to that collection, which forgets what was read of it (as does an inner block undone). A collection named in
 ``store.memoized_gets`` (the records) has only its reads of one document by its id kept so, since a write's checks read the
-same few again and again. Outside a transaction every read goes to the database, where another process may have changed it.
+same few again and again. Outside a transaction every read goes to the database, where another process may have changed it,
+except in a request that only reads (``reads_once``: a page): its reads of those collections, of the rows asked for by their
+id too (``read_once_gets``: a run, a member, a record), are made once and kept for the request, and forgotten by this
+thread's first write to the collection. A page that names three hundred records asked for the same few rows thousands of times.
 """
 
 from __future__ import annotations
 
-import copy
+import contextlib
 import os
 import random
 import re
@@ -88,6 +91,16 @@ def _sort(sort) -> list[tuple[str, int]]:
     return [(s, ASC) if isinstance(s, str) else (s[0], s[1]) for s in sort]
 
 
+def _clone(x):
+    """A copy of what the database gave (dicts and lists all the way down; everything else it holds is not changed in
+    place), a good deal quicker than ``copy.deepcopy``, for the reads a transaction or a page keeps and gives again."""
+    if isinstance(x, dict):
+        return {k: _clone(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_clone(v) for v in x]
+    return x
+
+
 def _get(doc, path: str):
     for part in path.split("."):
         if not isinstance(doc, dict):
@@ -124,7 +137,7 @@ class Collection:
         with self.store.lock:
             memo = self.store._memo_of(self.name)
             if memo is not None and key in memo:
-                return copy.deepcopy(memo[key])
+                return _clone(memo[key])
             sort = _sort(sort)
             cur = self.c.find(flt or {}, {f: 1 for f in fields} if fields else None, session=self.store.session())
             # always a full order: the insertion order (_id for counters) breaks ties, so a page is the same each time
@@ -135,7 +148,7 @@ class Collection:
                 cur = cur.limit(limit)
             rows = list(cur)
             if memo is not None:
-                memo[key] = copy.deepcopy(rows)
+                memo[key] = _clone(rows)
             return rows
 
     def find_one(self, flt: dict | None = None, *, sort=None, fields: list[str] | None = None) -> dict | None:
@@ -148,11 +161,26 @@ class Collection:
             memo = self.store._memo_of(self.name, gets=True)
             key = ("get", _id)
             if memo is not None and key in memo:
-                return copy.deepcopy(memo[key])
+                return _clone(memo[key])
             row = self.c.find_one({"_id": _id}, session=self.store.session())
             if memo is not None:
-                memo[key] = copy.deepcopy(row)
+                memo[key] = _clone(row)
             return row
+
+    def prefetch(self, ids) -> None:
+        """The documents with these ids, read in one query and kept for the rest of the request (``Store.reads_once``), so
+        the reads of each of them by its id that follow (``get``) cost none. Nothing outside such a request, and for a
+        collection whose reads are not kept so."""
+        with self.store.lock:
+            memo = self.store._memo_of(self.name, gets=True)
+            if memo is None:
+                return
+            want = [i for i in dict.fromkeys(ids) if i is not None and ("get", i) not in memo]
+            if not want:
+                return
+            rows = {r["_id"]: r for r in self.c.find({"_id": {"$in": want}}, session=self.store.session())}
+            for i in want:
+                memo[("get", i)] = _clone(rows.get(i))
 
     def exists(self, flt: dict | None = None) -> bool:
         return self.find_one(flt, fields=["_id"]) is not None
@@ -338,6 +366,9 @@ class Store:
         self._lease_ms = None
         self.memoized: set[str] = set()  # collections read once in a transaction (see the module's notes)
         self.memoized_gets: set[str] = set()  # collections whose reads of one document by its id are memoized, and no others
+        self.read_once: set[str] = {"roles", "data_classes", "runs", "items", "links"}  # read once a request, whatever the read (``reads_once``)
+        self.read_once_gets: set[str] = {"records", "runs", "members", "items"}  # read once a request by their id
+        self._request = threading.local()  # this thread's request: its reads, while a page that only reads is made
         self.on_write: list = []  # called with the name of each collection written (or put back by a rollback), in the writing thread
         self._memo: dict[str, dict] | None = None  # the open transaction's reads of them: {collection: {read: rows}}
 
@@ -406,16 +437,40 @@ class Store:
     def _memo_of(self, coll: str, gets: bool = False) -> dict | None:
         """What the open transaction has read of ``coll``, when it is memoized and this thread's transaction is open:
         the reads to give again. ``gets``: for the read of one document by its id, which a collection in ``memoized_gets``
-        has memoized too. None: read the database."""
-        if self._memo is None or self._owner != threading.get_ident() \
-                or not (coll in self.memoized or (gets and coll in self.memoized_gets)):
+        has memoized too. Outside a transaction, in a request that only reads (``reads_once``), what the request has read
+        of it (a collection in ``memoized`` or ``read_once``, and by its id one in ``read_once_gets``). None: read the database."""
+        if self._memo is not None and self._owner == threading.get_ident():
+            if not (coll in self.memoized or (gets and coll in self.memoized_gets)):
+                return None
+            return self._memo.setdefault(coll, {})
+        once = getattr(self._request, "reads", None)
+        if once is None or not (coll in self.memoized or coll in self.read_once or (gets and coll in self.read_once_gets)):
             return None
-        return self._memo.setdefault(coll, {})
+        return once.setdefault(coll, {})
+
+    @contextlib.contextmanager
+    def reads_once(self):
+        """For the length of one request that only reads, in this thread: the rows it reads of the definitions, of the
+        settings and of who may do what, and each run, member, role and record it reads by its id, are read from the
+        database once and kept (a write to the collection, by this thread, forgets what was kept of it). Each request
+        starts from the database as it is then. Not for a request that writes: it reads what it checks in its own
+        transaction."""
+        if getattr(self._request, "reads", None) is not None:
+            yield
+            return
+        self._request.reads = {}
+        try:
+            yield
+        finally:
+            self._request.reads = None
 
     def _wrote(self, coll: str) -> None:
         """``coll`` is written: what the transaction read of it may no longer be so."""
         if self._memo is not None:
             self._memo.pop(coll, None)
+        once = getattr(self._request, "reads", None)
+        if once is not None:
+            once.pop(coll, None)
         for fn in self.on_write:
             fn(coll)
 

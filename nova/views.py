@@ -1564,8 +1564,13 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None) -> tuple[list[
         # widget that asks for notices by name (its where reads row.kind)
         kinds = {"kind": {"$ne": "notice"}} if "row.kind" not in (expr.paths(w["where"]) if w["where"] else []) \
             else {}
-        for r in hub.db.items.find({"status": {"$in": list(statuses)}, **kinds}, sort=[("created_at", -1)],
-                                   limit=1000, fields=["id"]):
+        found = hub.db.items.find({"status": {"$in": list(statuses)}, **kinds}, sort=[("created_at", -1)],
+                                  limit=1000, fields=["id", "run_id"])
+        hub.db.items.prefetch(r["id"] for r in found)   # each item, run and record these name: one read each, not one a row
+        hub.db.runs.prefetch(r["run_id"] for r in found)
+        hub.db.records.prefetch(x["record"] for x in (hub.db.runs.get(i) for i in dict.fromkeys(r["run_id"] for r in found))
+                                if x and x.get("record"))
+        for r in found:
             it = hub.engine.item(r["id"])
             run = hub.engine.run(it["run_id"])
             if kept_by_reach(hub, member, run.get("record")):

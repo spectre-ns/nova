@@ -206,12 +206,14 @@ class OfficePages:
         return ""
 
     def office_new_html(self, rt, rec: dict, files: list[dict]) -> str:
-        """New document: a blank Word document, text document, spreadsheet or presentation in an attachment field, opened to edit.
+        """New document: a blank Word document, spreadsheet or presentation (OpenDocument ones when the organization chose
+        those) in an attachment field, opened to edit.
         Offered for a list field, or a single field that holds no file yet."""
         if not self.wopi or not self.office_ready():
             return ""
         free = [f for f in files if f.get("office") and (f["path"].endswith(".*") or not rec.get(f["path"]))]
-        kinds = [(k, lbl) for k, lbl in cool.BLANK_KINDS.items() if self.collabora.action(k, "edit")]
+        kinds = [(k, cool.BLANK_KINDS[k]) for k in cool.BLANK_OFFERED[self.hub.office_format()]
+                 if self.collabora.action(k, "edit")]
         if not free or not kinds:
             return ""
         url = f"/records/{urllib.parse.quote(rec['resourceType'])}/{urllib.parse.quote(rec['id'])}/office"

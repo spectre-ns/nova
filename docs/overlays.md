@@ -836,7 +836,7 @@ for an agent the same way and are shown as "kept from an agent".
 
 An attachment field that says `"office": true` holds a file edited in the browser, together, in the office suite
 (Collabora Online, over WOPI): a Word file (`.docx`) or an OpenDocument file (`.odt`, `.ods`, `.odp`); New document offers a blank
-one of each. The capability is the field's, not the
+Word document, Excel workbook and presentation (OpenDocument ones when the organization's `office_format` setting is `opendocument`). The capability is the field's, not the
 type's (a core type names no module):
 
 ```json
@@ -856,6 +856,11 @@ A person who may write the record, while its lifecycle does not lock it, sees **
 blob, so each save is a new version of the record (its signatures, which cover the file, then no longer hold). A file in
 an attachment field without `office` still opens to be read in the suite, never edited. `office` is for an attachment
 field only. A type with a lifecycle `locked` state (a document in review or released) opens its file read-only.
+
+An attachment field may list the kinds of file it takes, by extension: `"accept": ["docx", "xlsx", "pdf"]` (core 1.36). A write
+that names a new file whose name ends in another extension is refused, saying which kinds the field takes; a file kept from
+before the list was written still saves. `accept` is for an attachment field, and a type under another may only narrow it to
+some of its parent's kinds.
 
 An attachment field that says `"attach": false` holds a file its workflow makes (an SBIR proposal's Word document): the
 record's page offers no **Attach** and no **New document** for it, and a file sent to the page for it is refused. With

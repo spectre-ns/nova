@@ -278,6 +278,17 @@ class CatalogMixin:
         got = rows[key]
         return dict(got) if isinstance(got, dict) else list(got) if isinstance(got, list) else got  # (a row's parts: nobody changes them)
 
+    def _sha(self, text: str) -> str:
+        """The SHA-256 of a definition's text, kept by the text (a page reads the same few definitions thousands of times,
+        each time to find what it parsed to)."""
+        shas = self.__dict__.setdefault("_shas", {})
+        got = shas.get(text)
+        if got is None:
+            if len(shas) > 256:
+                shas.clear()
+            got = shas[text] = hashlib.sha256(text.encode()).hexdigest()
+        return got
+
     def _def_row(self, kind: str, did: str, version: int | None = None) -> dict | None:
         table, col, _ = DEFINITIONS[kind]
         if version is None:
@@ -302,7 +313,7 @@ class CatalogMixin:
     def _def_of_row(self, kind: str, row: dict | None):
         if not row:
             return None
-        did, sha = row[DEFINITIONS[kind][1]], hashlib.sha256(row["source"].encode()).hexdigest()
+        did, sha = row[DEFINITIONS[kind][1]], self._sha(row["source"])
         parent = self._parent_read(row["source"], did) if kind == "type" else None
         key = (kind, did, row["version"], sha) + ((parent.chain,) if parent is not None else ())
         if kind == "type" and did in self._type_numbers():
@@ -319,7 +330,7 @@ class CatalogMixin:
 
     def _extends_of(self, source: str) -> str | None:
         """What a type's text says it extends (read before the type is: its parent is read first)."""
-        key = ("extends", hashlib.sha256(source.encode()).hexdigest())
+        key = ("extends", self._sha(source))
         if key not in self._defs:
             try:
                 ext = remarks.loads(source).get("extends")
@@ -385,11 +396,13 @@ class CatalogMixin:
         permissive (any keys). A type that was retired is gone: its records can be read, not written. A type stored
         before a check that now refuses it is treated as absent (no page fails on it) and named on the record types
         page, until a fixed version is proposed and approved."""
-        rt = self._record_type_of(tid, version, self._def_row("type", tid, version),
-                                  lambda: self._ever_defined("type", tid))
-        if rt is None and version is None and tid in self.type_renames():
-            return self.record_type(self.type_renames()[tid])  # a module renamed it: what still says the old id means this
-        return rt
+        def read():
+            rt = self._record_type_of(tid, version, self._def_row("type", tid, version),
+                                      lambda: self._ever_defined("type", tid))
+            if rt is None and version is None and tid in self.type_renames():
+                return self.record_type(self.type_renames()[tid])  # a module renamed it: what still says the old id means this
+            return rt
+        return self._row_once(("record type", tid, version), read)   # a page asks for the same type many times: once a request
 
     def _record_type_of(self, tid: str, version: int | None, row: dict | None, ever_defined):
         """``record_type`` from the type's row as read (active, or the version asked for) and whether it was ever
@@ -437,7 +450,7 @@ class CatalogMixin:
                 {"workflow_id": wid, "version": version}, fields=["_id", "version", "source"]))
         if not wrow:
             return None
-        key = ("own workflow", wrow["_id"], hashlib.sha256(wrow["source"].encode()).hexdigest())
+        key = ("own workflow", wrow["_id"], self._sha(wrow["source"]))
         if key not in self._defs:
             try:
                 from . import workflows as wfmod
@@ -572,8 +585,7 @@ class CatalogMixin:
         wf = self._own_workflow(rt)
         if wf is None:
             return rt
-        key = ("type+moves", row["_id"] if row else rt.id, rt.chain, wf.id,
-               hashlib.sha256(wf.source.encode()).hexdigest())
+        key = ("type+moves", row["_id"] if row else rt.id, rt.chain, wf.id, self._sha(wf.source))
         if key in self._defs:
             return self._defs[key]
         import copy

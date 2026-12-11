@@ -172,6 +172,7 @@ Useful `organization` settings:
 |---|---|
 | `name`, `timezone`, `jurisdiction`, `data_residency` | who the organization is, and whose clock "today" follows |
 | `escalation_role` | who gets work nobody else can take, and events no workflow took |
+| `office_format` | `word` (the default) or `opendocument`: what a new document and an exported record or list are made as (Word and Excel, or OpenDocument); Settings > Organization > Office files |
 | `shortcuts` | record types listed first in the sidebar; `"start:<workflow>"` puts a workflow on the top bar |
 | `agent_rules` | sentences said to every agent of the organization in its system prompt, such as "You never give legal advice" (but not to a skill that says `"organization_rules": false`: a module's, whose work is in no trade's words) |
 | `organization.outbox.<channel>` | how long a queued message may wait before someone is asked to deliver it by hand |
