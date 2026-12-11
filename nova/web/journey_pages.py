@@ -260,8 +260,14 @@ class JourneyPages:
             to = ln.get("assigned")
             said = "to do" + (f', for {e(to["name"])}' if to else f', for the {e(ln["for"])}' if ln.get("for") else "")
             said += "" if to else ", no one has taken it"
+            if ln.get("people"):  # once per person: the people each piece is with, and how many are still to do
+                said = f'to do, for {e(self._names(ln["people"]))}'
         elif status == "taken":
             said = self.SPIN + "being worked on" if cls == "agent" else "to do, taken"
+            if ln.get("people"):
+                said = f'to do, taken by {e(self._names(ln["people"]))}'
+        if ln.get("people") and status in ("open", "taken") and ln.get("of", 0) > 1:
+            said += f' ({ln["still"]} of {ln["of"]} still to do)'
         elif status == "held":
             said = "waiting for approval"
         elif status == "withdrawn":
@@ -293,6 +299,12 @@ class JourneyPages:
         return (f'<li class="jr-line jr-work jr-{cls} jr-{e(status)}{going}">{mark}{title} '
                 f'<span class="jr-said">{said}</span> <span class="jr-who">{who}</span>{at}{passed}{outside}{refused}'
                 f'{thoughts}</li>')
+
+    @staticmethod
+    def _names(people: list[dict]) -> str:
+        """Names in a list: "Priya", "Priya and Daniel", "Priya, Daniel and Chloe"."""
+        names = [str(p.get("name") or "") for p in people if p.get("name")]
+        return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)
 
     ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth")
 

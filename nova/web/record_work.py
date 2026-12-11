@@ -253,6 +253,8 @@ class RecordWork:
                                      + (f'<div class="rw-verbs">{verbs}</div>' if verbs else "") + form + "</div>")
                 elif visible and item["kind"] == "hold":
                     steps.append(f'<p><a class="btn secondary" href="/items/{e(item["id"])}">Open the approval</a></p>')
+            if item and (kids := self._child_work_html(me, run, wf, item, again, back)):
+                steps.append(kids)  # work side by side (or once per person): each piece, who holds it, its button
             # the work as a whole: cancelling it, or why not
             if run["status"] == "running":
                 why = eng.cancel_refusal(me, run)
@@ -301,6 +303,51 @@ class RecordWork:
                 if parts else '<span id="work"></span>')
         return {"head": head, "open": body, "act": act, "screen": screen, "quiet": quiet, "starts": starts,
                 "ends": "".join(ends), "recap": recap, "stop": stopped}
+
+    def _child_work_html(self, me, run: dict, wf, item: dict, again: dict, back: str) -> str:
+        """The run's work done side by side with other work (or once per person): one line for each piece in the
+        item's wave, with its step, who holds it, how far it is, and, for whoever may do it, its button here. A piece
+        the member may not see is said as one they may not see. Empty when the item has no child work."""
+        hub, eng = self.hub, self.hub.engine
+        wave = [str(i) for i in item.get("wave") or []]
+        if not wave:
+            return ""
+        rows = {str(r.get("id") or r.get("_id")): r for r in hub.db.items.find({"_id": {"$in": wave}})}
+        said = {"open": "to do", "claimed": "being done", "held": "held for approval", "waiting": "waiting",
+                "done": "done", "cancelled": "cancelled"}
+        lines = []
+        for iid in wave:
+            kid = rows.get(iid)
+            if kid is None:
+                continue
+            kid = {**kid, "id": iid}
+            try:
+                cstep = wf.step(kid["step_id"])
+            except KeyError:
+                cstep = None
+            if cstep is None or not self.may_see_item(me, kid, run):
+                lines.append('<li class="rw-kid"><span class="muted">A piece of work you may not see</span></li>')
+                continue
+            live = kid.get("status") in ("open", "claimed", "held")
+            do = ""
+            if live and kid.get("kind") in ("task", "gate") and eng.eligibility(me, kid)[0]:
+                mine = again if again.get("iid") == iid else {}
+                err = mine.get("error")
+                refused = (f'<div class="flash error" role="alert">{self.refusal_html(err, "That did not go through: ")}'
+                           f'<p>Nothing was saved. What you typed is kept below.</p></div>' if err else "")
+                w = self._work_parts(me, kid, iid, cstep, mine.get("kept"), back=back, on_record=True)
+                do = (refused + "".join(w["up"]) + (f'<span class="rw-moves" role="group">'
+                                                    f'{"".join(self.work_button_html(b) for b in w["buttons"])}</span>'
+                                                    if w["buttons"] else "") + w["head"] + w["tail"]
+                      + self._item_actions(me, kid, back=back))
+            lines.append(f'<li class="rw-kid"><b>{e(cstep.title)}</b> <span class="muted">·</span> '
+                         f'{self.holder_html(kid)} <span class="muted">·</span> '
+                         f'<span class="rw-kid-state">{e(said.get(kid.get("status"), str(kid.get("status") or "")))}</span>'
+                         f'{self._urgency(kid) if live else ""}{do}</li>')
+        if not lines:
+            return ""
+        return (f'<div class="rw-step rw-kids"><h3>Work going on side by side</h3>'
+                f'<ul class="plain">{"".join(lines)}</ul></div>')
 
     # ------------------------------------------------------------------------------- a draft from outside words
     @staticmethod

@@ -673,14 +673,20 @@ A task with one way on (its state has one edge out, so it has no outcomes) is re
 lists what that edge carries, the move and the work where it lands, and asks who does that work. That holds once the
 task is the last of its state's work to finish; before then, finishing it sets nothing going, and the dialog lists
 nothing and asks no one. Its answer is not typed yet, so a `when` that reads it (`"when": "qualify.value != null"`)
-is read as an automation's output is: taken as given, unless that would divert the record.
+is read as an automation's output is: taken as given, unless that would divert the record. A state with several pieces of work (tasks side by side, or a task once per person beside
+another) has no task that is the move: the edge's own move step waits for all of it, so the first one finished leaves
+the record where it is, and every task's button says "Done…", not the edge's label. Only a state's only task takes the
+edge's label and moves the record when it is done. In such a state the holder of its first task (the first of its
+tasks that is not done once per person) is asked who does the work the edge sets going, when they finish that task,
+whether or not the rest is done; the choice is kept on the run until that work starts, and no other piece of the state's
+work asks anyone.
 
 The page refuses the transition until each piece of work has a person. The person is kept on the run until that work
 starts, even if an agent's step or a wait comes first, and is used once. A later pass asks again.
 
 A task's button and dialog say what they do in the edge's own name ("Start progress", "Send for review", "Start the
-sprint"), never `<edge>: done` or a bare "Done", which reads as if the work were already finished; a task with one way
-on takes the label of its one edge, and "Done" only when there is none. A step finished with a refused move says what
+sprint"), never `<edge>: done` or a bare "Done", which reads as if the work were already finished; a task alone in a state with one way
+on takes the label of its one edge, and "Done" when there is none or the state has other work. A step finished with a refused move says what
 cannot be done, in one sentence: "Can't do the work: a job takes at most 8 hours."
 
 Some work is not asked about:

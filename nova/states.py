@@ -64,6 +64,10 @@ can come back round, is a loop (``ends_pass`` on the edge). Where it lands decid
   change of status, the loop's above or one from outside the run (a person's move by hand, another run's), which
   ``Hub._owner_follows_move`` picks up. The run keeps each time round (``run.laps``), so its history tells each one.
 
+A state's only task is the move along its one edge (finishing it moves the record). A state with several tasks, or a
+task once per person beside another, has no task that moves the record: the edge's own move waits for all of the
+work, and each task's button says "Done".
+
 A person's task whose ``moves`` names
 where its state's one edge goes is done by that move made by hand on the record's page (an author sending a draft
 for review there has done the task that asked them to).
@@ -467,11 +471,14 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                     and not _may_divert(outs[0]):
                 w["state"] = outs[0]["to"]  # moving the record along its one edge by hand does the task
             w["at_state"] = sid
-            if not automated and len(outs) == 1 and w.get("kind", "task") == "task" and not outs[0]["when"] \
+            # a state's only task is its edge's move; where there is more work (side by side, or once per person
+            # beside another task) the edge's own move step waits for all of it, and no one task moves the record
+            alone = len(ws) == 1
+            if not automated and alone and len(outs) == 1 and w.get("kind", "task") == "task" and not outs[0]["when"] \
                     and not _may_divert(outs[0]):
                 # one way on: the task is that move, so moving the record along it on its page does the task
                 w["state"], w["on_edge"] = outs[0]["to"], outs[0]["id"]
-            if not automated and len(outs) == 1 and w.get("kind", "task") == "task" and not outs[0]["when"]:
+            if not automated and alone and len(outs) == 1 and w.get("kind", "task") == "task" and not outs[0]["when"]:
                 w["edge_label"] = outs[0]["label"]  # what the button that does it says, as an outcome's label would
             compiled.append(w)
         works[sid] = compiled

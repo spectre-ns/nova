@@ -2659,24 +2659,25 @@ class Engine:
                 self.hub.track.append({"id": "engine", "kind": "automation"}, "run.stuck", r["id"], cause=cause,
                                       data={"error": str(exc)})
 
-    def outcome_follows(self, run: dict, step, outcome: str) -> list:
+    def outcome_follows(self, run: dict, step, outcome: str, *, ahead: bool = False) -> list:
         """What deciding ``step`` with ``outcome`` sets going: the steps whose condition reads a decision and would
         hold were it made, read as its move goes through (``_as_made``; each step that copies the decision,
         ``{{<step>.outcome}}``, given it too), less an update that would change nothing (``_changes_nothing``), which
         the record's page does not tell once it runs either. A task with no outcomes (one way on) sets going what its
         state's one edge carries, once it is the last of that state's work to finish; its answer, not typed yet, is
         read as ``_as_made`` reads the outputs it makes. What a decision's or a task's dialog says follows it; the run
-        itself is not touched."""
+        itself is not touched. ``ahead``: as the state's other work were done (what the first task of a state with
+        several pieces of work asks its holder about, ``assignments_needed``)."""
         wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
         done = []
         if not step.outcomes:
             st = run["steps"].get(step.id) or {}
-            if step.for_each and st.get("each") and self.hub.db.items.count(
+            if step.for_each and st.get("each") and not ahead and self.hub.db.items.count(
                     {"_id": {"$in": st["each"]}, "status": {"$ne": "done"}}) > 1:
                 return []  # done once per person: the others' answers are still to come
             given, done = {}, [step.id]
             cands = [s for s in wf.steps if s.on_edge and step.id in (s.needs or [])
-                     and all(_finished(run["steps"].get(n) or {"state": ""}) for n in s.needs if n != step.id)]
+                     and (ahead or all(_finished(run["steps"].get(n) or {"state": ""}) for n in s.needs if n != step.id))]
         else:
             tag = "{{" + step.id + ".outcome"
             given = {step.id: {"outcome": outcome}}
@@ -2791,6 +2792,19 @@ class Engine:
                 break
         return best
 
+    def _follows_to_pick(self, wf, run: dict, step, outcome: str) -> list:
+        """What the work asks its holder to pick people for. Where a state has several pieces of work, the holder of
+        its first task (the first of the state's tasks, not done once per person) picks the people for the work the
+        state's edge sets going, whenever that task is done, and no other piece of work asks anyone; else the
+        one finishing the work the edge follows."""
+        if step.outcomes or not step.at_state:
+            return self.outcome_follows(run, step, outcome)
+        works = [w for w in wf.steps if w.at_state == step.at_state and w.kind != "automation"]
+        if len(works) < 2:
+            return self.outcome_follows(run, step, outcome)
+        first = next((w for w in works if w.kind == "task" and not w.for_each), None)
+        return self.outcome_follows(run, step, outcome, ahead=True) if first is not None and first.id == step.id else []
+
     def assignments_needed(self, run: dict, step, outcome: str, actor: dict | None = None) -> list[dict]:
         """The people's work that ``step`` ended with ``outcome`` sets going, each to be given to one person by whoever
         ends it: in this run (the steps ``outcome_follows`` names) and in the runs its automations start
@@ -2801,7 +2815,7 @@ class Engine:
         that nobody holds the role for is not asked about: it goes where it goes."""
         hub = self.hub
         wf = hub.workflow(run["workflow_id"], run["version"])[0]
-        follows = self.outcome_follows(run, step, outcome)
+        follows = self._follows_to_pick(wf, run, step, outcome)
         live = {**self._live_ctx(run), step.id: {"outcome": outcome}}
         out, seen = [], set()
 
@@ -3438,6 +3452,12 @@ class Engine:
         free = parent["status"] == "waiting"
         ready = [s for s in wf.steps if run["steps"][s.id]["state"] == "active" and not run["steps"][s.id].get("item")]
         single = [s for s in ready if not s.for_each]
+        if ready and parent.get("wave"):
+            # a new wave of work: the pieces finished before it are no part of it ("waiting on 2 of 4" counts what is
+            # still open and what this wave made, never the earlier state's finished ones)
+            parent["wave"] = [c["_id"] for c in hub.db.items.find(
+                {"_id": {"$in": parent["wave"]}, "status": {"$in": list(OPEN_WORK)}}, fields=["_id"])]
+            hub.db.items.set(parent["id"], {"wave": parent["wave"]})
         for s in ready:
             st = run["steps"][s.id]
             at = st.pop("cause", None) or cause

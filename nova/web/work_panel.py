@@ -419,7 +419,14 @@ class WorkPanel:
                 bits.append('<span class="muted">waiting</span>')
             elif sst.get("state") in ("queued", "running"):
                 bits.append(f'<span class="loz inprogress">{e(STEP_WORDS[sst["state"]])}</span>')
-            bits += self._step_facts(run, s, item, rt, shaped=shaped)
+            each = ([k for k in (self.hub.db.items.get(i) for i in sst.get("each") or []) if k]
+                    if s.for_each and sst.get("state") == "active" else [])
+            if each:  # done once per person: each person's piece, with them, not the role the step names
+                left = [k for k in each if k.get("status") in ("open", "claimed", "held")]
+                bits.append(f'<span class="muted">{len(left)} of {len(each)} still to do:</span> '
+                            + ", ".join(self._holder(k) for k in left))
+            else:
+                bits += self._step_facts(run, s, item, rt, shaped=shaped)
             if sst.get("state") == "waiting":  # a wait over several records: each, where it is, who has it
                 bits.append(self._wait_records_html(me, run, s))
             elif item and item.get("step_id") == s.id:  # nobody may take it: who is kept out, and why
