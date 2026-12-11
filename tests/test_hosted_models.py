@@ -119,13 +119,14 @@ def test_the_openteams_overlay_lists_its_analyst_on_hosted_claude():
     assert on["sbir-analyst"] == "anthropic/claude-sonnet-5-5"
 
 
-def test_a_hosted_model_without_the_flag_or_the_key_is_refused_saying_what_to_set(monkeypatch):
+def test_a_hosted_model_without_the_flag_or_the_key_is_refused_saying_who_sets_it(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     agent = {"id": "sbir-analyst", "hosted_models": {"anthropic/claude-opus-5-5": {"provider": "A", "region": "r"}}}
     spec = "anthropic/claude-opus-5-5"
     with pytest.raises(models.NotAllowed, match="does not allow models hosted outside"):
         models.ModelGateway(None, allow_external=False).backend(spec, agent)
-    with pytest.raises(models.NotReady, match="set ANTHROPIC_API_KEY"):
+    with pytest.raises(models.NotReady, match="whoever looks after the server adds it") as e:
         models.ModelGateway(None, allow_external=True).backend(spec, agent)
+    assert "ANTHROPIC_API_KEY" not in str(e.value)   # a person on screen is told who, never a variable
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
     models.ModelGateway(None, allow_external=True).backend(spec, agent)
