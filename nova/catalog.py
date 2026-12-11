@@ -1100,7 +1100,7 @@ class CatalogMixin:
             if not found:
                 out.append(f"key.from: no owner of {start} up its chain has "
                            + (f"a field {kf['code']!r}" if kf.get("code") else "a field marked key_code = true")
-                           + f", the code that starts a key of {rt.plural.lower()}")
+                           + f", the code that starts a key of {schema.mid_sentence(rt.plural)}")
         return out
 
     def _key_from_problems(self, rt: schema.RecordType) -> list[str]:
@@ -1335,7 +1335,7 @@ class CatalogMixin:
         ref_name, choice = schema.scope_of(rt)
         ids, problems = [], []
         if (rt.workflow or {}).get("owner") and not self.workflow_scope_types(rt):
-            problems.append(f"workflow.from: none of the owners of {rt.plural.lower()} has a choice field {choice!r} that "
+            problems.append(f"workflow.from: none of the owners of {schema.mid_sentence(rt.plural)} has a choice field {choice!r} that "
                             f"lists the workflows they follow")
         for t in self.workflow_scope_types(rt):
             st = scopes.get(t) or (rt if t == rt.id else self.record_type(t))
@@ -1348,7 +1348,7 @@ class CatalogMixin:
                 f = st.field(choice)
                 if f is None or f["type"] != "choice" or not f.get("choices"):
                     problems.append(f"workflow.from: {schema.a_an(schema.mid_sentence(st.label))} has no choice field {choice!r} that lists "
-                                    f"the workflows its {rt.plural.lower()} follow")
+                                    f"the workflows its {schema.mid_sentence(rt.plural)} follow")
                 else:
                     ids += [c for c in f["choices"] if c not in ids]
         return ids, problems
@@ -2034,11 +2034,11 @@ class CatalogMixin:
             notes += self._reach_impact(old, new)
             n = self.db.records.count({"type": did})
             if n and new.abstract:
-                notes.append(f"{n} {new.plural.lower()} exist, and it becomes abstract: they are kept as they are, and "
+                notes.append(f"{n} {schema.mid_sentence(new.plural)} exist, and it becomes abstract: they are kept as they are, and "
                              f"change only by moving each to a type under it.")
             elif n:
                 bad = sum(1 for r in self.records.search(did, limit=None) if schema.validate(new, r))
-                notes.append(f"{n} {new.plural.lower()} exist" + (f"; {bad} of them would not pass this version"
+                notes.append(f"{n} {schema.mid_sentence(new.plural)} exist" + (f"; {bad} of them would not pass this version"
                                                                    if bad else ", and all of them pass this version") + ".")
         elif kind == "skill":
             if old is None or old.instructions != new.instructions:

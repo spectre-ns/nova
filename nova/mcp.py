@@ -875,7 +875,7 @@ def _run(hub, sid, member, what, target, a, seq, how) -> dict:
         found = [_summary(hub, rt, r) for r in recs]
         # each client record listed is on its access report (opening one is a record.viewed of its own)
         hub.note_list(member, recs, how="mcp", what=f"records:{target}", text=a.get("text") or None)
-        return {"records": found, "_text": f"{len(found)} {rt.plural.lower()}"}
+        return {"records": found, "_text": f"{len(found)} {schema.mid_sentence(rt.plural)}"}
     if what == "read":
         rt = hub.record_type(target)
         hub.require(member, "reader", f"data_class:{rt.data_class}", f"read {target} records")

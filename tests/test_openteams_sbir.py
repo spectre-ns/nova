@@ -3078,7 +3078,7 @@ def test_the_header_says_the_status_with_the_stop_and_the_outcome_and_the_locked
     page = lambda who: call(web, "GET", f"/records/{ref}", token(firm, who))[1]                # noqa: E731
     got = page("daniel")
     assert _strip_now(got) == "In review · Management review"
-    assert "that is <b>In review</b> is not edited." in got and "Management review</b>" not in got
+    assert "that is <b>in review</b> is not edited." in got and "Management review</b>" not in got
     # N9: what reopens it is the workflow's own move, which no one is offered here: the line does not name it
     assert "is not edited. It is edited again only if the work on it sends it back" in got
     assert "It changes once a workflow reopens it" not in got and "reopens it: Send back" not in got

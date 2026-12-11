@@ -99,7 +99,7 @@ def _plan(rts: dict) -> Plan:
     for t, root in p.roots.items():
         p.scoped[t] = p.scopes[t].field
         p.falls[t] = (root,)
-        p.labels[t] = rts[root].label.lower()
+        p.labels[t] = schema.mid_sentence(rts[root].label)
     for t, rt in rts.items():
         if rt.access and t not in p.scopes:
             f = rt.field(rt.access)
@@ -109,7 +109,7 @@ def _plan(rts: dict) -> Plan:
             if roots:
                 p.scoped[t] = rt.access
                 p.falls[t] = tuple(dict.fromkeys(roots))
-                p.labels[t] = rts[p.falls[t][0]].label.lower()
+                p.labels[t] = schema.mid_sentence(rts[p.falls[t][0]].label)
                 p.access[t] = {"path": f["path"]}
     grew = True
     while grew:  # a record falls under its owner's scope (a part, or an owned record), to any depth

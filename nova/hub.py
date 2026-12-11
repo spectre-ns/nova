@@ -5304,7 +5304,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _label_of(self, rtype: str) -> str:
         rt = self.record_type_for_reading(rtype)
-        return (rt.label if rt is not None else rtype).lower()
+        return schema.mid_sentence(rt.label if rt is not None else rtype)
 
     def _scope_label(self, rtype: str) -> str:
         """What the type's scope is called, in lower case (``project``): the label of the scope type its records
@@ -6204,7 +6204,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                           f"the same {self._label_of(owner.split('/', 1)[0])}: {self.title(target)} is not")
 
     def _labels(self, types: list[str]) -> list[str]:
-        return [(self.record_type(t).label.lower() if self.record_type(t) else t) for t in types]
+        return [(schema.mid_sentence(self.record_type(t).label) if self.record_type(t) else t) for t in types]
 
     def linked(self, member: dict, ref: str) -> list[dict]:
         """Records that point at this one, that the member may read and reach: (rel, ref). One out of their reach
@@ -7088,7 +7088,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 labels = " and ".join(rt.field(n)["label"] for n in key)
                 shown = ", ".join(v["reference"] if isinstance(v, dict) and "reference" in v else str(v)
                                   for v in values)
-                kind = (self.record_type(self._unique_home(rt, key)) or rt).label.lower()
+                kind = schema.mid_sentence((self.record_type(self._unique_home(rt, key)) or rt).label)
                 ref = f"{other.get('resourceType', rt.id)}/{other.get('id')}"
                 if self._out_of_writers_reach(member, ref):
                     problems.append(f"{labels}: {shown} is already taken")  # what it is taken by, they may not see
@@ -8511,7 +8511,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"the {schema.mid_sentence(rt.label)} it was dropped under has no place in the order yet, so there is "
                           f"nowhere to put it after that one: drop it at the top, or reload the list")
         if low is not None and high is not None and low >= high:
-            raise Invalid(f"the two {rt.plural.lower()} it was dropped between are no longer in that order (someone "
+            raise Invalid(f"the two {schema.mid_sentence(rt.plural)} it was dropped between are no longer in that order (someone "
                           f"placed them since this list was drawn): reload the list and drop it again")
         here = schema.first(rec, rf["path"])
         between_them = isinstance(here, str) and ranks.valid(here) and (low is None or here > low) \
@@ -8521,7 +8521,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             try:
                 after_rec = schema.put(after_rec, rf["path"], ranks.between(low or "", high))
             except ValueError:
-                raise Invalid(f"there is no room left in the order between those two {rt.plural.lower()} (their "
+                raise Invalid(f"there is no room left in the order between those two {schema.mid_sentence(rt.plural)} (their "
                               f"places were split too many times): move one of them first") from None
         if sf is not None and to != schema.ref_of(schema.first(rec, sf["path"])):
             after_rec = schema.put(after_rec, sf["path"], {"reference": to} if to else None)
@@ -9002,7 +9002,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rec = self.records.read(*owner.split("/", 1))
         st = schema.first(rec, ort.lifecycle["path"]) if rec else None
         if schema.sealed(ort, st) or (st in ort.lifecycle.get("locked", []) and not self._by_workflow(member, run_id)):
-            raise Invalid(f"{self.key_of(owner) or owner} is {ort.state_label(st).lower()}: its {rt.plural.lower()} "
+            raise Invalid(f"{self.key_of(owner) or owner} is {ort.state_label(st).lower()}: its {schema.mid_sentence(rt.plural)} "
                           f"are not added or changed while it is")
 
     def _governed(self, rt, rec: dict) -> bool:
@@ -9068,7 +9068,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if not (was or now) or getattr(self, "_upgrading", False):
             return
         ran = self._run_record(run_id)
-        plural = rt.plural.lower() if rt.plural else schema.mid_sentence(rt.label) + "s"
+        plural = schema.mid_sentence(rt.plural) if rt.plural else schema.mid_sentence(rt.label) + "s"
         changed_state = bool(rt.lifecycle and before is not None
                              and schema.first(before, rt.lifecycle["path"]) != schema.first(after, rt.lifecycle["path"]))
         for pkg in dict.fromkeys(p for p in (was, now) if p):
@@ -9198,7 +9198,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 crt = self.record_type_for_reading(c.split("/", 1)[0])
                 if crt is not None and self.may_read(member, crt.id):
                     plural[crt.id] = plural.get(crt.id, 0) + 1
-            held = [f"{n} {self.record_type(t).plural.lower() if n != 1 else schema.mid_sentence(self.record_type(t).label)}"
+            held = [f"{n} {schema.mid_sentence(self.record_type(t).plural) if n != 1 else schema.mid_sentence(self.record_type(t).label)}"
                     for t, n in plural.items()]
             out = [f"Holds {_and(held)}" if held else "Holds nothing yet"]
             meaning = rt.package["signed"]
@@ -10405,8 +10405,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rt = self.record_type(t) if t else None
         if before and not now and rt is not None and (rt.workflow or {}).get("id") != wf.id:
             raise Invalid(f"approve the {rt.label} record type first", [
-                f"this version of {wf.title} no longer starts itself on {rt.plural.lower()}; the {rt.label} record "
-                f"type in force does not name it yet, so new {rt.plural.lower()} would start nothing"])
+                f"this version of {wf.title} no longer starts itself on {schema.mid_sentence(rt.plural)}; the {rt.label} record "
+                f"type in force does not name it yet, so new {schema.mid_sentence(rt.plural)} would start nothing"])
 
     def withdraw_workflow(self, actor: dict, wid: str, version: int, reason: str = "") -> None:
         self._withdraw("workflow", actor, wid, version, reason)

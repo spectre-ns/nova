@@ -306,7 +306,7 @@ class RecordPages:
         if not rt or rt.abstract or rtype in hub.member_types():
             raise NotFound(f"there is no record type {rtype} to import")
         if not self.may_import(me, rtype):
-            raise Denied(f"{me['name']} may not import {rt.plural.lower()}")
+            raise Denied(f"{me['name']} may not import {schema.mid_sentence(rt.plural)}")
         text = importer.template(rt) if mapping is None else mapping
         body = (f'<div data-modal-body>{flash}<form method="post" action="/records/{e(rtype)}/import" '
                 f'enctype="multipart/form-data" class="card stack" id="import">'
@@ -1809,7 +1809,7 @@ class RecordPages:
         if not rt:
             raise Invalid(f"there is no record type {rtype}")
         if not hub.may_read(me, rtype):
-            raise Denied(f"{me['name']} may not read {rt.plural.lower()}")
+            raise Denied(f"{me['name']} may not read {schema.mid_sentence(rt.plural)}")
         q = req["query"].get("q", "").lower()
         from .server import SHOWN
         linked = req["query"].get("linked", "")
@@ -2145,7 +2145,7 @@ class RecordPages:
         if not rt or rtype in hub.member_types():
             raise Invalid(f"there is no record type {rtype}")
         if not hub.may_write(me, rtype):
-            raise Denied(f"{me['name']} may not add {rt.plural.lower()}")
+            raise Denied(f"{me['name']} may not add {schema.mid_sentence(rt.plural)}")
         lc = rt.lifecycle
         q = req["query"]
         kinds = [t for t in hub.concrete([rtype]) if self._may_create(me, t)]
@@ -2626,6 +2626,24 @@ class RecordPages:
         words = rt.state_label(st) if rt is not None else schema.state_words(st)
         status = rt.status_label(st) if isinstance(rt, schema.RecordType) else words
         return f'<span class="loz {tone}">{e(status if status == words else f"{status} · {words}")}</span>'
+
+    @staticmethod
+    def _a_label(rt) -> str:
+        """"A controlled document" / "An SOP": the type's label with its article, at the start of a sentence (the label
+        keeps an acronym's capitals and is otherwise lower case)."""
+        said = a_an(schema.mid_sentence(rt.label))
+        return said[:1].upper() + said[1:]
+
+    @staticmethod
+    def _state_in_text(st, rt=None) -> str:
+        """A state in running text (never the lozenge, which is its own mark): its label in lower case, keeping an
+        acronym as written ("in review", "in QA review"); where the kind's workflow words it differently, as the
+        lozenge does ("in review · management review")."""
+        if st is None:
+            return ""
+        words = rt.state_label(st) if rt is not None else schema.state_words(st)
+        status = rt.status_label(st) if isinstance(rt, schema.RecordType) else words
+        return schema.mid_sentence(status if status == words else f"{status} · {words}")
 
     @staticmethod
     def _group_words(rt, w, k) -> str:
@@ -3253,8 +3271,10 @@ class RecordPages:
         they may take), so they are shown what a draft changes as those who write it are (``Hub.holds_work_on``)."""
         return self.hub.holds_work_on(me, ref)
 
-    def _draft_changes(self, rt, rec: dict, used: dict, unseen) -> str:
-        """The fields the draft changes from the revision in force, as table rows: the old value, then the new."""
+    def _draft_changes(self, rt, rec: dict, used: dict, unseen, values=()) -> str:
+        """The fields the draft changes from the revision in force, as table rows: the old value, then the new. A
+        change whose new value is the one a row above already shows (``values`` of those rows) is not said
+        again: the revision's own summary and the reason it was opened often read the same."""
         lc, rows = rt.lifecycle, ""
         for f in rt.fields:
             if (f["name"] in ("change_summary", "returned_because", "keeper") or f in unseen or f["type"] == "attachment"
@@ -3263,7 +3283,7 @@ class RecordPages:
             had, has = self._has_value(f, used), self._has_value(f, rec)
             was = schema.get(used, schema.locate(used, f["path"], f.get("with")))
             now = schema.get(rec, schema.locate(rec, f["path"], f.get("with")))
-            if (not had and not has) or was == now:
+            if (not had and not has) or was == now or (has and now in values):
                 continue
             old = self._value_html(f, used) if had else '<span class="muted">nothing</span>'
             new = self._value_html(f, rec) if has else '<span class="muted">nothing</span>'
@@ -3278,9 +3298,11 @@ class RecordPages:
         revision in force above (``Hub.read_file``). ``changes`` (they write it, or have work on it, as the approver
         at its review has): the fields the draft changes from ``used`` (the revision in force), old value then new."""
         hub, lc = self.hub, rt.lifecycle
-        rows = "".join(self._kv_row(f, rec) for f in rt.fields if f["name"] in ("change_summary", "returned_because", "keeper")
-                       and f not in unseen and self._has_value(f, rec))
-        rows += self._draft_changes(rt, rec, used, unseen) if changes and used else ""
+        shown = [f for f in rt.fields if f["name"] in ("change_summary", "returned_because", "keeper")
+                 and f not in unseen and self._has_value(f, rec)]
+        rows = "".join(self._kv_row(f, rec) for f in shown)
+        values = [schema.get(rec, schema.locate(rec, f["path"], f.get("with"))) for f in shown]  # what is said above: once
+        rows += self._draft_changes(rt, rec, used, unseen, values) if changes and used else ""
         note = ("" if writes else f'<p class="muted">Until it is {e(lc["in_use"])}, everyone works from the '
                                   f'{e(lc["in_use"])} revision above.</p>')
         file = self.files_html(me, rt, rec, ref, unseen) if writes else ""
@@ -3292,14 +3314,16 @@ class RecordPages:
     OFFICE_VIEWED = {"docx", "xlsx", "pptx", "odt", "ods", "odp",
                      "dotx", "xltx", "potx", "ott", "ots", "otp"}  # an office file (templates too) shown in the page when Collabora is set up
 
-    def files_html(self, me, rt, rec: dict, ref: str, unseen=(), *, waiting: str | None = None) -> str:
+    def files_html(self, me, rt, rec: dict, ref: str, unseen=(), *, waiting: str | None = None,
+                   attach_below: bool = False) -> str:
         """The record's files, shown in its page: a PDF in a frame (the file's own address, which serves a PDF inline),
         an image as an image, an office file in Collabora's frame (the one the person may edit when they may edit
         it, else a read only one; when Collabora is set up, else a box with its name, its size and a link to download
         it, saying the live view comes with Collabora), any other file as such a box. Each file once. Nothing for a
         record that holds none, unless ``waiting`` is given (a sentence on who it waits for, "" for none: the record
         page gives none, as its workflow strip says who it waits for once): then a box in place of its main file (the
-        first of its attachment fields) says it is not here yet."""
+        first of its attachment fields) says it is not here yet, and where the person attaches it (``attach_below``: the
+        Attach form is under the page's Details tab, which is the only place a file is attached from)."""
         out = []
         main = None
         for f in rt.fields:
@@ -3312,7 +3336,8 @@ class RecordPages:
                         out.append(self._file_slot(rec, a))
         if not out and waiting is not None and main is not None:
             who = (f'<p>{waiting}</p>' if waiting else
-                   '<p class="muted">Whoever may edit it attaches the file from Edit.</p>' if self._may_write_rec(me, rt, rec)
+                   '<p class="muted">Whoever may edit it attaches the file with Attach, on the Details tab below.</p>'
+                   if attach_below and self._may_write_rec(me, rt, rec)
                    else '<p class="muted">Nobody has attached it yet.</p>')
             out.append(f'<figure class="rec-file rec-file-box rec-file-wait"><p><b>{e(main["label"])}</b></p>'
                        f'<p class="muted">It is not here yet.</p>{who}</figure>')
@@ -3512,16 +3537,16 @@ class RecordPages:
             reverse = (f' <a class="btn secondary" href="/records/{e(rtype)}/new?{e(rt.reverses["field"])}='
                        f'{e(urllib.parse.quote(ref, safe=""))}" data-modal>Reverse it</a>'
                        if rt.reverses and rt.is_final(st) and self._may_create(me, rtype) else "")
-            notes.append(f'<div class="flash info"><p>{e(a_an(rt.label)[0].upper() + a_an(rt.label)[1:])} that is '
-                         f'<b>{e(rt.status_label(st))}</b> is '
+            notes.append(f'<div class="flash info"><p>{e(self._a_label(rt))} that is '
+                         f'<b>{e(schema.mid_sentence(rt.status_label(st)))}</b> is '
                          + ("final: nothing changes it." + (" A record that reverses it corrects it." if rt.reverses
                                                             else "")
                             if rt.is_final(st) else "closing a period: a signed move reopens it.")
                          + f'{reverse}</p></div>')
         elif locked and not editing:  # what really changes it: a move that reopens it, not one that only moves it on
             how = schema.reopened_words(rt, st)
-            notes.append(f'<div class="flash info"><p>{e(a_an(rt.label)[0].upper() + a_an(rt.label)[1:])} that is '
-                         f'<b>{e(rt.status_label(st))}</b> is not edited. {e(how)}</p></div>')  # the status's words
+            notes.append(f'<div class="flash info"><p>{e(self._a_label(rt))} that is '
+                         f'<b>{e(schema.mid_sentence(rt.status_label(st)))}</b> is not edited. {e(how)}</p></div>')  # the status's words
         stopped = hub.modules_not_running()
         owning = hub._owner_of("type", rtype) if stopped else None
         if owning in stopped:  # the module this kind of record comes from does not run: its work and actions are stopped
@@ -3680,7 +3705,7 @@ class RecordPages:
                 content.append(f'<details class="in-force-file"><summary>The {e(lc["in_use"])} revision, in force now'
                                f'</summary>{in_force_file}</details>')
         else:
-            content.append(self.files_html(me, rt, face, ref, unseen, waiting=waiting))
+            content.append(self.files_html(me, rt, face, ref, unseen, waiting=waiting, attach_below=bool(attach)))
             if used and not editing:  # the revision being written, beside the one in force
                 content.append(self._draft_beside(me, rt, rec, ref, st, unseen, beside, drafted, used["data"], drafted))
         if lead:
@@ -4352,7 +4377,7 @@ class RecordPages:
         part = self.owner_crumbs(me, rt, rec)  # a part (a visit) sits under its owner (the client)
         crumbs = ([*part[:-1], (self.record_href(ref), hub.short_title(rec))] if part else
                   [*self.location_crumbs(me, rt, ref), (self.record_href(ref), hub.short_title(rec))])
-        here = self._state_loz(screen["state"], rt)
+        here = e(self._state_in_text(screen["state"], rt))
         if m is None:
             no = next((x for x in screen["may_not"] if x["to"] == to), None)
             if no is None:
@@ -4408,7 +4433,7 @@ class RecordPages:
         said = self.move_confirm(rt, t, rec) if t else ""  # what follows the move, as the type says it
         does = (f'<p class="muted">This is the step “{e(m["does"])}”.</p>' if m.get("does") else "")
         body = (f'<div data-modal-body>{err}<p>{e(hub.short_title(rec))}: from {here} to '
-                f'{self._state_loz(to, rt)}.</p>{does}'
+                f'{e(self._state_in_text(to, rt))}.</p>{does}'
                 + (f'<p class="move-follows">{e(said)}</p>' if said else "") +
                 f'<form method="post" action="{url}/move" class="card stack">'
                 f'<input type="hidden" name="to" value="{e(to)}"><input type="hidden" name="_version" '
