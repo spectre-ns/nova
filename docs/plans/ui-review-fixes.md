@@ -719,7 +719,7 @@ The lead keeps this table: one row per item, filled in as each one is merged.
 | 1.3 | not started | | |
 | 1.4 | not started | | |
 | 1.5 | not started | | |
-| 1.6 | not started | | |
+| 1.6 | done | ui-tree | tree roles, dot, counted noun, Locked once |
 | 2.1 | not started | | |
 | 2.2 | not started | | |
 | 2.3 | not started | | |
