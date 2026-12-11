@@ -413,8 +413,8 @@ def test_a_documents_edit_form_moves_it_only_within_its_own_space_and_names_each
     for name in ("owned_by",):
         got = options(name)
         assert f"DocumentFolder/{away['id']}" not in got and oref not in got, (name, got)   # nothing of another space
-        assert got[f"DocumentFolder/{here['id']}"] == f"SBIR documents › Reviews ({key(here)})", got
-        assert got[f"DocumentFolder/{deeper['id']}"] == f"SBIR documents › Reviews › June ({key(deeper)})", got
+        assert got[f"DocumentFolder/{here['id']}"] == f"Reviews ({key(here)}), in SBIR documents", got
+        assert got[f"DocumentFolder/{deeper['id']}"] == f"June ({key(deeper)}), in SBIR documents › Reviews", got
     assert mref in options("owned_by")   # kept at the top of its own space, still offered
 
 

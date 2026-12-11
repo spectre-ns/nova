@@ -68,3 +68,18 @@ def test_a_condition_over_the_records_a_step_goes_through_is_said_in_the_words_o
     other = SimpleNamespace(id="check", title="Check", fields=[], for_each=None)
     assert "each" not in cond_words(SimpleNamespace(record="InspectionReport", inputs=[], steps=[other], shape=None),
                                     "each_record.review == 'closed'", hub.record_type, other)
+
+
+def test_an_agents_written_output_reads_as_formatted_text_not_a_run_of_marks(firm, web):
+    """An event whose output is written text (a heading, a list, a table, a script tag) is shown as that text,
+    formatted by the app's safe renderer and one field to a line (F14, 2026-12-11), not flattened into one run."""
+    lee = M(firm, "lee")
+    body = ("## Technical objectives\n\n- first aim\n- second aim\n\n| topic | fit |\n| --- | --- |\n| A | weak |\n\n"
+            "<script>alert(1)</script>")
+    ev = firm.track.append(lee, "outing.noted", data={"output": {"title": "Application", "body": body}})
+    page = call(web, "GET", "/track", token(firm, "lee"))[1]
+    row = page.split(f'<a href="/track/{ev}">', 1)[1].split('<a href="/track/', 1)[0].split("<details>", 1)[0]
+    assert '<ul class="plain ev-fields">' in row and 'class="ev-text"' in row
+    assert re.search(r"<h\d[^>]*>Technical objectives</h\d>", row)
+    assert "<li>first aim</li>" in row and "<table" in row and "weak</td>" in row
+    assert "<script>" not in row and "| --- |" not in row and "## " not in row

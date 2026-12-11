@@ -203,3 +203,14 @@ def test_a_choice_default_must_be_one_of_the_choices_and_the_state_field_takes_n
     with pytest.raises(DefinitionError) as exc:
         schema.parse(remarks.dumps(state))
     assert any("takes no default" in p for p in exc.value.problems)
+
+
+def test_each_field_of_the_form_is_summarised_by_its_kind_of_value_in_words_not_its_type_id(hub, server):
+    """The summary line of a field in the type form (F11, 2026-12-11): "Short text · required", never "string"."""
+    rana = _modules(hub, server)
+    _in_force(hub, JOB)
+    page = call(server, "GET", "/define/types/Job/edit", rana)[1]
+    gists = re.findall(r'<span class="muted">([^<]*)</span></summary>', page)
+    assert len(gists) >= 5, gists
+    kinds = {g.split(" · ")[0] for g in gists}
+    assert "Short text" in kinds and not kinds & {"string", "text", "markdown", "decimal", "boolean", "choice", "reference", "member"}, kinds

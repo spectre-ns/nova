@@ -42,7 +42,7 @@ def test_a_documents_form_asks_one_location_and_not_in_folder_and_kept_in(dms, s
     assert '<select name="owned_by"' in html and '<select name="parent"' not in html
     got = options(html, "owned_by")
     assert ref(inner) in got and ref(where) in got
-    assert got[ref(inner)].startswith("Manual › ")   # a folder is shown by its path
+    assert got[ref(inner)].startswith("Procedures (DFOLD-") and got[ref(inner)].endswith(", in Manual")   # a folder: itself first, then its path
 
 
 def test_moving_a_document_by_its_location_moves_its_parent_with_it(dms, server):
@@ -323,3 +323,22 @@ def test_a_location_picker_costs_a_fixed_number_of_reads_however_many_places_the
     (few, n_few), (many, n_many) = reads(2), reads(12)
     # nothing is read for each place or each ancestor; when it is, say which reads the second asking made that the first did not
     assert n_many > n_few + 20 and many == few, (few, many, dict(calls[1] - calls[0]), dict(calls[0] - calls[1]))
+
+
+def test_a_location_choice_begins_with_what_tells_it_apart_and_keeps_its_path_as_title(dms, server):
+    """A narrow select box cuts the end of a choice off: so a choice begins with its own title and key, the places
+    above it come after (", in ..."), and the whole path stays as the option's title (F15, 2026-12-11)."""
+    h = dms
+    rana = token(h, "rana")
+    where = space(h, "Manual")
+    mid = folder(h, "rana", "December 2026", where)
+    inner = folder(h, "rana", "Submissions", mid)
+    d = doc(h, "rana", "Hand washing", inner)
+    code, html = call(server, "GET", f"/records/Document/{d['id']}?edit=1", rana)
+    assert code == 200
+    sel = html.split('<select name="owned_by"', 1)[1].split("</select>", 1)[0]
+    row = re.search(rf'<option value="{re.escape(ref(inner))}"[^>]*>', sel).group(0)
+    shown = re.search(rf'<option value="{re.escape(ref(inner))}"[^>]*>([^<]*)</option>', sel).group(1)
+    assert re.fullmatch(r"Submissions \(DFOLD-\d+\), in Manual › December 2026", shown), shown
+    assert shown.startswith("Submissions") and len(shown.split(",")[0]) < 30   # the part that tells it apart is first
+    assert re.search(r'title="Manual › December 2026 › Submissions \(DFOLD-\d+\)"', row), row   # the whole path stays

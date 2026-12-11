@@ -304,9 +304,10 @@ def test_an_agent_s_output_on_its_page_is_said_without_markdown_marks(firm):  # 
     batch = proposed(firm)
     table, _first = _actions_of_ethan(firm, batch, {"tool": "sources_search",
                                                     "output": {"body": "## Technical objectives\n- first **bold** point\n- second"}})
-    line = re.search(r"<li><span class=\"muted\">Output:</span>(.*?)</li>", table, re.S).group(1)
-    assert "Technical objectives" in line and "first bold point" in line
-    assert "##" not in line and "**" not in line and "\n" not in line and "- first" not in line
+    line = re.search(r"<li><span class=\"muted\">Output:</span>(.*?)</ul></li>", table, re.S).group(1)
+    assert re.search(r"<h\d[^>]*>Technical objectives</h\d>", line)   # a heading, a list: formatted, not marks
+    assert "<li>first <strong>bold</strong> point</li>" in line and "<li>second</li>" in line
+    assert "##" not in line and "**" not in line and "- first" not in line
 
 
 def test_the_because_column_says_what_the_event_answered_in_words_and_links_it(firm):  # noqa: F811

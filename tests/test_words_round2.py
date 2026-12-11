@@ -45,9 +45,9 @@ def test_every_location_choice_reads_title_first_and_key_after(firm, web):
     html = call(web, "GET", "/records/Document/new", token(firm, "priya"))[1]
     sel = html.split('<select name="owned_by"', 1)[1].split("</select>", 1)[0]
     labels = re.findall(r'<option value="[^"]+"[^>]*>([^<]*)</option>', sel)
-    assert len(labels) >= 3 and any(" › Procedures (DFOLD-" in x for x in labels)
-    for label in labels:   # "Company documents (DSPACE-2)", "Company documents › Procedures (DFOLD-1)"
-        assert re.fullmatch(r"[^›]*[^›\s] (› [^›]*[^›\s] )*\([A-Z]+-\d+\)", label), label
+    assert len(labels) >= 3 and any(x.startswith("Procedures (DFOLD-") and x.endswith(", in Company documents") for x in labels)
+    for label in labels:   # "Company documents (DSPACE-2)", "Procedures (DFOLD-1), in Company documents"
+        assert re.fullmatch(r"[^›,]*[^›,\s] \([A-Z]+-\d+\)(, in [^›]*[^›\s]( › [^›]*[^›\s])*)?", label), label
         assert not re.match(r"[A-Z]+-\d+ ", label), label
 
 
