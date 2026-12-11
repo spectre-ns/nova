@@ -3380,7 +3380,7 @@ def test_the_words_on_screen_are_the_video_script_s_and_the_statuses_read_as_the
     assert stops("openteams-sbir-batch", ["pending", "drafting", "redrafting", "to-load", "under-review", "released"]) == [
         "Collecting topics", "Being reviewed", "Being redrafted", "Waiting for the export", "Assigning topics", "Released"]
     assert firm.record_type("SbirProposal").field("file")["label"] == "Application" and firm.record_type("SbirBatch").field("file")["label"] == "Summary and review"
-    assert firm.record_type("SbirBatch").field("keeper")["label"] == "Lead"
+    assert firm.record_type("SbirBatch").field("keeper")["label"] == "Owner"
 
 
 # ------------------------------------------------------------------------------- change control of the overlay's own work

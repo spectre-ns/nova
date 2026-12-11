@@ -131,9 +131,10 @@
     "requires_core": "1.38",
     "id": "dms",
     "name": "Document control",
-    "version": "44",
+    "version": "45",
     "replaces": ["dms-review"],
     "changes": [
+      "45: wording only, to the glossary: the person who answers for a document, a template or a package is its Owner (the field is still keeper); Released on (it was Effective from, In use from); Proposed for withdrawal (it was Proposed for retirement); Revision it was made from; Return to the owner. No stored data changes.",
       "44: a document's file takes only Word, Excel, PowerPoint, OpenDocument, PDF, text and picture files (``accept``, core 1.38), and a document cannot be sent for review while it holds no file. The file of the SBIR kinds (workbook, export) is held to its own kinds in the overlay. Needs core 1.38. No stored data changes.",
       "43: a step's broad source (type:Document) leaves out a document ticked as a template and what a template package holds, so an agent is not given a blank form as company knowledge; a source that names one (record:, tree:) still reads it: Document names pattern_field = template (core 1.37). No stored data changes.",
       "42: a revision a periodic review asks for starts its summary of what changed as the review's reason, not the words of the first issue it still held.",

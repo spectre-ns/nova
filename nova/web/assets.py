@@ -3030,8 +3030,8 @@ function editor(root, boot) {
     if (kind === "task" || kind === "gate") {
       const skills = Object.values(cat.skills).map((k) => [k.id, k.title]);
       put(el("fieldset", {}, el("legend", {}, "Who may do it"),
-        select("Risk", s, "risk", [["low", "low: an agent's work goes ahead"], ["medium", "medium: goes ahead, the sponsor is told"],
-          ["high", "high: held until the sponsor approves"]], {}),
+        select("Risk", s, "risk", [["low", "low: an agent's work goes ahead"], ["medium", "medium: goes ahead, the owner is told"],
+          ["high", "high: held until the owner approves"]], {}),
         blk ? null : select("Agent skill", s, "skill", skills, { blank: "none: people only", help: "an agent can take the work only with a skill it has" }),
         kind === "task" ? bool("People only, never an agent", s, "persons_only", { rebuild: false }) : null,
         checks("Not by whoever did", s, "not_by", others.map((o) => [o.id, stepTitle(o)]).concat([["run", "started this work"], ["record.editors", "wrote or changed its record"]]), { none: "no other work" })));

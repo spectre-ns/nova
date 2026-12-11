@@ -111,7 +111,7 @@ def test_the_app_routes_no_subject_pages_and_the_sidebar_shows_none(firm):
         # the create page of an agency, and the list, are the ones every record has
         assert get("/records/Agency")[0] == 200
         code, page, _ = get("/records/Agency/new")
-        assert code == 200 and "Responsible member" in page
+        assert code == 200 and "Owner" in page
     finally:
         httpd.shutdown()
 

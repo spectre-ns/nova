@@ -63,7 +63,7 @@
     {
       "remark": "name: the one who holds the package; what is made in it is kept by them (no keeper of its own to chase)",
       "name": "keeper",
-      "label": "Keeper",
+      "label": "Owner",
       "type": "member",
       "help": "who holds the package and keeps the documents in it: the one who prepares them and sends them for review"
     },
@@ -112,7 +112,7 @@
         "proposal's SME writes the package as that record's task), so its keeper is given no task of its own, until it is returned to them"
       ],
       "name": "no_task",
-      "label": "No task for its keeper",
+      "label": "No task for its owner",
       "type": "boolean",
       "by": "workflow",
       "show": false
