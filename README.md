@@ -8,9 +8,9 @@ through change control.
 The core knows nothing about any one line of work. Nova is built in layers, each written on the one before:
 
 - the **core** (`nova/`): record types, workflows, the track and change control;
-- **modules** (`modules/`): a domain or a capability, such as the CRM, project management or document
+- **modules** (`modules/`): a domain or a capability, such as document
   control, each installable on its own;
-- **connectors** (`connectors/`): what comes from outside Nova, such as GitHub, attached by an overlay;
+- **connectors** (`connectors/`): what comes from outside Nova, attached by an overlay (none ships today);
 - the **base organization** (`base/`): the settings, roles, views and skills every organization starts from;
 - an **overlay** on the base: one organization, with its own name, people, agents and settings, that requires the modules it
   runs. `overlays/` holds examples; a real overlay lives in its own repository.
@@ -51,8 +51,8 @@ nova verify               # check the track's hash chain and signatures
 
 `NOVA_DATABASE` is the MongoDB URI (by default
 `mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true`), and `deploy/docker-compose.yml` runs Nova and
-its MongoDB together. **[docs/getting-started.md](docs/getting-started.md)** walks through each step, the other demo
-organizations, giving an agent a real model, and running it for real.
+its MongoDB together. **[docs/getting-started.md](docs/getting-started.md)** walks through each step, a second
+organization, giving an agent a real model, and running it for real.
 
 The sign-in page lists the demo's members. Sign in as **Rana** or **Dr. Amara Okafor**, its two policy owners, to
 change settings and to approve each other's changes; as Dr. Amara to edit and sign what an agent drafted; or as
@@ -109,20 +109,16 @@ An overlay is a few lines:
 {
   "remark": "northside/pack.json, in your own repository (overlays/ here holds examples)",
   "base": "base",
-  "requires": ["correspondence>=1", "dms>=15", "crm>=14"],
+  "requires": ["dms>=15"],
   "organization": {
     "id": "northside",
     "name": "Northside",
     "timezone": "America/Toronto"
-  },
-  "subjects": [
-    {"type": "Client"}
-  ]
+  }
 }
 ```
 
 `base` is the base organization every overlay starts from. `requires` is the modules it runs (id and least version).
-A subject's `type` is one the crm module brings.
 
 ```sh
 nova init --overlay northside --demo
@@ -464,169 +460,13 @@ policy owner reviews a module's code and another installs it (`nova module revie
     is overdue and the document's owner is told. A revision replaced, or a document made obsolete, before someone
     read it withdraws their record, and they are asked to read the new revision. Someone given a role later is asked
     the next morning. The Training view shows what is still to read, by person, by document and by role.
-- **qms**, quality: corrective and preventive actions that send the documents they change back for review. It needs
-  dms.
-  - **Internal audits:** an audit is planned against controlled documents, carried out by its lead auditor and
-    reported with its findings, each graded. The lead auditor signs the report, and the auditee never does. Closing
-    it opens a CAPA for each major or minor nonconformity, raised from the audit, and can plan the next one.
-  - **Management reviews:** a review counts the CAPAs and audits of its period, whichever the organization has, and any
-    other records the organization names in its overlay (`review_figures` under `"organization"` `"qms"`: a type and the topic it goes
-    under, and if wanted its words, the date field that puts a record in the period, and the choice fields to count
-    by), such as the complaints received and the reports filed with a regulator. Its inputs and its outputs (each
-    decision with its owner and due date) are written on it, and top management signs to approve them, or sends it
-    back.
-- **plm**, product lifecycle: change control over the parts the organization makes, assembles or supplies, and the
-  requirements they meet. The item is inventory's part, with its bill of materials and the controlled documents that
-  specify it. It needs inventory, qms and dms.
-  - **Requirements:** one thing a product (a part), or any other record, must do or be. A requirement derives from
-    another (a need, then what the product must do to meet it), so they form a tree. Each names what satisfies it
-    (parts and documents), how it is verified (test, inspection, analysis or demonstration) and its acceptance
-    criteria. `plm-requirement` walks it from draft to in review. A change board member who did not write or edit it
-    signs the approval, or returns it to its author with why. Approved, it is locked at its revision and changes only
-    under a change order.
-  - **Verifications:** one run that shows whether requirements are met. It names its requirements, the protocol it is
-    run to (a document, or its own steps), what this run must show, and who runs it. `plm-verification` gives the run
-    to that person, who records the result (pass, fail, or pass with a deviation), what was found and the evidence.
-    A verification engineer who did not run it reviews and signs it. Passed, the approved requirements it verifies
-    are verified; failed, those it had verified are approved (unverified) again, and what to do about it is raised on
-    its own. The Requirements view lists them by status, traces each one to where it comes from, what satisfies it
-    and whether it is verified, and shows the verifications open and their sign-offs.
-  - **A type checks its requirements:** a move's check reads the records that point at it
-    (`linked.<type>.<field>`), so a project or a part can wait for its requirements:
-    `must = "count(linked.Requirement.of.*, it.record.status != 'verified' and it.record.status != 'obsolete') == 0"`
-    (a part's are `linked.Requirement.product`).
-  - **Change orders:** the change board signs to approve one, and its author never does. Each part it names is then
-    held in draft (`held_by`): stock and builds keep using the revision last released, and the part is not approved
-    on its own. Each requirement it names is held in draft the same way, and approved again at its next revision by
-    the release, which clears the verification that ended on the revision before (the trace names none until the new
-    revision is verified again; one still under way is kept). One change at a time holds a part: when one it names is
-    held by another change, or is in its own review, the approval is refused and the change goes back to its author
-    with why. Each document it names opens for revision and goes through document control again. A product owner
-    signs the release, which puts the parts back in use at their next revision: not the board member who approved it, nor anyone who revised a part or requirement it
-    names since that one was last in use. Cancelled, a change lets go of its parts as they were before it held them (edits made
-    under it stay in each part's history). A part dropped from the change before it is approved again is let go the
-    same way. Documents opened by an earlier pass are not opened again.
-  - **CAPAs:** a change order may answer a CAPA, which then lists it on its Linked tab.
-  - **From version 6:** the Product type is gone (a product's number, family, parts and specifications are a part's
-    code, category, bill of materials and specifications). Products are not carried over. Upgrade inventory to 6
-    first (plm 6 requires it), then remove plm and install it again: an upgrade that would remove a type that still
-    has records, or a workflow with work under way, is refused.
-  - **From version 7:** requirements and verifications are added. An upgrade from 6 keeps its change orders and their
-    work as they are.
-- **github** (a connector, `connectors/github`, attached by an overlay with `connectors = ["github"]`): the pull requests of a project's repositories, read from GitHub by polling with tokens held in the server's
-  environment. Each is linked to the stories it names, and a story follows its review and merge: it is finished when no pull
-  request for it is open and at least one is merged. A member can send a comment to a pull request, and a repository may opt
-  in to a review by an agent, posted as one comment, checked twice and with a token of its own; Nova never approves or
-  merges. A stand-in for GitHub serves demos. See [docs/github.md](docs/github.md). It needs project-management.
-- **crm**, relationships: organisations and contacts outside the organization, their interactions, follow-ups and
-  enquiries, with consent to commercial messages (CASL). Business data only. It installs alone.
-  - **Enquiries come in** by hand, through the portal's enquiry form (offered once the organization gives its portal's
-    member `enquiry-intake`; see [docs/portal.md](docs/portal.md)), or from the organization's website
-    (`POST /api/events` with `{"type": "crm.enquiry", "data": {...}}`, by a service member holding `enquiry-intake`).
-    Each has who asked, how to reach them, what they asked, when, and their consent.
-  - **An agent reads each one** (`crm-enquiry-read`): what kind it is, which of the organization's services it is about
-    (`services` under `"organization"` `"crm"`), how urgent, whether it looks like spam (with why), whom on file it matches, and a
-    draft reply. It only suggests. Its guard refuses a draft that promises a price, a date or an outcome, or says
-    anything was sent or closed.
-  - **A person works it:** they name its owner, send the reply through the outbox, qualify it, and mark it won or
-    lost. A reply to someone who may not be written to is refused there and the enquiry is Not sent, for its owner to
-    answer another way. The agent makes none of these moves.
-  - **Won opens the work** the organization sets up as `won` under `"organization"` `"crm"` (for example the client and
-    the engagement for the service asked about), each record starting its own workflow, and Became points at it. A
-    organization that sets nothing up picks Became by hand.
-
-- **project-management**: issue tracking, as in Jira: projects, and issues that go from To do to Done on their own page. It
-  needs only the core, and no one trade is assumed. An epic may name what it was planned from (a page, a released document, any record) and starts in Drafting stories, its stories drafted from that record for the lead to review. See [docs/project-management.md](docs/project-management.md).
-  - **Keys:** a project's code starts its issues' keys (`WEB-12`; the project coded `OPS` has `OPS-1`), counted for
-    each project. `/WEB-12`, the search box, `[[WEB-12]]` and the API find it. An issue moved to another project is
-    keyed anew and its old key still finds it.
-  - **Kinds:** epic, story, bug, task and subtask under one abstract issue; each issue has one owner: an epic, a bug and a task are a project's, a story an epic's and a subtask a story's. An issue has a priority, an assignee, labels, a component, a release, a due
-    date, story points and an estimate in hours (exact, to the hundredth), and links to any record (blocks, relates
-    to, duplicates).
-  - **A workflow each project picks:** `project-management-simple` (To do, In progress, Done, Won't do), or `project-management-review`,
-    which adds In review, done by someone other than whoever did the work. The work in a state goes to the assignee,
-    named in the answer that moves the issue on (only a project member can be picked); a state with nobody picked yet
-    waits for anyone who holds the role. A project that switches workflow moves the issues it holds on to the new
-    one, from where each is.
-  - **Releases:** one is released only when every issue that names it is done or won't do, and the project lead signs
-    it. **Work logs** are part of an issue and add their hours to it. **A daily sweep** marks an open issue past its
-    due date.
-  - **Sprints and the backlog:** a sprint is started and completed by the project lead (one active at a time);
-    completing it moves the unfinished issues on. The backlog is a project's open issues in the order people give them
-    by dragging, in a section for each sprint; a sprint has a board with a row for each assignee and a burndown.
-  - **Epics:** an epic walks a workflow of its own: Drafting stories (an agent drafts them, from the page it was planned
-    from where it has one, one for each stage the page lays out, at most 20), Reviewing stories (the lead keeps, changes,
-    drops or adds rows, then makes the stories, which starts the epic; one with nothing to work on is refused), In
-    progress, then Done by itself once everything under it is complete. Its page counts and charts everything under it at
-    every level with its story points; closing one by hand with something open under it is refused.
-  - **Agents:** triage a new issue, break an epic into stories, draft a release's notes and a sprint's summary: each
-    for a person to accept. An agent may be an issue's assignee and do the work in progress; In review is always a
-    person's.
-  - **Finding and following:** boards have quick filters; the reporter and the assignee follow an issue; a roadmap
-    draws epics, sprints and releases over time.
-  - **Who:** everyone reads; a project member raises and works issues and logs hours; a project lead also keeps
-    projects, sprints, components and releases.
-
-- **inventory** (after InvenTree): parts and their bills of materials, the lots that hold them (stock items, with
-  lot, serial and expiry), the storage locations they are kept in (a tree: site, room, cupboard or fridge), and the
-  ledger of stock moves and builds. It installs alone.
-  - **The ledger:** a lot changes only when a stock move or a build posts, and nobody writes a lot by hand. The move
-    or build keeps each lot it changed, before and after, so a lot's quantity is always the sum of what posted.
-  - **Bills of materials:** a part's bill lists the parts that go into one and how many (with designators and a
-    note). It is approved with the part, and the part's page shows it indented, every level down, with "Used in"
-    every level up. A bill that would lead back to its own part, at any depth, is refused.
-  - **Builds:** a build makes an assembly's lot or serials from component stock, as one posting. It uses the bill
-    last approved and copies it onto the build. The lots it names (and, per row, the serial each goes into) are used
-    as named; the rest comes from the lots that expire first. Short of anything, it is refused with every part it is
-    short of. Builds are signed as moves are; when the policy inspects what comes into stock, the build is signed
-    before what it made is used.
-  - **Tracing:** each lot or serial a build makes knows the build and what went into it (`contains`). A component lot
-    shows every unit it went into ("Went into") and a unit everything in it ("Made from"), at every level. A lot split
-    from another is traced through the split, and the split keeps the build that made it. A serial that goes in is
-    `built-in`, and counts as gone. What a build makes expires no later than the first of the lots that went into it:
-    with no expiry given it takes that date, and a later one is refused. When a build makes several serials, a
-    component serial with no unit named would go into each of them. Under regulated (the policy's **exact
-    genealogy** switch) that is refused: name the unit for each, or build one at a time. At the other levels it is
-    allowed, and a recall over-includes and never misses. Each lot a build takes from has its count baseline lowered by
-    what it took, as an issue's is.
-  - **Check, sign, post:** submitting a move checks it first. One that is refused (more than is there, expired
-    stock, a location that only groups others) goes back to its author with the reason. A signature covers only the
-    stock it was checked against: if the lot changed in the meantime, the move goes back too.
-  - **Control levels:** a signed inventory policy sets how much is signed. With none signed, Nova runs at basic.
-    - **basic**: nothing is signed.
-    - **tracked**: adjustments, write-offs, returns, releases and counts beyond tolerance are
-      signed by an inventory manager other than the writer, or by the writer when the policy says so.
-    - **regulated**: always a second person; parts are approved before use, builds are signed (inspection),
-      and the first lot to expire is issued first.
-    - **Changing it:** a switch may be set stricter than its level, never looser. A change that loosens a control
-      the organization signs with a second person is signed by someone other than its author.
-  - **Holds:** a hold is free and immediate. Holding part of a lot splits off a child lot with the same lot number,
-    and only a release (signed, from tracked up) frees it.
-  - **Counts:** a count's tolerance is measured against the lot's last signed baseline, so small counts cannot
-    drain a lot unsigned.
-  - **Parts:** each code is unique. When the policy asks for part approval, someone with the stock quality role,
-    other than the writer, approves each revision.
-  - **Purchasing:** suppliers, the sources a part is bought from, and purchase orders. Under regulated, quality
-    approves a supplier for a scope, the parts listed and a date, and reviews it before that date lapses. An order is
-    approved by someone other than its author before it is placed. At basic and tracked a supplier is only listed and
-    an order is placed as written.
-  - **Receiving and inspection:** a goods receipt brings in one lot against an order line. Under regulated it is
-    checked against a placed line, a supplier approved in date, and what the line ordered. The lot then waits in
-    inspection until its required tests pass and quality, other than the receiver, releases or rejects it. Test
-    results are judged against their limits and voided, never edited.
-  - **Nonconformance (NC):** stock that does not conform is held at once for the nonconformance. Quality signs its
-    disposition (never whoever reported it): use as is under a written concession, rework (verified by someone other
-    than the reworker), return under an RMA, scrap, or not nonconforming. It closes with its corrective action linked
-    when one was opened. Under regulated, held stock leaves quarantine only this way, and a rejected receipt or
-    expired stock opens one.
-  - **Compliance:** [docs/inventory.md](docs/inventory.md) maps each control to its ISO 13485, 21 CFR 820 and Part 11
     clause, and says what the software does not satisfy alone.
 
-Each module, and the overlay, names its **shortcuts** (`"shortcuts": ["Part", "StockMove", "Build"]` in
+Each module, and the overlay, names its **shortcuts** (`"shortcuts": ["Document", "DocumentSpace"]` in
 `"module"`, or in `"organization"`). These are the record types people work in most, listed in the sidebar and first in
 Start work. An entry `"start:<workflow>"` puts that workflow on the top bar as a button.
 
-These core rules came with inventory, and any module can use them:
+These core rules are there for any module to use:
 
 - **Workflow-only fields:** a field with `by = "workflow"` is changed only by a workflow, never by a person, and forms
   leave it out.
@@ -642,7 +482,7 @@ These core rules came with inventory, and any module can use them:
   - **Older records:** on a change, the key is checked only if it changed. Two records that already shared a key
     before the type said unique can still be edited.
 
-Assemblies brought these, for any module. A bill of materials, a build's lots and a lot's contents are tables
+Any module can build assemblies. A bill of materials, a build's lots and a lot's contents are tables
 (`"type": "table"` with a `column` list on the field, as invoice lines are; see `nova/schema.py`):
 
 - **Times in a table's grid:** a date-and-time cell shows the minute; one sent back as it was keeps its seconds and
@@ -680,9 +520,9 @@ Document control and the other trees of pages rest on three core features that a
   - **Documents:** the dms module's Documents use it.
 - **Trees** (`parent = "<field>"` on a record type): breadcrumbs, the records under one, and the `tree` widget for
   views. A record never sits under itself. With `[navigator]` (`tops`, and lifecycle states to `hide`), a tree type
-  gets a second navigation column: document control's spaces and inventory's locations both use it.
+  gets a second navigation column: document control's spaces use it.
 - **Parts and links**: a record either is part of another or links to it.
-  - **Owner** (`owner = "Project"` or `owner = ["DocumentSpace", "DocumentFolder"]`, its own kind allowed for a tree): each record
+  - **Owner** (`owner = "Order"` or `owner = ["DocumentSpace", "DocumentFolder"]`, its own kind allowed for a tree): each record
     has exactly one owner, of a type the type names. The core adds the required reference field `owned_by`, refuses a
     record with no owner or with one of another type, and keeps the owner's records in the lists and the search as any
     others. The owner is the default source of `key = { from = "owner" }` (the code of the root of the chain: NOVA-42
@@ -793,7 +633,7 @@ servers (JSON-RPC 2.0, revision 2025-06-18 and later, negotiated at `initialize`
 |------------|-------|
 | `core`     | `list_inbox`, `read_item`, `claim_item`, `complete_item`, `release_item`, `find_by_key`, for agents `propose_decision`, and for people `ask_agent_again` |
 | `organization` | the overlay's own record types, workflows and views |
-| `<module>` | each installed module's (`/mcp/dms`, `/mcp/qms`, ...) |
+| `<module>` | each installed module's (`/mcp/dms`) |
 
 Tools are never written by hand. They are generated on every call from the approved, versioned definitions in force:
 `search_<type>`, `read_<type>`, `create_<type>`, `update_<type>`, `move_<type>` (an enum of the lifecycle's moves,
@@ -827,12 +667,11 @@ nova/          the core: hub, engine, workflows, blocks, sandbox, backends, trac
   agents/runner.py    an agent's loop: inbox → context → model → answer (or escalate)
   integrations/       Keycloak; Collabora (discovery, proof keys, blank documents) and its WOPI host
 base/                 the base organization: settings, roles, views and skills every overlay starts from
-modules/              dms (document control), qms (quality), plm (changes, requirements),
-                      inventory, crm, correspondence, project-management
+modules/              dms (document control)
 overlays/             examples and demos of overlays on the base (openteams);
                       a client's own overlay normally lives in its own repository
-connectors/           what comes from outside Nova and an overlay attaches: github
+connectors/           what comes from outside Nova and an overlay attaches (none ships today)
 tests/                rules, web (real HTTP), an organization of another kind (tests/packs holds the test organizations)
 deploy/               docker compose, Helm chart, LiteLLM config, env example
-docs/                 getting started, customizing, workflows, overlays, project-management, openteams SBIR, github, the booking portal, inventory compliance
+docs/                 getting started, customizing, workflows, overlays, document control, openteams SBIR, the portal, Tapas
 ```

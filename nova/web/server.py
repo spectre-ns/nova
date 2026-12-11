@@ -5660,7 +5660,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
 
     def _class_in_a_sentence(self, cid: str) -> str:
         """A data class's name in the middle of a sentence: each word whose only capital is its first letter is
-        lowercased ("Project work" -> "project work"); a word with any other capital stays ("GitHub", "CRM")."""
+        lowercased ("Project work" -> "project work"); a word with any other capital stays ("OpenTeams", "SBIR")."""
         return " ".join(w.lower() if w[:1].isupper() and w[1:] == w[1:].lower() else w
                         for w in self._class_title(cid).split(" "))
 

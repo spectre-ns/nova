@@ -6,7 +6,7 @@ description: Add a new Nova module (modules/<id>/): a domain (a law firm's matte
 # Add a Nova module
 
 A module adds record types, workflows, views, skills, blocks and roles to whatever organization installs it. It knows
-nothing about any one organization: a module carries a domain (the crm module, a law firm's matters) or a capability
+nothing about any one organization: a module carries a domain (a law firm's matters) or a capability
 (document control, quality), and an organization is an overlay that requires the modules it runs. There are no packs. Read these
 before writing anything:
 
@@ -15,24 +15,20 @@ before writing anything:
   tables, checks, stamps, types under types, owners, permitted links), views, skills, a module's `pack.py`
 - `docs/workflows.md`: states and edges, work, automations, "A module adding to another module's workflow"
 - `nova/schema.py` docstring: the whole type language
-- The closest shipped module: `modules/dms` (types in a tree, workflows, actions, a view), `modules/crm` (a skill, an agent, stand-ins), `modules/project-management` (types under an abstract type,
-  a key from a scope record, a workflow each project picks, members and private scopes; `docs/project-management.md`),
-  `modules/inventory` and `modules/plm` (full ones: `plm` builds on `inventory`, `dms` and `qms`;
-  `docs/inventory.md`)
+- The closest shipped module: `modules/dms` (types in a tree, workflows, actions, skills, views, a demo; `docs/dms.md`)
 
 ## 1. Is it a module?
 
 | The capability | Write |
 |---|---|
-| A capability any kind of organization could use (documents, quality, stock, a CRM, project management) | a module |
+| A capability any kind of organization could use (documents, quality, stock) | a module |
 | A kind of business (a law firm's matters, a studio's briefs) | a module of its own (`modules/<trade>`) that carries the trade; the organization that runs it is an overlay |
 | One client's choices of modules, people, agents and words | an overlay (the `add-overlay` skill; `"base": "base"`, e.g. `overlays/openteams`) |
-| GitHub, mail, chat, an outside MCP server: it comes from outside Nova | a connector (`connectors/<id>/connector.json`, `nova/connectors.py`), not a module: it `needs` modules, an overlay attaches it |
+| mail, chat, a code host, an outside MCP server: it comes from outside Nova | a connector (`connectors/<id>/connector.json`, `nova/connectors.py`), not a module: it `needs` modules, an overlay attaches it |
 | Something the core cannot do yet | add it to the core as something any organization could use, then the module |
 
 If the core needs a change, it must stay neutral: `tests/test_other_organization.py` fails if the core starts assuming one trade (or any module's type),
-`tests/test_core_is_neutral.py` if it uses one trade's words (a module with words of its own, as project-management has sprints
-and epics, adds them to that test's list), and `test_the_mcp_core_names_no_module_or_organization` in `tests/test_mcp.py`
+`tests/test_core_is_neutral.py` if it uses one trade's words (a module with words of its own adds them to that test's list), and `test_the_mcp_core_names_no_module_or_organization` in `tests/test_mcp.py`
 if it names a module.
 
 Settle with the user before writing: the module's id, what it builds on (`requires`), its record types and their
@@ -63,8 +59,8 @@ Hard rules the loader enforces (`load`, `add_module` in `nova/pack.py`):
 - Workflow, block and view ids start with `<id>-`.
 - Roles, and the names in `ACTIONS`, `PROVIDERS`, `GUARDS`, `CHECKS`, `WRITES`, `STANDINS`, `TICKS`, `OUTSIDE` and
   `UNREAD`, that clash with the organization or another module are refused. A `TICKS` id starts with the module's id and a
-  dot (`github.sync`), and `every` is 30 seconds or more.
-- `"requires"` in `"module"` names the modules this one builds on (id, and `"inventory>=7"` for the least version);
+  dot (`<module>.sync`), and `every` is 30 seconds or more.
+- `"requires"` in `"module"` names the modules this one builds on (id, and `"dms>=15"` for the least version);
   they are installed first and never removed under it. A module's types extend only the core's (`Record`, `Page`,
   `Subject`...), its own and those of the modules it requires, and its links point only at those too. A module a
   organization wants without it knowing the trade (document control under quality) is required, never copied.
@@ -81,8 +77,7 @@ Hard rules the loader enforces (`load`, `add_module` in `nova/pack.py`):
   adds fields, checks, links and widgets (`extends/types/<Type>.json`), a view extension widgets. The hub marks what a
   module added to another's definition with `"added_by"`, which is dropped where the file is read: write none. To give a type of another module keys it leaves unset (`standard`, `active`,
   `date`, `workflow`, `lifecycle`, `flag`, `flag_tones`, `number`, `unique`, `abstract`), put them in an `"also"` object
-  there: never one the type already says, and two modules never open the same one (one module may do it for crm's `Client`,
-  another for correspondence's `Communication`).
+  there: never one the type already says, and two modules never open the same one (one module may do it for one type, another for another).
 - A role or code id that already exists refuses the module, and the organization stays unchanged.
 - `"replaces_types": {"NewId": "OldId"}` in `"module"` renames a type of the module in a later version and keeps the
   records, in place (`nova/retype.py`): each new id is a type of the module and each old id one it no longer ships.
@@ -91,7 +86,7 @@ Hard rules the loader enforces (`load`, `add_module` in `nova/pack.py`):
 ## 3. module.json
 
 Follow the shipped headers: a `remark` at the top saying what the module is, that it knows nothing about any one
-organization, and what it must never hold (crm: "NO PERSONAL HEALTH INFORMATION"), and in it one line per version saying
+organization, and what it must never hold (for example "NO PERSONAL DATA"), and in it one line per version saying
 what changed. **JSON has no comments, and a TOML `#` comment is refused** (with the file and line): to explain a
 definition, give any object `"remark": "..."` (a type, a field, a state, an edge, a widget). For more than one line a
 remark may be a list of lines. A remark is read and dropped where the file is parsed, so no check, page, compiled
@@ -137,11 +132,11 @@ the writer emits any of them that has more than one line that way.
 
 `requires_core` is the least it needs (1.1 decimals and tables, 1.2 types under types, ... 1.5 access by members, 1.6
 `keep`, `TICKS`, outside words). `requires` names the modules built on, installed first and never removed under it
-(`["dms", "inventory>=7"]`). `shortcuts` are sidebar entries, and the `"everyone"` grants are optional.
+(`["dms", "dms>=15"]`). `shortcuts` are sidebar entries, and the `"everyone"` grants are optional.
 
 Design the data classes first: permissions are per data class, never per type. Give each role the narrowest grants
-that let it do its job. A role an agent may hold reads only what its work needs and usually writes nothing (crm's
-`follow-up-drafter` reads what it drafts from and holds no write).
+that let it do its job. A role an agent may hold reads only what its work needs and usually writes nothing (a drafting
+agent's role reads what it drafts from and holds no write).
 
 ## 4. Types
 
@@ -203,10 +198,10 @@ The old `steps` form is abandoned. Write every workflow as the record's states a
 
 - A skill's output fields are asked in order: put the field the model writes from first.
 - A skill whose work is in no trade's words says `"organization_rules": false`, so the organization's own rules for its
-  agents (`agent_rules` in `"organization"`, about its trade) are not put in front of it (project-management skills do).
+  agents (`agent_rules` in `"organization"`, about its trade) are not put in front of it.
 - Every skill an agent may do needs a `STANDINS` entry: the suite and the demo's past run on stand-ins
   (`NOVA_DEFAULT_MODEL=standin`, no model server), and without one the agent's work goes to a person.
-- A module ships no members (an overlay brings its people and agents). The demo's agent is made in `demo(hub)`, as crm does: a sponsor (an active person), the
+- A module ships no members (an overlay brings its people and agents). The demo's agent is made in `demo(hub)`, as dms does: a sponsor (an active person), the
   narrowest role, `"max_risk": "low"`, its skills, and no `model` (it is given the hub's default, a local Ollama model,
   `NOVA_DEFAULT_MODEL`).
   Agents change afterwards only through reviewed profile changes, never by code that edits them.
@@ -241,14 +236,14 @@ was already installed; a module that builds on this one cannot be installed unti
   The module's own generic demo runs unless the overlay's `scripts/demo.py` lists it in `DEMO_REPLACES`.
 - `README.md`: a bullet under "## Modules" (what it keeps, who does what, what is signed, what it needs) and its id
   on the `modules/` line under "## Layout". A module with much to say gets a page of its own, `docs/<id>.md`,
-  linked from that bullet (`docs/project-management.md`, `docs/inventory.md`). `docs/customizing.md` §5 names the shipped
+  linked from that bullet (`docs/dms.md`). `docs/customizing.md` §5 names the shipped
   modules only in passing, so it needs nothing.
 - If the core changed: the rule's row in `AGENTS.md` "Where the rules live", and a test in `tests/test_rules.py`
   that states it.
 
 ## 9. Tests
 
-Write `tests/test_<id>.py`, using `tests/test_crm.py` as the pattern: a fixture that builds a snapshot hub
+Write `tests/test_<id>.py`, using one of the `tests/test_dms_*.py` files as the pattern: a fixture that builds a snapshot hub
 (`snapshot_hub(key, PACK, build, modules=[...])`, or `snapshot_onto(hub, key, build, modules=[...])` as in
 `tests/test_module_workflows.py`; both are in `tests/conftest.py`), installing required modules first. Install it in an organization of no particular trade
 (a neutral test organization in `tests/packs`, as `tests/test_projects.py` does) when it does not need one: that proves it assumes no
@@ -258,7 +253,7 @@ one trade. Cover:
 - who may and may not read, write, move and sign (grants, `not_by`, agents never signing);
 - each check, guard and action's refusal, with its message;
 - the demo installing cleanly;
-- a test that it names no organization (as `test_it_holds_no_health_information_and_names_no_organization` in test_crm).
+- a test that it names no organization (that its files name no organization).
 
 Every shipped workflow, view and type is also checked by `tests/test_bpmn.py`, `tests/test_view_editor.py`, `tests/test_type_language.py` and the shipped-type tests in `tests/test_rules.py` (a
 key of its own, and a workflow that fits its type: `test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can_be_in`),

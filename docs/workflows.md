@@ -154,7 +154,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
 
 ## States and edges
 
-`modules/project-management/workflows/` and `overlays/openteams/workflows/` hold worked examples.
+`modules/dms/workflows/` and `overlays/openteams/workflows/` hold worked examples.
 
 - **`start`** is the edge a record enters by: `to` (the state it enters), an optional `label`, and automations of
   its own (`do`). A run that starts on its record again (a corrected result) enters by it too. `"open": "<id>"`
@@ -207,9 +207,8 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
     ends the run and starts a new pass.
 - **A workflow that only acts** (a sweep that must never move its record) has a `start` with automations
   (`do`) and no `to`, and no states or edges: the run ends once they are done. It may be started by an event as
-  well as by hand or the clock: `"trigger": { "event": "record.transitioned:Issue" }` with a `trigger.where` over the record starts
-  one for each record that move concerns, and it only acts on it (the project-management module's `project-management-epic-close` is one: when
-  an issue is completed, it closes the epics above it, moving each by its own workflow's edge).
+  well as by hand or the clock: `"trigger": { "event": "record.transitioned:Task" }` with a `trigger.where` over the record starts
+  one for each record that move concerns, and it only acts on it (for example a workflow that, when a task is completed, closes the groups above it, moving each by its own workflow's edge).
 - **A state with no edge out** is where the record ends. Every state with work needs an edge out, and an edge in.
 - **A follow-up that outlives the decision** (calling the client, booking a meeting) is a record of its own, started
   by an edge's `workflow.start`, so the source record can close. Do not keep a record open only because something it
@@ -532,7 +531,7 @@ each move ran and started, in the edge's own words, so write automation titles a
 managers", "Ask an analyst to call the client"):
 
 - **The work section** has a block for the latest move (a person's, or one the work on another record set going by
-  moving this one, as a CAPA opening a document for revision, credited to the automation; with any moves that followed
+  moving this one, as a review opening a document for revision, credited to the automation; with any moves that followed
   on from it by themselves, each as "Then, “<edge label>”"): every automation on the edge that was taken, with its
   outcome (what it did in its own words, else done; did not go through; waiting on the one that did not; or a
   message's status: waiting to be sent, sent, not delivered), and each record it started or made with its state and
@@ -548,7 +547,7 @@ managers", "Ask an analyst to call the client"):
   "A wait you may not see was over." An
   action's own words are its output's `summary` ("Asked 2 people to read it."), never data it carries, a record named
   in them a link (as in a task that reads the output); the
-  records it made are those its output names, under any key (`reference`, or its own, as crm's `made`), that its run
+  records it made are those its output names, under any key (`reference`, or its own, such as `made`), that its run
   made while it ran, never one it only names. Automations on edges not taken, and those skipped by their own `when`,
   are not listed. The block stays on a closed record while what it started is open, refreshes itself while anything is
   still going on (`GET /records/<Type>/<id>/activity`, with a Refresh link without JavaScript), and folds to one line
@@ -699,7 +698,7 @@ A project that is open to every reader but lists its team still offers only its 
 anyone else, by hand or over the API, is refused: "Ana Roy is not a member of this project, so cannot be picked". A scope
 that lists no one has no team, and every reader who holds the role is offered. This is the same for the people a move
 sets going (`assignable`), for a step's own `member` field ("Who does it") and for `assign`. A member field of the
-record itself (an issue's Assignee on its New and Edit pages) follows the same rule: where the project lists its
+record itself (a task's Assignee on its New and Edit pages) follows the same rule: where the project lists its
 members it offers only them (and holders of its override role), a save naming anyone else, from the form or over the
 API, is refused the same way, and someone it already names who has since left the project still shows and
 does not block saving the other fields. (The New page filters once the project is known, as when it is opened from the
@@ -986,8 +985,8 @@ dialog does not list it under "What follows". One whose value is a placeholder (
 it may fill.
 
 "What follows" lists the move into a state only for the record's own workflow, where the state is the record's. Work about
-a record that is not its own (a draft of stories, a triage) has stops of its own: "Move to Done" there would read as the
-record being done, so that move is left out, and what the move makes (the stories, the cleared draft) is listed.
+a record that is not its own (a draft of tasks, a triage) has stops of its own: "Move to Done" there would read as the
+record being done, so that move is left out, and what the move makes (the tasks, the cleared draft) is listed.
 A record's status line names the step being done as "Now: <step>".
 
 An automation with `"for_each": "{{record.documents}}"` runs its action once per item of the list, in order, all or
@@ -1048,7 +1047,7 @@ moves another record along the walk of its own, by the edge that leads to the st
             "note": "Closed by Nova"
           },
           "assign": {
-            "project-management-review/review": "kim"
+            "dms-document/review": "kim"
           },
           "say": "Moved to Done: the release shipped"
         }
@@ -1069,9 +1068,9 @@ later step's `not_by` counts them as having done it: an automated finish does no
 Every check and every pick is made before anything goes on the track, so a refusal leaves nothing behind, and the events of
 the move are caused by the calling run's step, so the chain reads from the calling run to the move.
 
-**Which record.** `ref` must be the record the run is about, a record that one of that record's reference fields names (a pull
-request's `stories`), or one above it by its type's own tree field, at any level (the epics above an issue), or, for a run a change to its record started, one the change took it out from
-under (`run.before`: an issue taken out from under an epic leaves the epic its workflow's to look after). Anything else is
+**Which record.** `ref` must be the record the run is about, a record that one of that record's reference fields names (a document's
+`reviewers`), or one above it by its type's own tree field, at any level (the groups above a task), or, for a run a change to its record started, one the change took it out from
+under (`run.before`: a task taken out from under a group leaves the group its workflow's to look after). Anything else is
 refused and fails the calling step: "this workflow may move only the record it is about, a record that one of its fields
 names, or one above it". The words are the same whether the record is there or not, so a refusal tells nothing of what exists.
 
@@ -1565,13 +1564,13 @@ may be picked: an answer naming anyone else is refused), and `"agents": true`: a
 subject as the record the work is about) and `"same": "<field>"`: the name of a field that the workflow's record and
 each type the input takes both have, with one value (a reference such as `project`, or a plain value). Only a record
 with the same value of it as the record the work is about is offered in the picker, and a start naming any other is refused
-before anything runs ("Pick a story, bug or task of its own project"); a pull request's "Link this pull request to an issue" says
+before anything runs ("Pick a task of its own project"); a task's "Link this task to a document" says
 `"same": "project"`. The load check refuses a `same` that names a field either side lacks, or on any other input.
 A `list` with `choices` or `choices_from` is a choice of
 several: its form ticks or picks any number, and sends each one. A `default` may be one placeholder read from the run
 as it is now: `"default": "{{record.documents}}"` starts the answer with what the record holds (ticked in the form),
-and is the answer where none is given for the field (an agent's that leaves it out), so a CAPA's investigation names
-the documents it affects in its own dialog, starting from those the CAPA names already. A date field's
+and is the answer where none is given for the field (an agent's that leaves it out), so an investigation names
+the documents it affects in its own dialog, starting from those the record names already. A date field's
 `"default": "{{run.today}}"` starts as the organization's date (in its time zone) when the form is opened, and is the answer
 when none is given; the person may change it. A start input may read its
 `default` from the record the work is about (`"default": "{{record.title}}"`): the start form opened on the record
