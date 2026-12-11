@@ -2698,7 +2698,7 @@ def test_a_converted_record_is_one_of_the_other_type_and_what_pointed_at_it_poin
     assert [v["actor"] for v in hub.record_history(kim, a_old)] == ["kim"]  # and what it was before is kept
     about = hub.records.read(*complaint[a_old].split("/", 1))
     assert about["about"] == {"reference": a_new} and about["meta"]["versionId"] == "2"
-    assert hub.linked(kim, a_new) == [{"rel": "subject", "ref": complaint[a_old]}] and hub.linked(kim, a_old) == []
+    assert hub.linked(kim, a_new) == [{"rel": "subject", "ref": complaint[a_old], "hand": False}] and hub.linked(kim, a_old) == []
     assert hub.db.outbox.get(told[a_old])["recipient"] == a_new
     (ev,) = hub.db.events.find({"action": "record.converted"})
     assert (ev["actor"], ev["subject"], ev["data"]["from"]) == ("hub", a_new, a_old)
@@ -4190,9 +4190,9 @@ def test_documents_form_a_tree_and_link_each_other_by_title_even_before_the_docu
     assert hub.mention_links(hub.record_type("Document"), home) == [("mentions", f"Document/{sop['id']}")]
     oncall = _draft(hub, "On-call guide", folder, body="Who is on call this week.")
     assert ("mentions", f"Document/{oncall['id']}") in hub.mention_links(hub.record_type("Document"), home)
-    assert {"rel": "mentions", "ref": f"Document/{home['id']}"} in hub.linked(amara, f"Document/{oncall['id']}")
+    assert {"rel": "mentions", "ref": f"Document/{home['id']}", "hand": False} in hub.linked(amara, f"Document/{oncall['id']}")
     # a document links another; the other names it on its Linked tab
-    assert {"rel": "mentions", "ref": f"Document/{home['id']}"} in hub.linked(amara, f"Document/{sop['id']}")
+    assert {"rel": "mentions", "ref": f"Document/{home['id']}", "hand": False} in hub.linked(amara, f"Document/{sop['id']}")
     # a folder knows what is above it and below it
     # (above the folder is its document space, which has a name, not a title: hub.title reads either)
     assert [hub.title(a) for a in hub.ancestors(amara, f"Document/{oncall['id']}")][-1] == "Procedures"
@@ -4218,13 +4218,13 @@ def test_a_page_links_a_record_by_its_key_or_the_number_people_call_it_and_only_
                   body=f"Follow [[sop-014]] (or [[{key.lower()}|the procedure]]); the form is [[FRM-900]].")
     pref = f"Document/{page['id']}"
     assert hub.mention_links(hub.record_type("Document"), page) == [("mentions", sref)]
-    assert {"rel": "mentions", "ref": pref} in hub.linked(amara, sref)
+    assert {"rel": "mentions", "ref": pref, "hand": False} in hub.linked(amara, sref)
     form = make_doc(hub, HUB_ITSELF, {"title": "Critical result form", "number": "FRM-900",
                                                       "status": "draft", "keeper": "amara"})
     fref = f"Document/{form['id']}"
-    assert {"rel": "mentions", "ref": pref} in hub.linked(amara, fref)  # named before it had the number
+    assert {"rel": "mentions", "ref": pref, "hand": False} in hub.linked(amara, fref)  # named before it had the number
     hub.update_record(HUB_ITSELF, fref, {"number": "FRM-901"})
-    assert {"rel": "mentions", "ref": pref} not in hub.linked(amara, fref)
+    assert {"rel": "mentions", "ref": pref, "hand": False} not in hub.linked(amara, fref)
     assert hub.mention_links(hub.record_type("Document"), hub.records.read("Document", page["id"])) == \
         [("mentions", sref)]
     for bad in ('type = "number"\nidentifier = true\n', 'type = "list"\nidentifier = true\n'):
@@ -5946,9 +5946,9 @@ def test_a_bulk_export_records_every_read_in_batches_each_its_own_transaction(hu
 def test_a_record_exports_as_json_csv_a_spreadsheet_a_document_or_a_print_view_and_no_other(docs):
     from nova import export
     hub = docs
-    assert export.offered(hub, "Document", "record") == ["json", "odt", "print"]
-    assert export.offered(hub, "Document", "list") == ["csv", "ods", "print"]
-    assert export.offered(hub, "Document", "file") == ["json", "odt", "print"]
+    assert export.offered(hub, "Document", "record") == ["json", "docx", "print"]  # Word and Excel, unless it chose OpenDocument
+    assert export.offered(hub, "Document", "list") == ["csv", "xlsx", "print"]
+    assert export.offered(hub, "Document", "file") == ["json", "docx", "print"]
     reader = next(m for m in hub.members("person") if hub.may_read(m, "Document"))
     rec = hub.records.search("Document")[0]
     for fmt in ("xml", "ndjson"):
@@ -11833,7 +11833,7 @@ def test_every_row_of_a_table_is_checked_rounded_and_its_reference_column_links(
     rec = hub.create_record(amara, "Bill", {"lines": [{"what": "a", "amount": "1.005", "item": chit},
                                                        {"what": "b", "amount": 2.344}]})
     assert [str(r["amount"]) for r in rec["lines"]] == ["1.01", "2.34"]
-    assert {"rel": "item", "ref": f"Bill/{rec['id']}"} in hub.linked(amara, chit)
+    assert {"rel": "item", "ref": f"Bill/{rec['id']}", "hand": False} in hub.linked(amara, chit)
 
 
 COUNTED_TALLY = '''id = "Tally"
