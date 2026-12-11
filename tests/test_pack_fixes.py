@@ -14,8 +14,7 @@ def _served(tmp_path, monkeypatch):
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     mods = tmp_path / "modules"
-    for name in ("dms", "workshop", "correspondence"):  # the module under test, and the ones the organization runs
-        shutil.copytree(packmod.MODULES_DIR / name, mods / name, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(packmod.MODULES_DIR / "dms", mods / "dms", ignore=shutil.ignore_patterns("__pycache__"))  # the module under test
     monkeypatch.setattr(packmod, "MODULES_DIR", mods)
     overlay = workshop_overlay()
     served = Hub(tmp_path / "served", pack=overlay)
@@ -78,8 +77,7 @@ def _firm_with(tmp_path, monkeypatch, *names):
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     mods = tmp_path / "modules"
-    for name in ("correspondence",):
-        shutil.copytree(packmod.MODULES_DIR / name, mods / name, ignore=shutil.ignore_patterns("__pycache__"))
+    mods.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(packmod, "MODULES_DIR", mods)
     overlay = workshop_overlay()
     hub = Hub(tmp_path / "state", pack=overlay)

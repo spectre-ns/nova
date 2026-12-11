@@ -5,16 +5,16 @@
     "neutral trade, an equipment repair workshop, so the tests of those features keep their coverage. The types,",
     "workflows, blocks, skills, code and demo are this overlay's own (a module is found only under modules/, so a",
     "test-only module would not load): types/, workflows/, blocks/, skills/, extends/ and scripts/ (workshop.py:",
-    "actions, guards, stand-ins and summaries; demo.py). idmap.json maps the old words to these (scripts/",
-    "clinic-to-workshop.py reads it, to move a test file still written in them). Record paths keep their nested",
-    "shapes (name[0].given, subject.reference): they are data shapes, not an export.",
+    "actions, guards, stand-ins and summaries; demo.py). Record paths keep their nested",
+    "shapes (name[0].given, subject.reference): they are data shapes, not an export. It requires no module: the message",
+    "type (Communication) and its data class (correspondence) are its own.",
     "",
-    "The organization and its people are fictional. Another test that wants more modules asks for them in requires",
+    "The organization and its people are fictional. Another test that wants a module asks for it in requires",
     "(tests/conftest.py workshop_overlay)."
   ],
   "version": "1",
   "base": "base",
-  "requires": ["correspondence>=1"],
+  "requires": [],
   "organization": {
     "remark": [
       "shortcuts: the top bar and sidebar",
@@ -174,6 +174,12 @@
       "id": "workshop-billing",
       "name": "Billing",
       "record_types": ["ChargeItem", "Claim"]
+    },
+    {
+      "id": "correspondence",
+      "name": "Messages and letters",
+      "description": "Messages, letters and calls to or from a customer: what was said, when, and by whom.",
+      "record_types": ["Communication"]
     },
     {
       "id": "workshop-privacy",

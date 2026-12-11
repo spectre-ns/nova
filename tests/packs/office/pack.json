@@ -1,11 +1,10 @@
 {
   "remark": [
     "A small consulting office, to show the core knows nothing about any one trade. Fictional; a test-only organization (never",
-    "shipped). An overlay on the base organization with the relationships module (crm) installed with it; this organization's",
-    "own Client replaces the module's. Its stand-in answer is scripts/standins.py."
+    "shipped). An overlay on the base organization with no module of its own. Its stand-in answer is scripts/standins.py."
   ],
   "base": "base",
-  "requires": ["crm"],
+  "requires": [],
   "organization": {
     "requires_core": "1",
     "id": "northwind",

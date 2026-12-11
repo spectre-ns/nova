@@ -3344,19 +3344,16 @@ def test_a_changed_sbir_workflow_and_script_go_through_the_overlay_s_review_and_
 
 # ------------------------------------------------------------------------------------ what the shipped overlay is
 def test_the_shipped_overlay_is_document_control_its_sbir_work_and_its_agencies_only():
-    """Project management, relationships and the github connector are left out of this organization: nothing of it requires
-    or names them. Document control is in, for the analyst's search of the controlled documents in force."""
+    """This organization requires document control (dms) and nothing else, no connector: it is in for the analyst's search
+    of the controlled documents in force."""
     pack = packmod.load("openteams")
     assert pack.requires == ["dms"] and [m.id for m in pack.modules] == ["dms"] and pack.connectors == [] and pack.connector_settings == {}
     assert pack.subjects == [] and pack.subject == {}   # its work is about no one kind of thing: Agency is a plain type with a sidebar entry
     assert "Agency" in pack.organization["shortcuts"]
     types = {t for part in pack.all_parts() for t in part.type_sources}
     assert {"Agency", "SbirBatch", "SbirProposal", "DocumentSpace"} <= types and "WikiPage" not in types
-    assert not {t for t in types if t.startswith(("Issue", "Epic", "Story", "Project", "GitHub", "Interaction", "Client", "Enquiry"))}
     assert sorted(a["id"] for a in pack.members if a.get("kind") == "agent") == ["sbir-analyst"]
     assert pack.internet["agents"] == ["sbir-analyst"] and pack.internet["mcp"] == [] and pack.internet["search"] == {"provider": "none"}
-    used = {r for m in pack.members for r in m.get("roles") or []} | {r["id"] for r in pack.roles} | set(pack.grants)
-    assert not [r for r in used if r.startswith(("project-management", "github", "crm", "relationship", "enquiry"))], used
     assert sorted(f.name for f in (OVERLAY / "skills").iterdir()) == ["openteams-sbir-application.json", "openteams-sbir-review.json"]
 
 

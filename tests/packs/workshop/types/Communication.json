@@ -4,12 +4,8 @@
     "a client, a customer, whoever the organization's subjects name), so it is reached through the subject and takes its",
     "scope. What an organization sends is also queued on the outbox for delivery; this is the record of what was said.",
     "",
-    "Domain modules add what their trade keeps of a message through extends/types/Communication.json (fields, additions",
-    "only), and walk it with their own workflows.",
-    "",
-    "In this organization (tests/packs/workshop) the type is the overlay's own copy of the correspondence",
-    "module's, with a status, the handling and the customer-question workflow folded in: an overlay's",
-    "extends/ is not installed, only a module's."
+    "In this organization (tests/packs/workshop) the type is the organization's own, with a status, the handling and the",
+    "customer-question workflow: no module provides it, and its data class, correspondence, is in pack.json."
   ],
   "id": "Communication",
   "extends": "Record",

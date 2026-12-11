@@ -595,8 +595,8 @@ def test_the_holder_is_not_shown_as_the_one_who_did_it(barred):
 
 # ------------------------------------------------------------- a refused pick leaves nothing on the track
 def test_a_pick_that_is_refused_leaves_nothing_of_the_move_on_the_track(chores):
-    """The picks are checked before ``item.claimed`` is written: a caller with no savepoint of its own (the github
-    module's) would otherwise leave an orphan event on the work's track at every refusal."""
+    """The picks are checked before ``item.claimed`` is written: a caller with no savepoint of its own
+    would otherwise leave an orphan event on the work's track at every refusal."""
     from nova import engine as engmod
     hub = chores
     ref = _chore(hub, hours=1)
@@ -676,7 +676,7 @@ def test_a_run_about_no_record_advances_none(chores):
 
 # ----------------------------------------------- a notice about a record is done once its workflow ends or completes it
 def test_a_notice_about_a_record_closes_when_it_reaches_a_state_its_workflow_marks_done(chores):
-    """The chore has no ``final`` state, as an issue has none; its workflow marks Finished as done."""
+    """The chore has no ``final`` state, as a plain task has none; its workflow marks Finished as done."""
     hub = chores
     ref = _chore(hub, reason="r")
     walked = _run(hub, ref)
