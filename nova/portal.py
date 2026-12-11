@@ -242,7 +242,7 @@ def check_config(pack) -> list[str]:
         problems.append(f"member: name the service member the portal acts as (one of the pack's members), not {mid!r}")
     else:
         if members[mid].get("kind") != "service":
-            problems.append(f"member: {mid} is {schema.a_an(members[mid].get('kind'))}: the portal acts as a service")
+            problems.append(f"member: {mid} is {schema.a_an(members[mid].get('kind') or 'person')}: the portal acts as a service")
         portal_roles = set(members[mid].get("roles") or [])
     for key in ("title", "welcome", "privacy", "contact_line"):
         if key in cfg and not isinstance(cfg[key], str):

@@ -363,9 +363,7 @@
       "help": "The package was returned, or could not be sent for review: its SME fixes it and sends it again. The proposal is not in review until then.",
       "work": [
         {
-          "remark": [
-            "skill and its guard: sending it again is refused, in words, while a field of the package is still to fill (sbir_guards.fix_decision). warn: lists what is left."
-          ],
+          "remark": "skill and its guard: sending it again is refused, in words, while a field of the package is still to fill (sbir_guards.fix_decision). warn: lists what is left.",
           "id": "fix",
           "title": "Fix the package and send it again",
           "kind": "task",

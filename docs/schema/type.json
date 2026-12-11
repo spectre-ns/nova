@@ -16,6 +16,7 @@
     },
     "base": {},
     "booking": {},
+    "change_kind_by": {},
     "check": {
       "type": "array",
       "items": {
@@ -69,6 +70,7 @@
         "type": "object",
         "properties": {
           "above": {},
+          "accept": {},
           "advanced": {},
           "agents": {},
           "attach": {},
@@ -290,7 +292,9 @@
           "help": {},
           "label": {},
           "many": {},
+          "refuse_states": {},
           "rel": {},
+          "same_owner": {},
           "to": {},
           "remark": {
             "anyOf": [
@@ -312,6 +316,7 @@
     "links": {
       "type": "object"
     },
+    "made_by": {},
     "members": {},
     "navigator": {},
     "number": {},
@@ -321,6 +326,7 @@
     "package": {},
     "parent": {},
     "part_of": {},
+    "pattern_field": {},
     "period": {},
     "plural": {},
     "reverses": {},
@@ -395,6 +401,7 @@
       "items": {
         "type": "object",
         "properties": {
+          "drop": {},
           "meaning": {},
           "moves_to": {},
           "not_by": {},
