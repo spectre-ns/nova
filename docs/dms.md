@@ -2,11 +2,17 @@
 
 Controlled documents (policies, procedures, forms) that are reviewed, released and read. The module needs only the core.
 
+The module names no groups. It declares two **schemes** (`documents` and `document-spaces`) and its workflows say what happens
+at each exit; the organization's overlay names the groups (a document controller, a document author, and whatever it calls them)
+and lists them in the schemes and on the exits (`access`, [Overlays and modules](overlays.md#groups-schemes-and-access)). This page
+says "a document controller" for whoever the organization lets approve a release, and "a document author" for whoever it
+lets write one. Until the overlay lists a group, nobody may do what the list is for, and Nova says so in plain words.
+
 ## A document is a page
 
 `Document` extends the core's `Page`: it has a `title`, a `body`, a `parent` and a `keeper` (read on screen as **Owner**), so it sits in the one page
 tree with every other kind of page, and `[[Title]]` (or `[[SOP-014]]`, its number) links it. Its key
-is `DOC`, its access class `documents`. The owner (the `keeper` field) is the person who writes its revisions (before module version 11 this
+is `DOC`, its scheme `documents`. The owner (the `keeper` field) is the person who writes its revisions (before module version 11 this
 was the document's own `owner` field; the module's upgrade carries each document across).
 
 ## Where documents are kept: document spaces and folders (version 13)
@@ -16,7 +22,7 @@ Every controlled document is kept in a **document space** (`DocumentSpace`, key 
 a space or a folder (required) and its `parent` is a folder. Folders nest. A
 folder is a kind of the core's `Folder` (a page that holds pages and has no text of its own, `nova/base/Folder.json`): it has
 no review and no signature, and its page lists the folders and documents it holds. A document controller makes and renames
-spaces (their own access class, `document-spaces`, which everyone reads); whoever may write controlled documents makes
+spaces (their own scheme, `document-spaces`, which the organization usually lets everyone view); whoever may write controlled documents makes
 folders. Moving a document or a folder is a write like any other, on the track. The column beside a document, a folder or a space lists the document spaces and the open space's folders and documents. The sidebar has one entry, Document spaces
 (the Documents board stays under Views). The upgrade `dms-13-spaces` moves each document that was not in one into the space
 *Controlled documents*, into a folder named after the page it sat under (one folder per page), or to the space's top.
@@ -96,8 +102,8 @@ States: **draft**, **review**, **released**, **superseded**, and **retiring** (a
 document or a draft, decided by a document controller: superseding it is signed; kept, it goes back where it was, and
 keeping it, a decline of the proposal, is not signed).
 
-- draft: whoever the move to draft picked (a document author, chosen in the dialog of Revise, or of a return: a role only limits who
-  can be picked) writes the revision and sends it for review (a task, due in 14 days, escalated to a document controller). The
+- draft: whoever the move to draft picked (a document author, chosen in the dialog of Revise, or of a return: the groups that may take the exits out of the
+  state only limit who can be picked) writes the revision and sends it for review (a task, due in 14 days, escalated to a document controller). The
   dialog offers first the person making the move (Revise), then whoever opened this revision (a return goes back to them), then the
   owner (`default_to`, core 1.39); each only when a document author and not barred. A document just made, or a revision a
   periodic review asks for (no one's move), goes to its owner.
@@ -183,7 +189,7 @@ if Collabora is not set up: the start is refused in a sentence.
    run for whoever supplies the values: each field's tag, name, kind, how many times it appears, and those words. Pictures
    and check boxes are left as the template has them, and so is a field of any kind Nova has not tried against Collabora
    (the run says so).
-2. **The values are supplied.** A document author, or an agent that holds `document-author` and the skill
+2. **The values are supplied.** A document author, or an agent in the document authors' group and the skill
    `dms-template-values`, gives the words for each field, each asked on its own (version 22): one box for each fill-in
    field, labelled by its Title in Word (its tag written as words when it has none), with what the template shows in it and the words it takes
    below it, never its tag (the step's `fields_from`, the form `dms.template-fields` reads). A value may be long; a field left empty stays as
@@ -218,7 +224,7 @@ left to fill, or Collabora is not set up: the start is refused in a sentence.
 
 1. **Its fields are read** (`dms.document-fields`): the same tag, name, kind, count and surrounding words as for a template,
    from the draft's own file.
-2. **The values are supplied**: a document author, or an agent that holds `document-author` and the skill
+2. **The values are supplied**: a document author, or an agent in the document authors' group and the skill
    `dms-document-values`, gives the words for each field, each asked on its own by its Title with what it holds below it (and, for a value Nova filled when the package was made, where it came
    from: "Filled from SBIR-12"; the mark goes once a person writes different words in the field), as for a template (a field left empty stays as it is). A draft with no fill-in field (no content control with a tag) is refused
    before anything starts: it is written in on its page.
@@ -314,19 +320,19 @@ read people's choices in it back. The record's Word file is the field named by `
 in the office editor is saved first, as the record's own writes do.
 
 - **`dms.write-table`** (`record`, the run's record when not given; `file`; `field`, the table field; `columns`, a list of `{"label",
-  "field", "link", "role", "none", "weight"}`; `key`, `key_extra`, `place`, `heading`, `size`, `make`): writes the rows as a table in the
+  "field", "link", "group", "none", "weight"}`; `key`, `key_extra`, `place`, `heading`, `size`, `make`): writes the rows as a table in the
   place of the template tagged `place` (a field on a line of its own), or at the end of the file under `heading` when it has none.
   A column shows the row's `field` (a flag as Yes or No, a person as a name, a record as its key, a choice with a capital); its words
-  are a link when `link` names the row's field that holds an address; with `role` it is a drop-down of the active people who hold the
-  role, each shown by name (two of one name by their id too), the member id its value, `none` ("Not assigned") first. The first
+  are a link when `link` names the row's field that holds an address; with `group` it is a drop-down of the active people who belong to the
+  group, each shown by name (two of one name by their id too), the member id its value, `none` ("Not assigned") first. The first
   column's cell is a field tagged `<key field>:<key>` (a row whose key another row has too is named `<key_extra field>/<key>`), so a
   row is found by its key and never by its place. Called again, it sets the cells of the rows it finds from their values and the
   columns it lists (an empty value leaves a cell as it is, and never replaces a choice a person made); with `make` false it never
   makes a table. A record with no Word file, or a file whose table cannot be written, is said in the answer, not failed.
-- **`dms.read-table-choices`** (`record`, `file`, `field`, `column`, `role`, `key`, `key_extra`, `title`, `none`, `missing`, `refusal`):
-  reads the drop-downs of the row field `column` back into the table field. The person chosen (an active person holding `role`) is
+- **`dms.read-table-choices`** (`record`, `file`, `field`, `column`, `group`, `key`, `key_extra`, `title`, `none`, `missing`, `refusal`):
+  reads the drop-downs of the row field `column` back into the table field. The person chosen (an active person in `group`) is
   the row's value; "Not assigned" empties it. Refused in words before anything is written, each row named by its key and its `title`
-  field: a person who is not active or does not hold the role, a drop-down that is no row's or a row's twice, one that cannot be
+  field: a person who is not active or is not in the group, a drop-down that is no row's or a row's twice, one that cannot be
   read, a file with none (`missing`), nobody chosen (`none`, when given). `refusal` leads each refusal.
 
 The Word helpers under them are generic: `lib/word_write.py` `put_table`, `set_row_cells`, `choose` and `fields`, and
