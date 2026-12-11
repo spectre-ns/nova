@@ -444,6 +444,8 @@ def _relay(hub):
     hub._create_member(una, {"id": "cam", "kind": "person", "name": "Cam Rafuse", "roles": ["shipwright"]})
     p = hub.propose_workflow(una, RELAY, "relay")
     hub.approve_workflow(finn, "relay", p["version"])
+    set_access(hub, "relay", start=["dock-office"], by="una", approved_by="finn",
+               exits={"written": ["shipwright"], "ok": ["yard-lead"], "back": ["yard-lead"]})
     holder = hub.records.search("Holder", limit=1)[0]["id"]
     run = hub.engine.start(mel, "relay", record=f"Holder/{holder}")
     return run, item_for(hub, run, "draft")
