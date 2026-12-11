@@ -379,7 +379,8 @@ def act_notice_send(engine, run, step, params, actor):
     """notice.send: a notice on the board of the members or the role it names, at once, from the workflow and not from a
     person (it hangs on the run, so the inbox shows the workflow it came from). ``to`` is ``member:<id>``, ``role:<id>``, a
     member's id, or a list of those; a role's notice goes to each person on duty holding it, each by name (one acknowledging
-    does not clear it for the others), and to the organization's escalation role when nobody on duty holds it. ``text`` is
+    does not clear it for the others), and to the organization's escalation role (else the policy owners) when nobody on duty
+    who can see the run's record holds it. ``text`` is
     the notice's title (``priority``: ``urgent`` or ``normal``). ``link`` (a record reference) is what the notice opens;
     ``about`` (a record reference) closes it once that record is done. An agent reads no board and is left out. The output
     says, in words, whom it told."""
@@ -395,14 +396,21 @@ def act_notice_send(engine, run, step, params, actor):
         raise ValueError("there is no one to tell")
     prio = "urgent" if params.get("priority") == "urgent" else "normal"
     link, about = str(params.get("link") or ""), str(params.get("about") or "")
+    record = run.get("record")
+
+    def reaches(m) -> bool:  # the inbox hides a notice about a record out of someone's reach: tell only who will see it
+        return engine.may_be_given(m, record)
     told: dict[str, str] = {}  # member id -> name, once each
     waiting: list[str] = []
+    unreached = False
     for to in wanted:
         if to.startswith("role:"):
             people = hub.active_holders(to[5:], persons_only=True)
-            for m in people:
+            seen = [m for m in people if reaches(m)]
+            unreached = unreached or len(seen) < len(people)
+            for m in seen:
                 told.setdefault(m["id"], m["name"])
-            if not people:  # nobody on duty holds it: the organization's escalation role, as for any late work
+            if not seen:  # nobody on duty who can see it holds it: the organization's escalation role, as for any late work
                 waiting.append(to[5:])
             continue
         mid = to.removeprefix("member:")
@@ -410,18 +418,34 @@ def act_notice_send(engine, run, step, params, actor):
         if m is None:
             raise ValueError(f"there is no one called {mid} to tell")
         if m["status"] == "active" and m["kind"] == "person":
-            told.setdefault(mid, m["name"])
+            if reaches(hub.member(mid)):
+                told.setdefault(mid, m["name"])
+            else:
+                unreached = True
     ids = []
     for mid in told:
         iid = engine._notice(run, step, text, assignee=mid, priority=prio, about=about or None)
         if link:
             hub.db.items.set(iid, {"output": {"summary": text, "visit": link, **({"about": about} if about else {})}})
         ids.append(iid)
-    for rid in waiting:
-        ids += engine.alert(run, step, text, role=rid, priority=prio, about=about or None)
+    escalated: dict[str, str] = {}
+    if waiting or (unreached and not told):
+        # the next in line who can see the record: the escalation role's holders, else each policy owner, by name;
+        # with no one at all, the notice waits on the escalation role (``Engine.alert``)
+        esc = hub.organization.get("escalation_role")
+        holders = hub.active_holders(esc, persons_only=True) if esc else []
+        next_up = [m for m in holders if reaches(m)] or [
+            m for m in hub.members("person") if m["status"] == "active" and hub.is_policy_owner(m) and reaches(m)]
+        for m in next_up:
+            if m["id"] not in told and m["id"] not in escalated:
+                escalated[m["id"]] = m["name"]
+                ids.append(engine._notice(run, step, text, assignee=m["id"], priority=prio, about=about or None))
+        if not next_up:
+            ids += engine.alert(run, step, text, role=esc, priority=prio, about=about or None)
     return {"told": list(told.values()), "notices": ids,
             "summary": (f"Told {', '.join(told.values())}" if told else
-                        "Nobody on duty holds the role: the next in line was told" if waiting else "Nobody on duty to tell")}
+                        "Nobody on duty who can see the record holds the role: the next in line was told"
+                        if waiting or unreached else "Nobody on duty to tell")}
 
 
 def act_record_child(engine, run, step, params, actor):

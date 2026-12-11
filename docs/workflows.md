@@ -1053,7 +1053,13 @@ inbox shows it under the workflow that sent it. Use it to tell someone something
 member waits for a delivery connector; a comment that @mentions them reads as a person's). `to` is a member's id,
 `member:<id>`, `role:<id>` or a list of those. A role's notice goes to each person on duty holding it, by name, so one
 acknowledging does not clear it for the others, and to the organization's escalation role when nobody on duty holds it.
-An agent reads no board and is left out.
+An agent reads no board and is left out. A notice is told only to people who can see the run's record (a person out of its
+scope would never see it, so is not named as told); when nobody is left, the escalation role is told, else each policy owner.
+The workflow check reads `to` and `text` when the workflow is written: a role or member that does not exist, or no one to
+tell, is refused then in words, not when the step runs.
+
+The text and the link are filled from the record as the workflow sees it, not as each reader may read it, so an approved
+workflow's notice may disclose a field to whoever it tells, as `message.send` does: write only what those people may read.
 
 ```json
 {

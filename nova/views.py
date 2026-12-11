@@ -611,7 +611,7 @@ def card_states(hub, rt, cards, scope: dict | None = None, *, outcomes: bool = F
     return [x for s in order if s in keep for x in (s, *rests.get(s, ()))]
 
 
-def board_key(hub, member: dict, w: dict, rows: list):
+def board_key(hub, member: dict, w: dict, rows: list, stops: dict | None = None):
     """What puts a record on a board of its type's states in its column: its state, or, when its own work is at a stop
     that is no state (Collecting topics, while the batch is a Draft) or ended at an outcome that is none (``Hub.stops_of``:
     Selected for award, while it stays Released), that stage, so the card is where its page and every list say it is. A board by any other field groups by the field as it is."""
@@ -620,7 +620,7 @@ def board_key(hub, member: dict, w: dict, rows: list):
     rt = hub.record_type(w["type"]) if w.get("source") == "records" and w.get("type") else None
     if not (rt and rt.lifecycle and w["group_by"] in (rt.lifecycle["path"], rt.lifecycle.get("field"))):
         return plain
-    stops = hub.stops_of(member, rows)
+    stops = hub.stops_of(member, rows) if stops is None else stops  # worked out once for a board (``compute``)
     ended = {ref: s["at"] for ref, s in stops.items() if s["ended"]}
     waiting = {ref: s["at"] for ref, s in stops.items() if not s["ended"]}  # a stop it waits at, as the strip names it
     # a record being revised while a version of it is in use (a released document with a draft revision) is counted
@@ -1813,7 +1813,7 @@ def scope(ctx: dict | None) -> dict:
     return {k: ctx[k] for k in ("of", "period", "me") if k in (ctx or {})}
 
 
-def _reach(hub, member: dict, w: dict, rows: list, ctx: dict | None) -> list[str] | None:
+def _reach(hub, member: dict, w: dict, rows: list, ctx: dict | None, stops: dict | None = None) -> list[str] | None:
     """The states a board's cards can be in or be moved to (``card_states``), when it is of a lifecycle's states; its
     own columns for states none of them can reach are not drawn. A board of the records of the one a view is of, by
     the field that chooses their workflow, has that record's choice too, with no card yet."""
@@ -1824,7 +1824,7 @@ def _reach(hub, member: dict, w: dict, rows: list, ctx: dict | None) -> list[str
     scope = (ctx or {}).get("of") if scope_field and w.get("via") == scope_field[0] else None
     states = card_states(hub, rt, rows, scope, outcomes=True)
     placed: dict[str, list[str]] = {}
-    for stop in _running_stops(hub, member, rt, rows):  # a stage a card waits at: after the status it is in
+    for stop in _running_stops(hub, member, rt, rows, stops):  # a stage a card waits at: after the status it is in
         if stop["at"] in states:
             continue
         near = [states.index(x) for x in ([stop["status"]] if stop["status"] in states else []) + placed.get(stop["status"], [])]
@@ -1833,22 +1833,22 @@ def _reach(hub, member: dict, w: dict, rows: list, ctx: dict | None) -> list[str
     return states
 
 
-def _running_stops(hub, member: dict, rt, rows: list) -> list[dict]:
+def _running_stops(hub, member: dict, rt, rows: list, stops: dict | None = None) -> list[dict]:
     """The stops (``Hub.stops_of``) the cards of a board wait at while their own work is at one its status has no value
     for (Collecting topics, while the batch is a Draft), each once, in the workflow's order: ``at`` and the ``status``
     they are in."""
     out: dict = {}
-    for s in hub.stops_of(member, rows).values():
+    for s in (hub.stops_of(member, rows) if stops is None else stops).values():
         if not s["ended"]:
             out.setdefault(s["at"], {"at": s["at"], "status": s["status"], "order": [
                 x["id"] for x in (s["wf"].shape or {}).get("states") or []]})
     return sorted(out.values(), key=lambda x: x["order"].index(x["at"]) if x["at"] in x["order"] else len(x["order"]))
 
 
-def _stage_words(hub, member: dict, w: dict, rows: list) -> dict:
+def _stage_words(hub, member: dict, w: dict, rows: list, stops: dict | None = None) -> dict:
     """The words of each stop a board's cards are at, as the workflow strip names them (the stop's label)."""
     out: dict = {}
-    for s in hub.stops_of(member, rows).values():
+    for s in (hub.stops_of(member, rows) if stops is None else stops).values():
         here = next((x for x in (s["wf"].shape or {}).get("states") or [] if x["id"] == s["at"]), None)
         out[s["at"]] = (here or {}).get("label") or s["at"]
     return out
@@ -1997,11 +1997,12 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
             d.update(timeline_of(hub, member, w, rows, value, ctx))
         elif w["kind"] in ("board", "chart"):
             groups: dict = {}
-            key = board_key(hub, member, w, rows) if w["kind"] == "board" else \
+            stops = hub.stops_of(member, rows) if w["kind"] == "board" and w["source"] == "records" else None  # once
+            key = board_key(hub, member, w, rows, stops) if w["kind"] == "board" else \
                 (lambda r: str(_value(r, w["group_by"]) or "none"))
             for r in rows:
                 groups.setdefault(key(r), []).append(r)
-            reach = _reach(hub, member, w, rows, ctx) if w["kind"] == "board" and w["source"] == "records" else None
+            reach = _reach(hub, member, w, rows, ctx, stops) if w["kind"] == "board" and w["source"] == "records" else None
             places = {s: i for i, s in enumerate(reach)} if reach else \
                 choice_rank(hub, w.get("type"), w["group_by"]) if w["source"] == "records" else None
             ordered = sorted(groups.items(), key=lambda kv: _by_rank(places)(kv[0]))  # a choice in its own order
@@ -2011,7 +2012,7 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
                 _lanes(d, rows, w, hub, member, key, places)
             if w["kind"] == "board" and w["source"] == "records":
                 d["reach"] = reach
-                d["stage_words"] = _stage_words(hub, member, w, rows)
+                d["stage_words"] = _stage_words(hub, member, w, rows, stops)
         else:
             d["rows"] = rows[: w["limit"]]
             if w.get("sections") and rank:

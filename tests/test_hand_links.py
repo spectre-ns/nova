@@ -104,12 +104,40 @@ to = ["Repair"]
 back = "Defects it fixes"
 refuse_states = ["done"]
 '''
+SNAG = '''
+id = "Snag"
+key = "SNG"
+label = "Snag"
+plural = "Snags"
+data_class = "berths"
+title = "{what}"
+[[field]]
+name = "what"
+type = "string"
+required = true
+[[field]]
+name = "stage"
+type = "choice"
+choices = ["open", "closed"]
+[lifecycle]
+field = "stage"
+initial = "open"
+final = ["closed"]
+[[lifecycle.transition]]
+from = ["open"]
+to = "closed"
+[[link]]
+rel = "fixed-by"
+label = "Fixed by"
+to = ["Repair"]
+back = "Snags it fixes"
+'''
 
 
 def _build(h):
     h.install(NEUTRAL)
     una, finn = h.member("una"), h.member("finn")
-    for src in (REPAIR, INSPECTION, DEFECT):
+    for src in (REPAIR, INSPECTION, DEFECT, SNAG):
         tid = tomllib.loads(src)["id"]
         h.approve(finn, "type", tid, h.propose("type", una, src, "links")["version"])
     ref = lambda t, r: f"{t}/{r['id']}"  # noqa: E731
@@ -291,3 +319,47 @@ def test_a_back_section_offers_new_with_the_reference_filled_in_unless_its_owner
     assert "Inspections" in page and f"/records/Inspection/new?repair={q}" in page and "+ New inspection" in page
     code, page = get(app, page_of(ids["done"]))                                   # a repair that is done
     assert "+ New inspection" not in page
+
+
+# ------------------------------------------------------------------------------------ the review's list fixes
+def test_a_picker_leaves_the_refused_states_out_in_the_query_so_a_full_page_of_them_hides_nothing(boat, monkeypatch):
+    """Newer records in a refused state used to fill the picker's page before the refusal was applied, so it could say
+    there was nothing to link while a record that may be linked existed."""
+    h, ids, app, una = boat
+    from nova.web import records_pages
+    monkeypatch.setattr(records_pages, "PICK", 2)
+    for what in ("Caulk the seams", "Paint the keel", "Check the shaft"):
+        r = h.create_record(una, "Repair", {"what": what})
+        h.move_record(una, f"Repair/{r['id']}", "done")      # newer than the open one
+    code, page = get(app, f"{page_of(ids['defect'])}/link?rel=fixed-by")
+    assert code == 200 and ids["open"] in page and "nothing to link" not in page
+
+
+def test_unlink_from_the_target_is_offered_only_where_the_hub_would_do_it_and_a_refusal_is_said_on_the_page(boat):
+    h, ids, app, una = boat
+    snag = h.create_record(una, "Snag", {"what": "Loose cleat"})
+    sref = f"Snag/{snag['id']}"
+    h.link(una, sref, "fixed-by", ids["open"])
+    here = f"{page_of(ids['open'])}?tab=links"
+    code, page = get(app, here)
+    assert f"{page_of(sref)}/unlink" in page                      # open: it may be unlinked from here
+    h.move_record(una, sref, "closed")                            # final: nothing links or unlinks it
+    code, page = get(app, here)
+    assert code == 200 and "Loose cleat" in page and f"{page_of(sref)}/unlink" not in page
+    code, head, body = post(app, f"{page_of(sref)}/unlink", rel="fixed-by", to=ids["open"], _back=page_of(ids["open"]) + "#links")
+    assert code == 422 and "nothing links or unlinks it" in body and "Records that point here" in body
+    assert h.hand_links(una, sref) == {"fixed-by": [ids["open"]]}   # and nothing was undone
+
+
+def test_each_record_that_points_here_is_read_once_for_its_row(boat, monkeypatch):
+    h, ids, app, una = boat
+    refs = []
+    for what in ("Loose cleat", "Cracked port", "Worn line"):
+        r = h.create_record(una, "Snag", {"what": what})
+        refs.append(f"Snag/{r['id']}")
+        h.link(una, refs[-1], "fixed-by", ids["open"])
+    reads, real = [], h.records.read
+    monkeypatch.setattr(h.records, "read", lambda t, i: reads.append(f"{t}/{i}") or real(t, i))
+    panel = app._links_panel(una, h.record_type("Repair"), h.records.read("Repair", ids["open"].split("/")[1]), ids["open"])
+    assert all(r in panel for r in refs) or all(page_of(r) in panel for r in refs)
+    assert {r: reads.count(r) for r in refs} == dict.fromkeys(refs, 1)

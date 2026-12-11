@@ -608,22 +608,24 @@ def _reference_field(rt, path: str) -> dict | None:
 def named_refs(hub, member, f: dict, text: str) -> list[str]:
     """The records a reference field ``f`` may point at that ``text`` names, as ``Type/id``: the one whose key it is
     (``T1-12``, in any case) and those whose title it is (case and accents aside), among the types the field targets,
-    as ``member`` reaches them. A condition on a reference reads a key or a title, not only the record's address."""
+    as ``member`` reaches them. A title is matched only among the types the member may read (a type whose class they
+    cannot read does not answer to its titles: that a record of that name exists is not for them to learn), and a field
+    that may point at any record (``*``) names by key only. A condition on a reference reads a key or a title, not only
+    the record's address."""
     from .records import fold
     targets = f.get("target") or []
     kin = None if not targets or any(x in ("*", schema.ROOT) for x in targets) else \
         {k for t in targets for k in hub.family(t)}
-    for t in sorted(kin or ()):  # the titles of each type are indexed the first time they are asked for
-        krt = hub.record_type(t)
-        if krt is not None:
-            hub._index_titles(krt)
+    readable = sorted(t for t in (kin or ()) if hub.record_type(t) is not None and hub.may_read(member, t))
+    for t in readable:  # the titles of each type are indexed the first time they are asked for
+        hub._index_titles(hub.record_type(t))
     refs: list[str] = []
     found = hub.find_key(member, text)
     if found and found.get("ref"):
         refs.append(found["ref"])
     key = fold(text).strip()
-    if key:
-        refs += [r["_id"] for r in hub.db.titles.find({"key": key, **({} if kin is None else {"type": {"$in": sorted(kin)}})})]
+    if key and readable:
+        refs += [r["_id"] for r in hub.db.titles.find({"key": key, "type": {"$in": readable}})]
     reach = hub.reach(member)
     return [r for r in dict.fromkeys(refs) if (kin is None or r.partition("/")[0] in kin) and not reach.keeps_from(r)]
 

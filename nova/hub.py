@@ -5974,12 +5974,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if to == ref:
                     raise Invalid("a record is not linked to itself")
                 self._link_target_problem(rt, rec, x, trt, target, to)
-            st = schema.first(rec, rt.lifecycle["path"]) if rt.lifecycle else None
-            if schema.sealed(rt, st):
-                raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} that is {rt.state_label(st).lower()} is final: nothing links "
-                              f"or unlinks it")
-            if rt.lifecycle and st in rt.lifecycle.get("locked", []) and not self._by_workflow(member, run_id):
-                raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} that is {rt.state_label(st).lower()} is not linked or unlinked")
+            self._link_frozen(rt, rec, member, run_id)
             key = f"{ref}|{rel}|{to}"
             there = self.db.links.find_one({"_id": key})
             if make:
@@ -5998,6 +5993,33 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.track.append(member, action, to, cause=first, run_id=run_id,
                               data={"rel": rel, "from": ref, "back": x.get("back") or x["label"]})
         return {"ref": ref, "rel": rel, "to": to, "changed": True}
+
+    def _link_frozen(self, rt, rec: dict, member: dict, run_id: str | None) -> None:
+        """A record that is sealed (final) or locked is not linked or unlinked (a workflow's own run may, while locked).
+        Raises ``Invalid`` in words."""
+        st = schema.first(rec, rt.lifecycle["path"]) if rt.lifecycle else None
+        if schema.sealed(rt, st):
+            raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} that is {rt.state_label(st).lower()} is final: nothing links "
+                          f"or unlinks it")
+        if rt.lifecycle and st in rt.lifecycle.get("locked", []) and not self._by_workflow(member, run_id):
+            raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} that is {rt.state_label(st).lower()} is not linked or unlinked")
+
+    def may_unlink(self, member: dict, ref: str, rec: dict | None = None) -> bool:
+        """Whether an unlink from the record ``ref`` would be allowed now, for a page that offers it only then: the
+        member may write the type and the record is neither final nor locked (``_hand_link`` refuses the rest in words).
+        ``rec``: the record as it is stored, when the caller has read it."""
+        rtype, _, rid = ref.partition("/")
+        rt = self.record_type(rtype)
+        if rt is None or not self.may_write(member, rtype):
+            return False
+        rec = rec or self.records.read(rtype, rid)
+        if not rec:
+            return False
+        try:
+            self._link_frozen(rt, rec, member, None)
+        except Invalid:
+            return False
+        return True
 
     def _link_target_problem(self, rt, rec: dict, x: dict, trt, target: dict, to: str) -> None:
         """A hand link may refuse a record in some states (``refuse_states``) and, when it says ``same_owner``, one
@@ -6859,7 +6881,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     problems.append(f"{labels}: {shown} is already taken")  # what it is taken by, they may not see
                     continue
                 named = self.title(other) or ref
-                problems.append(f"{labels}: another {kind} already has {shown} ({named})")
+                ort = self.record_type(other.get("resourceType") or "")
+                lc = (ort.lifecycle if ort is not None else None) or {}
+                st = schema.first(other, lc["path"]) if lc else None
+                if st is not None and ort is not None:  # a holder with a status is named with it, so "withdrawn" says why the number stays taken
+                    problems.append(f"{labels}: {shown} is held by '{named}', which is {ort.state_label(st).lower()}")
+                else:
+                    problems.append(f"{labels}: another {kind} already has {shown} ({named})")
         if problems:
             raise Invalid(f"the {schema.mid_sentence(rt.label)} is not unique", problems)
 
@@ -6951,7 +6979,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """The record that already has ``rec``'s values of the unique key ``key`` (field names: one of
         ``rt.unique``), compared as :meth:`_check_unique` compares them, among the records of the type that names the
         key and every type under it. None: there is none, or a field of the key is empty in ``rec``. ``rec`` itself
-        (its id) is never its own match. An import finds the record a row is for by it (``importer``)."""
+        (its id) is never its own match, and neither is a record in a ``gone`` state of its lifecycle (put aside, never in
+        use: a discarded draft's value is free again; a record that was in use and is now superseded or withdrawn keeps
+        its value). An import finds the record a row is for by it (``importer``)."""
         fs = [rt.field(n) for n in key]
         values = [schema.first(rec, f["path"]) for f in fs]
         if any(v in (None, "", [], {}) for v in values):
@@ -6962,6 +6992,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for other in self.records.search(self.family(self._unique_home(rt, key)), text=text or None, limit=None):
             if other.get("id") != rec.get("id") and [_unique_value(schema.first(other, f["path"]), f)
                                                      for f in fs] == mine:
+                ort = self.record_type(other.get("resourceType") or "")
+                lc = (ort.lifecycle if ort is not None else None) or {}
+                if lc.get("gone") and schema.first(other, lc["path"]) in lc["gone"]:
+                    continue  # put aside (a discarded draft, never in use): its value is free again
                 return other
         return None
 
@@ -9709,6 +9743,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         problems += [p for p in self._link_problems(wf) if p not in problems]
         problems += [p for p in self._same_input_problems(wf) if p not in problems]
         problems += [p for p in self._linked_each_problems(wf) if p not in problems]
+        problems += [p for p in self._notice_problems(wf) if p not in problems]
         problems += [p for p in self._source_problems(wf) if p not in problems]
         # an agent that reads outside words writes a draft, and the workflow leads it to a person first
         problems += [p for p in web_access.problems_in(self, wf, self.web_roles()) if p not in problems]
@@ -9752,6 +9787,34 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 elif spec.get("in_use") and not (getattr(rt, "lifecycle", None) or {}).get("in_use"):
                     problems.append(f"step {s.id}: sources: {srcs.source_id(spec)} asks for the records in force, and "
                                     f"{rt.label} has no lifecycle state that is its in_use state")
+        return problems
+
+    def _notice_problems(self, wf: wfmod.Workflow) -> list[str]:
+        """A ``notice.send`` says whom it tells and in what words, checked where the workflow is written and not when the
+        step runs: ``to`` names someone (each one written out is a role of this organization, as ``role:<id>``, or a
+        member, by id or as ``member:<id>``; a ``{{placeholder}}`` is read when it runs), and ``text`` is not empty."""
+        problems = []
+        for s in [*wf.steps, *wf.on_cancel]:
+            if s.action != "notice.send":
+                continue
+            where = f"step {s.id}: notice.send"
+            params = s.params or {}
+            wanted = params.get("to")
+            wanted = list(wanted) if isinstance(wanted, (list, tuple)) else [wanted]
+            wanted = [str(w).strip() for w in wanted if w is not None and str(w).strip()]
+            if not wanted:
+                problems.append(f"{where}: to says who is told: a member, role:<role> or a list of those")
+            for to in wanted:
+                if "{{" in to:
+                    continue
+                if to.startswith("role:"):
+                    if not self.db.roles.get(to[5:]):
+                        problems.append(f"{where}: to names {to!r}, and this organization has no such role")
+                elif not self.db.members.find_one({"_id": to.removeprefix("member:")}, fields=["id"]):
+                    problems.append(f"{where}: to names {to!r}, and this organization has no such member "
+                                    f"(write a member's id, member:<id> or role:<role>)")
+            if not str(params.get("text") or "").strip():
+                problems.append(f"{where}: text is the notice's words, and it has none")
         return problems
 
     def _linked_each_problems(self, wf: wfmod.Workflow) -> list[str]:
