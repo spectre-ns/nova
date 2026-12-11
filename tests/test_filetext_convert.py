@@ -179,10 +179,9 @@ def test_unreachable_collabora_is_not_asked_again_for_a_while(monkeypatch, caplo
     cool.reset_conversion()
 
 
-def test_no_server_configured_uses_only_the_native_readers(fake):
+def test_no_server_configured_uses_only_the_native_readers(fake, monkeypatch):
     f = fake({"ods": ODS})
-    import os
-    del os.environ["NOVA_COLLABORA_CONVERT_URL"]
+    monkeypatch.delenv("NOVA_COLLABORA_CONVERT_URL")
     assert filetext.text_of(small_xlsx(), "b.xlsx").startswith("Budget\nItem | Total cost")
     assert filetext.text_of(b"x", "a.xls") is None
     assert f.requests == []
