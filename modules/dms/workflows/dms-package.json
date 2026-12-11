@@ -41,7 +41,10 @@
       "tone": "active",
       "work": [
         {
-          "remark": "assign_to: the package's keeper prepares what is in it; anyone with the role when it has none",
+          "remark": [
+            "assign_to: the package's keeper prepares what is in it; anyone with the role when it has none",
+            "warn: a package that requires every field says, in the dialog that sends it, which fields are left (it is not sent while any is)"
+          ],
           "id": "prepare",
           "title": "Prepare the documents and send them for review",
           "kind": "task",
@@ -49,6 +52,7 @@
           "assign_to": "{{record.keeper}}",
           "when": "record.status == 'drafting' and (not record.no_task or (record.returned_because != null and record.returned_because != ''))",
           "moves": ["review", "withdrawn"],
+          "warn": "dms-package-left",
           "due": "14d",
           "escalate_to": "document-controller",
           "context": ["record:documents"],

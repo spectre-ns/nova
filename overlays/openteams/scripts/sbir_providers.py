@@ -157,27 +157,3 @@ def provide_fields(engine, run, step, member) -> dict:
             lines.append(f"- {f['key']}: {f['title']} ({how.get(f['state'], f['state'])})")
             tags.append(f["key"])
     return {"found": True, "package": key, "fields": "\n".join(lines)[:FIELDS_CAP], "tags": list(dict.fromkeys(tags))}
-
-
-def provide_package_left(engine, run, step, member) -> list[str]:
-    """``PROVIDERS["openteams-sbir-package-left"]``, the ``warn`` of the SME's task and of management's decision: the checklist of a proposal's
-    package, in words and by document: a line saying how many fields are left in how many documents (what it is), then a line for each
-    document with its key and title and the titles of the fields still to fill. Only drafts count, and the lines name no tag. ``[]`` when the
-    proposal has no package, or none is left to fill (nothing is shown)."""
-    hub = engine.hub
-    ref = str(run.get("record") or "")
-    prop = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirProposal/") else None
-    if not prop:
-        return []
-    from nova import schema
-    pkg = schema.ref_of(prop.get("package")) or ""
-    if not pkg or hub.records.read(*pkg.split("/", 1)) is None:
-        return []
-    docs = _dms_fields(hub).unfilled_fields(hub, pkg)
-    if not docs:
-        return []
-    n = sum(len(d["fields"]) for d in docs)
-    key = hub.key_of(pkg) or pkg
-    return [f"The package {key} has {n} field{'' if n == 1 else 's'} left to fill in {len(docs)} document{'' if len(docs) == 1 else 's'}: "
-            f"it is not sent on while any is. Each document's page has Fill in its fields.",
-            *[f"{d['document']} {d['title']}".strip() + ": " + ", ".join(f["title"] for f in d["fields"]) for d in docs]]

@@ -58,12 +58,8 @@ def _provide_fields(engine, run, step, member):
     return scripts.sbir_providers.provide_fields(engine, run, step, member)   # noqa: F821
 
 
-def _provide_package_left(engine, run, step, member):
-    return scripts.sbir_providers.provide_package_left(engine, run, step, member)   # noqa: F821
-
-
 PROVIDERS = {"openteams-sbir-batch": _provide_batch, "openteams-sbir-topic": _provide_topic, "openteams-sbir-kept-review": _provide_kept_review,
-             "openteams-sbir-fields": _provide_fields, "openteams-sbir-package-left": _provide_package_left}
+             "openteams-sbir-fields": _provide_fields}
 
 # What the core's check of outside work reads (nova/web_access.py): the providers whose words strangers wrote. A step an agent
 # does that reads one is outside work, so its answer is only a draft a person decides on. openteams-sbir-kept-review is listed too: it carries
@@ -155,12 +151,13 @@ def check_final_once_released(record: dict, hub, before=None) -> list[str]:
     return []
 
 
-def check_package_filled(record: dict, hub) -> list[str]:
+def check_package_filled(record: dict, hub, lead: str = "The proposal is not submitted while its package has fields to fill.") -> list[str]:
     """What stops management's submission of a proposal (the gate ``manage``, its outcome ``submitted``; the skill's guard,
     ``sbir_guards.manage_decision``): a proposal whose package is still a draft is not submitted while any field of its documents is still to
     fill, when the package requires every field (the dms module's ``dms.package-filled``, said in its words: each document by its key and
     title, each field by its title). Checked before the manager signs, so a refusal leaves nothing signed. A proposal with no package,
-    or whose package is no longer a draft, goes on (its documents are not sent for review by the controller, and it says so)."""
+    or whose package is no longer a draft, goes on (its documents are not sent for review by the controller, and it says so).
+    ``lead``: the sentence that opens the refusal, true of where the proposal is (the resend of a package says it is not sent again)."""
     from nova import schema
     pkg = _ref(record.get("package"))
     have = hub.records.read(*pkg.split("/", 1)) if pkg else None
@@ -170,7 +167,7 @@ def check_package_filled(record: dict, hub) -> list[str]:
     said = fields.check_package_filled(have, hub)
     if not said:
         return []
-    return [schema.Sentence(f"The proposal is not submitted while its package has fields to fill. {said[0]}")]
+    return [schema.Sentence(f"{lead} {said[0]}")]
 
 
 CHECKS = {"openteams.sbir-final-once-released": check_final_once_released}

@@ -455,7 +455,7 @@
         "check": [
           {
             "must": "record.revision != null",
-            "message": "it was never released, so there is nothing to supersede: discard the draft instead"
+            "message": "it was never released, so there is nothing to supersede, and discarding the draft is its way out"
           }
         ]
       }

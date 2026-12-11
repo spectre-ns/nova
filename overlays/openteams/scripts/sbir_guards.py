@@ -251,7 +251,8 @@ def fix_decision(values, ctx, hub) -> list[str]:
     _, prop = _record(hub, ctx, "SbirProposal")
     if prop is None:
         return []
-    return [str(p) for p in scripts.sbir_hooks.check_package_filled(prop, hub)]   # noqa: F821
+    return [str(p) for p in scripts.sbir_hooks.check_package_filled(   # noqa: F821
+        prop, hub, "The package is not sent for review again while it has fields to fill.")]
 
 
 def guard_application(values, ctx, hub=None):
