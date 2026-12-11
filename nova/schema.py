@@ -1354,7 +1354,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         problems.append(f"order: a whole number (where it sits on a subject's page), not {order!r}")
         order = 100
     if not doc.get("data_class") and not base_ok and not unresolved:  # unresolved: its parent's, when it is read
-        problems.append("data_class: say which data class the records belong to (permissions are per class)")
+        problems.append("data_class: say which access class the records belong to (permissions are per class)")
     owners = _owner_decl(doc, problems)  # the types that may own a record of it, or None
     fields, names, paths, refused = [], set(), set(), set()
     for i, raw in enumerate(_tables(doc, "field", problems, "field")):

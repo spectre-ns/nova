@@ -16,8 +16,8 @@ Words not checked, and why: state, step, stop, run and work are said in ordinary
 work", "Start work") as well as for what the glossary replaces; kind, page, item and package are ordinary words, and
 package is also the glossary's own word for what a template makes; version is the number of a workflow or a type as well
 as of a record; lead is a role's name (the SBIR lead); parent, kept in and owned by occur on no page (they are in the
-definitions' remarks, which no page shows); data class names a way access is granted, which the glossary has no word
-for; withdraw, supersede, discard and retire are the glossary's own statuses and verbs. One place keeps a checked word: a batch's
+definitions' remarks, which no page shows);
+ withdraw, supersede, discard and retire are the glossary's own statuses and verbs. One place keeps a checked word: a batch's
 and a proposal's page of its workflow, and the pages of the two workflows that only start or end one, whose table of statuses lists "Retiring", a status of the document lifecycle they inherit
 and never take, which a type under another cannot reword (see NEVER_TAKEN)."""
 

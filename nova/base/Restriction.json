@@ -23,10 +23,10 @@
     },
     {
       "name": "classes",
-      "label": "Masked data classes",
+      "label": "Masked access classes",
       "type": "string",
       "list": true,
-      "help": "every record of these data classes in the file is withheld (and fields of these classes in other records)"
+      "help": "every record of these access classes in the file is withheld (and fields of these classes in other records)"
     },
     {
       "name": "types",

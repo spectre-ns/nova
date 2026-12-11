@@ -612,7 +612,7 @@ managers", "Ask an analyst to call the client"):
   sub-records `record.child` made, and the started record's page says "Started by “<edge label>” on <record>".
 
 What a member may not see stays out: an automation they may not see folds to "a step you may not see", work they
-may not see folds to a line with its data class and a count, and a started record of a type they may not read keeps
+may not see folds to a line with its access class and a count, and a started record of a type they may not read keeps
 its kind, state and holder but not its title or a link. An automation's own words, like what went wrong, are not
 shown for a run a directive withholds from the member. Which way a record left a state is what the work there
 decided, so who may not see that work is told where the record went (that is the record's own history) but not the
@@ -961,7 +961,7 @@ no internet tool, and a step that names no sources gives none.
   superseded one are not, wherever they sit in a tree; a type with no `in_use` state has none in force, and a workflow that asks
   for it is refused when loaded. A document being revised leaves the sources until its new revision is released.
 - **Whose access.** Each passage is shown only if the person the step is for may read its document now (`sources.readable`: the
-  type, reach, directives, data classes) and the agent may too. The person is `sources_for`, else the run's starter; with none,
+  type, reach, directives, access classes) and the agent may too. The person is `sources_for`, else the run's starter; with none,
   nothing is read.
 - **What the model is given.** Each result is framed as content to read (`sources.framed`). A step is allowed 60 calls.
 - **On the track.** Every call is `agent.sources` on the item (the agent, the person, the tool, the query, how many passages
@@ -1318,7 +1318,7 @@ In the workflow, `files` is an attachment field's value: one file or a list:
   - the connector that claimed the message, while it sends it (`GET /api/outbox/<id>/files/<blob>`);
   - a person who may deliver the message by hand, from the outbox page.
 
-  Each read is on the track (`outbox.file_read`). The files' data classes, and the address's, are added to the
+  Each read is on the track (`outbox.file_read`). The files' access classes, and the address's, are added to the
   message's. A reader of the message must read all of them.
 - **The client's directives still apply.** The message is about the record its work was about, not the outside
   party. A directive on that client's file keeps the message from whomever it keeps the file from.
@@ -1602,8 +1602,8 @@ A `block` that is a python or engine block is an automation. A prompt block is a
   `[question: see block-input.question in the context]` and the value travels as data (`block-input.question`), so the
   client's words can never become an instruction. A param may read the run's record too: `"question": "{{record.title}}"`
   gives the block that field of the record as it stands when the work is opened, as the member doing it may see it (a
-  field of a data class they may not read is empty), and it travels as data like the rest. The step's `context` must
-  hold `record:<class>` for the field's data class, so the rules about who may read it apply; a workflow that does not
+  field of an access class they may not read is empty), and it travels as data like the rest. The step's `context` must
+  hold `record:<class>` for the field's access class, so the rules about who may read it apply; a workflow that does not
   is refused, saying which.
 - A block is proposed and approved like a workflow: a different policy owner approves and signs it, after a warning
   about what it changes (new Python code, a new prompt, a new engine call) and which workflows use it.
@@ -1634,7 +1634,7 @@ A `block` that is a python or engine block is an automation. A prompt block is a
 
 | Entry | Gives |
 |---|---|
-| `record:<class>` | the run's record and its subject's records in that data class (e.g. `record:contracts`); with `"own_record_only": true` on the step, only the run's record and its subject, not the subject's other records of the class |
+| `record:<class>` | the run's record and its subject's records in that access class (e.g. `record:contracts`); with `"own_record_only": true` on the step, only the run's record and its subject, not the subject's other records of the class |
 | `input` / `input.<name>` | the run's inputs, or one of them |
 | `<work>` | earlier work's (or an automation's) whole output |
 | `<work>.<field>` | one field of it |
@@ -1703,7 +1703,7 @@ A reading model that reads no words, or does not read pictures, sends the step t
 how to read goes to the reading model only; one it does not goes to the model for pictures, as above. Setting or
 changing `reading_model` is approved by a second policy owner too.
 
-**Data classes travel with data.** A member may take work only if they may read every class it reads:
+**Access classes travel with data.** A member may take work only if they may read every class it reads:
 
 - the classes in its `record:` entries;
 - for a `<work>` entry or a `review_of`, the classes *that* work read. A draft note is private wherever it goes.
@@ -1795,7 +1795,7 @@ An agent can take work only when all of these hold:
 - the work has a skill that is in the agent's profile;
 - the work allows agents;
 - the risk is within the agent's limit;
-- the data-class rules allow it.
+- the access-class rules allow it.
 
 Those rules bound the work an agent is given. An agent does not change records outside that work: its roles' write
 grants let the workflow write what it answers, and nothing else, unless its profile has `direct_writes`, which a
@@ -1824,7 +1824,7 @@ passed up, and only while an active agent holds the step's role and could take i
 
 1. Propose a change: **Workflows → (workflow) → Edit workflow**, or `POST /api/workflows` with `{source, note}`.
    `POST /api/workflows/check` with `{source}` reports problems without proposing anything.
-   Nova checks it against the roles, skills, actions and data classes, and lists every problem.
+   Nova checks it against the roles, skills, actions and access classes, and lists every problem.
 2. A *different* person who is a policy owner approves it. The approver sees the diff and the **agent impact**: work
    agents may now do that they could not before.
 3. New runs use the new version. Runs already started finish on their own version: a run's moves are checked against

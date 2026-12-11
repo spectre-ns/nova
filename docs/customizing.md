@@ -45,15 +45,15 @@ restart. What still needs a file, or the command line, is listed after the table
 | Views | `/define/views` | boards, tables and dashboards |
 | Blocks | `/blocks` | reusable steps: Python, an agent prompt, or a call to an outside engine |
 | Skills | `/define/skills` | what agents know how to do: instructions, and the shape of the answer |
-| Data classes | `/settings/data-classes` | the kinds of information kept apart, and who may use each. Make a new one; a record type's form picks from them |
-| Roles | `/settings/roles` | what each role may read, change and do (a data class at a time, and whether it approves changes, manages members or opens withheld files), and whether only people may hold it |
+| Access classes | `/settings/data-classes` | the kinds of information kept apart, and who may use each. Make a new one; a record type's form picks from them |
+| Roles | `/settings/roles` | what each role may read, change and do (an access class at a time, and whether it approves changes, manages members or opens withheld files), and whether only people may hold it |
 | Where data goes | `/settings/data-location` | the law the organization works under, the models off the premises each agent may use (and whether it may be given files on them), and the addresses agents with internet access may read |
 | Your overlay's own settings | `/settings/declared/<key>` | the groups of settings the overlay declares (openteams: SBIR work: the default lead, the space and the names of a month's folders) |
 | Connections (MCP) | `/settings/connections` | which MCP servers are switched on, and tokens for clients |
 
-Data classes, roles, the law, the overlay's own settings, listed models and internet addresses are **proposed by one policy
+Access classes, roles, the law, the overlay's own settings, listed models and internet addresses are **proposed by one policy
 owner and approved, signed, by another**, as a record type is: the page says in words what approving does, and a second
-policy owner approves it there or in Your work. A role or data class a pack or module brought changes only when that is
+policy owner approves it there or in Your work. A role or access class a pack or module brought changes only when that is
 upgraded; the pages show them, and the ones made here can be changed. A role marked **people only** (in a pack's role, or on
 the page) is refused to an agent or a service, and an agent that held it before loses it. That a model off the premises can be
 used at all is the server's own switch, which whoever looks after the server turns on: the pages say so in words.
@@ -189,7 +189,7 @@ place to customize:
 
 | Setting | Where | What it decides |
 |---|---|---|
-| **Roles** | the Team page, or `members` in the overlay | which work it is offered, and through the roles' grants, which data classes it reads and writes |
+| **Roles** | the Team page, or `members` in the overlay | which work it is offered, and through the roles' grants, which access classes it reads and writes |
 | **Skills** | its profile | which tasks it knows how to do; a task names the skill it needs. The agent page, the workflow editor and a step's details list every skill the organization runs now (a module's, or one made in the browser, at its active version) and every approved prompt block, by title. Saving the profile keeps what its form did not list. An agent never proposes a change to a skill or prompt block on its own profile: a person does, and a second policy owner approves it (the second owner is one who could not have written it: not the owner of whoever proposed it, nor anyone who issued them a credential, a passphrase or an unused setup code, nor anyone who wrote a waiting change it was built on) |
 | **Risk limit** (`max_risk`) | its profile | the riskiest step it may take: `low`, `medium` or `high` |
 | **Model** | its profile | what answers: `ollama/<model>` (a new agent is given `NOVA_DEFAULT_MODEL`, else `ollama/qwen3.5:4b`), `litellm/<model>`, `anthropic/<model>`, or `standin` for the fixed answers a module or overlay ships |
@@ -231,7 +231,7 @@ Nova holds you to these while you do it:
 - A role that reads or writes restricted data waits for a second policy owner (`nova member approve-roles`).
 - Taking a role, a skill or risk away applies at once.
 
-**Design the data classes first.** Permissions are per data class, never per record type, so the classes decide what
+**Design the access classes first.** Permissions are per access class, never per record type, so the classes decide what
 each agent can ever see. Give an agent the narrowest roles that let it do its job.
 
 ### Teach an agent something: a skill
@@ -548,9 +548,9 @@ A type can extend one of the core's base types
 (`"extends": "Subject"` for whoever the organization serves, `"extends": "Booking"` for something on the calendar,
 `"extends": "Page"` for a page of formatted text in a tree of pages), so the core's pages and every module work with it.
 
-Types under `Page` share one tree, even when each has its own data class, statuses, key and workflow. Each holds its
+Types under `Page` share one tree, even when each has its own access class, statuses, key and workflow. Each holds its
 place in the tree in its own `parent` field, and that field may point at any type under `Page`: a document under a
-document folder, or another kind of page under a folder. A reader sees a kind of page only if they may read its data class;
+document folder, or another kind of page under a folder. A reader sees a kind of page only if they may read its access class;
 the others are not in their tree, search, counts or links. One type gives the tree's side column (`navigator` with
 `"tops": "Spaces"`); the others say only `"navigator": { "hide": ["archived"] }`, which names their own states. A `[[Title]]`
 link in any of them finds a page of any kind, its own kind first, then the oldest. A page is laid out as a page unless
@@ -585,7 +585,7 @@ every client and all that is under them; `restricted` is a yes-or-no field: only
 
 `scope` is a required reference to one client.
 
-A person must still be allowed to read the data class; being a member only narrows. A person who is not a member is
+A person must still be allowed to read the access class; being a member only narrows. A person who is not a member is
 told so if they open a record by its address, and finds nothing of it in lists, searches or counts. Without
 `restricted`, every client is limited to its people. See *Access scoped to a record's members* in `docs/overlays.md`.
 
@@ -614,7 +614,7 @@ its `email` field is narrowed here: write only what changes):
 ```
 
 - It has everything of the types above it, and only adds fields, checks and links, or narrows a field (required,
-  fewer choices, tighter bounds). Its data class, lifecycle, `base` and numbering are theirs. Its workflow is theirs
+  fewer choices, tighter bounds). Its access class, lifecycle, `base` and numbering are theirs. Its workflow is theirs
   unless it names one of its own (`"workflow": { "id": "..." }`, with a state for each of the lifecycle's: that kind then
   walks a workflow of its own, while the type's other kinds walk the type's).
 - Wherever a type is named, its kinds count: a reference to a `Client` takes a farmer, the list of clients
@@ -765,7 +765,7 @@ definition: the filters are built from the type's fields.
 A value that cannot be applied (a name, code or address that no record the reader may read has, or that more than one has: the
 list says which, with their keys; a choice not on its list; a bad date; an unknown person) is said in words, shows no rows,
 keeps its red chip and stays in the form to correct, never silently and never as though the list were unfiltered. A record the
-reader may not read, whether its type's data class or a restriction on it withholds it, is no record to them, so a name,
+reader may not read, whether its type's access class or a restriction on it withholds it, is no record to them, so a name,
 key or address that finds it says no more than one nothing has. A field the reader may not read, or one the type does not
 have, is left out and said in words. The chip names the record (`Client: Acme (CLT-3)`), and the filter is kept in the address
 (and in a saved filter) as the record's address, so renaming the record does not break it. The filter form offers a
@@ -779,7 +779,7 @@ it yet, brings it in (`views.list_states`, the same rule as a board's columns).
 
 Filters on different fields must all hold. `sort=field` runs low to high and `sort=-field` high to low (a choice sorts in
 the order its choices are listed); records with no value come last. The list page shows each filter as a chip that clears
-alone, and a form to add one. A field the reader may not read (its data class) is never filtered or sorted on: the list
+alone, and a form to add one. A field the reader may not read (its access class) is never filtered or sorted on: the list
 leaves it out and says so, and a value a person's directive withholds is read as nothing there. Filters and sort run in
 the database (`nova/listing.py`, over `views_query.Where`); this is not a query language.
 
@@ -796,7 +796,7 @@ specific to one kind of business.
 
 ```
 modules/visitors/
-  module.json        what it is, its roles, data classes and grants
+  module.json        what it is, its roles, access classes and grants
   types/*.json       record types
   views/*.json       views
   workflows/*.json   workflows
@@ -877,7 +877,7 @@ A module can also read settings an organization gives it, under its own id in th
 ## 6. Another kind of business: a module and an overlay
 
 There is no separate thing to write for a kind of business. A law firm, a design studio or a repair shop is a **module**
-that carries its trade (the record types, workflows, skills, roles and data classes, in the layout of section 5), and an
+that carries its trade (the record types, workflows, skills, roles and access classes, in the layout of section 5), and an
 **overlay** that requires it (section 2) and names the **subject**: the record type for whoever or whatever the work is
 about, a client, a matter, a job (`subjects`; an organization whose work is about no one kind of thing names none, and its
 record types are reached through `shortcuts` and `/records`). The organization then has its own name, people and agents, and
@@ -1007,7 +1007,7 @@ takes it up there.
 
 **What an overlay upgrade puts in force, and what it does not.** It puts in force the reviewed files' settings (the
 `organization` table is replaced, so a table the overlay no longer has, such as `organization.<module>`, stops being read; what a
-policy owner changed on the organization settings page stays on top), roles, data classes, grants, code and definitions. **It
+policy owner changed on the organization settings page stays on top), roles, access classes, grants, code and definitions. **It
 adds no member and installs no module** of itself: the only member an upgrade adds is one the overlay's own `UPGRADES` code makes. A new agent, or a role or skill given to an agent the hub already has, and a
 module the overlay now requires, reach a hub that is running only through the steps below, each approved by a second
 policy owner. A hub set up fresh has them already, because `init` does all of it.
@@ -1080,6 +1080,7 @@ a module or an overlay, use the word in the middle column.
 |---|---|---|
 | Anything kept | record | item, page |
 | Sort of record | type | kind, data class |
+| What a role may read or change | access class | data class |
 | Controlled file | document | |
 | Where it lives | location (a space, then folders) | kept in, in folder, owned by, parent |
 | Reusable set of folders | template | package |
@@ -1104,14 +1105,13 @@ workflow's page, for a policy owner.
 
 `tests/test_glossary_words.py` draws the main pages of the test-only boatyard and of the OpenTeams demo and fails if one says a word in
 the "Not" column that cannot mean anything else (it lists the words it leaves out, and why). What it leaves to review: *state*, *step*,
-*stop*, *run*, *work*, *kind*, *page*, *item* and *version*, which are also ordinary words, the *version* of a workflow or a type, and
-*data class*, which has no replacement.
+*stop*, *run*, *work*, *kind*, *page*, *item* and *version*, which are also ordinary words, and the *version* of a workflow or a type.
 
 ## A checklist for a new organization
 
 1. Run the demo (`nova init --overlay openteams --demo`) and find the example closest to your work.
 2. Write an overlay on the base organization with your name, time zone, people and the modules you require.
-3. Design the data classes, then give each role the narrowest grants that work.
+3. Design the access classes, then give each role the narrowest grants that work.
 4. Change the workflows in the browser until they match how you work. Set `risk` and `signer` on each step.
 5. Add agents one at a time: an owner, a role, a skill and a low risk limit. Try each one's work with the
    `standin` model and the stand-in answers first.

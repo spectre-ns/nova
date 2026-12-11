@@ -3,7 +3,7 @@
 The openteams overlay (`overlays/openteams`) is for now document control, its SBIR work and the agencies the topics come from, and nothing else. It runs its SBIR work itself, on top of the document control module: it checks the US
 government's open SBIR and STTR solicitations once a month, has an analyst agent measure each new topic against what the
 company has already done, and walks the topics a person picks through proposal, review and submission to the agency's
-answer. It is the overlay's own: its types, workflows, skills, views, roles, data class and code are files of the overlay
+answer. It is the overlay's own: its types, workflows, skills, views, roles, access class and code are files of the overlay
 (`types/`, `workflows/`, `skills/`, `views/`, `scripts/`, `pack.json`), not a module's, and the overlay requires document control (`dms`)
 and nothing else for it. Another organization that wants the same copies the files into its own overlay and changes the
 settings. The code is the overlay's `scripts/sbir_*.py`, held to the same review as a module's (docs/overlays.md, "Code of

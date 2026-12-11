@@ -1140,11 +1140,11 @@ class CatalogMixin:
         problems = []
         classes = self.data_class_ids()
         if rt.data_class and rt.data_class not in classes:
-            problems.append(f"data_class: there is no data class {rt.data_class!r} "
+            problems.append(f"data_class: there is no access class {rt.data_class!r} "
                             f"(data classes: {', '.join(sorted(classes))})")
         for f in rt.fields:
             if f.get("data_class") and f["data_class"] not in classes:
-                problems.append(f"field {f['name']}: there is no data class {f['data_class']!r} "
+                problems.append(f"field {f['name']}: there is no access class {f['data_class']!r} "
                                 f"(data classes: {', '.join(sorted(classes))})")
         roles = self.role_ids()
         for g in rt.signatures:

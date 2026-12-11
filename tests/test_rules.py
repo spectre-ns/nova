@@ -6179,7 +6179,7 @@ def test_a_directive_names_only_the_organizations_own_classes_and_must_withhold_
     ref, _ = _ellen_and_her_result(hub)
     with pytest.raises(Invalid) as e:
         _lockbox(hub, ref, withhold_classes=["workshop-intak"])
-    assert "not a data class" in str(e.value.problems)
+    assert "not an access class" in str(e.value.problems)
     with pytest.raises(Invalid):
         _lockbox(hub, ref)  # withholds nothing
 

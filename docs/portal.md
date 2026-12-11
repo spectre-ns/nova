@@ -314,7 +314,7 @@ unread, because Nova refuses an upload whose type starts no workflow.
 | Key | |
 |---|---|
 | `label`, `description` | what the person sees it as (`label` is required) |
-| `type` | the record type each file becomes. It must be about the type that signs in (a `"rel": "subject"` reference to it or a type above it), not abstract, name a workflow of the organization, and have a data class the portal member's roles may write |
+| `type` | the record type each file becomes. It must be about the type that signs in (a `"rel": "subject"` reference to it or a type above it), not abstract, name a workflow of the organization, and have an access class the portal member's roles may write |
 | `file` | the type's attachment field for one file: not a list, not `"by": "workflow"` |
 | `values` | the fields each record gets as they are. A choice must be one of the field's choices. The file, the subject and the `today` fields are the portal's to set |
 | `today` | the type's date fields set to the day the file was sent |
@@ -395,7 +395,7 @@ of the ask's type, written as the portal's member, and that type's own workflow 
 | Key | |
 |---|---|
 | `label`, `description` | what the person sees it as (`label` is required) |
-| `type` | the record type each one becomes: not abstract, naming a workflow of the organization (nothing sent lies unread), with a data class the portal member's roles may write |
+| `type` | the record type each one becomes: not abstract, naming a workflow of the organization (nothing sent lies unread), with an access class the portal member's roles may write |
 | `fields` | the type's fields a person fills in: a name, or `{field, label, help, required, choices}`. Help comes only from here (none when the ask gives none): the type's help is written for staff. Only words (`string`, `text`) or a choice, never a field a workflow or a move writes, nor the type's state. `choices` gives the words for each of the field's choices they may pick, and only those may be picked |
 | `values` | the fields each record gets, as they are or with `{{ask.<field>}}` (what they wrote in an asked field) and `{{today}}` |
 | `today` | the type's date fields set to the day it was sent |
@@ -420,4 +420,4 @@ towards everyone's `per_minute` ceiling. The form carries a submit token, so a s
 ## Gaps
 
 - `booking.book` books the calendar's slot length, not the kind's `minutes`. They are equal where the organization sets them so.
-- Until a code is used or expires, staff who may read its data class (`organization.message_class`, `messages` by default) can read it in the outbox.
+- Until a code is used or expires, staff who may read its access class (`organization.message_class`, `messages` by default) can read it in the outbox.
