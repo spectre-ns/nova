@@ -3637,15 +3637,7 @@ class RecordPages:
         elif tab == "history":
             panel = parts["recap"] + self._history_panel(me, rt, ref)
         else:
-            def work_name(r):
-                name = e(self.hub.run_title(req["me"], r))
-                if r.get("record") == ref:  # its own work: its steps are in History, where it is now at the top
-                    return name
-                return f'<a href="{e(self.run_href(r))}">{name}</a>'
-            panel = (("<div class='tablewrap'><table><tr><th>Work</th><th>Status</th><th>Started</th></tr>" + "".join(
-                f'<tr><td>{work_name(r)}</td><td>{self._loz(self.RUN_STATUS, r["status"])}</td>'
-                f'<td class="muted">{self._at(r["created_at"])}</td></tr>' for r in runs)
-                + "</table></div>") if runs else "<p class='muted'>No work about this record.</p>")
+            panel = self.work_rows(req, me, ref, runs) if runs else "<p class='muted'>No work about this record.</p>"
             starts = self.start_buttons(me, rtype, ref, walks=False)  # the work walking it is beside its moves
             if starts:
                 panel += f"<div class='starts' role='group' aria-label='Start work'>{starts}</div>"
@@ -4267,6 +4259,7 @@ class RecordPages:
         editable = {f["name"] for f in self._editable(rt, moves=True)}
         inputs = "".join(self._input({**rt.field(a["name"]), "required": a["required"]}, shown, me)
                          for a in m["asks"] if a["name"] in editable)  # in the transition's order
+        inputs += self._move_answer_fields(me, ref, rt, m, form)  # the step the move does: its own fields, one submit
         asked = {a["label"] for a in m["asks"]}
         unasked = [lbl for lbl in m["requires"] if lbl not in asked]
         need = (f'<p class="muted">It needs {e(", ".join(unasked))} filled in first.</p>' if unasked else "")
@@ -4302,6 +4295,30 @@ class RecordPages:
                 f'<a class="btn secondary" href="{e(back or url)}" data-modal-close>Cancel</a></div>'
                 f'</form></div>')
         return self.layout(req, m["label"], body, crumbs=crumbs + [(None, m["label"])])
+
+    def _move_answer_fields(self, me, ref: str, rt, m: dict, form: dict | None) -> str:
+        """The fields of the step a move does (``Hub.move_answers``) that the move itself does not ask, as the step's
+        own form shows them, sent as ``task:<field>`` (what was typed is kept after a refusal). Nothing when the move
+        does no step or the step asks no more: answering the task and moving the record is one submit."""
+        if not m.get("answers"):
+            return ""
+        hub = self.hub
+        opened = hub.open_step(rt, ref)
+        if not opened:
+            return ""
+        run, _, step, item = opened
+        try:
+            ctx = hub.engine.context(me, item["id"])
+        except (Denied, Invalid, HubError):
+            return ""
+        typed = {k[len("task:"):]: v for k, v in (form or {}).items() if k.startswith("task:")}
+        prefill = dict(ctx.get("draft") or {})
+        prefill.update(self._form_output(typed, {a["name"] for a in m["answers"] if a["type"] == "list"}))
+        have = {a["name"] for a in m["answers"]}
+        return "".join(
+            self._field({**self._with_agents(hub.engine, run, step, f), "name": f"task:{f['name']}"},
+                        ctx["choices"].get(f["name"]), prefill.get(f["name"]))
+            for f in ctx["fields"] if f["name"] in have)
 
     def post_record(self, req, rtype, rid, verb):
         me, hub = req["me"], self.hub
@@ -4362,7 +4379,8 @@ class RecordPages:
         t = rt.transition(st, to)
         asked = t["asks"] if t else []
         needed = hub.move_assignments(ref, to, me) if t else []  # who does the work it sets going: chosen on its screen
-        screened = bool(t and (asked or t["comment"] or t.get("sign") or t["requires"] or needed))
+        answers = hub.move_answers(me, ref, to) if t else []  # a step the move does: its own fields, on the screen too
+        screened = bool(t and (asked or t["comment"] or t.get("sign") or t["requires"] or needed or answers))
         back = self.safe_back(f.get("_back"))  # from a board: back to it
         if f.get("_ask") and t and t["by"] == "workflow":  # a board's Move to… for an edge: the dialog of its step
             edge = self._edge_moves(rt, hub.records.read(rtype, rid) or rec, me, back).get(to)
@@ -4394,9 +4412,14 @@ class RecordPages:
                              "seen": f.get("_seen") or None}
             assign = {k[len("assign:"):]: (v[-1] if isinstance(v, list) else v) for k, v in f.items()
                       if k.startswith("assign:")}
+            task = {}
+            if answers:  # what the step the move does asks of its own, sent as task:<field>
+                lists = {a["name"] for a in answers if a["type"] == "list"}
+                task = self._form_output({k[len("task:"):]: v for k, v in f.items() if k.startswith("task:")}, lists)
             hub.move_record(me, ref, to, values, signature,
                             comment=(f.get("_comment") or None) if t and t["comment"] else None,
-                            expected_version=f.get("_version") or None, assign=assign, assign_required=True)
+                            expected_version=f.get("_version") or None, assign=assign, assign_required=True,
+                            answer=task)
         except (Denied, Invalid) as exc:
             code = 409 if isinstance(exc, Conflict) else 403 if isinstance(exc, Denied) else 422
             if f.get("_screen") or screened:  # the move's screen again, saying why, typed kept
@@ -4879,7 +4902,7 @@ class RecordPages:
             return self.record_href(f"{r.get('resourceType') or w['type']}/{r['id']}")
         if w["source"] == "signatures":  # a sign-off opens the record it is on
             return self.record_href(r["record"])
-        return f"/items/{r['id']}" if w["source"] == "items" else self.run_href(r)
+        return self.item_href(r) if w["source"] == "items" else self.run_href(r)
 
     def _cell_words(self, v) -> str:
         """A view's value as a person reads it: Yes or No, a number as written (200, 12.30), a time the hub kept in

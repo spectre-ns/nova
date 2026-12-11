@@ -4379,8 +4379,53 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                           problems)
         return {"hand_over": hand_over, "stop": stop}
 
+    def switch_off_work(self, mid: str) -> list[dict]:
+        """The pieces of people's work a person holds, each told as the switch-off form asks about it: ``{"id",
+        "title", "role", "people"}``. ``people`` are the active people who could take it (``Engine.reassign_options``,
+        but for the one going), where there is a role to hold it; a piece of one person's own work (no role) goes
+        to no one else, so it is only left raised, as it always was."""
+        out = []
+        for item in self.engine.work_of(mid):
+            if not item.get("role"):
+                continue
+            run = self.engine.run(item["run_id"])
+            out.append({"id": item["id"], "title": self.engine.what(item), "about": run.get("title") or "",
+                        "role": item["role"], "due_at": item.get("due_at"),
+                        "people": [m for m in self.engine.reassign_options(item) if m["id"] != mid]})
+        return out
+
+    def _work_plan(self, target: dict, work: dict | None, *, strict: bool = True) -> dict:
+        """Who takes each piece of ``target``'s work when they are switched off, as ``{item: person | "queue"}``, checked:
+        each item is one of theirs and each person is switched on, is not them and could do the work. ``strict``
+        refuses a choice that no longer holds in words; else it goes back to the queue (an approval some time after
+        the choice). A piece of work not named goes back to the queue, as it always did."""
+        mine = {w["id"]: w for w in self.switch_off_work(target["id"])}
+        out, problems = {}, []
+        for iid, to in (work or {}).items():
+            to = str(to or "").strip()
+            if not to:
+                continue
+            piece = mine.get(iid)
+            if piece is None:
+                if strict:
+                    problems.append(f"{iid} is not work {target['name']} holds")
+                continue
+            if to == "queue":
+                out[iid] = "queue"
+            elif to in {m["id"] for m in piece["people"]}:
+                out[iid] = to
+            elif strict:
+                named = (self.db.members.get(to) or {}).get("name") or to
+                problems.append(f"“{piece['title']}” cannot go to {named}: they are not a person switched on who "
+                                f"could do it")
+            else:
+                out[iid] = "queue"
+        if problems:
+            raise Invalid("; ".join(problems), problems)
+        return out
+
     def set_status(self, actor: dict, mid: str, status: str, reason: str = "", *, hand_over: dict | None = None,
-                   stop=None) -> dict:
+                   stop=None, work: dict | None = None) -> dict:
         """Disable (the off switch) or re-enable a member. An agent's sponsor may switch it off; turning anyone on,
         or off a person, takes a member admin (or two policy owners: ``request_switch_off``).
 
@@ -4399,6 +4444,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if sp["status"] != "active":
                 raise Invalid(f"{target['name']}'s sponsor {sp['name']} is not active: give it a new sponsor first")
         plan = self._dependents_plan(target, hand_over, stop) if status == "disabled" else None
+        if plan is not None:
+            plan["work"] = self._work_plan(target, work)
         return self._switch(actor, target, status, reason, plan)
 
     def _switch(self, actor: dict, target: dict, status: str, reason: str, plan: dict | None,
@@ -4430,6 +4477,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         data = {"reason": reason}
         if status == "disabled" and target["kind"] == "person" and (plan["hand_over"] or plan["stop"]):
             data.update(handed_over=plan["hand_over"], stopped=plan["stop"])
+        if status == "disabled" and plan.get("work"):
+            data["work"] = {k: v for k, v in plan["work"].items()}  # each piece of their work: who took it, or the queue
         if asked_by:
             data["asked_by"] = asked_by
         self.track.append(actor, "member.disabled" if status == "disabled" else "member.enabled", member_ref(mid),
@@ -4448,8 +4497,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     self.track.append(actor, "member.disabled", member_ref(agent["id"]),
                                       data={"reason": f"its sponsor {target['name']} was disabled; "
                                                       f"{actor['name']} chose that it stops"})
-                    released += self.engine.release_claims_of(agent["id"], actor, "its sponsor was disabled")
-            released += self.engine.release_claims_of(mid, actor, reason or "disabled")
+                    released += self.engine.release_claims_of(agent["id"], actor, "its sponsor was disabled", off=True)
+            released += self.engine.release_claims_of(mid, actor, reason or "disabled", give=plan.get("work"), off=True)
         return released
 
     # ------------------------------------------------------------------ two policy owners switch someone off
@@ -4458,7 +4507,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return self.db.get_setting(f"off_request:{mid}")
 
     def request_switch_off(self, actor: dict, mid: str, reason: str, *, hand_over: dict | None = None,
-                           stop=None) -> dict:
+                           stop=None, work: dict | None = None) -> dict:
         """Two policy owners together switch a member off, for when no member admin can (the only one is away, or
         is the one leaving): one asks, with the reason and what becomes of their agents; another approves."""
         if actor.get("kind") != "person":
@@ -4473,6 +4522,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid("say why they are being switched off")
         plan = self._dependents_plan(target, hand_over, stop)
         self._not_handed_to_asker(plan, actor["id"])
+        plan["work"] = self._work_plan(target, work)
         req = {"by": actor["id"], "reason": reason.strip(), **plan, "at": utcnow()}
         with self.db:
             self.db.set_setting(f"off_request:{mid}", req)
@@ -4496,7 +4546,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"{target['name']} is already switched off")
         plan = self._dependents_plan(target, req["hand_over"], req["stop"])  # their agents may have changed since
         self._not_handed_to_asker(plan, req["by"])
-        with self.db:
+        plan["work"] = self._work_plan(target, req.get("work"), strict=False)  # and their work: what no longer holds
+        with self.db:                                                          # goes back to the queue
             self.db.del_setting(f"off_request:{mid}")
             return self._switch(actor, target, "disabled", req["reason"], plan, asked_by=req["by"])
 
@@ -4524,6 +4575,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         holder = {"id": "server-holder", "kind": "installer", "name": "the server holder"}
         plan = self._dependents_plan(target, req["hand_over"], req["stop"])
         self._not_handed_to_asker(plan, req["by"])
+        plan["work"] = self._work_plan(target, req.get("work"), strict=False)
         with self.db:
             self.db.del_setting(f"off_request:{mid}")
             return self._switch(holder, target, "disabled", req["reason"], plan, asked_by=req["by"], keep=False)

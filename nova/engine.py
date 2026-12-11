@@ -991,6 +991,7 @@ class Engine:
         # the people chosen, in the transition that is being made, for the work it sets going: "<workflow>/<step>" ->
         # member id (``assignments_needed``); read by ``_route`` for work that names no one itself
         self._picks: dict = {}
+        self._answer: dict = {}  # a move by hand that does the open step: that step's own answers, beside the move's
         # the words ``record.advance`` gives the move it makes, by the run whose work it finishes: the move's History
         # line says them (taken by the first move that run makes, while the advance is under way)
         self._saying: dict = {}
@@ -1678,8 +1679,10 @@ class Engine:
             if not companion and s.kind == "task" and s.state == new_state \
                     and not any(f.get("required") for f in s.fields):
                 how, done = "moved", {"state": "done", "item": st.get("item"), "by": actor["id"], "moved": True}
-                run["ctx"][s.id] = {"by": actor["id"], "by_kind": actor.get("kind"), "by_name": actor.get("name") or actor["id"],
-                                    "moved_to": new_state}
+                names = {f["name"] for f in self.fields_for(s, run)}
+                said = {k: v for k, v in self._answer.items() if k in names}  # what the move's dialog asked of the step
+                run["ctx"][s.id] = {**said, "by": actor["id"], "by_kind": actor.get("kind"),
+                                    "by_name": actor.get("name") or actor["id"], "moved_to": new_state}
             elif s.when and not expr.holds(s.when, live):
                 how, done = "withdrawn", {"state": "skipped", "item": st.get("item"), "withdrawn": True}
                 run["ctx"][s.id] = {"withdrawn": True, "moved_to": new_state, "moved_by": actor["id"]}
@@ -3093,6 +3096,21 @@ class Engine:
                 self._picks = saved
         return held()
 
+    def answering(self, answer: dict | None):
+        """While a move of the record by hand is made that does the open step (``Hub._step_by_move``): ``answer`` is
+        what the person wrote for the step's own fields, the ones the move itself does not ask. One submit answers
+        the task and moves the record."""
+        import contextlib
+
+        @contextlib.contextmanager
+        def held():
+            saved, self._answer = self._answer, dict(answer or {})
+            try:
+                yield
+            finally:
+                self._answer = saved
+        return held()
+
     def pick_problems(self, needed: list[dict], assign: dict | None, *, required: bool = False) -> dict:
         """``assign`` checked against ``needed``: the picks by key, or Invalid saying what is missing or wrong. Work
         asked for under several ``keys`` (one of them set going: ``Hub.move_assignments``) is chosen under any of
@@ -3617,6 +3635,7 @@ class Engine:
             self._nobody_holds(run, step, item_id, cause)
         else:
             self._nobody_may_take(run, step, item_id, cause)
+        self._hand_told(run, step, route, cause, parent.get("history") or [])
         self.hub.wake_agents()
         return item_id
 
@@ -3638,6 +3657,42 @@ class Engine:
             self._nobody_holds(run, step, parent["id"], cause)
         else:
             self._nobody_may_take(run, step, parent["id"], cause)
+        self._hand_told(run, step, route, cause, parent.get("history") or [])
+
+    def _answer_event(self, cause) -> dict | None:
+        """The answer (an ``item.completed`` or ``gate.decided`` event) this ``cause`` leads back to, through the run's own
+        automations, as ``hand_note`` follows it; None when it leads to no person's answer (a start, a timer)."""
+        for _ in range(60):
+            ev = self.hub.db.events.find_one({"seq": cause}, fields=["seq", "action", "actor", "actor_kind", "cause"]) \
+                if isinstance(cause, int) else None
+            if ev is None or ev["action"] in ("item.completed", "gate.decided"):
+                return ev
+            cause = ev.get("cause")
+        return None
+
+    def _hand_told(self, run: dict, step, route: dict, cause, before: list) -> None:
+        """Work set going for a named person is told them: who gave it to them (a person's move picked them, or the
+        workflow's own rule did) and, when it came back to them (they held this step before: ``before`` is the history
+        of the work), the Note that came with it, which is its reason. Only for a person's task or decision, and not
+        to the one who made the move. Who holds a role's queue is not told one by one: they see it in Your work."""
+        who = route.get("assignee")
+        if not who or step.kind not in ("task", "gate"):
+            return
+        hub = self.hub
+        ev = self._answer_event(cause)  # the answer that handed the work on: its person is who gave it
+        by = (ev or {}).get("actor")
+        if by == who:
+            return
+        giver = (hub.db.members.get(by) or {}).get("name") if by and (ev or {}).get("actor_kind") == "person" else None
+        note = self.hand_note(cause)  # "Note from <name>: <words>"
+        back = any(e.get("step") == step.id and e.get("done_at") for e in before)
+        what = step.title or step.id
+        if back:
+            head = f"\u201c{what}\u201d came back to you" + (f" from {giver}" if giver else "")
+        else:
+            head = (f"{giver} gave you \u201c{what}\u201d" if giver else f"\u201c{what}\u201d is yours to do")
+        text = head + (f". {note}" if note else ".")
+        self.told_of_work(run, step, who, text, cause=cause if isinstance(cause, int) else None)
 
     def _people_of(self, run: dict, step) -> list[str]:
         """The members a step done once per person is for: its ``for_each``, as member ids."""
@@ -4513,20 +4568,19 @@ class Engine:
         return item["assignee"] if item["status"] == "open" else None
 
     def may_reassign(self, member: dict, item: dict) -> bool:
-        """A person holding the step's escalation role or the organization's, or a policy owner, may move work that is in
-        someone else's hands (claimed, or assigned to them) to another person or back to the queue, at any time: a
-        holiday is known before the work is late."""
+        """A person holding the step's escalation role or the organization's, or a policy owner, may give work to a named
+        person, and move work that is in someone else's hands (claimed, or assigned to them) to another person or
+        back to the queue, at any time: a holiday is known before the work is late. Work waiting in the queue, which
+        no one holds, is given to a named person the same way."""
         if item["kind"] in ("notice", "hold") or item["status"] not in ("open", "claimed"):
             return False
         if not item.get("role"):  # one person's own work (assign_to, no role): it is not moved to anyone else
             return False
         held = self.holder(item)
-        if not held:
-            return False
         _, _, step = self.step_of(item)
         if getattr(step, "reassign_by", None):  # the step names who reassigns it: those roles alone, and whoever has it
             return member.get("kind") == "person" and member.get("status") == "active" \
-                and (held == member["id"] or bool(set(step.reassign_by) & set(self.hub.roles_of(member["id"]))))
+                and (bool(held) and held == member["id"] or bool(set(step.reassign_by) & set(self.hub.roles_of(member["id"]))))
         if held == member["id"]:
             return False
         if member.get("kind") != "person" or member.get("status") != "active":
@@ -4548,7 +4602,7 @@ class Engine:
         """Overdue work in someone else's hands (claimed by them, or assigned to them and waiting) can be taken back
         by whoever the overdue notice went to: a person holding the step's escalation role or the organization's, or a
         policy owner."""
-        return bool(item["escalated"]) and self.may_reassign(member, item)
+        return bool(item["escalated"]) and bool(self.holder(item)) and self.may_reassign(member, item)
 
     def reassign_options(self, item: dict) -> list[dict]:
         """The active people who could do this step, but for the one who has it now."""
@@ -4562,9 +4616,10 @@ class Engine:
         return out
 
     def take_over(self, member: dict, item_id: str, note: str = "", to: str | None = None) -> dict:
-        """Take work off whoever has it. ``to`` names the person it goes to (who must be able to do the step), or
-        "queue" for anyone who can; without it, overdue work is claimed by this member when they may do it, else it
-        goes back to the queue (a manager reassigns clinical work, never does it)."""
+        """Take work off whoever has it, or give work waiting in the queue to a named person. ``to`` names the person it
+        goes to (who must be able to do the step), or "queue" for anyone who can (work in someone's hands only);
+        without it, overdue work is claimed by this member when they may do it, else it goes back to the queue (a
+        manager reassigns clinical work, never does it)."""
         from .hub import Denied, Invalid
         if self.item(item_id)["kind"] == "notice":
             return self.take_over_from_notice(member, item_id, note)
@@ -4580,6 +4635,8 @@ class Engine:
             if not (note or "").strip():
                 raise Invalid("say why the work is moved: the one who had it will see it")
             before = self.holder(item)
+            if to == "queue" and before is None:
+                raise Invalid("the work is in the queue already: give it to a named person, or leave it there")
             free = {**item, "status": "open", "claimed_by": None, "assignee": None}
             if to and to != "queue":
                 who = self.hub.member(to)
@@ -4594,16 +4651,43 @@ class Engine:
                 status, claimed, assignee = ("claimed", member["id"], member["id"]) if ok else ("open", None, None)
             self.hub.db.items.set(item_id, {"status": status, "claimed_by": claimed, "assignee": assignee, "note": note,
                                             "updated_at": utcnow()})
-            self.hub.track.append(member, "item.taken_over", f"item:{item_id}", run_id=item["run_id"],
-                                  cause=item["cause"], data={"from": before, "to": claimed or assignee,
-                                                             "claimed": bool(claimed), "note": note})
+            seq = self.hub.track.append(member, "item.taken_over", f"item:{item_id}", run_id=item["run_id"],
+                                        cause=item["cause"], data={"from": before, "to": claimed or assignee,
+                                                                   "claimed": bool(claimed), "note": note,
+                                                                   "step": item["step_id"]})
             if before and before != member["id"]:
                 who = self.hub.member(before)
                 if who and who["kind"] == "person":
                     run, _, step = self.step_of(item)
                     self.alert(run, step, f"{member['name']} moved \"{self.what(item)}\" off you: {note}",
                                assignee=before, cause=None)
+            if assignee and assignee != member["id"]:  # the person it is given to is told, and follows the record
+                run, _, step = self.step_of(item)
+                self.told_of_work(run, step, assignee, f"{member['name']} gave you \u201c{self.what(item)}\u201d: {note}",
+                                  cause=seq)
         return self.item(item_id)
+
+    def told_of_work(self, run: dict, step, person: str, text: str, *, cause: int | None = None) -> str | None:
+        """Work was given to the person ``person`` by name (a move that picked them, a reassignment, a switch-off that
+        handed it on) or returned to them with its reason: they are told in Notices, and follow the record it is about
+        (``following``, unless they stopped following it). Only a person switched on is told; never an agent, and not
+        the one who made the hand-off. Returns the notice made."""
+        hub = self.hub
+        m = hub.db.members.find_one({"_id": person}, fields=["status", "kind"])
+        if not m or m["status"] != "active" or m["kind"] != "person":
+            return None
+        ref = run.get("record") if "/" in str(run.get("record") or "") else None
+        told = self._notice(run, step, text[:2000], assignee=person, cause=cause, about=ref)
+        if ref:
+            from .following import following_of
+            from .hub import Denied, NotFound
+            fol = following_of(hub)
+            try:
+                if fol._chosen(ref).get(person) != "off":
+                    fol.follow(hub.member(person), ref, "assigned")
+            except (Denied, NotFound):
+                pass  # out of reach of the record: they are told of the work, and follow nothing
+        return told
 
     def escalated_item(self, member: dict, notice: dict) -> dict | None:
         """The overdue item an escalation notice is about, when this member may take it over from the notice: it is
@@ -4732,11 +4816,22 @@ class Engine:
 
         return self.release_claims_of(mid, actor, reason, only=about, notices=False)
 
-    def release_claims_of(self, mid: str, actor: dict, reason: str, *, only=None, notices: bool = True) -> list[str]:
+    def work_of(self, mid: str) -> list[dict]:
+        """The pieces of people's work a member holds now (claimed by them, or given to them and not yet taken), oldest
+        first: what asking who takes it when they are switched off is about (``release_claims_of``)."""
+        return [self.item(r["id"]) for r in self.hub.db.items.find(
+            {"status": {"$in": ["open", "claimed"]}, "kind": {"$in": ["task", "gate"]},
+             "$or": [{"claimed_by": mid}, {"assignee": mid}]}, sort="n", fields=["id"])]
+
+    def release_claims_of(self, mid: str, actor: dict, reason: str, *, only=None, notices: bool = True,
+                          give: dict | None = None, off: bool = False) -> list[str]:
         """Work a member was doing, or that was theirs alone, goes back to its role, and the role (or whoever covers
         for it) is told: work does not wait unseen on someone who is gone. Their notices are passed on the same way,
         and approvals of an agent's held work move to someone who may approve it. ``only``: a test of one row, for
-        the work to release (a member removed from a scope releases the work about its records)."""
+        the work to release (a member removed from a scope releases the work about its records). ``give``: a piece of
+        work (its item id) to the named person who takes it (``Hub.switch_off_work``: checked), told and following the
+        record; what it does not name goes back to its role. ``off``: the member is being switched off, which the
+        track and History say so."""
         hub = self.hub
         who = hub.db.members.find_one({"_id": mid}, fields=["name"])
         name = who["name"] if who else mid
@@ -4745,6 +4840,21 @@ class Engine:
                                   "$or": [{"claimed_by": mid}, {"assignee": mid}]}, sort="n")
         for row in rows:
             if only is not None and not only(row):
+                continue
+            to = (give or {}).get(row["id"])
+            if to and to != "queue" and row.get("role"):  # to the person chosen for it
+                run = self.run(row["run_id"])
+                wf, _ = hub.workflow(run["workflow_id"], run["version"])
+                step = wf.step(row["step_id"])
+                hub.db.items.set(row["id"], {"status": "open", "claimed_by": None, "assignee": to, "note": reason,
+                                             "updated_at": utcnow()})
+                seq = hub.track.append(actor, "item.taken_over", f"item:{row['id']}", run_id=row["run_id"],
+                                       cause=row["cause"], data={"from": mid, "to": to, "claimed": False,
+                                                                 "note": reason, "step": row["step_id"],
+                                                                 "switched_off": off})
+                self.told_of_work(run, step, to, f"{name} cannot do \u201c{self.what(row)}\u201d now ({reason}): "
+                                                 f"it is yours", cause=seq)
+                released.append(row["id"])
                 continue
             if not row.get("role"):  # one person's own work (assign_to, no role): it stays theirs, and is raised
                 run = self.run(row["run_id"])
@@ -4758,7 +4868,8 @@ class Engine:
             hub.db.items.set(row["id"], {"status": "open", "claimed_by": None, "assignee": None, "note": reason,
                                          "updated_at": utcnow()})
             seq = hub.track.append(actor, "item.released", f"item:{row['id']}", run_id=row["run_id"],
-                                   cause=row["cause"], data={"note": reason, "from": mid})
+                                   cause=row["cause"], data={"note": reason, "from": mid, "step": row["step_id"],
+                                                             **({"switched_off": True} if off else {})})
             run = self.run(row["run_id"])
             wf, _ = hub.workflow(run["workflow_id"], run["version"])
             step = wf.step(row["step_id"])
@@ -4782,7 +4893,7 @@ class Engine:
             role = None
         hub.db.items.set(row["id"], {"assignee": to, "role": role, "note": why, "updated_at": utcnow()})
         hub.track.append(actor, "item.passed_on", f"item:{row['id']}", run_id=row["run_id"], cause=row["cause"],
-                         data={"from": row["assignee"], "to": to, "role": role, "why": why})
+                         data={"from": row["assignee"], "to": to, "role": role, "why": why, "step": row["step_id"]})
 
     def move_sponsor_work(self, agent_id: str, sponsor: str, actor: dict) -> list[str]:
         """An agent's held work and the notices about it go to its new sponsor."""
@@ -6185,7 +6296,7 @@ class Engine:
                 self._hist_update(item["id"], item["step_id"], escalated=level + 1)
                 seq = hub.track.append(self.automation_actor(run), "item.overdue", f"item:{item['id']}",
                                        run_id=run["id"], cause=item["cause"],
-                                       data={"due_at": item["due_at"], "level": level + 1})
+                                       data={"due_at": item["due_at"], "level": level + 1, "step": item["step_id"]})
                 what = self.what(item)
                 text = (f"Overdue: {what}" if level == 0 else f"Still not done ({level + 1}): {what}")
                 text += ". You may take it over." if item.get("role") else "."  # no role: one person's own work

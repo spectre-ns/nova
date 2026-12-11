@@ -289,7 +289,7 @@ class PassPages:
                 who = self.member_name(item.get("claimed_by") or item.get("assignee")) \
                     or self._role_words(item.get("role")) or ""
                 due = f", due {self._at(item['due_at'])}" if item.get("due_at") else ""
-                bits.append(f'<a href="/items/{e(item["_id"])}">{e(item.get("step_title") or "")}</a>'
+                bits.append(f'<a href="{e(self.item_href(item, other))}">{e(item.get("step_title") or "")}</a>'
                             f'{" with " + e(who) if who else ""}{due}')
             rows.append(f"<li>{' '.join(bits)}</li>")
         if not rows:
