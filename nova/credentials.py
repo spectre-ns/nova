@@ -302,14 +302,22 @@ class CredentialsMixin:
         person = target["kind"] == "person"
         waiting = set((self.role_request(mid) or {}).get("roles") or []) if person else set()
         beyond = self.reach_beyond(actor, mid, set(target["roles"]) | waiting) if person else []
+        # a power the member holds that the issuer lacks (a member admin who is not a policy owner may not issue a
+        # policy owner a passphrase: they would sign in as someone who approves what they cannot)
+        powers = [words for rel, words in (("policy_owner", "approves changes as a policy owner"),
+                                           ("member_admin", "manages members"))
+                  if person and self.can(target, rel, "organization:main") and not self.can(actor, rel, "organization:main")]
         privileged = bool(set(target["roles"]) & self.privileged_roles())
-        if not beyond and (admin or (person and not privileged)):
+        if not beyond and not powers and (admin or (person and not privileged)):
             return None
         who = [m["name"] for m in self.members("person") if m["status"] == "active" and m["id"] not in (mid, actor["id"])
                and self.setup_code_refusal(m, mid, _who=False) is None] if _who else []
         if beyond:
             why = (f"{target['name']} reaches information {actor['name']} does not ({', '.join(beyond)}): someone "
                    f"who does issues their setup code")
+        elif powers:
+            why = (f"{target['name']} {' and '.join(powers)} and {actor['name']} does not: someone who does issues "
+                   f"their setup code")
         else:
             why = f"{target['name']} approves changes or manages members: a member admin issues their setup code"
         why += (f" ({', '.join(who)})" if who else

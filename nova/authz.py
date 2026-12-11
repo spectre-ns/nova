@@ -62,8 +62,24 @@ IMPLIED = {
 class Authorizer(Protocol):
     def write(self, tuples: list[tuple[str, str, str]]) -> None: ...
     def delete(self, tuples: list[tuple[str, str, str]]) -> None: ...
-    def check(self, user: str, relation: str, obj: str) -> bool: ...
+    def check(self, user: str, relation: str, obj: str, skip: frozenset = frozenset()) -> bool: ...
     def read(self, *, obj: str | None = None, relation: str | None = None, subject: str | None = None) -> list[tuple[str, str, str]]: ...
+
+
+def _walk(read, user: str, relation: str, obj: str, skip: frozenset, _depth: int = 0) -> bool:
+    """Whether ``user`` has ``relation`` on ``obj`` by the tuples ``read`` gives, not counting any userset of an object in ``skip``
+    (``{"role:old"}``: a role nothing defines any more grants nothing, though the people who hold it still do)."""
+    if _depth > 8:
+        return False
+    for (_, _, sub) in read(obj=obj, relation=relation):
+        if sub == user:
+            return True
+        if "#" in sub:  # userset, e.g. role:physician#assignee
+            set_obj, set_rel = sub.split("#", 1)
+            if set_obj not in skip and _walk(read, user, set_rel, set_obj, skip, _depth + 1):
+                return True
+    otype = obj.split(":", 1)[0]
+    return any(_walk(read, user, implied, obj, skip, _depth + 1) for implied in IMPLIED.get((otype, relation), []))
 
 
 class LocalAuthorizer:
@@ -106,18 +122,8 @@ class LocalAuthorizer:
                 self.db.tuples.delete({"_id": r["_id"]})
         return len(rows)
 
-    def check(self, user: str, relation: str, obj: str, _depth: int = 0) -> bool:
-        if _depth > 8:
-            return False
-        for (_, _, sub) in self.read(obj=obj, relation=relation):
-            if sub == user:
-                return True
-            if "#" in sub:  # userset, e.g. role:physician#assignee
-                set_obj, set_rel = sub.split("#", 1)
-                if self.check(user, set_rel, set_obj, _depth + 1):
-                    return True
-        otype = obj.split(":", 1)[0]
-        return any(self.check(user, implied, obj, _depth + 1) for implied in IMPLIED.get((otype, relation), []))
+    def check(self, user: str, relation: str, obj: str, skip: frozenset = frozenset()) -> bool:
+        return _walk(self.read, user, relation, obj, frozenset(skip))
 
 
 class OpenFGAAuthorizer:
@@ -176,7 +182,9 @@ class OpenFGAAuthorizer:
             if not token:
                 return sorted(out)
 
-    def check(self, user, relation, obj):
+    def check(self, user, relation, obj, skip=frozenset()):
+        if skip:  # roles to leave out are not a thing the server can be asked: walk the tuples here
+            return _walk(self.read, user, relation, obj, frozenset(skip))
         res = self._call("POST", f"/stores/{self.store_id}/check",
                          {"authorization_model_id": self.model_id,
                           "tuple_key": {"user": user, "relation": relation, "object": obj}})

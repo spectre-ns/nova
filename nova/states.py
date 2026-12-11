@@ -209,6 +209,57 @@ def _may_divert(edge: dict) -> bool:
     return any(isinstance(a, dict) and (a.get("to") or a.get("on_fail")) for a in edge["do"])
 
 
+def stage_path(shape: dict, current: str | None = None) -> list[str]:
+    """The stages a record's page draws its workflow as, in order: where it starts, the main course, and where it
+    ends. The main course is the one the workflow's author lists: from where a record starts, each state's first
+    edge in the order they are written that is offered always (it has no ``when``) and does not go back round a
+    loop; a state with none leaves it. A record at a state off the main course (a branch, a loop's second pass) is
+    shown on its way there from the start (the fewest edges, none going back) and goes on from it by the same rule,
+    to the state it rejoins the main course at or to an end. Empty when the shape has no states. ``current``: the
+    state the record is at (None: the main course alone)."""
+    ids = [s["id"] for s in shape.get("states") or [] if s.get("id")]
+    first = (shape.get("start") or {}).get("to")
+    if first not in ids:
+        return []
+    edges = [e for e in shape.get("edges") or [] if e.get("from") in ids and e.get("to") in ids]
+    back = {(eid, to) for eid, to in _loops(
+        [{**e, "do": e.get("do") or []} for e in edges], ids, first)}
+    fwd = [e for e in edges if (e["id"], e["to"]) not in back and e["from"] != e["to"]]
+
+    def course(at: str, seen: list[str]) -> list[str]:
+        out = list(seen)
+        while at not in out:
+            out.append(at)
+            ahead = [e for e in fwd if e["from"] == at and e["to"] not in out]
+            pick = next((e for e in ahead if not e.get("when")), None)
+            if pick is None:
+                break
+            at = pick["to"]
+        return out
+
+    main = course(first, [])
+    if current is None or current in main or current not in ids:
+        return main
+    # the fewest edges from the start to where it is, then on from there by the same rule
+    came: dict = {first: None}
+    todo = [first]
+    while todo and current not in came:
+        x = todo.pop(0)
+        for e in fwd:
+            if e["from"] == x and e["to"] not in came:
+                came[e["to"]] = x
+                todo.append(e["to"])
+    if current not in came:
+        return [*main, current]
+    head, x = [], current
+    while x is not None:
+        head.append(x)
+        x = came[x]
+    head.reverse()
+    out = course(current, head[:-1])
+    return out
+
+
 def _loops(edges: list[dict], order: list[str], first=None) -> set:
     """The (edge, state) moves that go back round a loop: a move into a state the walk is still inside of. The walk
     goes depth first from the initial state(s) ``first`` (a state, or a list of them), along the edges as listed and

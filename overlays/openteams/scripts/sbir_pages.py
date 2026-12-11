@@ -46,17 +46,30 @@ def space_of(hub, cfg: dict) -> dict | None:
     return None
 
 
+def fill_roles(hub, actor, space: dict) -> dict:
+    """The SBIR space, private and listing the SBIR roles when it lists none (a space made before it listed roles, or before it
+    could). A list that is there is the document controllers' to change (dropping one role, say) and is left as it is: only
+    an empty or missing one is filled in, and nothing here compares the list with the four roles. Returns the space as it is
+    after."""
+    if hub.record_type("DocumentSpace").field("reach_roles") is None:
+        return space
+    want = {"private": True}
+    if not list(space.get("reach_roles") or []):
+        want["reach_roles"] = list(_lb().config.SBIR_ROLES)
+    if all(space.get(k) == v for k, v in want.items()):
+        return space
+    return hub.update_record(actor, f"DocumentSpace/{space['id']}", {**space, **want})
+
+
 def ensure_space(hub, actor, cfg: dict, owner: str = "") -> dict:
     """The space: found, or made as a private document space with one line saying what is in it. A space that is found and is not private
-    is made so (SBIR applications are private: only the SBIR roles, which the space lists itself, and who it lists see what is in it). A name that is a key and
+    is made so (SBIR applications are private: only the SBIR roles, which the space lists itself, and who it lists see what is in it);
+    one that lists no roles gets the four SBIR roles, and a list a document controller changed is left alone. A name that is a key and
     finds nothing cannot be made: said in words. ``owner`` is not used (a space has no keeper); it stays so a caller that gives it still works."""
     found = space_of(hub, cfg)
     roles = list(_lb().config.SBIR_ROLES)
     if found is not None:
-        if (found.get("private") is not True or list(found.get("reach_roles") or []) != roles) \
-                and hub.record_type("DocumentSpace").field("reach_roles") is not None:
-            found = hub.update_record(actor, f"DocumentSpace/{found['id']}", {**found, "private": True, "reach_roles": roles})
-        return found
+        return fill_roles(hub, actor, found)
     name = cfg["space"]
     if re.fullmatch(r"[A-Z]+-\d+", name):
         raise ValueError(f"[organization.sbir] space names {name!r}, a key that is not there: name the space by its name, or make it")

@@ -158,9 +158,11 @@ class OfficePages:
                 + "".join(out) + "</span>" + (f' <span class="lozenge">{e(note)}</span>' if note else ""))
 
     def office_embed_src(self, rec: dict, a: dict) -> str:
-        """Where a record's page frames a read-only view of an office file (its editor page with only the document
-        in it: ``?view=1&embed=1``); empty when Collabora is not configured, cannot be reached, or does not open
-        this kind of file."""
+        """Where a record's page frames an office file (its editor page with only the document in it: ``?embed=1``).
+        The frame is the editable one when the reader may edit this file (the same check as Edit together: the
+        permission, the record not locked, the field an office one, and the file the record holds now), else a read only
+        one (``&view=1``); empty when Collabora is not configured, cannot be reached, or does not open this kind of
+        file."""
         if not self.wopi or not rec.get("id") or not rec.get("resourceType"):
             return ""
         me = self.reader()
@@ -171,8 +173,9 @@ class OfficePages:
         f = self._office_field_of(rt, rec, a["blob"]) if rt else None
         if not f:
             return ""
+        edits = bool(self.collabora.action(ext, "edit")) and self.wopi.may_edit(me, rec, f["name"])
         return (f"/records/{urllib.parse.quote(rec['resourceType'])}/{urllib.parse.quote(rec['id'])}"
-                f"/office/{f['name']}/{a['blob']}?view=1&embed=1")
+                f"/office/{f['name']}/{a['blob']}?{'' if edits else 'view=1&'}embed=1")
 
     def _unsigned_note(self, me, ref: str, f: dict, blob: str) -> str:
         """When an earlier version of this file was signed and this one is not: a new blob is a new version."""
@@ -264,11 +267,16 @@ class OfficePages:
             raise NotFound("office documents are not set up here")
         ref = f"{rtype}/{rid}"
         self.wopi.settle(ref)
+        now = self.wopi.successor(hub.read_record(me, ref), field, blob)
+        if now:  # an address from before the editor saved: the record's file as it is now
+            ask = urllib.parse.urlencode({k: v for k, v in req["query"].items()})
+            raise self._redirect(f"/records/{urllib.parse.quote(rtype)}/{urllib.parse.quote(rid)}/office/"
+                                 f"{urllib.parse.quote(field)}/{now}" + (f"?{ask}" if ask else ""))
         sess = self.wopi.open(me, ref, field, blob)
         rec = hub.read_record(me, ref)
         ext = cool.extension(sess["name"], sess.get("contentType") or "")
-        embed = bool(req["query"].get("embed"))  # only the document, read only, for a record's page to frame
-        want_view = bool(req["query"].get("view")) or embed
+        embed = bool(req["query"].get("embed"))  # only the document, for a record's page to frame
+        want_view = bool(req["query"].get("view"))  # (an embedded one edits where the person may, else it reads)
         write = not want_view and self.wopi.may_edit(me, rec, field) \
             and self.wopi.attachment(rec, field, blob) is not None  # the revision in force beside a draft is read only
         action = self.collabora.action(ext, "edit" if write else "view") if ext else None

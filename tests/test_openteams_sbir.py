@@ -2729,17 +2729,17 @@ def test_the_status_follows_the_record_through_the_moves_the_workflow_makes_itse
     proposed(firm)
     ref = pref(firm, "DEMO-C01-01")
     page = lambda who: call(web, "GET", f"/records/{ref}", token(firm, who))[1]
-    assert lozenges(page("ethan"))[0] == "Draft · To keep or drop"                       # a stop the run keeps
+    assert _strip_now(page("ethan")) == "Draft · To keep or drop"                       # a stop the run keeps
     assert status_of_work(web, firm, "ethan", ref) == ["Draft · To keep or drop"]          # told in Your work as on the page
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "read", "keep")                    # an automation moves it on
     assert read(firm, ref)["status"] == "draft"
-    assert lozenges(page("ethan"))[0] == "Draft · SME review"                             # not the stop the run left
+    assert _strip_now(page("ethan")) == "Draft · SME review"                             # not the stop the run left
     assert status_of_work(web, firm, "ethan", ref) == ["Draft · SME review"]
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "sme", "to-management", assign={"openteams-sbir-proposal/manage": "daniel"})
-    assert lozenges(page("daniel"))[0] == "In review · Management review" and read(firm, ref)["status"] == "review"
+    assert _strip_now(page("daniel")) == "In review · Management review" and read(firm, ref)["status"] == "review"
     assert status_of_work(web, firm, "daniel", ref) == ["In review · Management review"]
     decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-1")
-    assert lozenges(page("ethan"))[0] == "Released · Submitted"
+    assert _strip_now(page("ethan")) == "Released · Submitted"
 
 
 def _strip_now(page: str) -> str:
@@ -2755,11 +2755,11 @@ def test_the_strip_rings_the_stop_the_badge_names_while_a_person_keeps_or_drops_
     ref = pref(firm, "DEMO-C01-01")
     page = lambda who: call(web, "GET", f"/records/{ref}", token(firm, who))[1]
     got = page("ethan")
-    assert read(firm, ref)["status"] == "draft" and lozenges(got)[0] == "Draft · To keep or drop"
+    assert read(firm, ref)["status"] == "draft" and _strip_now(got) == "Draft · To keep or drop"
     assert _strip_now(got) == "Draft · To keep or drop"
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "read", "keep")                    # the record moves on: both say it
     got = page("ethan")
-    assert lozenges(got)[0] == "Draft · SME review" and _strip_now(got) == "Draft · SME review"
+    assert _strip_now(got) == "Draft · SME review" and _strip_now(got) == "Draft · SME review"
 
 
 def test_the_tree_row_of_a_batch_says_the_stop_its_page_does_while_the_lead_keeps_or_drops_the_review(firm, web):
@@ -2780,10 +2780,10 @@ def test_the_tree_row_of_a_batch_says_the_stop_its_page_does_while_the_lead_keep
 def test_the_batch_strip_rings_the_stop_the_badge_names_while_the_lead_keeps_or_drops_the_review(firm, web):
     ref = reviewed(firm)
     page = lambda: call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]
-    assert read(firm, ref)["status"] != "assigning" and lozenges(page())[0] == "Draft · To keep or drop"
+    assert read(firm, ref)["status"] != "assigning" and _strip_now(page()) == "Draft · To keep or drop"
     assert _strip_now(page()) == "Draft · To keep or drop"
     decide(firm, "priya", ref, "openteams-sbir-batch", "look", "keep")
-    assert lozenges(page())[0] == "Draft · Assigning topics" and _strip_now(page()) == "Draft · Assigning topics"
+    assert _strip_now(page()) == "Draft · Assigning topics" and _strip_now(page()) == "Draft · Assigning topics"
 
 
 def test_the_batch_page_hides_the_collectors_bookkeeping_until_a_read_has_failed(firm, web, monkeypatch):
@@ -2813,18 +2813,18 @@ def test_a_collected_batch_page_shows_the_month_and_the_narrowing_but_not_the_bo
 
 def test_the_batch_status_is_told_the_same_way(firm, web):
     ref = reviewed(firm)
-    assert lozenges(call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1])[0] == "Draft · To keep or drop"
+    assert _strip_now(call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]) == "Draft · To keep or drop"
     assert status_of_work(web, firm, "priya", ref) == ["Draft · To keep or drop"]
     decide(firm, "priya", ref, "openteams-sbir-batch", "look", "keep")
-    assert lozenges(call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1])[0] == "Draft · Assigning topics"
+    assert _strip_now(call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]) == "Draft · Assigning topics"
     assert status_of_work(web, firm, "priya", ref) == ["Draft · Assigning topics"]
 
 
-def _strip_next(page: str) -> list[str]:
-    """The words of the states the workflow strip offers under Next."""
+def _stages(page: str) -> list[tuple[str, str]]:
+    """The workflow strip's stages in order: how each is drawn (past, now or future) and its words."""
     strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
-    nxt = strip.split('class="wfs-next"', 1)[1].split("</ul>", 1)[0] if 'class="wfs-next"' in strip else ""
-    return re.findall(r'<span class="loz[^"]*">([^<]*)</span>', nxt)
+    return re.findall(r'<li class="wfs-(past|now|future)"[^>]*>(?:<span class="visually-hidden">Now: </span>)?'
+                      r'(?:<span class="wfs-ring">)?<span class="loz[^"]*">([^<]*)</span>', strip)
 
 
 def _board(web, h, who, view):
@@ -2861,13 +2861,15 @@ def test_a_released_batch_and_proposal_offer_no_move_their_kind_never_makes_on_t
 
 
 def test_a_batch_names_next_only_the_state_its_work_reaches_and_its_board_has_no_column_it_never_takes(firm, web):
-    """The batch goes from draft to released by its own workflow, never to review: the strip's Next and the board's
+    """The batch goes from draft to released by its own workflow, never to review: the strip's stages and the board's
     columns say only that (a board keeps the column a new card starts in, with no card there)."""
     from nova import views as viewmod
     ref = reviewed(firm)
     page = call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]
-    assert read(firm, ref)["status"] == "draft" and _strip_next(page) == ["Released"]
-    assert "by its workflow" in page.split('class="wfs-next"', 1)[1].split("</ul>", 1)[0]
+    assert read(firm, ref)["status"] == "draft"
+    assert _stages(page) == [("past", "Collecting topics"), ("past", "Being reviewed"), ("now", "Draft · To keep or drop"),
+                             ("future", "Assigning topics"), ("future", "Released")]
+    assert "by its workflow" not in page and 'class="wfs-next"' not in page
     rt = firm.record_type("SbirBatch")
     assert viewmod.card_states(firm, rt, []) == ["draft", "released"]
     assert viewmod.card_states(firm, rt, [read(firm, ref)]) == ["draft", "released"]
@@ -2884,17 +2886,17 @@ def test_the_header_says_the_status_with_the_stop_and_the_outcome_and_the_locked
     ref = to_management(firm, "DEMO-C01-01")
     page = lambda who: call(web, "GET", f"/records/{ref}", token(firm, who))[1]                # noqa: E731
     got = page("daniel")
-    assert lozenges(got)[0] == "In review · Management review"
+    assert _strip_now(got) == "In review · Management review"
     assert "that is <b>In review</b> is not edited." in got and "Management review</b>" not in got
     assert firm.record_type("SbirProposal").status_label("review") == "In review"
     assert firm.record_type("SbirProposal").state_label("review") == "Management review"   # the workflow's words stay
     assert firm.record_type("Document").status_label("review") == firm.record_type("Document").state_label("review")
     decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-1")
-    assert lozenges(page("ethan"))[0] == "Released · Submitted"
+    assert _strip_now(page("ethan")) == "Released · Submitted"
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "answer", "accept", result_on="2027-02-01")
     assert read(firm, ref)["status"] == "released" and read(firm, ref)["result"] == "selected"
     got = page("ethan")
-    assert lozenges(got)[0] == "Released · Selected for award" and _strip_now(got) == "Released · Selected for award"
+    assert _strip_now(got) == "Released · Selected for award" and _strip_now(got) == "Released · Selected for award"
     listed = call(web, "GET", "/records/SbirProposal?as=list", token(firm, "ethan"))[1]
     title = html.escape(firm.title(read(firm, ref)))
     row = next(r.split("</tr>", 1)[0] for r in listed.split("<tr")[1:] if f">{title}</a>" in r)
@@ -2902,7 +2904,7 @@ def test_the_header_says_the_status_with_the_stop_and_the_outcome_and_the_locked
     tree = next(r.split("</summary>")[0] for r in listed.split('class="ot-row')[1:] if f">{title}</span>" in r)
     assert lozenges(tree) == ["Released · Selected for award"]                    # and the tree beside it
     other = pref(firm, "DEMO-N02-01")                                              # still at its first stop
-    assert lozenges(call(web, "GET", f"/records/{other}", token(firm, "chloe"))[1])[0] == "Draft · To keep or drop"
+    assert _strip_now(call(web, "GET", f"/records/{other}", token(firm, "chloe"))[1]) == "Draft · To keep or drop"
 
 
 def test_an_outcome_is_told_alike_on_the_records_linked_to_it_on_the_board_and_as_where_it_came_from(firm, web):
@@ -2933,8 +2935,8 @@ def test_an_outcome_is_told_alike_on_the_records_linked_to_it_on_the_board_and_a
     assert ref in column("selected") and ref not in column("released") and other in column("released")
     assert firm.came_from(firm.member("ethan"), ref) == "released"
     got = call(web, "GET", f"/records/{ref}", tok)[1]
-    came = got.split('class="wfs-came"', 1)[1].split("</li>", 1)[0]
-    assert lozenges(came) == ["Released · Submitted"]
+    stages = _stages(got)
+    assert ("past", "Released · Submitted") in stages and stages[-1] == ("now", "Released · Selected for award")
     from nova import views as viewmod
     assert viewmod.list_states(firm, firm.record_type("SbirProposal"), firm.member("ethan")) == \
         ["draft", "review", "released", "discarded"]                       # a filter is still by status alone
@@ -3716,3 +3718,142 @@ def test_the_type_form_adds_a_field_to_the_sbir_proposal_and_saves_only_the_new_
     assert after["field"][-1] == {"name": "due_date", "type": "date", "required": True}
     assert after["lifecycle"] == before["lifecycle"] and after["check"] == before["check"] and after["extends"] == "Document"
     assert any(t.get("by") == "workflow" and t.get("check") for t in after["lifecycle"]["transition"])
+
+
+# ---- the SBIR space's roles: kept as a document controller set them, filled in for a space that lists none
+
+SBIR_FOUR = ["sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"]
+
+
+def test_the_monthly_collection_leaves_the_roles_a_document_controller_set_on_the_sbir_space(firm):
+    priya = firm.member("priya")
+    ref = ref_of("DocumentSpace", space_page(firm))
+    rec = read(firm, ref)
+    firm.update_record(priya, ref, {**rec, "reach_roles": ["sbir-analyst", "sbir-lead", "sbir-manager"]})   # sbir-sme dropped, in another order
+    cfg = firm._lib.config.settings(firm)
+    firm._lib.pages.ensure_space(firm, priya, cfg)
+    assert sorted(read(firm, ref)["reach_roles"]) == ["sbir-analyst", "sbir-lead", "sbir-manager"]   # not put back to the four
+    settings_with(firm, stand_in=True)
+    firm.pack.scripts.sbir_demo.ensure_document_space(firm, priya)   # nor does the demo
+    assert sorted(read(firm, ref)["reach_roles"]) == ["sbir-analyst", "sbir-lead", "sbir-manager"]
+    # the same four in another order is the same list: nothing is written
+    firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": list(reversed(SBIR_FOUR))})
+    version = read(firm, ref)["meta"]["versionId"]
+    firm._lib.pages.ensure_space(firm, priya, cfg)
+    assert read(firm, ref)["meta"]["versionId"] == version
+    # a space that lists none is given the four
+    bare = {k: v for k, v in read(firm, ref).items() if k != "reach_roles"}
+    firm.records.update("DocumentSpace", ref.split("/", 1)[1], bare)
+    firm._lib.pages.ensure_space(firm, {"id": "hub", "kind": "automation", "name": "Nova"}, cfg)   # nobody reaches it: Nova's own hand fills it in
+    assert read(firm, ref)["reach_roles"] == SBIR_FOUR
+
+
+def test_a_hub_installed_before_the_space_listed_roles_is_given_them_by_the_overlay_s_upgrade(firm):
+    ref = ref_of("DocumentSpace", space_page(firm))
+    firm.records.update("DocumentSpace", ref.split("/", 1)[1], {k: v for k, v in read(firm, ref).items() if k != "reach_roles"})   # as the old install left it
+    ethan = firm.member("ethan")
+    assert ref not in [f"DocumentSpace/{r['id']}" for r in firm.search_records(ethan, "DocumentSpace", limit=None)]   # no role reaches it
+    assert "openteams-1-sbir-space-roles" in firm.pack.upgrades
+    firm.db.set_setting("pack_upgrades_done", [u for u in firm.db.get_setting("pack_upgrades_done") or [] if u != "openteams-1-sbir-space-roles"])
+    firm.run_pack_upgrades()
+    assert read(firm, ref)["reach_roles"] == SBIR_FOUR and read(firm, ref)["private"] is True
+    assert ref in [f"DocumentSpace/{r['id']}" for r in firm.search_records(ethan, "DocumentSpace", limit=None)]
+    assert firm.db.events.find_one({"action": "organization.upgrade_applied", "data.upgrade": "openteams-1-sbir-space-roles"})
+
+
+def test_taking_a_role_off_the_sbir_space_releases_its_holders_open_work_there(firm):
+    priya = firm.member("priya")
+    proposed(firm)
+    ref = ref_of("DocumentSpace", space_page(firm))
+    mine = [i for i in firm.db.items.find({"status": {"$in": ["open", "claimed"]}, "kind": {"$in": ["task", "gate"]}})
+            if "ethan" in (i.get("claimed_by"), i.get("assignee"))]
+    assert mine, "Ethan has an application to read"
+    firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": [r for r in SBIR_FOUR if r != "sbir-sme"]})
+    for i in mine:
+        got = firm.db.items.get(i["id"])
+        assert got["status"] == "open" and not got.get("claimed_by") and not got.get("assignee")
+        assert got["note"] == "removed from the document space"
+    chloe_work = [i for i in firm.db.items.find({"status": {"$in": ["open", "claimed"]}, "kind": {"$in": ["task", "gate"]}})
+                  if "chloe" in (i.get("claimed_by"), i.get("assignee"))]
+    assert not chloe_work   # an SME too: the role was taken off for every holder
+
+
+def test_a_role_that_is_not_there_is_refused_on_a_space_in_words(firm):
+    priya = firm.member("priya")
+    ref = ref_of("DocumentSpace", space_page(firm))
+    with pytest.raises(Invalid) as got:
+        firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": [*SBIR_FOUR, "sbir-wizard"]})
+    assert "Roles that may see it: there is no role 'sbir-wizard': choose from the roles the organization has" in got.value.problems
+    with pytest.raises(Invalid) as got:
+        firm.create_record(priya, "DocumentSpace", {"name": "Wizards", "private": True, "reach_roles": ["sbir-wizard"]})
+    assert any("there is no role 'sbir-wizard'" in p for p in got.value.problems)
+    assert read(firm, ref)["reach_roles"] == SBIR_FOUR
+    firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": [*SBIR_FOUR, "director"]})   # a role the overlay has is fine
+
+
+# ------------------------------------------------------------------------------------------ the strip shows the workflow
+def _waits(page: str) -> str:
+    """The sentence under the strip: what the record waits for, who, and when it is due."""
+    return html.unescape(re.sub(r"<[^>]+>", "", page.split('class="wfs-waits">', 1)[1].split("</p>", 1)[0]))
+
+
+def test_the_batch_s_strip_shows_its_stages_in_each_of_them_and_says_what_it_waits_for_and_who(firm, web, monkeypatch):
+    firm.engine._now = NOON
+    firm.engine.start(firm.member("priya"), "openteams-sbir-monthly")
+    (b,) = batches(firm)
+    ref = ref_of("SbirBatch", b)
+    page = lambda: call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]      # noqa: E731
+    got = page()
+    assert _stages(got) == [("now", "Draft · Collecting topics"), ("future", "Being reviewed"), ("future", "To keep or drop"),
+                            ("future", "Assigning topics"), ("future", "Released")]   # the workflow's stages, not draft and released
+    assert "Waiting" in _waits(got) and "month's topics" in _waits(got)
+    firm._lib.collect.collect(firm, NOON)
+    got = page()
+    assert _stages(got)[:3] == [("past", "Collecting topics"), ("now", "Draft · Being reviewed"), ("future", "To keep or drop")]
+    assert "Waiting for" in _waits(got) and "analyst" in _waits(got).lower()
+    company_documents(firm)
+    run_all_local(firm, log=quiet)
+    got = page()
+    assert [k for k, _ in _stages(got)] == ["past", "past", "now", "future", "future"]
+    said = _waits(got)
+    assert said.startswith("Waiting for") and "Priya Singh" in said and "Read the review" in said and "due " in said   # who, what, when
+    decide(firm, "priya", ref, "openteams-sbir-batch", "look", "keep")
+    got = page()
+    assert [k for k, _ in _stages(got)] == ["past", "past", "past", "now", "future"] and _stages(got)[3][1] == "Draft · Assigning topics"
+    assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
+    accept(firm, ref)
+    got = page()
+    assert _stages(got)[-1] == ("now", "Released") and {k for k, _ in _stages(got)[:-1]} == {"past"}
+    assert "wfs-waits" not in got                                                     # nothing is waited for any more
+    # View workflow draws the same stages with the same names
+    shown = call(web, "GET", f"/records/{ref}/workflow", token(firm, "priya"))[1]
+    dialog = re.findall(r'<li class="wfs-(past|now|future)"[^>]*>(?:<span class="visually-hidden">Now: </span>)?'
+                        r'(?:<span class="wfs-ring">)?<span class="loz[^"]*">([^<]*)</span>', shown.split('wfs-stages', 1)[1])
+    assert dialog == _stages(got)
+
+
+def test_a_batch_off_the_main_course_shows_the_stage_it_is_at_in_its_place(firm, monkeypatch):
+    import threading
+    from http.server import ThreadingHTTPServer
+    from nova.web.server import App, make_handler
+    ref = to_load(firm, monkeypatch)      # SBIR.gov did not answer: the lead is asked for the export
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(firm, dev=False)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        got = call(f"http://127.0.0.1:{httpd.server_port}", "GET", f"/records/{ref}", token(firm, "priya"))[1]
+    finally:
+        httpd.shutdown()
+    assert _stages(got) == [("past", "Collecting topics"), ("now", "Draft · Waiting for the export"), ("future", "Being reviewed"),
+                            ("future", "To keep or drop"), ("future", "Assigning topics"), ("future", "Released")]
+    assert "attach" in _waits(got).lower() or "Attach" in _waits(got)
+
+
+def test_the_batch_header_is_a_key_and_a_title_with_its_status_only_in_the_strip(firm, web):
+    ref = reviewed(firm)
+    got = call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]
+    head = got.split('<div class="pagehead">', 1)[1].split('<section class="wf-strip"', 1)[0]
+    assert "<h1>" in head and 'class="rs-item key"' in head and "class=\"loz" not in head      # status: the strip's alone
+    assert "Now:" not in head.replace('<span class="visually-hidden">Now: </span>', "")
+    actions = head.split("<div class=actions>", 1)[1]
+    assert actions.count('class="btn primary"') <= 1 and 'aria-label="More actions"' in actions and "/follow" in actions
+    assert "/follow" not in got.split('<nav class="tabs"', 1)[1]                              # Follow is in the header only
