@@ -51,7 +51,7 @@
         {
           "remark": [
             "role: a document author; an agent that holds it and the skill may take it. fields_from: the form asks each of the",
-            "document's own fill-in fields on its own, labelled by its title in Word with its tag below (read by the start's",
+            "document's own fill-in fields on its own, labelled by its title in Word, with what it holds or shows now in words below it (read by the start's",
             "fields action); a document whose fields could not be listed is asked as the skill's one JSON object. The answer is",
             "held to the document's fields (dms-document-values guard)."
           ],
@@ -68,7 +68,7 @@
           "fields_from": "fields.form",
           "instructions": [
             "Write the words for each of the document's fill-in fields: each is asked on its own, by its title in the document, with",
-            "its tag and what it shows now below it. A field that appears more than once gets the same words each time; a field left",
+            "what it holds or shows now, and where Nova filled it from, below it. A field that appears more than once gets the same words each time; a field left",
             "empty stays as it is, still to fill. Pictures and check boxes are not filled."
           ]
         }

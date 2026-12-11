@@ -53,12 +53,12 @@
           "instructions": [
             "SBIR.gov could not be read by the clock (the batch says why). Export the month's open solicitations from SBIR.gov",
             "(JSON, or a CSV with a topic on each row), attach the file in the batch's Export field, then choose Load the export. Or choose",
-            "Release without topics, and say why in your comment: your decision signs the batch's release."
+            "Release without topics, and say why in your comment: your decision signs that you close this month's batch."
           ],
           "signer": "person",
           "meaning": "I attached this month's export for the batch to be reviewed",
           "meanings": {
-            "close": "I release this month's batch without topics"
+            "close": "I close this month's batch"
           },
           "say_why": ["close"],
           "checked": true
@@ -204,13 +204,10 @@
             "Open the topics workbook (the Excel file under the batch's Word document) and pick a person (an SME) from the list in",
             "Assignee for each topic worth a proposal. Then accept the batch: each assigned topic becomes a proposal of its own, with",
             "that person as its SME, its key written in the workbook's Proposal column, and the analyst drafts its application. Or",
-            "reject the whole batch, and say why in your comment. Either way your decision signs the batch's release."
+            "reject the whole batch, and say why in your comment. Either way your decision signs that you close this month's batch."
           ],
           "signer": "person",
-          "meaning": "I release this month's batch: the topics assigned in its topics workbook are the ones to pursue",
-          "meanings": {
-            "reject-all": "I release this month's batch with no topic pursued"
-          },
+          "meaning": "I close this month's batch",
           "say_why": ["reject-all"],
           "checked": true
         }

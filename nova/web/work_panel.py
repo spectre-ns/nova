@@ -503,15 +503,21 @@ class WorkPanel:
         came = (f' It has been through {len(been)} stages to get here; the way it came is numbered.'
                 if len(been) > 1 else "")
         wf = hub._own_workflow(rt)
-        outline = ""
+        outline, own = "", False
         if wf is not None and getattr(wf, "shape", None) and Viewer(hub, me).full(wf):
             taken = {m["edge"] for s in journey["stages"] for m in self._moves_of(s) if m.get("edge")}
             marks = {"visited": {s["state"] for s in journey["stages"]}, "current": st, "taken": taken}
-            outline = (f'<details class="lc-moves"><summary>Its workflow, stage by stage</summary>'
+            # a workflow whose stages are more than the lifecycle's statuses (a batch collecting, being reviewed, assigning) is what
+            # this record moves by: its stages come first, open; the document lifecycle is behind them, folded
+            own = any(x.get("id") not in rt.lifecycle["states"] for x in (wf.shape.get("states") or []))
+            outline = (f'<details class="lc-moves"{" open" if own else ""}><summary>Its workflow, stage by stage</summary>'
                        f'{self._states_view(wf, marks)}</details>')
+        life = f'{self.lifecycle_svg(rt, st, journey)}{self._lifecycle_table(rt, st)}'
+        if own:
+            life = f'<details class="lc-moves"><summary>Its status, as a document</summary>{life}</details>'
         body = (f'<div data-modal-body class="lc-modal"><h2>How {e(self._lower(rt.plural))} move</h2>'
                 f'<p class="muted">{e(hub.title(rec))} is <b>{e(rt.state_label(st))}</b>.{e(came)}</p>'
-                f'{self.lifecycle_svg(rt, st, journey)}{self._lifecycle_table(rt, st)}{outline}'
+                f'{outline + life if own else life + outline}'
                 f'<div class="filters"><a class="btn secondary" href="{url}" data-modal-close>Close</a></div></div>')
         return self.layout(req, f"Workflow: {hub.title(rec)}", body,
                            crumbs=[("/records", "Records"), (f"/records/{rtype}", rt.plural), (url, hub.title(rec)),

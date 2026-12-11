@@ -107,6 +107,28 @@
       "help": "every field of every document in it must be filled before it is sent for review, approved or released"
     },
     {
+      "remark": [
+        "by: set when the package is made (dms.make-package, no_task): the record that made it has the work of preparing it (an SBIR",
+        "proposal's SME writes the package as that record's task), so its keeper is given no task of its own, until it is returned to them"
+      ],
+      "name": "no_task",
+      "label": "No task for its keeper",
+      "type": "boolean",
+      "by": "workflow",
+      "show": false
+    },
+    {
+      "remark": [
+        "approver: the document controller its approval is for, when the work that sent it for review picked one (an SBIR proposal's",
+        "submission picks one by name): their approval task is theirs. Empty, anyone who holds the role may approve it"
+      ],
+      "name": "approver",
+      "label": "Approval by",
+      "type": "member",
+      "by": "workflow",
+      "help": "the document controller the approval was given to when it was sent for review; left empty, any document controller may approve it"
+    },
+    {
       "remark": "by: the controller's comment when they returned it, shown to whoever holds the package while they revise it",
       "name": "returned_because",
       "label": "Returned because",

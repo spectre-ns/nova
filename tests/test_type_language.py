@@ -595,6 +595,16 @@ def test_a_type_under_another_narrows_and_never_changes_it(src, want):
     assert any(want in p for p in under_problems(src)), under_problems(src)
 
 
+def test_a_type_under_another_may_drop_a_signature_of_its_parent_by_its_meaning_and_no_other_change():
+    rt = under('[[signature]]\nmeaning = "Checked"\ndrop = true\n')
+    assert rt.signatures == []                                              # the parent's one is gone from this type
+    assert [s["meaning"] for s in under('').signatures] == ["Checked"]      # and a sibling that drops none keeps it
+    assert any("has no signature of that meaning to drop" in p
+               for p in under_problems('[[signature]]\nmeaning = "Never there"\ndrop = true\n'))   # there is nothing of that meaning to drop
+    with pytest.raises(DefinitionError):
+        schema.parse('id = "Kit"\nabstract = true\n[[signature]]\nmeaning = "Checked"\ndrop = true\n')   # nothing above it to drop it from
+
+
 SHELF = PARENT.replace(STATUS.replace("draft", "open").replace("final", "shut"), (
     '[[field]]\nname = "status"\ntype = "choice"\nchoices = ["open", "review", "shut", "gone"]\n'
     '[lifecycle]\nfield = "status"\ninitial = "open"\ngone = ["gone"]\nabandoned = { review = "open" }\n'

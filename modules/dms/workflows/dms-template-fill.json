@@ -68,7 +68,7 @@
         {
           "remark": [
             "role: a document author; an agent that holds it and the skill may take it. fields_from: the form asks each of the",
-            "template's fill-in fields on its own, labelled by its title in Word with its tag below (read by the start's fields",
+            "template's fill-in fields on its own, labelled by its title in Word, with what the template shows in it in words below (read by the start's fields",
             "action). The answer is held to the template's fields (dms-template-values guard)."
           ],
           "id": "supply",
@@ -84,7 +84,7 @@
           "fields_from": "fields.form",
           "instructions": [
             "Write the words for each of the template's fill-in fields: each is asked on its own, by its title in the template, with",
-            "its tag and what the template shows in it below. A field that appears more than once gets the same words each time; a",
+            "what the template shows in it below. A field that appears more than once gets the same words each time; a",
             "field left empty stays blank. Pictures and check boxes are not filled."
           ]
         }

@@ -127,7 +127,7 @@ def test_a_hosted_model_without_the_flag_or_the_key_is_refused_saying_what_to_se
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     agent = {"id": "projects-researcher", "hosted_models": {"anthropic/claude-opus-5-5": {"provider": "A", "region": "r"}}}
     spec = "anthropic/claude-opus-5-5"
-    with pytest.raises(models.NotAllowed, match="NOVA_ALLOW_EXTERNAL_MODELS=1"):
+    with pytest.raises(models.NotAllowed, match="not set up to allow that"):
         models.ModelGateway(None, allow_external=False).backend(spec, agent)
     with pytest.raises(models.NotReady, match="set ANTHROPIC_API_KEY"):
         models.ModelGateway(None, allow_external=True).backend(spec, agent)

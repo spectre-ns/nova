@@ -227,11 +227,28 @@ def guard_review(values, ctx, hub=None):
     return decision(values, ctx, hub)
 
 
+def manage_decision(values, ctx, hub) -> list[str]:
+    """Management's submission of a proposal (the gate ``manage``, outcome ``submitted``), before it is signed: the confirmation the
+    agency's portal gave is in its comment, and the proposal's package, when it is still a draft, has no field left to fill (the
+    ``check_package_filled``, in its words: each document by its key and title, each field by its title)."""
+    if str(values.get("outcome") or "") != "submitted":
+        return []
+    problems = []
+    if not str(values.get("comment") or "").strip():
+        problems.append("Give the confirmation the agency's portal showed, in your comment: a proposal is not submitted without it.")
+    _, prop = _record(hub, ctx, "SbirProposal")
+    if prop is not None:
+        problems += [str(p) for p in scripts.sbir_hooks.check_package_filled(prop, hub)]   # noqa: F821
+    return problems
+
+
 def guard_application(values, ctx, hub=None):
-    """``GUARDS["openteams-sbir-application"]``: the agent's application (steps ``draft`` and ``redo``); the SME's decision on it
-    has no rule of its own."""
+    """``GUARDS["openteams-sbir-application"]``: the agent's application (steps ``draft`` and ``redo``), and management's submission of
+    it (step ``manage``); the SME's decision on it has no rule of its own."""
     if _step(ctx) in AGENT_APPLICATION and "outcome" not in values and hub is not None:
         return application_draft(values, ctx, hub)
+    if _step(ctx) == "manage" and hub is not None:
+        return manage_decision(values, ctx, hub)
     return []
 
 

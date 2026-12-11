@@ -1,15 +1,19 @@
-"""A submitted proposal's package of documents goes for release with it.
+"""A submitted proposal's package of documents is released before the proposal is marked Submitted.
 
 The proposal's package (the folder of Word documents made from the released proposal template when the proposal was made
-(``openteams.sbir-make-package``), kept in the Submissions folder of its month and held by its SME) is released by document control's own path: its keeper sends it for
-review, a document controller who wrote none of it approves it (one signature over everything in it), and approving it releases each
-document in it (``dms.release-package``), the documents being moved by the package alone. Submitting the proposal is what sends the package
-for review (``openteams.sbir-release-package``, the submit edge of ``openteams-sbir-proposal``): the manager's decision releases and signs
-the proposal, and from that moment the documents are with the controllers to approve and release together.
+(``openteams.sbir-make-package``), kept in the Submissions folder of its month and prepared by its SME) is released by document control's own path: it is
+sent for review, a document controller who wrote none of it approves it (one signature over everything in it), and approving it releases
+each document in it (``dms.release-package``), the documents being moved by the package alone.
 
-It never stops a proposal from being submitted: a proposal with no package, or a package that is no longer a draft (already in review or
-released, or withdrawn), is left as it is, and the answer says so. So that this is seen where the work is, it is also written on the
-proposal as a comment by the manager who submitted it (``by``), naming its SME, as a note sent back is."""
+Management's decision signs the proposal and picks the document controller (the work ``take`` of ``openteams-sbir-proposal``): the controller
+takes the package for review (``openteams.sbir-release-package``: it is sent for review, its approval theirs: ``approver``), and the proposal
+waits until the package is released, when it is marked Submitted. A proposal with no package is marked Submitted at once, and says so
+(``openteams.sbir-package-missing``).
+
+Sending it never fails the workflow: a package that is no longer a draft (already in review or released, or withdrawn) is left as it is,
+and one the check refuses (a field to fill) goes back to its SME with the reason (``returned_because``), whose task to prepare it comes
+back with it. So that this is seen where the work is, what could not be sent is also written on the proposal as a comment by the manager
+who submitted it (``by``, else the proposal's ``manager``), naming its SME."""
 
 
 def _ref(v) -> str:
@@ -22,7 +26,7 @@ def _member(v) -> str:
     return str(v or "").removeprefix("member:").removeprefix("Member/")
 
 
-def _not_sent(engine, run, params, out: dict) -> dict:
+def _not_sent(engine, run, params, out: dict, lead: str = "Submitted and released without its documents") -> dict:
     """The answer when nothing was sent, written on the proposal too: a comment by the manager who submitted it (``by``, else the
     record's ``manager``), @naming its SME, so both see on the proposal that it went without its documents. Never raises."""
     hub = engine.hub
@@ -33,7 +37,7 @@ def _not_sent(engine, run, params, out: dict) -> dict:
     if rec is None or member is None or member.get("kind") not in ("person", "agent"):
         return out
     sme = _member(rec.get("sme"))
-    body = (f"Submitted and released without its documents: {out['summary']}"
+    body = (f"{lead}: {out['summary']}"
             + (f" @{sme}" if sme and sme != who else ""))
     try:
         from nova.live import live_of
@@ -69,7 +73,9 @@ def act_make_package(engine, run, step, params, actor):
     template, keeper, title, link and note are its params, said in the workflow) in the Submissions folder of the proposal's month
     (``sbir_pages.month_folders``: the month of the batch it was picked from, in the space the proposal is kept in), with every
     field of every document required (``every_field_required``: it cannot go for review, approval or release while one is empty,
-    shows the template's guidance or is marked ``{REQUIRES INPUT}``) and the fields Nova already knows filled in (``known_values``).
+    shows the template's guidance or is marked ``{REQUIRES INPUT}``) and the fields Nova already knows filled in (``known_values``,
+    each saying it was filled from the proposal's key), and gives its keeper no task of its own (``no_task``: the SME's one task is
+    the proposal's, which lists what is left).
     Like ``dms.make-package`` it never fails the workflow: what goes wrong is said in the record's note."""
     hub = engine.hub
     ref = str(run.get("record") or "")
@@ -84,15 +90,23 @@ def act_make_package(engine, run, step, params, actor):
     if space:
         into = pages.month_folders(hub, actor, space, period, run.get("id"))["submissions"]
     make = hub.pack.actions.get("dms.make-package")
-    return make(engine, run, step, {**params, "into": into, "every_field_required": True,
-                                    "values": known_values(hub, ref, prop)}, actor)
+    return make(engine, run, step, {**params, "into": into, "every_field_required": True, "no_task": True,
+                                    "values": known_values(hub, ref, prop), "values_from": hub.key_of(ref) or ""}, actor)
 
 
 def act_release_package(engine, run, step, params, actor):
-    """``openteams.sbir-release-package``: send the proposal's package (``package``: the record's own) for review, as its keeper does. Said in
-    the answer, never raised: what could not be done, which is also written on the proposal as a comment (``_not_sent``)."""
+    """``openteams.sbir-release-package``: send the proposal's package (``package``: the record's own) for review, as its keeper does, to
+    the document controller ``by`` (their approval of it). Said in the answer, never raised: what could not be done, which is also written
+    on the proposal as a comment (``_not_sent``)."""
     out = _release_package(engine, run, params, actor)
-    return out if out.get("sent") else _not_sent(engine, run, params, out)
+    return out if out.get("sent") else _not_sent(engine, run, params, out, "Its package of documents was not sent for review")
+
+
+def act_package_missing(engine, run, step, params, actor):
+    """``openteams.sbir-package-missing``: a proposal with no package of documents is submitted without them: said on the proposal, in a
+    comment by the manager who submitted it (``by``) naming its SME, so both see that nothing was sent for release with it."""
+    return _not_sent(engine, run, params, {"sent": False,
+                     "summary": "The proposal has no package of documents: nothing was sent for release with it."})
 
 
 def _release_package(engine, run, params, actor):
@@ -105,11 +119,17 @@ def _release_package(engine, run, params, actor):
         return {"sent": False, "summary": f"The proposal's package {ref} is not there: nothing was sent for release with it."}
     if pkg.get("status") != "drafting":
         return {"sent": False, "package": ref, "summary": f"The proposal's package is {pkg.get('status')}, not a draft: it was left as it is."}
+    who = _member(params.get("by"))
+    approver = {"approver": who} if who and (hub.db.members.get(who) or {}).get("kind") == "person" else {}
     try:
         with hub.db:   # a refusal leaves the package as it was
-            hub.update_record(actor, ref, {**pkg, "status": "review"}, run_id=run.get("id"))
-    except Exception as exc:  # noqa: BLE001 - the proposal is submitted whatever happens here
+            hub.update_record(actor, ref, {**pkg, "status": "review", **approver}, run_id=run.get("id"))
+    except Exception as exc:  # noqa: BLE001 - the proposal waits for its package whatever happens here: the SME is told
         why = " ".join(" ".join(getattr(exc, "problems", None) or [str(exc)]).split())
+        try:   # the package goes back to its SME with the reason: their task to prepare it comes back (returned_because)
+            hub.update_record(actor, ref, {**pkg, "returned_because": f"It was not sent for review: {why[:300]}", **approver}, run_id=run.get("id"))
+        except Exception:  # noqa: BLE001
+            pass
         return {"sent": False, "package": ref, "summary": f"The proposal's package was not sent for review: {why[:300]}"}
     return {"sent": True, "package": ref, "summary": f"Sent the proposal's package {hub.key_of(ref) or ref} for review: a document controller approves it, "
                                                    f"and the documents in it are released together."}

@@ -13,11 +13,11 @@ its own: `scripts/`"); the three `openteams-sbir-` workflows are the organizatio
 
 | What | Is |
 |---|---|
-| SBIR batch (`SbirBatch`, key `SBIRB`), a kind of the document control module's `Document`, kept in its month's `Topics` folder (below) | "SBIR topics: December 2026": one month's new topics, who leads the review, and two files. The document itself is a Word file ("Summary and review"): a note on who drafted and who kept it, then the monthly summary, then the review. The topics workbook (`workbook`, an Excel file, "Topics") has one row a topic: the topic's details, the analyst's fit, recommendation and reason once the review is kept, the Assignee the lead picks and the key of the proposal made for it. The batch also holds a `topics` table, Nova's own copy of what was collected, written by the workflow alone and shown nowhere. It is a draft while the analyst and the lead work, and released, signed by the lead, when it closes |
-| SBIR proposal (`SbirProposal`, key `SBIR`), a kind of `Document`, kept in the `Proposals` folder of its batch's month | The proposal for one topic: its SME, the application (its own Word file, "Application"), its manager, when it was submitted and the agency's answer. A draft while the SME writes, in review for management, released when it is submitted (the manager's sign-off is its signature), or discarded when it is withdrawn before submission |
+| SBIR batch (`SbirBatch`, key `SBIRB`), a kind of the document control module's `Document`, kept in its month's `Topics` folder (below) | "SBIR topics: December 2026": one month's new topics, who leads the review, and two files. The document itself is a Word file ("Summary and review"): a note on who drafted and who kept it, then the monthly summary, then the review. The topics workbook (`workbook`, an Excel file, "Topics") has one row a topic: the topic's details, the analyst's fit, recommendation and reason once the review is kept, the Assignee the lead picks and the key of the proposal made for it. The batch also holds a `topics` table, Nova's own copy of what was collected, written by the workflow alone and shown nowhere. It is a draft while the analyst and the lead work, and released, signed by the lead ("I close this month's batch": the batch has no read-and-understood signature), when it closes |
+| SBIR proposal (`SbirProposal`, key `SBIR`), a kind of `Document`, kept in the `Proposals` folder of its batch's month | The proposal for one topic: its SME, the application (its own Word file, "Application"), its manager, when it was submitted and the agency's answer. A draft while the SME writes, in review for management and then for its package, released when its package is released (the manager's sign-off is its signature), or discarded when it is withdrawn before submission |
 | `openteams-sbir-monthly` | The clock opens the month's batch on the first (a lead may also start it by hand; a second batch in a month is refused, in words) |
 | `openteams-sbir-batch` | Collecting, the analyst's review written into the batch's Word file, the lead keeping it, the lead assigning the topics in the topics workbook and accepting the batch (a proposal for each assigned topic) or rejecting it |
-| `openteams-sbir-proposal` | The analyst's application draft written into the proposal's Word file, the SME keeping it, SME review, management review (send back with a note that becomes a comment, or approve it for submission), the agency's answer, withdrawal |
+| `openteams-sbir-proposal` | The analyst's application draft written into the proposal's Word file, the SME keeping it, SME review, management review (send back with a note that becomes a comment, or submit it: the portal's confirmation and the document controller who approves its package), the package taken for review and released, the agency's answer, withdrawal |
 | `sbir-lead`, `sbir-manager`, `sbir-sme` | The people's roles. They reach the private SBIR space (below) and read and write the class `sbir` (the agencies); give them to people only. The lead and each SME also need `document-author` to write on a batch or a proposal |
 | `sbir-analyst`, `openteams-sbir-review`, `openteams-sbir-application` | The agent's role and skills. The role reaches the private SBIR space so the analyst can do its batch and proposal work, and may read SBIR batches and proposals as company documents |
 | `openteams-sbir-batches`, `openteams-sbir-proposals` | The views of each |
@@ -40,7 +40,8 @@ recorded on the proposal in its `result` field while it stays released.
 |---|---|
 | Drafting, Being redrafted, SME review | Draft |
 | Management review | In review: the manager's approval is the signature |
-| Submitted | Released; the agency's answer then sets `result` to selected, not selected or withdrawn, and the status stays released |
+| With document control, Package in review | Still in review: the controller takes the package for review, approves it, and the proposal waits for it to be released |
+| Submitted | Released once its package is released; the agency's answer then sets `result` to selected, not selected or withdrawn, and the status stays released |
 | Withdrawn (before submission) | Discarded, with the reason |
 
 ### A folder for each month
@@ -61,16 +62,19 @@ reference (the setting `sbir_months`), never by their names: a folder a person r
 name somewhere else is not, and one that was removed or moved out of the month is made again the next time the month needs it.
 Making them twice makes nothing new. A space made before this layout keeps its old `Proposals` folder as it was.
 
-When a proposal is made it gets a document package (the field `package`) in its month's `Submissions` folder, held by its SME. The manager's
-approval releases the proposal, and `openteams.sbir-release-package` sends the package to its own review, so a document controller
-who wrote none of it approves it and the package and its documents are released through the document control module's own path.
-A proposal whose package is still a draft is not submitted while any field of its documents is still to fill (below): **Submit it to
-the agency** is refused before the manager signs, in words that name each document by its key and title and each field by its title
-(the check `openteams.sbir-package-filled` on the proposal's move from review to released), and the proposal stays in review for
-the SME to fill them; the record page says so on the move before anyone tries. A proposal with no package, or whose package is no
-longer a draft, is still submitted and released, and its documents are not sent; the proposal then says so in a comment by the
-manager who submitted it, naming its SME.
-Withdrawing a proposal, at any stage, withdraws its package too (`dms.withdraw-package`, with the same reason): the SME's task to
+When a proposal is made it gets a document package (the field `package`) in its month's `Submissions` folder, held by its SME. **Submit it to
+the agency** (management's decision) asks for the confirmation the agency's portal gave, in the manager's comment, and for the document controller who
+approves the package, picked by name; the manager's signature is the proposal's. The proposal is **not marked Submitted until its package is
+released**: it goes to the controller, who takes the package for review (`openteams.sbir-release-package`: the package is sent for review and its
+approval is theirs, `approver`), approves it with their signature, which releases every document in it through the document control module's own path
+(a controller who wrote none of it), and then the proposal is marked Submitted, the day its package was released. A package a controller returns goes back
+to its SME with the reason, and comes round again.
+**Submit it to the agency** is refused before the manager signs, in words that name each document by its key and title and each field by its title,
+while the proposal's draft package has a field still to fill (below; the skill's guard `sbir_guards.manage_decision`), and the proposal stays
+in review for the SME to fill them; the manager's task says so first, above its form (the provider `openteams-sbir-package-left`). A proposal with no
+package is marked Submitted at once, and its documents are not sent; the proposal then says so in a comment by the manager who submitted it, naming its SME.
+While it waits for its package it cannot be withdrawn from the proposal's page: its package is withdrawn on its own page.
+Withdrawing a proposal, from the SME's review on, withdraws its package too (`dms.withdraw-package`, with the same reason): the SME's task to
 prepare it, or a controller's approval of it after submission, is closed, so nobody is left with work on a withdrawn proposal. A
 package already released is left as it is, and the proposal's history says so under the withdrawal.
 
@@ -110,14 +114,17 @@ controller who holds no SBIR role cannot release the space's packages. The analy
   and why) with the number of topics the analyst recommended. The analyst's own words are never copied into it. The batch closes whether or not the
   summary could be written, and a step tried again does not write it twice.
 - `stand_in`: true in a demo (no call is made; the overlay makes invented topics numbered `DEMO`).
+- `agencies`: the agencies asked for topics, until the organization has an Agency record. From then on the Agency records are the agencies
+  followed (each by its code, else its name), those not **retired** (Retired on the agency's page: it stays on record and the proposals
+  that link to it keep the link; with every agency retired, collecting says so in words and nothing is asked). The demo makes a record for each code listed.
 - `lead`: who keeps each month's review (a person holding `sbir-lead`). There is no setting for what the company has done:
   the analyst draws on the company's controlled documents (below).
 
 ## Where the topics come from
 
 Once a minute the clock work (`openteams.sbir-collect`, outside any database transaction) takes the oldest batch that is
-waiting and asks SBIR.gov's public API (`/solicitations?open=1`, no key) for one page for one agency, until every agency is
-done. Only the solicitations of the programs the organization follows are kept, and of those the topics that name one of its
+waiting and asks SBIR.gov's public API (`/solicitations?open=1`, no key) for one page for one agency (the Agency records not retired, or the setting's `agencies` while there is none), until every agency is
+done. The demo's stand-in (`stand_in`) offers only the solicitations of those agencies too. Only the solicitations of the programs the organization follows are kept, and of those the topics that name one of its
 `keywords`; a topic an earlier batch holds is left out, and a batch holds at most `max_topics`. A failed read is counted on the
 batch and waited out (5 minutes, then 30); after three in a row, or three days with nothing read, the batch says why and the
 lead attaches the month's export (JSON in the API's shape, or a CSV) and chooses Load the export. Each batch says what it was
@@ -172,7 +179,13 @@ content control with a tag, or a workbook's `fill_` name, as the template has th
    A field already filled is never written over. The hard rule refuses a placeholder for an answer (TBD, TBC, n/a, unknown, `[...]`,
    `{...}`, `<...>`), a line that is not `TAG | value`, an answer over 4,000 characters and more than 300 lines.
 3. **People.** The SME writes the rest in the office editor (**Edit**) or with **Fill in its fields** on each document's page.
-   Management submits the proposal only once every field is filled, and its submission sends the package for review.
+   Management submits the proposal only once every field is filled, and the controller who takes its package sends it for review.
+
+The SME has one task on a proposal, not a track for each of its documents: **Write the proposal's package, then send it to management** is
+the proposal's own task, and the list above its form is the checklist, each document by its key and title with the titles of the fields
+still to fill (the package gives its keeper no task of its own, `no_task`, until a controller returns it to them). Each document's own
+page keeps **Fill in its fields**. Its form is in words: each field is asked by its title in the document, never its tag, with what the template
+shows in it; a field Nova filled when the package was made holds those words and says where they came from (`Filled from SBIR-12`).
 
 ## The company's own documents
 
@@ -194,7 +207,7 @@ Nova. A fresh demo has no controlled documents (they are the organization's own 
 rates every topic weak and says so in gaps. In the demo, Priya and Ethan hold `document-author` and `document-controller` (the
 policy owners hold neither, as the roles are privileged), so one writes a document and the other approves it. The other SMEs
 (Chloe, Hannah and Noah) hold `document-author` too: each keeps the document package made for their proposal, and the package's
-first task (prepare the documents) goes to its keeper only when the keeper holds that role (owner decision 2026-12-10). The role
+keeping of it needs that role (owner decision 2026-12-10). The role
 stays apart from `sbir-sme`: people hold both.
 
 ## Assigning the topics, and from a proposal to the answer
@@ -221,7 +234,7 @@ Accepting is refused, in words naming the workbook's row, when:
 - a topic is assigned in two rows.
 
 The batch then goes back to assigning. The SME improves the application and sends it to management; the manager
-approves it for submission (the comment is the agency's confirmation, and the day is the day submitted) or sends it back with a note (added as a
+submits it (the comment is the agency's confirmation, which is asked for; a controller picked by name takes its package, and the day submitted is the day it is released) or sends it back with a note (added as a
 comment on the proposal; a send-back is a decline, so it is not signed, and the proposal's history keeps who sent it back and why); the SME records the agency's answer in `result` (selected, not selected or withdrawn, with the agency's own words in
 `result_note`). **Answer received on** starts as today, in the organization's time zone, and the SME may change it. The lead and
 each manager are sent a notice with the answer, and the lead is told of a withdrawal and why.
@@ -248,6 +261,14 @@ starts the month's, and it runs as a real month does, collected from the stand-i
 without them.
 
 ## Changes
+
+- 2026-12-10 (the submission path, one track for each SME, the batch's own signature): submitting a proposal asks for the portal's
+  confirmation and the document controller, picked by name, who takes its package for review and approves it; the proposal is marked
+  Submitted only once its package is released (a proposal with no package, at once). A SME has one task on a proposal, whose checklist is
+  the package's documents and the fields left (the package gives its keeper no task); the fill-in form asks each field by its title and
+  says where a value Nova filled came from. The batch is closed with the signature "I close this month's batch": it has no
+  read-and-understood signature (core 1.26). Agency records, not the setting, say which agencies are asked (a retired one is not), and the
+  stand-in honours them. The batch's **View workflow** shows its own stages first. Needs core 1.26 and the dms module at version 28.
 
 - 2026-12-10 (month folders, every field required): the SBIR space holds a folder for each month (`December 2026`) with `Topics` (the
   batch), `Proposals` (the proposals) and `Submissions` (each proposal's package), found again by reference, never by name; they

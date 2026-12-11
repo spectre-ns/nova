@@ -6,14 +6,15 @@ The organization's table, as an overlay sets it::
     name = "SBIR"                                     # what the organization calls this work: begins each batch's title ("SBIR topics: December 2026"); "SBIR" when none
     stand_in = false                                  # true in a demo: no network, invented topics
     api = "https://api.www.sbir.gov/public/api"       # SBIR.gov's public API (no key)
-    agencies = ["DOE", "NSF", "NASA"]                 # asked of the API one at a time; an export is kept to them too
+    agencies = ["DOE", "NSF", "NASA"]                 # only until the organization has an Agency record: then its records (not retired) are the agencies followed
     programs = ["SBIR", "STTR"]                       # empty: both
     keywords = ["open-source", "python", "machine learning"]   # a topic must name one of them; empty: every topic
     max_topics = 30                                   # the most a batch holds
     lead = "priya"                                    # the member who leads each month's review (a person who holds sbir-lead)
     space = "SBIR documents"                          # the document space (name or key) each month's batch goes in, and its packages are kept in; made when not there
 
-Nothing here reads the network or the database beyond ``hub.organization``."""
+Nothing here reads the network. The agencies followed are the organization's Agency records that are not retired (each by its code, else its
+name), once it has any; the setting lists them only until then (the demo makes a record for each)."""
 
 import re
 import unicodedata
@@ -68,6 +69,22 @@ def _words(raw, key: str) -> list[str]:
     return [" ".join(r.split()) for r in rows if r.strip()]
 
 
+def followed(hub, listed: list[str]) -> list[str]:
+    """The agencies asked for topics, by the code the API is asked for (the agency's code, else its name): the organization's Agency records
+    that are not retired, in the order of their names; the setting's ``listed`` while it has no Agency record at all. Raises ValueError,
+    in words, when every agency it has is retired: there would be none to ask."""
+    try:
+        rows = hub.records.search("Agency", limit=None)
+    except Exception:  # noqa: BLE001 - no Agency type here: the setting is all there is
+        rows = []
+    if not rows:
+        return listed
+    live = sorted((r for r in rows if not r.get("retired")), key=lambda r: str(r.get("name") or "").casefold())
+    if not live:
+        raise ValueError("Every agency is retired, so there is none to ask for topics: add an agency, or take one off retirement")
+    return [" ".join(str(r.get("identifier") or r.get("name") or "").split()) for r in live if str(r.get("identifier") or r.get("name") or "").strip()]
+
+
 def settings(hub) -> dict:
     """The organization's contract settings, checked and filled in. Raises ValueError, in words, for one that cannot work."""
     raw = (hub.organization or {}).get("sbir") or {}
@@ -86,7 +103,7 @@ def settings(hub) -> dict:
         raise ValueError(f"[organization.sbir] max_topics is a whole number from 1 to {MAX_TOPICS}")
     lead = str(raw.get("lead") or "").strip()
     name = " ".join(str(raw.get("name") or NAME).split())[:40] or NAME
-    return {"name": name, "api": api, "stand_in": raw.get("stand_in") is True, "agencies": _words(raw, "agencies"),
+    return {"name": name, "api": api, "stand_in": raw.get("stand_in") is True, "agencies": followed(hub, _words(raw, "agencies")),
             "programs": [p.upper() for p in _words(raw, "programs")], "keywords": _words(raw, "keywords"),
             "max_topics": most, "lead": lead, "space": " ".join(str(raw.get("space") or SPACE.format(name=name)).split())}
 

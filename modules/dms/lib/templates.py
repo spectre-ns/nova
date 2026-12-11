@@ -101,6 +101,20 @@ def _paragraph_tags(xml_data: bytes) -> dict[str, bool]:
     return {c.tag: True for c in lib.word_controls.scan(text or "") if c.block and c.tag}   # noqa: F821
 
 
+def _held_words(data: bytes) -> dict[str, str]:
+    """What each fill-in field of a Word document holds now (its words, by tag): only a field with words of its own, not one that
+    shows the template's guidance, is empty or is marked {REQUIRES INPUT}."""
+    try:
+        flat = lib.office_flip   # noqa: F821
+        wc = lib.word_controls   # noqa: F821
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            text = flat.xml_text(zf, flat.main_part(zf, "word/document.xml"))
+        return {c.tag: " ".join(unescape(c.shown).split()) for c in wc.scan(text or "")
+                if wc.is_field(c) and wc.state(c) == "filled"}
+    except (flat.OfficeError, zipfile.BadZipFile, OSError, ValueError):
+        return {}
+
+
 def form_names(tags: list[str]) -> list[str]:
     """The name each tag is asked under, in order: a form's field is named in lower-case letters, digits and ``_`` (a tag
     is free words), so ``Project title`` is ``project_title``; one that would start with a digit, be empty or be a name the
@@ -119,27 +133,42 @@ def form_names(tags: list[str]) -> list[str]:
     return out
 
 
-def _form(fields: list[dict], controls: dict[str, str]) -> list[dict]:
+def field_title(tag: str) -> str:
+    """A field's title when its author gave it none: its tag in words (``proposal_key`` is "Proposal key")."""
+    words = " ".join(re.sub(r"[_\-]+", " ", str(tag)).split())
+    return (words[:1].upper() + words[1:])[:200]
+
+
+def _form(fields: list[dict], controls: dict[str, str], prefilled: dict | None = None) -> list[dict]:
     """The form a person fills (``fields_from`` of the step that asks): a field for each fill-in field, labelled by its
-    title in Word (its tag when it has none), the tag and what the template shows in it as the field's help. Words for
-    a text field (a line break or a new paragraph kept), a line for a choice or a date; none is required (left empty, a
-    field stays as it is, still to fill)."""
+    title in Word (its tag in words when it has none), what it holds or shows now and the words it takes as the field's
+    help, said in plain words and never as the tag. A field Nova filled when the document was made (``prefilled``: tag ->
+    ``{"from", "words"}``) holds those words and says where they came from (``Filled from SBIR-12``). Words for a text
+    field (a line break or a new paragraph kept), a line for a choice or a date; none is required (left empty, a field
+    stays as it is, still to fill)."""
     out = []
     for f in fields:
         multi = controls.get(f["tag"]) in ("plain-text", "rich-text")
-        said = [f"Tag {f['tag']}."]
-        if f.get("guidance"):   # the template's own words, closed with a full stop so the next sentence is one
+        pre = (prefilled or {}).get(f["tag"])
+        said = []
+        if pre:
+            said.append(f"Filled from {pre['from']}: change it here if it is not right." if pre.get("from")
+                        else "Filled when the document was made: change it here if it is not right.")
+        elif f.get("guidance"):   # the template's own words, closed with a full stop so the next sentence is one
             g = f["guidance"].rstrip()
-            said.append(f"It says now: {g}" + ("" if g.endswith((".", "!", "?", "…", ":")) else "."))
+            said.append(f"The template shows: {g}" + ("" if g.endswith((".", "!", "?", "…", ":")) else "."))
         if f.get("times", 1) > 1:
             said.append(f"It appears {f['times']} times; each gets these words.")
         said.append(f"It takes {f['kind']}.")
-        out.append({"name": f["name"], "label": (f.get("alias") or f["tag"])[:200], "type": "text" if multi else "string",
-                    "help": " ".join(said), "max_length": MAX_FIELD if multi else 500})
+        spec = {"name": f["name"], "label": (f.get("alias") or field_title(f["tag"]))[:200], "type": "text" if multi else "string",
+                "help": " ".join(said), "max_length": MAX_FIELD if multi else 500}
+        if pre and pre.get("words"):
+            spec["default"] = pre["words"][:MAX_FIELD if multi else 500]
+        out.append(spec)
     return out
 
 
-def read_fields(data: bytes, ext: str = "docx") -> dict:
+def read_fields(data: bytes, ext: str = "docx", prefilled: dict | None = None) -> dict:
     """What a doer is told of a template (a ``.docx``, or a ``.dotx``, read as the document it makes): ``fields`` (one per
     tag: ``tag``, ``name``: what the form asks it as (:func:`form_names`), ``alias``, ``kind``, ``times`` it appears,
     ``guidance``: the placeholder text the template shows in it, ``around``: the template's own words by it), ``form``:
@@ -181,7 +210,9 @@ def read_fields(data: bytes, ext: str = "docx") -> dict:
     found = list(fields.values())
     for f, name in zip(found, form_names([f["tag"] for f in found])):
         f["name"] = name
-    return {"fields": found, "form": _form(found, kinds), "skipped": list(dict.fromkeys(skipped)),
+    now = _held_words(data) if prefilled else {}
+    known = {t: {"from": src, "words": now[t]} for t, src in (prefilled or {}).items() if now.get(t)}
+    return {"fields": found, "form": _form(found, kinds, known), "skipped": list(dict.fromkeys(skipped)),
             "text": words[:MAX_TEXT] + (" ..." if len(words) > MAX_TEXT else "")}
 
 
@@ -463,7 +494,7 @@ def _unmarked(data: bytes, tags: list) -> bytes:
 def act_document_fields(engine, run, step, params, actor):
     """``dms.document-fields``: the draft's own fields and its words, for whoever supplies the values."""
     doc, data = _own(engine.hub, params.get("document") or run.get("record"))
-    got = read_fields(data, "docx")
+    got = read_fields(data, "docx", lib.package_fields.prefilled_of(doc))   # noqa: F821
     got["summary"] = (f"{engine.hub.short_title(doc)} has {len(got['fields'])} field(s) to fill"
                       + (f" and {len(got['skipped'])} it leaves alone." if got["skipped"] else "."))
     return got

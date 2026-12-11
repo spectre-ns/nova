@@ -417,7 +417,8 @@ def act_use_template(engine, run, step, params, actor, released: dict | None = N
     info = released or released_revision(hub, reader, tpl)[0]
     package, made_now = _make_or_find(hub, actor, "DocumentPackage", where, title, tpl, {
         "keeper": keeper, **({"made_from_revision": info["revision"]} if info and info["revision"] is not None else {}),
-        **({"every_field_required": True} if params.get("every_field_required") is True else {})},
+        **({"every_field_required": True} if params.get("every_field_required") is True else {}),
+        **({"no_task": True} if params.get("no_task") is True else {})},
         run["id"], "package")
     result = copy_tree(hub, actor, tpl, package, keeper=keeper, mode="use", run_id=run["id"], reader=reader,
                        released=info)
@@ -442,8 +443,10 @@ def _known_values(hub, actor, package: str, made_now: bool, params: dict, run_id
     values = {k: v for k, v in values.items() if v not in (None, "", []) and not isinstance(v, (dict, bool))}
     if not values:
         return 0
+    source = " ".join(str(params.get("values_from") or "").split())[:80]   # where the words came from: "SBIR-12"
     return lib.package_fields.fill_package(hub, actor, package, values, run_id=run_id,   # noqa: F821
-                                           said="Filled from what was known when it was made")["filled"]
+                                           said=f"Filled from {source}" if source else "Filled from what was known when it was made",
+                                           source=source)["filled"]
 
 
 def act_template_from_folder(engine, run, step, params, actor):
@@ -607,7 +610,7 @@ def _make_package(engine, run, step, params, actor, ref: str, rec: dict) -> tupl
     if found:
         return found, []
     made = act_use_template(engine, as_keeper, step, {"template": tpl, "where": where, "title": title, "keeper": keeper,
-                                                      **{k: params[k] for k in ("values", "every_field_required") if k in params}},
+                                                      **{k: params[k] for k in ("values", "values_from", "every_field_required", "no_task") if k in params}},
                             actor, released=info)   # the release was just checked for this reader: it is not read back again
     return str(made["package"]), list(made.get("gaps") or [])
 

@@ -65,6 +65,13 @@
     }
   },
   "summary": "A month's new solicitation topics: its Word document holds the month's summary and the analyst's review, and its topics workbook who each topic to pursue is assigned to.",
+  "signature": [
+    {
+      "remark": "A batch is closed by its lead, never read and understood by anyone: the lead's decision at its close signs \"I close this month's batch\" (its workflow's gates).",
+      "meaning": "I have read and understood this document",
+      "drop": true
+    }
+  ],
   "check": [
     {
       "remark": "code: a released batch is the month's record: it is never revised, sent back or superseded, and a draft one is never discarded",

@@ -858,7 +858,9 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
 - **It never changes what is its parent's.** Its data class, `base`, lifecycle, `number`, `reverses`,
   `covers`, `package`, `period`, `closing`, `members`, `access`, `part_of`, `hidden`, `parent`, `consent`, `booking`, `standard`, `strict`,
   `subject`, `active`, `date`, `flag` and `version` are the parent's; saying another is refused. A signature or link meaning what
-  one of the parent's means is refused.
+  one of the parent's means is refused. A kind that never signs one of its parent's meanings drops it by that meaning
+  alone (`{"meaning": "I have read and understood this document", "drop": true}`): the SBIR batch is not read and
+  understood by anyone, it is closed by its lead.
 - **Its lifecycle's moves may be narrowed.** A kind whose records never make one of the parent's moves says so in a
   `lifecycle` of only `transition` (and `abandoned`): each row names a parent's move by its label and drops it
   (`{"label": "Revise", "drop": true}`), leaves it to the workflow (`"by": "workflow"`) or makes it from fewer states

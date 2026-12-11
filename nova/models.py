@@ -1369,8 +1369,9 @@ class ModelGateway:
         b = self.backends[name]
         if self.external(spec):
             if not self.allow_external:
-                raise NotAllowed(f"{spec} sends organization data off the premises; set "
-                                 "NOVA_ALLOW_EXTERNAL_MODELS=1 if the organization has decided that is allowed")
+                raise NotAllowed(f"{spec} would send the organization's words off the premises, and this server is not set up to "
+                                 "allow that: ask whoever runs the server to allow hosted models, if the organization has "
+                                 "decided they may be used")
             if spec not in self.hosted(agent):
                 raise NotAllowed(f"{spec} sends organization data off the premises, and the organization's pack does not "
                                  f"list it for {(agent or {}).get('id') or 'this agent'} ([[models.hosted]]); nor has "
