@@ -2326,21 +2326,36 @@ def test_a_withdrawal_asks_its_reason_alone_and_the_other_ways_on_keep_their_not
     assert 'name="comment"' not in page("withdraw-sme") and 'name="comment"' in page("to-management")
 
 
-def test_the_sme_deciding_on_the_draft_is_offered_to_withdraw_the_proposal_and_the_strip_prints_no_refusal(firm):
-    """Walk 2 blocker: the proposal's own move to Withdrawn (Discard draft) is only its workflow's, so the record's list
-    refuses it; that refusal hid the workflow's Withdraw edge to the same state and was printed into the step's words. The
-    edge's own move is asked, not another move to the same state: Keep, Drop, Ask for another draft and Withdraw are all
-    there, and the strip says nothing of "only its workflow"."""
+def test_the_sbir_steps_offer_every_way_on_though_the_record_refuses_the_type_s_own_moves_to_a_person(firm):
+    """Walk 2 blockers: the type's own moves to Released, Review and Discarded are only its workflow's (Release with its package,
+    Send for review, Discard draft), so the record's list refuses them for a person; that refusal hid the workflow's own edges to
+    the same states and was printed into the step's words. The edge's own move is asked, not another move to the same state:
+    the SME's draft decision (Keep, Ask for another draft, Drop, Withdraw), the lead's Accept and Reject at Assigning topics,
+    and the SME's Send to management and Withdraw at SME review are all there, and the strip says nothing of "only its workflow"."""
     from nova.web.server import App
-    proposed(firm)
-    ref = pref(firm, "DEMO-C01-01")
-    iid = item_for(firm, run_of(firm, ref, "openteams-sbir-proposal", status="running"), "read")
-    page = str(App(firm, dev=False).page_record({"me": firm.member("ethan"), "query": {}, "path": f"/records/{ref}"},
-                                                *ref.split("/", 1)))
-    strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
-    for outcome in ("keep", "redraft", "drop", "withdraw-draft"):
-        assert f'href="/items/{iid}/answer?outcome={outcome}' in strip, outcome
-    assert "only its workflow moves" not in strip and "Discard draft" not in strip, strip
+    app = App(firm, dev=False)
+
+    def strip(ref, who):
+        page = str(app.page_record({"me": firm.member(who), "query": {}, "path": f"/records/{ref}"}, *ref.split("/", 1)))
+        return page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
+
+    def offered(ref, who, wf, step, outcomes):
+        iid = item_for(firm, run_of(firm, ref, wf, status="running"), step)
+        text = strip(ref, who)
+        for outcome in outcomes:
+            assert f'href="/items/{iid}/answer?outcome={outcome}' in text or f'href="/items/{iid}/decide?outcome={outcome}' in text, \
+                (outcome, text)
+        assert "only its workflow moves" not in text and "Discard draft" not in text and "Release with its package" not in text, text
+
+    batch = kept(firm)                                                       # the lead at Assigning topics
+    offered(batch, "priya", "openteams-sbir-batch", "assign", ("accept", "reject-all"))
+    assign_topics(firm, batch, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
+    accept(firm, batch)
+    run_all_local(firm, log=quiet)
+    ref = pref(firm, "DEMO-C01-01")                                          # the SME deciding on the draft
+    offered(ref, "ethan", "openteams-sbir-proposal", "read", ("keep", "redraft", "drop", "withdraw-draft"))
+    keep_application(firm, "DEMO-C01-01")                                    # and at SME review
+    offered(ref, "ethan", "openteams-sbir-proposal", "sme", ("to-management", "withdraw-sme"))
 
 
 def test_work_given_and_not_yet_taken_offers_no_give_it_back_until_it_is_taken(firm, web):
