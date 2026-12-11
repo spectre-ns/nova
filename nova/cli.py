@@ -408,19 +408,19 @@ def _passphrase_given() -> str:
 
 
 def cmd_member(args):
-    """Add members and change roles, sponsors, profiles and credentials, as a member admin would on the Team page."""
+    """Add members and change groups, sponsors, profiles and credentials, as a member admin would on the Team page."""
     hub = build_hub(args)
     actor = hub.member(args.as_member)
     if args.sub == "add":
         out = hub.add_member(actor, {"kind": args.kind, "id": args.id, "name": args.name, "title": args.title or "",
-                                     "email": args.email or "", "sponsor": args.sponsor, "roles": args.role or []})
-        print(f"added {out['name']} ({out['id']}) with roles: {', '.join(out['roles']) or 'none'}")
-    elif args.sub == "roles":
-        out = hub.set_roles(actor, args.id, args.role or [])
-        print(f"{out['name']} holds: {', '.join(out['roles']) or 'no roles'}")
-    elif args.sub == "approve-roles":
+                                     "email": args.email or "", "sponsor": args.sponsor, "roles": args.group or []})
+        print(f"added {out['name']} ({out['id']}) in groups: {', '.join(out['roles']) or 'none'}")
+    elif args.sub == "groups":
+        out = hub.set_roles(actor, args.id, args.group or [])
+        print(f"{out['name']} is in: {', '.join(out['roles']) or 'no groups'}")
+    elif args.sub == "approve-groups":
         out = hub.approve_roles(actor, args.id)
-        print(f"{out['name']} holds: {', '.join(out['roles'])}")
+        print(f"{out['name']} is in: {', '.join(out['roles'])}")
     elif args.sub == "sponsor":
         out = hub.set_sponsor(actor, args.id, args.sponsor)
         print(f"{out['name']} is now sponsored by {out['sponsor']}")
@@ -452,7 +452,7 @@ def cmd_member(args):
         for m in hub.members():
             print(f"{m['id']:22} {m['kind']:8} {m['status']:9} {', '.join(m['roles'])}"
                   + (f"  (sponsor {m['sponsor']})" if m["sponsor"] else ""))
-    elif args.sub == "withdraw-roles":
+    elif args.sub == "withdraw-groups":
         hub.withdraw_roles(actor, args.id)
         print("withdrawn")
     elif args.sub == "dependents":
@@ -516,12 +516,12 @@ def cmd_member(args):
                   f"{', '.join(pr.get('skills', []))}  by {v['author']}"
                   + (f", approved by {v['approved_by']}" if v["approved_by"] else ""))
     warn = hub.member_admin_warning()
-    if warn and args.sub in ("list", "roles", "approve-roles", "disable", "approve-disable"):
+    if warn and args.sub in ("list", "groups", "approve-groups", "disable", "approve-disable"):
         print("warning:", warn)
-    if args.sub in ("add", "roles") and hub.role_request(args.id):
-        print("a role that approves changes or manages members, or gives an agent or service restricted data, "
+    if args.sub in ("add", "groups") and hub.role_request(args.id):
+        print("a group that approves changes or manages members, or gives an agent or service restricted data, "
               "waits for a second policy owner: "
-              f"nova member approve-roles {args.id} --as <another policy owner>")
+              f"nova member approve-groups {args.id} --as <another policy owner>")
 
 
 def cmd_selfcheck(args):
@@ -770,7 +770,7 @@ def cmd_owners_recover(args):
         raise SystemExit("recovering a policy owner needs the secret that sealed the track: set NOVA_SECRET")
     hub = build_hub(args)
     out = hub.recover_policy_owner(args.grant, args.reason or "")
-    print(f"{out['name']} is a policy owner again (role {out['role']}); the track records that the server holder did it")
+    print(f"{out['name']} is a policy owner again (group {out['role']}); the track records that the server holder did it")
 
 
 def cmd_owners_approve_switch_off(args):
@@ -784,8 +784,8 @@ def cmd_owners_approve_switch_off(args):
         print("Fewer than two policy owners are left, so nothing can be approved: "
               "nova owners recover --grant <person>")
     if not hub.member_admins():
-        print("Nobody switched on manages members now (adds people, changes roles, switches someone off) until two "
-              "policy owners give someone that role: one asks, the other approves.")
+        print("Nobody switched on manages members now (adds people, changes groups, switches someone off) until two "
+              "policy owners put someone in that group: one asks, the other approves.")
     if out.get("roles_left_empty"):
         names = [hub.role(r)["name"] if hub._role_known(r) else r for r in out["roles_left_empty"]]
         print(f"Nobody switched on now holds: {', '.join(names)}")
@@ -1022,9 +1022,6 @@ def cmd_pack_upgrade(args):
     for d in out.get("proposed", []):
         print(f"  proposed: {d['kind']} {d['id']} version {d['version']} (a policy owner other than you approves it; "
               f"if the organization had changed it, compare before approving)")
-    for label in out.get("policy_proposed", []):
-        print(f"  proposed: {label}: the organization changed it here, so the overlay's new text waits for a policy owner "
-              f"other than you to approve or decline it")
     for label in out.get("retired", []):
         print(f"  retired: {label} (the organization leaves it out)")
     for r in out.get("in_flight", []):
@@ -1042,7 +1039,7 @@ def cmd_module_plan(args):
                       ("remarked", "remarks only: put in force, no approval"),
                       ("changed", "proposed for approval"), ("kept", "proposed: the organization had changed it"),
                       ("pending", "already proposed, waiting"), ("removed", "retired: no longer in the module"),
-                      ("roles", "new role"), ("data_classes", "new data class"),
+                      ("roles", "new group"), ("data_classes", "new scheme"),
                       ("grants_added", "grant added"), ("grants_removed", "grant taken back")):
         for x in plan[key]:
             print(f"  {what:40} {' '.join(x) if isinstance(x, list) else x}")
@@ -1264,7 +1261,7 @@ def main(argv=None):
                    "owners attested the client sends what it reads")
     p.set_defaults(fn=cmd_token)
 
-    mb = sub.add_parser("member", help="members: add, roles, sponsors, credentials").add_subparsers(dest="sub",
+    mb = sub.add_parser("member", help="members: add, groups, sponsors, credentials").add_subparsers(dest="sub",
                                                                                                     required=True)
     p = mb.add_parser("add", help="add a person, agent or service")
     p.add_argument("id")
@@ -1273,11 +1270,11 @@ def main(argv=None):
     p.add_argument("--title")
     p.add_argument("--email")
     p.add_argument("--sponsor", help="the accountable person (agents and services)")
-    p.add_argument("--role", action="append", help="a role to hold (repeat)")
-    p = mb.add_parser("roles", help="set the roles a member holds (every one, repeated --role; none clears)")
+    p.add_argument("--group", action="append", help="a group to be in (repeat)")
+    p = mb.add_parser("groups", help="set the groups a member is in (every one, repeated --group; none clears)")
     p.add_argument("id")
-    p.add_argument("--role", action="append")
-    p = mb.add_parser("approve-roles", help="a second policy owner approves a requested role change")
+    p.add_argument("--group", action="append")
+    p = mb.add_parser("approve-groups", help="a second policy owner approves a requested change of groups")
     p.add_argument("id")
     p = mb.add_parser("sponsor", help="give an agent or service a new sponsor")
     p.add_argument("id")
@@ -1294,7 +1291,7 @@ def main(argv=None):
     p.add_argument("id", nargs="*", help="the people (or --every-person)")
     p.add_argument("--every-person", action="store_true", help="every active person on the team")
     p = mb.add_parser("list", help="every member, and a warning when only one person manages members")
-    p = mb.add_parser("withdraw-roles", help="withdraw a waiting role change")
+    p = mb.add_parser("withdraw-groups", help="withdraw a waiting change of groups")
     p.add_argument("id")
     p = mb.add_parser("dependents", help="the agents and services that stop if this person is switched off")
     p.add_argument("id")
