@@ -6836,15 +6836,18 @@ ol.wfs{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-item
    current stage into view. The padding keeps the current stage's pulse from being clipped by the box. From 641 px (the breakpoint
    at 640: a media width between two breakpoints is snapped up to the next one, so 700 would have meant 901). A shade at the edge
    that has more behind it says that it scrolls (the shades are the box's own background: the one at an end goes when that end is
-   reached), and a stage stops at the box's start when it is scrolled to. */
+   reached), and a stage stops at the box's start when it is scrolled to. A stage is never wider than the box (100cqw, the box's own
+   width), and the words of a move wrap inside its button, so the moves of a stage always fit whole in the box; the page script scrolls
+   so that the current stage and the next stage that carries moves are both whole when they fit together, and the moves alone when not. */
 @media (min-width:641px){
   .wf-strip>ol.wfs{flex:1 1 0;flex-wrap:nowrap;overflow-x:auto;padding:8px 8px 8px 0;margin:-8px 0;scrollbar-width:thin;
-    scroll-snap-type:x proximity;
+    scroll-snap-type:x proximity;container-type:inline-size;
     background:linear-gradient(to right,var(--sunken) 30%,rgba(0,0,0,0)) left center/28px 100% no-repeat local,
       linear-gradient(to left,var(--sunken) 30%,rgba(0,0,0,0)) right center/28px 100% no-repeat local,
       linear-gradient(to right,rgba(0,0,0,.22),rgba(0,0,0,0)) left center/10px 100% no-repeat scroll,
       linear-gradient(to left,rgba(0,0,0,.22),rgba(0,0,0,0)) right center/10px 100% no-repeat scroll}
-  .wf-strip>ol.wfs>li{flex:none;max-width:260px;scroll-snap-align:start}
+  .wf-strip>ol.wfs>li{flex:none;max-width:min(260px,100cqw);scroll-snap-align:start}
+  .wfs>li>.wfs-do .btn{max-width:100%;white-space:normal;text-align:left;height:auto;min-height:32px;overflow-wrap:anywhere}
 }
 .wfs-ring{display:inline-flex;padding:2px;border:2px solid var(--link);border-radius:var(--radius-sm);animation:wfs-pulse 3s ease-in-out infinite}
 @keyframes wfs-pulse{0%,100%{box-shadow:0 0 0 0 var(--link)}50%{box-shadow:0 0 0 5px transparent}}
@@ -7479,16 +7482,29 @@ WFS_JS = """
     document.querySelectorAll(".wf-strip>ol.wfs").forEach(function (ol) {
       var now = ol.querySelector(".wfs-now");
       if (!now || ol.scrollWidth <= ol.clientWidth) return;  // everything fits: it stays put, the first stage at the start
-      // the stages before it stay as far as they fit: the box starts at the first stage that still leaves the current one (with
-      // the end of its words) whole; never at a stage's middle, so no lone chevron is left at the edge
-      var at = ol.getBoundingClientRect().left, kids = [].slice.call(ol.children), end = now.getBoundingClientRect().right - at;
-      for (var i = 0; i < kids.length; i++) {
+      // the stages before it stay as far as they fit: the box starts at the first stage that still leaves the current one (with the
+      // end of its words) and the next stage that carries moves (their buttons) whole; never at a stage's middle, so no lone chevron
+      // is left at the edge. Where the two do not fit together, the moves win: the box starts at the first stage after the
+      // current one that shows the moves whole (a stage is never wider than the box, so one always does)
+      var at = ol.getBoundingClientRect().left, kids = [].slice.call(ol.children), n = kids.indexOf(now), k = n, width = ol.clientWidth - 16;
+      for (var j = n + 1; j < kids.length; j++) if (kids[j].querySelector(".wfs-do")) { k = j; break; }
+      var end = kids[k].getBoundingClientRect().right - at;
+      for (var i = 0; i <= k; i++) {
         var left = kids[i].getBoundingClientRect().left - at;
-        if (end - left <= ol.clientWidth - 16 || kids[i] === now) { ol.scrollLeft += left; return; }
+        if (end - left <= width || i === n && k === n) { ol.scrollLeft += left; return; }
+        if (i === n) {
+          for (var m = n + 1; m <= k; m++) {
+            left = kids[m].getBoundingClientRect().left - at;
+            if (end - left <= width || m === k) { ol.scrollLeft += left; return; }
+          }
+        }
       }
     });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bring); else bring();
+  // the box changes width without the window doing so (the navigator opened or folded, the window resized): the stage is brought again
+  var later, ro = window.ResizeObserver && new ResizeObserver(function () { clearTimeout(later); later = setTimeout(bring, 100); });
+  if (ro) document.querySelectorAll(".wf-strip>ol.wfs").forEach(function (ol) { ro.observe(ol); });
 })();
 """
 JS = JS + WFS_JS
