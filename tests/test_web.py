@@ -3641,3 +3641,63 @@ def test_pages_of_types_under_other_types_open_for_every_one_of_many_visitors_at
             t.join()
         failed += [r for r in results if r[1] != 200]
     assert failed == []
+
+
+def _hosted_entry(files):
+    return {"provider": "Anthropic", "region": "outside Canada", "models": ["anthropic/claude-opus-5-5"],
+            "agents": ["scribe-agent"], **({"files": True} if files else {})}
+
+
+def test_the_data_statement_names_the_agents_and_says_whether_documents_go_too(hub, server, monkeypatch):
+    rana = token(hub, "rana")
+    for files, said, not_said in ((True, "record text and the documents it reads",
+                                   "never a document"),
+                                  (False, "record text only, never a document", "documents it reads")):
+        monkeypatch.setattr(hub, "hosted_policy", lambda files=files: [_hosted_entry(files)])
+        name = hub.member("scribe-agent")["name"]
+        settings = call(server, "GET", "/settings", rana)[1]
+        assert f"{html.escape(name)} sends {said}, to Anthropic, outside Canada." in settings
+        assert not_said not in settings and "never a file, which is read here" not in settings
+        shell = call(server, "GET", "/records/Document", rana)[1]  # any page with the sidebar
+        assert 'Some data goes to Anthropic, outside Canada. <a href="/settings">See Settings.</a>' in shell
+        banner = call(server, "GET", "/settings/connections", rana)[1]
+        assert "Data stays in" in banner and f"{html.escape(name)} sends {said}" in banner
+    monkeypatch.setattr(hub, "hosted_policy", lambda: [])
+    assert "Some data goes to" not in call(server, "GET", "/records/Document", rana)[1]
+
+
+def test_an_upload_over_the_limit_gets_a_page_in_words_with_the_way_back(hub, server):
+    import socket
+    from nova.web.server import MAX_BODY
+    host, port = server.removeprefix("http://").split(":")
+    size = MAX_BODY + 3 * 1024 * 1024
+    head = (f"POST /records/Document HTTP/1.1\r\nHost: {host}:{port}\r\nAuthorization: Bearer {token(hub, 'rana')}\r\n"
+            f"Referer: http://{host}:{port}/records/Document/new\r\nContent-Type: multipart/form-data; boundary=x\r\n"
+            f"Content-Length: {size}\r\n\r\n").encode()
+    with socket.create_connection((host, int(port))) as s:
+        s.sendall(head)
+        for _ in range(size // (1 << 20)):
+            s.sendall(b"x" * (1 << 20))
+        got = b""
+        while chunk := s.recv(65536):
+            got += chunk
+    assert got.split(b"\r\n", 1)[0].split(b" ")[1] == b"413"
+    page = got.decode(errors="replace")
+    assert "This file is 29 MB; a file may be at most 25 MB." in page
+    assert 'href="/records/Document/new"' in page and "Back to the page you were on" in page
+
+
+def test_file_boxes_carry_the_limit_and_the_page_script_refuses_a_larger_file(hub, server):
+    from nova.web.assets import JS
+    assert "input.dataset.maxBytes" in JS and "a file may be at most" in JS
+    logo = call(server, "GET", "/settings/organization", token(hub, "rana"))[1]
+    assert f'type="file" name="logo" required data-max-bytes="{hub.MAX_FILE}"' in logo
+
+
+def test_every_place_collabora_is_started_switches_its_welcome_dialog_off():
+    """CODE 26.04.5.2 turns the first-run dialog off with home mode (welcome.enable changes nothing: see
+    tests/test_tapas_image.py): the compose file, the Tapas start and the test Collabora's start all carry it."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    for path in ("deploy/docker-compose.yml", "scripts/tapas-start.sh", "scripts/test-collabora.sh"):
+        assert "--o:home_mode.enable=true" in (root / path).read_text(), path

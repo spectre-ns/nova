@@ -99,6 +99,7 @@ from .journey_pages import JourneyPages
 from .. import decimals
 
 FORBIDDEN_PORTS = {8080, 9980, 11434}
+DRAIN_MAX = 128 * 1024 * 1024  # an upload over the limit is read and dropped up to this, so its page can be shown
 MAX_BODY = 26 * 1024 * 1024  # the largest file (Hub.MAX_FILE) and the form around it
 e = html.escape
 
@@ -1095,7 +1096,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                f'<span class="muted">Set by {e(self.member_name(logo.get("set_by")))}, {e(str(logo.get("set_at", ""))[:10])}'
                f'</span></div>' if logo else "")
             + '<form method="post" action="/settings/organization/logo" enctype="multipart/form-data" class="stack">'
-              '<div class="field"><label>Logo file<input type="file" name="logo" required '
+              f'<div class="field"><label>Logo file<input type="file" name="logo" required data-max-bytes="{self.hub.MAX_FILE}" '
               'accept="image/png,image/jpeg,image/webp,image/svg+xml"></label></div>'
               f'<div class="filters"><button class="primary">{"Replace the logo" if logo else "Upload the logo"}</button>'
               '</div></form>'
@@ -1299,8 +1300,14 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             parts += [f'<a class="nav" href="{e(k["href"])}"><svg viewBox="0 0 24 24" aria-hidden="true">'
                       f'{ICONS["records"]}</svg>{e(k["name"])}</a>' for k in kept]
         legal = " · ".join(x for x in (p.get("privacy_law"), self._residency_line(p)) if x)
+        notice = self._residency_notice()
+        if notice:  # a whole sentence that links to where it is explained
+            legal = f'{e(legal)} ' if legal else ""
+            legal = f'{legal}{e(notice)} <a href="/settings">See Settings.</a>'
+        else:
+            legal = e(legal)
         parts += ['</nav>',  # set up and audit live in the organization menu, top left (and /settings)
-                  f'<p class="legal">{e(legal)}</p></aside>' if legal else '</aside>']
+                  f'<p class="legal">{legal}</p></aside>' if legal else '</aside>']
         return "".join(parts)
 
     def _off_premises(self) -> dict[str, list[str]]:
@@ -1348,26 +1355,53 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                                 for w, who in why) or "a policy owner installed it here")
                 for mid, why in packmod.module_reasons(pack, self.hub.installed_modules()).items()}
 
+    def _hosted_sentences(self) -> list[str]:
+        """One sentence for each place data goes off the premises, built from the organization's ``models.hosted`` entries:
+        the agents (named as agents), the provider and where it is, and, from ``files``, whether the documents they read go
+        too. Agents the entries let read files are named apart from those that are not."""
+        rows = self.hub.hosted_policy()
+        where: dict[str, dict[bool, list[str]]] = {}
+        for r in rows:
+            for a in r.get("agents") or []:
+                got = where.setdefault(f"{r['provider']}, {r['region']}", {True: [], False: []})[bool(r.get("files"))]
+                if a not in got:
+                    got.append(a)
+        out = []
+        for w, kinds in where.items():
+            for files in (True, False):
+                ids = [a for a in kinds[files] if files or a not in kinds[True]]  # one that may read files is said once
+                if not ids:
+                    continue
+                names, many = _and([self._agent_name(a) for a in ids]), len(ids) > 1
+                if files:
+                    what = f"record text and the documents {'they' if many else 'it'} read{'' if many else 's'}"
+                else:
+                    what = "record text only, never a document"
+                out.append(f"{names} {'send' if many else 'sends'} {what}, to {w}.")
+        return out
+
     def _residency_facts(self, p: dict) -> list[tuple[str, str]]:
         """The settings rows on where the data is: where it stays, and (only when a model off the premises is listed)
-        which agents' words go to whom, naming nothing the organization has not said: no row for what it did not state."""
-        away = self._off_premises()
+        which agents send what to whom, naming nothing the organization has not said: no row for what it did not state."""
         where = p.get("data_residency")
-        if not away:
+        sent = " ".join(self._hosted_sentences())
+        if not sent:
             return [("Data stays in", where)] if where else []
-        sent = "; ".join(f"{w}: {_and([self._agent_name(a) for a in who])}" for w, who in away.items())
-        return [*([("Data is kept in", where)] if where else []),
-                ("Worked on off the premises by", f"{sent}. A record's values go there, never a file, which is read here.")]
+        return [*([("Data is kept in", where)] if where else []), ("Sent off the premises", sent)]
 
     def _residency_line(self, p: dict) -> str:
         """The sidebar's small line on where the data is. An organization whose pack names no ``data_residency`` makes no
-        claim about it: nothing is said unless a model off the premises works on its values."""
+        claim about it."""
         where = p.get("data_residency")
+        if not where:
+            return ""
+        return f"data is kept in {where}" if self._off_premises() else f"data stays in {where}"
+
+    def _residency_notice(self) -> str:
+        """The sidebar's whole sentence when a model off the premises is listed: "Some data goes to Anthropic, outside
+        Canada." (the sidebar adds the link to Settings), else nothing."""
         away = self._read_off_premises()
-        if not away:
-            return f"data stays in {where}" if where else ""
-        worked = "some values are worked on by " + "; ".join(away)
-        return f"data is kept in {where}; {worked}" if where else worked
+        return f"Some data goes to {'; '.join(away)}." if away else ""
 
     def _may_read(self, me, rtype) -> bool:
         try:
@@ -3657,6 +3691,27 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                            crumbs=[("/workflows", "Workflows")],
                            actions=f'<a class="btn" href="/workflows/{e(wid)}/edit">Edit workflow</a>'
                                    + (self.bpmn_download_link(wid) if wf else ""))
+
+    def too_large(self, method: str, raw_path: str, headers: dict, size: int, limit: int) -> tuple[int, dict, bytes]:
+        """The 413 for an upload over the limit, as the normal error page: how large it is, how large a file may be, and a
+        link back to the page it was sent from (never read: the body is not)."""
+        mb = lambda n: f"{n / (1024 * 1024):.1f}".removesuffix(".0")  # noqa: E731
+        most = mb(self.hub.MAX_FILE)
+        said = f"This file is {mb(size)} MB; a file may be at most {most} MB." if size > limit else \
+            f"This file is larger than {most} MB; a file may be at most {most} MB."
+        req = {"method": method, "path": urllib.parse.urlsplit(raw_path).path, "query": {}, "headers": headers,
+               "body": b"", "me": None}
+        try:
+            req["me"] = self.authenticate(headers, {})
+        except Exception:
+            pass
+        if not req["me"]:
+            page = (f'<!doctype html><meta charset="utf-8"><title>That did not work</title><p>{e(said)}</p>'
+                    f'<p><a href="{e(self._back_link(req))}">Back</a></p>')
+        else:
+            self._local.me = req["me"]
+            page = self.error_page(req, Invalid(said), [])
+        return 413, {"Content-Type": "text/html; charset=utf-8"}, page.encode()
 
     def error_page(self, req, exc, problems) -> str:
         items = "".join(f"<li>{e(str(p))}</li>" for p in problems if str(p) != str(exc))
@@ -6057,10 +6112,28 @@ def make_handler(app, only: str | None = None, *, max_body=MAX_BODY, timeout: fl
             if chunked and body is None:
                 n = limit + 1
             if n < 0 or n > limit:  # refused before it is read: a request is never larger than a file and a form
-                self.send_response(413 if n > 0 else 400)
-                self.send_header("Content-Length", "0")
+                code, page = (413, None) if n > 0 else (400, None)
+                if code == 413 and hasattr(app, "too_large") and not only:  # a page in words, with the way back
+                    try:
+                        _, page_headers, page = app.too_large(self.command, self.path, {k.lower(): v for k, v in
+                                                                                         self.headers.items()}, n, limit)
+                    except Exception:
+                        page = None
+                    if page and n <= DRAIN_MAX:  # what was sent is read and dropped, or the browser sees a reset
+                        left = n
+                        while left > 0:
+                            got = self.rfile.read(min(left, 1 << 20))
+                            if not got:
+                                break
+                            left -= len(got)
+                self.send_response(code)
+                self.send_header("Content-Length", str(len(page or b"")))
+                if page:
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Connection", "close")
                 self.end_headers()
+                if page and self.command != "HEAD":
+                    self.wfile.write(page)
                 self.close_connection = True
                 return
             if not chunked:

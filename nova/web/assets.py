@@ -6950,6 +6950,19 @@ COLS_JS = r"""
 """
 JS = JS + COLS_JS
 
+# a file larger than a file input's limit is refused where it is chosen, before anything is sent (``data-max-bytes``)
+FILE_LIMIT_JS = """
+document.addEventListener("change", (ev) => {
+  const input = ev.target;
+  if (!input || input.type !== "file" || !input.dataset.maxBytes) return;
+  const max = Number(input.dataset.maxBytes), big = Array.from(input.files || []).find((f) => f.size > max);
+  const mb = (n) => (Math.round(n / 104857.6) / 10).toString().replace(/\\.0$/, "");
+  input.setCustomValidity(big ? "This file is " + mb(big.size) + " MB; a file may be at most " + mb(max) + " MB." : "");
+  if (big) input.reportValidity();
+});
+"""
+JS = JS + FILE_LIMIT_JS
+
 # first in the script: what the page says about the app's prefix (``prefix.py``), or addresses as they are
 from .prefix import JS_SHIM  # noqa: E402
 JS = JS_SHIM + JS
