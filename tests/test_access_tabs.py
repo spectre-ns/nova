@@ -70,6 +70,9 @@ def test_a_change_to_a_schemes_lists_waits_for_a_second_policy_owner_and_then_ta
     assert signed["actor"] == "finn" and signed["data"]["asked_by"] == "una"
     assert hub.db.events.find_one({"action": "access.changed"})["data"]["after"]["scheme:yardwork#editor"] == ["yard-lead"]
     assert hub.policy_history("access", "scheme:yardwork")[0]["status"] == "active"
+    wider = hub.propose_access(una, ("scheme", "yardwork"), {"view": ["everyone"]})        # a group added is written too
+    hub.approve_policy(finn, "access", "scheme:yardwork", wider["version"])
+    assert _lists(hub)["view"] == ["everyone"] and hub.allowed(M(hub, "mel"), "view", ("type", "Job"))
 
 
 def test_a_proposal_is_checked_when_it_is_made_and_nothing_to_change_is_refused(yard):  # noqa: F811
