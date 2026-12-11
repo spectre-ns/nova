@@ -9,7 +9,7 @@ import re
 import pytest
 
 from conftest import M, snapshot_onto
-from dmstree import (NOVA, build_dms, decide, doc, folder, from_folder, link, read, ref, release, space, status)
+from dmstree import (NOVA, build_dms, decide, doc, folder, from_folder, link, office, read, ref, release, space, status)
 from nova.hub import Denied, Invalid
 from test_module_workflows import open_run
 from conftest import item_for
