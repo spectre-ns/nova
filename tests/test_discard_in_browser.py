@@ -36,14 +36,16 @@ const open = async () => { document.getElementById("go").click(); await until(()
 const refuse = async () => { dlg().querySelector("form").requestSubmit(); await until(() => dlg() && dlg().querySelector("[role=alert]"), "the refusal"); };
 const type = (t) => { const a = dlg().querySelector("textarea"); a.value = t; a.dispatchEvent(new Event("input", { bubbles: true })); };
 const x = () => { const n = out.asked.length; dlg().querySelector(".fm-close").click(); return out.asked.length - n; };
+// Close the dialog the way Esc does and wait for its "close" event: Nova's own listener (added first, so it runs first)
+// forgets the dialog there, and until then a click on the link would reuse the closed dialog and lose its form.
+const shut = () => new Promise((r) => { const d = dlg(); if (!d) return r(); d.addEventListener("close", () => r(), { once: true }); d.close(); });
 const say = () => { document.getElementById("out").textContent = JSON.stringify(out); };
 (async () => {
   try {
     await open(); await refuse(); out.refusedUntyped = x();
-    dlg() && dlg().querySelector(".fm-close") && (dlg().close(), dlg().remove());
-    await new Promise((r) => setTimeout(r, 50));
+    await shut();
     await open(); type("a long note"); await refuse(); out.refusedTyped = x();
-    dlg().close(); await new Promise((r) => setTimeout(r, 50));
+    await shut();
     await open(); type("hello"); out.typedOnly = x();
   } catch (e) { out.error = e.message; }
   say();
