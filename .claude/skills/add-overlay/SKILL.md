@@ -21,8 +21,8 @@ repository holds examples and demos only. Read these before writing anything:
   Long prose (`remark`, `instructions`, `prompt`, `code`, `summary`, `changes`, `body`, `help`, `notes`, `description`)
   may be a list of lines, read joined with a newline. TOML is still read for one release, with a deprecation notice;
   `nova overlay convert <dir>` (`--dry-run`, `--report`) converts an overlay written in TOML, comments becoming remarks.
-- `docs/overlays.md`: the `pack.json` reference (`requires`, `organization`, `subjects`, roles, access classes, grants,
-  members, `types`, `role_words`, `leave_out`, `connectors`, `scripts/`, `replaces_types`)
+- `docs/overlays.md`: the `pack.json` reference (`requires`, `organization`, `subjects`, groups, schemes, members, the `access` lists,
+  `types`, `leave_out`, `connectors`, `scripts/`, `replaces_types`)
 - `nova/pack.py`: the module docstring, `_layers` (what is refused) and `_overlaid` (how the files merge);
   `nova/overlay_scripts.py` (what `scripts/` may declare); `nova/connectors.py`; `nova/defaults.py` (what the base
   organization generates)
@@ -33,7 +33,7 @@ repository holds examples and demos only. Read these before writing anything:
 
 | They want | Do this |
 |---|---|
-| A running organization to work differently (a step's role, a field, a view) | the Settings pages, under change control; no file |
+| A running organization to work differently (a step's work, a field, a view, who may take an exit) | the Settings pages, under change control; no file |
 | One organization with its own name, people, modules or definitions | **an overlay** |
 | Every organization to get a change to a module's types, workflows or skills | change the module itself (`modules/<id>`), raising its `version` |
 | A capability or a trade no module has | a module (`docs/customizing.md` §5, §6, or the `add-module` skill), then require it in the overlay |
@@ -52,12 +52,12 @@ overlay last (`_layers`, `_overlaid` in `nova/pack.py`):
 
 - **`"organization"` is merged key by key**, one level deep. Name only what differs. A nested object is one key:
   an `"outbox"` with a `"fax"` in it replaces the whole `outbox` another layer set, not just its fax.
-- **Every other top-level key replaces the base's whole**, with two exceptions: `types` and `role_words` are said
-  a type and a role at a time. Today the base organization sets almost nothing (`base/base.json` holds `requires_core`), so
+- **Every other top-level key replaces the base's whole**, with one exception: `types` is said
+  a type at a time. Today the base organization sets almost nothing (`base/base.json` holds `requires_core`), so
   there is little to replace, but the rule is the trap if the base grows: copy the base's whole key into the overlay and
-  edit the copy. What the overlay writes adds to what the modules bring: an entry under `grants` for a module's role gives that role
-  more on top of the module's own grants (the module's stay), `roles` and `data_classes` are the overlay's own
-  (a role or class id a module already has is refused), and `members` is the organization's people. `internet`
+  edit the copy. What the overlay writes adds to what the modules bring: `groups` are the overlay's own (a module names none; a group id
+  that is already taken is refused), `schemes` it may declare as a module does, `access` lists the groups for each scheme
+  a module's types name, and `members` is the organization's people, each with their `groups`. `internet`
   (with its `only` and `mcp`), `models.hosted` and `portal` are the overlay's, written whole.
 - **A definition replaces a module's or the base's by its id, as a whole file.** `workflows/<id>.json`, `skills/`,
   `blocks/`, `types/` and `views/` files whose id matches one a required module (or the base) has are used in their
@@ -67,7 +67,7 @@ overlay last (`_layers`, `_overlaid` in `nova/pack.py`):
   overlay ships versions.
 
 The loader refuses, with a message that says why: a `pack.py` or `lib/` in the overlay; an overlay that names itself as its
-base; a module whose requirement is not installed first ("module <id> builds on dms: install it first"); a role or code id
+base; a module whose requirement is not installed first ("module <id> builds on dms: install it first"); a group, scheme or code id
 that is already taken; a `portal` `member` that is not one of the members; a `types` entry for a type no required module
 brings. Leaving the base's `timezone` alone is fine; blanking it is refused.
 
@@ -100,13 +100,13 @@ about: a type of the overlay's own or a module's.
 The base organization brings no types, members or subjects, so the overlay writes its settings, people, agents and
 portal in full: copy what the closest example says and change it.
 
-Other keys an overlay often sets in `"organization"`: `jurisdiction`, `data_residency`, `escalation_role`, `shortcuts`,
+Other keys an overlay often sets in `"organization"`: `jurisdiction`, `data_residency`, `escalation_role` (a group id), `shortcuts`,
 `agent_rules` (sentences said to every agent), `outbox` (an object per channel), and the objects a module reads under its own
 id (`"dms"`; `docs/customizing.md` §2).
 
-### The organization's words for a module's types and roles
+### The organization's words for a module's types
 
-An overlay says its own words without replacing a module's type or role:
+An overlay says its own words without replacing a module's type:
 
 ```json
 {
@@ -119,18 +119,33 @@ An overlay says its own words without replacing a module's type or role:
     "Document": {
       "key": "DOC"
     }
-  },
-  "role_words": {
-    "contracts-lead": {
-      "name": "SBIR lead",
-      "description": "Runs the monthly SBIR review."
-    }
   }
 }
 ```
 
 Each type takes `key`, `label`, `plural`, `summary` and `number`, nothing else. A `key` gives records SBIR-1, SBIR-2...:
-one to eight capitals and digits, the first a letter. A `number` is the pattern of the module's number series (for example `DOC-{seq:04}`). The roles' words are `role_words`, not `roles`, which is the overlay's own list of roles.
+one to eight capitals and digits, the first a letter. A `number` is the pattern of the module's number series (for example `DOC-{seq:04}`). The words of a group are the group's own `name` and `description` in the overlay's `groups`.
+
+### Groups, schemes and access
+
+Access is lists of groups, and the overlay writes them (`docs/overlays.md`, "Groups, schemes and access"). Ask the user who
+does what, then write:
+
+- `groups`: each group's `id`, `name` and `description` (`"people_only": true` keeps agents and services out of it), and each
+  member's `groups`. `everyone` (every person, never an agent) is named in lists, never defined.
+- `access.schemes.<scheme>`: the five lists View, Create, Edit, Delete and Move, for every scheme a required module's types
+  name (read the module's `schemes` and the type's `scheme`; the module's description says what each is for).
+- `access.workflows.<workflow id>`: `start` (who may start it by hand) and `exits.<edge id>` (who may take that way out). An
+  exit with no list uses the Move list of the workflow's type. The work in a state is done by, and picked from, the members
+  of the groups that may take the exits out of it.
+- `access.organization`: `policy_owner`, `member_admin` and `break_glass` (no `everyone`). Keep two people in the policy
+  owner groups, since every change is approved by a second one.
+- Record rules stay as extra limits (the keeper and authors, `not_by`, signatures, privacy, restrictions, agents drafting only);
+  they never give more than the lists.
+
+Nova warns in plain words about an action nobody may take (`warning: access: ...` when it starts). Fix each warning or
+know why it is there. Write nothing in the older keys (`roles`, `data_classes`, `grants`, `members[].roles`, a type's
+`data_class`, `starters`, a step's `role`): they are read as the new ones for one more release, then go.
 
 **Leaving out part of a module.** To not run some of what a module ships (a workflow, and the type and view that exist only
 for it), say it in the overlay's `pack.json`, not by editing the module:
@@ -187,20 +202,20 @@ then `nova overlay upgrade`.
 
 Writing `members` writes every member the organization has, so the overlay writes all of them:
 
-- **Give every agent a sponsor** from your people: an active person who reaches whatever the agent's roles reach.
-- **Keep two policy owners**: people holding a role whose entry under `grants` has `"policy_owner": true`. Every change is
+- **Give every agent a sponsor** from your people: an active person who reaches whatever the agent's groups reach.
+- **Keep two policy owners**: people in a group on `access.organization.policy_owner`. Every change is
   proposed by one and approved by another.
 - **Keep the `portal`'s `member`** if the overlay has a `portal` (a portal's service member, such as `client-portal`); the loader refuses a portal
   without one.
-- **Leave no role empty that the modules give work to.** Work an agent hands back, or a person's step, goes to people
-  holding its role. If the organization has no one for a role, give that role to someone who does the work, or tell the user
-  that work will wait with nobody to take it. Find the roles with
-  `grep -ho '"role": "[^"]*"' modules/<each required module>/workflows/*.json | sort | uniq -c`.
-- **Name the agents the modules expect.** A module's skills and workflows name agent roles; an overlay's agents
-  (`documents-agent`) hold them, with the skills and a low `max_risk`.
+- **Leave no list empty that the modules need.** Work an agent hands back, or a person's step, goes to the people in the
+  groups that may take the exits out of its state. If a workflow's Start or an exit has no group with anyone in it, put the
+  right people in a group and list it, or tell the user that work will wait with nobody to take it. Find the workflows and
+  edges with `grep -h '"id"' modules/<each required module>/workflows/*.json`, and read the warnings Nova prints.
+- **Name the agents the modules expect.** A module's skills name what an agent knows; an overlay's agents
+  (`documents-agent`) are in the groups that take that work, with the skills and a low `max_risk`.
 - **Name only members that exist in the demo.** The overlay's `scripts/demo.py` makes records for its own members
   (`"responsible": "anne"`); a module's generic demo, if not replaced (`DEMO_REPLACES`), may name members the module's own
-  roles expect, so run the demo (§9).
+  workflows expect, so run the demo (§9).
 
 Agents and profiles change afterwards only through reviewed records, never by editing files on a running Nova install.
 An agent that names no `model` is given Nova's default; to run on a hosted model the overlay lists it in
@@ -208,14 +223,14 @@ An agent that names no `model` is given Nova's default; to run on a hosted model
 
 **An agent that reads the web or text strangers wrote** is named in the overlay's `internet` `agents` (member ids), and the
 server must allow it too (`NOVA_ALLOW_INTERNET=1`). `internet.only` gives one agent only the tools it names; an
-`internet.mcp` server always lists its `tools` by name. Such an agent holds only roles that read and writes nothing in
+`internet.mcp` server always lists its `tools` by name. Such an agent is only in groups that view and edits nothing in
 Nova: read `overlays/openteams/pack.json` (the SBIR analyst) and docs/customizing.md, "Internet access".
 
 ## 6. Its own definitions
 
 **A kind of a module's type** (`types/<Type>.json` with `extends`) is usually better than replacing the type. It inherits
 everything, and only adds fields, checks and links or narrows an inherited field. It shares its parent's key and counter
-unless it sets its own `key`, and counts wherever the parent is named: references, lists, search, views, grants and
+unless it sets its own `key`, and counts wherever the parent is named: references, lists, search, views, schemes and
 workflow triggers. An overlay may take types only from modules it requires.
 
 ```json
@@ -236,7 +251,7 @@ id to see whether it compares exact types.
 
 **Replacing a workflow, skill, view or block** for this organization only: copy the module's file (or the base's) to the same
 path in the overlay, keep its `id`, and change it. Workflows are states and edges (`docs/workflows.md`); the old
-`steps` form is abandoned. A role on work only limits who may be picked; agents never sign (`"signer": "person"`). A
+`steps` form is abandoned. The groups on the exits only limit who may be picked; agents never sign (`"signer": "person"`). A
 view or screen of the base organization is replaced the same way, by id, one or all; the base generates a list, tree and
 record screen for every type, so a view is written only where the generated one is not what the organization wants.
 
