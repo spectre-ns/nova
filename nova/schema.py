@@ -1704,7 +1704,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
             rt.key = doc["key"]
         else:
             problems.append(f"key: one to eight capital letters and digits, starting with a letter (ENG, OPS), not "
-                            f"{doc['key']!r}; or a table saying where it comes from: key = {{ from = \"client.code\" }}")
+                            f"{doc['key']!r}; or an object saying where it comes from: {{\"from\": \"client.code\"}}")
     if parent is not None and parent.key_from and "key" in doc and doc["key"] != parent.doc.get("key"):
         problems.append(f"key: {parent.id} is keyed from {parent.doc['key']['from']}; a type under it shares that key "
                         f"and sets none of its own")
@@ -1993,7 +1993,7 @@ def _check_key_from(rt: RecordType, raw: dict) -> list[str]:
         return out + ['key.from: "owner" is the owner\'s code, for a type that says owner = "<Type>"']
     if not (word.fullmatch(name) and word.fullmatch(code)):
         return out + ['key.from: name a reference field of this type and, after a dot, the field of the record it '
-                      'points at that holds the code, e.g. key = { from = "client.code" }']
+                      'points at that holds the code, e.g. {"from": "client.code"}']
     f, why = _one_field(rt, name, "a reference to one record", ("reference",), "key.from")  # a field of this type
     if why:
         return out + [why]

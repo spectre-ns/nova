@@ -67,7 +67,7 @@ class HolderWords:
         """For a details list or a table cell: the avatar and name, or what the work waits for."""
         h = holder(item)
         if h["member"]:
-            how = {"given": ' <span class="muted">given, not yet taken</span>',
+            how = {"given": ' <span class="muted">(has not taken it yet)</span>',
                    "done": ' <span class="muted">finished it</span>'}.get(h["how"], "")
             return (self.who(h["member"]) if avatar else e(self.member_name(h["member"]) or h["member"])) + how
         if h["role"]:

@@ -110,7 +110,7 @@ class MovesMixin:
                 holder = self._holder_name(item)
                 held_by = item.get("claimed_by") if item.get("status") == "claimed" else item.get("assignee")
                 if holder and held_by != actor.get("id"):
-                    return f"{holder} holds '{step.title}'"
+                    return f"'{step.title}' is assigned to {holder}"
                 if not held_by and item.get("role") and item["role"] not in (actor.get("roles") or []):
                     return f"'{step.title}' is for the {self.role_name(item['role'])}"
                 if self.step_makes_move(step, to):
@@ -194,7 +194,7 @@ class MovesMixin:
         holder = self._holder_name(item)
         held_by = item.get("claimed_by") if item.get("status") == "claimed" else item.get("assignee")
         if holder and held_by != actor.get("id"):
-            return f"{holder} holds '{step.title}'"
+            return f"'{step.title}' is assigned to {holder}"
         bars = self.engine.bars(actor, item)
         if bars:
             return "; ".join(bars)

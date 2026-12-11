@@ -4,6 +4,9 @@ The main pages of the test-only neutral organization (a boatyard) and of the Ope
 and two proposals) are drawn as each of a few members, and what a page says (its markup without scripts, styles, stored data shown as written
 and the builders' fold) is read for the words the glossary says not to use. The glossary is in docs/customizing.md.
 
+The end walk (2026-12-11) found more words of the glossary's "Not" column, and engine ids and syntax, on the pages
+(``WALK_WORDS``): the last tests below draw the pages it visited and refuse them.
+
 Words checked, because each means only the thing the glossary names it for: the person who answers for a record is its
 owner (not keeper, responsible member, who holds it, sponsor); a controlled issue is released on (not effective from,
 in use from); a status is not retiring or retirement (it is proposed for withdrawal); an assignee is not who "holds" a task;
@@ -158,3 +161,102 @@ def test_a_wait_for_the_analyst_reads_waiting_for_the_sbir_analyst_agent(firm): 
     shown = page(app, "priya", f"/records/{ref}")
     waits = html.unescape(re.sub(r"<[^>]+>", "", shown.split('class="wfs-waits">', 1)[1].split("</p>", 1)[0]))
     assert "Waiting for the SBIR analyst agent" in waits, waits
+
+
+# ------------------------------------------------------------------------------------------ the end walk's findings (2026-12-11)
+# Words the walk found on screen that the glossary (docs/plans/ui-review-fixes.md 6.1, 6.2) keeps off it: the glossary's
+# "Not" column as the pages said it, and engine ids and syntax where a sentence belongs.
+WALK_WORDS = [r"Kept with", r"[Dd]ata class(es)?", r"holds '", r"Waiting:\s*Now", r"given, not yet taken", r"Its package left review",
+              r"To keep or drop", r"One workflow, by step", r"Kind of\b", r"A kind of\b", r"Only its kinds", r"[Pp]ropose[d]? retiring",
+              r"record\.update", r"dms\.notify", r"dms\.ask-trainees", r"type:Document", r"@in_use", r"T1-12", r"HFM-12",
+              r"comes from its pack", r"\bkey = ", r"leave_out", r"state it began in", r"by id, e\.g", r"Not recorded",
+              r"on the base organization"]
+WALK_RX = re.compile("(" + "|".join(WALK_WORDS) + ")")   # as written: "a kind of file" is an ordinary sentence
+
+
+def said_on(app, who, url):
+    code, _headers, body = app.handle("GET", url, {"cookie": f"nova_as={who}"}, b"")
+    assert code == 200, (code, url, who)
+    return visible(body), body.decode("utf-8", "replace")
+
+
+def test_the_pages_the_walk_visited_say_none_of_the_words_it_found(firm):  # noqa: F811
+    from nova.web.server import App
+    proposed(firm)
+    app = App(firm, dev=True)
+    doc = firm.records.search("Document", limit=1)[0]
+    prop = firm.records.search("SbirProposal", limit=1)[0]
+    urls = [(who, url) for who in ("priya", "ethan") for url in (
+        f"/records/Document/{doc['id']}", f"/records/Document/{doc['id']}?tab=history", f"/records/Document/{doc['id']}/workflow",
+        f"/records/SbirProposal/{prop['id']}", f"/records/SbirProposal/{prop['id']}?tab=links",
+        "/records/Document/new", "/records", "/runs", "/board", "/views/openteams-sbir-proposals", "/search", "/start")]
+    urls += [("sophie", url) for url in (
+        "/workflows/dms-document", "/define/types/Agency", "/define/types/Agency/edit",
+        "/define/types/Document/edit", "/settings", "/settings/organization", "/settings/roles", "/team", "/team/sbir-analyst",
+        "/settings/data-classes")]
+    found = {}
+    for who, url in urls:
+        said, _raw = said_on(app, who, url)
+        for m in WALK_RX.finditer(said):
+            found.setdefault(m.group(1).lower(), []).append(f"{url} as {who}")
+    assert found == {}
+
+
+def test_no_record_page_numbers_an_issue_twice_and_the_runs_list_shows_who_started_work_by_name(firm):  # noqa: F811
+    from nova.web.server import App
+    proposed(firm)
+    app = App(firm, dev=True)
+    doc = firm.records.search("Document", limit=1)[0]
+    prop = firm.records.search("SbirProposal", limit=1)[0]
+    for url in (f"/records/Document/{doc['id']}", f"/records/SbirProposal/{prop['id']}"):
+        _said, raw = said_on(app, "priya", url)
+        assert "<th>Version</th>" not in raw and "<th>Kept with</th>" not in raw, url
+    _said, runs = said_on(app, "priya", "/runs")
+    assert not re.search(r'<span class="muted">v\d+</span>', runs)   # no version after a workflow's name
+    assert "<th>Started by</th>" in runs
+
+
+def test_the_workflow_page_says_a_condition_by_its_status_name_and_an_automation_in_words(firm):  # noqa: F811
+    from nova.web.assets import JS as js
+    from nova.web.server import App
+    app = App(firm, dev=True)
+    _said, raw = said_on(app, "sophie", "/workflows/dms-document")
+    assert "status is retiring" not in raw and "Proposed for withdrawal" in raw   # the graph's words come from the page, by the status's name
+    assert '"record.update": "Changes the record"' in js and "actionName(a.action)" in js   # an automation's box says what it does, not its action's id
+
+
+def test_a_key_that_is_not_a_key_is_told_in_json_not_in_the_older_toml():
+    from nova import schema
+    with pytest.raises(Exception) as err:
+        schema.parse('id = "X"\ndata_class = "x"\nkey = "bad key!"\n')
+    said = " ".join(getattr(err.value, "problems", None) or [str(err.value)])
+    assert '{"from": "client.code"}' in said and "key = {" not in said, said
+
+
+def test_typing_a_key_in_the_search_box_suggests_that_record_first(firm):  # noqa: F811
+    from nova.web.server import App
+    proposed(firm)
+    app = App(firm, dev=True)
+    prop = firm.records.search("SbirProposal", limit=1)[0]
+    key = firm.db.records.find_one({"_id": f"SbirProposal/{prop['id']}"}, fields=["key"])["key"]   # SBIR-1
+    code, _h, body = app.handle("GET", f"/search/suggest?q={key}", {"cookie": "nova_as=ethan"}, b"")
+    first = body.decode().split("</a>", 1)[0]
+    assert code == 200 and f"/records/SbirProposal/{prop['id']}" in first, (key, first)
+
+
+def test_a_missing_record_is_a_404_in_words_with_no_address(firm):  # noqa: F811
+    from nova.web.server import App
+    app = App(firm, dev=True)
+    code, _h, body = app.handle("GET", "/records/NoSuchType/abc", {"cookie": "nova_as=priya"}, b"")
+    assert code == 404 and "This record is not there." in body.decode()
+    code, _h, body = app.handle("GET", "/records/SbirProposal/doesnotexist", {"cookie": "nova_as=priya"}, b"")
+    text = html.unescape(body.decode())
+    assert code == 404 and "That SBIR proposal is not there." in text and "SbirProposal/doesnotexist is" not in text and "there is no SbirProposal" not in text
+
+
+def test_an_agent_s_page_tells_each_action_in_words_with_no_json(firm):  # noqa: F811
+    from nova.web.server import App
+    proposed(firm)
+    app = App(firm, dev=True)
+    _said, raw = said_on(app, "priya", "/team/sbir-analyst")
+    assert "Recent actions" in raw and "<pre>" not in raw and "<summary class=\"meta\">Details</summary>" not in raw

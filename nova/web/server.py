@@ -1020,7 +1020,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                  ("/define/views", "Views", "boards and tables of records", "view"),
                  ("/blocks", "Blocks", "reusable steps", "block"),
                  ("/define/skills", "Skills", "what agents know how to do", "skill"),
-                 ("/settings/data-classes", "Data classes", "the kinds of information kept apart, and who may use each",
+                 ("/settings/data-classes", "Access classes", "the kinds of information kept apart, and who may use each",
                   "tag"),
                  ("/settings/roles", "Roles", "what each role may read, change and do", "key"),
                  ("/settings/data-location", "Where data goes", "the law, models off the premises and internet access",
@@ -1117,12 +1117,12 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             edit = (' <a href="/settings/organization">Change the organization\'s settings</a>'
                     if self.hub.is_policy_owner(me) else "")
             body.append('<section class="admin-group"><h2>Organization</h2><p class="muted">Who the organization is comes from '
-                        f'its pack.{edit}</p><table class="kv">{rows}</table></section>')
+                        f'its overlay.{edit}</p><table class="kv">{rows}</table></section>')
         return self.layout(req, "Settings", "".join(body))
 
     ORGANIZATION_FIELDS = (("name", "Name", "text", "what the organization is called, on every page and message"),
-                       ("code", "Short code", "text", "2 to 6 capital letters: the mark top left and the start of every "
-                                                       "work item's key, like HFM-12; empty uses the name's initials"),
+                       ("code", "Short code", "text", "2 to 6 capital letters: the mark top left and the start of the "
+                                                       "key of work about no record; empty uses the name's initials"),
                        ("phone", "Phone", "tel", ""), ("email", "Email", "email", "the organization's own address"),
                        ("address", "Address", "textarea", ""), ("website", "Website", "url", "starting https://"),
                        ("timezone", "Time zone", "text", "a name like America/Halifax: when the day starts and ends"))
@@ -1206,8 +1206,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 + '<input type="hidden" name="_shortcuts" value="1"><div class="filters"><button class="primary">'
                 f'Save the organization\'s settings</button><a class="btn" href="/settings">Cancel</a></div></form>'
                 + logo_card +
-                f'<section class="admin-group"><h2>Who the organization is</h2><p class="muted">From its pack: these change '
-                f'only when a policy owner reviews a pack upgrade and another puts it into force.</p>'
+                f'<section class="admin-group"><h2>Who the organization is</h2><p class="muted">From its overlay: these change '
+                f'only when a policy owner reviews an upgrade of it and another puts it into force.</p>'
                 f'<table class="kv">{rows}</table>'
                 + (f'<h3>Its modules, and why each is here</h3><table class="kv" id="organization-modules">{mods}</table>'
                    if mods else "") + '</section>')
@@ -1476,7 +1476,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         pack = self.hub.pack
         if pack is None:
             return []
-        return [("Overlay", f"{pack.name}, on the base organization, version {pack.version}")]
+        return [("Overlay", f"{pack.name} (version {pack.version})")]
 
     MODULE_REASONS = {"requires": "the {} overlay requires it", "overlay": "the {} overlay adds it",
                       "module": "{} builds on it"}
@@ -2358,11 +2358,11 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                    + self._chip(q, "group", "", "None") + self._chip(q, "group", "workflow", "Workflow")
                    + self._chip(q, "group", "role", "Role") + "</div>")
         flows = [w["workflow"] for w in self.hub.workflows()]
-        if flows:  # one workflow on a column per step
+        if flows:  # one workflow on a column per stage
             opts = "".join(f'<option value="{e(w.id)}"{" selected" if w.id == wid else ""}>{e(w.title)}</option>'
                            for w in flows)
             filters += (f'<form method="get" action="/board" class="filters"><input type="hidden" name="group" '
-                        f'value="step"><label>One workflow, by step <select name="workflow">{opts}</select></label>'
+                        f'value="step"><label>One workflow, by stage <select name="workflow">{opts}</select></label>'
                         f'<button class="secondary">Show</button></form>')
         return self.layout(req, "Board", filters + self._board_legend() + "".join(out),
                            crumbs=[("/", "Organization"), ("", "Board")],
@@ -2497,9 +2497,9 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             # Work is done on its record's page (as in Jira): a row opens the record, not the run's steps
             href = self.run_href(r)
             rows.append(f'<tr><td><a href="{e(href)}">{e(self.hub.run_title(req["me"], r))}</a></td>'
-                        f'<td>{e(wf.title if wf else r["workflow_id"])} <span class="muted">v{r["version"]}</span></td>'
+                        f'<td>{e(wf.title if wf else r["workflow_id"])}</td>'
                         f'<td>{e(", ".join(now))}</td><td>{self._loz(self.RUN_STATUS, r["status"])}</td>'
-                        f'<td>{self._av(r["started_by"])}</td><td class="muted" style="white-space:nowrap">'
+                        f'<td>{self.who(r["started_by"])}</td><td class="muted" style="white-space:nowrap">'
                         f'{self._at(r["updated_at"])}</td></tr>')
         opts = "".join(f'<option value="{e(k)}"{" selected" if k == wid else ""}>{e(w.title)}</option>' for k, w in wfs.items())
         sopts = "".join(f'<option value="{v}"{" selected" if v == status else ""}>{t}</option>'
@@ -3358,6 +3358,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                     return e(self.outcome_word(step, v))
                 if k == "how":
                     return self._how(v, me)
+                if k == "tool":  # an agent's call to the documents its task names, in words
+                    return {"sources_search": "searched the documents", "sources_read": "read a document"}.get(v, e(self.human(v)))
                 if f is not None and f["type"] == "choice":
                     return e(self._choice_label(f, v))
                 if k == "workflow":
@@ -4025,7 +4027,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         wide window they open in the element ``slot`` names (the page's right-hand column), else under the graph.
         ``uid`` tells two graphs of one page apart (the proposed versions are drawn under the active one)."""
         data = remarks.loads(source)
-        boot = json.dumps({"data": data, "catalog": self._catalog(), "problems": [], "words": condition_words(data),
+        boot = json.dumps({"data": data, "catalog": self._catalog(), "problems": [], "words": condition_words(
+                               data, lambda c: cond_words(wf, c, self.hub.record_type).removeprefix("when ")),
                            "old": False, "readonly": True, "agent_work": sorted(self._agent_work(wf)),
                            "details": self.flow_details(wf)},
                           default=str).replace("</", "<\\/")
@@ -5045,7 +5048,9 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         pack = self.hub.pack
         return (pack.event_label(action) if pack is not None else None) or self.human(action.replace(".", " "))
 
-    def _events(self, events, me) -> str:
+    def _events(self, events, me, raw: bool = True) -> str:
+        """The track as a table; ``raw`` (policy owners reading the whole track) adds each event's data as written,
+        folded under Details: a member's own page tells what each event did in words, never as JSON."""
         rows, who, memo = [], {}, {}
         for ev in Viewer(self.hub, me).events(events):
             if ev["actor"] not in who:  # one look-up per member on the page, not one per event
@@ -5057,7 +5062,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                         f'<td>{e(self._action_name(ev["action"]))}{signed}</td>'
                         f'<td>{self._event_on(me, ev["subject"], self._event_workflow(ev, me, memo))}</td>'
                         f'<td class="muted">{"#" + str(ev["cause"]) if ev["cause"] else ""}</td>'
-                        f'<td>{self._event_words(ev, me, memo) if data else ""}</td></tr>')
+                        f'<td>{self._event_words(ev, me, memo, raw=raw) if data else ""}</td></tr>')
         return ('<table><tr><th>#</th><th>at</th><th>who</th><th>what</th><th>on</th><th>because</th><th></th></tr>'
                 + "".join(rows) + "</table>")
 
@@ -5535,7 +5540,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         if mid == me["id"] and m["kind"] == "person" and (not self.tapas or self.picker):  # your own profile holds it
             own = self._own_passphrase(me, *passphrase)
         body = (self._values(info) + own + token + "".join(actions) + off_form + sp
-                + ("<h2>Recent actions</h2>" + self._events(events, me) if may_see_actions else ""))
+                + ("<h2>Recent actions</h2>" + self._events(events, me, raw=False) if may_see_actions else ""))
         return self.layout(req, m["name"], body, crumbs=[("/team", "Team"), (None, m["name"])], actions=(f'<a class="btn" href="/me/settings">Your settings</a>'
                                                           if mid == me["id"] else ""))
 
@@ -6874,7 +6879,7 @@ def cond_words(wf, src: str | None, types=None, step=None) -> str:
     if rt is not None:
         of_type(rt, "record", "the")
         if rt.lifecycle:  # the state the record was in when the work began
-            names["run.start_state"] = "the state it began in"
+            names["run.start_state"] = "the stage it began in"
             said["run.start_state"] = (rt.field(rt.lifecycle.get("field")) or {"name": None}, rt)
         over = re.fullmatch(r"\{\{\s*record\.([\w.]+)\s*\}\}", (getattr(step, "for_each", None) or "").strip())
         over = over and over.group(1).removesuffix(".*")  # a list of references: its items' field (reports.*)

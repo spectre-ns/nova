@@ -144,7 +144,7 @@ def test_the_key_stays_once_records_hold_it(hub, tmp_path):
     src = hub._active_row("type", "Alpha")["source"]
     with pytest.raises(Invalid) as err:
         hub._check_source("type", "Alpha", packmod.type_with_words(src, {"key": "ZZZ"}, "test"))
-    assert any("a type keeps its key" in p and 'write key = "ALP"' in p for p in err.value.problems), err.value.problems
+    assert any("a type keeps its key" in p and 'set the key to "ALP"' in p for p in err.value.problems), err.value.problems
     hub._check_source("type", "Alpha", packmod.type_with_words(src, {"label": "Another word"}, "test"))  # words are free
 
 

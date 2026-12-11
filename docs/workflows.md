@@ -754,7 +754,7 @@ The stage the record is at is ringed with a slow pulse (still under `prefers-red
 plain and stages ahead are greyed in quiet colours, never faded; each says so in words for a screen reader. The moves a
 person may make sit on the stage they lead to; a move that leads to no stage drawn goes under "Other moves". One sentence
 under the strip says what the record waits for, who holds it and when it is due. A stage that is a status of the record
-reads "Status · Stage" where the record is at it ("Draft · To keep or drop").
+reads "Status · Stage" where the record is at it ("Draft · Deciding on the draft").
 
 Which stages and in what order is the workflow's **main course**: from the start state, each state's first listed edge
 that has no `when` and does not go back round a loop. Write the edge a record normally takes first. A record at a stop off

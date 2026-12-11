@@ -1460,7 +1460,7 @@ class RecordPages:
         if f["type"] == "boolean" and not f.get("required"):  # not ticked is not "no": unknown stays unknown
             cur = "" if val is None else ("true" if val else "false")
             opts = "".join(f'<option value="{v}"{" selected" if v == cur else ""}>{lbl}</option>'
-                           for v, lbl in (("", e(f.get("empty") or "Not recorded")), ("true", "Yes"), ("false", "No")))
+                           for v, lbl in (("", e(f.get("empty") or "Not set")), ("true", "Yes"), ("false", "No")))
             cid, ids = self._control_id(name, bool(f.get("help")))
             return self._labelled(f, f'<select name="{e(name)}"{ids}>{opts}</select>', cid,
                                   [f["help"]] if f.get("help") else [])
@@ -1766,14 +1766,14 @@ class RecordPages:
             if not self._may_read(me, t) or rt.part_of:  # a part is reached through its owner (and so are its kinds)
                 return
             n = hub.count_records(me, t)  # what its list shows (its kinds' records too), by the same reach
-            kinds = ' <span class="muted">(each is one of the kinds under it)</span>' if rt.abstract else ""
+            kinds = ' <span class="muted">(each is one of the types under it)</span>' if rt.abstract else ""
             rows.append(f'<tr><td>{"&emsp;" * depth}{"↳ " if depth else ""}<a href="/records/{e(t)}">{e(rt.plural)}</a>'
-                        f'{kinds}</td><td>{e(rt.summary)}</td><td class="muted">{e(rt.data_class)}</td><td>{n}</td></tr>')
+                        f'{kinds}</td><td>{e(rt.summary)}</td><td>{n}</td></tr>')
             for c in sorted(under.get(t, []), key=lambda c: (rts[c].order, c)):
                 walk(c, depth + 1)
         for t in sorted(under.get(None, []), key=lambda t: (rts[t].order, t)):
             walk(t, 0)
-        body = ('<div class="tablewrap"><table><tr><th>Records</th><th>What they are</th><th>Data class</th>'
+        body = ('<div class="tablewrap"><table><tr><th>Records</th><th>What they are</th>'
                 '<th>Count</th></tr>' + "".join(rows) + "</table></div>") if rows else (
             "<p class='muted'>You may not read any record types.</p>")
         from .server import SHOWN
@@ -2786,12 +2786,14 @@ class RecordPages:
                     out.setdefault(f["back"], []).append((t, f["name"]))
         return out
 
-    def owner_sections(self, me, ref: str, drawn: tuple = (), container: bool = False) -> tuple[str, list[tuple[str, str, int]], int]:
+    def owner_sections(self, me, ref: str, drawn: tuple = (), container: bool = False,
+                       listed: set | None = None) -> tuple[str, list[tuple[str, str, int]], int]:
         """A record's parts, one section per part type (by ``order``): heading and count, newest first, and an Add
         button that opens the create dialog with the owner set. Then the records that link to it, grouped by type,
         each with its own New. ``drawn``: the types the navigator's tree already draws (a tree of spaces): what they
         own is under this record there, with a "+" to add, so it is not listed a second time. Returns (html, rail
-        entries (anchor, words, count), records hidden from this member)."""
+        entries (anchor, words, count), records hidden from this member). ``listed``: a set that takes the address of
+        every record listed under "Linked here", for what else on the page names a record, to say it once."""
         hub = self.hub
         rtype = ref.split("/", 1)[0]
         q = urllib.parse.quote(ref)
@@ -2849,6 +2851,8 @@ class RecordPages:
                                     and f.get("rel") in g["rels"] and rtype in hub.concrete(f["target"])
                                     for f in rt.fields)
             recs = sorted(g["recs"].values(), key=lambda r: schema.record_date(rt, r), reverse=True)
+            if listed is not None and not about:
+                listed.update(f'{t}/{r["id"]}' for r in recs[:50])
             # the field a new one names this record in: a single reference, of a rel seen, that may point here
             # (not a list, nor what only a workflow fills in: a list of records a workflow wrote is no field to start one by)
             via = [f for f in rt.fields if f["type"] == "reference" and f["rel"] in g["rels"]
@@ -3209,17 +3213,15 @@ class RecordPages:
 
     def facts_rows(self, me, rt, rec: dict, ref: str) -> str:
         """What the Details tab's one table holds besides the record's values, as rows of it: who follows it (by
-        name; Follow is in the header's "…" menu only), the kind it is, the data class it is kept with, its version
-        and when it last changed. No cards: the header says the rest, and the Signatures tab its signatures."""
+        name; Follow is in the header's "…" menu only), the type it is and when it last changed (its issue number is
+        the revision, among its values, for a type that numbers by one). No cards: the header says the rest, and the Signatures tab its signatures."""
         m = rec.get("meta") or {}
         folk = self.hub.following.followers(ref, rec)
         names = ", ".join(f'<a href="/team/{e(x["id"])}">{e(x["name"])}</a>' for x in folk)
         return ("<tr><th colspan=2 scope=colgroup class='group'>About the record</th></tr>"
                 f"<tr><th>Followers</th><td>{names or '<span class=muted>No one follows it yet.</span>'}</td></tr>"
                 f"<tr><th>Type</th><td>{e(rt.label)}</td></tr>"
-                f"<tr><th>Kept with</th><td>{e(self._class_in_a_sentence(rt.data_class))}</td></tr>"
-                + ("" if self.hub.version_words(me, ref)[0] != "version" else f"<tr><th>Version</th><td>{e(str(m.get('versionId', '')))}</td></tr>")   # a revision-numbered record shows its revision alone
-                + f"<tr><th>Last changed</th><td>{self._at(m.get('lastUpdated', ''))}</td></tr>")
+                f"<tr><th>Last changed</th><td>{self._at(m.get('lastUpdated', ''))}</td></tr>")
 
     def _signs_in_words(self, rt, g: dict) -> str:
         """Who signs one signature of a type, and when, as a person reads it: "A document controller signs “I approve
@@ -3382,12 +3384,16 @@ class RecordPages:
         if retired:
             rt = hub.record_type_for_reading(rtype)
         if not rt:
-            raise Invalid(f"there is no record type {rtype}")
+            raise NotFound("This record is not there.")   # a type nothing has: a missing page, said without the address
         if len(hub.family(rtype)) > 1 and hub.records.read(rtype, rid) is None:  # named by a type above its own
             got = hub.resolve_ref(ref)
             if got and got != ref:
                 raise self._redirect(self.record_href(got))
-        rec = keep.framed_for(hub, me, hub.read_record(me, ref, stored=True))  # an agent reads a kept-outside page's text framed; the draft is drawn beside the revision in force
+        try:
+            stored = hub.read_record(me, ref, stored=True)
+        except NotFound:   # missing, or out of their reach (told alike): said by its type, never as the address
+            raise NotFound(f"That {schema.mid_sentence(rt.label)} is not there.") from None
+        rec = keep.framed_for(hub, me, stored)  # an agent reads a kept-outside page's text framed; the draft is drawn beside the revision in force
         rt = hub.type_for(rt, rec)  # the moves of the workflow this record follows
         lc = rt.lifecycle
         st = schema.first(rec, lc["path"]) if lc else None
@@ -3545,6 +3551,7 @@ class RecordPages:
 
         # what belongs to it: what is part of it, what is under it, what points at it, what it started
         belongs: list[str] = []
+        listed_here: set[str] = set()   # the records "Linked here" lists: the family lines of the work panel leave them out
         read = self._page_reader()  # one read of each record for the whole page: its contents and its Linked panel share it
         container = rtype in hub.space_types() or bool(rt.package) or hub.is_a(rtype, "Folder")
         backs, listed = "", set()  # the records that name it by a link that reads back (``back_sections``)
@@ -3569,7 +3576,7 @@ class RecordPages:
             belongs.insert(0, self.hand_links_html(me, rt, ref, url, may_write and not locked and held is None))
             if container:   # a space, a folder, a template or a package: what it holds is its content
                 belongs.insert(1, self.contents_html(me, ref, read=read))
-            sections, rail, hidden = self.owner_sections(me, ref, drawn, container=container) if not is_page else ("", [], 0)
+            sections, rail, hidden = self.owner_sections(me, ref, drawn, container=container, listed=listed_here) if not is_page else ("", [], 0)
             backs, listed = self.back_sections(me, ref)
             belongs.append(backs)
             belongs.append(self.started_from(me, ref, rt, skip=listed))  # what was made from it (a visit's referrals, orders)
@@ -3665,7 +3672,7 @@ class RecordPages:
             content.append(f'<section class="rec-lead" aria-label="{e(of_views[lead].title)}">'
                            f'{self.view_of_html(req, me, of_views[lead], ref, keep={"tab": lead})}</section>')
         content += belongs
-        cards = self._side_panels(me, ref, rt, rec) + [self.work_panel(me, ref, own=False, block=True)]
+        cards = self._side_panels(me, ref, rt, rec) + [self.work_panel(me, ref, own=False, block=True, skip=listed_here)]
         cards = [c for c in cards if c]
         if cards:
             content.append(f'<div class="rec-cards">{"".join(cards)}</div>')
@@ -5241,7 +5248,7 @@ class RecordPages:
                 ("pending", "Already proposed, waiting for approval"),
                 ("removed", "Retired: this version no longer has them"),
                 ("stays_retired", "Left retired: a policy owner retired these here, and the module has not changed them"),
-                ("roles", "New roles"), ("data_classes", "New data classes"),
+                ("roles", "New roles"), ("data_classes", "New access classes"),
                 ("grants_added", "Access it gives"), ("grants_removed", "Access it takes back")]
         reviewers = [r for r in plan["reviewed_by"]]
         review = ("Reviewed by " + ", ".join(self.who(r) for r in reviewers) + "." if reviewers else

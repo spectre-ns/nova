@@ -86,15 +86,16 @@ def source_of(form: dict) -> str:
         return ""
 
 
-def condition_words(data) -> dict:
-    """Each condition the workflow says, in words, for the editor to show beside it (``expr.words``)."""
+def condition_words(data, say=None) -> dict:
+    """Each condition the workflow says, in words, for the editor to show beside it (``expr.words``, or ``say(condition)``
+    where the page can say it better: a status by its name)."""
     out: dict = {}
 
     def walk(v):
         if isinstance(v, dict):
             for k, x in v.items():
                 if k in CONDITIONS and isinstance(x, str) and x.strip():
-                    out[x] = expr.words(x)
+                    out[x] = (say(x) if say else "") or expr.words(x)
                 else:
                     walk(x)
         elif isinstance(v, list):

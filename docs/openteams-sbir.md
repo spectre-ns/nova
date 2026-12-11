@@ -41,7 +41,7 @@ recorded on the proposal in its `result` field while it stays released.
 |---|---|
 | Drafting, Being redrafted, SME review | Draft |
 | Management review | In review: the manager's approval is the signature |
-| With document control, Package in review, Its package left review, Package to fix | Still in review: the controller takes the package for review, approves it, and the proposal waits for it to be released; if the package leaves review (returned, refused, withdrawn) the sorting stop sends it on, and the SME fixes it in Package to fix |
+| With document control, Package in review, Sorting out the package, Package to fix | Still in review: the controller takes the package for review, approves it, and the proposal waits for it to be released; if the package leaves review (returned, refused, withdrawn) the sorting stop sends it on, and the SME fixes it in Package to fix |
 | Submitted | Released once its package is released; the agency's answer then sets `result` to selected, not selected or withdrawn, and the status stays released |
 | Withdrawn (before submission) | Discarded, with the reason |
 
@@ -336,7 +336,7 @@ a setting or environment variable name: whoever looks after the server is the on
 - 2026-12-11 (a submitted proposal can always leave its wait; no overlay `version` key exists, so the change is recorded here): withdraw
   by management or a lead from With document control, Package in review and Package to fix; a package withdrawn by document control
   withdraws the proposal and tells the lead; a returned package, or a refused move to review, gives the SME the task "Fix the package and
-  send it again" (new stops Its package left review, Package to fix; new action `openteams.sbir-package-ended`, new guard
+  send it again" (new stops Sorting out the package, Package to fix; new action `openteams.sbir-package-ended`, new guard
   `openteams.sbir-withdraw-start`); the controller's pick leaves out the package's writers (`not_by`) and a writer is never made the
   approver; the take note is a comment on the package. In collecting: when every agency is retired, or none has a code, the clock's collection
   fails in words (the engine tells the escalation role after three failures in a row) instead of skipping silently; the lead

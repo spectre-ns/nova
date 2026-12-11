@@ -74,7 +74,8 @@ class RecordWork:
                     step = None
                 if item["status"] == "waiting":
                     if step is None or self.may_see_item(me, item, r):  # (a step the member may not see is not named)
-                        body.append(f'<p><span class="muted">Now:</span> {e(str(item.get("waiting") or "waiting for the workflow to go on"))}</p>')
+                        said = str(item.get("waiting") or "waiting for the workflow to go on")
+                        body.append(f'<p>{e(said[:1].upper() + said[1:])}</p>')
                     else:
                         body.append('<p><span class="muted">Waiting at a step you may not see.</span></p>')
                 elif step is not None and self.may_see_item(me, item, r):
@@ -337,9 +338,9 @@ class RecordWork:
                 wait = self._open_wait(run, wf)
                 # the engine's words: "waiting: <a wait step>", "waiting until <when>", "waiting on 2 of 3"
                 what = item.get("waiting") or "waiting for the workflow to go on"
-                said = (f'<span class="muted">Now:</span> {e(what.split(": ", 1)[1])}' if what.startswith("waiting: ")
-                        else e(what[:1].upper() + what[1:]))
-                waits.append(f'<span class="muted">Waiting:</span> {said}' if visible or not step else
+                said = (f'<span class="muted">Waiting:</span> {e(what.split(": ", 1)[1])}' if what.startswith("waiting: ")
+                        else e(what[:1].upper() + what[1:]))   # "Waiting until 2026-12-14", whole
+                waits.append(said if visible or not step else
                              '<span class="muted">Waiting at a step you may not see.</span>')
                 if visible:
                     stuck.append(self._wait_records_html(me, run, wait))
@@ -847,7 +848,7 @@ class RecordWork:
                 said, status = rt.state_label(sid), rt.status_label(sid)
                 out.append({"id": sid, "label": said if status == said else f"{status} · {said}",
                             "tone": self._state_tone(sid, rt)})
-            else:  # a stop only the workflow keeps: after the status it is inside (Draft · To keep or drop) where the record is at it
+            else:  # a stop only the workflow keeps: after the status it is inside (Draft · Deciding on the draft) where the record is at it
                 said = w.get("label") or schema.state_words(sid)
                 inside = rt.status_label(st) if sid == at and st in rt.states() else None
                 out.append({"id": sid, "label": f"{inside} · {said}" if inside and inside != said else said,

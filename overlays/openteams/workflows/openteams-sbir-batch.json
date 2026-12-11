@@ -94,7 +94,7 @@
     },
     {
       "id": "to-keep",
-      "label": "To keep or drop",
+      "label": "Deciding on the draft",
       "tone": "attention",
       "work": [
         {
@@ -160,7 +160,7 @@
     },
     {
       "id": "to-keep-again",
-      "label": "To keep or drop the second draft",
+      "label": "Deciding on the second draft",
       "tone": "attention",
       "work": [
         {
