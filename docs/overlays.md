@@ -1787,7 +1787,7 @@ record in one of those states is out of use: its page says so ("Superseded on <t
 download of its file is marked OBSOLETE (a PDF of up to 2000 pages is stamped on every page; any other download, a longer PDF
 included, has OBSOLETE in its name; the Collabora view, print and export carry an OBSOLETE watermark).
 
-`comment_by = {states, work}` (core 1.44) is the other half of a locked state: in those `states` (locked ones, where nobody edits
+`comment_by = {states, work}` (core 1.43) is the other half of a locked state: in those `states` (locked ones, where nobody edits
 the words), a member who holds open work of one of the `work` step ids on the record (given to them or taken by them, as for
 `edit_by.work`) opens the record's office file (a field with `"office": true`) with editing, so that they can comment in it:
 Collabora's CODE build has no comment-only mode. While the record is in such a state every save of the file is comments only:

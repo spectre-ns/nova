@@ -121,7 +121,7 @@ keeping it, a decline of the proposal, is not signed).
   presentation's (which hold no link), sends no notice. The file is untrusted: what is read from it is limited as a file's
   words are (`nova/filecomments.py`).
   In review the document is locked, but whoever the approval is given to (or took) opens a Word, Excel, PowerPoint or
-  OpenDocument file with editing so that they can comment in it (`comment_by`, core 1.44; the page says "In review: your
+  OpenDocument file with editing so that they can comment in it (`comment_by`, core 1.43; the page says "In review: your
   comments are kept; changes to the text are not."). A save is kept only when the document's words are unchanged apart from
   comments (body, tables, headers, footers, footnotes and endnotes; a workbook's cells and formulas; a deck's slides and
   notes), and the comments stay in the file the record holds. It makes the reviewer no author of the revision (their version
@@ -306,6 +306,31 @@ again). The markdown is headings, paragraphs, lists and tables, as `document` wr
 or one that shares its line with other words, is refused in words (`OfficeError`). It is for an overlay or module that makes a document from a released
 template with more than a line in a field; one line is `package_fields.fill_file`, and the two together fill a copy (`word_controls.put_block` is the
 field half). It is reached as `next(m.module for m in hub.pack.modules if m.id == "dms").lib.word_write`.
+
+## A table field in a Word file, with people to choose in it (version 50)
+
+Two actions, set in a workflow edge's params (the web workflow editor edits them), write a record's table field into its Word file and
+read people's choices in it back. The record's Word file is the field named by `file` (`file` when not given); what people have open
+in the office editor is saved first, as the record's own writes do.
+
+- **`dms.write-table`** (`record`, the run's record when not given; `file`; `field`, the table field; `columns`, a list of `{"label",
+  "field", "link", "role", "none", "weight"}`; `key`, `key_extra`, `place`, `heading`, `size`, `make`): writes the rows as a table in the
+  place of the template tagged `place` (a field on a line of its own), or at the end of the file under `heading` when it has none.
+  A column shows the row's `field` (a flag as Yes or No, a person as a name, a record as its key, a choice with a capital); its words
+  are a link when `link` names the row's field that holds an address; with `role` it is a drop-down of the active people who hold the
+  role, each shown by name (two of one name by their id too), the member id its value, `none` ("Not assigned") first. The first
+  column's cell is a field tagged `<key field>:<key>` (a row whose key another row has too is named `<key_extra field>/<key>`), so a
+  row is found by its key and never by its place. Called again, it sets the cells of the rows it finds from their values and the
+  columns it lists (an empty value leaves a cell as it is, and never replaces a choice a person made); with `make` false it never
+  makes a table. A record with no Word file, or a file whose table cannot be written, is said in the answer, not failed.
+- **`dms.read-table-choices`** (`record`, `file`, `field`, `column`, `role`, `key`, `key_extra`, `title`, `none`, `missing`, `refusal`):
+  reads the drop-downs of the row field `column` back into the table field. The person chosen (an active person holding `role`) is
+  the row's value; "Not assigned" empties it. Refused in words before anything is written, each row named by its key and its `title`
+  field: a person who is not active or does not hold the role, a drop-down that is no row's or a row's twice, one that cannot be
+  read, a file with none (`missing`), nobody chosen (`none`, when given). `refusal` leads each refusal.
+
+The Word helpers under them are generic: `lib/word_write.py` `put_table`, `set_row_cells`, `choose` and `fields`, and
+`lib/word_controls.py` `dropdown`, `dropdowns` and `choose`.
 
 ## Version 11 (from 10)
 

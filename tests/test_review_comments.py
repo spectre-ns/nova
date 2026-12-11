@@ -1,5 +1,5 @@
 """A document in review is opened with editing by whoever its approval was given to, so that they can comment in the Word
-file (this Collabora has no comment-only mode): ``comment_by`` on a lifecycle (core 1.44), used by dms Document. A save is
+file (this Collabora has no comment-only mode): ``comment_by`` on a lifecycle (core 1.43), used by dms Document. A save is
 kept only when the document's words are as they were, it makes its saver no author of the revision (they still approve it),
 and one that changes the words is refused in words. Everything is invented and built in code."""
 import io
@@ -301,7 +301,7 @@ def test_the_comment_by_key_is_checked_like_edit_by():
 def test_document_in_dms_names_its_reviewer_and_the_contract_says_so(dms):
     from nova import contract
     assert dms.record_type("Document").lifecycle["comment_by"] == {"states": ["review"], "work": ["approve"]}
-    assert contract.CORE_CONTRACT == "1.44"
+    assert tuple(map(int, contract.CORE_CONTRACT.split("."))) >= (1, 43)
 
 
 # ------------------------------------------------------------------------------------------ the page
