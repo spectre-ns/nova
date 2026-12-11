@@ -49,8 +49,8 @@ has a state field), the moves people make by hand, and where a record goes when 
 repeats neither (``catalog.lifecycle_fit``).
 
 A lifecycle may loop (a document returned to its author, revised after it was approved). States are listed in the
-order a pass goes through them: an edge back to a state listed at or before the one it leaves, from which the record
-can come back round, is a loop (``ends_pass`` on the edge). Where it lands decides what happens:
+order a pass goes through them: an edge back into a state the walk of the graph from the start is still inside of
+(``_loops``) is a loop (``ends_pass`` on the edge). Where it lands decides what happens:
 
 - back to one of the record's statuses (a document revised after it was released), the move ends the pass. The record
   moves there and the run ends; the record's own workflow walks the next pass, a run of its own (``run.previous`` is
@@ -68,7 +68,7 @@ A state's only task is the move along its one edge (finishing it moves the recor
 task once per person beside another, has no task that moves the record: the edge's own move waits for all of the
 work, and each task's button says "Done".
 
-A person's task whose ``moves`` names
+A person's task, alone in its state, whose ``moves`` names
 where its state's one edge goes is done by that move made by hand on the record's page (an author sending a draft
 for review there has done the task that asked them to).
 
@@ -208,54 +208,41 @@ def _may_divert(edge: dict) -> bool:
     return any(isinstance(a, dict) and (a.get("to") or a.get("on_fail")) for a in edge["do"])
 
 
-def _forward_order(edges: list[dict], order: list[str], first) -> list[str]:
-    """The states in the order a walk from the initial state reaches them (depth first, along the edges as listed,
-    and along the diversions their automations make); states it never reaches follow, as listed. The order is the
-    graph's: the list the states are written in does not matter."""
-    nxt: dict = {}
-    for e in edges:
-        nxt.setdefault(e["from"], []).extend(
-            [e["to"], *[a.get(k) for a in e["do"] if isinstance(a, dict) for k in ("to", "on_fail") if a.get(k)]])
-    seen: list[str] = []
-    todo = [first] if first in order else []
-    while todo:
-        x = todo.pop()
-        if x in seen:
-            continue
-        seen.append(x)
-        todo += [y for y in reversed(nxt.get(x, [])) if y in order and y not in seen]
-    return seen + [sid for sid in order if sid not in seen]
-
-
 def _loops(edges: list[dict], order: list[str], first=None) -> set:
-    """The (edge, state) moves that go back round a loop: to a state the walk from the initial state ``first``
-    reached before (or at) the one the edge leaves, from which the record can come back to it. The order is the
-    graph's (``_forward_order``), not the list's. Such a move never counts as the way into its state (``lands``): to one
-    of the record's statuses it ends the pass (the run ends there, and its type's workflow walks the next pass, a run of
-    its own); to a stop inside a status, the run goes back round itself (``Engine._go_round``)."""
-    order = _forward_order(edges, order, first)
-    pos = {sid: i for i, sid in enumerate(order)}
+    """The (edge, state) moves that go back round a loop: a move into a state the walk is still inside of. The walk
+    goes depth first from the initial state(s) ``first`` (a state, or a list of them), along the edges as listed and
+    the diversions their automations make; states it never reaches are walked after, as listed, so the order the
+    states are written in does not matter. A move into a state still open on the walk's path closes a cycle: that
+    is a loop. A move into a state the walk has finished with, or reached by another way, is forward (it enters a
+    cycle from a side branch, or joins two branches). Such a loop move never counts as the way into its state
+    (``lands``): to one of the record's statuses it ends the pass (the run ends there, and its type's workflow walks
+    the next pass, a run of its own); to a stop inside a status, the run goes back round itself
+    (``Engine._go_round``)."""
     nxt: dict = {}
     for e in edges:
-        nxt.setdefault(e["from"], set()).update(
-            [e["to"], *[a.get(k) for a in e["do"] if isinstance(a, dict) for k in ("to", "on_fail") if a.get(k)]])
+        nxt.setdefault(e["from"], []).append(e)
+    known = set(order)
+    roots = [x for x in ([first] if isinstance(first, str) else list(first or [])) if x in known]
+    done: set = set()
+    out: set = set()
 
-    def reaches(a, b) -> bool:
-        seen, todo = set(), [a]
-        while todo:
-            x = todo.pop()
-            if x == b:
-                return True
-            if x not in seen:
-                seen.add(x)
-                todo += list(nxt.get(x, ()))
-        return False
+    def walk(x) -> None:
+        done.add(x)
+        on_path.add(x)
+        for e in nxt.get(x, ()):
+            for to in [e["to"], *[a.get(k) for a in e["do"] if isinstance(a, dict) for k in ("to", "on_fail") if a.get(k)]]:
+                if to not in known:
+                    continue
+                if to in on_path:
+                    out.add((e["id"], to))
+                elif to not in done:
+                    walk(to)
+        on_path.discard(x)
 
-    out = set()
-    for e in edges:
-        for to in [e["to"], *[a.get(k) for a in e["do"] if isinstance(a, dict) for k in ("to", "on_fail") if a.get(k)]]:
-            if to in pos and e["from"] in pos and pos[to] <= pos[e["from"]] and reaches(to, e["from"]):
-                out.add((e["id"], to))
+    on_path: set = set()
+    for x in [*roots, *order]:
+        if x not in done:
+            walk(x)
     return out
 
 
@@ -420,7 +407,10 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             entry["open"] = start["open"]
     out_of: dict = {sid: [e for e in edges if e["from"] == sid] for sid in state_ids}
     names = {str(s.get("id", "")): str(s.get("label") or s.get("id", "")) for s in raw_states}
-    loops = _loops(edges, state_ids, start.get("to"))
+    # where a walk of the graph begins: the entry's state and the states its automations divert to; a start that
+    # only runs automations leads where its first real edge starts
+    seeds = [entry["to"], *[a.get(k) for a in entry["do"] if isinstance(a, dict) for k in ("to", "on_fail") if a.get(k)]]
+    loops = _loops(edges, state_ids, [x for x in seeds if x] or ([edges[0]["from"]] if edges else []))
     steps: list[dict] = []
     works: dict[str, list[dict]] = {}
     routes: dict[str, dict] = {}  # automated state -> the step that decides which edge it leaves by
@@ -452,6 +442,9 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                 if not e["when"]:
                     problems.append(f"state {sid}: it is automated, so the record leaves by the first edge whose "
                                     f"when holds: give edge {e['id']} its when (only the last edge may go without)")
+        # a state's only task is its edge's move; where there is more work (side by side, or once per person
+        # beside another task) the edge's own move step waits for all of it, and no one task moves the record
+        alone = len(ws) == 1
         for w in ws:
             w = dict(w)
             where = f"state {sid}: work {w.get('id', '?')}"
@@ -475,13 +468,10 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             elif w.get("kind") == "gate":
                 problems.append(f"{where}: a decision chooses between edges; this state has "
                                 f"{'one' if outs else 'none'}")
-            elif outs and w.get("kind", "task") == "task" and outs[0]["to"] in (w.get("moves") or []) \
+            elif alone and outs and w.get("kind", "task") == "task" and outs[0]["to"] in (w.get("moves") or []) \
                     and not _may_divert(outs[0]):
                 w["state"] = outs[0]["to"]  # moving the record along its one edge by hand does the task
             w["at_state"] = sid
-            # a state's only task is its edge's move; where there is more work (side by side, or once per person
-            # beside another task) the edge's own move step waits for all of it, and no one task moves the record
-            alone = len(ws) == 1
             if not automated and alone and len(outs) == 1 and w.get("kind", "task") == "task" and not outs[0]["when"] \
                     and not _may_divert(outs[0]):
                 # one way on: the task is that move, so moving the record along it on its page does the task

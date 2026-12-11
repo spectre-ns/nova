@@ -195,7 +195,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   owner retries it. A task whose state has one edge out with an `on_fail` (or a diversion) does not move the record
   by itself: the move waits for the edge's automations. When the state it names is a stop inside a status (a state
   the record's status field has no value for), the run goes back round to it, as for an edge back below.
-- **An edge back** (a send-back: an edge to a state the record has already been through) is a loop. What counts as "already been through" comes from the graph: a walk from the start's state, along the edges as they are written, reaches the states in order, and an edge to a state reached earlier, that can come back to where the edge leaves from, is the loop. The order the states are listed in does not matter (the diagram's "+ State" puts a new state after the state its first way in comes from, only to keep the list readable). Where it lands
+- **An edge back** (a send-back: an edge to a state the record has already been through) is a loop. What counts as "already been through" comes from the graph: a depth-first walk from the start's state (and the states its automations divert to), along the edges as they are written, finds the edges that go back into a state the walk is still inside of: those are the loops. An edge that enters a cycle from a side branch, or joins two branches, is a way forward. The order the states are listed in does not matter (the diagram's "+ State" puts a new state after the state its first way in comes from, only to keep the list readable). Where it lands
   decides what happens next:
   - *To a state the record's status has a value for*, the move changes the status, the run ends there, and a new
     run takes the record up in that state. A send-back resumes where it was sent: when that state has work of its
@@ -693,13 +693,16 @@ nothing and asks no one. Its answer is not typed yet, so a `when` that reads it 
 is read as an automation's output is: taken as given, unless that would divert the record. A state with several pieces of work (tasks side by side, or a task once per person beside
 another) has no task that is the move: the edge's own move step waits for all of it, so the first one finished leaves
 the record where it is, and every task's button says "Done…", not the edge's label. Only a state's only task takes the
-edge's label and moves the record when it is done. In such a state the holder of its first task (the first of its
-tasks that is not done once per person) is asked who does the work the edge sets going, when they finish that task,
+edge's label and moves the record when it is done. In such a state the holder of its first task that a person holds (the first of its
+tasks that is not done once per person, applies because its `when` holds, and is not one an agent of its role does)
+is asked who does the work the edge sets going, when they finish that task,
 whether or not the rest is done; the choice is kept on the run until that work starts, and no other piece of the state's
-work asks anyone.
+work asks anyone. Where no person holds any of the state's work, the one finishing the last of it asks, as with a state
+of one piece of work. A task that names the edge's target in `moves` is that move only when it is the state's only work.
 
 The page refuses the transition until each piece of work has a person. The person is kept on the run until that work
-starts, even if an agent's step or a wait comes first, and is used once. A later pass asks again.
+starts, even if an agent's step or a wait comes first, and is used once. A later pass asks again: a run that goes round
+back to an earlier stop drops the picks it still held for work it sets going again.
 
 A task's button and dialog say what they do in the edge's own name ("Start progress", "Send for review", "Start the
 sprint"), never `<edge>: done` or a bare "Done", which reads as if the work were already finished; a task alone in a state with one way

@@ -423,8 +423,13 @@ class WorkPanel:
                     if s.for_each and sst.get("state") == "active" else [])
             if each:  # done once per person: each person's piece, with them, not the role the step names
                 left = [k for k in each if k.get("status") in ("open", "claimed", "held")]
-                bits.append(f'<span class="muted">{len(left)} of {len(each)} still to do:</span> '
-                            + ", ".join(self._holder(k) for k in left))
+                seen_left = [k for k in left if self.may_see_item(me, k, run)]  # the rest are counted, never named
+                unseen = len(left) - len(seen_left)
+                said = [self._holder(k) for k in seen_left]
+                if unseen:
+                    said.append(f'<span class="muted">{unseen} piece{"s" if unseen > 1 else ""} of work you may not '
+                                f'see</span>')
+                bits.append(f'<span class="muted">{len(left)} of {len(each)} still to do:</span> ' + ", ".join(said))
             else:
                 bits += self._step_facts(run, s, item, rt, shaped=shaped)
             if sst.get("state") == "waiting":  # a wait over several records: each, where it is, who has it

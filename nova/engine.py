@@ -1589,7 +1589,11 @@ class Engine:
             run["steps"][into[0]] = {"state": "done", "by": self.automation_actor(run)["id"], "moved": True}
         run["laps"] = [*(run.get("laps") or []), lap]
         hub.db.runs.set(run["id"], {"laps": run["laps"]})
-        self._save(run)
+        if run.get("picks"):  # a pick held from an earlier pass is not this one's: whoever sent it back chooses again
+            again_keys = {f"{run['workflow_id']}/{s.id}" for s in again}
+            run["picks"] = {k: v for k, v in run["picks"].items() if k not in again_keys}
+            hub.db.runs.set(run["id"], {"picks": run["picks"]})
+        self._save(run)  # the picks the move that sent it back made are kept (``_picks``), for the work it sets going
         return True
 
     def stop(self, actor: dict, run_id: str, why: str, cause: int | None) -> None:
@@ -2862,16 +2866,33 @@ class Engine:
 
     def _follows_to_pick(self, wf, run: dict, step, outcome: str) -> list:
         """What the work asks its holder to pick people for. Where a state has several pieces of work, the holder of
-        its first task (the first of the state's tasks, not done once per person) picks the people for the work the
-        state's edge sets going, whenever that task is done, and no other piece of work asks anyone; else the
+        the first piece a person holds (a task, not done once per person, that no agent of its role takes, and that
+        applies: its ``when`` holds) picks the people for the work the state's edge sets going, whenever that task is
+        done, and no other piece of work asks anyone. Where no person holds any of it, as with one piece of work: the
         one finishing the work the edge follows."""
         if step.outcomes or not step.at_state:
             return self.outcome_follows(run, step, outcome)
         works = [w for w in wf.steps if w.at_state == step.at_state and w.kind != "automation"]
         if len(works) < 2:
             return self.outcome_follows(run, step, outcome)
-        first = next((w for w in works if w.kind == "task" and not w.for_each), None)
-        return self.outcome_follows(run, step, outcome, ahead=True) if first is not None and first.id == step.id else []
+        live = {**self._live_ctx(run), step.id: {"outcome": outcome}}
+
+        def held_by_a_person(w) -> bool:
+            """A plain task a person holds (not once per person, nor one an agent of its role takes) that applies
+            (its ``when`` holds, and it was not withdrawn)."""
+            if w.kind != "task" or w.for_each or not (w.role or w.assign_to):
+                return False
+            if (run["steps"].get(w.id) or {}).get("state") == "skipped":
+                return False
+            if w.when and w.id != step.id and not self._holds_quietly(w.when, live):
+                return False
+            return not (w.agents_may and w.role
+                        and any(m["kind"] != "person" for m in self.hub.active_holders(w.role)))
+
+        first = next((w for w in works if held_by_a_person(w)), None)
+        if first is None:  # no person holds any of it: the one finishing the work the edge follows asks, as with one
+            return self.outcome_follows(run, step, outcome)
+        return self.outcome_follows(run, step, outcome, ahead=True) if first.id == step.id else []
 
     def assignments_needed(self, run: dict, step, outcome: str, actor: dict | None = None) -> list[dict]:
         """The people's work that ``step`` ended with ``outcome`` sets going, each to be given to one person by whoever
@@ -3523,9 +3544,15 @@ class Engine:
         single = [s for s in ready if not s.for_each]
         if ready and parent.get("wave"):
             # a new wave of work: the pieces finished before it are no part of it ("waiting on 2 of 4" counts what is
-            # still open and what this wave made, never the earlier state's finished ones)
+            # still open and what this wave made, never the earlier state's finished ones). Where a piece of this
+            # state's work becomes ready after others of it finished, those finished are still part of the wave
+            # ("1 of 3", not "1 of 1"): the pieces its own steps are still set going as, in the state being placed
+            here = {s.at_state for s in ready if s.at_state}
+            mine = {i for x in wf.steps if x.at_state in here and (st := run["steps"][x.id])
+                    for i in [st.get("item"), *(st.get("each") or [])] if i}
             parent["wave"] = [c["_id"] for c in hub.db.items.find(
-                {"_id": {"$in": parent["wave"]}, "status": {"$in": list(OPEN_WORK)}}, fields=["_id"])]
+                {"_id": {"$in": parent["wave"]}}, fields=["_id", "status"])
+                if c.get("status") in OPEN_WORK or c["_id"] in mine]
             hub.db.items.set(parent["id"], {"wave": parent["wave"]})
         for s in ready:
             st = run["steps"][s.id]

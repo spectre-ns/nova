@@ -626,3 +626,39 @@ name = "done"
 type = "boolean"
 ''', "") % "")
     assert one.step("survey").state == "next" and one.step("survey").edge_label == "Send it on"
+
+
+def _cycle(order):
+    """a goes to b or c, both go to d, and d goes back to a: written with the states in the order given."""
+    task = ('[[state.work]]\nid = "t-%s"\nkind = "task"\nrole = "yard-lead"\n[[state.work.fields]]\nname = "done"\n'
+            'type = "boolean"\n')
+    states = {s: f'[[state]]\nid = "{s}"\n' + task % s for s in "abcd"}
+    edges = ('[[edge]]\nid = "a-b"\nfrom = "a"\nto = "b"\n[[edge]]\nid = "a-c"\nfrom = "a"\nto = "c"\n'
+             '[[edge]]\nid = "b-d"\nfrom = "b"\nto = "d"\n[[edge]]\nid = "c-d"\nfrom = "c"\nto = "d"\n'
+             '[[edge]]\nid = "d-a"\nfrom = "d"\nto = "a"\n')
+    wf = parse('[start]\nto = "a"\n' + "".join(states[s] for s in order) + edges)
+    return {e["id"]: e["ends_pass"] for e in wf.shape["edges"]}
+
+
+def test_only_the_edge_that_closes_a_cycle_is_a_loop_not_one_entering_it_from_a_side_branch():
+    """a to b or c, both to d, d back to a: d to a is the loop; c to d joins the branches and is a way forward
+    (the work at d waits for it), whatever order the states are written in."""
+    for order in ("abcd", "dcba", "cdab"):
+        ends = _cycle(order)
+        assert ends == {"a-b": [], "a-c": [], "b-d": [], "c-d": [], "d-a": ["a"]}, order
+
+
+def test_a_task_beside_other_work_does_not_move_the_record_even_where_it_says_it_moves_it():
+    """``moves`` makes a state's only task that move; where the state has other work, the edge's own move waits for
+    all of it, and finishing one task leaves the record where it is."""
+    both = SIDE_BY_SIDE.replace('id = "survey"\nkind = "task"', 'id = "survey"\nkind = "task"\nmoves = ["next"]') % ""
+    assert not parse(both).step("survey").state
+    one = both.replace('''[[state.work]]
+id = "quote"
+kind = "task"
+role = "clinic-physician"
+[[state.work.fields]]
+name = "done"
+type = "boolean"
+''', "")
+    assert parse(one).step("survey").state == "next"   # alone, it is that move

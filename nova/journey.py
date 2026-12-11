@@ -199,7 +199,7 @@ class _Journey:
                 self.thoughts.setdefault((self.lap_of(t["run_id"], at=t.get("started_at")), t["step_id"]), []).append(t)
         self.items = {i["id"]: i for i in hub.db.items.find(
             {"run_id": {"$in": [r["_of"] for r in self.runs if r.get("status") == "running"]},
-             "kind": {"$ne": "notice"}}, fields=["id", "run_id", "step_id", "status", "claimed_by", "updated_at", "role", "assignee",
+             "kind": {"$ne": "notice"}}, fields=["id", "run_id", "step_id", "kind", "status", "claimed_by", "updated_at", "role", "assignee",
                                               "persons_only"])} \
             if self.runs else {}
         insts = [i for run in self.runs for i in self.edges_taken(run)]
@@ -759,9 +759,11 @@ class _Journey:
                     # done once per person: each person's piece is its own child item, so it is they who hold it,
                     # not the role the step names
                     left = [k for k in kids if k.get("status") in ("open", "claimed", "held")]
-                    holders = [k.get("claimed_by") or k.get("assignee") for k in left]
+                    # a piece the viewer may not see is counted, never named (as "Work going on side by side" does)
+                    shown = [k for k in left if visibility.may_see_item(self.hub, self.viewer, k, {**run, "id": run["_of"]})]
+                    holders = [k.get("claimed_by") or k.get("assignee") for k in shown]
                     line.update(people=[self.who(h) for h in holders if h], still=len(left), of=len(kids),
-                                assigned=None)
+                                unseen=len(left) - len(shown), assigned=None)
                     if left and all(k.get("claimed_by") for k in left):
                         line["status"] = "taken"
                 fresh = (_seconds(mine.get("updated_at") or (opened or {}).get("at"), self.now) or 0) < LIVE_FOR
