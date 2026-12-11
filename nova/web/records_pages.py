@@ -522,7 +522,7 @@ class RecordPages:
             if (walks is None or walking(wf) == walks)
             and rtype in hub.engine.start_on(wf) and hub.can(me, "starter", f"workflow:{wf.id}")
             and not hub.engine.start_over_refusal(wf, ref) and not hub.engine.where_refusal(wf, ref)
-            and not self._open_twin(wf, ref))
+            and not self._open_twin(wf, ref) and not hub.engine.guard_refusal(wf, me, ref))
 
     def _open_twin(self, wf, ref: str) -> bool:
         """A workflow that allows one open run for each record (``trigger.one_open_per = "record"``), with one open on

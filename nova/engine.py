@@ -1291,6 +1291,19 @@ class Engine:
             self.advance(run_id, seq)
         return self.run(run_id)
 
+    def guard_refusal(self, wf, actor: dict, record: str | None) -> str | None:
+        """Why a record's page does not offer ``wf`` to ``actor``, or None: a workflow that says ``trigger.offer_by_guard``
+        is offered only where its start guard lets this person start it on that record (what the guard refuses, the page
+        does not offer)."""
+        if not (wf.offer_by_guard and wf.start_guard):
+            return None
+        from .hub import Invalid
+        try:
+            self._start_guard(wf, actor, record, None, {})
+        except Invalid as refused:
+            return str(refused)
+        return None
+
     def _start_guard(self, wf, actor: dict, record: str | None, subject: str | None, values: dict) -> None:
         """``trigger.start_guard``: the guard (a pack's or a module's ``GUARDS``) is given the start's inputs and
         ``{run: {record, subject, started_by, workflow}, input, by}`` (and ``hub``, if it takes it); the problems it

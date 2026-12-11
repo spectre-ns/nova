@@ -1,7 +1,7 @@
 {
   "remark": [
-    "Started by hand on a draft document that still has fields to fill (to_fill: a copy made from a Word template by Use this",
-    "template or dms.make-package): it never moves the document's status. The values are supplied by a person, or an agent that",
+    "Started by hand on a draft document that still has fields to fill (a copy made from a Word template by Use this template or",
+    "dms.make-package, or a Word file with an empty field attached or saved later): it never moves the document's status. The values are supplied by a person, or an agent that",
     "holds the role; the edge out fills the draft's own file in place through Collabora (dms.fill-document), so the draft is",
     "the same record with a new version, not a new document. Written as states and edges (nova/states.py) whose states are none",
     "of the document's statuses: they are this run's own stops. One open run for each document."
@@ -17,13 +17,17 @@
   "record": "Document",
   "trigger": {
     "remark": [
-      "Started by hand from a draft's page (offered to a document author while the document is a draft with fields still to fill),",
-      "and refused in words when it is not one, its file is not a Word document, it is a template, the person starting it is not",
-      "its keeper and may not write documents, or Collabora is not set up (the start guard: no run is made)."
+      "Started by hand from a draft's page, and refused in words when it is not one, its file is not a Word document, it has no",
+      "field left to fill, it is a template, the person starting it is not its keeper and may not write documents, or Collabora",
+      "is not set up (the start guard: no run is made).",
+      "where: only a draft. Which draft has fields still to fill is read from its file, however the file came (made from a template,",
+      "attached, or saved in the office editor), and not from to_fill, which only a copy made from a template carries:",
+      "offer_by_guard makes the page offer the start only where the guard would let this person start it"
     ],
     "starters": ["document-author"],
-    "where": "record.status == 'draft' and record.to_fill == true",
-    "where_says": "Only a draft document with fields still to fill is filled in",
+    "where": "record.status == 'draft'",
+    "where_says": "Only a draft document is filled in",
+    "offer_by_guard": true,
     "one_open_per": "record",
     "start_guard": "dms.fill-document-start"
   },

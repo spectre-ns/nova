@@ -5220,6 +5220,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return True
         return self.may_write(member, ref.split("/", 1)[0]) or self.holds_work_on(member, ref)
 
+    def _holds_step_on(self, member: dict, ref: str, steps: list[str]) -> bool:
+        """Whether open work of one of these steps of a run walking the record is the member's: given to them, or claimed by
+        them (a role's work nobody holds yet is no one's: ``holds_work_on`` is the wider question)."""
+        for run in self.engine.runs(record=ref, status="running", limit=200):
+            if self.db.items.find_one({"run_id": run["id"], "step_id": {"$in": list(steps)},
+                                       "status": {"$in": ["open", "claimed", "held"]},
+                                       "$or": [{"assignee": member["id"]}, {"claimed_by": member["id"]}]}):
+                return True
+        return False
+
     def holds_work_on(self, member: dict, ref: str) -> bool:
         """Whether the member has work to do on the record now: an open step of a run walking it is theirs (named or
         claimed by them, or one they may take)."""
@@ -6863,8 +6873,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return None
         if by["authors"] and member["id"] in self.revision_authors(ref):
             return None
+        if by.get("work") and self._holds_step_on(member, ref, by["work"]):
+            return None
         who = [f"its {rt.field(n)['label'].lower()}" for n in by["fields"] if rt.field(n)] \
             + (["whoever has written it"] if by["authors"] else []) \
+            + (["whoever it was given to"] if by.get("work") else []) \
             + [f"{schema.a_an(schema.mid_sentence(self.role(r)['name'] if self._role_known(r) else r))}" for r in by["roles"]]
         words = ", ".join(who[:-1]) + (" or " if len(who) > 1 else "") + who[-1]
         return (f"Only {words} edits {schema.a_an(schema.mid_sentence(rt.label))} while it is "
