@@ -4596,6 +4596,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         external = getattr(self.models, "external", None)
         return bool(external(spec)) if external else str(spec or "").startswith("anthropic/")
 
+    def _model_of(self, member: dict) -> str:
+        """The model this agent answers with: the gateway's word (its profile's, else Nova's default, the stand-in only for a
+        scripted gateway), so a default that is a hosted model is one."""
+        spec_of = getattr(self.models, "spec_of", None)
+        return str(spec_of(member) if spec_of else (member.get("profile") or {}).get("model") or default_model())
+
     OFF_PREMISES_FOR = 60  # seconds the hub keeps what it found of whether a model is off the premises
 
     def answers_off_premises(self, member: dict | None) -> bool:
@@ -4603,7 +4609,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         one. This is about where its answers are made. Whether it is given files is :meth:`kept_from_files`."""
         if not member or member.get("kind") != "agent":
             return False
-        spec = str((member.get("profile") or {}).get("model") or "")
+        spec = self._model_of(member)
         if not spec or spec == "standin":
             return False
         cache = self.__dict__.setdefault("_off_premises", {})
@@ -4627,8 +4633,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         ``visibility.redact``). It answers from the values an agent on the premises read from the file. This is
         the one place that says so; a file is still given only to one the member may read by every other rule. The
         model in force is the profile's now, so a change of model takes the allowance away with it."""
-        return self.answers_off_premises(member) and not self.files_allowed(
-            member["id"], str((member.get("profile") or {}).get("model") or ""))
+        return self.answers_off_premises(member) and not self.files_allowed(member["id"], self._model_of(member))
 
     def skill_choices(self) -> dict[str, str]:
         """``{id: title}`` of everything an agent's profile may list: every skill the organization runs now (a module's,
@@ -7692,6 +7697,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if actor.get("kind") != "person":
             raise Denied("a run is moved to another version by a person, never an agent")
         self.require(actor, "policy_owner", "organization:main", "move a run to the version in force")
+        if not (reason or "").strip():
+            raise Invalid("say why this work is moved to the version in force: the history keeps the reason")
         run = self.engine.run(run_id)
         if run["status"] != "running":
             raise Invalid("only work under way is moved to another version")
@@ -7722,10 +7729,23 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                           f"version {run['version']}")
         said = (f"moved by {actor.get('name') or actor['id']} from version {run['version']} to version {row['version']} "
                 f"of {wf.title}" + (f": {reason.strip()}" if reason and reason.strip() else ""))
+        # what the new run takes over, as the run that walks the next pass does (``Engine._re_enter``: the start form's
+        # input): who the work in this state was given to (picked in the move that set it going, or held by an item
+        # still open), and what its tasks here already gave
+        picks = dict(run.get("picks") or {})
+        steps = {s.id: s for s in wf.steps}
+        for item in self.db.items.find({"run_id": run_id, "status": {"$in": ["open", "claimed", "waiting"]}}):
+            s = steps.get(item.get("step_id"))
+            if s is not None and item.get("assignee") and not s.assign_to:
+                picks[f"{wid}/{s.id}"] = item["assignee"]
+        given = {sid: (st, (run.get("ctx") or {}).get(sid)) for sid, st in (run.get("steps") or {}).items()
+                 if st.get("state") == "done" and sid in steps and steps[sid].at_state == state}
         with self.db:
             self.engine.stop(actor, run_id, said, None)
-            new = self.engine.start(actor, wid, record=ref, via_automation=True, on_create=True, previous=run_id,
-                                    at_state=state)
+            with self.engine.holding(picks):
+                new = self.engine.start(actor, wid, record=ref, via_automation=True, on_create=True, previous=run_id,
+                                        inputs=dict((run.get("ctx") or {}).get("input") or {}), at_state=state,
+                                        carry=given)
             self.track.append(actor, "run.moved_version", ref, run_id=new["id"],
                               data={"workflow": wid, "from_version": run["version"], "to_version": row["version"],
                                     "from_run": run_id, "to_run": new["id"], "state": state,

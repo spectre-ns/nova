@@ -236,7 +236,7 @@ def _in_force(rt, rec) -> bool:
     want = lc.get("in_use")
     if not want:
         return False
-    return schema.first(rec, lc.get("path") or lc.get("field") or "") == want
+    return schema.first(rec, lc.get("path") or lc.get("field") or "") in (want if isinstance(want, (list, tuple, set)) else [want])
 
 
 def _retired(rt, rec) -> bool:
@@ -245,7 +245,8 @@ def _retired(rt, rec) -> bool:
     lifecycle says it, not the words of any language."""
     lc = getattr(rt, "lifecycle", None) or {}
     st = schema.first(rec, lc.get("path") or lc.get("field") or "") if lc else None
-    if st is None or st == lc.get("in_use"):
+    in_use = lc.get("in_use")
+    if st is None or st in (in_use if isinstance(in_use, (list, tuple, set)) else [in_use]):
         return False
     return (st in (lc.get("gone") or []) or st in (lc.get("final") or [])
             or (lc.get("tones") or {}).get(st) in ("ended", "done"))

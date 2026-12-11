@@ -1095,6 +1095,10 @@ SBIR roles is reached by them and a private space that lists none stays private 
   recorded as `access.denied` with the record and the scope's **type**. Everywhere else the record is a stub
   (`meta.withheld = {whole, scope}`: type and id only, no key, no title fields, no scope), named "Audit in a client you
   are not in"; a list, a search and a count leave it out.
+  A title that names another record by a reference (`"title": "Visit about {plan}"`) says that record's own title only to a
+  reader who may read it (the data class, their reach and its subject's directive): to anyone else it says "a record you
+  may not read". A page, an API call and an MCP call are each made for the member that asked; work that no request is
+  making (a notice's words, a script) is made for no one in particular, so it names only what is open to every reader.
 - **Writing.** A person changes only a record they reach ("<Name> may not change this audit: not a member of the
   client."), adds to a scope they are in ("...may not add an audit to a client they are not a member of."), and moves a
   record to another scope only with reach to both ("...may not move this audit to another client: not a member of

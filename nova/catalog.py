@@ -119,6 +119,9 @@ def said(f: dict, v, hub=None):
 
 _naming = threading.local()
 
+# what a title says of a record it refers to when the reader may not read that record (as the pages say it elsewhere)
+NOT_READABLE = "a record you may not read"
+
 
 def _named(hub, f: dict, v) -> str:
     """The words for one reference or member value: what it points at is named by its own short title (so a title
@@ -134,12 +137,22 @@ def _named(hub, f: dict, v) -> str:
         busy = _naming.__dict__.setdefault("busy", set())
         if ref in busy or not rid or hub.record_type_for_reading(t) is None:
             return ref
+        top = not busy  # only a name worked out from the top is kept for the request (a cycle's inner one is cut short)
+        known = hub._title_memo_get(ref) if top else None
+        if known is not None:
+            return known
         busy.add(ref)
         try:
             rec = hub.records.read(t, rid)
-            return (hub.short_title(rec) if rec else "") or ref
+            if rec and not hub.reader_may_name(rec):  # the title of what the reader may not read is not theirs to be told
+                text = NOT_READABLE
+            else:
+                text = (hub.short_title(rec) if rec else "") or ref
         finally:
             busy.discard(ref)
+        if top:
+            hub._title_memo_put(ref, text)
+        return text
     except Exception:  # noqa: BLE001 - gone or unreadable: as it is written
         return mid if f["type"] == "member" else (ref or mid)
 
@@ -169,18 +182,75 @@ class CatalogMixin:
             yield
             return
         once.rows = {}
+        once.reader, once.titles, once.reach, once.running = None, {}, None, {}  # who the page is for (``read_as``), what it named, the runs it asked of
         try:
             yield
         finally:
             once.rows = None
+            once.reader, once.titles, once.reach, once.running = None, None, None, None
+
+    def read_as(self, member: dict | None) -> None:
+        """The request in this thread is for ``member``: a title that names another record (a reference in its
+        template) says that record's title only if ``member`` may read it (``reader_may_name``). Called once the
+        request knows who it is for; ``definitions_read_once`` forgets it at the request's end. Until it is
+        called, and for any work no request is making, the reader is no one in particular: only what is open to every
+        reader is named."""
+        once = self.__dict__.setdefault("_once", threading.local())
+        once.reader, once.titles, once.reach = (member,), ({} if getattr(once, "rows", None) is not None else None), None
+
+    @contextlib.contextmanager
+    def reading_as(self, member: dict | None):
+        """For the length of the block, in this thread, titles are for ``member`` (``read_as``)."""
+        once = self.__dict__.setdefault("_once", threading.local())
+        before = (getattr(once, "reader", None), getattr(once, "titles", None), getattr(once, "reach", None))
+        self.read_as(member)
+        try:
+            yield
+        finally:
+            once.reader, once.titles, once.reach = before
+
+    def reader_may_name(self, rec: dict) -> bool:
+        """Whether the reader this request is for (``read_as``; else no one in particular, who reaches only what is
+        open) may be told the title of ``rec``: the type's data class is theirs to read, the record is in their
+        reach (a space they are in) and no directive of its subject withholds it from them."""
+        once = self.__dict__.get("_once")
+        who = getattr(once, "reader", None)
+        member = who[0] if who else None
+        t = rec.get("resourceType") or ""
+        if member is not None and not self.may_read(member, t):
+            return False
+        reach = getattr(once, "reach", None) if who else None
+        if reach is None:
+            reach = self.reach(member)
+            if who:
+                once.reach = reach
+        if reach.keeps_from(rec):
+            return False
+        ref = f"{t}/{rec.get('id')}"
+        return not (hasattr(self, "restrictions") and self.restrictions.withholds_from(member, ref))
+
+    def _title_memo_get(self, ref: str) -> str | None:
+        once = self.__dict__.get("_once")
+        titles = getattr(once, "titles", None) if once is not None and getattr(once, "rows", None) is not None else None
+        return None if titles is None else titles.get(ref)
+
+    def _title_memo_put(self, ref: str, text: str) -> None:
+        once = self.__dict__.get("_once")
+        titles = getattr(once, "titles", None) if once is not None and getattr(once, "rows", None) is not None else None
+        if titles is not None:
+            titles[ref] = text
 
     def _definition_written(self, coll: str) -> None:
         """A definition's table was written, or a write to it put back, by the thread that is in a request: what it kept
         of the rows is no longer so, and it reads the database from here on."""
         once = self.__dict__.get("_once")
-        if once is not None and getattr(once, "rows", None) is not None \
-                and coll in {t for t, _ in self.KINDS.values()}:
-            once.rows = None
+        if once is not None and getattr(once, "rows", None) is not None:
+            if coll in ("records", "members"):  # what the request named of other records, and what it reached, may be stale
+                once.titles, once.reach = {}, None
+            if coll == "runs":  # a run began or ended: the version a record's run is on is read again
+                once.running = {}
+            if coll in {t for t, _ in self.KINDS.values()}:
+                once.rows = None
 
     def _row_once(self, key: tuple, read):
         """``read()``'s answer, kept for the request (``definitions_read_once``); a copy each time, so what a caller
@@ -395,10 +465,10 @@ class CatalogMixin:
         if not w or not rec or not rec.get("id") or not rt.lifecycle or rt.on_version is not None:
             return rt
         wid = w["id"]
-        run = self.db.runs.find_one({"workflow_id": wid, "record": f"{rec.get('resourceType') or rt.id}/{rec['id']}",
-                                     "status": "running"}, fields=["version"])
-        if not run:
+        run = self._running_version(wid, f"{rec.get('resourceType') or rt.id}/{rec['id']}")
+        if run is None:
             return rt
+        run = {"version": run}
         now = self._row_once(("workflow row", wid), lambda: self.db.workflow_versions.find_one(
             {"workflow_id": wid, "status": "active"}, fields=["_id", "version", "source"]))
         if now and now["version"] == run["version"]:
@@ -412,6 +482,48 @@ class CatalogMixin:
             on = self._with_workflow_moves(base, None)
             self._defs[key] = (rt, on if on is not base else rt)
         return self._defs[key][1]
+
+    def _running_version(self, wid: str, ref: str) -> int | None:
+        """The version of workflow ``wid`` the record ``ref``'s running run began on, or None when none is running. In a
+        request (``definitions_read_once``) each answer is kept, and a page that names many records asks for them
+        together first (``prefetch_run_versions``), so the page's cost does not grow with its rows."""
+        once = self.__dict__.get("_once")
+        kept = getattr(once, "running", None) if once is not None and getattr(once, "rows", None) is not None else None
+        if kept is not None and (wid, ref) in kept:
+            return kept[(wid, ref)]
+        run = self.db.runs.find_one({"workflow_id": wid, "record": ref, "status": "running"}, fields=["version"])
+        version = run["version"] if run else None
+        if kept is not None:
+            kept[(wid, ref)] = version
+        return version
+
+    def prefetch_run_versions(self, recs) -> None:
+        """For a page that is about to name many records (a list, a board, a tree): the version each one's running run
+        began on, read in one query for each workflow, so ``type_for`` on each of them asks the database nothing
+        more. Only inside a request; elsewhere each asks for itself."""
+        once = self.__dict__.get("_once")
+        kept = getattr(once, "running", None) if once is not None and getattr(once, "rows", None) is not None else None
+        if kept is None:
+            return
+        want: dict[str, set[str]] = {}
+        for r in recs:
+            t = r.get("resourceType") if isinstance(r, dict) else None
+            rt = self.record_type(t) if t else None
+            if rt is None or not r.get("id") or not rt.workflow or not rt.lifecycle:
+                continue
+            w = self._type_by_scope(rt, r).workflow
+            ref = f"{t}/{r['id']}"
+            if w and (w["id"], ref) not in kept:
+                want.setdefault(w["id"], set()).add(ref)
+        for wid, refs in want.items():
+            found: dict[str, int] = {}
+            refs = sorted(refs)
+            for i in range(0, len(refs), 1000):
+                for run in self.db.runs.find({"workflow_id": wid, "record": {"$in": refs[i:i + 1000]},
+                                              "status": "running"}, fields=["record", "version"]):
+                    found[run["record"]] = run["version"]
+            for ref in refs:
+                kept[(wid, ref)] = found.get(ref)
 
     def own_workflows(self, rt) -> set[str]:
         """The workflows that are the type's own: the one it names and, when its scope record chooses, each one that
@@ -685,7 +797,7 @@ class CatalogMixin:
             return text
         base = schema.bases().get(rt.base or "") if rt is not None else None
         if base is not None and base.title:
-            text = schema.render_title(base.title, values or vals(base.title))
+            text = schema.render_title(base.title, vals(base.title))  # its own template: the references it names are looked up too
             if text:
                 return text
         if rt is not None:  # a type nothing titles is at least its kind: it is a type of this organization, so nothing is wrong
@@ -1943,6 +2055,12 @@ class CatalogMixin:
         return problems
 
     # ------------------------------------------------------------------ retire and roll back, for every kind
+    def workflow_module(self, did: str, row: dict | None = None) -> str | None:
+        """The module a workflow comes with: the one its stored row says, or the one that provides a workflow of that id
+        (the overlay's own copy of it, a changed version, is stored under no module)."""
+        return (row or {}).get("module") or next((m.id for m in (getattr(self.pack, "modules", None) or [])
+                                                  if did in (m.workflow_sources or {})), None)
+
     def retire(self, actor: dict, kind: str, did: str, reason: str = "") -> dict:
         """Propose to stop using a definition. Like any change it takes two people: another policy owner approves it
         (``approve_retirement``) and only then does it stop. Runs already under way finish on their pinned versions.
@@ -1954,8 +2072,11 @@ class CatalogMixin:
             raise Denied("a definition is retired by a person, never an agent")
         self.require(actor, "policy_owner", "organization:main", f"retire {kind}s")
         row = self._retirable(kind, did)
-        if kind == "workflow" and row.get("module"):
-            raise Invalid(f"the workflow {did} comes with the {row['module']} module: an organization's overlay leaves "
+        # one a module provides is left out by the overlay, though the overlay's own copy of it (a changed version) is
+        # stored under no module
+        owner = self.workflow_module(did, row) if kind == "workflow" else None
+        if owner:
+            raise Invalid(f"the workflow {did} comes with the {owner} module: an organization's overlay leaves "
                           f"it out of its modules (leave_out); it is not retired here")
         if self.retire_request(kind, did):
             raise Invalid(f"retiring the {kind} {did} is already proposed: another policy owner approves or withdraws it")

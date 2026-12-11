@@ -1116,8 +1116,11 @@ class Engine:
     def start(self, actor: dict, wid: str, *, record: str | None = None, inputs: dict | None = None,
               cause: int | None = None, via_automation: bool = False, parent: str | None = None,
               allow_duplicate: bool = False, on_create: bool = False, previous: str | None = None,
-              origin: dict | None = None, at_state: str | None = None, before: dict | None = None) -> dict:
-        """``before``: for a run a change to its record started (``Engine.on_record``), what the change altered, as it was
+              origin: dict | None = None, at_state: str | None = None, before: dict | None = None,
+              carry: dict | None = None) -> dict:
+        """``carry``: with ``at_state``, what the steps of that state already gave in the run this one takes over from,
+        ``{step id: (the step's state, its output)}``: those steps are done here, and not asked again.
+        ``before``: for a run a change to its record started (``Engine.on_record``), what the change altered, as it was
         (``run.before.<field>``, only the fields that changed and are short).
         ``at_state``: the run takes the record up where it is, in that state of its workflow, with the work there
         (a record handed over from another workflow: ``Hub._hand_over``), not from the start edge.
@@ -1244,7 +1247,7 @@ class Engine:
             if getattr(wf, "deadline", None):  # [deadline] within: when the run is to be done by
                 hub.db.runs.set(run_id, {"deadline_at": self._deadline_at(wf), "deadline_missed_at": None})
             if at_state:
-                self._take_up_at(run_id, wf, at_state, actor)
+                self._take_up_at(run_id, wf, at_state, actor, carry)
             self.advance(run_id, seq)
         return self.run(run_id)
 
@@ -1266,7 +1269,7 @@ class Engine:
         if problems:
             raise Invalid(problems[0] if len(problems) == 1 else "; ".join(problems), problems)
 
-    def _take_up_at(self, run_id: str, wf, state: str, actor: dict) -> None:
+    def _take_up_at(self, run_id: str, wf, state: str, actor: dict, carry: dict | None = None) -> None:
         """Start a run in ``state``: the record is there already, so what leads into it (the start edge, the edges
         that land there, the work of the states before it) is not run, and one move into the state is counted as
         made so its work is set going. What lies ahead (the work of the states it can reach, and the edges out of
@@ -1293,6 +1296,11 @@ class Engine:
         into = [a for s in wf.steps if s.at_state == state for a in s.after]
         for i, sid in enumerate(dict.fromkeys(into)):
             run["steps"][sid] = {"state": "done", "by": actor["id"], "moved": True} if i == 0 else {"state": "skipped"}
+        for sid, (st, out) in (carry or {}).items():  # work of this state the run taken over from had done: not again
+            if run["steps"].get(sid, {}).get("state") != "skipped":
+                run["steps"][sid] = dict(st)
+                if out is not None:
+                    run["ctx"][sid] = out
         ref = str(run.get("record") or "")
         rec = self.hub.records.read(*ref.split("/", 1)) if "/" in ref else None
         rt = self.hub.type_at(self.hub.record_type(ref.split("/", 1)[0]), ref) if rec else None

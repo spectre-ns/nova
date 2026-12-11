@@ -124,6 +124,39 @@ def test_a_workflow_that_comes_with_a_module_is_left_out_by_the_overlay_not_reti
     assert "comes with the yard-tools module" in page and "Propose retiring it" not in page
 
 
+def test_a_workflow_a_module_provides_is_left_out_not_retired_even_as_the_overlays_own_copy(yard, monkeypatch):  # noqa: F811
+    import dataclasses
+    hub, ids = yard
+    una, finn = hub.member("una"), hub.member("finn")
+    out = hub.propose_workflow(una, SWEEP, "a sweep")
+    hub.approve_workflow(finn, "yard-sweep", out["version"])  # stored under no module: the overlay's own copy of it
+    assert not hub.db.workflow_versions.find_one({"workflow_id": "yard-sweep", "status": "active"}).get("module")
+    tools = dataclasses.replace(hub.pack, id="yard-tools", kind="module", modules=[], data_classes=[], roles=[], members=[],
+                                skills={}, type_sources={}, view_sources={}, block_sources={}, subjects=[],
+                                workflow_sources={"yard-sweep": SWEEP})
+    monkeypatch.setattr(hub.pack, "modules", [tools])
+    with pytest.raises(Invalid, match="comes with the yard-tools module: an organization's overlay leaves it out"):
+        hub.retire(una, "workflow", "yard-sweep", "not wanted")
+
+
+def test_a_page_of_records_reads_the_versions_their_runs_began_on_in_one_query(yard, monkeypatch):  # noqa: F811
+    hub, ids = yard
+    jobs = hub.records.search("Job", limit=None)
+    assert len(jobs) >= 2
+    _edit_job_workflow(hub, _relabelled("go-ahead", "Approve it"))
+    asked = []
+    for name in ("find", "find_one"):
+        real = getattr(hub.db.runs, name)
+        monkeypatch.setattr(hub.db.runs, name, lambda *a, _real=real, _n=name, **k: (asked.append(_n), _real(*a, **k))[1])
+    with hub.definitions_read_once():
+        hub.prefetch_run_versions(jobs)
+        kinds = [hub.type_for(hub.record_type("Job"), j) for j in jobs]
+        again = [hub.type_for(hub.record_type("Job"), j) for j in jobs]
+    assert len(asked) == 1  # one query for the whole page, none for each row
+    assert all(k.on_version == 1 for k in kinds) and [k.on_version for k in again] == [1] * len(jobs)  # the rule is unchanged
+    assert all(_words(k)["go-ahead"] == "Go ahead" for k in kinds)  # the moves of the version the run began on
+
+
 def test_a_policy_owner_moves_stuck_work_to_the_version_in_force_and_the_history_says_so(yard):  # noqa: F811
     hub, ids = yard
     una, bo = hub.member("una"), hub.member("bo")
@@ -166,3 +199,32 @@ def test_work_is_not_moved_to_a_version_that_has_no_state_for_where_the_record_i
     said = str(exc.value)
     assert "has no “Estimating” state" in said and "its states:" in said and "To agree" in said
     assert hub.db.runs.get(ids["run"])["status"] == "running"       # nothing changed
+
+
+def test_moved_work_keeps_its_start_input_its_picked_assignee_and_what_its_state_already_gave(yard):  # noqa: F811
+    hub, ids = yard
+    una, bo = hub.member("una"), hub.member("bo")
+    run_id = ids["run"]
+    old = hub.db.runs.get(run_id)
+    hub.db.runs.set(run_id, {"ctx": {**old["ctx"], "input": {"job": "engine"}}})
+    item = hub.db.items.find_one({"run_id": run_id, "status": {"$in": ["open", "claimed", "waiting"]}})
+    assert item and item["step_id"] == "estimate"
+    hub.db.items.set(item["id"], {"assignee": "bo"})  # the shipwright it was given to when it was set going
+    hub.db.runs.set(run_id, {"steps": {**old["steps"], "estimate": {"state": "done", "by": "bo"}},
+                             "ctx": {**old["ctx"], "input": {"job": "engine"}, "estimate": {"by": "bo", "price": 400}}})
+
+    def two_tasks(doc):  # the version in force asks for a second thing in the same state
+        state = next(x for x in doc["state"] if x["id"] == "estimating")
+        state["work"].append({"id": "check", "title": "Check the estimate", "kind": "task", "role": "shipwright",
+                                "fields": [{"name": "ok", "type": "boolean"}]})
+    _edit_job_workflow(hub, two_tasks)
+    with pytest.raises(Invalid, match="say why"):
+        hub.move_run_to_version_in_force(una, run_id, "  ")
+    new = hub.move_run_to_version_in_force(una, run_id, "the edit fixed it")
+    assert new["ctx"]["input"] == {"job": "engine"}  # the start form's input is still the run's
+    assert new["ctx"]["estimate"] == {"by": "bo", "price": 400}  # what its state already gave is not asked again
+    assert new["steps"]["estimate"]["state"] == "done"
+    open_items = hub.db.items.find({"run_id": new["id"], "status": {"$in": ["open", "claimed", "waiting"]}})
+    assert [i["step_id"] for i in open_items] == ["check"]
+    kept = hub.db.runs.get(new["id"])
+    assert kept["status"] == "running" and kept["version"] == 2

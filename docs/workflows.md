@@ -1722,8 +1722,10 @@ passed up, and only while an active agent holds the step's role and could take i
    edit (a state renamed or taken out) never leaves a record unable to move. A policy owner can move a run still on an
    older or broken version to the version in force (on the record's page: "Move it to version N", with a reason): it is
    matched by state id, so the record must be in a state the version in force has (else it is refused, naming the
-   states it has). The old run is stopped, a run of the version in force takes the record up where it is, and the
-   History says who moved it and from which version to which (`run.moved_version` on the track).
+   states it has). The reason is required. The old run is stopped, a run of the version in force takes the record up
+   where it is, with the start form's input, the people picked for the work in that state and what its tasks there
+   already gave, and the History says who moved it and from which version to which (`run.moved_version` on the
+   track).
 4. A workflow is retired like any definition (**Workflows → (workflow) → Retire**; a second policy owner approves it,
    and the proposal shows in their Your work and on its page). It is refused while a record type names it ("change
    the type first", with a link), while records follow it, and while runs are open on it. A workflow that comes with a

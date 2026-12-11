@@ -198,9 +198,9 @@ class DefinitionPages:
             return ""
         table, col = hub.KINDS[kind]
         mine = hub.db[table].find_one({col: did, "status": "active"}) or {}
-        if kind == "workflow" and mine.get("module"):
+        if kind == "workflow" and hub.workflow_module(did, mine):
             return (f'<div class="section" id="retire"><h2>Retire</h2><p class="muted">This workflow comes with the '
-                    f'{e(mine["module"])} module, so it is not retired here: an organization that does not want it '
+                    f'{e(hub.workflow_module(did, mine))} module, so it is not retired here: an organization that does not want it '
                     f'leaves it out in its overlay (<code>leave_out</code>).</p></div>')
         blockers = hub.retire_blockers(kind, did)
         if blockers:
