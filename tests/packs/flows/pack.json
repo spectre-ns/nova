@@ -20,7 +20,7 @@
     "timezone": "America/Halifax",
     "escalation_role": "trip-lead"
   },
-  "roles": [
+  "groups": [
     {
       "id": "trip-lead",
       "name": "Trip lead",
@@ -40,9 +40,19 @@
       "id": "enquiry-desk",
       "name": "Enquiry desk",
       "description": "Drafts answers to the enquiries people send in: its work reads words strangers wrote."
+    },
+    {
+      "id": "document-controller",
+      "name": "Document controller",
+      "description": "Reviews and approves controlled documents for use."
+    },
+    {
+      "id": "document-author",
+      "name": "Document author",
+      "description": "Writes and revises controlled documents."
     }
   ],
-  "data_classes": [
+  "schemes": [
     {
       "id": "trips",
       "name": "Trips and their legs",
@@ -54,40 +64,112 @@
       "record_types": ["Enquiry"]
     }
   ],
-  "grants": {
-    "trip-lead": {
-      "write": ["trips", "enquiries"],
-      "policy_owner": true,
-      "member_admin": true
+  "access": {
+    "remark": "everyone: everyone who works here reads the documents they must follow (and signs they understood them), and where they are kept",
+    "schemes": {
+      "document-spaces": {
+        "view": ["everyone", "document-controller"],
+        "create": ["document-controller"],
+        "edit": ["document-controller"],
+        "delete": ["document-controller"],
+        "move": ["document-controller"]
+      },
+      "documents": {
+        "view": ["everyone", "document-controller", "document-author"],
+        "create": ["document-controller", "document-author"],
+        "edit": ["document-controller", "document-author"],
+        "delete": ["document-controller", "document-author"],
+        "move": ["document-controller", "document-author"]
+      },
+      "enquiries": {
+        "view": ["enquiry-desk"],
+        "create": ["trip-lead"],
+        "edit": ["trip-lead"],
+        "delete": ["trip-lead"],
+        "move": ["trip-lead"]
+      },
+      "trips": {
+        "view": ["planning-assistant"],
+        "create": ["trip-lead", "guide"],
+        "edit": ["trip-lead", "guide"],
+        "delete": ["trip-lead", "guide"],
+        "move": ["trip-lead", "guide"]
+      }
     },
-    "guide": {
-      "write": ["trips"]
+    "workflows": {
+      "dms-document-fill": {
+        "start": ["document-author"],
+        "exits": {
+          "fill": ["document-author"]
+        }
+      },
+      "dms-document": {
+        "exits": {
+          "send": ["document-author"],
+          "approve": ["document-controller"],
+          "return": ["document-controller"],
+          "supersede": ["document-controller"],
+          "keep": ["document-controller"]
+        }
+      },
+      "dms-folder-to-template": {
+        "start": ["document-controller"]
+      },
+      "dms-package": {
+        "exits": {
+          "send": ["document-author"],
+          "approve": ["document-controller"],
+          "return": ["document-controller"]
+        }
+      },
+      "dms-periodic-review": {
+        "exits": {
+          "confirm": ["document-author"],
+          "revise": ["document-author"]
+        }
+      },
+      "dms-template-fill": {
+        "start": ["document-author"],
+        "exits": {
+          "fill": ["document-author"]
+        }
+      },
+      "dms-template": {
+        "exits": {
+          "send": ["document-author"],
+          "approve": ["document-controller"],
+          "return": ["document-controller"],
+          "withdraw": ["document-controller"],
+          "keep": ["document-controller"]
+        }
+      },
+      "dms-use-template": {
+        "start": ["document-author"]
+      }
     },
-    "planning-assistant": {
-      "read": ["trips"]
-    },
-    "enquiry-desk": {
-      "read": ["enquiries"]
+    "organization": {
+      "policy_owner": ["trip-lead"],
+      "member_admin": ["trip-lead"]
     }
   },
   "members": [
     {
       "id": "lee",
       "name": "Lee Ashford",
-      "roles": ["trip-lead", "guide", "document-controller", "document-author"],
+      "groups": ["trip-lead", "guide", "document-controller", "document-author"],
       "owner": true
     },
     {
       "id": "sam",
       "name": "Sam MacLeod",
-      "roles": ["guide"]
+      "groups": ["guide"]
     },
     {
       "id": "assist",
       "kind": "agent",
       "name": "Planning agent",
       "sponsor": "lee",
-      "roles": ["planning-assistant"],
+      "groups": ["planning-assistant"],
       "profile": {
         "model": "standin",
         "max_risk": "low",
