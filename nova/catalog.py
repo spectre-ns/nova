@@ -1000,6 +1000,9 @@ class CatalogMixin:
             for r in g["roles"]:
                 if r not in roles:
                     problems.append(f"signature {g['meaning']!r}: there is no role {r!r}")
+        if [r for r in (rt.change_kind_by or {}).get("roles", []) if r not in roles]:
+            problems.append(f"change_kind_by: there is no role "
+                            f"{', '.join(repr(r) for r in rt.change_kind_by['roles'] if r not in roles)}")
         for t in (rt.lifecycle or {}).get("transition", []):
             if [r for r in (t.get("only_by") or {}).get("roles", []) if r not in roles]:
                 problems.append(f"lifecycle.transition to {t['to']!r}: only_by: there is no role "

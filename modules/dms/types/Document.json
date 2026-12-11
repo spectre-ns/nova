@@ -15,7 +15,8 @@
     "owner: every document is in a document space (at its top) or in a document folder, and never loose; its owner and its",
     "parent are one record, as a folder's are, and it is never under another kind of page: its parent is a document folder.",
     "owner: not hidden: a document is listed and searched as any record is",
-    "unique: no two documents share a document number (any kind of document); the refusal names the one that holds it"
+    "unique: no two documents share a document number (any kind of document); the refusal names the one that holds it",
+    "change_kind_by: only the keeper or a document controller changes the kind of a document (core 1.27); never while a run is open on it, nor to a kind with another lifecycle"
   ],
   "id": "Document",
   "extends": "Page",
@@ -34,6 +35,10 @@
     "when": "record.status in ['draft', 'review', 'released', 'retiring']"
   },
   "layout": "record",
+  "change_kind_by": {
+    "fields": ["keeper"],
+    "roles": ["document-controller"]
+  },
   "summary": "A policy, procedure or form under document control.",
   "field": [
     {

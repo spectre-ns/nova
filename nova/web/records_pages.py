@@ -2859,8 +2859,10 @@ class RecordPages:
         kinds = hub.kinds_for_change(me, ref)
         url = f"/records/{e(rtype)}/{e(rid)}"
         err = f'<div class="flash error" role="alert">{self.refusal_html(error, doing="change the kind")}</div>' if error else ""
-        if not kinds:
-            body = f'<div data-modal-body><p>{e(hub.short_title(rec))} has no other kind to change to.</p></div>'
+        why = hub.kind_change_refusal(me, hub.record_type(rtype), ref, hub.records.read(rtype, rid) or rec)
+        if why is not None or not kinds:  # said in words, with no form to fill in
+            said = str(why) if why is not None else f"{hub.short_title(rec)} has no other kind to change to."
+            body = f'<div data-modal-body><p>{e(said)}</p><p><a class="btn secondary" href="{url}" data-modal-close>Close</a></p></div>'
             return self.layout(req, "Change kind", body, crumbs=[("/records", "Records"), (url, hub.short_title(rec)),
                                                                   (None, "Change kind")])
         opts = "".join(f'<option value="{e(k["id"])}"{" selected" if k["id"] == chosen else ""}>{e(k["label"])}'
@@ -2875,8 +2877,18 @@ class RecordPages:
                     inputs += (f'<label>{e(f["label"])}<input name="{e(path)}" value="{e((typed or {}).get(path, ""))}">'
                                f'</label>')
         ver = e(str((rec.get("meta") or {}).get("versionId", "")))
-        body = (f'<div data-modal-body>{err}<p>{e(hub.short_title(rec))} keeps its key, number and links. Fields the new '
-                f'kind has no place for are kept on the record\'s history.</p>'
+        key = hub.key_of(ref)
+        lines = []
+        for k in kinds:  # what each kind does to the key: the old one always opens the record
+            code = (hub.record_type(k["id"]).key or "") if k["id"] else ""
+            if key and code and key.rsplit("-", 1)[0] == code:
+                lines.append(f'<li>{e(k["label"])}: it keeps its key, {e(key)}.</li>')
+            else:
+                lines.append(f'<li>{e(k["label"])}: it gets a new key' + (f' ({e(code)}-…)' if code else "")
+                             + (f'. The old key, {e(key)}, still opens it' if key else "") + ".</li>")
+        body = (f'<div data-modal-body>{err}<p>{e(hub.short_title(rec))} keeps its comments, followers, history and links. '
+                f'Fields the new kind has no place for are kept on the record\'s history.</p>'
+                f'<ul class="plain">{"".join(lines)}</ul>'
                 f'<form method="post" action="{url}/kind" class="card stack"><input type="hidden" name="_version" '
                 f'value="{ver}"><label>Change to<select name="to">{opts}</select></label>{inputs}'
                 f'<label>Why (optional)<input name="comment"></label><div class="filters">'
@@ -3123,8 +3135,11 @@ class RecordPages:
                     if not editing else "") + (
             f'<a class="btn primary" href="{url}?edit=1#edit" accesskey="e" aria-keyshortcuts="Alt+E">Edit</a>'
             if editable and not editing else "")
-        if editable and not editing and not rt.abstract and hub.kinds_for_change(me, ref):
-            edit_btn = f'<a class="btn secondary" href="{url}/kind" data-modal>Change kind</a>' + edit_btn
+        if editable and not editing and not rt.abstract and hub.kinds_for_change(me, ref) \
+                and not isinstance(hub.kind_change_refusal(me, rt, ref, hub.records.read(rtype, rid) or rec), Denied):
+            edit_btn += ('<details class="menu-pop"><summary class="btn secondary" aria-label="More actions" '  # in "…"
+                         'title="More actions">…</summary><ul class="plain toc"><li>'
+                         f'<a href="{url}/kind" data-modal>Change kind</a></li></ul></details>')
         if editable and not editing and rt.is_a("Booking") and schema.is_active(rt, rec):  # another time, member
             edit_btn = (f'<a class="btn secondary" href="{url}/reschedule" data-modal>Move</a>' + edit_btn)
         rail: list = []

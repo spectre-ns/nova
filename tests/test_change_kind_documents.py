@@ -1,0 +1,141 @@
+"""Changing the kind of a controlled document (a Document to a Policy, a kind of it): only its keeper or a document controller
+does it (``change_kind_by``), never while a workflow run is open on it, and the record is whole afterwards: given the new
+kind's key (the old key still opens it), with its comments, followers, history and links.
+
+OpenTeams is the organization (Priya leads and is a document controller, Chloe is an SME and holds the documents she keeps,
+Ethan is an SME and a document controller, Daniel and Sophie are directors). Policy is a kind of Document made here."""
+import json
+
+import pytest
+
+from conftest import make_doc
+from nova.hub import Denied, Invalid
+from nova.live import live_of
+from test_openteams_sbir import firm, web  # noqa: F401 - fixtures
+from test_web import call, token
+
+POLICY = {"id": "Policy", "extends": "Document", "key": "POL", "label": "Policy", "plural": "Policies"}
+SPACE = "Company documents"
+
+
+def _policy_in_force(h):
+    p = h.propose("type", h.member("daniel"), json.dumps(POLICY), "a kind of document")
+    h.approve(h.member("sophie"), "type", "Policy", p["version"])
+
+
+def _document(h, keeper="chloe", title="Travel policy"):
+    space = next(r for r in h.records.search("DocumentSpace", limit=None) if r["name"] == SPACE)
+    rec = make_doc(h, h.member(keeper), {"title": title, "keeper": keeper, "body": "How we travel.",
+                                         "owned_by": {"reference": f"DocumentSpace/{space['id']}"}})
+    return f"Document/{rec['id']}"
+
+
+def _stop_its_work(h, ref):
+    """What a document being drafted has under way is a run of its workflow: cancelled, as a person would."""
+    for run in h.engine.runs(record=ref, status="running", limit=50):
+        h.engine.cancel(h.member("sophie"), run["id"], "test")
+    assert not h.db.runs.exists({"record": ref, "status": "running"})
+
+
+def test_an_sme_who_is_not_its_keeper_is_refused_and_the_record_stays_as_it_was(firm):
+    _policy_in_force(firm)
+    ref = _document(firm, keeper="priya")
+    _stop_its_work(firm, ref)
+    with pytest.raises(Denied, match="only the keeper or the document controller role may"):
+        firm.change_kind(firm.member("chloe"), ref, "Policy", {})
+    assert firm.records.read("Document", ref.split("/")[1]) and not firm.records.read("Policy", ref.split("/")[1])
+    assert firm.kinds_for_change(firm.member("chloe"), ref)  # her write access is not what refuses her
+    assert not isinstance(firm.kind_change_refusal(firm.member("priya"), firm.record_type("Document"), ref,
+                                                  firm.records.read(*ref.split("/", 1))), Denied)
+    made = firm.change_kind(firm.member("ethan"), ref, "Policy", {})  # a document controller is not its keeper
+    assert made["resourceType"] == "Policy"
+
+
+def test_a_document_with_a_run_open_on_it_keeps_its_kind_in_words(firm):
+    _policy_in_force(firm)
+    ref = _document(firm)
+    assert firm.db.runs.exists({"record": ref, "status": "running"})
+    with pytest.raises(Invalid, match="with work still under way .* keeps its kind: finish or stop that work first"):
+        firm.change_kind(firm.member("chloe"), ref, "Policy", {})
+    assert firm.records.read("Document", ref.split("/")[1]) and not firm.records.read("Policy", ref.split("/")[1])
+    _stop_its_work(firm, ref)
+    assert firm.change_kind(firm.member("chloe"), ref, "Policy", {})["resourceType"] == "Policy"
+
+
+def test_a_kind_with_other_stages_is_refused_in_words(firm, monkeypatch):
+    _policy_in_force(firm)
+    ref = _document(firm)
+    _stop_its_work(firm, ref)
+    chloe = firm.member("chloe")
+    assert firm._same_lifecycle(firm.record_type("Document"), firm.record_type("Policy"))
+    assert "Policy" in [k["id"] for k in firm.kinds_for_change(chloe, ref)]
+    # as if the two kinds' stages were not the same
+    monkeypatch.setattr(type(firm), "_same_lifecycle", staticmethod(lambda a, b: False))
+    assert firm.kinds_for_change(chloe, ref) == []
+    with pytest.raises(Invalid, match="go through different stages .* a record does not change between them"):
+        firm.change_kind(chloe, ref, "Policy", {})
+    assert firm.records.read("Document", ref.split("/")[1])
+
+
+def test_a_changed_kind_keeps_the_comments_followers_history_and_links_and_the_old_key_opens_it(firm):
+    _policy_in_force(firm)
+    chloe, ethan, priya = firm.member("chloe"), firm.member("ethan"), firm.member("priya")
+    ref = _document(firm)
+    rid = ref.split("/", 1)[1]
+    other = _document(firm, keeper="priya", title="Expenses policy")
+    old_key = firm.key_of(ref)
+    assert old_key.startswith("DOC-")
+    firm.update_record(chloe, ref, {"title": "Travel and expenses policy"})  # one more version of its own
+    versions = [v["version"] for v in firm.record_history(chloe, ref)]
+    live_of(firm).comment(ethan, ref, "Is the mileage rate still right?")
+    firm.following.follow(ethan, ref)
+    firm.db.links.insert({"_id": f"{ref}|related|{other}", "from_ref": ref, "rel": "related", "to_ref": other, "hand": True})
+    firm.db.links.insert({"_id": f"{other}|related|{ref}", "from_ref": other, "rel": "related", "to_ref": ref, "hand": True})
+    _stop_its_work(firm, ref)
+
+    made = firm.change_kind(chloe, ref, "Policy", {}, comment="it is a policy, not a plain document")
+    new = f"Policy/{rid}"
+
+    assert made["resourceType"] == "Policy" and made["title"] == "Travel and expenses policy"
+    assert firm.records.read("Document", rid) is None
+    new_key = firm.key_of(new)  # the new kind's key, not the old one
+    assert new_key.startswith("POL-") and new_key != old_key
+    # the old key still opens it
+    assert firm.find_key(chloe, old_key) == {"key": new_key, "ref": new, "was": old_key}
+    assert firm.find_key(chloe, new_key)["ref"] == new
+    # comments
+    assert [c["body"] for c in live_of(firm).comments(ethan, new)] == ["Is the mileage rate still right?"]
+    assert live_of(firm).comments(ethan, ref) == []
+    # followers
+    assert firm.following.is_following(ethan, new) and not firm.db.follows.exists({"ref": ref})
+    assert "ethan" in {m["id"] for m in firm.following.followers(new)}
+    # history: every earlier version, in order, then the change
+    assert [v["version"] for v in firm.record_history(chloe, new)] == [*reversed(range(1, len(versions) + 2))]
+    assert not firm.db.record_versions.exists({"type": "Document", "id": rid})
+    said = " ".join(row["text"] for row in firm.record_timeline(chloe, new))
+    assert "its kind (from controlled document to policy)" in said and "it is a policy, not a plain document" in said
+    # links, to it and from it
+    assert firm.db.links.exists({"from_ref": new, "rel": "related", "to_ref": other, "hand": True})
+    assert firm.db.links.exists({"from_ref": other, "rel": "related", "to_ref": new, "hand": True})
+    assert not firm.db.links.exists({"$or": [{"from_ref": ref}, {"to_ref": ref}]})
+    assert firm.track.verify()["ok"]
+
+
+def test_the_header_offers_change_kind_to_its_keeper_only_and_the_dialog_names_the_new_key(firm, web):
+    _policy_in_force(firm)
+    ref = _document(firm, keeper="priya")
+    old_key = firm.key_of(ref)
+    _stop_its_work(firm, ref)
+    seen_by = {who: call(web, "GET", f"/records/{ref}", token(firm, who)) for who in ("priya", "chloe")}
+    code, page = seen_by["priya"]
+    assert code == 200 and f'href="/records/{ref}/kind"' in page and 'aria-label="More actions"' in page
+    assert f'href="/records/{ref}/kind"' not in seen_by["chloe"][1]
+    code, dialog = call(web, "GET", f"/records/{ref}/kind", token(firm, "priya"))
+    assert code == 200 and "keeps its comments, followers, history and links" in dialog
+    assert f"Policy: it gets a new key (POL-…). The old key, {old_key}, still opens it." in dialog
+    code, refused = call(web, "GET", f"/records/{ref}/kind", token(firm, "chloe"))
+    assert "only the keeper or the document controller role may" in refused and 'name="to"' not in refused
+    code, _ = call(web, "POST", f"/records/{ref}/kind", token(firm, "chloe"), form={"to": "Policy"})
+    assert code == 422 and firm.records.read("Document", ref.split("/")[1])
+    code, _ = call(web, "POST", f"/records/{ref}/kind", token(firm, "priya"), form={"to": "Policy"})
+    assert code in (200, 303) and firm.records.read("Policy", ref.split("/")[1])

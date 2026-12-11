@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.26"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.27"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -73,6 +73,7 @@ CORE_CONTRACT = "1.26"  # 1.1: a decimal field (exact text) and a table field (a
 # 1.24: a gate's ``unsigned`` (its own outcomes decided without a signature: a decline, a send-back, a return; no passphrase, kept in the history with who and the comment)
 # 1.25: a type under another may hold back a move its own workflow makes (a lifecycle row by "workflow", in the edge's words, with from, to and its check or requires), and a decision whose move would be refused is refused before it is signed
 # 1.26: a ``[[link]]``'s ``same_owner`` (the picker and the link offer only records of the same owner, as before a link offered every record of its types) and ``refuse_states`` (states a record it points at may not be in); a widget's ``via`` and a check's ``linked.<Type>.<rel>`` (and a ``for_each``) also read the links made by hand
+# 1.27: a record type's ``change_kind_by`` (who changes a record's kind: a member named in one of its fields, or one holding a role), and a kind change keeps the record's comments, followers, history and links
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

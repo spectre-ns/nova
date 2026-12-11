@@ -133,6 +133,11 @@ answer that becomes a record, an engine calling the API.
     followers = ["owner", "reviewer"]   # member fields: the people in them follow its records without asking
                                   #   (nova/following.py): a move, a comment or a change by someone else sends each
                                   #   one notice, counting repeats, naming the record by its key and never the values
+    change_kind_by = { fields = ["keeper"], roles = ["admin"] }   # only a member named in one of these member fields
+                                  #   (as the record stands) or holding one of these roles changes a record's kind
+                                  #   (``Hub.change_kind``, to another kind of its family with the same lifecycle,
+                                  #   while no run is open on it); a type that says nothing leaves it to whoever writes
+                                  #   it. A type under it keeps the rule
     [keep]                        # an agent's answer is kept as a record of this type (nova/keep.py): the markdown
     text = "body"                 #   or text field the answer goes in, and the text an agent is given framed,
     title = "title"               #   the string field its first heading names, and (optional) the member field
@@ -569,6 +574,7 @@ class RecordType:
     consent: dict | None = None  # {"kind", "date", "source", "withdrawn": paths, "lasts": {kind: "2y" or ""}}
     contact: dict = field(default_factory=dict)  # {channel or "*": path}: where a message to a record of it goes
     followers: list[str] = field(default_factory=list)  # paths of the member fields whose people follow its records
+    change_kind_by: dict | None = None  # {"fields": paths, "roles": role ids}: who changes a record's kind (``Hub.change_kind``)
     keep: dict | None = None  # {"text", "title", "by": paths}: an agent's answer is kept as one (_check_keep)
     booking: dict = field(default_factory=dict)  # a Booking type's [booking]: see _check_booking
     workflow: dict | None = None  # {"id", "when", "again", "from"}: the workflow a new record of it starts, about it
@@ -728,7 +734,7 @@ KEYS = {
          "field", "lifecycle", "summary", "signature", "abstract", "extends", "base", "title", "short_title", "screen", "parent",
          "part_of", "owner", "hidden", "slug", "link", "links", "key",
          "navigator", "layout", "standard", "consent", "booking", "workflow", "unique", "number", "reverses", "covers",
-         "package", "period", "closing", "check", "contact", "followers", "keep", "adds", "adds_when", "members", "access", "also"},
+         "package", "period", "closing", "check", "contact", "followers", "change_kind_by", "keep", "adds", "adds_when", "members", "access", "also"},
     "field": {"name", "path", "type", "label", "required", "help", "target", "rel", "choices", "choices_from", "labels",
               "tones", "max_length", "min",
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "data_class", "pin",
@@ -1743,6 +1749,8 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         problems += _check_contact(rt, doc["contact"])
     if doc.get("followers") is not None:
         problems += _check_followers(rt, doc["followers"])
+    if doc.get("change_kind_by") is not None:
+        problems += _check_change_kind_by(rt, doc["change_kind_by"])
     adds = doc.get("adds")
     if adds is not None and not (isinstance(adds, list) and all(isinstance(x, str) and x for x in adds)):
         problems.append('adds: a list of record type ids, as in adds = ["Page", "Procedure"]: the kinds its page offers '
@@ -2738,6 +2746,25 @@ def _check_followers(rt: RecordType, names) -> list[str]:
             paths.append(f["path"])
     if not out:
         rt.followers = paths
+    return out
+
+
+def _check_change_kind_by(rt: RecordType, raw) -> list[str]:
+    """``change_kind_by``: who changes a record's kind, as a move's ``only_by`` says who makes it: ``fields`` (member
+    fields of the record, whoever they name) and ``roles`` (role ids), at least one. Sets ``rt.change_kind_by`` (the
+    fields as paths)."""
+    if not _change_by_shape(raw):
+        return ['change_kind_by: a table of who may change a record\'s kind: { fields = ["keeper"], roles = '
+                '["admin"] } (fields: member fields of the record, whoever they name; roles: role ids)']
+    out, paths = [], []
+    for name in raw.get("fields") or []:
+        f, why = _one_field(rt, name, "a member field of one value", ("member",), "change_kind_by")
+        if why:
+            out.append(why)
+        elif f["path"] not in paths:
+            paths.append(f["path"])
+    if not out:
+        rt.change_kind_by = {"fields": paths, "roles": list(raw.get("roles") or [])}
     return out
 
 
