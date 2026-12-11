@@ -177,3 +177,89 @@ def test_a_decision_is_never_offered_to_an_agent_and_a_task_only_when_its_step_a
     # a task that is for people only is not offered either, though the agent holds its role
     work = yard.workflow("yard-job")[0].step("work")
     assert work.role in agent["roles"] and not work.agents_may and not yard.engine.agents_could(work)
+
+
+def test_the_approver_is_told_when_a_change_lets_agents_take_a_task(yard):
+    """The approver's impact notes say which work agents may now take: a task made open to agents, not a decision."""
+    source = json.loads(yard.workflow("yard-job")[1]["source"])
+    step = next(s for st in source["state"] for s in st.get("work", []) if s["id"] == "work")
+    assert step["persons_only"] is True
+    step["persons_only"] = False
+    out = yard.propose_workflow(M(yard, "una"), json.dumps(source), "let agents do the work")
+    notes = yard.agent_impact("yard-job", out["version"])
+    assert any("may now" in n and "Do the work" in n for n in notes)
+
+
+def test_the_engine_refuses_a_signature_from_an_agent_and_the_agent_is_told_in_words(yard):
+    _workflow(yard, CHECK)
+    mel, agent = M(yard, "mel"), M(yard, "yard-agent")
+    run = yard.engine.start(mel, "yard-check", record=_job(yard), inputs={"kind": "routine"})
+    iid = yard.db.items.find_one({"run_id": run["id"], "step_id": "check"})["id"]
+    item = yard.engine.item(iid)
+    r, wf, step = yard.engine.step_of(item)
+    with pytest.raises(Denied):
+        yard.engine._finish(agent, item, r, step, {"outcome": "ok", "comment": ""}, action="gate.decided",
+                            signed={"meaning": "I confirm the check", "signer": agent["id"]})
+    with pytest.raises(Denied, match="only a person may decide this"):
+        yard.engine.decide(agent, iid, "ok", "")
+    assert not [e for e in yard.track.list(run_id=run["id"]) if e["action"] == "gate.decided"]
+    assert "propose_decision" not in {t["name"] for t in __import__("nova.mcp", fromlist=["x"])._core_tools(agent)}
+
+
+CODE = {"id": "berth-total", "title": "Add up berth fees", "runtime": "python",
+        "code": ["def run(input):", "    return {'total': input['a'] + input['b']}"],
+        "input": [{"name": "a", "type": "number", "required": True}, {"name": "b", "type": "number", "required": True}],
+        "output": [{"name": "total", "type": "number", "required": True}]}
+EXTENDING = {**PROMPT, "id": "estimate-notice", "title": "Estimate notice", "extends": "job-estimate"}
+
+
+def test_only_prompt_blocks_are_listed_and_one_that_extends_a_skill_is_that_skill(yard):
+    _approved(yard, "block", PROMPT)
+    _approved(yard, "block", CODE)
+    _approved(yard, "block", EXTENDING)
+    choices = yard.skill_choices()
+    assert "haul-notice" in choices                                  # a prompt block with its own capability
+    assert "berth-total" not in choices                              # code is an automation, no agent's
+    assert "estimate-notice" not in choices and "job-estimate" in choices   # it is the skill it extends
+
+
+def test_an_agent_may_not_propose_a_change_to_a_prompt_block_that_extends_a_skill_it_has(yard):
+    _approved(yard, "block", EXTENDING)
+    agent = M(yard, "yard-agent")                                     # its profile lists job-estimate
+    with pytest.raises(Denied, match="own profile"):
+        yard.propose_block(agent, json.dumps({**EXTENDING, "prompt": ["Draft something else."]}), "mine now")
+    # a block that extends a skill it does not have is another matter
+    other = json.dumps({**EXTENDING, "id": "letter-notice", "extends": "berth-letter"})
+    _approved(yard, "skill", LETTER)
+    assert yard.propose_block(agent, other, "a new one")["version"] == 1
+
+
+def test_saving_a_profile_keeps_a_skill_the_form_could_not_offer(yard):
+    """A browser-made skill since retired: the profile still lists it, the form no longer does, and saving
+    (here, lowering the risk) does not take it away."""
+    _approved(yard, "skill", LETTER)
+    una, finn = M(yard, "una"), M(yard, "finn")
+    prop = yard.propose_agent_profile(una, "yard-agent", {"max_risk": "medium", "skills": ["job-estimate", "berth-letter"]})
+    yard.approve_agent_profile(finn, "yard-agent", prop["version"])
+    yard.retire(una, "skill", "berth-letter", "no longer used")
+    yard.approve_retirement(finn, "skill", "berth-letter")
+    assert "berth-letter" not in yard.skill_choices()
+    page = _app(yard, "una")("GET", "/team/yard-agent")[1]
+    assert 'value="berth-letter"' not in page
+    _app(yard, "una")("POST", "/team/yard-agent/profile", {"model": "standin", "max_risk": "low", "skills": ["job-estimate"]})
+    prof = M(yard, "yard-agent")["profile"]
+    assert prof["max_risk"] == "low" and prof["skills"] == ["job-estimate", "berth-letter"]
+
+
+def test_when_not_by_leaves_nobody_the_owners_are_told_the_work_has_no_one(yard):
+    _workflow(yard, {**ESTIMATE, "trigger": {"starters": ["yard-lead", "shipwright"]}})
+    una, agent = M(yard, "una"), M(yard, "yard-agent")
+    run = yard.engine.start(una, "yard-estimate", record=_job(yard))
+    iid = yard.db.items.find_one({"run_id": run["id"], "step_id": "estimate"})["id"]
+    for who in ("bo", "finn"):                                        # only una is on duty, and she started it
+        yard.db.members.set(who, {"status": "disabled"})
+    yard.engine.claim(agent, iid)
+    yard.engine.release(agent, iid, "unsure", escalate=True)
+    told = [i for i in yard.db.items.find({"run_id": run["id"], "kind": "notice"}) if "Nobody is left" in i["title"]]
+    assert told and "Estimate it" in told[0]["title"]
+    assert any(i["assignee"] == "una" for i in told)                  # the policy owner on duty is told by name

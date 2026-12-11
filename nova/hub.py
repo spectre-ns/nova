@@ -4632,15 +4632,19 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def skill_choices(self) -> dict[str, str]:
         """``{id: title}`` of everything an agent's profile may list: every skill the organization runs now (a module's,
-        or one made in the browser, at its active version) and every prompt block with an active version. The one list
-        the agent page, the workflow editor and the step details read."""
+        or one made in the browser, at its active version) and every prompt block with an active version. A python or
+        external block is an automation, no agent's, and a prompt block that extends a skill is that skill (an agent
+        has it by listing the skill), so neither is listed. The one list the agent page, the workflow editor and the
+        step details read."""
         out = {sid: sk.title for sid, sk in self.skills_now().items()}
         for b in self.blocks():
-            if b["row"].get("version") is not None and b["block"].id not in out:
-                out[b["block"].id] = b["block"].title
+            blk = b["block"]
+            if (b["row"].get("version") is not None and blk.runtime == "prompt" and not blk.extends
+                    and blk.id not in out):
+                out[blk.id] = blk.title
         return out
 
-    def _check_profile(self, profile: dict, mid: str | None = None) -> dict:
+    def _check_profile(self, profile: dict, mid: str | None = None, held: frozenset = frozenset()) -> dict:
         """A profile as it is kept, checked. For an agent (``mid``), each model it names off the premises is one
         the organization's pack lists for that agent: no profile puts an agent's work where the organization has not said
         it may go."""
@@ -4683,7 +4687,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         out["skills"] = list(dict.fromkeys(skills))
         prompts = set(self.db.block_versions.distinct("block_id", {"status": "active"}))
         known = set(self.pack.all_skills()) | set(self.skills_now()) if self.pack else set()  # modules' skills too
-        unknown = [x for x in out["skills"] if self.pack and x not in known and x not in prompts]
+        # a skill the agent already has stays (one since retired, or a block with no active version): the form could not
+        # offer it, and saving the profile does not take it away; only unticking it does
+        unknown = [x for x in out["skills"] if self.pack and x not in known and x not in prompts and x not in held]
         if unknown:
             raise Invalid(f"there is no skill or prompt block {', '.join(unknown)}")
         # a document is read on the premises: the models that see or read one are here, and an agent answered off
@@ -4778,8 +4784,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if extra:
             raise Invalid(f"an agent's profile holds {', '.join(self.PROFILE_KEYS)}, not {', '.join(extra)}")
         now = {"max_risk": "low", "skills": [], **target["profile"]}
-        profile = self._check_profile({**now, **{k: v for k, v in changes.items() if v is not None}}, mid)
-        current = self._check_profile(now)
+        profile = self._check_profile({**now, **{k: v for k, v in changes.items() if v is not None}}, mid,
+                                      frozenset(now["skills"]))
+        current = self._check_profile(now, None, frozenset(now["skills"]))
         if profile == current:
             raise Invalid("that is the profile in force: there is nothing to propose")
         reduction = self.profile_reduction(profile, current)
@@ -4850,7 +4857,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if base and row["based_on"] != base["version"]:
             raise Invalid(f"version {base['version']} came into force after this was proposed: propose it again")
         try:
-            profile = self._check_profile(row["profile"], mid)
+            profile = self._check_profile(row["profile"], mid,
+                                          frozenset((base or {}).get("profile", {}).get("skills", [])))
         except Invalid as exc:
             raise Invalid(f"this profile no longer checks: {exc}") from None
         digest = hashlib.sha256(row["source"].encode()).hexdigest()
@@ -9399,7 +9407,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         approval is not passed over this way: it would be left behind."""
         if kind in ("skill", "block") and actor.get("kind") == "agent":
             mine = (self.db.members.get(actor["id"]) or actor).get("profile", {}).get("skills", [])
-            if did in mine:  # what an agent is told to do is not its own to rewrite: a person proposes it
+            try:  # a prompt block is also what its profile lists when it extends a skill the agent has
+                extends = remarks.raw(source).get("extends") if kind == "block" else None
+            except remarks.TextError:
+                extends = None
+            if did in mine or (extends and extends in mine):  # what an agent is told to do is not its own to rewrite
                 raise Denied(f"{actor.get('name') or actor['id']} takes the {kind} {did!r} on its own profile, so it "
                              f"does not propose a change to it: a person does, and another policy owner approves it")
         row = self._active_row(kind, did)

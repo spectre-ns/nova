@@ -434,15 +434,6 @@ def test_a_start_guard_refuses_a_start_in_its_own_words_before_anything_is_writt
     assert len(runs()) == 1
 
 
-def test_agent_impact_is_shown_to_the_approver(hub):
-    src = edited(hub.workflow("clinic-prescription-renewal")[1]["source"], lambda d: next(
-        t for t in tables(d) if t.get("signer") == "person"
-    ).update(signer="any", agent_criteria="prepare.due_for_visit == false", skill="clinic-renewal-prep"))
-    out = hub.propose_workflow(M(hub, "jo"), src, "let agents renew routine meds")
-    notes = hub.agent_impact("clinic-prescription-renewal", out["version"])
-    assert any("may now" in n for n in notes)
-
-
 # --------------------------------------------------------------------------------------- audit causality
 def test_every_action_links_to_its_cause(worked):
     hub = worked
@@ -7434,28 +7425,6 @@ def test_a_type_that_is_not_a_fhir_resource_offers_no_fhir_format(quality):
     assert odt.body[:2] == b"PK"
 
 
-def test_an_agents_proposed_decision_waits_for_its_sponsor_whatever_the_risk(hub):
-    """``decide(..., propose=True)`` (the MCP propose_decision tool): an agent's decision is held for its sponsor to
-    approve and sign, even on a low-risk gate it could decide alone."""
-    agent = M(hub, "intake-agent")
-    src = ('id = "propose-check"\ntitle = "Propose check"\nrecord = "Patient"\n[trigger]\nstarters = ["clinic-intake-coordinator"]\n'
-           '[[input]]\nname = "kind"\ntype = "string"\nrequired = true\n[start]\nto = "checking"\n'
-           '[[edge]]\nid = "ok"\nfrom = "checking"\nto = "checked"\n'
-           '[[edge]]\nid = "not-ok"\nfrom = "checking"\nto = "checked"\n[[state]]\nid = "checked"\n'
-           '[[state]]\nid = "checking"\n[[state.work]]\nid = "check"\ntitle = "Check"\n'
-           f'kind = "gate"\nrole = "{agent["roles"][0]}"\nsigner = "any"\nagent_criteria = "input.kind == \'routine\'"\n'
-           f'skill = "{agent["profile"]["skills"][0]}"\nrisk = "low"\n'
-           'meaning = "I confirm the check"\ncontext = ["input.kind"]\n')
-    p = hub.propose_workflow(M(hub, "jo"), src, "a check")
-    hub.approve_workflow(M(hub, "rana"), "propose-check", p["version"])
-    run = hub.engine.start(M(hub, "jo"), "propose-check", record=_patient(hub), inputs={"kind": "routine"})
-    iid = item_for(hub, run, "check")
-    hub.engine.decide(agent, iid, "ok", "", seen=hub.engine.shown_digest(agent, iid), propose=True)
-    assert hub.engine.item(iid)["status"] == "held"
-    hold = hub.db.items.find_one({"run_id": run["id"], "kind": "hold"})
-    assert hold["assignee"] == agent["sponsor"] and "(high risk)" not in hold["title"]
-
-
 # ------------------------------------------------------------------------------------------- consent (CASL)
 def test_a_commercial_message_goes_only_with_consent_that_holds_checked_when_queued_and_when_delivered(monkeypatch):
     """Canada's anti-spam law: a commercial message goes only to someone whose consent is recorded: express (until
@@ -7823,75 +7792,6 @@ def test_an_emergency_access_from_the_chart_is_never_told_to_whom_the_directive_
     assert seen and all("sertraline" not in json.dumps(e["data"]) for e in seen)
     assert "sertraline" in json.dumps(Viewer(hub, M(hub, "rana")).events(
         hub.db.events.find({"action": "record.viewed", "actor": "noor"})))  # the privacy officer reviews it
-# ------------------------------------------------------------------------------------------- agents never sign
-def _agent_check(hub, risk="low"):
-    """A gate an agent may decide on its own (signer any, within criteria), about a patient record."""
-    agent = M(hub, "intake-agent")
-    src = ('id = "agent-check"\ntitle = "Agent check"\nrecord = "Patient"\n[trigger]\nstarters = ["clinic-intake-coordinator"]\n'
-           '[[input]]\nname = "kind"\ntype = "string"\nrequired = true\n[start]\nto = "checking"\n'
-           '[[edge]]\nid = "ok"\nfrom = "checking"\nto = "checked"\n'
-           '[[edge]]\nid = "not-ok"\nfrom = "checking"\nto = "checked"\n[[state]]\nid = "checked"\n'
-           '[[state]]\nid = "checking"\n[[state.work]]\nid = "check"\ntitle = "Check"\n'
-           f'kind = "gate"\nrole = "{agent["roles"][0]}"\nsigner = "any"\nagent_criteria = "input.kind == \'routine\'"\n'
-           f'skill = "{agent["profile"]["skills"][0]}"\nrisk = "{risk}"\n'
-           'meaning = "I confirm the check"\ncontext = ["input.kind"]\n')
-    p = hub.propose_workflow(M(hub, "jo"), src, "a check")
-    hub.approve_workflow(M(hub, "rana"), "agent-check", p["version"])
-    pat = hub.records.search("Patient")[0]
-    run = hub.engine.start(M(hub, "jo"), "agent-check", record=f"Patient/{pat['id']}", inputs={"kind": "routine"})
-    return agent, run, f"Patient/{pat['id']}"
-
-
-def test_an_agents_routine_decision_is_its_attestation_never_a_signature(hub):
-    """Agents never sign. Where the workflow lets an agent decide (a low-risk gate within its criteria), the decision
-    is the agent's attested action: on the track with what it decided and over what, but with no signature, and it
-    is never listed among the record's signatures. This holds for every caller (the REST decide, the agent runner),
-    because the engine decides it."""
-    agent, run, ref = _agent_check(hub)
-    iid = item_for(hub, run, "check")
-    hub.engine.decide(agent, iid, "ok", "routine", seen=hub.engine.shown_digest(agent, iid))
-    ev = [e for e in hub.track.list(run_id=run["id"]) if e["action"] == "gate.decided"][-1]
-    assert ev["actor"] == agent["id"] and not ev["signature"] and "signed" not in ev["data"]
-    att = ev["data"]["attested"]
-    assert att["agent"] == agent["id"] and att["kind"] == "agent attestation" and att["meaning"] == "I confirm the check"
-    assert att["record"] == ref and att["record_sha256"]
-    assert hub.engine.run(run["id"])["steps"]["check"]["state"] == "done"
-    assert not [s for s in hub.signatures(M(hub, "rana"), ref) if s["by"] == agent["id"]]
-    assert hub.track.verify()["ok"]
-
-
-def test_the_engine_refuses_a_signature_from_an_agent_whatever_the_caller_passes(hub):
-    agent, run, ref = _agent_check(hub)
-    iid = item_for(hub, run, "check")
-    item = hub.engine.item(iid)
-    r, wf, step = hub.engine.step_of(item)
-    with pytest.raises(Denied):
-        hub.engine._finish(agent, item, r, step, {"outcome": "ok", "comment": ""}, action="gate.decided",
-                           signed={"meaning": "I confirm the check", "signer": agent["id"]})
-    assert not [e for e in hub.track.list(run_id=run["id"]) if e["action"] == "gate.decided"]
-
-
-def test_a_proposed_agent_decision_is_signed_only_by_the_person_who_approves_it(hub):
-    """An agent's proposal (MCP, or a high-risk gate) waits for its sponsor; the sponsor's approval is their own
-    signature on the decision and the record. The agent's applied decision stays an attestation."""
-    agent, run, ref = _agent_check(hub)
-    iid = item_for(hub, run, "check")
-    hub.engine.decide(agent, iid, "ok", "", seen=hub.engine.shown_digest(agent, iid), propose=True)
-    hold = hub.db.items.find_one({"run_id": run["id"], "kind": "hold"})
-    assert not [e for e in hub.track.list(run_id=run["id"]) if e.get("signature")]  # proposing signs nothing
-    sponsor = M(hub, hold["assignee"])
-    hub.engine.decide(sponsor, hold["id"], "approve", "fine", seen=hub.engine.shown_digest(sponsor, hold["id"]))
-    evs = hub.track.list(run_id=run["id"])
-    signed = [e for e in evs if e.get("signature")]
-    assert [e["actor"] for e in signed] == [sponsor["id"]] and signed[0]["action"] == "hold.decided"
-    assert signed[0]["data"]["signed"]["record"] == ref and "Check" in signed[0]["data"]["signed"]["meaning"]
-    gate = [e for e in evs if e["action"] == "gate.decided"][-1]
-    assert gate["actor"] == agent["id"] and not gate["signature"] and gate["data"]["approved_by"] == sponsor["id"]
-    sigs = hub.signatures(M(hub, "rana"), ref)
-    assert [s["by"] for s in sigs] == [sponsor["id"]] and sigs[0]["outcome"] == "ok"
-    assert hub.track.verify()["ok"]
-
-
 # ------------------------------------------------------------------------------- search looks where you may read
 def test_a_search_matches_only_what_the_member_may_read_and_is_answered_by_the_database(hub, monkeypatch):
     """Searching by words, for a member who may not read some fields, asks the database for exactly the records whose

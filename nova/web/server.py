@@ -5628,8 +5628,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 hub.set_sponsor(me, mid, str(f.get("sponsor", "")))
             elif verb == "profile":
                 offered = hub.skill_choices()  # a skill the form did not list (retired, say) is not lost by saving
-                kept = [x for x in hub.member(mid)["profile"].get("skills", [])
-                        if x not in offered and hub.pack and x in hub.pack.all_skills()]
+                kept = [x for x in hub.member(mid)["profile"].get("skills", []) if x not in offered]
                 hub.propose_agent_profile(me, mid, {"model": str(f.get("model", "")),
                                                     "vision_model": str(f.get("vision_model", "")),
                                                     "reading_model": str(f.get("reading_model", "")),

@@ -4530,6 +4530,16 @@ class Engine:
                 return role, None
         if starter:
             return first, starter["id"]
+        roles = [r for r in dict.fromkeys((first, item["role"], self.hub.organization.get("escalation_role"))) if r]
+        if step.not_by and any(m and m["kind"] == "person" and m["status"] == "active"
+                               and (not about or not kept_by_reach(self.hub, m, about))
+                               for r in roles for m in (self.hub.member(x) for x in self._holders(r))):
+            # people hold the role, and every one of them is kept off the work by ``not_by``: nobody is left to take
+            # it. Say so to the policy owners, who may change who may do it, rather than let it wait unseen
+            self.alert(run, step, f"Nobody is left to take \u201c{step.title}\u201d: each person who holds "
+                                  f"{' or '.join(self.hub.role_name(r) for r in roles)} is kept off it by the "
+                                  f"step's rule on who may not do it ({item['id']})", cause=item["cause"],
+                       about=about, owners_too=True)
         return self.hub.organization.get("escalation_role") or first, None  # no person anywhere: the organization's problem
 
     def release_scope_work(self, mid: str, scope_ref: str, actor: dict, reason: str) -> list[str]:
@@ -5402,31 +5412,25 @@ class Engine:
         return now
 
     def decide(self, member: dict, item_id: str, outcome: str, comment: str = "", *, seen: str | None = None,
-               propose: bool = False, assign: dict | None = None, assign_required: bool = False) -> dict:
-        """Decide a gate (``_decide``). ``assign``: who does each piece of work the decision sets going. An agent's
-        decision refused is on the track (``_answer_refused``)."""
+               assign: dict | None = None, assign_required: bool = False) -> dict:
+        """Decide a gate (``_decide``). ``assign``: who does each piece of work the decision sets going. A decision
+        refused is on the track (``_answer_refused``): an agent's is, always, for a decision is people's alone."""
         from .hub import Invalid
         try:
             with self._picking(item_id, outcome, assign, assign_required, member):
-                return self._decide(member, item_id, outcome, comment, seen=seen, propose=propose)
+                return self._decide(member, item_id, outcome, comment, seen=seen)
         except Invalid as exc:
             self._answer_refused(member, item_id, exc, outcome)
             raise
 
-    def _decide(self, member: dict, item_id: str, outcome: str, comment: str = "", *, seen: str | None = None,
-                propose: bool = False) -> dict:
+    def _decide(self, member: dict, item_id: str, outcome: str, comment: str = "", *, seen: str | None = None) -> dict:
         """Decide a gate. A person's decision is an electronic signature with the step's meaning, by this signer, over
         the hash of what they were shown (``seen``: the hash the page showed them; refused if it no longer matches).
         An outcome the gate leaves unsigned (``unsigned``: a decline, a send-back) is no signature: it is recorded,
         by whom and with its comment (still needed when ``say_why`` names it), and nothing is signed or hashed.
 
-        Agents never sign, whichever way they call (the API, the agent runner, MCP): the engine itself makes an
-        agent's decision one of two things, and neither carries a signature.
-        - A *proposal*, when the step is high risk or ``propose`` is set (MCP always sets it): it waits, unapplied,
-          for its sponsor, whose approval is the person's signature.
-        - An *attestation*, for the routine decisions a workflow lets agents make (``signer = "any"`` within the
-          gate's ``agent_criteria``, at low or medium risk): the agent's own recorded action, with the same fields a
-          signature would cover, shown as "decided by <agent> (an agent)", never in a record's signatures."""
+        A decision is a person's alone: an agent is offered no gate (``eligibility``), whichever way it calls (the API,
+        the agent runner, MCP), and is refused one in words. Only a person's decision is made here."""
         from .hub import Invalid
         hub = self.hub
         with hub.db:
@@ -5465,17 +5469,12 @@ class Engine:
                 if rec is not None:
                     what.update(version=hub.record_version(run["record"]), record_sha256=hub._record_digest(rec),
                                 **hub._signed_extra(rec))
-            if member["kind"] != "person":
-                attested = {**what, "agent": member["id"], "kind": "agent attestation"}
-                if step.risk == "high" or propose:
-                    return self._hold(member, item, run, step, values, action="gate.decided", attested=attested)
-                return self._finish(member, item, run, step, values, action="gate.decided", attested=attested)
             return self._finish(member, item, run, step, values, action="gate.decided",
                                 signed={**what, "signer": member["id"]} if signs else None)
 
     # ------------------------------------------------------------------ high risk: held for the sponsor
-    def _hold(self, agent, item, run, step, values, *, action, attested=None) -> dict:
-        """An agent's high-risk answer (or its proposed decision) waits, unapplied, until its sponsor approves it."""
+    def _hold(self, agent, item, run, step, values, *, action) -> dict:
+        """An agent's high-risk answer waits, unapplied, until its sponsor approves it."""
         hub = self.hub
         hub.db.items.set(item["id"], {"status": "held", "claimed_by": agent["id"], "output": values,
                                       "updated_at": utcnow()})
@@ -5485,7 +5484,7 @@ class Engine:
         hub.db.items.insert(_item_doc(
             hub, id=hold_id, run_id=run["id"], step_id=step.id, kind="hold",
             title=f"Approve {agent['name']}'s '{step.title}'" + (" (high risk)" if step.risk == "high" else ""), role=None, assignee=agent["sponsor"],
-            persons_only=1, status="open", output={"holds": item["id"], "action": action, "attested": attested}, cause=seq))
+            persons_only=1, status="open", output={"holds": item["id"], "action": action}, cause=seq))
         sp = hub.db.members.find_one({"_id": agent["sponsor"]}, fields=["status"])
         if not sp or sp["status"] != "active":
             self._pass_on(self.item(hold_id), agent, "the agent's sponsor is not active")
@@ -5502,23 +5501,11 @@ class Engine:
         agent = hub.member(held["claimed_by"])
         if outcome == "approve" and agent["status"] != "active":
             raise Invalid(f"{agent['name']} has been switched off since; reject its work instead")
-        attested = hold["output"].get("attested")
         meaning = f"I approve {agent['name']}'s work on '{step.title}'" if outcome == "approve" else ""
         signed = None
         if outcome == "approve":
             signed = {"run": run["id"], "step": step.id, "outcome": outcome, "meaning": meaning,
                       "item": held["id"], "signer": member["id"], "shown_sha256": shown}
-            if attested:  # approving an agent's proposed decision: the person signs that decision, on the record
-                signed["meaning"] = (f"I approve {agent['name']}'s decision on '{step.title}': "
-                                     f"{attested.get('meaning') or attested.get('outcome')}")
-                signed["decision"] = attested.get("outcome")
-                ref = attested.get("record")
-                if not step.signs(attested.get("outcome")):  # a decline is no signature on the record it is about
-                    ref = None
-                rec = hub.records.read(*ref.split("/", 1)) if ref and "/" in ref else None
-                if rec is not None:
-                    signed.update(record=ref, version=hub.record_version(ref), record_sha256=hub._record_digest(rec),
-                                  **hub._signed_extra(rec))
         seq = hub.track.append(member, "hold.decided", f"item:{hold['id']}", run_id=run["id"], cause=hold["cause"],
                                data={"step": step.id, "outcome": outcome, "comment": comment or "", "agent": agent["id"]},
                                signed=signed)
@@ -5526,7 +5513,7 @@ class Engine:
                                       "output": {**hold["output"], "decided": outcome}, "updated_at": utcnow()})
         if outcome == "approve":
             self._finish(agent, held, run, step, held["output"], action=hold["output"]["action"],
-                         attested=attested, cause=seq, approved_by=member["id"], signature=seq)
+                         cause=seq, approved_by=member["id"], signature=seq)
         else:  # back to people, with the sponsor's reason
             role, assignee = self._to_people(held)
             hub.db.items.set(held["id"], {
@@ -5535,11 +5522,10 @@ class Engine:
                 "role": role, "assignee": assignee, "updated_at": utcnow()})
         return self.item(hold["id"])
 
-    def _finish(self, member, item, run, step, values, *, action, signed=None, attested=None, cause=None,
+    def _finish(self, member, item, run, step, values, *, action, signed=None, cause=None,
                 approved_by=None, signature=None) -> dict:
-        """Apply a step's answer. ``signed``: a person's signature on it. ``attested``: an agent's decision, recorded
-        as the agent's own attested action and never as a signature (``signature``: the event of the person who
-        signed their approval of it, if any). The engine refuses a signature by anyone but a person, whatever the
+        """Apply a step's answer. ``signed``: a person's signature on it (``signature``: the event of the person who
+        signed their approval of an agent's held answer, if any). The engine refuses a signature by anyone but a person, whatever the
         caller passes."""
         from .hub import Denied
         hub = self.hub
@@ -5554,8 +5540,7 @@ class Engine:
                                   outcome=values.get("outcome") or "done")
         if entry and item.get("parent_id"):  # a child closes back into the run's item: its history has the step
             hub.db.items.update({"_id": item["parent_id"]}, {"$push": {"history": entry}})
-        data = {"step": step.id, "output": values, **({"approved_by": approved_by} if approved_by else {}),
-                **({"attested": attested} if attested else {})}
+        data = {"step": step.id, "output": values, **({"approved_by": approved_by} if approved_by else {})}
         seq = hub.track.append(member, action, f"item:{item['id']}", run_id=run["id"], cause=cause or item["cause"],
                                data=data, signed=signed)
         # told it was late: it is done now, by whoever (an agent that reads outside words writes no notice: the workflow does)

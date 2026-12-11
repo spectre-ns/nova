@@ -111,9 +111,6 @@ class LocalClient:
     def complete(self, item_id, output):
         return self._call(self.hub.engine.complete, self._me(), item_id, output)
 
-    def decide(self, item_id, outcome, comment):
-        return self._call(self.hub.engine.decide, self._me(), item_id, outcome, comment)
-
     def release(self, item_id, note, escalate, draft=None):
         return self._call(self.hub.engine.release, self._me(), item_id, note, escalate=escalate, draft=draft)
 
@@ -190,9 +187,6 @@ class HttpClient:
 
     def complete(self, item_id, output):
         return self._req("POST", f"/api/items/{item_id}/complete", {"output": output})
-
-    def decide(self, item_id, outcome, comment):
-        return self._req("POST", f"/api/items/{item_id}/decide", {"outcome": outcome, "comment": comment})
 
     def release(self, item_id, note, escalate, draft=None):
         return self._req("POST", f"/api/items/{item_id}/release",
@@ -526,10 +520,7 @@ class AgentRunner:
             ans = out["answer"]
             thought.save("answered")  # while the item is still its own: once it is done, it is no one's to write
             try:
-                if ctx["step"]["kind"] == "gate":
-                    self.client.decide(iid, ans.get("outcome", ""), ans.get("comment", ""))
-                else:
-                    self.client.complete(iid, ans)
+                self.client.complete(iid, ans)
                 self.log(f"[{me['id']}] {ctx['step']['title']} ({ctx['run']['title']}): done. {out['reason']}")
                 return "done"
             except Rejected as exc:
