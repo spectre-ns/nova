@@ -81,7 +81,7 @@ def test_the_page_of_a_document_being_revised_shows_the_revision_in_force_with_t
     assert "In force:" in strip and 'class="loz' not in page.split('<div class="pagehead">', 1)[1].split('id="content"', 1)[0].split('class="wf-strip"', 1)[0]
     assert "Revision 1 (draft, not in force)" in page
     assert "Draft" not in re.search(r'<table class=.kv.>.*?</table>', page, re.S).group(0)
-    assert re.search(r"Effective from</th><td[^>]*>\d{4}-\d\d-\d\d", page)           # the date of the revision in force
+    assert re.search(r"Released on</th><td[^>]*>\d{4}-\d\d-\d\d", page)           # the date of the revision in force
     assert "Review by" in page
     assert f"/files/{first}" in page and f"/files/{draft}" not in page              # a reader is shown the released file
     assert "Gloves are now required" in page                                          # what the draft changes

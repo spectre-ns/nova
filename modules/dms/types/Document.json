@@ -79,15 +79,15 @@
     {
       "remark": "name: the core Page's keeper (this module's own ``owner`` before module 11): the one who writes its revisions",
       "name": "keeper",
-      "label": "Keeper",
+      "label": "Owner",
       "type": "member",
       "default": "me",
-      "help": "who writes its revisions: each revision is their work (whoever makes the document is its keeper to begin with)"
+      "help": "who writes its revisions: each revision is their work (whoever makes the document is its owner to begin with)"
     },
     {
       "remark": "by: the day its approval put this revision in force (dms-document's publish): never typed, as revision",
       "name": "effective",
-      "label": "Effective from",
+      "label": "Released on",
       "type": "date",
       "by": "workflow"
     },
@@ -263,11 +263,11 @@
     },
     {
       "name": "made_from_version",
-      "label": "Version it was made from",
+      "label": "Revision it was made from",
       "type": "number",
       "by": "workflow",
       "show": false,
-      "help": "the version of the document it was made from, as it stood then"
+      "help": "the revision of the document it was made from, as it stood then"
     },
     {
       "remark": [

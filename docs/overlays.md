@@ -758,7 +758,7 @@ outbox is how email gets out.
 ### Changing a record's kind: `change_kind_by`
 
 A person changes a record to another kind of its family (a story to a bug, a document to a policy) from the "..." menu in
-its header: Change kind. The record keeps its id and gets the new kind's key, and its old key still opens it (the dialog
+its header: Change type. The record keeps its id and gets the new kind's key, and its old key still opens it (the dialog
 says both). Its comments, followers, history (every earlier version, and the change itself as one line in it) and links,
 those made by hand to it and from it, go with it. Fields the new kind has no place for stay on the history.
 
@@ -1331,7 +1331,7 @@ Holds list and search still show it.
 | `let_go` | the package no longer governs: what is below follows its own workflows again |
 
 Adding, changing, moving in, moving out (of the package) are all writes below it, and are refused in words that name the package,
-its state and who holds it (the assignee of the open work of a run about it, else its keeper). While a package governs
+its state and who holds it (the assignee of the open work of a run about it, else its owner). While a package governs
 (any hold but `let_go`), the workflows of the records below it are suspended (none starts or is picked up), their own state is
 moved only by the package's run (never by hand), and a record with work open of its own does not move into it. When the
 package is let go each of them is picked up again where it stands; when it goes back to a state that governs (a revision of a
@@ -1745,7 +1745,7 @@ record by hand while it is in one of those states: a member named in one of the 
 and that they can comment instead. A write that moves the record is limited as much as any other: a person outside it still
 makes a move they may make, but changes nothing else with it (the move's own state, the fields its dialog asks, what it stamps
 and what its code writes are the move's). An agent's write outside a workflow's run is limited like a person's; a workflow's
-own step, Nova's own automation and an upgrade are not. A keeper field that says `"default": "me"` starts as whoever makes the
+own step, Nova's own automation and an upgrade are not. An owner field that says `"default": "me"` starts as whoever makes the
 record by hand, through any route (the form, the API, a tool), not only on the form. `obsolete = {states, on, by}` says a
 record in one of those states is out of use: its page says so ("Superseded on <the `on` date> by <the `by` record>"), and a
 download of its file is marked OBSOLETE (a PDF of up to 2000 pages is stamped on every page; any other download, a longer PDF

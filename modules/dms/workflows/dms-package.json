@@ -10,7 +10,7 @@
   "id": "dms-package",
   "title": "Release a document package",
   "summary": [
-    "A package of documents from drafting to released: its keeper prepares the documents and sends them for review, a document",
+    "A package of documents from drafting to released: its owner prepares the documents and sends them for review, a document",
     "controller who wrote none of them approves the lot (and signs) or returns it with the reason, and approving it releases",
     "every document in it at once."
   ],
@@ -95,7 +95,7 @@
           "escalate_to": "document-controller",
           "instructions": [
             "Read every document in the package: your signature covers each of them, as shown here. Approve them for release, or return",
-            "the package to its keeper with what to change (your comment is written on it as the reason). A return is not signed:",
+            "the package to its owner with what to change (your comment is written on it as the reason). A return is not signed:",
             "it is kept in the history, with your name and your comment."
           ]
         }
@@ -145,7 +145,7 @@
     {
       "remark": "to: the next pass is the next run's",
       "id": "return",
-      "label": "Return to the keeper",
+      "label": "Return to the owner",
       "from": "review",
       "to": "drafting",
       "do": [

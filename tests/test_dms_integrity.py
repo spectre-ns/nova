@@ -51,7 +51,7 @@ def test_a_document_in_a_released_template_offers_nothing_it_would_refuse_and_sa
     assert "Locked:" not in draft
     release(h, t["template"])
     page = _page(server, h, "sam", t["tech"])
-    for offered in ("?edit=1", "/attach", "Change kind", "data-office-new"):
+    for offered in ("?edit=1", "/attach", "Change type", "data-office-new"):
         assert offered not in page, offered
     assert page.count(f"Locked: part of the template {key}, which is released. Revise {key} to change it.") == 1
     assert f"Part of {key}" not in page   # the one banner, not two
