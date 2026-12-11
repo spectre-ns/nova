@@ -2271,6 +2271,90 @@ class RecordPages:
                     out.append(t)
         return out
 
+    def _merge_edit(self, me, ref: str, form: dict, changes: dict, before: dict, base) -> tuple[dict, dict]:
+        """An edit saved from an older version of the record than it is now: what only the other person changed
+        stays theirs, what only this person changed is saved, what both changed (to different values) must be chosen
+        (``_pick_<field>``: ``theirs`` or ``mine``). Returns the changes to save and what was found: ``conflicts``
+        (the fields to choose), ``theirs`` (fields only they changed), ``who``, ``at``, ``said`` and ``now``."""
+        now = str((before.get("meta") or {}).get("versionId", ""))
+        if not base or str(base) == now:
+            return changes, {}
+        rows = self.hub.record_history(me, ref)
+        old = next((r["data"] for r in rows if str(r["version"]) == str(base)), None)
+        if old is None:
+            return changes, {}  # the version it started from is unknown: the hub refuses it, as it always has
+        empty = lambda v: v in (None, "", [], {})
+        same = lambda a, b: a == b or (empty(a) and empty(b))
+        skip = ("resourceType", "id", "meta")
+        out, theirs, conflicts = {}, [], []
+        for k, v in changes.items():
+            theirs_moved = not same(before.get(k), old.get(k))
+            mine_moved = not same(v, old.get(k))
+            if not theirs_moved or same(before.get(k), v):
+                out[k] = v
+            elif not mine_moved:
+                theirs.append(k)
+            elif form.get(f"_pick_{k}") == "theirs":
+                theirs.append(k)
+            elif form.get(f"_pick_{k}") == "mine":
+                out[k] = v
+            else:
+                conflicts.append(k)
+        last = rows[0] if rows else {}
+        who = (self.hub.member(last["actor"]) or {}).get("name") if last.get("actor") and self.hub.db.members.exists(
+            {"_id": last["actor"]}) else None
+        who = who or "Someone"
+        rt = self.hub.record_type(ref.split("/", 1)[0])
+        label = lambda k: next((x["label"] for x in rt.fields if x["path"].split(".")[0] == k), k)
+        said = (f"{who} changed {', '.join(label(k).lower() for k in conflicts)} while you were editing it. "
+                f"Choose, for each, whose to keep, then save." if conflicts else "")
+        return out, {"conflicts": conflicts, "theirs": theirs, "who": who, "at": last.get("at"), "said": said,
+                     "now": now}
+
+    def _conflict_html(self, rt, rec: dict, shown: dict, kept: dict) -> str:
+        """The edit form's card for a record changed by someone else meanwhile: each field both changed, their value
+        beside this person's, to choose between, with who and when. Nothing is chosen until the person chooses."""
+        keys = (kept or {}).get("conflicts") or []
+        hidden = ""
+        for name in ("_base", "_cancel"):
+            if (kept or {}).get(name):
+                hidden += f'<input type="hidden" name="{name}" value="{e(str(kept[name]))}">'
+        if not keys:
+            return hidden
+        who, when = e(kept.get("who") or "Someone"), (self._at(kept["at"]) if kept.get("at") else "")
+        picks = kept.get("picks") or {}
+        rows = ""
+        for k in keys:
+            fields = [f for f in rt.fields if f["path"].split(".")[0] == k and f.get("show", True) is not False]
+            label = e(fields[0]["label"] if fields else k)
+            def side(who_, value, rec_):
+                cell = "".join(self._kv_row(f, rec_).replace("<th>", "<th class='vh'>") for f in fields)
+                on = " checked" if picks.get(k) == value else ""
+                return (f'<label class="conflict-side"><input type="radio" name="_pick_{e(k)}" value="{value}" required{on}> '
+                        f'<b>{who_}</b><table class="kv">{cell}</table></label>')
+            rows += (f'<fieldset class="conflict-field"><legend>{label}</legend><div class="row">'
+                     f'{side(who + "’s, " + when if when else who + "’s", "theirs", rec)}{side("Yours", "mine", shown)}'
+                     f'</div></fieldset>')
+        return (f'{hidden}<section class="card conflict"><h3>Someone else changed this</h3>'
+                f'<p>{who} saved a change{" on " + when if when else ""} while you were editing. Choose which to keep '
+                f'for each field below; what you changed that they did not is kept as well.</p>{rows}</section>')
+
+    def _cancel_to(self, req, url: str, kept: dict | None = None) -> str:
+        """Where Cancel returns to: the page the person opened the form from, on this site only; else the record."""
+        from . import prefix as prefixmod
+        got = (kept or {}).get("_cancel") or ""
+        if not got:
+            headers = req.get("headers") or {}
+            ref = urllib.parse.urlsplit(headers.get("referer", ""))
+            same = (not ref.scheme and not ref.netloc) or (ref.scheme in ("http", "https")
+                                                           and ref.netloc == headers.get("host", ""))
+            if same and ref.path.startswith("/"):
+                got = prefixmod.take_off(ref.path, prefixmod.taken(headers)) + (f"?{ref.query}" if ref.query else "")
+        if (not got.startswith("/") or got.startswith("//") or "\\" in got or "edit=1" in got
+                or got.split("?")[0].endswith("/edit")):
+            return url
+        return got
+
     def _typed(self, rt, form: dict, *, op: str | None = None, before: dict | None = None,
                only: list[str] | None = None) -> dict:
         """What a refused form had typed, in the record's shape (names, phones, addresses, lists), to fill the form
@@ -3192,17 +3276,23 @@ class RecordPages:
 
         if editing and not is_page:  # the form, where the page stood
             inputs = self._inputs(rt, shown, me, "edit", skip=(rt.part_of["field"],) if rt.part_of else ())
+            cancel = self._cancel_to(req, url, kept)
             body = (f'{refused}<form method="post" action="{url}/edit" class="card stack editing" id="edit">'
-                    f'<input type="hidden" name="_version" value="{ver}">{self._req_note(inputs)}{inputs}'
+                    f'<input type="hidden" name="_version" value="{ver}">'
+                    f'<input type="hidden" name="_cancel" value="{e(cancel)}">'
+                    f'{self._conflict_html(rt, rec, shown, kept or {})}{self._req_note(inputs)}{inputs}'
                     f'<div class="filters"><button class="primary">Save</button>'
-                    f'<a class="btn secondary" href="{url}">Cancel</a></div></form>')
-            return self.layout(req, title, body, crumbs=crumbs, subnav=nav, above=banner, actions=edit_btn,
+                    f'<a class="btn secondary" href="{e(cancel)}">Cancel</a></div></form>')
+            return self.layout(req, f"Editing {hub.key_of(ref) or title}", body, crumbs=crumbs, subnav=nav, above=banner, actions=edit_btn,
                                status="")
         lp = self.live_parts(req, rt, rec, ref, st, "details", may_write, locked) if is_page and not editing else {}
         body_rec = lp.get("rec", rec)  # a page being revised: the version in use, for who only reads
         if is_page and editing:
-            body = refused + self._page_body(req, rt, shown, graphs, prose, st, url, ver, edit_btn)
-            return self.layout(req, hub.short_title(rec), body, heading=False, crumbs=crumbs, subnav=nav, above=banner,
+            cancel = self._cancel_to(req, url, kept)
+            body = refused + self._page_body(req, rt, shown, graphs, prose, st, url, ver, edit_btn, cancel=cancel,
+                                             extra=f'<input type="hidden" name="_cancel" value="{e(cancel)}">'
+                                             + self._conflict_html(rt, rec, shown, kept or {}))
+            return self.layout(req, f"Editing {hub.key_of(ref) or hub.short_title(rec)}", body, heading=False, crumbs=crumbs, subnav=nav, above=banner,
                                status="")
 
         # the workflow strip, with the moves a person may make on it
@@ -3370,7 +3460,7 @@ class RecordPages:
             out.append(f'<section class="side-block side-panel">{"".join(html_)}</section>')
         return out
 
-    def _page_bar(self, rt, rec, st, prose, editing, url, edit_btn) -> str:
+    def _page_bar(self, rt, rec, st, prose, editing, url, edit_btn, cancel: str | None = None) -> str:
         """A type with ``layout = "page"``: the bar above its text holds what can be done: the page's sections, and
         Follow, Export and Edit; while it is edited in place, that it is being edited and Save and Cancel. What the
         page is (its fields, version, signatures) is in the Details tab, and its moves are on the workflow strip."""
@@ -3378,7 +3468,7 @@ class RecordPages:
         lc = rt.lifecycle
         if editing:
             meta = ['<span class="lozenge editing-flag">Editing</span>'] + ([self._state_loz(st, rt)] if lc else [])
-            controls = (f'<span class="grow"></span><a class="btn secondary" href="{url}">Cancel</a>'
+            controls = (f'<span class="grow"></span><a class="btn secondary" href="{e(cancel or url)}">Cancel</a>'
                         f'<button class="primary">Save</button>')
         else:
             meta = []
@@ -3391,17 +3481,18 @@ class RecordPages:
         return (f'<div class="page-bar">' + (f'<div class="page-meta">{"".join(meta)}</div>' if meta else "")
                 + f'<div class="page-controls">{controls}</div></div>')
 
-    def _page_body(self, req, rt, rec, graphs, prose, st, url, ver, edit_btn) -> str:
+    def _page_body(self, req, rt, rec, graphs, prose, st, url, ver, edit_btn, cancel: str | None = None,
+                   extra: str = "") -> str:
         """A page being edited: the page itself is its editor, where it stood, with Save and Cancel in the bar."""
         me = req["me"]
-        bar = self._page_bar(rt, rec, st, prose, True, url, edit_btn)
+        bar = self._page_bar(rt, rec, st, prose, True, url, edit_btn, cancel)
         fields = self._editable(rt)
         title_f = next((f for f in fields if f["name"] == "title"), None)
         texts = [f for f in fields if f["type"] == "markdown"]
         others = [f for f in fields if f is not title_f and f not in texts]
         need = any(f.get("required") and not schema.first(rec, f["path"]) for f in others)
         return (f'<form method="post" action="{url}/edit" class="page-edit" id="edit">'
-                f'<input type="hidden" name="_version" value="{ver}">{bar}{graphs}'
+                f'<input type="hidden" name="_version" value="{ver}">{extra}{bar}{graphs}'
                 + (f'<div class="page-title-field">{self._input(title_f, rec, me)}</div>' if title_f else "")
                 + (f'<details class="page-details"{" open" if need else ""}><summary>Page details</summary>'
                    f'<div class="page-details-grid">{"".join(self._input(f, rec, me) for f in others)}</div></details>'
@@ -3820,16 +3911,26 @@ class RecordPages:
         f = self.form(req)
         if verb == "edit":
             before = hub.read_record(me, ref)
+            base = f.get("_base") or f.get("_version") or None  # the version this form was opened from
+            found: dict = {}
             try:
                 changes = self._from_form(rt, f, partial=True, before=before, op="edit")
+                changes, found = self._merge_edit(me, ref, f, changes, before, base)
+                if found.get("conflicts"):
+                    raise Conflict(found["said"])
                 if changes:
-                    hub.update_record(me, ref, changes, expected_version=f.get("_version") or None)
+                    hub.update_record(me, ref, changes, expected_version=(found.get("now") or f.get("_version")) or None)
             except Invalid as exc:  # the form again, saying why, with everything typed kept
                 from .server import Rendered
                 typed = self._typed(rt, f, op="edit", before=before)
-                page = self.page_record({**req, "query": {"edit": "1"}}, rtype, rid, kept={"_typed": typed},
-                                        error=exc)
-                raise Rendered(422, page) from None
+                for k in found.get("theirs", []):  # what only the other person changed shows as they left it
+                    if k in before:
+                        typed[k] = before[k]
+                kept = {"_typed": typed, "_base": base, "_cancel": f.get("_cancel"), **{
+                    k: found[k] for k in ("conflicts", "who", "at") if found.get(k)}}
+                kept["picks"] = {k: f[f"_pick_{k}"] for k in found.get("conflicts", []) if f.get(f"_pick_{k}")}
+                page = self.page_record({**req, "query": {"edit": "1"}}, rtype, rid, kept=kept, error=exc)
+                raise Rendered(409 if found.get("conflicts") else 422, page) from None
             raise self._redirect(f"/records/{rtype}/{rid}")
         if verb == "move":
             return self._post_move(req, rt, ref, f)
