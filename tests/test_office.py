@@ -351,6 +351,44 @@ def test_a_working_copy_made_from_a_file_the_record_replaced_is_never_committed_
     assert w.db.get(fid)["working"] is None and _refused(w, ref)
 
 
+def test_a_working_copy_that_cannot_be_made_a_version_never_holds_a_move_back_and_is_said(wopi, monkeypatch):
+    """Seen: a late save left a working copy the record would not take, and every later move (an automation's edge too)
+    failed on it, in a record whose editor was read only: stuck for good. The copy is set aside and said, and the move goes on."""
+    from nova.hub import Invalid
+    w, hub, ref, blob = wopi
+    fid, token = _open(w, hub, ref, blob, "rana")
+    assert _call(w, "POST", fid, token, _odt("typed"), x_cool_wopi_isautosave="true")[0] == 200
+    assert w.db.get(fid)["working"]
+
+    def cannot(*a, **k):
+        raise Invalid("the record would not take it")
+    monkeypatch.setattr(w, "commit", cannot)
+    hub.update_record(M(hub, "rana"), ref, {"status": "review"})   # the move: commit_pending runs first, and fails
+    assert hub.records.read(*ref.split("/", 1))["status"] == "review"   # not held back
+    assert hub.db.events.count({"action": "office.save_refused", "subject": ref}) == 1
+    sess = w.db.get(fid)
+    assert sess["working"] is None and "the record would not take it" in sess["refused"]["why"]
+    monkeypatch.undo()
+    # a later move finds nothing to commit, and goes on
+    w.commit_pending(M(hub, "rana"), ref)
+    assert hub.db.events.count({"action": "office.save_refused", "subject": ref}) == 1
+
+
+def test_the_note_of_a_refused_save_outlives_the_transaction_it_was_made_in(wopi):
+    """An automation's edge moves the record inside its step's transaction; when that is rolled back, the note (the
+    session's `refused`, the track's office.save_refused, the copy set aside) must not go with it."""
+    w, hub, ref, blob = wopi
+    fid, token = _open(w, hub, ref, blob, "rana")
+    assert _call(w, "POST", fid, token, _odt("typed"), x_cool_wopi_isautosave="true")[0] == 200
+    with pytest.raises(RuntimeError):
+        with hub.db:
+            w._set_aside(M(hub, "rana"), w.db.get(fid), "the record would not take it")
+            raise RuntimeError("the step failed and was rolled back")
+    assert hub.db.events.count({"action": "office.save_refused", "subject": ref}) == 1
+    sess = w.db.get(fid)
+    assert sess["refused"]["why"] == "the record would not take it" and sess["working"] is None
+
+
 def test_a_document_closed_after_the_record_locked_is_said_not_kept_and_closing_still_succeeds(wopi):
     w, hub, ref, blob = wopi
     fid, token = _open(w, hub, ref, blob, "rana")

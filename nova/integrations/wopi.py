@@ -299,21 +299,20 @@ class Wopi:
 
     def commit_pending(self, member: dict, ref: str) -> None:
         """Before a record moves: each working copy an editor saved for it and nobody has made a version becomes one, as
-        the last person who edited it. A copy that cannot be committed stops the move, in words: the move would lock
-        the record on text the editor already holds."""
+        the last person who edited it. A copy that cannot be committed is set aside and said (``_set_aside``), never held
+        against the move: the person is told in words that their last changes were not kept."""
         for sess in self.db.find({"ref": ref, "working": {"$ne": None}, "in_force": {"$ne": True}}):  # the author's own
             if sess["working"] == sess["base"]:
                 continue
             try:
                 m = self.hub.member((sess.get("editors") or [member["id"]])[-1])
                 self.commit(m, sess, reason="before a move")
-            except Conflict as exc:  # built on a file the record has replaced since: set aside, said, and the move goes on
+            except HubError as exc:
+                # It cannot be a version (the file was replaced since, the editor may no longer write, the record would
+                # not take it): set aside and said, durably, and the move goes on. Holding the move for a copy only the
+                # editor could discard (and it is read only now) would stop the record for good.
                 self._set_aside(member, sess, str(exc))
                 continue
-            except HubError as exc:
-                self._lost(member, sess, str(exc))
-                raise Invalid("the document has saved changes that could not be made a version of it, so it is not moved "
-                              f"now ({exc}): save or discard them in the editor first") from None
             self.db.update({"_id": sess["_id"]}, {"$set": {"joined": []}})
 
     def refusal(self, member: dict, rec: dict, field: str, blob: str) -> str | None:
@@ -327,14 +326,20 @@ class Wopi:
             return None
         return str(lost.get("why") or "it could not be saved")
 
-    def _lost(self, member: dict, sess: dict, why: str, blob: str | None = None) -> None:
+    def _lost(self, member: dict, sess: dict, why: str, blob: str | None = None, *, set_aside: bool = False) -> None:
         """A save the record refused (it locked, or moved on, since) is not dropped silently: the session is flagged with
-        the file the editor sent, and the track says so, so the text can be found."""
+        the file the editor sent, and the track says so, so the text can be found. Written so that it outlives the
+        transaction it is noted in (a move that fails, an automation's step rolled back: ``Store.surviving``), or the
+        note would go with it. ``set_aside``: the working copy is no longer the session's."""
         keep = blob or sess.get("working")
-        try:
-            self.db.update({"_id": sess["_id"]}, {"$set": {"refused": {"blob": keep, "by": member["id"], "why": why,
-                                                                       "at": _iso(_now())}}})
+        sets = {"refused": {"blob": keep, "by": member["id"], "why": why, "at": _iso(_now())},
+                **({"working": None, "editors": []} if set_aside else {})}
+
+        def write():
+            self.db.update({"_id": sess["_id"]}, {"$set": sets})
             self.hub.track.append(member, "office.save_refused", sess["ref"], data={"blob": keep, "why": why})
+        try:
+            self.hub.db.surviving(write)
         except Exception:  # noqa: BLE001 - noting it never fails what was being done
             pass
 
@@ -481,9 +486,8 @@ class Wopi:
     def _set_aside(self, member: dict, sess: dict, why: str) -> None:
         """A working copy the record would not take: noted (``_lost``: the track, and the page's "not kept" words), kept as
         the session's ``refused`` file, and no longer the session's working copy, so a later move does not commit it over a
-        record that has moved on. The editor still holds the text."""
-        self._lost(member, sess, why)
-        self.db.update({"_id": sess["_id"]}, {"$set": {"working": None, "editors": []}})
+        record that has moved on, nor holds a move back. The editor still holds the text."""
+        self._lost(member, sess, why, set_aside=True)
 
     def _conflict(self, member: dict, sess: dict, body: bytes, why: str, *, kept: bool):
         """Refuse a save: 409 with ``COOLStatusCode`` 1010 (Collabora asks the user to overwrite or reload). The refusal is
