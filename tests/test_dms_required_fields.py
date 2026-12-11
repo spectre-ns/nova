@@ -232,6 +232,6 @@ def test_a_drafts_page_offers_fill_in_its_fields_and_names_the_fields_when_the_f
     tok = token(h, "sam")
     code, page = call(server, "GET", f"/records/{one}", tok)
     assert code == 200 and f"/start/dms-document-fill?record=Document%2F{one.split('/', 1)[1]}" in page
-    assert "Fields still to fill" in page and "Client (empty)" in page
+    assert "Fields still to fill" in page and "Client (still shows the template" in page
     code, page = call(server, "GET", f"/records/{none}", tok)
     assert code == 200 and "/start/dms-document-fill?" not in page and "Fields still to fill" not in page
