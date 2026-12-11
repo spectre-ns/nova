@@ -93,3 +93,52 @@ def test_a_groups_page_says_who_is_in_it_and_its_history_and_comments_are_the_re
     assert code == 200 and b"History" in hist
     code, _, noone = app.handle("GET", "/records/UserGroup/online-desk", _as("una"), b"")
     assert code == 200 and (b"Nobody is in this group yet" in noone or b"online-desk" in noone)
+
+
+# ------------------------------------------------------------------------------------------ the people page: groups, not roles
+def _post(app, mid, path, pairs):
+    import urllib.parse
+    return app.handle("POST", path, _as(mid), urllib.parse.urlencode(pairs).encode())
+
+
+def test_the_team_page_and_a_persons_page_say_groups_and_link_each_to_its_page(yard):  # noqa: F811
+    from nova.web.server import App
+    hub, _ = yard
+    app = App(hub, dev=True)
+    code, _, team = app.handle("GET", "/team", _as("una"), b"")
+    assert code == 200 and b"<th>Groups</th>" in team and b"<h2>Groups</h2>" in team and b"<th>Roles</th>" not in team
+    assert b'href="/records/UserGroup/yard-lead"' in team
+    code, _, page = app.handle("GET", "/team/bo", _as("mel"), b"")
+    assert code == 200 and b'<h2 id="groups">Groups</h2>' in page and b'href="/records/UserGroup/shipwright"' in page
+    assert b"Change groups" not in page                       # only whoever manages members changes them
+    code, _, page = app.handle("GET", "/team/bo", _as("una"), b"")
+    assert b"Change groups" in page and b"Groups Bo Zwicker is in" in page and b"Save groups" in page
+    assert b"Roles</h2>" not in page and b"Save roles" not in page
+
+
+def test_a_member_admin_changes_who_is_in_a_group_and_a_privileged_group_waits_for_a_second_policy_owner(yard):  # noqa: F811
+    from nova.web.server import App
+    hub, _ = yard
+    app = App(hub, dev=True)
+    code, _, _ = _post(app, "una", "/team/mel/roles", [("roles", "dock-office"), ("roles", "shipwright")])
+    assert code == 303 and sorted(M(hub, "mel")["roles"]) == ["dock-office", "shipwright"]    # an ordinary group: at once
+    assert {m["id"] for m in hub.group_members("shipwright")} == {"bo", "mel", "yard-agent"}
+    code, _, _ = _post(app, "una", "/team/mel/roles", [("roles", "dock-office"), ("roles", "yard-lead")])
+    assert code == 303 and "yard-lead" not in M(hub, "mel")["roles"]                          # it approves changes: waits
+    code, _, page = app.handle("GET", "/team/mel", _as("finn"), b"")
+    assert b"Waiting for a second policy owner" in page and b"Approve these groups" in page and b"wait for a second" in page
+    _post(app, "finn", "/team/mel/approve-roles", [])
+    assert "yard-lead" in M(hub, "mel")["roles"] and hub.is_policy_owner(M(hub, "mel"))
+
+
+def test_a_group_the_lists_make_privileged_waits_for_a_second_policy_owner_too(yard):  # noqa: F811
+    from nova.web.server import App
+    hub, _ = yard
+    app = App(hub, dev=True)
+    row = hub.propose_access(M(hub, "una"), ("organization",), {"member_admin": ["yard-lead", "dock-office"]})
+    hub.approve_policy(M(hub, "finn"), "access", "organization", row["version"])
+    assert "dock-office" in hub.privileged_roles()             # computed from the lists, not from the old grants
+    code, _, _ = _post(app, "una", "/team/bo/roles", [("roles", "shipwright"), ("roles", "dock-office")])
+    assert code == 303 and "dock-office" not in M(hub, "bo")["roles"] and hub.role_request("bo")
+    hub.approve_roles(M(hub, "finn"), "bo")
+    assert "dock-office" in M(hub, "bo")["roles"] and hub.can(M(hub, "bo"), "member_admin", "organization:main")
