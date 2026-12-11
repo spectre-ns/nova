@@ -195,6 +195,9 @@ def test_the_sidebar_is_a_rail_or_full_by_its_own_state_and_width_not_the_window
       resize(1500); look("1500"); B.click(); look("1500 collapsed"); resize(1000); look("1000 kept"); key("Enter"); look("1000 default");
       resize(1500); B.click(); B.click(); look("1500 default again");
       drag([100, 300, 60]); look("dragged narrow"); drag([119]); look("119"); drag([120]); look("120"); key("Home"); look("home");
+      key("Enter"); drag([300]); look("full at 300"); drag([200, 130, 100, 60]); look("down to the rail"); B.click(); look("button widens");
+      drag([130, 60]); look("rail again"); key("ArrowRight"); look("key widens to the kept");
+      drag([200, 150, 119]); look("rail by a different drag"); key("End"); look("end");
     """)
     rail, full = "Widen the sidebar", "Collapse the sidebar"
     assert got["start"] == [True, "56px", rail, "false", "56", None, None]              # the window's default at 1280
@@ -211,9 +214,15 @@ def test_the_sidebar_is_a_rail_or_full_by_its_own_state_and_width_not_the_window
     assert got["1500 default again"][:2] == [False, "240px"]
     # a drag: under the snap point (120) it is the rail while dragging and when it ends, past it the full look at that width
     assert got["drag 100"][:2] == [True, "56px"] and got["drag 300"][:2] == [False, "300px"] and got["drag 60"][:2] == [True, "56px"]
-    assert got["dragged narrow"][5:] == ["1", "300"]                                    # kept: the rail, and the full width for the way back
+    assert got["dragged narrow"][5:] == ["1", None]                                     # kept: the rail; the width before the drag (the default) stays
     assert got["119"][:2] == [True, "56px"] and got["120"][:2] == [False, "180px"]
     assert got["home"][:2] == [True, "56px"]
+    # a drag down to the rail passes through the least width (180): the way back is the width from before the drag, kept as well
+    assert got["full at 300"][:2] == [False, "300px"] and got["full at 300"][6] == "300"
+    assert got["down to the rail"][:2] == [True, "56px"] and got["down to the rail"][5:] == ["1", "300"]
+    assert got["button widens"][:2] == [False, "300px"] and got["button widens"][5:] == [None, "300"]
+    assert got["rail again"][:2] == [True, "56px"] and got["rail again"][6] == "300"
+    assert got["key widens to the kept"][:2] == [False, "300px"] and got["rail by a different drag"][6] == "300"
 
 
 def test_a_phone_gets_search_stacked_rows_and_boards_that_scroll_by_column():

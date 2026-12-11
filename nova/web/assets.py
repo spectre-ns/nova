@@ -7354,9 +7354,11 @@ COLS_JS = r"""
   function origin(h) { return h.parentNode.getBoundingClientRect().left; }
   handles.forEach((h) => {
     const c = h.dataset.col;
+    let before = 0;   // the width kept when the drag began: a sidebar dragged down to the rail goes through its least width on the way
     h.addEventListener("pointerdown", (ev) => {
       if (narrow.matches || (ev.button !== undefined && ev.button !== 0)) return;
       ev.preventDefault();
+      before = C.want[c];
       h.setPointerCapture(ev.pointerId);
       h.classList.add("dragging");
       document.documentElement.classList.add("col-resizing");
@@ -7371,6 +7373,7 @@ COLS_JS = r"""
       h.classList.remove("dragging");
       document.documentElement.classList.remove("col-resizing");
       if (h.hasPointerCapture(ev.pointerId)) h.releasePointerCapture(ev.pointerId);
+      if (c === "side" && C.hid.side) C.want.side = before;   // a drag that ends on the rail keeps the full width it began with
       C.put(c, C.want[c]);
       if (c === "side") C.hide("side", C.hid.side);
     };
