@@ -377,6 +377,7 @@ def act_notice_send(engine, run, step, params, actor):
         raise ValueError("a notice needs its words")
     wanted = params.get("to")
     wanted = [wanted] if not isinstance(wanted, (list, tuple)) else list(wanted)
+    wanted = [w for one in wanted for w in (one if isinstance(one, (list, tuple)) else [one])]  # a placeholder may be a list
     wanted = [str(w).strip() for w in wanted if str(w or "").strip()]
     if not wanted:
         raise ValueError("there is no one to tell")
