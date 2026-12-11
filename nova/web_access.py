@@ -678,7 +678,8 @@ def reads(s, sid: str) -> bool:
         return True
     if any(str(f.get("choices_from") or "").split(".")[0] == sid for f in s.fields):
         return True
-    d = {k: v for k, v in dataclasses.asdict(s).items() if k not in _STRUCTURE}
+    # (not ``dataclasses.asdict``: it would copy the hub a step finds its takers through)
+    d = {f.name: getattr(s, f.name) for f in dataclasses.fields(s) if f.name not in _STRUCTURE and f.name != "_resolve"}
     return _holds(json.dumps(d, default=str), sid)
 
 

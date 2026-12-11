@@ -4143,7 +4143,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
     def _draft_agent_work(self, source: str) -> list[str]:
         """``_agent_work`` of a workflow's text as it is edited (none while it cannot be read)."""
         try:
-            return sorted(self._agent_work(wfmod.parse(source)))
+            return sorted(self._agent_work(self.hub._with_takers(wfmod.parse(source))))
         except Exception:  # noqa: BLE001 - its problems are said by the check, not here
             return []
 
