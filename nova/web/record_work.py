@@ -226,7 +226,7 @@ class RecordWork:
         """What a record's work says, in the pieces the page places apart: ``head`` (the status line beside the
         title); ``open`` (the open work: what asks something of the member, in a section with the ``work`` anchor);
         ``act`` (on a record with a workflow strip, the open step the member may do: ``{"title", "about",
-        "buttons": [(the state it leads to or None, its button)]}``, which the strip carries); ``screen``
+        "buttons": [(the state it leads to or None, its button)], "leads": the states its ways lead to}``, which the strip carries); ``screen``
         (``Hub.transition_screen``, for the moves the workflow strip draws); ``quiet`` (the moves and cancels the
         member may not make, each with why, as list items); ``starts`` (the work that walks the record
         they may start, as buttons); ``ends`` (cancelling the work, as buttons); ``recap`` (what the latest move ran,
@@ -391,6 +391,8 @@ class RecordWork:
                                                 for b, why in shut)  # plain: the strip escapes it
                                 act = {"title": step.title,
                                        "about": " ".join(x for x in (w["about"], said) if x),
+                                       "leads": {self._outcome_state(wf, step, b["outcome"]) for b in w["buttons"]}
+                                       if own else set(),  # every state a way of the step leads to, offered or refused here
                                        "buttons": [(self._outcome_state(wf, step, b["outcome"]) if own else None,
                                                     self.work_button_html(b)) for b in w["buttons"]
                                                    if all(b is not x for x, _ in shut)]}
@@ -418,7 +420,10 @@ class RecordWork:
             if (ended := self._ended_stop(me, ref, rt, st)):  # its work ended at an outcome the status does not take
                 status[0] = stopped = ended[0]
                 stopped_at = ended[1]
+        reached = ({to for to, _ in act["buttons"] if to} | act.get("leads", set())) if act else set()  # the states the step's ways lead to
         for m in screen["may_not"]:  # a refusal that leads with what cannot be done is said as the dialog says it
+            if m["to"] in reached:  # the step's own way makes that move (its button, or its own refusal in the strip): this one would contradict it
+                continue
             quiet.append(f"<li>{e(m['why'])}</li>" if m["why"].startswith("Can't ")
                          else f"<li><b>{e(m['label'])}</b>: {e(m['why'])}</li>")
         moved_err = again.get("error") if not again.get("iid") else None
@@ -920,8 +925,7 @@ class RecordWork:
         if step_btns.get(None):  # ways to end the step that lead to no stage shown above
             or_ = '<span aria-hidden="true">Or</span>' if any(k for k in step_btns if k) else ""  # "Or" after the ones beside the stages
             extra += (f'<div class="wfs-act" role="group" aria-label="{e(act["title"])}"><span class="wfs-k">'
-                      f'<span class="visually-hidden">{e(act["title"])}: </span>{or_}'
-                      f'</span> <span class="wfs-do">{"".join(step_btns[None])}</span></div>')
+                      f'{or_}</span> <span class="wfs-do">{"".join(step_btns[None])}</span></div>')
         starts = f'<span class="wfs-starts" role="group" aria-label="Start work on it">{parts["starts"]}</span>' \
             if parts.get("starts") else ""
         view = f'<a class="btn subtle wfs-view" href="{url}/workflow" data-modal>View workflow</a>'

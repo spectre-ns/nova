@@ -20,7 +20,7 @@ name = "hold"
 [[field]]
 name = "status"
 type = "choice"
-choices = ["open", "shipped", "scrapped"]
+choices = ["open", "shipped", "scrapped", "returned"]
 [lifecycle]
 field = "status"
 initial = "open"
@@ -37,6 +37,11 @@ message = "it is held: release it first"
 from = ["open"]
 to = "scrapped"
 label = "Scrap"
+by = "workflow"
+[[lifecycle.transition]]
+from = ["open"]
+to = "returned"
+label = "Return"
 by = "workflow"
 '''
 
@@ -103,7 +108,10 @@ def test_a_way_on_is_offered_though_the_record_refuses_another_move_to_the_same_
     strip = _strip(hub, ref)
     for outcome in ("ship", "scrap"):
         assert f'href="/items/{iid}/answer?outcome={outcome}' in strip, outcome
-    assert "only its workflow moves" not in strip and "release it first" not in strip
+    assert "only its workflow moves it to" not in strip.replace("only its workflow moves it to returned", "")
+    assert "release it first" not in strip
+    # the quiet list drops a refusal whose state a shown button reaches (Ship, Scrap), and keeps the other (no button reaches Returned)
+    assert "only its workflow moves it to returned" in strip
 
 
 def test_a_way_on_whose_own_move_the_record_s_checks_refuse_is_left_out_and_the_strip_says_why(hub):
@@ -112,6 +120,6 @@ def test_a_way_on_whose_own_move_the_record_s_checks_refuse_is_left_out_and_the_
     assert f'href="/items/{iid}/answer?outcome=ship' not in strip   # shipping is refused by its check: not offered
     assert "Ship it: " in strip and "it is held: release it first." in strip   # the strip says why, as the move's checks do
     assert f'href="/items/{iid}/answer?outcome=scrap' in strip      # scrapping is not: still offered
-    assert "only its workflow moves" not in strip
+    assert "only its workflow moves it to scrapped" not in strip and "only its workflow moves it to shipped" not in strip
     hub.update_record(M(hub, "amara"), ref, {"hold": ""})
     assert f'href="/items/{iid}/answer?outcome=ship' in _strip(hub, ref)
