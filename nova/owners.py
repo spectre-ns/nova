@@ -325,11 +325,13 @@ class OwnersMixin:
             ctype, cid = c.split("/", 1)
             crt = self.record_type_for_reading(ctype)
             lc = crt.lifecycle if crt else None
+            bookkeeping = self.workflow_only_keys(crt)
             floor = ((manifest or {}).get(c) or {}).get("version", 0)
             prev = None
             for v in self.db.record_versions.find({"type": ctype, "id": cid}, sort=[("version", ASC)]):
                 d = v["data"]
-                strip = lambda x: {k: val for k, val in x.items() if k != "meta" and not (lc and k == lc["path"].split(".")[0])}  # noqa: E731
+                strip = lambda x: {k: val for k, val in x.items() if k != "meta" and k not in bookkeeping  # noqa: E731
+                                   and not (lc and k == lc["path"].split(".")[0])}
                 wrote = prev is None or strip(d) != strip(prev)
                 prev = d
                 if not wrote:

@@ -5891,6 +5891,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         got = self._released_at(ref, meaning)
         return got["at"] if got else None
 
+    @staticmethod
+    def workflow_only_keys(rt) -> set[str]:
+        """The top-level keys of the fields only a workflow writes (``by: "workflow"``: a dates, a number, who a package's
+        approval was given to): changing them is bookkeeping, not writing the record, so it makes no one its author."""
+        return {f["path"] for f in (rt.fields if rt else []) if f.get("by") == "workflow" and "." not in f["path"]}
+
     def revision_authors(self, ref: str, before: int | None = None) -> set[str]:
         """Who wrote what the record says now: whoever created it or changed a field other than its lifecycle state,
         since it was last in its lifecycle's ``in_use`` state (the approved revision others reviewed). Moving a
@@ -5904,6 +5910,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                             sort=[("version", ASC)])
         authors: set[str] = set()
         prev = None
+        bookkeeping = self.workflow_only_keys(rt)
         for r in rows:
             d = r["data"]
             state = schema.first(d, lc["path"]) if lc else None
@@ -5911,7 +5918,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 authors, prev = set(), d  # an approved revision: later edits start a new one
                 continue
             strip = (lambda x: {k: v for k, v in x.items() if not (lc and k == lc["path"].split(".")[0])
-                                and k not in ("meta", "revision")})
+                                and k not in ("meta", "revision") and k not in bookkeeping})
             if prev is None or strip(d) != strip(prev):
                 authors.update(self.writers_of(r))  # a version several people wrote together names them; a run's, whoever started it
             prev = d

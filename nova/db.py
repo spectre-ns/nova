@@ -127,7 +127,7 @@ SHAPES = {
     # records
     "records": ('"Type/id"', "type id key kn workflow number number_of subject scope scope_members scope_roles scope_closed data "
                              "version updated_at words search_parts ix"),
-    "record_versions": ('"Type/id@version"', "type id version data refs actor run_id at comment authors"),
+    "record_versions": ('"Type/id@version"', "type id version data refs actor run_id via at comment authors"),
     "links": ('"from_ref|rel|to_ref"', "from_ref rel to_ref hand"),
     "titles": ('"Type/id"', "type key"),                 # the title folded, for types with formatted text
     "mention_names": ('"Type/id|key"', "from_ref type key"),   # a title, key or identifier named by [[...]] in it

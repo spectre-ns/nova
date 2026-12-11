@@ -179,6 +179,7 @@
                 "checked": {},
                 "context": {},
                 "context_note": {},
+                "default_to": {},
                 "due": {},
                 "escalate_to": {},
                 "fields": {
