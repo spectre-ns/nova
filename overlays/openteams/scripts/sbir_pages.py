@@ -25,10 +25,10 @@ def _lb():
 
 # ---------------------------------------------------------------------------------------------------- the space
 SPACE_LINE = ("A folder for each month (December 2026) holds that month's SBIR work: Topics (the month's batch), Proposals (the "
-              "proposals picked from it) and Submissions (each proposal's package of documents, made from the proposal template). "
+              "proposals picked from it) and Submissions (each proposal's package of documents, made from the submission template). "
               "The space is private: only the SBIR roles see it, and what is in it.")
 TEMPLATES_SPACE_LINE = ("The templates the SBIR work is made from: the monthly summary template, the proposal document template and the "
-                        "proposal's package template. The space is private: only the SBIR roles see it, and what is in it.")
+                        "package's submission template. The space is private: only the SBIR roles see it, and what is in it.")
 MONTH_PARTS = (("topics", "Topics"), ("proposals", "Proposals"), ("submissions", "Submissions"))
 MONTHS = "sbir_months"   # the setting that remembers each month's folders: {period: {month, topics, proposals, submissions}}
 

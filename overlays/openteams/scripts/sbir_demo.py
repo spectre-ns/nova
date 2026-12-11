@@ -1,7 +1,7 @@
-"""The SBIR demo: the agencies, the two private SBIR document spaces (SBIR Submissions for each month's work, SBIR Templates with the two invented Word templates a batch's and a proposal's own file
+"""The SBIR demo: the agencies, the two private SBIR document spaces (SBIR Documents for each month's work, SBIR Templates with the two invented Word templates a batch's and a proposal's own file
 are made from, released by two different people), and the roles in a demo that holds none. It makes no company material: the
 analyst draws on the company's own controlled documents, which a person loads, and a fresh demo has none (the analyst says so).
-The private document space the settings name ("SBIR Submissions" by default; each month's folder, "December 2026", with its Topics, Proposals and Submissions, is made
+The private document space the settings name ("SBIR Documents" by default; each month's folder, "December 2026", with its Topics, Proposals and Submissions, is made
 when the month's batch is opened: the batch in Topics, the proposals picked from it in Proposals, each proposal's package in
 Submissions). No batch is made: the lead starts the month's (the monthly workflow), and it runs as a real month does,
 collected from the stand-in. Made only where the organization says ``stand_in = true`` in ``[organization.sbir]`` (nothing
@@ -36,7 +36,7 @@ def _grant(hub, role: str, people: list[dict]) -> None:
 
 def ensure_document_space(hub, maker: dict, which: str = "space") -> str:
     """One of the organization's SBIR document spaces, found or made by ``maker`` (a document controller): ``"space"`` is the one its
-    settings name for the work ("SBIR Submissions" when they name none; each month's folders are made in it when the month's batch is
+    settings name for the work ("SBIR Documents" when they name none; each month's folders are made in it when the month's batch is
     opened, ``sbir_pages.month_folders``), ``"templates_space"`` the one the SBIR templates are kept in ("SBIR Templates"). Returns
     the space's ref. Both are private and list the SBIR roles."""
     cfg = scripts.sbir_config.settings(hub)   # noqa: F821

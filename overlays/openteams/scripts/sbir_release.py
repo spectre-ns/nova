@@ -1,6 +1,6 @@
 """A submitted proposal's package of documents is released before the proposal is marked Submitted.
 
-The proposal's package (the folder of Word documents made from the released proposal template when the proposal was made
+The proposal's package (the folder of Word documents made from the released submission template when the proposal was made
 (``openteams.sbir-make-package``), kept in the Submissions folder of its month and prepared by its SME) is released by document control's own path: it is
 sent for review, a document controller who wrote none of it approves it (one signature over everything in it), and approving it releases
 each document in it (``dms.release-package``), the documents being moved by the package alone.

@@ -46,7 +46,7 @@ COMPANY_DOCUMENTS = {
 HANDBOOK = "Team handbook"      # an ordinary document in an open space, so the tree and search have something besides the SBIR records
 COMPANY = "Company documents"
 SETTINGS = {"sbir": {"name": "SBIR", "stand_in": True, "programs": ["SBIR", "STTR"], "keywords": KEYWORDS, "max_topics": 30, "lead": "priya",
-                     "space": "SBIR Submissions"}}
+                     "space": "SBIR Documents"}}
 
 
 def _lib(h):
@@ -69,7 +69,7 @@ def firm(monkeypatch):
             raise AssertionError(f"{exc}: {exc.problems}") from None
         h._create_member(h.member("priya"), {"id": "jacob", "kind": "person", "name": "Jacob Martin", "roles": []})   # holds nothing of it
         h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["openteams-sbir-review", "openteams-sbir-application"]}})
-        h.create_record(h.member("priya"), "DocumentSpace", {"name": "SBIR Submissions", "private": True, "reach_roles": ["sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"]})   # the private space the SBIR records live in
+        h.create_record(h.member("priya"), "DocumentSpace", {"name": "SBIR Documents", "private": True, "reach_roles": ["sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"]})   # the private space the SBIR records live in
         home = h.create_record(h.member("priya"), "DocumentSpace", {"name": COMPANY})   # an open space, with the company's own document
         make_doc(h, h.member("priya"), {"title": HANDBOOK, "body": "How the team works: weekly planning, review before release.",
                                         "keeper": "priya", "owned_by": {"reference": f"DocumentSpace/{home['id']}"}})
@@ -285,7 +285,7 @@ def put_file(h, ref, data, by="priya"):
 DRAFTED = "Drafted by SBIR analyst agent on 2026-12-01 from the agencies' own words"
 
 
-ACCEPT_MAKES = ("Make a proposal for each topic assigned in the topics workbook, each with a copy of the released proposal template's documents, "
+ACCEPT_MAKES = ("Make a proposal for each topic assigned in the topics workbook, each with a copy of the released submission template's documents, "
                 "given to its assignee")
 
 
@@ -458,7 +458,7 @@ def test_the_types_are_the_overlay_s_own_kinds_of_controlled_document_with_their
     assert firm._lib.config.settings(firm)["name"] == "SBIR"
     firm.db.set_setting("organization_local", {"sbir": {k: v for k, v in SETTINGS["sbir"].items() if k not in ("name", "space")}})
     cfg = firm._lib.config.settings(firm)
-    assert cfg["name"] == "SBIR" and cfg["space"] == "SBIR Submissions"   # the overlay's own words when the settings say none
+    assert cfg["name"] == "SBIR" and cfg["space"] == "SBIR Documents"   # the overlay's own words when the settings say none
 
 
 def test_the_overlay_installs_on_document_control_and_its_workflows_pass_the_core_s_checks(firm):
@@ -1230,7 +1230,7 @@ def test_accept_makes_a_proposal_for_each_assigned_topic_with_its_sme_and_the_ba
     assert b["status"] == "released" and b["outcome"] == "Proposals made for the topics assigned in the topics workbook."
     one, two = proposal(firm, "DEMO-C01-01"), proposal(firm, "DEMO-N02-01")
     assert len(proposals(firm)) == 2 and one["sme"] == "ethan" and two["sme"] == "chloe"
-    assert not one.get("package") and "SBIR proposal template" in one["package_note"]   # no proposal template: a note, and the proposal goes on
+    assert not one.get("package") and "SBIR submission template" in one["package_note"]   # no submission template: a note, and the proposal goes on
     assert schema.ref_of(one["batch"]) == ref and one["status"] == "draft" and one["fit"] == "strong"
     assert one["title"] == "Open-source workflow tools for reproducible scientific computing" and one["agency"] == "Department of Energy"
     assert one["solicitation_number"] == "DEMO-DOE-2027-01" and one["close_date"] and one["link"].startswith("https://topics.example/")
@@ -1250,12 +1250,12 @@ def test_accept_makes_a_proposal_for_each_assigned_topic_with_its_sme_and_the_ba
     assert sorted(k["id"] for k in kids) == sorted([one["id"], two["id"]]) and {k["resourceType"] for k in kids} == {"SbirProposal"}
 
 
-def released_proposal_template(h, where="SBIR Submissions") -> str:
-    """A released template titled "SBIR proposal template" (the proposal's start edge finds it by that title) in the SBIR space (``where``
+def released_submission_template(h, where="SBIR Documents") -> str:
+    """A released template titled "SBIR submission template" (the proposal's start edge finds it by that title) in the SBIR space (``where``
     names the space), with one document in it: written by Priya, released by Ethan, who wrote none of it."""
     from dmstree import doc, ref as ref_of_record, release, template
     space = ref_of("DocumentSpace", space_page(h, where))
-    t = template(h, "priya", "SBIR proposal template", space)
+    t = template(h, "priya", "SBIR submission template", space)
     doc(h, "priya", "Technical volume", t, body="Technical objectives.")
     ref = ref_of_record(t)
     release(h, ref, who="priya", controller="ethan")
@@ -1269,7 +1269,7 @@ def signed_meanings(h, ref: str) -> list[tuple[str, str]]:
 
 def test_a_released_template_makes_each_proposal_s_package_in_the_month_s_submissions_folder_once_and_the_record_links_it(firm):
     from nova import schema
-    tpl = released_proposal_template(firm)
+    tpl = released_submission_template(firm)
     ref = proposed(firm, ("DEMO-C01-01", "DEMO-N02-01"), ("ethan", "chloe"))
     folder = month_folders(firm)["submissions"]
     assert not read(firm, ref).get("package")                      # the batch has no package: its summary is in its own body
@@ -1284,31 +1284,31 @@ def test_a_released_template_makes_each_proposal_s_package_in_the_month_s_submis
     # run again, as a retry of the proposal's run does: the record names its package, so nothing more is made
     pr = ref_of("SbirProposal", one)
     run = run_of(firm, pr, "openteams-sbir-proposal")
-    params = {"template": "SBIR proposal template", "keeper": "ethan", "link": "package", "note": "package_note"}
+    params = {"template": "SBIR submission template", "keeper": "ethan", "link": "package", "note": "package_note"}
     out = firm.pack.actions["openteams.sbir-make-package"](firm.engine, run, SimpleNamespace(id="package"), params, firm.engine.automation_actor(run))
     assert out["made"] is False and len(firm.records.search("SbirPackage", limit=None)) == 2
 
 
 def test_a_package_template_kept_in_the_sbir_templates_space_makes_each_proposal_s_package(firm):
     """The template is found by its title, whatever space holds it: kept in SBIR Templates (a private space of its own), it still makes the
-    proposal's package, which is filed in the month's Submissions folder of SBIR Submissions."""
+    proposal's package, which is filed in the month's Submissions folder of SBIR Documents."""
     from nova import schema
     cfg = firm._lib.config.settings(firm)
     firm._lib.pages.ensure_space(firm, firm.member("priya"), cfg, which="templates_space")
-    tpl = released_proposal_template(firm, "SBIR Templates")
+    tpl = released_submission_template(firm, "SBIR Templates")
     proposed(firm, ("DEMO-C01-01",), ("ethan",))
     one = proposal(firm, "DEMO-C01-01")
     assert not one.get("package_note"), one.get("package_note")
     mine = read(firm, schema.ref_of(one["package"]))
     assert schema.ref_of(mine["made_from"]) == tpl and schema.ref_of(mine["owned_by"]) == month_folders(firm)["submissions"]
-    assert firm.owner_chain(mine)[-1] == ref_of("DocumentSpace", space_page(firm, "SBIR Submissions"))   # filed with the work, not with the templates
+    assert firm.owner_chain(mine)[-1] == ref_of("DocumentSpace", space_page(firm, "SBIR Documents"))   # filed with the work, not with the templates
 
 
 def test_an_sme_has_one_row_of_work_for_each_proposal_the_package_gives_its_keeper_no_task_and_its_documents_stay_editable(firm):
     """One SME, one track: the proposal's own task is the SME's only row, whose checklist is the package; the package's keeper is given no task
     to prepare it (``no_task``), and the SMEs hold document-author as well as sbir-sme, so they may edit the package's documents."""
     from nova import schema
-    released_proposal_template(firm)
+    released_submission_template(firm)
     assert {"sbir-sme", "document-author"} <= set(firm.member("chloe")["roles"])
     proposed(firm, ("DEMO-C01-01", "DEMO-N02-01"), ("ethan", "chloe"))
     rows = lambda who: [i for i in firm.db.items.find({"assignee": who, "status": {"$in": ["open", "claimed"]}}) if i.get("kind") != "notice"]   # noqa: E731
@@ -1331,14 +1331,14 @@ REQUIRES = "{REQUIRES INPUT}"
 COST_NAMES = [("fill_agency", "Inputs!$B$2"), ("fill_rate", "Inputs!$B$3"), ("fill_start", "Inputs!$B$4")]
 
 
-def fielded_proposal_template(h) -> str:
-    """A released "SBIR proposal template" whose documents have fields: a Word cover sheet (what Nova knows of a proposal, a
+def fielded_submission_template(h) -> str:
+    """A released "SBIR submission template" whose documents have fields: a Word cover sheet (what Nova knows of a proposal, a
     technical abstract, and a principal investigator no one has said) and a cost workbook (the agency, a rate and a start date)."""
     from dmstree import doc, ref as ref_of_record, release, template
     from test_dms_templates import dotx, para, sdt, sdt_block
     from test_dms_xlsx_fill import book
     space = ref_of("DocumentSpace", space_page(h))
-    t = template(h, "priya", "SBIR proposal template", space)
+    t = template(h, "priya", "SBIR submission template", space)
     doc(h, "priya", "Cover sheet", t, ("Cover sheet.dotx", dotx(
         para("Proposal: ", sdt(1, "proposal_key", "Proposal key")), para("Topic: ", sdt(2, "topic_number", "Topic number")),
         para("Title: ", sdt(3, "topic_title", "Topic title")), para("Agency: ", sdt(4, "agency", "Agency")),
@@ -1397,7 +1397,7 @@ def test_the_month_s_folders_are_made_once_and_found_again_by_what_nova_remember
 
 
 def test_a_proposal_s_package_has_what_nova_knows_filled_when_made_and_the_analyst_s_answers_the_rest_marked_red(firm):
-    fielded_proposal_template(firm)
+    fielded_submission_template(firm)
     proposed(firm, ("DEMO-C01-01",), ("ethan",))
     ref = pref(firm, "DEMO-C01-01")
     p = read(firm, ref)
@@ -1446,7 +1446,7 @@ def test_nobody_sends_a_proposal_s_package_for_review_by_hand_whatever_stage_the
     """The package is sent by the proposal's work (management's submission): an SME who sends it by hand while the proposal is early (at the
     draft, at their own task, at management's review) is refused in words, and the proposal's own send still goes. The package is an
     SbirPackage, the kind whose Send for review only a workflow makes."""
-    released_proposal_template(firm)
+    released_submission_template(firm)
     proposed(firm, ("DEMO-C01-01",), ("ethan",))
     ref = pref(firm, "DEMO-C01-01")
     pkg = schema.ref_of(read(firm, ref)["package"])
@@ -1482,7 +1482,7 @@ def said_by_proposal_draft(h, ref: str) -> str:
 
 
 def test_management_cannot_submit_a_proposal_while_its_package_has_fields_to_fill_and_nothing_is_signed_until_they_are_filled(firm):
-    fielded_proposal_template(firm)
+    fielded_submission_template(firm)
     proposed(firm, ("DEMO-C01-01",), ("ethan",))
     ref = to_management(firm, "DEMO-C01-01")
     pkg = schema.ref_of(read(firm, ref)["package"])
@@ -1536,14 +1536,61 @@ def test_the_fill_in_form_is_in_words_labels_are_field_titles_and_a_known_value_
 def test_a_missing_or_unreleased_template_leaves_a_note_and_the_proposal_goes_on(firm):
     ref = proposed(firm, ("DEMO-C01-01",), ("ethan",))           # no template: a note, and the proposal is still made and walked
     p = proposal(firm, "DEMO-C01-01")
-    assert not p.get("package") and "SBIR proposal template" in p["package_note"] and p["status"] == "draft"
+    assert not p.get("package") and "SBIR submission template" in p["package_note"] and p["status"] == "draft"
     assert stop(firm, pref(firm, "DEMO-C01-01")) == "to-keep" and not firm.records.search("SbirPackage", limit=None)
     from dmstree import doc, template
     space = ref_of("DocumentSpace", space_page(firm))
-    template(firm, "priya", "SBIR proposal template", space)       # a template that is only a draft is not made from either
+    template(firm, "priya", "SBIR submission template", space)       # a template that is only a draft is not made from either
     firm.engine._now = datetime(2027, 1, 1, 9, 0)
     firm.engine.start(firm.member("priya"), "openteams-sbir-monthly")
     assert not firm.records.search("SbirPackage", limit=None)
+
+
+def test_the_proposal_s_package_is_made_from_the_released_template_titled_sbir_submission_template(firm):
+    """The proposal's start edge names the template by its title, "SBIR submission template", and the package is made from the released
+    Template of that title; one left under the old title, "SBIR proposal template", is not found (the note names the new title)."""
+    from nova import schema
+    wf = json.loads((OVERLAY / "workflows" / "openteams-sbir-proposal.json").read_text())
+    assert '"template": "SBIR submission template"' in json.dumps(wf, indent=2) and "SBIR proposal template" not in json.dumps(wf)
+    from dmstree import doc, ref as ref_of_record, release, template
+    old = template(firm, "priya", "SBIR proposal template", ref_of("DocumentSpace", space_page(firm)))
+    doc(firm, "priya", "Technical volume", old, body="Technical objectives.")
+    release(firm, ref_of_record(old), who="priya", controller="ethan")
+    proposed(firm, ("DEMO-C01-01",), ("ethan",))
+    stale = proposal(firm, "DEMO-C01-01")
+    assert not stale.get("package") and "SBIR submission template" in stale["package_note"]      # the old title makes nothing
+    assert not firm.records.search("SbirPackage", limit=None)
+    new = released_submission_template(firm)
+    assert read(firm, new)["title"] == "SBIR submission template" and read(firm, new)["status"] == "released"
+    run = run_of(firm, pref(firm, "DEMO-C01-01"), "openteams-sbir-proposal")
+    params = {"template": "SBIR submission template", "keeper": "ethan", "link": "package", "note": "package_note"}
+    out = firm.pack.actions["openteams.sbir-make-package"](firm.engine, run, SimpleNamespace(id="package"), params, firm.engine.automation_actor(run))   # the start edge's own step, run again
+    assert out["made"] is True
+    mine = read(firm, schema.ref_of(proposal(firm, "DEMO-C01-01")["package"]))
+    assert schema.ref_of(mine["made_from"]) == new
+
+
+def test_the_demo_makes_the_private_sbir_documents_space_and_a_started_batch_is_filed_in_it(monkeypatch):
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    team = snapshot_hub("openteams:sbir-demo", "openteams", lambda h: h.install("openteams", demo=True))
+    [space] = [s for s in team.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Documents"]
+    assert space["private"] is True and sorted(space["reach_roles"]) == sorted(_lib(team).config.SBIR_ROLES)
+    assert not [s for s in team.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Submissions"]
+    team.engine.start(team.member("priya"), "openteams-sbir-monthly")
+    [b] = batches(team)
+    assert team.owner_chain(b)[-1] == f"DocumentSpace/{space['id']}"        # the month's batch is filed in SBIR Documents
+
+
+def test_a_space_named_sbir_documents_in_lower_case_is_still_the_one_the_default_setting_names(firm):
+    lb, priya = firm._lib, firm.member("priya")
+    [space] = [s for s in firm.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Documents"]
+    firm.update_record(priya, f"DocumentSpace/{space['id']}", {**space, "name": "SBIR documents"})   # as an older organization named it
+    firm.db.set_setting("organization_local", {"sbir": {k: v for k, v in SETTINGS["sbir"].items() if k != "space"}})   # the setting says none: the default
+    cfg = lb.config.settings(firm)
+    assert cfg["space"] == "SBIR Documents"
+    assert lb.pages.space_of(firm, cfg)["id"] == space["id"]
+    lb.demo.make(firm)                                                       # the demo finds it, and makes no second one
+    assert [s["name"].casefold() for s in firm.records.search("DocumentSpace", limit=None)].count("sbir documents") == 1
 
 
 def test_accepting_reads_the_roles_and_classes_made_under_settings_once_not_for_each_record_it_writes(firm, monkeypatch):
@@ -2152,7 +2199,7 @@ WITHDRAW_EDGE = {"to-keep": ("read", "withdraw-draft", "draft"), "sme-review": (
 
 def _withdrawn_at(h, stage, why):
     """The proposal for DEMO-C01-01 (Ethan's, with a package) taken to ``stage`` and withdrawn there: its ref and its package's."""
-    released_proposal_template(h)
+    released_submission_template(h)
     proposed(h, ("DEMO-C01-01",), ("ethan",))
     ref = pref(h, "DEMO-C01-01")
     pkg = schema.ref_of(read(h, ref)["package"])
@@ -2203,7 +2250,7 @@ def test_withdrawing_it_once_submitted_leaves_its_released_package_as_it_is(firm
 
 
 def test_withdrawing_it_after_its_package_was_released_leaves_the_package_as_it_is_and_says_so(firm):
-    released_proposal_template(firm)
+    released_submission_template(firm)
     proposed(firm, ("DEMO-C01-01",), ("ethan",))
     ref = to_management(firm, "DEMO-C01-01")
     pkg = schema.ref_of(read(firm, ref)["package"])
@@ -2271,7 +2318,7 @@ def told_about(h, ref):
 @pytest.mark.parametrize("stage", ["to-keep", "to-keep-again", "sme-review", "management-review", "submitted"])
 def test_the_configured_lead_is_told_which_proposal_was_withdrawn_and_why_at_every_stage(firm, stage):
     if stage == "submitted":
-        released_proposal_template(firm)   # with its package: submitted with no note (one without has the manager's comment)
+        released_submission_template(firm)   # with its package: submitted with no note (one without has the manager's comment)
     proposed(firm)
     ref = pref(firm, "DEMO-C01-01")
     why = "The topic no longer fits our plan."
@@ -2358,7 +2405,7 @@ def test_a_lead_who_is_not_an_active_person_falls_back_to_the_lead_role_holders(
 
 @pytest.mark.parametrize("outcome,answer,status", [("accept", "Selected for award", "selected"), ("reject", "Not selected", "not-selected")])
 def test_the_agency_s_answer_tells_the_lead_and_every_manager_and_no_agent(firm, outcome, answer, status):
-    released_proposal_template(firm)       # a proposal with its package: submitted with no note (one without has the manager's comment)
+    released_submission_template(firm)       # a proposal with its package: submitted with no note (one without has the manager's comment)
     proposed(firm)
     firm.authz.write([("role:sbir-manager", "assignee", member_ref(AGENT)), ("role:sbir-manager", "assignee", member_ref("jacob"))])
     firm.db.members.set("jacob", {"status": "inactive"})        # an inactive manager is not told
@@ -2527,7 +2574,7 @@ def test_the_openteams_demo_makes_no_batch_and_the_lead_starts_the_month_from_sc
     assert sorted(d["title"] for d in docs) == ["SBIR monthly summary template", "SBIR proposal document template"]
     assert all(d["template"] and d["status"] == "released" for d in docs)
     spaces = team.records.search("DocumentSpace", limit=None)
-    assert sorted(s["name"] for s in spaces) == ["SBIR Submissions", "SBIR Templates"]  # the SBIR process alone: its two spaces
+    assert sorted(s["name"] for s in spaces) == ["SBIR Documents", "SBIR Templates"]  # the SBIR process alone: its two spaces
     assert all(s["private"] is True and sorted(s["reach_roles"]) == sorted(_lib(team).config.SBIR_ROLES) for s in spaces)   # both private, reached by the SBIR roles alone
     lb, priya = _lib(team), team.member("priya")
     team.engine.start(priya, "openteams-sbir-monthly")     # as the lead does, from the SBIR space
@@ -2553,10 +2600,10 @@ def test_the_demo_makes_the_space_and_no_batch_and_no_company_material_and_does_
     assert not [r for r in firm.engine.runs(limit=50) if r["workflow_id"].startswith("openteams-sbir")]   # nothing started either
     assert all(t["topic_number"].startswith("DEMO-") for s in standin_solicitations(firm) for t in s["solicitation_topics"])
     assert all(s["solicitation_number"].startswith("DEMO-") for s in standin_solicitations(firm))
-    assert [s["name"] for s in firm.records.search("DocumentSpace", limit=None)].count("SBIR Submissions") == 1   # the space the firm has is not made twice
+    assert [s["name"] for s in firm.records.search("DocumentSpace", limit=None)].count("SBIR Documents") == 1   # the space the firm has is not made twice
     lb.demo.make(firm)
     names = [s["name"] for s in firm.records.search("DocumentSpace", limit=None)]
-    assert not batches(firm) and names.count("SBIR Submissions") == 1 and names.count("SBIR Templates") == 1   # nor the templates' space
+    assert not batches(firm) and names.count("SBIR Documents") == 1 and names.count("SBIR Templates") == 1   # nor the templates' space
     # the demo makes no company material: no capability or past-performance document, no controlled document of the company's, no setting that names pages
     templates = {"SBIR monthly summary template", "SBIR proposal document template"}   # the demo's one addition: the two Word templates, released (test_openteams_sbir_templates.py)
     assert sorted(d["title"] for d in firm.records.search("Document", limit=None)) == sorted([HANDBOOK, *templates]) and had == 1   # the firm's own document, and nothing of the demo's company's
@@ -3059,7 +3106,7 @@ def test_an_outcome_is_told_alike_on_the_records_linked_to_it_on_the_board_and_a
     says it as its header does: the batch's "Proposals picked from it", the package's "Made for the SBIR proposal", the
     board's column (one of its own, after Submitted, which a card is dragged to by the answer's dialog), and the strip,
     which says it came from Submitted, not from the management review before it."""
-    released_proposal_template(firm)
+    released_submission_template(firm)
     proposed(firm, ("DEMO-C01-01", "DEMO-N02-01"), ("ethan", "chloe"))
     ref = to_management(firm, "DEMO-C01-01")
     submit(firm, ref)
@@ -3094,7 +3141,7 @@ def test_a_decision_s_dialog_tells_what_follows_from_where_the_record_is_and_no_
     or the submission and the move to Submitted, then the SME's recording the answer. Not the move into management review
     (the SME's edge, whose outcome the run still holds) and not management's own step again, and no one is asked to pick
     themselves for it."""
-    released_proposal_template(firm)       # with its package: the submission goes to a document controller
+    released_submission_template(firm)       # with its package: the submission goes to a document controller
     proposed(firm)
     ref = to_management(firm, "DEMO-C01-01")
     run = run_of(firm, ref, "openteams-sbir-proposal", status="running")
@@ -3201,7 +3248,7 @@ def test_a_moves_note_is_in_history_under_the_move_and_on_the_work_it_hands_on(f
 
 
 # ------------------------------------------------------------------------------------------- kinds of page, in the document spaces' tree
-def space_page(h, title="SBIR Submissions"):
+def space_page(h, title="SBIR Documents"):
     """The document space of that name."""
     return next(p for p in h.records.search("DocumentSpace", limit=None) if p["name"] == title)
 
@@ -3234,7 +3281,7 @@ def test_the_batch_and_each_proposal_sit_in_the_document_tree_in_their_month_s_t
     from nova import schema
     assert firm.record_type("SbirBatch").extends == "Document" and firm.record_type("SbirProposal").extends == "Document"
     assert set(firm.tree_types("Document")) == set(firm.tree_types("SbirBatch")) == set(firm.tree_types("SbirProposal")) >= {"SbirBatch", "SbirProposal", "Document", "DocumentFolder"}
-    # SBIR Submissions / December 2026 / Topics (the batch), Proposals (its proposals), Submissions (their packages)
+    # SBIR Documents / December 2026 / Topics (the batch), Proposals (its proposals), Submissions (their packages)
     assert schema.ref_of(read(firm, month["month"])["owned_by"]) == sref and read(firm, month["month"])["title"] == "December 2026"
     for part, title in (("topics", "Topics"), ("proposals", "Proposals"), ("submissions", "Submissions")):
         rec = read(firm, month[part])
@@ -3282,7 +3329,7 @@ def test_a_member_without_an_sbir_role_sees_neither_the_space_nor_the_batch_nor_
             with pytest.raises(Denied):
                 firm.read_record(who, target)
     for who in ("priya", "daniel", "ethan", "chloe"):    # the lead, a manager and the SMEs reach all of it
-        assert firm.read_record(firm.member(who), ref)["id"] and firm.read_record(firm.member(who), space)["name"] == "SBIR Submissions"
+        assert firm.read_record(firm.member(who), ref)["id"] and firm.read_record(firm.member(who), space)["name"] == "SBIR Documents"
     assert HANDBOOK in [r["title"] for _, r in firm.tree(wes, "Document")]   # the company's other documents are still theirs, in a space that is open
 
 
@@ -3453,7 +3500,7 @@ def test_the_space_is_found_by_its_key_too(firm):
     settings_with(firm, space=key)
     ref = opened(firm)
     assert firm.owner_chain(read(firm, ref))[-1] == ref_of("DocumentSpace", space_page(firm))
-    assert len([p for p in firm.records.search("DocumentSpace", limit=None) if p["name"] == "SBIR Submissions"]) == 1
+    assert len([p for p in firm.records.search("DocumentSpace", limit=None) if p["name"] == "SBIR Documents"]) == 1
 
 
 def test_the_batch_s_topics_are_in_its_workbook_from_collecting_to_assigning_and_its_text_is_never_a_body(firm, web):
@@ -3636,7 +3683,7 @@ def test_the_month_s_space_and_folders_take_the_names_the_settings_give_and_the_
     firm.pack.scripts.sbir_demo.ensure_document_space(firm, firm.member("priya"))
     ref = opened(firm)
     names = [s["name"] for s in firm.records.search("DocumentSpace", limit=None)]
-    assert names.count("Grant files") == 1 and names.count("SBIR Submissions") == 1   # the demo found the space the settings name
+    assert names.count("Grant files") == 1 and names.count("SBIR Documents") == 1   # the demo found the space the settings name
     assert read(firm, month_folders(firm)["topics"])["title"] == "Ideas"
     assert read(firm, month_folders(firm)["proposals"])["title"] == "Bids"
     assert read(firm, month_folders(firm)["submissions"])["title"] == "Packs"
@@ -3647,7 +3694,7 @@ def test_the_month_s_space_and_folders_take_the_names_the_settings_give_and_the_
 def test_the_names_the_settings_leave_out_are_the_defaults_and_the_lead_is_the_one_who_holds_the_role(firm):
     settings_with(firm, lead="", space="", topics_folder="", proposals_folder="", submissions_folder="")
     cfg = firm._lib.config.settings(firm)
-    assert cfg["space"] == "SBIR Submissions" and cfg["lead"] == ""
+    assert cfg["space"] == "SBIR Documents" and cfg["lead"] == ""
     assert cfg["folders"] == {"topics": "Topics", "proposals": "Proposals", "submissions": "Submissions"}
     ref = opened(firm)
     assert read(firm, ref)["keeper"] == "priya"   # nobody is named: the one lead there is
@@ -3718,7 +3765,7 @@ def test_the_accept_dialog_says_what_the_move_makes_and_a_submitted_form_says_it
     code, page = call(web, "GET", f"/items/{item_for(firm, run, 'assign')}/decide?outcome=accept", token(firm, "priya"))
     assert code == 200
     assert "What follows" in page and "Make a proposal for each topic assigned in the topics workbook" in page
-    assert "copy of the released proposal template" in page and "documents, given to its assignee" in page
+    assert "copy of the released submission template" in page and "documents, given to its assignee" in page
     assert "function sayWorking" in JS and "Working…" in JS and "aria-busy" in JS
 
 
@@ -3763,7 +3810,7 @@ def test_starting_the_monthly_check_by_hand_lands_on_the_batch_it_opened_and_the
 # ------------------------------------------------------------------------------ the package is released with the proposal
 def test_submitting_a_proposal_asks_for_the_confirmation_and_a_controller_and_it_is_submitted_once_its_package_is_released(firm):
     from nova import schema
-    released_proposal_template(firm)
+    released_submission_template(firm)
     proposed(firm, ("DEMO-C01-01",), ("ethan",))
     ref = to_management(firm, "DEMO-C01-01")
     pkg = schema.ref_of(read(firm, ref)["package"])
@@ -3820,7 +3867,7 @@ def test_a_proposal_with_no_package_is_still_submitted_and_says_nothing_was_sent
 
 
 def test_a_proposal_whose_package_is_sent_has_no_note_on_its_page(firm):
-    released_proposal_template(firm)
+    released_submission_template(firm)
     proposed(firm, ("DEMO-C01-01",), ("ethan",))
     ref = to_management(firm, "DEMO-C01-01")
     submit(firm, ref)
@@ -4063,7 +4110,7 @@ WF = "openteams-sbir-proposal"
 
 def _submitted(h, controller="priya", fielded=False):
     """The proposal for DEMO-C01-01 (Ethan's, with a package) submitted by management and waiting With document control."""
-    (fielded_proposal_template if fielded else released_proposal_template)(h)
+    (fielded_submission_template if fielded else released_submission_template)(h)
     proposed(h, ("DEMO-C01-01",), ("ethan",))
     ref = to_management(h, "DEMO-C01-01")
     pkg = schema.ref_of(read(h, ref)["package"])
@@ -4128,7 +4175,7 @@ def test_a_package_withdrawn_by_document_control_ends_the_proposal_with_its_reas
 def test_withdrawing_a_submitted_proposal_is_offered_only_once_management_submitted_it(firm):
     """The proposal is in review (its status) while management reads it too: the late withdrawal, for a proposal already submitted, is
     not offered there, only after the portal's confirmation was written by the submit."""
-    released_proposal_template(firm)
+    released_submission_template(firm)
     proposed(firm, ("DEMO-C01-01",), ("ethan",))
     ref = to_management(firm, "DEMO-C01-01")
     wf = firm.workflow("openteams-sbir-withdraw-late")[0]
@@ -4169,7 +4216,7 @@ def test_a_controller_who_wrote_the_package_cannot_take_it_and_the_note_taken_wi
 
 
 def test_a_field_nova_filled_loses_its_filled_from_mark_once_a_person_writes_different_words_in_it(firm):
-    fielded_proposal_template(firm)
+    fielded_submission_template(firm)
     proposed(firm, ("DEMO-C01-01",), ("ethan",))
     ref = to_management(firm, "DEMO-C01-01")
     pkg = schema.ref_of(read(firm, ref)["package"])

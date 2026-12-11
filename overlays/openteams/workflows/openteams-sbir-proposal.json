@@ -27,7 +27,7 @@
         "title": "Make the proposal's document package from its released template, in its month's Submissions folder",
         "action": "openteams.sbir-make-package",
         "params": {
-          "template": "SBIR proposal template",
+          "template": "SBIR submission template",
           "keeper": "{{record.sme}}",
           "title": "{{record.topic_number}} {{record.title}}",
           "link": "package",

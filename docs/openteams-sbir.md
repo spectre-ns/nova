@@ -47,10 +47,10 @@ recorded on the proposal in its `result` field while it stays released.
 
 ### A folder for each month
 
-The SBIR Submissions space holds a folder for each month, named for it, with three folders in it:
+The SBIR Documents space holds a folder for each month, named for it, with three folders in it:
 
 ```
-SBIR Submissions
+SBIR Documents
 └── December 2026
     ├── Topics        the month's batch (SBIRB-1)
     ├── Proposals     a proposal for each topic assigned (SBIR-1 .. SBIR-N)
@@ -111,7 +111,7 @@ controller who holds no SBIR role cannot release the space's packages. The analy
       "keywords": ["open-source", "python", "machine learning"],
       "max_topics": 30,
       "lead": "priya",
-      "space": "SBIR Submissions",
+      "space": "SBIR Documents",
       "templates_space": "SBIR Templates",
       "topics_folder": "Topics",
       "proposals_folder": "Proposals",
@@ -123,7 +123,7 @@ controller who holds no SBIR role cannot release the space's packages. The analy
 }
 ```
 
-- `name` begins each batch's title; `space` is the private document space (name or key) that holds each month's batch, its proposals and their packages (SBIR Submissions), and `templates_space` the private space the SBIR templates are kept in (SBIR Templates, with the same SBIR roles); each is made when it is not there.
+- `name` begins each batch's title; `space` is the private document space (name or key) that holds each month's batch, its proposals and their packages (SBIR Documents), and `templates_space` the private space the SBIR templates are kept in (SBIR Templates, with the same SBIR roles); each is made when it is not there.
 - **In the browser.** The overlay declares these keys' schema (`settings` in its pack.json, core 1.31): under Settings, **SBIR work** shows
   `name`, `lead`, `space`, `templates_space` (Template space), the names of a month's three folders (`topics_folder`, `proposals_folder`, `submissions_folder`; Topics,
   Proposals and Submissions when left empty) and the titles of the two Word templates (`summary_template`, `proposal_template`; the defaults
@@ -135,7 +135,7 @@ controller who holds no SBIR role cannot release the space's packages. The analy
 - The roles `sbir-lead`, `sbir-manager` and `sbir-sme` are **people only** (`"people_only": true`): an agent or a service is refused them.
 - The batch has no document package. Each proposal's package is made by the start edge of `openteams-sbir-proposal`, which runs
   `openteams.sbir-make-package`: the document control module's `dms.make-package` into the month's `Submissions` folder from the template
-  "SBIR proposal template", held by its SME (with none, whoever started the run), with every field required and the fields Nova knows
+  "SBIR submission template", held by its SME (with none, whoever started the run), with every field required and the fields Nova knows
   filled (below); it is named in the record's `package`, and a package that cannot be made leaves a `package_note` that says why and the work goes on.
 - Each edge of `openteams-sbir-batch` that releases the batch (accept, reject, no new topics found, release without topics) runs `openteams.sbir-write-summary`,
   which fills the summary fields of the batch's Word file (made from the monthly summary template, below): the month in words, the number of topics, their programs,
@@ -165,7 +165,7 @@ narrowed by and how many topics it left out.
 
 What a batch's and a proposal's own Word file looks like is document control's to own, not this code's. Each is made from a **template**: a
 controlled document marked as a template (`Template` ticked on it), whose file is a Word file with fill-in fields (Word content controls), kept
-directly in the **SBIR Templates** space (a private space of its own, apart from SBIR Submissions; no folder in it), reviewed and released like any other. Their titles are the settings `summary_template`
+directly in the **SBIR Templates** space (a private space of its own, apart from SBIR Documents; no folder in it), reviewed and released like any other. Their titles are the settings `summary_template`
 (*SBIR monthly summary template*) and `proposal_template` (*SBIR proposal document template*). A template is found by its title wherever it is kept, so one an organization still keeps in an old Templates folder keeps working. A document is made from the template's **latest
 released revision**, never a draft one, so a new revision applies to the next batch review or application written, and what was written already is not changed.
 
@@ -181,7 +181,7 @@ released revision**, never a draft one, so a new revision applies to the next ba
 - **The proposal.** The application draft (`openteams.sbir-write-application-draft`) is written into a copy of the proposal template: the fields Nova knows
   (`sbir_release.known_values`: the key, the topic's number and title, the agency, the program and phase, the SME; and the lead and the month) are filled, the
   agent's own answers (`fields`, `TAG | value`) fill what Nova does not know, the application and the gaps go in their places, and every field still unfilled holds
-  `{REQUIRES INPUT}` in red, as a package's fields do, for the SME to write. A proposal's document package is unchanged: it still comes from the package template "SBIR proposal template" (a document control template, found by its title; kept in the SBIR Templates space with the two Word templates, though any space works).
+  `{REQUIRES INPUT}` in red, as a package's fields do, for the SME to write. A proposal's document package is unchanged: it still comes from the package template "SBIR submission template" (a document control template, found by its title; kept in the SBIR Templates space with the two Word templates, though any space works).
 - **No released template.** When the template is missing, was never released, or cannot be used (its file has no place for the body), the plain document is
   written as before and says so in words, in the action's note and the record's comment: "No released SBIR monthly summary template, so the review was written as
   a plain document." A batch or a proposal is never held back for it.
@@ -317,7 +317,7 @@ it saves, and asks the person what to keep.
 
 ## The demo
 
-`nova init --overlay openteams --demo` makes the two private SBIR document spaces, SBIR Submissions (the month's folders are made with the month's batch) and SBIR Templates, and the agencies (`scripts/sbir_demo.py`, last of the demo), and no company
+`nova init --overlay openteams --demo` makes the two private SBIR document spaces, SBIR Documents (the month's folders are made with the month's batch) and SBIR Templates, and the agencies (`scripts/sbir_demo.py`, last of the demo), and no company
 material. It makes no batch: the lead (Priya)
 starts the month's, and it runs as a real month does, collected from the stand-in. It needs
 `NOVA_ALLOW_EXTERNAL_MODELS=1` and the key in the server's environment only for the analyst to answer; the demo builds
@@ -327,6 +327,7 @@ a setting or environment variable name: whoever looks after the server is the on
 
 ## Changes
 
+- 2026-12-11 (two renames; overlay `version` 11): the SBIR work space is now **SBIR Documents** (the `space` setting's default, `{name} Documents`; was "SBIR Submissions"): it is still private to the SBIR roles, and the organization's other controlled documents may be kept in it too; a month's Topics, Proposals and Submissions folders and the **SBIR Templates** space are unchanged. The proposal's package template is now titled **SBIR submission template** (was "SBIR proposal template"); the Word template "SBIR proposal document template" keeps its name. The space is found by name without regard to case, so an organization whose space is "SBIR documents" is found by the new default; one whose space is still named "SBIR Submissions" must rename the space or set `space` to its name, or a second space is made. An organization whose package template is still titled "SBIR proposal template" must rename that template to "SBIR submission template" (the title is not a setting, and nothing looks for the old title or renames it): until then new proposals are made with no package and a note. No data is changed by the upgrade.
 - 2026-12-11 (two spaces; overlay `version` 10): the SBIR work has two private spaces with the same SBIR roles: **SBIR Submissions** (the `space` setting; was "SBIR documents": each month's batch, its proposals and their packages) and **SBIR Templates** (the new `templates_space` setting, shown under Settings as Template space): the two Word templates sit directly in it (no Templates folder), and the proposal package template is kept there. A template is still found by its title wherever it is kept, so an organization whose templates are in an old Templates folder keeps working; nothing is moved. A space that is not there is made.
 - 2026-12-11 (the batch's and the proposal's own Word file come from released templates; overlay version 4): two invented Word templates, the SBIR
   monthly summary template and the SBIR proposal document template (controlled documents marked as templates, in the SBIR space's Templates folder; titles are the

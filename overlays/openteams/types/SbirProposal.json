@@ -227,7 +227,7 @@
       "by": "workflow",
       "rel": "documents for",
       "back": "Made for the SBIR proposal",
-      "help": "the document package made from the released SBIR proposal template when the proposal was made, kept in the SBIR document space (beside the batch's: a package is never kept inside another) and held by the SME; empty when none was made (the note says why)"
+      "help": "the document package made from the released SBIR submission template when the proposal was made, kept in the SBIR document space (beside the batch's: a package is never kept inside another) and held by the SME; empty when none was made (the note says why)"
     },
     {
       "name": "package_note",

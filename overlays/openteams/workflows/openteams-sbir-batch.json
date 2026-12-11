@@ -457,7 +457,7 @@
       "do": [
         {
           "id": "make",
-          "title": "Make a proposal for each topic assigned in the topics workbook, each with a copy of the released proposal template's documents, given to its assignee",
+          "title": "Make a proposal for each topic assigned in the topics workbook, each with a copy of the released submission template's documents, given to its assignee",
           "action": "openteams.sbir-accept-batch",
           "on_fail": "under-review"
         },

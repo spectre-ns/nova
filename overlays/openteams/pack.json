@@ -1,5 +1,5 @@
 {
-  "version": "10",
+  "version": "11",
   "base": "base",
   "requires": ["dms>=48"],
   "leave_out": {
@@ -60,7 +60,7 @@
       ],
       "max_topics": 30,
       "lead": "priya",
-      "space": "SBIR Submissions",
+      "space": "SBIR Documents",
       "templates_space": "SBIR Templates",
       "topics_folder": "Topics",
       "proposals_folder": "Proposals",

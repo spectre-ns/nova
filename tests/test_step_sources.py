@@ -20,7 +20,7 @@ from conftest import item_for, quiet, snapshot_hub
 from nova import sources, web_access, workflows as wfmod
 from nova.agents.runner import SOURCE_TOOLS, run_all_local
 from nova.hub import Denied, Hub, Invalid
-from test_openteams_sbir import AGENT, accept, assign_topics, firm, kept, opened, proposed, pref, release, released_proposal_template, run_of, write_doc  # noqa: F401 - the fixture
+from test_openteams_sbir import AGENT, accept, assign_topics, firm, kept, opened, proposed, pref, release, released_submission_template, run_of, write_doc  # noqa: F401 - the fixture
 from test_web_work import Client, _ctx, _runner, call
 
 DOC = "type:Document@in_use"
@@ -560,7 +560,7 @@ def test_a_type_source_leaves_out_a_document_marked_as_a_template_and_what_a_tem
     refs = library(h)
     form = write_doc(h, "priya", "Blank proposal form", FORM)
     h.update_record(h.member("priya"), form, {"template": True})
-    pack = released_proposal_template(h)                       # a released template package holding one skeleton document
+    pack = released_submission_template(h)                       # a released template package holding one skeleton document
     assert titles_of(h, [{"kind": "tree", "ref": pack}]) >= {"Technical volume"}            # it is there to be read by name
     for spec in ({"kind": "type", "type": "Document"}, {"kind": "type", "type": "Document", "in_use": True}):
         got = titles_of(h, [spec])
@@ -577,7 +577,7 @@ def test_a_source_that_names_a_template_still_reads_it(firm):
     form = write_doc(h, "priya", "Blank proposal form", FORM)
     h.update_record(h.member("priya"), form, {"template": True})
     release(h, form, "priya", "ethan")
-    pack = released_proposal_template(h)
+    pack = released_submission_template(h)
     assert "Blank proposal form" in titles_of(h, [sources.parse_source(f"record:{form}")])
     assert "Blank proposal form" in titles_of(h, [sources.parse_source(f"record:{form}@in_use")])
     assert "Technical volume" in titles_of(h, [sources.parse_source(f"tree:{pack}")])

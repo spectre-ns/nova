@@ -154,28 +154,28 @@ def test_a_template_made_from_a_folder_holding_a_proposal_holds_a_plain_document
 
 def test_a_current_place_outside_a_members_reach_is_not_named(firm):
     priya, jacob = firm.member("priya"), firm.member("jacob")
-    space = next(x for x in firm.records.search("DocumentSpace", limit=None) if x["name"] == "SBIR Submissions")   # the private one
+    space = next(x for x in firm.records.search("DocumentSpace", limit=None) if x["name"] == "SBIR Documents")   # the private one
     secret = firm.create_record(priya, "DocumentFolder", {"title": "Hidden month", "owned_by": {"reference": f"DocumentSpace/{space['id']}"}})
     sref = f"DocumentFolder/{secret['id']}"
     app = App(firm, dev=False)
     f = {"path": "where", "name": "where", "type": "reference", "target": ["DocumentSpace", "DocumentFolder"], "label": "Location"}
     options, many = app._place_options(jacob, f, [sref], None)
     assert dict(options)[sref] == sref and not many                         # the address as it was, no title or path
-    assert "Hidden month" not in str(options) and "SBIR Submissions" not in str(options)
+    assert "Hidden month" not in str(options) and "SBIR Documents" not in str(options)
     idx = firm.places(jacob).load(["DocumentSpace", "DocumentFolder"])
-    assert not idx.reaches(sref) and "SBIR Submissions" not in idx.label(sref).replace("…", "")
+    assert not idx.reaches(sref) and "SBIR Documents" not in idx.label(sref).replace("…", "")
 
 
 def test_a_folder_s_location_label_starts_with_its_space_for_a_member_who_reads_the_space_and_leaks_nothing_to_one_who_does_not(firm):
     priya, jacob = firm.member("priya"), firm.member("jacob")
-    space = next(x for x in firm.records.search("DocumentSpace", limit=None) if x["name"] == "SBIR Submissions")   # the private one
+    space = next(x for x in firm.records.search("DocumentSpace", limit=None) if x["name"] == "SBIR Documents")   # the private one
     folder = firm.create_record(priya, "DocumentFolder", {"title": "Label month", "owned_by": {"reference": f"DocumentSpace/{space['id']}"}})
     fref, sref = f"DocumentFolder/{folder['id']}", f"DocumentSpace/{space['id']}"
     # a field that offers only folders loads only folders: the space above is another type, read as one record when it is asked for
     mine = firm.places(priya).load(["DocumentFolder"])
-    assert mine.reaches(sref) and mine.label(fref).startswith("SBIR Submissions › ") and not mine.label(fref).startswith("…")
+    assert mine.reaches(sref) and mine.label(fref).startswith("SBIR Documents › ") and not mine.label(fref).startswith("…")
     theirs = firm.places(jacob).load(["DocumentFolder"])
-    assert not theirs.reaches(sref) and "SBIR Submissions" not in theirs.label(fref)    # its title is not leaked
+    assert not theirs.reaches(sref) and "SBIR Documents" not in theirs.label(fref)    # its title is not leaked
 
 
 def test_whether_start_has_anything_stops_at_the_first_and_is_worked_once_for_a_request(firm, monkeypatch):

@@ -333,24 +333,24 @@ def sbir_space(h, name):
     return next((s for s in h.records.search("DocumentSpace", limit=None) if s["name"] == name), None)
 
 
-def test_the_demo_keeps_the_templates_in_their_own_private_space_and_each_month_s_batch_in_the_submissions_space(demo):
+def test_the_demo_keeps_the_templates_in_their_own_private_space_and_each_month_s_batch_in_the_documents_space(demo):
     roles = sorted(demo.pack.scripts.sbir_config.SBIR_ROLES)
-    templates, proposals = sbir_space(demo, "SBIR Templates"), sbir_space(demo, "SBIR Submissions")
+    templates, proposals = sbir_space(demo, "SBIR Templates"), sbir_space(demo, "SBIR Documents")
     assert templates and proposals and templates["id"] != proposals["id"]
     for space in (templates, proposals):
         assert space["private"] is True and sorted(space["reach_roles"]) == roles   # the templates are read by no more people than the work
     assert [d["owned_by"]["reference"] for d in templates_of(demo)] == [f"DocumentSpace/{templates['id']}"] * 2
     demo.engine.start(demo.member("priya"), "openteams-sbir-monthly")
     (batch,) = [b for b in demo.records.search("SbirBatch", limit=None)]
-    assert demo.owner_chain(batch)[-1] == f"DocumentSpace/{proposals['id']}"      # the month's batch is filed in SBIR Submissions
+    assert demo.owner_chain(batch)[-1] == f"DocumentSpace/{proposals['id']}"      # the month's batch is filed in SBIR Documents
     assert not [d for d in demo.records.search("Document", limit=None) if d["id"] == batch["id"] and d.get("template")]
     assert demo.owner_chain(templates_of(demo)[0])[-1] == f"DocumentSpace/{templates['id']}"
 
 
 def test_making_the_templates_makes_the_private_templates_space_when_it_is_not_there(firm):
-    assert sbir_space(firm, "SBIR Templates") is None and sbir_space(firm, "SBIR Submissions")
+    assert sbir_space(firm, "SBIR Templates") is None and sbir_space(firm, "SBIR Documents")
     cfg = firm._lib.config.settings(firm)
-    assert cfg["templates_space"] == "SBIR Templates" and cfg["space"] == "SBIR Submissions"
+    assert cfg["templates_space"] == "SBIR Templates" and cfg["space"] == "SBIR Documents"
     made = tpl(firm).make_drafts(firm, firm.member("priya"), cfg)
     assert [m["kind"] for m in made] == ["summary", "proposal"]
     space = sbir_space(firm, "SBIR Templates")
@@ -370,7 +370,7 @@ def test_the_templates_space_takes_the_name_the_settings_give(firm):
 
 def test_a_template_kept_elsewhere_by_its_title_is_found_and_not_made_again(firm):
     """An organization whose templates still sit in a Templates folder of the submissions space keeps working: they are found by title."""
-    priya, space = firm.member("priya"), sbir_space(firm, "SBIR Submissions")
+    priya, space = firm.member("priya"), sbir_space(firm, "SBIR Documents")
     folder = firm.create_record(priya, "DocumentFolder", {"title": "Templates", "owned_by": {"reference": f"DocumentSpace/{space['id']}"}})
     where = {"reference": f"DocumentFolder/{folder['id']}"}
     old = firm.create_record(priya, "Document", {"title": SUMMARY, "owned_by": where, "parent": where, "template": True, "keeper": "priya"})
