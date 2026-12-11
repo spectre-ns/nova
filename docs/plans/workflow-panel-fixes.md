@@ -459,7 +459,8 @@ A scale-3 value reads "0.040" (`decimals.py:87-96`), as `docs/overlays.md:1241` 
 Under way elsewhere: do not start it from this plan. The UI review panel session is landing it on branch
 `drop-clinic` (from main `1c384e18`). It merges all five 2026-12-09 lane branches, moves the remaining tests and
 deletes the modules and overlays, and that session merges it to main itself. Its own plan is
-`docs/plans/ui-review-fixes.md`. Once it is on main, check the list below against it and close what it covered.
+`docs/plans/ui-review-fixes.md`. It covers all of the list below, and the inventory part categories in 6.4; not 6.2, 6.3 or the rest of
+6.4. Once it is on main, check the list below against it and close what it covered.
 
 The owner decided this on 2026-12-09, but it had not reached main when the panel ran. The work covers:
 - `modules/accounting`, `modules/clinic`, `overlays/harbourview` and `overlays/tidewater`, with their tests and docs.
@@ -491,8 +492,8 @@ so coordinate, don't duplicate. It covers:
 
 ### 6.4 Domain words in generic modules
 
-- inventory: the part categories `clinical-supply`, `vaccine` and `medication` (`types/Part.json:43-45`, with a
-  version bump, as decided), `types/Location.json:54`, `module.json:6`, `pack.py:11`, `:26`, `:1783`.
+- inventory: `types/Location.json:54`, `module.json:6`, `pack.py:11`, `:26`, `:1783`. The part categories
+  `clinical-supply`, `vaccine` and `medication` (`types/Part.json:43-45`) go with `drop-clinic` (6.1).
 - plm: `pack.py:191`.
 - crm: `module.json:7`, `:68-71`; `pack.py:443`, `:561`.
 - dms: the help example `pack.py:570`.
