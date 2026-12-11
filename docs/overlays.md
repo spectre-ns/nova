@@ -459,6 +459,18 @@ Nothing is deleted: the retired versions, the runs under way (which finish on th
 records and every event stay, and a retired type's records stay readable. A later module upgrade does not propose what is
 left out again. Taking an id out of the list brings it back through the module's upgrade, as a change a policy owner approves.
 
+#### Dropping a workflow the overlay itself defines
+
+`leave_out` is for what a module or connector brings; it refuses an id the overlay defines itself. A workflow of the module is
+never retired in the browser either: its Retire section says it comes with the module, and `retire` refuses it. A workflow in
+the overlay's own `workflows/` folder is the organization's own, so it is retired like any other definition, by two people:
+**Workflows → (the workflow) → Retire** (a policy owner proposes it, another approves it; the approver finds it in Your work
+and on the workflow's page). It is refused while it is in use, in words with a link to what to change first: a record type
+that names it (change the type to name another workflow or none), records that follow it, and runs open on it (let them
+finish; they finish on the version they began on). The same goes for a block (refused while a workflow uses it). After it is
+retired, take its file out of the overlay so that the next overlay upgrade does not carry it. The retired versions, the runs
+that finished, the records and the track all stay; a record page says its workflow was retired.
+
 ### A module renames one of its types (`replaces_types`)
 
 A module (or a connector, in `connector`) may rename a record type in an upgrade, and keep the records:

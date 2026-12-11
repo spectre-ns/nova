@@ -2514,7 +2514,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         for r in self.db.runs.find({"workflow_id": did, "status": "running"}, fields=["id"]):
                             self.engine.stop(actor, r["id"], f"the {new.id} module {new.version} does this work "
                                                              f"another way", root)
-                    self._retire_now(actor, kind, did, f"The {new.id} module {new.version} no longer has it")
+                    self._retire_now(actor, kind, did, f"The {new.id} module {new.version} no longer has it", by_module=True)
                 defs = list(self._module_definitions(new))
                 # its new types all go in, then each is checked, as on install: they may point at each other
                 fresh = [(did, src) for kind, did, src in defs if kind == "type" and f"type {did}" in plan["new"]]
@@ -2665,7 +2665,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 table, col = self.KINDS[kind]
                 for did in owned[kind]:
                     if self.db[table].exists({col: did, "status": "active"}):
-                        self._retire_now(actor, kind, did, f"The {name} module was removed")
+                        self._retire_now(actor, kind, did, f"The {name} module was removed", by_module=True)
                     for r in self.db[table].find({col: did, "status": "proposed"}, sort=[("version", ASC)]):
                         self._withdraw(kind, actor, did, r["version"], f"The {name} module was removed")
             self._revoke_module_grants(actor, name, self._module_grants(name), root)
@@ -3510,6 +3510,21 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 continue
             out.append({"what": f"Version {row['version']} of what {target['name']} may do", "by": row["author"],
                         "at": row["created_at"], "href": f"/team/{row['agent_id']}"})
+        pages = {"workflow": "/workflows/{}", "block": "/blocks/{}", "type": "/define/types/{}",
+                 "view": "/define/views/{}", "skill": "/define/skills/{}"}
+        for row in self.db.settings.find({"_id": {"$regex": "^retire_request:"}}):
+            req = row["value"] or {}
+            kind, _, did = row["_id"].removeprefix("retire_request:").partition(":")
+            if kind not in pages or req.get("by") == actor["id"]:
+                continue
+            try:
+                name = {"workflow": lambda: self.workflow(did)[0].title, "block": lambda: self.block(did)[0].title,
+                        "type": lambda: self.record_type(did).label}.get(kind, lambda: did)()
+            except Exception:  # noqa: BLE001 - one that cannot be read is named by its id
+                name = did
+            out.append({"what": f"Retiring the {name} {'record type' if kind == 'type' else kind}"
+                                + (f": {req['reason']}" if req.get("reason") else ""),
+                        "by": req.get("by"), "at": req.get("at") or "", "href": pages[kind].format(did)})
         latest: dict = {}
         for ev in self.track.trusted({"action": "module.code_approved"}, sort=[("seq", ASC)]):
             latest[ev["data"]["module"]] = ev
@@ -7139,6 +7154,56 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                               data={"workflow": new, "error": f"handing it over: {exc}"})
         return ev
 
+    def move_run_to_version_in_force(self, actor: dict, run_id: str, reason: str = "") -> dict:
+        """A policy owner moves a run still on an older (or broken) version of its workflow to the version in force,
+        matched by state id: the run is stopped, and a run of the version in force takes the record up in the state it
+        is in (``Engine.start`` ``at_state``), with the work there. Refused, in words, when the record's state is not a
+        state of the version in force (the states it has are named), when the run is on the version in force already,
+        or when the workflow is not written as states and edges. On the track (``run.moved_version``: who, from which
+        version to which, why) and in the record's history, the old run's stop saying the same."""
+        if actor.get("kind") != "person":
+            raise Denied("a run is moved to another version by a person, never an agent")
+        self.require(actor, "policy_owner", "organization:main", "move a run to the version in force")
+        run = self.engine.run(run_id)
+        if run["status"] != "running":
+            raise Invalid("only work under way is moved to another version")
+        ref, wid = str(run.get("record") or ""), run["workflow_id"]
+        try:
+            wf, row = self.workflow(wid)
+        except NotFound:
+            raise Invalid(f"there is no version of {wid} in force: approve one first") from None
+        if run["version"] == row["version"]:
+            raise Invalid(f"this work is on version {row['version']} of {wf.title}, the one in force")
+        if "/" not in ref or not wf.shape or not wf.shape.get("states"):
+            raise Invalid(f"{wf.title} is not written as states and edges about a record, so there is no state to "
+                          f"match: let this work finish on version {run['version']}")
+        rtype, rid = ref.split("/", 1)
+        rt = self.record_type(rtype)
+        rec = self.records.read(rtype, rid)
+        if rt is None or rec is None or not rt.lifecycle:
+            raise Invalid(f"there is no {ref} to match against {wf.title}")
+        have = [st["id"] for st in wf.shape["states"]]
+        state = next((x for x in (run.get("at"), schema.first(rec, rt.lifecycle["path"])) if x in have), None)
+        if state is None:
+            now = schema.first(rec, rt.lifecycle["path"])
+            names = ", ".join(rt.state_label(x) if x in rt.states() else str(
+                next((st.get("label") for st in wf.shape["states"] if st["id"] == x), None) or x) for x in have)
+            raise Invalid(f"{wf.title} version {row['version']} has no “{rt.state_label(now)}” state, where this "
+                          f"{schema.mid_sentence(rt.label)} is now (its states: {names}): move the "
+                          f"{schema.mid_sentence(rt.label)} to one of them first, or let this work finish on "
+                          f"version {run['version']}")
+        said = (f"moved by {actor.get('name') or actor['id']} from version {run['version']} to version {row['version']} "
+                f"of {wf.title}" + (f": {reason.strip()}" if reason and reason.strip() else ""))
+        with self.db:
+            self.engine.stop(actor, run_id, said, None)
+            new = self.engine.start(actor, wid, record=ref, via_automation=True, on_create=True, previous=run_id,
+                                    at_state=state)
+            self.track.append(actor, "run.moved_version", ref, run_id=new["id"],
+                              data={"workflow": wid, "from_version": run["version"], "to_version": row["version"],
+                                    "from_run": run_id, "to_run": new["id"], "state": state,
+                                    "reason": (reason or "").strip()})
+        return new
+
     def _scope_followed(self, member: dict, rt, ref: str, before: dict, rec: dict, cause: int | None) -> None:
         """A record some types name as their scope (``workflow.from``) changed the field that lists the workflow its
         records follow: each of those records that follows another now is handed over (``_hand_over``), all or none:
@@ -8662,6 +8727,32 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             d = e["data"] or {}
             if d.get("version") == version and d.get("source_sha256"):
                 return d["source_sha256"]
+        return None
+
+    def definition_title(self, kind: str, did: str) -> str | None:
+        """The title of a workflow or block, read from its newest version whatever its status (a retired one has none in
+        force); None when there is none or it cannot be read."""
+        table, col = self.KINDS[kind]
+        row = self.db[table].find_one({col: did}, sort=[("version", DESC)], fields=["source"])
+        try:
+            return (wfmod.parse(row["source"]) if kind == "workflow" else blockmod.parse(row["source"], self.pack)).title \
+                if row else None
+        except Exception:  # noqa: BLE001
+            return None
+
+    def workflow_retired(self, wid: str) -> dict | None:
+        """``{"at", "by", "title"}`` when the workflow ``wid`` was retired and has no version in force (read from the
+        track), else None."""
+        if self._active_workflow(wid) is not None:
+            return None
+        for e in self.track.trusted({"subject": f"workflow:{wid}", "action": "workflow.retired"}, sort=[("seq", DESC)],
+                                    limit=1):
+            row = self.db.workflow_versions.find_one({"workflow_id": wid}, sort=[("version", DESC)], fields=["source"])
+            try:
+                title = wfmod.parse(row["source"]).title if row else wid
+            except Exception:  # noqa: BLE001 - one that cannot be read is named by its id
+                title = wid
+            return {"at": e["at"], "by": e["actor"], "title": title}
         return None
 
     def sealed_active(self, kind: str, did: str) -> int | None:

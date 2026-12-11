@@ -575,6 +575,8 @@ class RecordType:
     #   (_check_workflow); with "from" ("<reference field>.<choice field>") "id" is the default, and each record
     #   follows the one its scope record chooses (``Hub.type_for``)
     bare_lifecycle: dict | None = None  # its lifecycle before its workflow's moves were merged in (``_with_workflow_moves``)
+    on_version: int | None = None  # the version of its workflow whose moves it has, when that is not the one in force: a record's
+    #   run finishes on the version it started on (``Hub.type_for``)
     unique: list[list[str]] = field(default_factory=list)  # keys (field names) no two of its records share (_check_unique)
     number: dict | None = None  # [number]: {field, path, pattern, date (a field's name, or None), when, scope,
     #   scope_path}: _check_number
