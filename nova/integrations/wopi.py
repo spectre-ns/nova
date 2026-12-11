@@ -131,6 +131,20 @@ class Wopi:
         used = self.hub.in_use_version(member, ref)
         return self.attachment(used["data"], field, blob) if used else None
 
+    def only_in_force(self, member: dict, ref: str) -> bool:
+        """Whether this member is given only the released file of the record: it is being revised, and they read it
+        rather than write it (``Hub.only_in_force_files``, the rule ``read_file`` keeps). The draft's file is not
+        theirs, whether they ask for it by its blob, or reach it through a session an author has open."""
+        rtype, _, rid = ref.partition("/")
+        return self.hub.only_in_force_files(member, rtype, rid) is not None
+
+    def refuse_draft(self, member: dict, sess: dict) -> None:
+        """Refuse a member who is given only the released file the session's current file, when that is the draft's."""
+        if self.only_in_force(member, sess["ref"]) \
+                and not self.in_force_attachment(member, sess["ref"], sess["field"], self.current_blob(sess)):
+            raise Denied("this is the draft of a document being revised: it is shown to the people who write it. The "
+                         "revision in force is open to read on the record's page")
+
     def locked(self, rec: dict) -> bool:
         """Whether the record is not edited now: its lifecycle locks it, or the package it is below holds it locked or
         frozen."""
@@ -151,7 +165,9 @@ class Wopi:
         """The session for this attachment: the open one whose current blob this is, else a new one. Reading the
         record is checked here; the attachment must be the one the record holds now."""
         rec = self.hub.read_record(member, ref)
-        a = self.attachment(rec, field, blob) or self.in_force_attachment(member, ref, field, blob)
+        # a reader of a record being revised is given the released file, never the draft's, as a download is
+        mine = None if self.only_in_force(member, ref) else self.attachment(rec, field, blob)
+        a = mine or self.in_force_attachment(member, ref, field, blob)
         if not a:
             raise NotFound("the record does not hold that file now (it may have been saved again): reload the record")
         sess = self.db.find_one({"ref": ref, "field": field, "base": blob})
@@ -288,6 +304,7 @@ class Wopi:
 
     def check_file_info(self, member: dict, claims: dict, sess: dict) -> dict:
         rec = self.hub.read_record(member, sess["ref"])
+        self.refuse_draft(member, sess)
         blob = self.current_blob(sess)
         meta = self.hub.db.file_meta(blob) or {}
         write = bool(claims.get("w")) and self.may_edit(member, rec, sess["field"])
@@ -312,6 +329,7 @@ class Wopi:
         }
 
     def get_file(self, member: dict, sess: dict):
+        self.refuse_draft(member, sess)
         if sess.get("working"):  # the session's working copy: no record names it yet, so read the record instead
             self.hub.read_record(member, sess["ref"])
             got = self.hub.db.get_file(sess["working"])

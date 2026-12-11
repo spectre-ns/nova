@@ -1326,6 +1326,18 @@ def _words_value(hub, member: dict, rtype: str | None, every_kind: bool = False)
     return value
 
 
+def _in_force_value(hub, value, held: dict[str, str], rtype: str):
+    """``value`` (a records widget's cell) reading the state a record is in force in (``Hub.in_force_states``: ``held``,
+    by ref) wherever its status is asked for, and as it stands for every other field."""
+    def in_force(row: dict, path: str):
+        st = held.get(f"{row.get('resourceType') or rtype}/{row.get('id')}")
+        rt = hub.record_type(row.get("resourceType") or rtype) if st else None
+        if st and rt is not None and rt.lifecycle and path in (rt.lifecycle["path"], rt.lifecycle.get("field")):
+            row = schema.put(row, rt.lifecycle["path"], st)
+        return value(row, path)
+    return in_force
+
+
 SIGNED_LIMIT = 5000  # the newest sign-offs a widget reads
 
 
@@ -1948,6 +1960,11 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
         value = (_words_value(hub, member, w["type"], w.get("every_kind", False)) if w["source"] == "records"
                  else _signature_value(hub) if w["source"] == "signatures"
                  else _item_value(hub, member) if w["source"] == "items" else _value)
+        # a record being revised while a version of it is in use (a released document with a draft revision) reads in
+        # the state in use, in a table's status column, a sort by it and a tree's lozenge, as its page and board say
+        held = hub.in_force_states(rows) if w["source"] == "records" and w.get("type") else {}
+        if held:
+            value = _in_force_value(hub, value, held, w["type"])
         rank = _rank_of(hub, w)
         if rank:  # in the order people dragged them to: those not yet placed last, as they were
             placed = [r for r in rows if schema.first(r, rank["path"]) not in (None, "")]
@@ -1964,7 +1981,7 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
             else:
                 rows = sorted(filled, key=lambda r: _sort_key(value(r, w["sort"])), reverse=w.get("descending", False))
             rows += empty
-        d = {**w, "note": note, "total": len(rows)}
+        d = {**w, "note": note, "total": len(rows), **({"in_force": held} if held else {})}
         if w["kind"] == "tree":
             keep = {r["id"] for r in rows}
             if len(rows) > w["limit"] and views_query.subtree_via(hub, w):  # the walk stops one past it

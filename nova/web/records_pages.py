@@ -2292,6 +2292,10 @@ class RecordPages:
         same = lambda a, b: a == b or (empty(a) and empty(b))
         skip = ("resourceType", "id", "meta")
         out, theirs, conflicts = {}, [], []
+        # a choice is of the card the person was shown: if the record was saved again since, what they chose may not be
+        # what they would choose now, so the choices are not honoured and the card is shown again
+        picked = any(form.get(f"_pick_{k}") in ("theirs", "mine") for k in changes)
+        shown = str(form.get("_version") or "") == now
         for k, v in changes.items():
             theirs_moved = not same(before.get(k), old.get(k))
             mine_moved = not same(v, old.get(k))
@@ -2299,9 +2303,9 @@ class RecordPages:
                 out[k] = v
             elif not mine_moved:
                 theirs.append(k)
-            elif form.get(f"_pick_{k}") == "theirs":
+            elif shown and form.get(f"_pick_{k}") == "theirs":
                 theirs.append(k)
-            elif form.get(f"_pick_{k}") == "mine":
+            elif shown and form.get(f"_pick_{k}") == "mine":
                 out[k] = v
             else:
                 conflicts.append(k)
@@ -2313,8 +2317,10 @@ class RecordPages:
         label = lambda k: next((x["label"] for x in rt.fields if x["path"].split(".")[0] == k), k)
         said = (f"{who} changed {', '.join(label(k).lower() for k in conflicts)} while you were editing it. "
                 f"Choose, for each, whose to keep, then save." if conflicts else "")
+        if conflicts and picked and not shown:
+            said += " It was saved again since you were shown the choices, so they are asked again."
         return out, {"conflicts": conflicts, "theirs": theirs, "who": who, "at": last.get("at"), "said": said,
-                     "now": now}
+                     "now": now, "stale": picked and not shown}
 
     def _conflict_html(self, rt, rec: dict, shown: dict, kept: dict) -> str:
         """The edit form's card for a record changed by someone else meanwhile: each field both changed, their value
@@ -2344,17 +2350,26 @@ class RecordPages:
                 f'<p>{who} saved a change{" on " + when if when else ""} while you were editing. Choose which to keep '
                 f'for each field below; what you changed that they did not is kept as well.</p>{rows}</section>')
 
+    @staticmethod
+    def _plain_path(v) -> str:
+        """A path or address with its control characters taken out (a line break, a tab: what a header or a link must
+        never carry), as a person's Cancel goes back to it."""
+        return re.sub(r"[\x00-\x1f\x7f]", "", v) if isinstance(v, str) else ""
+
     def _cancel_to(self, req, url: str, kept: dict | None = None) -> str:
         """Where Cancel returns to: the page the person opened the form from, on this site only; else the record."""
         from . import prefix as prefixmod
-        got = (kept or {}).get("_cancel") or ""
+        got = self._plain_path((kept or {}).get("_cancel") or "")
         if not got:
             headers = req.get("headers") or {}
             ref = urllib.parse.urlsplit(headers.get("referer", ""))
-            same = (not ref.scheme and not ref.netloc) or (ref.scheme in ("http", "https")
-                                                           and ref.netloc == headers.get("host", ""))
-            if same and ref.path.startswith("/"):
-                got = prefixmod.take_off(ref.path, prefixmod.taken(headers)) + (f"?{ref.query}" if ref.query else "")
+            # this site by the Host the request came to, or by the host the gateway forwarded it for (under Tapas)
+            hosts = {str(headers.get(h, "")).split(",")[0].strip().lower() for h in ("host", "x-forwarded-host")} - {""}
+            same = (not ref.scheme and not ref.netloc) or (ref.scheme in ("http", "https") and ref.netloc.lower() in hosts)
+            path = self._plain_path(ref.path)
+            if same and path.startswith("/"):
+                got = prefixmod.take_off(path, prefixmod.taken(headers)) + (
+                    f"?{self._plain_path(ref.query)}" if ref.query else "")
         if (not got.startswith("/") or got.startswith("//") or "\\" in got or "edit=1" in got
                 or got.split("?")[0].endswith("/edit")):
             return url
@@ -3053,13 +3068,45 @@ class RecordPages:
         word, number = self.hub.version_words(me, ref)
         return f"{word.capitalize()} {number} ({rt.state_label(st).lower()}, not in force)"
 
-    def _draft_beside(self, me, rt, rec: dict, ref: str, st, unseen, name: str, writes: bool) -> str:
+    def _holds_work_on(self, me, ref: str) -> bool:
+        """Whether the member has work to do on the record now: an open step is theirs (named or claimed by them, or one
+        they may take), so they are shown what a draft changes as those who write it are."""
+        hub = self.hub
+        for run, _wf in self.own_runs(me, ref):
+            item = hub.db.items.get(run["item"]) if run.get("item") else None
+            if item and item.get("status") in ("open", "claimed", "held") \
+                    and (me["id"] in (item.get("assignee"), item.get("claimed_by")) or hub.engine.eligibility(me, item)[0]):
+                return True
+        return False
+
+    def _draft_changes(self, rt, rec: dict, used: dict, unseen) -> str:
+        """The fields the draft changes from the revision in force, as table rows: the old value, then the new."""
+        lc, rows = rt.lifecycle, ""
+        for f in rt.fields:
+            if (f["name"] in ("change_summary", "returned_because", "keeper") or f in unseen or f["type"] == "attachment"
+                    or f.get("show", True) is False or f.get("by") == "workflow" or f["path"] == lc["path"]):
+                continue
+            had, has = self._has_value(f, used), self._has_value(f, rec)
+            was = schema.get(used, schema.locate(used, f["path"], f.get("with")))
+            now = schema.get(rec, schema.locate(rec, f["path"], f.get("with")))
+            if (not had and not has) or was == now:
+                continue
+            old = self._value_html(f, used) if had else '<span class="muted">nothing</span>'
+            new = self._value_html(f, rec) if has else '<span class="muted">nothing</span>'
+            rows += (f'<tr class="draft-change"><th>{e(f["label"])}</th><td><span class="muted">Was</span> {old}'
+                     f'<br><span class="muted">Now</span> {new}</td></tr>')
+        return rows
+
+    def _draft_beside(self, me, rt, rec: dict, ref: str, st, unseen, name: str, writes: bool,
+                      used: dict | None = None, changes: bool = False) -> str:
         """The revision being written, beside the one in force (a released document's draft): what is changing and who
         keeps it, and its own file for the people who write it: they work on that file. A reader is given the file of the
-        revision in force above (``Hub.read_file``)."""
+        revision in force above (``Hub.read_file``). ``changes`` (they write it, or have work on it, as the approver
+        at its review has): the fields the draft changes from ``used`` (the revision in force), old value then new."""
         hub, lc = self.hub, rt.lifecycle
         rows = "".join(self._kv_row(f, rec) for f in rt.fields if f["name"] in ("change_summary", "returned_because", "keeper")
                        and f not in unseen and self._has_value(f, rec))
+        rows += self._draft_changes(rt, rec, used, unseen) if changes and used else ""
         note = ("" if writes else f'<p class="muted">Until it is {e(lc["in_use"])}, everyone works from the '
                                   f'{e(lc["in_use"])} revision above.</p>')
         file = self.files_html(me, rt, rec, ref, unseen) if writes else ""
@@ -3420,7 +3467,8 @@ class RecordPages:
         content.append(graphs)
         content.append(self.files_html(me, rt, face, ref, unseen))
         if used and not editing:  # the revision being written, beside the one in force
-            content.append(self._draft_beside(me, rt, rec, ref, st, unseen, beside, may_write))
+            content.append(self._draft_beside(me, rt, rec, ref, st, unseen, beside, may_write, used["data"],
+                                              may_write or self._holds_work_on(me, ref)))
         if lead:
             content.append(f'<section class="rec-lead" aria-label="{e(of_views[lead].title)}">'
                            f'{self.view_of_html(req, me, of_views[lead], ref, keep={"tab": lead})}</section>')
@@ -4093,7 +4141,8 @@ class RecordPages:
                         typed[k] = before[k]
                 kept = {"_typed": typed, "_base": base, "_cancel": f.get("_cancel"), **{
                     k: found[k] for k in ("conflicts", "who", "at") if found.get(k)}}
-                kept["picks"] = {k: f[f"_pick_{k}"] for k in found.get("conflicts", []) if f.get(f"_pick_{k}")}
+                kept["picks"] = {k: f[f"_pick_{k}"] for k in found.get("conflicts", [])
+                                 if f.get(f"_pick_{k}") and not found.get("stale")}
                 page = self.page_record({**req, "query": {"edit": "1"}}, rtype, rid, kept=kept, error=exc)
                 raise Rendered(409 if found.get("conflicts") else 422, page) from None
             raise self._redirect(f"/records/{rtype}/{rid}")
@@ -4462,8 +4511,9 @@ class RecordPages:
         """One of a tree row's columns: a state as its lozenge, anything else in words."""
         rt = self.hub.record_type(r.get("resourceType") or "") or self.hub.record_type(w["type"] or "")
         lc = getattr(rt, "lifecycle", None) if w["source"] == "records" else None
-        if lc and c["path"] in (lc["path"], lc.get("field")):
-            return self._state_loz(schema.first(r, lc["path"]), rt)
+        if lc and c["path"] in (lc["path"], lc.get("field")):  # a record being revised: the state in use, as its page says
+            held = (w.get("in_force") or {}).get(f"{r.get('resourceType') or w['type']}/{r.get('id')}")
+            return self._state_loz(held or schema.first(r, lc["path"]), rt)
         x = w["value"](r, c["path"])
         return keep_dates(self._cell_words(x)) if x not in (None, "") else ""
 

@@ -117,6 +117,7 @@ class RecordWork:
         for the rows of a tree, a list or the records linked to one: where each stands is ``Hub.stops_of``, the one
         reading every place that says it takes, so none says a stop another has left."""
         out: dict[str, str] = {}
+        ended: set[str] = set()
         recs = list(recs)
         by_ref = {f"{r.get('resourceType')}/{r.get('id')}": r for r in recs}
         for ref, stop in self.hub.stops_of(me, recs).items():
@@ -125,6 +126,13 @@ class RecordWork:
             loz = (self.ended_loz if stop["ended"] else self.stop_loz)(stop["run"], stop["wf"], rt, stop["status"])
             if loz:
                 out[ref] = loz
+                if stop["ended"]:
+                    ended.add(ref)
+        # a record being revised while a version of it is in use is where it is in use, as its page says (the same
+        # order the boards keep: an outcome its work ended at first, then the state in force, then a stop it waits at)
+        for ref, state in self.hub.in_force_states(recs).items():
+            if ref not in ended:
+                out[ref] = self._state_loz(state, self.hub.record_type(ref.split("/", 1)[0]))
         return out
 
     def _has_outside_stop(self, rt) -> bool:

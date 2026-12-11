@@ -139,3 +139,75 @@ def test_the_header_offers_change_kind_to_its_keeper_only_and_the_dialog_names_t
     assert code == 422 and firm.records.read("Document", ref.split("/")[1])
     code, _ = call(web, "POST", f"/records/{ref}/kind", token(firm, "priya"), form={"to": "Policy"})
     assert code in (200, 303) and firm.records.read("Policy", ref.split("/")[1])
+
+
+# ---------------------------------------------------------------------------------------- one history, one count
+def _changed(h, keeper="chloe", edits=1):
+    """A document edited ``edits`` times, with none of its work under way, then changed to a policy: (old ref, new ref)."""
+    _policy_in_force(h)
+    ref = _document(h, keeper=keeper)
+    for n in range(edits):
+        h.update_record(h.member(keeper), ref, {"title": f"Travel policy {n + 1}"})
+    _stop_its_work(h, ref)
+    new = f"Policy/{ref.split('/', 1)[1]}"
+    h.change_kind(h.member(keeper), ref, "Policy", {})
+    return ref, new
+
+
+def test_a_changed_kind_goes_on_counting_from_its_history_and_every_carried_version_reads_as_the_new_kind(firm):
+    chloe = firm.member("chloe")
+    ref, new = _changed(firm, edits=2)
+    history = firm.record_history(chloe, new)
+    top = max(v["version"] for v in history)
+    assert [v["version"] for v in history] == list(range(top, 0, -1))        # one run of numbers, none repeated
+    assert firm.record_version(new) == top                                      # and the record is at the last
+    assert {v["data"]["resourceType"] for v in history} == {"Policy"}           # no version still says the old kind
+    firm.update_record(chloe, new, {"title": "Travel policy, again"})
+    assert firm.record_version(new) == top + 1 == max(v["version"] for v in firm.record_history(chloe, new))
+
+
+def test_an_edit_started_after_a_kind_change_is_merged_against_the_version_it_started_from(firm, web):
+    ref, new = _changed(firm)
+    started = str(firm.record_version(new))
+    firm.update_record(firm.member("priya"), new, {"title": "Priya's title"})   # someone saves while chloe has it open
+    code, page = call(web, "POST", f"/records/{new}/edit", token(firm, "chloe"),
+                      form={"_version": started, "title": "Chloe's title"})
+    assert code == 409 and "changed title while you were editing it" in page     # a conflict to choose, not "unknown"
+    assert firm.records.read(*new.split("/", 1))["title"] == "Priya's title"     # nothing of hers overwrote it
+
+
+def test_a_kind_change_looks_up_the_track_once_for_every_record_asked_about_not_once_each(firm, monkeypatch):
+    from nova import store
+    asked = []
+    real = store.Collection.find
+    monkeypatch.setattr(store.Collection, "find",
+                        lambda self, *a, **k: (asked.append(self.name), real(self, *a, **k))[1])
+    firm._forget_kind_changes()
+    refs = [_document(firm, title=f"Policy number {n}") for n in range(5)]
+    asked.clear()
+    assert [firm.refs_of(r) for r in refs] == [[r] for r in refs]                # none was ever changed: nothing found
+    assert asked.count("events") <= 1                                            # one look, not one for each record
+    asked.clear()
+    assert all(firm.refs_of(r) == [r] for r in refs) and asked.count("events") == 0   # and none the next time
+    monkeypatch.setattr(store.Collection, "find", real)
+    old, new = _changed(firm, keeper="priya")
+    assert firm.refs_of(new) == [new, old]                                       # a change is seen at once
+
+
+def test_work_that_is_not_finished_in_any_stage_keeps_the_kind_and_goes_with_the_record(firm):
+    _policy_in_force(firm)
+    ref = _document(firm)
+    _stop_its_work(firm, ref)
+    chloe = firm.member("chloe")
+    firm.db.runs.insert({"_id": "run-held", "id": "run-held", "workflow_id": "x", "version": 1, "title": "Review: it",
+                                "record": ref, "status": "waiting", "ctx": {}, "steps": {}, "refs": [ref]})
+    for stage in ("waiting", "held", "running"):
+        firm.db.runs.set("run-held", {"status": stage})
+        with pytest.raises(Invalid, match="work still under way"):
+            firm.change_kind(chloe, ref, "Policy", {})
+    firm.db.items.insert({"_id": "item-w", "id": "item-w", "status": "waiting", "run_id": "run-held",
+                          "output": {"about": ref}})
+    new = f"Policy/{ref.split('/', 1)[1]}"
+    firm.repoint_work({ref: new})                                               # waiting work follows the record too
+    assert firm.db.runs.get("run-held")["record"] == new
+    assert firm.db.items.get("item-w")["output"] == {"about": new}

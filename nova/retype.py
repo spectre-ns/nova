@@ -19,6 +19,7 @@ read of an old ref, and a second rename of the same type, find their way."""
 from __future__ import annotations
 
 import re
+import time
 
 from . import schema
 from .store import utcnow
@@ -72,17 +73,37 @@ class RetypeMixin:
             return [ref]
         t, rid = ref.split("/", 1)
         names = [ref, *(f"{o}/{rid}" for o in self.former_types(t))] if self.type_renames() else [ref]
+        changes = self._kind_changes()
+        if not changes:  # no record's kind was ever changed: nothing more to look up (the usual case, asked per record)
+            return names
         frontier = list(names)
         while frontier and len(names) < 32:  # a kind changed, and again: each change names where it came from
-            came = self.db.events.find({"action": "record.converted", "subject": {"$in": frontier},
-                                        "data.kind_change": True}, fields=["data.from"])
-            frontier = []
-            for ev in came:
-                old = (ev.get("data") or {}).get("from")
-                if old and old not in names:
+            came, frontier = [o for n in frontier for o in changes.get(n, [])], []
+            for old in came:
+                if old not in names:
                     names.append(old)
                     frontier.append(old)
         return names
+
+    KIND_CHANGES_FOR = 30.0  # seconds a read of the kind changes is kept (another process may have made one)
+
+    def _kind_changes(self) -> dict[str, list[str]]:
+        """``{the ref a record has now: the refs it came from}``, one for each kind change on the track
+        (``Hub.change_kind``), read once and kept for a few seconds, and forgotten when this process changes a kind:
+        ``refs_of`` is asked for every record a page lists."""
+        got = self.__dict__.get("_kind_change_map")
+        if got is None or got[0] < time.monotonic():
+            seen: dict[str, list[str]] = {}
+            for ev in self.db.events.find({"action": "record.converted", "data.kind_change": True},
+                                          fields=["subject", "data.from"]):
+                old = (ev.get("data") or {}).get("from")
+                if old and old not in seen.setdefault(ev["subject"], []):
+                    seen[ev["subject"]].append(old)
+            got = self.__dict__["_kind_change_map"] = (time.monotonic() + self.KIND_CHANGES_FOR, seen)
+        return got[1]
+
+    def _forget_kind_changes(self) -> None:
+        self.__dict__.pop("_kind_change_map", None)
 
     def _first_named(self, v):
         """A record's contents, or what a signature covers, with each renamed type read by the id it had first: a

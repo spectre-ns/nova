@@ -379,9 +379,20 @@ def parse(hub, member, rt, query: dict, *, strict: bool = False) -> Listing:
             raise Invalid(why)
         out.problems.append(why)
 
+    held: list = []  # the records being revised, with the state each is in force in: read once, when it is first asked
+
     def column(f: dict):
         def col(path: str):
             v = pipe.masked(vq._walk("$data", path, index=False), rt, path, "$subject", "$_id")
+            if rt.lifecycle and path == rt.lifecycle["path"] and rt.lifecycle.get("in_use"):
+                # a record being revised is in the state in use, as its page and board say, not the draft's
+                if not held:
+                    held.append(hub.in_force_refs(rt.id))
+                by_state: dict[str, list[str]] = {}
+                for ref, st in held[0].items():
+                    by_state.setdefault(st, []).append(ref)
+                for st, refs in by_state.items():
+                    v = {"$cond": [{"$in": ["$_id", sorted(refs)]}, st, v]}
             return vq._ref(v) if f["type"] == "reference" else v
         return col
 

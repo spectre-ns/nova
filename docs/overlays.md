@@ -753,8 +753,10 @@ A type says who may do it:
 
 `fields` are member fields of the record of one value (whoever they name, as the record stands); `roles` are role ids; at
 least one. A type under another inherits it. A type that says nothing leaves it to whoever may write both kinds. Whoever
-may, a change is refused, in words, while a workflow run is open on the record (finish or stop the work first) and
-between kinds whose lifecycles differ (the kind is not offered). Core 1.27.
+may, a change is refused, in words, while any work is under way on the record (a run that has not finished, whatever step it
+waits at: finish or stop the work first; what is under way goes with the record when it is allowed) and between kinds whose
+lifecycles differ (the kind is not offered). The rule is the hub's own, so it holds the same from the page, the API and MCP.
+The record's versions go on counting from its history (the change is the next number), and each reads as the new kind. Core 1.27.
 
 ### A type whose records may hold an agent's kept words: `keep`
 
