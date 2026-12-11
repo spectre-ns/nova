@@ -67,6 +67,11 @@ keeping it, a decline of the proposal, is not signed).
   author can discard a draft never released, or is told why not. **Revise** is the keeper's or a document controller's, and
   asks *What changes, and why* (`revision_reason`, kept on the revision and shown to its reviewer); a revision a periodic
   review asks for says so itself. **Send for review** asks *What changed since the last revision*, starting from that reason.
+  In the office suite a draft opens to edit only for those people; everyone else is given the read-only view (the page says they
+  can comment). Someone who only opens a draft to edit is no author of what is saved: only a person whose save changed the file
+  is. What Collabora has saved but nobody has made a version of is made one before any move of the document (and the page asks
+  Collabora to save first); a save that comes after the record locked is refused, and kept on the session and on the track
+  (`office.save_refused`) so it can be found.
 - review: a document controller signs the release, or returns it with the reason (written on the document as *Returned
   because*). Not the keeper, not anyone who wrote it, revised it (*Revised by*, stamped by Revise) or sent it for review. A
   return needs its reason, which is shown as required in the dialog; it is a decline: it is not signed, and the history keeps
