@@ -1,8 +1,8 @@
 """What every member of an organization may do, read off a hub as it stands: each record type's five actions (view, create,
 edit, delete, move), each workflow's start and each of its exits, and the organization's powers, asked of ``Hub.allowed``.
 The tests of access that must not change when the definitions change hands (tests/test_access_unchanged.py) compare this
-against a table taken before. ``python tests/access_matrix.py <overlay dir> <out.json> [module ...]`` writes it for one
-overlay, with the modules named required, from whatever definitions are on disk."""
+against a table taken before (tests/access_before). ``case_matrix(root, name, tmp)`` reads one case's table from the
+definitions under ``root``: a checkout, or a copy of an older one, which is how the tables were made."""
 from __future__ import annotations
 
 import json
