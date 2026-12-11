@@ -4,13 +4,13 @@ Nova is built in layers. Each one is written on the ones before it:
 
 ```
 core         nova/               record types Record and Page, workflows, the track, change control; knows no trade
-modules      modules/<id>/       a domain or a capability: project-management, dms, qms, plm, crm...
+modules      modules/<id>/       a domain or a capability: project-management, dms, crm...
 connectors   connectors/<id>/    what comes from outside Nova (GitHub), attached by an overlay
 base         base/               the base organization: settings, roles, views and skills every organization starts from
 overlay      <your repository>/  one client's organization: its name, people, agents, settings and its choice of modules
 ```
 
-There are no packs. A kind of business is a **module** (the plm module, the inventory module), and an organization is an
+There are no packs. A kind of business is a **module** (the dms module, say), and an organization is an
 **overlay** that requires the modules it runs. One hub runs one organization: one overlay on the base organization with the
 modules it requires, and every lookup spans all of them. Load order is the required modules (each after the ones it
 requires), then the base organization, then the overlay last.
@@ -317,7 +317,7 @@ bytes that are hashed, without running them, so a review says what they are befo
 only an action the scripts give themselves (`openteams.sbir-*` in `scripts/sbir_hooks.py` is the example).
 
 - **`scripts/demo.py`** defines `demo(hub)`, run by `nova init --overlay <name> --demo` after the modules' own demos, and
-  `DEMO_REPLACES = ["inventory", ...]`: modules whose generic demos are not run, because this organization makes their records
+  `DEMO_REPLACES = ["dms", ...]`: modules whose generic demos are not run, because this organization makes their records
   itself with its own data (an invented client, a project, a handbook).
 - **`scripts/upgrades.py`** defines `UPGRADES = {"<overlay>-<id>": fn(hub, actor)}`: what a new version of the overlay does
   to the records an older one left (below).
@@ -1116,12 +1116,12 @@ such a change. The record is not signed while a pin is behind. While the record 
 change the parts it covers (its workflow still does); while it is final no one does. A type with no pins and no
 `covers` is signed exactly as before.
 
-What a workflow writes on a record as its **note** (`"note": true`, on a field `"by": "workflow"`: the verification
-that traces a requirement and its result, a part's stock on hand, a document's next review date) is not what the
-record says, so a signature does not cover it: the trace written on an approved requirement leaves its approval on
-this version. Neither does where the record is in its lifecycle: a signed decision covers the record as its own run
-left it carrying the decision out, whatever moved it or noted on it since. A real change (the requirement revised
-under a change order, by its own run as well once anything else has written) leaves it on an earlier version; one
+What a workflow writes on a record as its **note** (`"note": true`, on a field `"by": "workflow"`: the survey that
+last passed on a job, a document's next review date) is not what the record says, so a signature does not cover it:
+the survey written on an approved job leaves its approval on this version. Neither does where the record is in its
+lifecycle: a signed decision covers the record as its own run left it carrying the decision out, whatever moved it or
+noted on it since. A real change (the job's scope revised, by its own run as well once anything else has written)
+leaves it on an earlier version; one
 changed back is covered again, as for a plain signature, which compares what the record says. A note is one field, not a
 pin, a stamp or a path through a list, and a type under another keeps its parent's. A table's column only a workflow
 writes may be a note too (below): a signature covers each row without it.
@@ -1130,9 +1130,9 @@ writes may be a note too (below): a signature covers each row without it.
 {
   "field": [
     {
-      "name": "verification",
+      "name": "survey",
       "type": "reference",
-      "target": ["Verification"],
+      "target": ["Survey"],
       "by": "workflow",
       "note": true
     }
@@ -1432,7 +1432,7 @@ object. A type that says `"object_references": true` holds the object whoever wr
 held as the object, for a field, each item of a list of references and a table's column alike, and the type's records
 under it (`extends`) do the same. What reads such a type's references (`{{record.client.reference}}`, a link
 pre-filled on a form, a comparison) reads one shape. A type that does not say it keeps a reference as it was given, so a
-code that reads the text keeps working (the inventory module's, say).
+code that reads the text keeps working.
 
 Either shape reads through `.reference` in a placeholder or a condition: a record that holds the text answers
 `{{record.client.reference}}` with the same `Type/id`. A record written before a type said `object_references` is held
@@ -1493,20 +1493,20 @@ included (the step is not finished):
 Only a move's check reads its record's parts, `parts.<part type>.*` (a type whose `part_of` points here), each with
 its `record` and `signed` (the meanings of its current signatures). It can also read the records that point at it,
 `linked.<type>.<reference field>.*`: the records of that type (its family) whose field names this one, one reference
-or an item of a list (`list.*`), each with its `record` and `signed` the same way. A project waits for its
-requirements (plm's), and a requirement for a verification that passed and was reviewed:
+or an item of a list (`list.*`), each with its `record` and `signed` the same way. A haul-out waits for its jobs, and
+a job for a survey that passed and was signed:
 
 ```json
 {
   "lifecycle": {
     "transition": [
       {
-        "from": ["in-review"],
-        "to": "approved",
+        "from": ["hauled"],
+        "to": "launched",
         "check": [
           {
-            "must": "count(linked.Requirement.of.*, it.record.status != 'verified' and it.record.status != 'obsolete') == 0",
-            "message": "every requirement of it is verified"
+            "must": "count(linked.Job.haulout.*, it.record.status != 'done' and it.record.status != 'cancelled') == 0",
+            "message": "every job on it is done"
           }
         ]
       }
@@ -1515,19 +1515,19 @@ requirements (plm's), and a requirement for a verification that passed and was r
 }
 ```
 
-and, on the Requirement's own move to verified:
+and, on the Job's own move to done:
 
 ```json
 {
   "lifecycle": {
     "transition": [
       {
-        "from": ["approved", "draft"],
-        "to": "verified",
+        "from": ["in-progress"],
+        "to": "done",
         "check": [
           {
-            "must": "count(linked.Verification.requirement.*, 'I confirm this verification passed' in it.signed) > 0",
-            "message": "a verification of it has passed and been reviewed"
+            "must": "count(linked.Survey.job.*, 'I confirm this survey passed' in it.signed) > 0",
+            "message": "a survey of it has passed and been signed"
           }
         ]
       }
@@ -1542,20 +1542,20 @@ written apart from it. A workflow's edge into the state keeps the same checks.
 
 A rule a condition cannot say, such as one that reads the organization's settings, is a move's check that names code: a
 function in the `pack.py` of the module (or the overlay script) that brings it (`CHECKS`, below). It says itself what does not hold, so
-it has no `must` or `message`; `when` still limits it. qms holds a management review to the inputs the organization names
-(`organization.qms.review_inputs_required`) this way:
+it has no `must` or `message`; `when` still limits it. dms sends a template for review only once it holds something
+this way:
 
 ```json
 {
   "lifecycle": {
     "transition": [
       {
-        "from": ["preparing"],
-        "to": "held",
+        "from": ["draft"],
+        "to": "review",
         "check": [
           {
-            "remark": "refused as: to move a management review to approval: ... (not yet: Feedback, Audits)",
-            "code": "qms.review-inputs"
+            "remark": "refused as: It holds nothing yet: add the folders and documents it is made of, then send it for review.",
+            "code": "dms.template-ready"
           }
         ]
       }
@@ -1626,7 +1626,7 @@ its state, is refused; code that is not loaded refuses the move.
 
 A date the mover gives, but that is most often today, starts there on the move's screen (`today`): each is a date the
 move asks for, and it starts at the organization's today while the record holds none. The mover may change it; nothing is
-written until the move is made. qms records a management review as held this way:
+written until the move is made. A meeting is recorded as held this way:
 
 ```json
 {
@@ -2089,7 +2089,7 @@ the records below it are still found (a tree shows them at the top of the outlin
 as before.
 
 Since core 1.6 a count or chart over a type's own parent field covers every level; before, only the first. A view written
-before, on a type such as a document, location, requirement or issue, shows different figures once the core is upgraded, before
+before, on a type such as a document or issue, shows different figures once the core is upgraded, before
 any module upgrade is approved.
 
 ### `me` in a view's condition
@@ -2192,7 +2192,7 @@ below and none other). Everything is optional. These module-level names are pick
 | `CHECKS = {"id": fn(record) -> [problems]}` | a move's check that is code (a `check` of a transition with `"code": "<id>"`): given the record as it would be once moved (its fields, by name), it says in words what does not hold. One that takes `hub` is given the `Hub`, to read the organization's settings and what it has on file (it reads, never writes); `today`, the organization's date; `record_type`, the record's type. One not loaded refuses the move |
 | `STANDINS = {"skill-id": fn(ctx) -> {answer, escalate, reason}}` | deterministic answers, so tests and a demo's past need no model (`ModelGateway(hub, scripted=True)`). `"block:<id>"` answers a prompt block, `"research:<skill id>"` scripts what a step that names `internet` searches and reads before it answers (`fn(ctx) -> {text, calls}`), `"mention"` an agent's reply where it is mentioned (`fn(ctx) -> {body}`; `ctx` is what it was given there: `mention`, `record`, `thread`), and `"chat"` the next move of the research loop (`fn(ctx) -> {text, calls: [{name, args}]}`; `ctx` has the `messages`, the `tools` by name and the `system` prompt) |
 | `demo(hub)` | demo records and runs, for `init --demo`. `with hub.as_of(12, "14:30"):` sets the clock back to that time on the day 12 days ago (the organization's own), so what is written there (versions, track events, work items) is dated then and goes on from there; a demo that walks its records through the past in order makes charts that read history (history charts, ages) look real, and the track still verifies. Never nested; not forward |
-| `DEMO_REPLACES = ["inventory", ...]` | modules whose own demos (written for any organization) are not run beside the organization's: its `demo` makes their records itself, as that organization keeps them |
+| `DEMO_REPLACES = ["dms", ...]` | modules whose own demos (written for any organization) are not run beside the organization's: its `demo` makes their records itself, as that organization keeps them |
 | `UPGRADES = {"id": fn(hub, actor) -> dict \| None}` | what a new version does to what an older one left, each once, in batches (`Hub.run_pack_upgrades`). It runs as Nova (the `hub` actor), and may also propose a change to an agent's profile (`hub.propose_agent_profile`): a policy owner approves it as any other, so an upgrade never puts more in an agent's hands by itself |
 
 **An overlay's stored-data upgrades** live in `scripts/upgrades.py` (an overlay has no pack.py): `UPGRADES = {"<overlay>-<id>": fn(hub, actor)}`, the same functions and rules as the row above, with ids that start with the overlay's name (`openteams-<id>`). The file is code like the rest of `scripts/`: it is in the overlay's code hash and digest, so a changed one is not run until a policy owner reviews it (`nova overlay review`) and another upgrades to it (`nova overlay upgrade`). Each upgrade then runs once, when Nova next starts after `nova overlay upgrade` (the ids done are kept, on the track as `organization.upgrade_applied`), as Nova, in batches if it returns `{"more": True}`; it returns None while what it needs is not in force yet, and runs again at the next approval or start. An overlay installed afresh has nothing an older version left, so none of its upgrades run there. Write each to be safe to run again on records it already made.
@@ -2254,7 +2254,7 @@ For example, a module's guards may refuse an invoice whose amount does not match
 Nova called an organization a "practice" until the word was changed to "organization". What an older Nova or a client's
 own files hold keeps working, and the track is never rewritten:
 
-- **An overlay's `practice` key** (and `practice.<module>`, `practice.qms.review_figures`; in an old TOML overlay, the
+- **An overlay's `practice` key** (and `practice.<module>` with its settings; in an old TOML overlay, the
   `[practice]` table) is read as `organization`, in both formats. An overlay that has both is refused, with a message saying
   they are the same. A skill's `"practice_rules": false` is read as `"organization_rules": false`.
 - **Stored data** is moved when the hub opens (once; nothing is left under the old name): the settings (`practice`,
