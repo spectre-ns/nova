@@ -335,3 +335,19 @@ def test_a_template_the_organization_already_has_is_not_made_again_by_the_upgrad
     first = tpl(firm).make_drafts(firm, firm.member("priya"), cfg, {"summary": firm.member("ethan")})
     assert [m["kind"] for m in first] == ["summary", "proposal"] and [d["keeper"] for d in templates_of(firm)] == ["ethan", "priya"]
     assert tpl(firm).make_drafts(firm, firm.member("priya"), cfg) == []
+
+
+def test_the_analyst_s_step_context_lists_neither_sbir_template(templated):
+    """The two templates are released and in force, but they are forms: the analyst's sources leave them out, and a search for a
+    phrase only they hold finds nothing."""
+    from nova import sources
+    h = templated
+    found = {t["title"]: f"Document/{t['id']}" for t in templates_of(h)}
+    assert set(found) == {SUMMARY, PROPOSAL}
+    wf = h.workflow("openteams-sbir-batch")[0]
+    specs = wf.step("review").sources
+    docs = sources.resolve(h, specs)
+    assert docs and not {d["ref"] for d in docs} & set(found.values())          # the company's documents are read, the templates are not
+    assert not {d["title"] for d in docs} & {SUMMARY, PROPOSAL, "SBIR monthly summary template.docx"}
+    got = sources.search_specs(h, h.member("priya"), specs, "monthly summary template fill-in fields month topic_count")
+    assert not {x.get("ref") for x in got["hits"]} & set(found.values())

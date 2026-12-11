@@ -144,6 +144,9 @@ answer that becomes a record, an engine calling the API.
                                   # only that workflow makes a record of it: no page offers New for it (Start, a
                                   #   folder's "+", a list's Create), its create form says who makes one, and a person
                                   #   or an agent outside a run makes none (``Hub.create_record``). Not inherited
+    pattern_field = "blank"       # a yes/no field: a record of it with the box ticked is only a pattern to make others from,
+                                  #   so a step's broad source (``type:Type``) leaves it out (``record:`` and ``tree:`` still
+                                  #   read it); a type under it keeps the rule (core 1.37)
     [keep]                        # an agent's answer is kept as a record of this type (nova/keep.py): the markdown
     text = "body"                 #   or text field the answer goes in, and the text an agent is given framed,
     title = "title"               #   the string field its first heading names, and (optional) the member field
@@ -585,6 +588,7 @@ class RecordType:
     change_kind_by: dict | None = None  # {"fields": paths, "roles": role ids}: who changes a record's kind (``Hub.change_kind``)
     keep: dict | None = None  # {"text", "title", "by": paths}: an agent's answer is kept as one (_check_keep)
     made_by: dict | None = None  # {"workflow", "says"}: only that workflow makes a record of it (``_check_made_by``)
+    pattern_field: str | None = None  # the path of the yes/no field that marks a record as a pattern (``_check_pattern_field``)
     booking: dict = field(default_factory=dict)  # a Booking type's [booking]: see _check_booking
     workflow: dict | None = None  # {"id", "when", "again", "from"}: the workflow a new record of it starts, about it
     #   (_check_workflow); with "from" ("<reference field>.<choice field>") "id" is the default, and each record
@@ -743,7 +747,7 @@ KEYS = {
          "field", "lifecycle", "summary", "signature", "abstract", "extends", "base", "title", "short_title", "screen", "parent",
          "part_of", "owner", "hidden", "slug", "link", "links", "key",
          "navigator", "layout", "consent", "booking", "workflow", "unique", "number", "reverses", "covers",
-         "package", "period", "closing", "check", "contact", "followers", "change_kind_by", "keep", "made_by", "adds", "adds_when", "members", "access", "also"},
+         "package", "period", "closing", "check", "contact", "followers", "change_kind_by", "keep", "made_by", "pattern_field", "adds", "adds_when", "members", "access", "also"},
     "field": {"name", "path", "type", "label", "required", "help", "target", "rel", "choices", "choices_from", "labels",
               "tones", "max_length", "min",
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "data_class", "pin",
@@ -1776,6 +1780,8 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         problems += _check_change_kind_by(rt, doc["change_kind_by"])
     if doc.get("made_by") is not None:
         problems += _check_made_by(rt, doc["made_by"])
+    if doc.get("pattern_field") is not None:
+        problems += _check_pattern_field(rt, doc["pattern_field"])
     adds = doc.get("adds")
     if adds is not None and not (isinstance(adds, list) and all(isinstance(x, str) and x for x in adds)):
         problems.append('adds: a list of record type ids, as in adds = ["Page", "Procedure"]: the kinds its page offers '
@@ -2882,6 +2888,17 @@ def _check_made_by(rt: RecordType, raw) -> list[str]:
         return ['made_by: the workflow that makes it and what to tell a person, as in "made_by": {"workflow": '
                 '"monthly-check", "says": "the monthly check makes each month\'s batch"}']
     rt.made_by = {"workflow": raw["workflow"].strip(), "says": raw["says"].strip()}
+    return []
+
+
+def _check_pattern_field(rt: RecordType, raw) -> list[str]:
+    """``pattern_field = "<field>"``: the yes/no field that marks a record of the type as only a pattern to make others
+    from (a blank form kept to copy): a broad source of a step (``type:Type``) leaves such a record out, while a
+    source that names it still reads it. Sets ``rt.pattern_field`` (the field's path)."""
+    f, why = _one_field(rt, raw, "a yes/no field of one value", ("boolean",), "pattern_field")
+    if why:
+        return [why]
+    rt.pattern_field = f["path"]
     return []
 
 
