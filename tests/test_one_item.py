@@ -6,12 +6,13 @@ import pytest
 
 from conftest import M, item_for, one_item_per_run
 from nova.hub import Denied
+from wf_lists import give_lists
 
 FIELD = '[[state.work.fields]]\nname = "done"\ntype = "boolean"\n'
 
 
 def _task(sid, title, extra=""):
-    return f'[[state.work]]\nid = "{sid}"\ntitle = "{title}"\nkind = "task"\nrole = "workshop-technician"\n{extra}{FIELD}'
+    return f'[[state.work]]\nid = "{sid}"\ntitle = "{title}"\nkind = "task"\n{extra}{FIELD}'
 
 
 def _walk(*stops):
@@ -24,9 +25,10 @@ def _walk(*stops):
 
 
 def _install(hub, wid, steps, inputs=""):
-    src = f'id = "{wid}"\ntitle = "Walk check"\nrecord = "Customer"\n[trigger]\nstarters = ["workshop-front-desk"]\n{inputs}{steps}'
+    src = f'id = "{wid}"\ntitle = "Walk check"\nrecord = "Customer"\n{inputs}{steps}'
     p = hub.propose_workflow(M(hub, "jo"), src, "one item")
     hub.approve_workflow(M(hub, "rana"), wid, p["version"])
+    give_lists(hub, wid, M(hub, "rana"), M(hub, "amara"), start=["workshop-front-desk"], takes=["workshop-technician"])
     return wid
 
 
