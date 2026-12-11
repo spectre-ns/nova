@@ -31,8 +31,8 @@ kind (a folder as its own kind of document folder). A folder, a space, a templat
 folders and documents directly in it, beside the tree.
 
 What a released or reviewed template holds is **locked**, and its page offers nothing the save would refuse: no Edit, Attach, Change
-kind, New document or add-under (the tree's "+" too). One banner says it: *Locked: part of released template TPL-1. Revise TPL-1 to
-change it.* (`Hub.package_lock`, `package_lock_words`).
+kind, New document or add-under (the tree's "+" too). One banner says it: *Locked: part of the template TPL-1, which is released. Revise
+TPL-1 to change it.* (`Hub.package_lock`, `package_lock_words`).
 
 ## Its content is an office file
 
@@ -53,6 +53,10 @@ keeping it, a decline of the proposal, is not signed).
   why. The same holds for returning a package or a template, and for asking for a revision at a periodic review.
 - released: in force until it is revised (back to draft, the next revision) or superseded. The release sets *Effective
   from*, *Review by* (a year on) and asks each person the document names to read it (`dms-training`).
+  While a released document is revised everyone who only reads it sees the revision in force: its page and file, its status in
+  lists, tables, trees, the status filter and boards, and in the office suite (the draft's file does not open for them).
+  The draft is beside it; whoever writes it, or holds work on it (the approver at its review), is shown there what it changes,
+  each field as it was and as it is now.
 - superseded: no longer in force; nothing walks it.
 - discarded (version 16, **Discard draft**): a draft that was never released (no released revision anywhere in its history) is
   put aside by its keeper or a document controller, who says why (*Why discard it*). It is locked and nothing moves it again; it
