@@ -2122,9 +2122,9 @@ def test_withdrawing_it_withdraws_its_package_and_closes_the_sme_s_task(firm, st
     assert docs
     p, package = read(firm, ref), read(firm, pkg)
     assert p["withdrawn_reason"] == why and package["status"] == "withdrawn" and package["withdrawn_because"] == why
-    walk = run_of(firm, pkg, "dms-package")
-    assert walk["status"] == "completed"                                           # a package nobody is given has no work to hold its run open: it ended when it began, and the move left it so
-    assert not firm.db.items.find({"run_id": walk["id"], "kind": {"$ne": "notice"}, "status": {"$in": ["open", "claimed"]}})
+    walks = firm.engine.runs(record=pkg, limit=5)    # a package nobody is given has no run while it drafts: it is walked from the day it is sent
+    assert not walks                                    # never sent, so never walked: a withdrawal from drafting leaves no run behind
+    assert not firm.db.items.find({"run_id": {"$in": [w["id"] for w in walks]}, "kind": {"$ne": "notice"}, "status": {"$in": ["open", "claimed"]}})
     assert open_work_about(firm, [ref, pkg, *docs]) == []
     assert not [i for i in firm.db.items.find({"assignee": "ethan", "status": {"$in": ["open", "claimed"]}}) if i.get("kind") != "notice"]
     said = said_by_proposal(firm, ref, f"package-withdrawn-{WITHDRAW_EDGE[stage][2]}")
