@@ -43,6 +43,10 @@ def marina():
     pack = overlay_on(str(HERE / "thin-root"), connectors={"beacon": {"site": "north"}})
     h = Hub(None, pack=pack)
     h.install(pack)
+    # the connector declares its scheme and its group; who views it is the organization's to say (as the connector's own
+    # grants said it once): its reader group and the kit's lead, by a proposal a second policy owner approves
+    row = h.propose_access(M(h, "lee"), ("scheme", "beacon"), {"view": ["beacon-reader", "kit-lead"]})
+    h.approve_policy(M(h, "kai"), "access", "scheme:beacon", row["version"])
     return h
 
 
