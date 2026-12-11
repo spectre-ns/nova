@@ -8,13 +8,10 @@ from conftest import M
 from nova import pack as packmod
 from nova.hub import Hub
 
-JO = {"id": "jo", "name": "Jo Fraser", "roles": ["partner"]}
+JO = {"id": "jo", "name": "Jo Fraser", "groups": ["partner"]}
 HELLO = '''id = "hello"
 title = "Say hello"
 summary = "A workflow whose one step is an action the overlay's new code brings."
-
-[trigger]
-starters = ["partner"]
 
 [start]
 [[start.do]]
@@ -46,6 +43,7 @@ def test_a_pack_upgrade_checks_a_new_workflow_against_the_actions_of_the_reviewe
     code = copy / "scripts" / "standins.py"
     code.write_text(code.read_text() + NEW_CODE)
     (copy / "workflows" / "hello.toml").write_text(HELLO)
+    defs.edit(copy / "pack", lambda d: d["access"]["workflows"].update(hello={"start": ["partner"]}))   # who may start it
     hub = Hub(state)
     assert hub.pack_problem and "office.hello" not in hub.pack.actions  # the code on disk is not run until upgraded to
     owners = [m["id"] for m in hub.members("person") if hub.is_policy_owner(m)]

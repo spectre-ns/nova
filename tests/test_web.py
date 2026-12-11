@@ -325,7 +325,7 @@ def test_a_reference_is_held_the_same_whether_a_form_a_call_or_a_workflow_wrote_
         target = "" if tid == "Chit" else (
             '[[field]]\nname = "chit"\ntype = "reference"\ntarget = ["Chit"]\n'
             '[[field]]\nname = "more"\ntype = "reference"\ntarget = ["Chit"]\nlist = true\n')
-        _type(hub, f'id = "{tid}"\nkey = "{tid[:3].upper()}"\ndata_class = "workshop-service"\n{more}'
+        _type(hub, f'id = "{tid}"\nkey = "{tid[:3].upper()}"\nscheme = "workshop-service"\n{more}'
                    f'[[field]]\nname = "title"\n{target}', tid)
     amara, tok = M(hub, "amara"), token(hub, "amara")
     chit = f"Chit/{hub.create_record(amara, 'Chit', {'title': 'Origin'})['id']}"
@@ -1070,8 +1070,8 @@ def test_a_connector_delivers_the_outbox_over_the_api(hub, server):
     run, msg = _page_message(hub)
     rana = M(hub, "rana")
     hub.add_member(rana, {"id": "pager", "kind": "service", "name": "Pager", "sponsor": "amara", "roles": []})
-    hub.authz.write([("data_class:workshop-service", "reader", "member:pager"),
-                     ("data_class:correspondence", "reader", "member:pager")])
+    hub.authz.write([("scheme:workshop-service", "viewer", "member:pager"),
+                     ("scheme:correspondence", "viewer", "member:pager")])
     pager = token(hub, "pager", by="amara")
     assert call(server, "GET", "/api/outbox", pager)[0] == 403  # no channel yet
     hub.grant_channel(rana, "pager", "page")
@@ -1501,7 +1501,7 @@ def test_words_states_and_the_sidebar(hub):
     assert side.count('aria-current="page"') == 1 and 'href="/records" aria-current="page"' in side
 
 
-ERRAND = 'id = "Errand"\nkey = "ERR"\ndata_class = "workshop-service"\n[[field]]\nname = "what"\nrequired = true\n'
+ERRAND = 'id = "Errand"\nkey = "ERR"\nscheme = "workshop-service"\n[[field]]\nname = "what"\nrequired = true\n'
 COURIER = 'id = "Courier"\nextends = "Errand"\n[[field]]\nname = "parcel"\n'
 
 
@@ -2488,7 +2488,7 @@ def test_a_board_says_its_columns_in_the_lifecycles_words(hub, server):
 
 def test_a_type_declares_a_short_title_and_words_for_its_choices(hub):
     from nova import schema
-    base = 'id = "Thing"\ndata_class = "workshop-visits"\ntitle = "{name}"\n'
+    base = 'id = "Thing"\nscheme = "workshop-visits"\ntitle = "{name}"\n'
     f = '[[field]]\nname = "name"\n\n[[field]]\nname = "kind"\ntype = "choice"\nchoices = ["a", "b"]\n'
     rt = schema.parse(base + 'short_title = "{name}"\n' + f + 'labels = { a = "Ay" }\n')
     assert rt.short_title == "{name}" and schema.choice_words(rt.field("kind"), "a") == "Ay"
@@ -3569,7 +3569,7 @@ def test_pages_of_types_under_other_types_open_for_every_one_of_many_visitors_at
     """A page reads the type it shows, and the types under it read their parent first. Many visitors on a server
     that has just read its definitions afresh (a change was approved, or it just started) are each shown the page:
     none is told 500 because another is reading the same parent just then."""
-    for tid, src in (("Household", 'id = "Household"\nextends = "Subject"\nkey = "HHX"\ndata_class = "workshop-service"\n'),
+    for tid, src in (("Household", 'id = "Household"\nextends = "Subject"\nkey = "HHX"\nscheme = "workshop-service"\n'),
                      ("Family", 'id = "Family"\nextends = "Household"\n'),
                      ("Lodger", 'id = "Lodger"\nextends = "Household"\n')):
         hub.approve(M(hub, "amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])

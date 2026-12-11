@@ -89,7 +89,7 @@ def test_a_removed_modules_records_open_by_page_key_and_search_and_are_not_writt
     _asked(firm)
     firm.approve_module_removal(kai, "alpha")
     assert firm.record_type("Alpha") is None   # no longer a kind of record the organization makes
-    firm.authz.write([("data_class:alpha-data", "reader", member_ref("lee"))])   # the organization keeps them readable by its own grant (the removed role grants nothing any more)
+    firm.authz.write([("scheme:alpha-data", "viewer", member_ref("lee"))])   # the organization keeps them readable by its own list (the removed group grants nothing any more)
     assert firm.read_record(lee, ref)["name"] == "Boiler"
     assert firm.find_key(lee, key)["ref"] == ref
     assert ref in [f"Alpha/{r['id']}" for r in firm.search_records(lee, "Alpha", limit=None)]
@@ -125,7 +125,7 @@ def test_a_module_page_names_its_roles_no_one_holds_and_offers_to_give_them(firm
     page = str(App(firm, dev=False).page_module(_req(M(firm, "lee")), "beta"))
     assert "Roles no one holds" in page and 'action="/modules/beta/give-role"' in page and "Give the role" in page
     assert "Roles no one holds" not in str(App(firm, dev=False).page_module(_req(M(firm, "lee")), "alpha"))
-    firm.authz.write([("role:beta-lead", "assignee", "member:kai")])
+    firm.authz.write([("group:beta-lead", "member", "member:kai")])
     assert firm.module_roles_unheld("beta") == []
 
 
@@ -139,7 +139,7 @@ def test_the_module_list_says_who_installed_each_module(firm):
 def test_a_module_that_stops_running_is_said_on_the_home_page_and_on_its_records(firm):
     lee = M(firm, "lee")
     made = firm.create_record(AUTOMATION, "Beta", {"name": "Gauge"})
-    firm.authz.write([("data_class:beta-data", "reader", "role:alpha-lead#assignee")])   # Lee reads betas
+    firm.authz.write([("scheme:beta-data", "viewer", "group:alpha-lead#member")])   # Lee reads betas
     app = App(firm, dev=False)
     assert "has stopped" not in str(app.page_inbox(_req(lee)))
     firm.module_problems["beta"] = "its files changed after they were reviewed"

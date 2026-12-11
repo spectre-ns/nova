@@ -23,7 +23,7 @@ def test_the_sbir_types_name_the_workflow_that_makes_them(firm):
 
 
 def test_a_made_by_that_is_not_a_workflow_and_some_words_is_refused():
-    base = {"id": "Handout", "label": "Handout", "data_class": "documents", "field": [{"name": "note"}]}
+    base = {"id": "Handout", "label": "Handout", "scheme": "documents", "field": [{"name": "note"}]}
     import json
     ok = schema.parse(json.dumps({**base, "made_by": {"workflow": "intake", "says": "the intake workflow makes one"}}))
     assert ok.made_by == {"workflow": "intake", "says": "the intake workflow makes one"}
