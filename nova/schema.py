@@ -4423,9 +4423,8 @@ def form_fields(rt: RecordType, moves: bool = False) -> list[dict]:
     """The fields a person edits in a form: plain values at a path a form can write, not the lifecycle's state, not
     a workflow's (``written_by``), not files, not a list whose items are a field of their own. ``moves``: also those a
     lifecycle move decides (``by = "move"``), for that move's own screen and for reading; the create and edit forms
-    leave them out, and so the fields a move stamps (``stamp``: only that move writes them, who made it, when)."""
-    stamps = set() if moves else stamped(rt)
-    return [f for f in rt.fields if f["name"] not in stamps and (FORM_SIMPLE.fullmatch(f["path"]) or (FORM_NESTED.fullmatch(f["path"])
+    leave them out."""
+    return [f for f in rt.fields if (FORM_SIMPLE.fullmatch(f["path"]) or (FORM_NESTED.fullmatch(f["path"])
                                                                          and f["type"] in (*SCALAR, "reference")))
             and f.get("show", True) is not False and written_by(rt, f) in (("anyone", "move") if moves else ("anyone",))
             and f["type"] != "attachment" and not (rt.lifecycle and f["path"] == rt.lifecycle["path"])
