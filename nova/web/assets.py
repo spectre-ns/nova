@@ -4060,35 +4060,66 @@ function docFocus() {
 }
 
 // A move (or an answer, a decision, a hand-over: SAVES_FIRST) made from a record page that holds an editable office frame saves the document first: the frame is asked to save
-// (Collabora's Action_Save, through the editor page inside the frame) and the move goes on when it answers, or after a
-// short wait. Without this, Collabora's own exit save would race the move, and a text typed last would be refused by the
-// record the move had locked. (The server commits what Collabora already put before any move, with or without this.)
+// (Collabora's Action_Save with Notify, through the editor page inside the frame) and the move goes on only when it
+// answers that the save went through. An answer that it did not, or none within SAVE_WAIT_MS, stops the move and says so
+// in words: the text typed last is not saved yet, and the person can try again. Without this, Collabora's own exit save
+// would race the move, and a text typed last would be refused by the record the move had locked. (The server commits
+// what Collabora already put before any move, with or without this.)
 // Every form on a record's page that moves the record, answers or decides its work, hands it on, or signs what is
 // written (a move, a task's answer, a decision, taking or giving up work, a run's cancel or retry, a signature) saves
 // first: each of them can lock the record, or change who may write it, before Collabora's own exit save arrives.
 const SAVES_FIRST = /[/](?:move|sign|(?:items|runs)[/][\w-]+[/](?:complete|decide|claim|release|take-over|ask-again|cancel|move-to-version-in-force)|runs[/][\w-]+[/]steps[/][\w-]+[/]retry)$/;
+const SAVE_WAIT_MS = 15000;
 function saveBeforeMove() {
   const frames = () => [...document.querySelectorAll("iframe.doc-office")].filter((f) => !/[?&]view=1/.test(f.src));
-  let passing = false;
+  // the editors that have a document open (they say so): one still loading holds nothing typed, so nothing to wait for
+  const loaded = new Set();
+  window.addEventListener("message", (m) => {
+    if (m.origin === location.origin && m.source && m.data && m.data.nova === "office-loaded") loaded.add(m.source);
+  });
+  let passing = false, busy = false;
   document.addEventListener("submit", (ev) => {
     const form = ev.target;
     if (passing || !form.action || !SAVES_FIRST.test(form.action.split("?")[0])) return;
-    const open = frames();
+    const open = frames().filter((f) => f.contentWindow && loaded.has(f.contentWindow));
     if (!open.length) return;
     ev.preventDefault();
+    if (busy) return;   // a second click while the save is asked for
+    busy = true;
     const submitter = ev.submitter;
-    let done = false;
+    const waiting = new Set(open.map((f) => f.contentWindow));
+    let timer = 0;
+    // while the save is asked for: the pressed button is off and says so in words next to it; both go back at the end
+    const saying = el("span", { class: "muted", role: "status", "data-saving-first": "" }, " Saving the document first\u2026");
+    if (submitter) { submitter.disabled = true; submitter.after(saying); } else form.append(saying);
+    const end = () => {
+      busy = false; clearTimeout(timer); window.removeEventListener("message", heard); form.removeAttribute("aria-busy");
+      if (submitter) submitter.disabled = false;
+      saying.remove();
+    };
+    const stop = (why) => {
+      end();
+      form.parentNode.querySelectorAll("[data-save-first]").forEach((n) => n.remove());
+      const note = el("p", { class: "flash error", role: "alert", "data-save-first": "" },
+        "The document could not be saved yet, so nothing was sent" + (why ? " (" + why + ")" : "") +
+        ". What you typed is still in the document: wait a moment and try again.");
+      form.before(note);
+      if (note.scrollIntoView) note.scrollIntoView({ block: "nearest" });
+    };
     const go = () => {
-      if (done) return;
-      done = true;
-      window.removeEventListener("message", heard);
+      end();
       passing = true;
       try { form.requestSubmit ? form.requestSubmit(submitter || undefined) : form.submit(); } finally { passing = false; }
     };
-    const heard = (m) => { if (m.origin === location.origin && m.data && m.data.nova === "saved") go(); };
+    const heard = (m) => {
+      if (m.origin !== location.origin || !m.data || !waiting.has(m.source)) return;
+      if (m.data.nova === "saved") { waiting.delete(m.source); if (!waiting.size) go(); }
+      else if (m.data.nova === "save-failed") stop(String(m.data.error || m.data.result || ""));
+    };
     window.addEventListener("message", heard);
+    form.setAttribute("aria-busy", "true");
+    timer = setTimeout(() => stop("it did not answer"), SAVE_WAIT_MS);
     open.forEach((f) => { try { f.contentWindow.postMessage({ nova: "save" }, location.origin); } catch (_) { /* a frame not ready */ } });
-    setTimeout(go, 2500);
   }, true);
 }
 
