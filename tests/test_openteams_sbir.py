@@ -1501,6 +1501,26 @@ def test_a_missing_or_unreleased_template_leaves_a_note_and_the_proposal_goes_on
     assert not firm.records.search("DocumentPackage", limit=None)
 
 
+def test_accepting_reads_the_roles_and_classes_made_under_settings_once_not_for_each_record_it_writes(firm, monkeypatch):
+    """Accepting a batch writes some hundreds of records (each proposal, its package, its folders and documents), and every write
+    asked the database for the roles and access classes made under Settings: of a minute's wait, a third. A request reads them once."""
+    from nova import store
+    ref = kept(firm)
+    assign_topics(firm, ref, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
+    reads = []
+    real = store.Collection.find
+
+    def counting(self, *a, **k):
+        if self.name in ("roles", "data_classes"):
+            reads.append(self.name)
+        return real(self, *a, **k)
+    monkeypatch.setattr(store.Collection, "find", counting)
+    with firm.definitions_read_once():   # as the web server holds each request
+        accept(firm, ref)
+    assert len(proposals(firm)) == 2
+    assert reads.count("roles") <= 2 and reads.count("data_classes") <= 2, (reads.count("roles"), reads.count("data_classes"))
+
+
 def test_accepting_puts_the_monthly_summary_right_after_the_note_and_the_lead_s_edits_after_keep_stay(firm):
     ref = reviewed(firm)
     decide(firm, "priya", ref, "openteams-sbir-batch", "look", "keep", comment="Start with the DOE topics")
