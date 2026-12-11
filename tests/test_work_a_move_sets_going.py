@@ -5,7 +5,7 @@ edge starts that has no work waiting where it begins asks nothing."""
 
 import pytest
 
-from conftest import M
+from conftest import M, set_access
 from nova.hub import Invalid, member_ref
 
 HAND_ON = '''id = "hand-on"
@@ -142,15 +142,14 @@ ACCESS = {"hand-on": {"start": ["workshop-front-desk"],
 
 @pytest.fixture
 def decision(hub):
-    jo, rana, amara = M(hub, "jo"), M(hub, "rana"), M(hub, "amara")
+    jo, rana = M(hub, "jo"), M(hub, "rana")
     for src in (CHILD_PLAIN, CHILD_STAFFED, HAND_ON):
         wid = src.split('"')[1]
         try:
             hub.approve_workflow(rana, wid, hub.propose_workflow(jo, src, "hand on")["version"])
         except Invalid as bad:
             raise AssertionError((wid, bad.problems)) from None
-        row = hub.propose_access(rana, ("workflow", wid), ACCESS[wid], "who starts it and takes its exits")
-        hub.approve_policy(amara, "access", f"workflow:{wid}", row["version"])
+        set_access(hub, wid, **ACCESS[wid])
     pat = "Customer/" + hub.records.search("Customer", limit=1)[0]["id"]
     run = hub.engine.run(hub.engine.start(jo, "hand-on", record=pat)["id"])
     return hub, run, hub.workflow("hand-on")[0].step("decide")

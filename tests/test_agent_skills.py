@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import M, snapshot_hub
+from conftest import M, set_access, snapshot_hub
 from nova.hub import Denied
 from nova.web.server import App
 
@@ -77,8 +77,7 @@ def _workflow(hub, source, access):
     """The workflow, and (una proposes, finn approves) who starts it and who takes its exits."""
     out = hub.propose_workflow(M(hub, "una"), json.dumps(source), "a new one")
     hub.approve_workflow(M(hub, "finn"), source["id"], out["version"])
-    row = hub.propose_access(M(hub, "una"), ("workflow", source["id"]), access, "who starts it and takes its exits")
-    hub.approve_policy(M(hub, "finn"), "access", f"workflow:{source['id']}", row["version"])
+    set_access(hub, source["id"], by="una", approved_by="finn", **access)
 
 
 def _job(hub):
