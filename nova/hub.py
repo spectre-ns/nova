@@ -46,6 +46,7 @@ from .owners import OwnersMixin, Package
 from .tapas_people import TapasMixin
 from .retype import RetypeMixin
 from .policy import PolicyMixin
+from .leaveout import LeaveOutMixin
 from .models import default_model
 from .records import LocalRecordStore, RecordStore, new_id
 from .anchors import choose as anchors_for
@@ -264,7 +265,7 @@ class _OutsideCalls:
 
 
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, OwnersMixin,
-          RetypeMixin, TapasMixin, PolicyMixin):
+          RetypeMixin, TapasMixin, PolicyMixin, LeaveOutMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None):
         self.state_dir = Path(state_dir) if state_dir else None
@@ -432,16 +433,19 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         (subject, calendar, events, labels, the organization's own) are the ones put into force, whatever the files on
         disk say now. A change on disk waits for ``pack review`` and ``pack upgrade``, by two policy owners."""
         trusted = self._pack_in_force()
+        changed_here = self.left_out_local()  # what was changed in the browser of the overlay's own leave_out: read with it
+        changed_here = changed_here if changed_here["add"] or changed_here["back"] else None
         if trusted is None:  # installed (it is in the settings) with no sealed record of what: fail closed
-            p = packmod.load(name, run_code=False, in_force=True)
+            p = packmod.load(name, run_code=False, in_force=True, leave_out_change=changed_here)
             self.pack_problem = ("there is no signed record of the organization pack put into force, so its code is not "
                                  "run: a policy owner reviews it and another upgrades to it (pack review / pack upgrade)")
             trusted = {}
         else:
             try:
-                p = packmod.load(name, expect_sha256=trusted.get("pack_py_sha256"), run_modules=False, in_force=True)
+                p = packmod.load(name, expect_sha256=trusted.get("pack_py_sha256"), run_modules=False, in_force=True,
+                                 leave_out_change=changed_here)
             except ValueError as exc:
-                p = packmod.load(name, run_code=False, in_force=True)  # its definitions only; its code is not run
+                p = packmod.load(name, run_code=False, in_force=True, leave_out_change=changed_here)  # its definitions only; its code is not run
                 self.pack_problem = str(exc)
         cfg = self.db.get_setting("pack_config")
         if cfg is None:
@@ -469,10 +473,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         pinned["internet"] = web_access.first_pin(disk["internet"])
                 cfg = {**cfg, **pinned}
                 self.db.set_setting("pack_config", cfg)
-            changed = sorted(k for k in self.PACK_CONFIG if k in cfg and cfg[k] != self._pack_config(p)[k])
+            changed = sorted(k for k in self.PACK_CONFIG if k in cfg and cfg[k] != self._pack_config(p)[k]
+                             and not (k == "left_out" and changed_here))
             for k in self.PACK_CONFIG:
                 if k in cfg:
                     setattr(p, k, cfg[k])
+            if "left_out" in cfg:  # the overlay's own list, as the organization changed it here
+                p.left_out = self.left_out_effective(cfg["left_out"])
             last = trusted.get("digest")
             if last and not self._digest_ok(last, p) and not self.pack_problem:
                 self.pack_problem = ("the organization pack changed on disk since it was put into force"
@@ -658,9 +665,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _upgrade_pack_in(self, actor, p, cfg, before, new_grants, old_grants, new_roles, new_classes, held) -> dict:
         with self.db:
             self.db.set_setting("pack_config", cfg)
+            self.left_out_settled(cfg["left_out"])  # what the new overlay says the same as a change made here: that change is done
             if held is not None:
                 for k in self.PACK_CONFIG:
                     setattr(self.pack, k, cfg[k])
+                self.pack.left_out = self.left_out_effective(cfg["left_out"])
                 self.pack.internet = self._internet_with_local(self.pack.internet)
                 self._defs_reset()
             # what the reviewed settings say about access takes effect now, not only on paper
@@ -740,9 +749,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         ``{"kind", "id", "words", "runs", "records"}``. ``runs`` and ``records``: the runs of a workflow under way and the records
         walked by it, which go on as they are (finishing on the version they started on); nothing is deleted."""
         out = []
+        left = self.left_out_effective(p.left_out)   # what was brought back here stays in use whatever the overlay says
         for key in self.LEFT_OUT_ORDER:
             kind, _ = packmod.LEAVE_OUT[key]
-            for did in (p.left_out or {}).get(key, ()):
+            for did in left.get(key, ()):
                 if self._active_row(kind, did) is None:
                     continue
                 runs = self.db.runs.count({"workflow_id": did, "status": "running"}) if kind == "workflow" else 0
@@ -3890,6 +3900,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             out.append({"what": f"Retiring the {name} {'record type' if kind == 'type' else kind}"
                                 + (f": {req['reason']}" if req.get("reason") else ""),
                         "by": req.get("by"), "at": req.get("at") or "", "href": pages[kind].format(did)})
+        out += self.leave_out_waiting(actor)
         for kind, (table, col) in self.KINDS.items():  # a type, view, skill, workflow or block change somebody proposed
             for row in self.db[table].find({"status": "proposed"}):
                 if row.get("module") or self.approval_refusal(actor, row):

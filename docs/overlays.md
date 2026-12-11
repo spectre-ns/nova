@@ -258,7 +258,8 @@ What the lines say:
 - A member that is an agent needs a `sponsor`: an active person.
 
 A key the overlay says replaces the base's whole (`roles`, `members`...), except `organization`, which is said a key at a
-time, and `types.X` and `role_words.X`, which are said a type or a role at a time. `leave_out` is the overlay's alone.
+time, and `types.X` and `role_words.X`, which are said a type or a role at a time. `leave_out` is said a list at a time, and what
+the organization changes of it in the browser is kept apart from it ("Not used here", below).
 
 A module or overlay names an event it declares (an `events` list of objects with an `id`, a `label` and the `fields` it carries). The
 track names the event by that label, so a module's or a connector's own events (`mailbox.fetched`: "Mail fetched") read
@@ -477,12 +478,29 @@ way and 12 records following it: kept as they are)`), and `nova overlay review` 
 active version of each (`workflow.retired` on the track, signed, with the reason): workflows first, then views, then types.
 Nothing is deleted: the retired versions, the runs under way (which finish on the version they started on), the
 records and every event stay, and a retired type's records stay readable (their page opens, read-only, and says the kind was taken out). A later module upgrade does not propose what is
-left out again. Taking an id out of the list brings it back through the module's upgrade, as a change a policy owner approves.
+left out again.
+
+#### Not used here, in the browser
+
+The list is not only the overlay's file. On the page of a module's workflow, record type or view, a policy owner proposes
+**Not used here**, with a reason (and, in *Together with*, the ids of others the same change is about: a type and the workflow
+it is walked by go together, as they do in the file); a second policy owner approves it, signing it. It is refused, in words,
+while anything in force names it (the same checks the file is held to, and those of retiring). On approval the active versions
+are retired as the upgrade above retires them (work under way finishes, records and history stay) and the ids join the
+organization's list. **Use it here again** is the same proposal reversed: the module's text comes back in force as a new
+version, with what other modules add to it.
+
+What is changed here is kept apart from the overlay's own list (the setting `left_out_local`: `add` and `back`), and the list in
+force is the overlay's with it applied (`pack.left_out_merged`). So a change made here wins over the file: an entry of the
+overlay's list that was brought back here stays in use, and an overlay upgrade never overwrites a change (an upgrade that now
+says the same simply makes the change redundant, and it is dropped). The overlay's own entries show, under **Workflows**, **Record
+types** and **Views** (Define), as *Not used here*, *from the organization's pack*, with a button to use one again; what was
+said here shows as *set here*. A module upgrade does not propose what is not used here, however it was said.
 
 #### Dropping a workflow the overlay itself defines
 
 `leave_out` is for what a module or connector brings; it refuses an id the overlay defines itself. A workflow of the module is
-never retired in the browser either: its Retire section says it comes with the module, and `retire` refuses it. A workflow in
+never retired in the browser either: its page offers **Not used here** (above) in place of Retire, and `retire` refuses it. A workflow in
 the overlay's own `workflows/` folder is the organization's own, so it is retired like any other definition, by two people:
 **Workflows → (the workflow) → Retire** (a policy owner proposes it, another approves it; the approver finds it in Your work
 and on the workflow's page). It is refused while it is in use, in words with a link to what to change first: a record type
