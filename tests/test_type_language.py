@@ -11,7 +11,7 @@ from nova.hub import Invalid
 from nova.workflows import DefinitionError
 
 ROOT = Path(__file__).parent.parent
-HEAD = 'id = "Part"\ndata_class = "workshop-service"\n'
+HEAD = 'id = "Part"\nscheme = "workshop-service"\n'
 STATUS = ('[[field]]\nname = "status"\ntype = "choice"\nchoices = ["draft", "final"]\n'
           '[lifecycle]\nfield = "status"\ninitial = "draft"\n'
           '[[lifecycle.transition]]\nfrom = ["draft"]\nto = "final"\n')
@@ -102,7 +102,7 @@ def test_title_placeholders_date_and_flag_name_its_fields():
     rt = ok('title = "{sku}[ ({period})]"\ndate = "period.start"\nflag = "sku"\n' + base)
     assert rt.date == "period.start"
     # a base field counts: Subject's name is the record's name, whatever field holds it
-    sub = ('id = "Client"\ndata_class = "workshop-service"\nextends = "Subject"\ntitle = "{name} {identifier}"\n'
+    sub = ('id = "Client"\nscheme = "workshop-service"\nextends = "Subject"\ntitle = "{name} {identifier}"\n'
            '[base]\nname = "full"\n[[field]]\nname = "full"\n')
     assert ok(sub).title
 
@@ -189,7 +189,7 @@ def test_two_fields_of_one_type_do_not_share_a_label():
     assert "field state: status has the same label 'status'; give one a label of its own" in ps
 
 
-OWNED = ('id = "Hazard"\nlabel = "Hazard"\nplural = "Hazards"\ndata_class = "workshop-service"\n'
+OWNED = ('id = "Hazard"\nlabel = "Hazard"\nplural = "Hazards"\nscheme = "workshop-service"\n'
          '[[field]]\nname = "customer"\ntype = "reference"\ntarget = ["Customer"]\nrequired = true\n'
          '[[field]]\nname = "substance"\ntype = "string"\n')
 
@@ -274,7 +274,7 @@ def test_every_shipped_type_has_a_key_no_other_shipped_type_has():
 
 def test_two_types_with_one_key_are_refused(hub):
     with pytest.raises(Invalid) as e:
-        hub.propose("type", M(hub, "rana"), 'id = "Pet"\nkey = "CUS"\ndata_class = "workshop-service"\n')
+        hub.propose("type", M(hub, "rana"), 'id = "Pet"\nkey = "CUS"\nscheme = "workshop-service"\n')
     assert any("already has the key 'CUS'" in p for p in e.value.problems)
 
 
@@ -549,7 +549,7 @@ def under_problems(src: str) -> list[str]:
 
 
 def test_a_type_under_another_is_read_under_it():
-    """Its parent's fields first, then its own; the parent's key, data class, lifecycle and signatures; its own id,
+    """Its parent's fields first, then its own; the parent's key, scheme, lifecycle and signatures; its own id,
     label and plural; abstract only if it says so. The core base at the root is its base."""
     rt = under('[[field]]\nname = "colour"\n[[field]]\nname = "grade"\nchoices = ["a", "b"]\nrequired = true\n')
     names = [f["name"] for f in rt.fields]
@@ -576,7 +576,7 @@ def test_a_type_under_another_names_a_workflow_of_its_own_and_its_siblings_keep_
 
 
 @pytest.mark.parametrize("src, want", [
-    ('data_class = "workshop-demographics"\n', "data_class is Kit's: a type under it adds to it, never changes it"),
+    ('scheme = "workshop-demographics"\n', "scheme is Kit's: a type under it adds to it, never changes it"),
     ('[lifecycle]\nfield = "status"\ninitial = "shut"\n', "lifecycle is Kit's"),
     ('[[field]]\nname = "code"\ntype = "number"\n', "field code: its type is Kit's"),
     ('[[field]]\nname = "tags"\nlist = false\n', "field tags: its list is Kit's"),
@@ -700,13 +700,13 @@ def test_types_read_together_resolve_their_own_chains():
     assert rts["Leaf"].ancestors == ("Part", "Kit", "Subject") and rts["Leaf"].key == "KIT"
     assert rts["Leaf"].field("code")["required"] and rts["Leaf"].field("vein")
     with pytest.raises(DefinitionError, match="would be under itself"):
-        schema.parse_all({"a": 'id = "A"\nextends = "B"\n', "b": 'id = "B"\nextends = "A"\ndata_class = "x"\n'})
+        schema.parse_all({"a": 'id = "A"\nextends = "B"\n', "b": 'id = "B"\nextends = "A"\nscheme = "x"\n'})
     assert any("nor a record type in force here" in p for p in problems('id = "Lone"\nextends = "Nowhere"\n'))
 
 
 def _extended(hub):
     """A type under the core base, and two types under it (both read their parent when they are read)."""
-    for tid, src in (("Household", 'id = "Household"\nextends = "Subject"\nkey = "HHX"\ndata_class = "workshop-service"\n'),
+    for tid, src in (("Household", 'id = "Household"\nextends = "Subject"\nkey = "HHX"\nscheme = "workshop-service"\n'),
                      ("Family", 'id = "Family"\nextends = "Household"\n'),
                      ("Lodger", 'id = "Lodger"\nextends = "Household"\n')):
         hub.approve(M(hub, "amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
@@ -748,7 +748,7 @@ def test_a_type_under_another_is_read_the_same_while_others_read_it_in_other_thr
 
 
 # ------------------------------------------------------------------------------------------ the core's Page base
-PAGE = 'id = "Memo"\nextends = "Page"\ndata_class = "workshop-service"\n'
+PAGE = 'id = "Memo"\nextends = "Page"\nscheme = "workshop-service"\n'
 PAGE_STATUS = ('[[field]]\nname = "status"\ntype = "choice"\nchoices = ["live", "gone"]\n[lifecycle]\nfield = "status"\n'
                'initial = "live"\n[[lifecycle.transition]]\nfrom = ["live"]\nto = "gone"\n')
 
@@ -764,7 +764,7 @@ def test_a_type_under_the_page_base_has_its_tree_its_text_and_its_layout():
     assert rt.base_map["body"] == {"fields": ["body"]} and rt.field("parent")["target"] == ["Page"]
     assert ok(PAGE + 'layout = "record"\n').layout == "record"
     assert ok(HEAD).layout == "record" and schema.tree_base(ok(HEAD)) is None      # a type under no base keeps its own
-    noted = ok('id = "Memo"\nextends = "Page"\ndata_class = "workshop-service"\n[base]\nbody = false\n')
+    noted = ok('id = "Memo"\nextends = "Page"\nscheme = "workshop-service"\n[base]\nbody = false\n')
     assert noted.layout == "record"                                                 # no text, so nothing to lay out
     # the tree field is the one that holds the base's parent, whatever it is called
     under = ok(PAGE + '[base]\nparent = "up"\n[[field]]\nname = "up"\ntype = "reference"\ntarget = ["Memo"]\n')
@@ -774,7 +774,7 @@ def test_a_type_under_the_page_base_has_its_tree_its_text_and_its_layout():
 def test_a_parent_field_may_point_at_another_kind_only_under_a_base_that_names_a_tree():
     elsewhere = '[[field]]\nname = "parent"\ntype = "reference"\ntarget = ["Elsewhere"]\n'
     assert ok(PAGE + elsewhere).parent == "parent"           # another kind of page (the catalog says which exist)
-    own = 'id = "Binder"\ndata_class = "workshop-service"\nparent = "up"\n[[field]]\nname = "up"\ntype = "reference"\n'
+    own = 'id = "Binder"\nscheme = "workshop-service"\nparent = "up"\n[[field]]\nname = "up"\ntype = "reference"\n'
     assert any("is not a field that refers to one other Binder" in p
                for p in problems(own + 'target = ["Elsewhere"]\n'))   # a tree of no base is still its own kind's
 
@@ -803,14 +803,14 @@ def test_only_one_type_in_a_tree_of_kinds_gives_its_tops_and_a_parent_points_onl
     assert hub.tree_types("Memo") == ["Memo", "Leaflet"] and hub.record_type("Leaflet").navigator["says_tops"] is False
     # a parent field pointing at a type that is not under the base, or not there, is refused in words
     for target, why in (("Practitioner", "not a Page type"), ("Nowhere", "there is no record type")):
-        src = ('id = "Slip"\nextends = "Page"\ndata_class = "workshop-service"\n[[field]]\nname = "parent"\ntype = "reference"\n'
+        src = ('id = "Slip"\nextends = "Page"\nscheme = "workshop-service"\n[[field]]\nname = "parent"\ntype = "reference"\n'
                f'target = ["{target}"]\n')
         if target == "Practitioner":
-            _page_types(hub, 'id = "Practitioner"\ndata_class = "workshop-service"\n')
+            _page_types(hub, 'id = "Practitioner"\nscheme = "workshop-service"\n')
         with pytest.raises(Invalid) as e:
             hub.propose("type", M(hub, "rana"), src)
         assert any(why in p for p in e.value.problems), e.value.problems
-    _page_types(hub, 'id = "Slip"\nextends = "Page"\ndata_class = "workshop-service"\n[[field]]\nname = "parent"\n'
+    _page_types(hub, 'id = "Slip"\nextends = "Page"\nscheme = "workshop-service"\n[[field]]\nname = "parent"\n'
                 'type = "reference"\ntarget = ["Memo", "Leaflet"]\n')                       # across kinds: fine
 
 
