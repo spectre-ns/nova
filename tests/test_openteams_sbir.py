@@ -841,6 +841,7 @@ def test_the_export_is_read_after_the_timeout_too_and_a_page_that_comes_in_late_
     firm._lib.collect.collect(firm, NOON + timedelta(days=4, minutes=5))
     assert not fake.calls and not read(firm, ref).get("topics")
     assert item_for(firm, run_of(firm, ref, "openteams-sbir-batch"), "load")
+    settings_with(firm, stand_in=False, agencies=["DOE", "NSF", "NASA"])   # an export holds every agency: the three are followed
     attach(firm, ref, json.dumps(standin_solicitations(firm)).encode())
     decide(firm, "priya", ref, "openteams-sbir-batch", "load", "loaded")
     assert read(firm, ref)["topic_count"] == 10
@@ -2106,7 +2107,7 @@ def test_withdrawing_it_withdraws_its_package_and_closes_the_sme_s_task(firm, st
     p, package = read(firm, ref), read(firm, pkg)
     assert p["withdrawn_reason"] == why and package["status"] == "withdrawn" and package["withdrawn_because"] == why
     walk = run_of(firm, pkg, "dms-package")
-    assert walk["status"] == "cancelled"                                           # its own run stopped with the move
+    assert walk["status"] == "completed"                                           # a package nobody is given has no work to hold its run open: it ended when it began, and the move left it so
     assert not firm.db.items.find({"run_id": walk["id"], "kind": {"$ne": "notice"}, "status": {"$in": ["open", "claimed"]}})
     assert open_work_about(firm, [ref, pkg, *docs]) == []
     assert not [i for i in firm.db.items.find({"assignee": "ethan", "status": {"$in": ["open", "claimed"]}}) if i.get("kind") != "notice"]
@@ -2197,7 +2198,7 @@ def test_the_configured_lead_is_told_which_proposal_was_withdrawn_and_why_at_eve
         decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "withdraw-mgmt", reason=why)
     else:
         to_management(firm, "DEMO-C01-01")
-        decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-2")
+        submit(firm, ref, confirmation="CONF-DEMO-2")             # management submits, and the package is released by a document controller
         decide(firm, "ethan", ref, "openteams-sbir-proposal", "answer", "withdraw-submitted", reason=why)
     told = told_about(firm, ref)
     title = read(firm, ref)["title"]
@@ -2962,6 +2963,7 @@ def test_a_decision_s_dialog_tells_what_follows_from_where_the_record_is_and_no_
     or the submission and the move to Submitted, then the SME's recording the answer. Not the move into management review
     (the SME's edge, whose outcome the run still holds) and not management's own step again, and no one is asked to pick
     themselves for it."""
+    released_proposal_template(firm)       # with its package: the submission goes to a document controller
     proposed(firm)
     ref = to_management(firm, "DEMO-C01-01")
     run = run_of(firm, ref, "openteams-sbir-proposal", status="running")
@@ -3534,7 +3536,13 @@ def test_a_proposal_carries_its_agency_when_the_topic_names_one_the_organization
     h = firm
     me = {"id": "pack:openteams-sbir", "kind": "automation", "name": "Demo", "status": "active"}
     doe = h.create_record(me, "Agency", {"name": "Department of Energy", "identifier": "DOE", "responsible": "priya"})
-    proposed(h)
+    nsf = h.create_record(me, "Agency", {"name": "National Science Foundation", "identifier": "NSF", "responsible": "priya"})
+    h.create_record(me, "Agency", {"name": "National Aeronautics and Space Administration", "identifier": "NASA", "responsible": "priya"})
+    ref = kept(h)                                  # the agencies followed are its Agency records: the topics of all three are in the batch
+    h.update_record(me, f"Agency/{nsf['id']}", {**read(h, f"Agency/{nsf['id']}"), "name": "National Science Board", "identifier": "NSB"})   # the NSF is no longer one it keeps
+    assign_topics(h, ref, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
+    accept(h, ref)
+    run_all_local(h, log=quiet)
     one, two = proposal(h, "DEMO-C01-01"), proposal(h, "DEMO-N02-01")
     assert one["agency"] == "Department of Energy" and one["agency_record"] == {"reference": f"Agency/{doe['id']}"}
     assert two["agency"] != "Department of Energy" and not two.get("agency_record")    # the NSF is not kept here: left blank

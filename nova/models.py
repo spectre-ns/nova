@@ -1375,7 +1375,7 @@ class ModelGateway:
                                  "nor has a second policy owner approved it for the agent")
             if not getattr(b, "api_key", "x"):
                 raise NotReady(f"{spec} needs a key from its provider, and this server has none: whoever looks after the "
-                               f"server adds it (set {getattr(b, 'key_var', None) or 'its key'})")
+                               "server adds it")   # no variable or file named: a person on screen has no use for either
         return b, model
 
     def _sent(self, spec: str, agent: dict | None, level: str | None = None) -> dict | None:
