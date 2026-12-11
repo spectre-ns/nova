@@ -128,7 +128,11 @@ class DefinitionPages:
         owner = me["kind"] == "person" and hub.is_policy_owner(me)
         main = []
         if active:
-            main.append(f'<div class="section"><h2>In force: v{active["version"]}</h2>'
+            text = (f'<details class="section"><summary>The text of v{active["version"]} (JSON)</summary>'
+                    f'<pre class="code">{e(active["source"])}</pre></details>')
+            summary = self._type_summary(did, active["version"]) if kind == "type" else ""
+            main.append(summary + text if summary else
+                        f'<div class="section"><h2>In force: v{active["version"]}</h2>'
                         f'<pre class="code">{e(active["source"])}</pre></div>')
         rows = []
         for v in versions:
@@ -172,6 +176,70 @@ class DefinitionPages:
         name = self._name_of(kind, did, versions)
         return self.layout(req, name, "".join(main), crumbs=[(f"/define/{kinds}", title)],
                            actions=f'<a class="btn" href="/define/{kinds}/{e(did)}/edit">Propose a change</a>')
+
+    def _who_decides(self, did: str) -> list[tuple[str, list[str]]]:
+        """Who signs off the work on a record type, in one place: each role that holds a decision (a gate or an approval)
+        in a workflow that runs on its records, with the decisions it holds, "Approve the document for use (Controlled
+        document)". Said once here, not hunted for in each workflow and its prose."""
+        hub = self.hub
+        rt = hub.record_types().get(did)
+        held: dict[str, list[str]] = {}
+        for w in hub.workflows():
+            wf = w["workflow"]
+            try:
+                runs_on = did in hub.engine.start_on(wf) or bool(wf.record and rt is not None and rt.is_a(wf.record))
+            except Exception:  # noqa: BLE001 - a workflow about something since removed: it holds nothing here
+                continue
+            if not runs_on:
+                continue
+            for st in wf.steps:
+                if st.kind in ("gate", "hold") and st.role:
+                    said = f"{st.title} ({wf.title})"
+                    if said not in held.setdefault(st.role, []):
+                        held[st.role].append(said)
+        return [((hub.db.roles.get(role) or {}).get("name") or role, what) for role, what in sorted(held.items())]
+
+    def _type_summary(self, did: str, version) -> str:
+        """A record type in force, read as a form is: what it has (its fields, states and signatures) and who decides,
+        in words. Its JSON is one fold below (``page_definition``), and "Propose a change" opens the form."""
+        rt = self.hub.record_types().get(did)
+        if rt is None:
+            return ""
+        out = [f'<div class="section"><h2>In force: v{e(str(version))}</h2>']
+        if rt.summary:
+            out.append(f"<p>{e(rt.summary)}</p>")
+        if rt.extends:
+            base = self.hub.record_types().get(rt.extends)
+            out.append(f'<p class="muted">It builds on <b>{e(base.label if base else rt.extends)}</b> and has all of its fields.</p>')
+        rows = "".join(
+            f'<tr><td>{e(str(f.get("label") or schema.default_label(str(f["name"]))))}</td>'
+            f'<td>{e(self._field_kind(f))}</td><td>{"Yes" if f.get("required") else ""}</td></tr>'
+            for f in rt.fields if f.get("name") and not f.get("hidden"))
+        if rows:
+            out.append('<h3>What it keeps</h3><div class="tablewrap"><table><thead><tr><th scope="col">Field</th>'
+                       f'<th scope="col">Kind of value</th><th scope="col">Required</th></tr></thead><tbody>{rows}</tbody></table></div>')
+        if rt.lifecycle and rt.lifecycle.get("states"):
+            states = ", ".join(e(rt.state_label(s)) for s in rt.lifecycle["states"])
+            out.append(f"<h3>Where it can be</h3><p>{states}</p>")
+        if rt.signatures:
+            out.append("<h3>What is signed</h3><ul>" + "".join(
+                f"<li>{e(str(g.get('meaning') or 'A signature'))}</li>" for g in rt.signatures) + "</ul>")
+        who = self._who_decides(did)
+        out.append("<h3>Who decides</h3>" + ("<ul>" + "".join(
+            f"<li><b>{e(role)}</b>: {e('; '.join(what))}</li>" for role, what in who) + "</ul>" if who else
+            '<p class="muted">No workflow asks anyone to decide on its records.</p>'))
+        out.append("</div>")
+        return "".join(out)
+
+    @staticmethod
+    def _field_kind(f: dict) -> str:
+        """A field's kind of value, in the words the form uses."""
+        words = {"string": "Short text", "text": "Long text", "markdown": "Formatted text", "number": "Number",
+                 "decimal": "Amount", "boolean": "Yes or no", "date": "Date", "datetime": "Date and time",
+                 "choice": "One of a list", "member": "A person", "reference": "A link to a record",
+                 "attachment": "A file", "table": "A table of rows"}
+        kind = words.get(str(f.get("type")), str(f.get("type") or ""))
+        return kind + (" (several)" if f.get("list") else "")
 
     def retire_section(self, req, kinds: str, did: str, active: bool) -> str:
         """The Retire part of a definition's page (a type's, a view's, a skill's, and a workflow's or block's own): a
