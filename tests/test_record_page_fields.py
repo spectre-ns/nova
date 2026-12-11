@@ -683,9 +683,14 @@ def test_a_record_page_says_each_place_its_workflow_moves_it_once_though_two_way
     hub.move_record(amara, ref, "review")
     page = html.unescape(call(server, "GET", f"/records/{ref}", token(hub, "amara"))[1])
     strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
-    stages = strip.split('<ol class="wfs">', 1)[1].split("</ol>", 1)[0]  # the strip's stages
-    assert stages.count(">Approved</span>") == 1 and stages.count(">Rejected</span>") == 1
-    assert "/decide?outcome=" in strip  # the decision, in the strip
+    stages = strip.split('<ol class="wfs">', 1)[1].split("</ol>", 1)[0]  # the strip's stages: the main course only
+    approved = [x for x in stages.split("<li ") if ">Approved</span>" in x]
+    assert strip.count(">Approved</span>") == 1 and len(approved) == 1  # one place, though two edges lead there
+    # both ways there are beside that one place; the way to the place off the main course is in a group of its own
+    ways = lambda text, o: len(re.findall(rf"/decide\?outcome={o}(?![-\w])", text))  # an outcome's button, not a longer name
+    assert ways(approved[0], "approve") == 1 and ways(approved[0], "approve-noted") == 1
+    assert ">Rejected</span>" not in stages and "/decide?outcome=reject" not in stages
+    assert ways(strip, "approve") == 1 and ways(strip, "approve-noted") == 1 and ways(strip, "reject") == 1
     assert "<h2>Decide</h2>" not in page
 
 
