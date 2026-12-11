@@ -159,7 +159,15 @@ class Wopi:
         """The hub's own write check for the record, and its lifecycle: a released document opens read-only. Only a
         field that says ``office = true`` is edited in the office suite; any other attachment opens to read only."""
         return (member.get("status") == "active" and self.hub.may_write(member, rec["resourceType"])
-                and bool(self._field(rec["resourceType"], field).get("office")) and not self.locked(rec))
+                and bool(self._field(rec["resourceType"], field).get("office")) and not self.locked(rec)
+                and not self.edit_by_refusal(member, rec))
+
+    def edit_by_refusal(self, member: dict, rec: dict) -> str | None:
+        """Why the member may not edit the record while it is as it is (a draft only its keeper, authors and a document
+        controller edit: ``Hub.edit_by_refusal``, the question a save asks too), or None."""
+        rtype = rec["resourceType"]
+        raw = self.hub.records.read(rtype, rec["id"]) or rec  # the record whole: who a field names is not redacted
+        return self.hub.edit_by_refusal(member, self.hub.type_for(self.hub.record_type(rtype), raw), f"{rtype}/{rec['id']}", raw)
 
     def open(self, member: dict, ref: str, field: str, blob: str) -> dict:
         """The session for this attachment: the open one whose current blob this is, else a new one. Reading the
@@ -355,7 +363,7 @@ class Wopi:
             return self._json(409, {"error": "the file is locked"}, {"X-WOPI-Lock": held})
         rec = self.hub.read_record(member, sess["ref"])
         if not claims.get("w") or not self.may_edit(member, rec, sess["field"]):
-            raise Denied("you may read this document but not change it"
+            raise Denied(self.edit_by_refusal(member, rec) or "you may read this document but not change it"
                          + (": revise the record first" if self.locked(rec) else ""))
         stamp = hdr("timestamp")
         changed = self.attachment(rec, sess["field"], sess["base"]) is None  # replaced on the record page since

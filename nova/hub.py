@@ -6673,18 +6673,33 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return r
         if bare(before) == bare(after):
             return
+        why = self.edit_by_refusal(member, rt, ref, before)
+        if why:
+            raise Denied(why)
+
+    def edit_by_refusal(self, member: dict, rt: schema.RecordType, ref: str, rec: dict) -> str | None:
+        """Why ``member`` may not edit the record ``rec`` as it stands, when its lifecycle's ``edit_by`` names its state
+        (a draft) and they are not one it names (a member a field of it names, one holding one of its roles, or, with
+        ``authors``, one who has written it); the words say who may and that they can comment instead. None when it
+        says nothing of this state or they are one of them. The one question a write, an office-suite session and a
+        record page's Edit all ask."""
+        lc = rt.lifecycle or {}
+        by = lc.get("edit_by")
+        state = schema.first(rec, lc["path"]) if by else None
+        if not by or state not in by["states"] or member.get("kind") == "automation":
+            return None
         named = {str(x).removeprefix("member:") for n in by["fields"] if rt.field(n)
-                 for v in schema.get(before, rt.field(n)["path"]) for x in (v if isinstance(v, list) else [v]) if x}
+                 for v in schema.get(rec, rt.field(n)["path"]) for x in (v if isinstance(v, list) else [v]) if x}
         if member["id"] in named or set(by["roles"]) & set(self.roles_of(member["id"])):
-            return
+            return None
         if by["authors"] and member["id"] in self.revision_authors(ref):
-            return
+            return None
         who = [f"its {rt.field(n)['label'].lower()}" for n in by["fields"] if rt.field(n)] \
             + (["whoever has written it"] if by["authors"] else []) \
             + [f"{schema.a_an(schema.mid_sentence(self.role(r)['name'] if self._role_known(r) else r))}" for r in by["roles"]]
         words = ", ".join(who[:-1]) + (" or " if len(who) > 1 else "") + who[-1]
-        raise Denied(f"Only {words} edits {schema.a_an(schema.mid_sentence(rt.label))} while it is "
-                     f"{rt.state_label(state).lower()}: you can comment on it instead")
+        return (f"Only {words} edits {schema.a_an(schema.mid_sentence(rt.label))} while it is "
+                f"{rt.state_label(state).lower()}: you can comment on it instead")
 
     def only_by_refusal(self, member: dict, rt: schema.RecordType, t: dict, before: dict) -> str | None:
         """Why ``member`` may not make the move ``t`` of a record as it stands (``before``), when the move says

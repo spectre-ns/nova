@@ -3294,6 +3294,10 @@ class RecordPages:
         lc = rt.lifecycle
         st = schema.first(rec, lc["path"]) if lc else None
         may_write = False if retired else hub.may_write(me, rtype)
+        # a draft only some people edit (its lifecycle's ``edit_by``): to the others no Edit, no live editing, no file or
+        # link to add, and a line that they can comment
+        barred = hub.edit_by_refusal(me, rt, ref, hub.records.read(rtype, rid) or rec) if may_write else None
+        may_write = may_write and not barred
         gone_whole = bool((visibility.withheld(rec) or {}).get("whole"))
         navdata = None if retired else hub.navigator(me, rtype, ref)   # the column beside it (drawn below), read once
         # a record the column draws in a tree of spaces: its children are under it there, each row with a "+" to add
@@ -3429,7 +3433,8 @@ class RecordPages:
                         if out_of_use.get("by") else "")
             notes.append(f'<div class="flash warning obsolete-note"><p><b>{e(out_of_use["label"])}{e(out_of_use["on"])}</b>{replaced}.'
                          f' Do not follow it. Its files are marked OBSOLETE when they are downloaded or printed.</p></div><div class="obsolete-mark" aria-hidden="true">OBSOLETE</div>')
-        read_only = "" if may_write or locked or editing else "<p class='muted'>You may read this record but not change it.</p>"
+        read_only = "" if may_write or locked or editing else (
+            f"<p class='muted'>{e(barred)}.</p>" if barred else "<p class='muted'>You may read this record but not change it.</p>")
         attach = ""
         files = [f for f in rt.fields if f["type"] == "attachment" and SIMPLE.fullmatch(f["path"])
                  and f.get("show", True) is not False and f.get("attach", True)]  # (``attach = false``: its workflow's)
