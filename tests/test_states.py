@@ -558,3 +558,71 @@ def test_a_person_s_step_may_say_in_a_line_where_the_earlier_work_it_reads_is():
     assert "one short line" in problems(said.replace("own file.", "own\\nfile."))
     assert "one short line" in problems(said.replace('"The draft is this record\'s own file."', '"  "'))
     assert "reads none" in problems(said.replace('context = ["record"]\n', ""))
+
+
+SIDE_BY_SIDE = '''
+[start]
+to = "look"
+[[state]]
+id = "look"
+[[state.work]]
+id = "survey"
+kind = "task"
+role = "clinic-physician"
+[[state.work.fields]]
+name = "done"
+type = "boolean"
+[[state.work]]
+id = "quote"
+kind = "task"
+role = "clinic-physician"
+[[state.work.fields]]
+name = "done"
+type = "boolean"
+%s
+[[edge]]
+id = "on"
+from = "look"
+to = "next"
+label = "Send it on"
+[[state]]
+id = "next"
+[[state.work]]
+id = "sign"
+kind = "task"
+role = "clinic-physician"
+[[state.work.fields]]
+name = "done"
+type = "boolean"
+[[edge]]
+id = "fin"
+from = "next"
+to = "done"
+label = "Sign it off"
+[[state]]
+id = "done"
+'''
+
+
+def test_no_one_task_of_a_state_with_several_pieces_of_work_moves_the_record():
+    """A state's only task is its edge's move; where there is more work (two tasks, or a task once per person beside
+    another) each task is plain "Done", and the edge's own move waits for all of it."""
+    wf = parse(SIDE_BY_SIDE % "")
+    for sid in ("survey", "quote"):
+        w = wf.step(sid)
+        assert not w.state and not w.on_edge and not w.edge_label
+    assert wf.step("on--to").needs == ["survey", "quote"] and wf.step("on--to").state == "next"
+    alone = wf.step("sign")  # a state's only task is still the move along its edge
+    assert alone.state == "done" and alone.on_edge == "fin" and alone.edge_label == "Sign it off"
+    each = parse(SIDE_BY_SIDE.replace('id = "quote"\nkind = "task"', 'id = "quote"\nkind = "task"\nfor_each = "{{input.who}}"')
+                 % "").step("survey")
+    assert not each.state and not each.edge_label
+    one = parse(SIDE_BY_SIDE.replace('''[[state.work]]
+id = "quote"
+kind = "task"
+role = "clinic-physician"
+[[state.work.fields]]
+name = "done"
+type = "boolean"
+''', "") % "")
+    assert one.step("survey").state == "next" and one.step("survey").edge_label == "Send it on"

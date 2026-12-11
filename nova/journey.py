@@ -754,6 +754,16 @@ class _Journey:
                         line["passed"] = {"by": self.who(gave["actor"], gave.get("actor_kind")), "at": gave["at"],
                                           "up": gave["action"] == "item.escalated",
                                           "note": note if isinstance(note, str) and note and not withheld else None}
+                kids = [self.items[i] for i in (st.get("each") or []) if i in self.items] if step.for_each else []
+                if kids:
+                    # done once per person: each person's piece is its own child item, so it is they who hold it,
+                    # not the role the step names
+                    left = [k for k in kids if k.get("status") in ("open", "claimed", "held")]
+                    holders = [k.get("claimed_by") or k.get("assignee") for k in left]
+                    line.update(people=[self.who(h) for h in holders if h], still=len(left), of=len(kids),
+                                assigned=None)
+                    if left and all(k.get("claimed_by") for k in left):
+                        line["status"] = "taken"
                 fresh = (_seconds(mine.get("updated_at") or (opened or {}).get("at"), self.now) or 0) < LIVE_FOR
                 if fresh and ((line["by"] or {}).get("kind") == "agent"
                               or line["status"] == "open" and step.agents_may and not people_only):
