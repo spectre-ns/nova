@@ -260,20 +260,20 @@ class JourneyPages:
             to = ln.get("assigned")
             said = "to do" + (f', for {e(to["name"])}' if to else f', for the {e(ln["for"])}' if ln.get("for") else "")
             said += "" if to else ", no one has taken it"
-            if ln.get("people"):  # once per person: the people each piece is with, and how many are still to do
-                said = f'to do, for {e(self._names(ln["people"]))}'
+            if ln.get("people") or ln.get("unseen"):  # once per person: who each piece is with, and how many are left
+                said = f'to do, for {self._people_said(ln)}'
         elif status == "taken":
             said = self.SPIN + "being worked on" if cls == "agent" else "to do, taken"
-            if ln.get("people"):
-                said = f'to do, taken by {e(self._names(ln["people"]))}'
-        if ln.get("people") and status in ("open", "taken") and ln.get("of", 0) > 1:
-            said += f' ({ln["still"]} of {ln["of"]} still to do)'
+            if ln.get("people") or ln.get("unseen"):
+                said = f'to do, taken by {self._people_said(ln)}'
         elif status == "held":
             said = "waiting for approval"
         elif status == "withdrawn":
             said = "no longer needed"
         elif status == "cancelled":
             said = "not done: its work was stopped"
+        if what != "wait" and ln.get("people") and status in ("open", "taken") and ln.get("of", 0) > 1:
+            said += f' ({ln["still"]} of {ln["of"]} still to do)'
         if status in ("open", "taken", "held") and ln.get("since"):
             said += f', open since {e(ln["since"])}'
         mark = {"auto": '<span class="jr-mark auto" aria-hidden="true">⚙\ufe0e</span>'}.get(cls, "")
@@ -305,6 +305,16 @@ class JourneyPages:
         """Names in a list: "Priya", "Priya and Daniel", "Priya, Daniel and Chloe"."""
         names = [str(p.get("name") or "") for p in people if p.get("name")]
         return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)
+
+    def _people_said(self, ln: dict) -> str:
+        """Whom the pieces of work done once per person are with: the names the viewer may see, and the pieces they
+        may not see counted, never named."""
+        said = e(self._names(ln.get("people") or []))
+        n = int(ln.get("unseen") or 0)
+        if not n:
+            return said
+        more = f'{n} piece{"s" if n > 1 else ""} of work you may not see'
+        return f"{said} and {more}" if said else more
 
     ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth")
 
