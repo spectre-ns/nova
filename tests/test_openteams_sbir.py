@@ -953,6 +953,22 @@ def test_the_analyst_s_review_is_written_into_the_batch_s_word_document_as_a_dra
     assert refused(lambda: firm.engine.claim(firm.member("ethan"), item["id"]), Denied)           # not a decision for another
 
 
+def test_the_note_on_a_draft_a_person_wrote_does_not_say_no_person_has_checked_it(firm):
+    """The line that no person has checked the draft is only for an agent's: a person who does the drafting step (an agent passed it
+    up) is not an agent, and the note of the draft they wrote says who drafted it and who keeps it."""
+    pages = firm._lib.pages
+    agent = " ".join(pages._draft_note("the analyst agent", "2026-12-01", None, "the SME")[0].split())
+    person = " ".join(pages._draft_note("Ethan Bouchard", "2026-12-01", None, "the SME", True)[0].split())
+    assert "No person has checked it yet" in agent
+    assert "No person has checked it" not in person and person.startswith("Drafted by Ethan Bouchard on 2026-12-01") \
+        and person.endswith("The SME keeps it, asks for another draft, or drops it.")
+    for name in ("openteams-sbir-batch", "openteams-sbir-proposal"):        # the workflows tell the action who did the step
+        src = (Path(__file__).parent.parent / "overlays" / "openteams" / "workflows" / f"{name}.json").read_text()
+        wf = json.loads(src)
+        drafts = [a for e in wf["edge"] for a in e.get("do", []) if a.get("unread")]
+        assert drafts and all(a["params"]["by_kind"].endswith(".by_kind}}") for a in drafts)
+
+
 def test_keeping_the_review_says_who_kept_it_in_the_note_keeps_the_lead_s_edits_and_fills_the_rows(firm):
     company_documents(firm)
     docs_before = {p["title"] for p in firm.records.search("Document", limit=None)}
@@ -2756,6 +2772,7 @@ def test_the_status_follows_the_record_through_the_moves_the_workflow_makes_itse
     assert status_of_work(web, firm, "daniel", ref) == ["In review · Management review"]
     decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-1")
     assert _strip_now(page("ethan")) == "Released · Submitted"
+    assert "Sorting out the package" not in page("ethan").split('class="wf-strip"', 1)[1].split("</section>", 1)[0]   # an automation's instant, no stage
 
 
 def _strip_now(page: str) -> str:
@@ -3987,6 +4004,19 @@ def test_a_package_withdrawn_by_document_control_ends_the_proposal_with_its_reas
     assert p["status"] == "discarded" and p["withdrawn_reason"] == why and run_of(firm, ref, WF)["status"] == "completed"
     told = [i for i in firm.db.items.find({"kind": "notice", "assignee": "priya"}) if why in str(i.get("title"))]
     assert told
+
+
+def test_withdrawing_a_submitted_proposal_is_offered_only_once_management_submitted_it(firm):
+    """The proposal is in review (its status) while management reads it too: the late withdrawal, for a proposal already submitted, is
+    not offered there, only after the portal's confirmation was written by the submit."""
+    released_proposal_template(firm)
+    proposed(firm, ("DEMO-C01-01",), ("ethan",))
+    ref = to_management(firm, "DEMO-C01-01")
+    wf = firm.workflow("openteams-sbir-withdraw-late")[0]
+    assert read(firm, ref)["status"] == "review" and stop(firm, ref) == "review"
+    assert firm.engine.where_refusal(wf, ref)                                                  # management has not submitted it yet
+    decide(firm, "daniel", ref, WF, "manage", "submitted", confirmation="CONF-DEMO-1", assign={f"{WF}/take": "priya"})
+    assert firm.engine.where_refusal(wf, ref) is None                                          # submitted: offered while it waits on its package
 
 
 @pytest.mark.parametrize("stage", ["to-controller", "package-review", "package-fix"])

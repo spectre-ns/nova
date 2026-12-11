@@ -3723,7 +3723,8 @@ class RecordPages:
                 panel += f"<div class='starts' role='group' aria-label='Start work'>{starts}</div>"
             if parts["ends"]:
                 panel += f"<div class='rw-ends'>{parts['ends']}</div>"
-        tabbed = (f'{nav_tabs}<h2 class="visually-hidden">{e(dict(tabs)[tab])}</h2>'
+        tab_name = re.sub(r" [(]\d+[)]$", "", dict(tabs)[tab])  # the tab's name: its count is said once, on the tab
+        tabbed = (f'{nav_tabs}<h2 class="visually-hidden">{e(tab_name)}</h2>'
                   f'<div class="rec-tab" id="tab-{e(tab)}">{panel}</div>')
 
         # the page: header, strip, open work, content, tabs, comments: one column, no side

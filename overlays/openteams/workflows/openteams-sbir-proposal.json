@@ -477,6 +477,7 @@
             "body": "{{draft.body}}",
             "gaps": "{{draft.gaps}}",
             "agent": "{{draft.by_name}}",
+            "by_kind": "{{draft.by_kind}}",
             "outside": "{{draft.outside}}",
             "fields": "{{draft.fields}}"
           },
@@ -596,6 +597,7 @@
             "body": "{{redo.body}}",
             "gaps": "{{redo.gaps}}",
             "agent": "{{redo.by_name}}",
+            "by_kind": "{{redo.by_kind}}",
             "outside": "{{redo.outside}}",
             "fields": "{{redo.fields}}"
           },

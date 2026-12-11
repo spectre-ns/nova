@@ -3244,7 +3244,10 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         if item.get("status") not in ("open", "claimed"):
             raise Invalid("this step has already been done")
         ctx = eng.context(me, iid)
-        prefill = dict(ctx.get("draft") or {})
+        # what an agent had when it passed this up to people comes first, to finish rather than start again; the step's
+        # own draft, then what was typed, are laid over it
+        prefill = dict((ctx.get("agent_draft") or {}).get("answer") or {})
+        prefill.update(ctx.get("draft") or {})
         prefill.update(self._form_output(kept, {f["name"] for f in ctx["fields"] if f["type"] == "list"}))
         fields = "".join(self._field(self._with_agents(eng, run, step, f), ctx["choices"].get(f["name"]),
                                      prefill.get(f["name"]))

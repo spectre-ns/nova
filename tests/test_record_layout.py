@@ -185,6 +185,9 @@ def test_the_page_is_one_column_the_tabs_are_at_the_bottom_and_land_on_themselve
     assert other.split('<nav class="tabs"', 1)[0].split('id="content"', 1)[1] == \
         page.split('<nav class="tabs"', 1)[0].split('id="content"', 1)[1]
     assert re.search(r'href="\?tab=history#tabs" aria-current=page>History \(\d+\)<', other)
+    # a tab's count is said once, on the tab: the heading of its panel is its plain name
+    work = call(server, "GET", f"/records/{ref}?tab=work", tok)[1]
+    assert work.count("Work (0)") == 1 and '<h2 class="visually-hidden">Work</h2>' in work
 
 
 def test_the_details_tab_is_one_table_of_the_fields_and_the_records_facts_with_no_cards(hub, server):
