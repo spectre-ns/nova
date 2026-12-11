@@ -640,3 +640,60 @@ def test_default_to_is_for_a_step_given_to_a_role_and_names_a_member_or_the_move
         with pytest.raises(Exception) as e:
             workflows.parse(json.dumps({**src, "state": [{**src["state"][0], "work": [bad]}, *src["state"][1:]]}))
         assert says in " ".join([str(e.value), *getattr(e.value, "problems", [])])
+
+
+def test_a_return_does_not_make_the_run_s_starter_an_author_so_the_resent_revision_can_be_approved(dms):
+    """liam made the document (his run); rana revises and sends it; liam returns it with a reason: the return's write of
+    the reason is no one's words, so liam is no author of the revision and may approve it when rana sends it again."""
+    h = dms
+    d = ref(doc(h, "liam", "Hand wash", space(h, "Policies"), ("Wash.pdf", real_pdf()), keeper="liam"))
+    h.update_record(M(h, "liam"), d, {"status": "review"})
+    decide(h, d, "approve", "amara", workflow="dms-document")
+    h.move_record(M(h, "rana"), d, "draft", {"revision_reason": "The soap changed"})
+    h.update_record(M(h, "rana"), d, {"body": "Use the new soap."})
+    h.move_record(M(h, "rana"), d, "review", {"change_summary": "New soap"})
+    item = approval(h, d)
+    h.engine.claim(M(h, "liam"), item["id"])
+    h.engine.decide(M(h, "liam"), item["id"], "return", "Name the soap", assign={"dms-document/revise": "rana"})
+    assert read(h, d)["returned_because"] == "Name the soap"
+    h.move_record(M(h, "rana"), d, "review", {"change_summary": "Soap named"})
+    assert h.revision_authors(d) == {"rana"}
+    item = approval(h, d)
+    assert h.engine.eligibility(M(h, "liam"), item)[0] and not h.engine.eligibility(M(h, "rana"), item)[0]
+
+
+def _return_default(h, d: str, who: str):
+    """Who the dialog of ``who``'s return of document ``d`` offers first for the revise task."""
+    run = open_run(h, "dms-document", d)
+    need = h.engine.assignments_needed(run, h.workflow("dms-document")[0].step("approve"), "return", M(h, who))
+    return next(n for n in need if n["key"] == "dms-document/revise")["default"]
+
+
+def test_a_return_offers_whoever_opened_the_revision_and_a_first_draft_s_maker_not_the_controller_returning_it(dms):
+    h = dms
+    d = released(h, "Hand wash", space(h, "Policies"))
+    h.move_record(M(h, "rana"), d, "draft", {"revision_reason": "The soap changed"})   # rana opens the revision
+    h.move_record(M(h, "rana"), d, "review", {"change_summary": "New soap"})
+    assert _return_default(h, d, "liam") == "rana"   # liam is an author too, but a decision judges: the reviser it goes back to
+    first = ref(doc(h, "sam", "Rota", space(h, "Policies"), ("Rota.pdf", real_pdf())))
+    h.update_record(M(h, "sam"), first, {"status": "review"})
+    assert _return_default(h, first, "rana") == "sam"   # a first draft goes back to its maker (its keeper)
+
+
+def test_a_revision_a_periodic_review_asks_for_after_an_earlier_revise_goes_to_the_keeper_not_the_earlier_reviser(dms):
+    from datetime import datetime, timedelta
+    h = dms
+    d = released(h, "Sharps", space(h, "Policies"))   # keeper sam
+    h.move_record(M(h, "rana"), d, "draft", {"revision_reason": "Gloves"})
+    h.move_record(M(h, "rana"), d, "review", {"change_summary": "Gloves"})
+    decide(h, d, "approve", "amara", workflow="dms-document")
+    assert read(h, d)["revised_by"] == "rana"
+    rec = {k: v for k, v in read(h, d).items() if k != "meta"}
+    today = h.engine.now().date()
+    h.records.update("Document", d.split("/", 1)[1], {**rec, "review_by": (today - timedelta(days=2)).isoformat()})
+    h.engine.tick(datetime.fromisoformat((today - timedelta(days=1)).isoformat()) + timedelta(days=2, hours=8))
+    i = item_for(h, open_run(h, "dms-periodic-review", d), "review")
+    h.engine.claim(M(h, "sam"), i)
+    h.engine.decide(M(h, "sam"), i, "revise", "Again")
+    assert read(h, d)["status"] == "draft" and not read(h, d).get("revised_by")   # nobody by hand opened this one
+    assert h.db.items.get(item_for(h, open_run(h, "dms-document", d), "revise"))["assignee"] == "sam"

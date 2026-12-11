@@ -263,28 +263,31 @@ class OwnersMixin:
         """Who wrote a version (or an event of a change): the members it names as its ``authors`` (several wrote it
         together, or it was made from what they wrote), else its ``actor``. A change a run's automation wrote, the person
         whose action set it going wrote too (the move or answer that caused it: ``via``, followed through its events),
-        and where no person's action did, whoever started the run (the person it was done for): a workflow does not
+        and where none is found, whoever started the run (the person it was done for), but not for what a decision set going
+        (a return writes no one's words): a workflow does not
         launder who wrote what, and a long-lived run (a document's, over every revision) does not credit its starter
         with what another person's move set going."""
         out = list(row.get("authors") or [row.get("actor")])
         run = self.db.runs.get(row["run_id"]) if row.get("run_id") else None
         who = str(row.get("actor") or "")
         if run and (who.startswith("workflow:") or (self.db.members.get(who) or {}).get("kind") == "automation"):
-            by = self._person_behind(row.get("via")) or (run or {}).get("started_by")
+            behind = self._person_behind(row.get("via"))
+            by = behind if behind is not None else (run or {}).get("started_by")  # "" : a decision set it going, nobody wrote it
             if by and (self.db.members.get(by) or {}).get("kind") == "person" and by not in out:
                 out.append(by)
         return [a for a in out if a]
 
     def _person_behind(self, seq: int | None) -> str | None:
         """The person whose move or answer set the event ``seq`` going (following each event's ``cause`` to the nearest
-        person's), or None: a decision (an approval, a return) judges what others wrote, it does not write it."""
+        person's); "" when a decision (an approval, a return) set it going: it judges what others wrote, it does not write it;
+        None when no person's event is found (the caller then falls back to whoever started the run)."""
         for _ in range(200):
             ev = self.db.events.find_one({"seq": seq}, fields=["seq", "action", "actor", "actor_kind", "cause"]) \
                 if isinstance(seq, int) else None
             if ev is None:
                 return None
             if ev.get("actor_kind") == "person" and self.db.members.get(ev["actor"]):
-                return None if ev["action"] == "gate.decided" else ev["actor"]
+                return "" if ev["action"] == "gate.decided" else ev["actor"]
             seq = ev.get("cause")
         return None
 
