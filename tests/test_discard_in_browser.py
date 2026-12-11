@@ -37,22 +37,23 @@ const open = async () => { document.getElementById("go").click(); await open_();
 const refuse = async () => { dlg().querySelector("form").requestSubmit(); await until(() => dlg() && dlg().querySelector("[role=alert]"), "the refusal"); };
 const type = (t) => { const a = dlg().querySelector("textarea"); a.value = t; a.dispatchEvent(new Event("input", { bubbles: true })); };
 const x = () => { const n = out.asked.length; dlg().querySelector(".fm-close").click(); return out.asked.length - n; };
-// Close the dialog the way Esc does and wait for its "close" event: Nova's own listener (added first, so it runs first)
-// forgets the dialog there, and until then a click on the link would reuse the closed dialog and lose its form.
-const shut = () => new Promise((r) => { const d = dlg(); if (!d) return r(); d.addEventListener("close", () => r(), { once: true }); d.close(); });
+// Close the dialog the way Esc does, and wait for nothing: Chrome fires its "close" event at the next animation frame,
+// which headless Chrome under virtual time may never draw, so a wait for it hangs or not by chance. Nova does not wait
+// for it either: the next click puts a closed dialog away itself (formModal's putAwayIfClosed).
+const shut = () => { const d = dlg(); if (d) d.close(); };
 const say = () => { document.getElementById("out").textContent = JSON.stringify(out); };
 (async () => {
   try {
     await open(); await refuse(); out.refusedUntyped = x();
-    await shut();
+    shut();
     await open(); type("a long note"); await refuse(); out.refusedTyped = x();
-    await shut();
+    shut();
     await open(); type("hello"); out.typedOnly = x();
     // Esc, then the link in the same task: the close event has not fired yet, and the stubbed fetch answers in
     // microtasks, so before the fix the form landed in the closed dialog and the late event removed it, every time
     dlg().close(); document.getElementById("go").click();
     await open_();
-    await new Promise((r) => setTimeout(r, 0));   // a turn for the late close event
+    await new Promise((r) => setTimeout(r, 0));   // a turn in which the late close event may or may not come: either way
     const d = dlg();
     out.reopened = !!(d && d.open && d.querySelector("textarea")) && document.querySelectorAll("dialog.form-modal").length === 1;
   } catch (e) { out.error = e.message; }
