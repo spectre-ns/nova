@@ -742,7 +742,10 @@ names) and its `requires` fields are decided when the work is finished, so a ref
 refused at that call ("Can't do the work: ...", also in its dialog and for `record.advance`), the work left open, nothing
 written, no run stuck. What that way's own automations write (a `record.update` of the record) is not there yet: a field
 they fill is not asked of the record, and a rule that reads one is left to the edge, as is a way that may send the record
-elsewhere (a diversion) or move it itself. A move with `sign` is made only by a
+elsewhere (a diversion) or move it itself. A decision (a gate) is checked the same way before it is signed (core 1.25): a way out whose
+move would be refused is refused at the call, in the same words, so no signature is recorded for a move that is not made, no
+step fails and nobody on the escalation role is told; the decision stays open to make again once the record is put right.
+A move with `sign` is made only by a
 person's signature with that meaning. An agent never signs, and neither does a plain edit or a workflow.
 
 `Hub.move_record(actor, ref, to, values, signature)` makes any move. It is refused, in words, unless the actor may
