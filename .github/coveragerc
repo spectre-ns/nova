@@ -1,0 +1,4 @@
+[run]
+source = nova, modules
+parallel = true
+relative_files = true

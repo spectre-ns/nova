@@ -10,7 +10,16 @@ on:
   pull_request:
   push:
     branches: [main]
+  # A manual run can also measure which lines the suite reaches:
+  #   gh workflow run tests.yml --repo spectre-ns/nova --ref <branch> -f coverage=true
+  # Each job then keeps its shards' data files as the artifact coverage-<job>; download them all into one folder and
+  # run `coverage combine` there (with .github/coveragerc) to get one report. A run without it is unchanged.
   workflow_dispatch:
+    inputs:
+      coverage:
+        description: Measure line coverage and keep each job's data files as an artifact (slower)
+        type: boolean
+        default: false
 
 # a newer push to the same pull request (or branch) makes a run still going on it pointless
 concurrency:
@@ -67,6 +76,14 @@ jobs:
           "$exe" --version
           echo "NOVA_TEST_CHROME=$exe" >> "$GITHUB_ENV"
 
+      # Only a manual run with coverage=true comes here: on a pull request or a push inputs.coverage is empty and
+      # NOVA_CI_COVERAGE is never set, so scripts/ci-shards.sh runs pytest as it always did.
+      - name: Coverage
+        if: inputs.coverage
+        run: |
+          .venv/bin/pip install coverage
+          echo "NOVA_CI_COVERAGE=1" >> "$GITHUB_ENV"
+
       - name: Test
         run: |
           . .venv/bin/activate
@@ -82,4 +99,14 @@ jobs:
         with:
           name: logs-${{ matrix.job }}
           path: ${{ runner.temp }}/logs/shard-*.log
+          retention-days: 5
+
+      # always, so a shard that fails still gives its data; the files are named cov.<host>.<pid>.<random> (not dot-files,
+      # which upload-artifact skips)
+      - name: Keep the coverage data
+        if: always() && inputs.coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.job }}
+          path: ${{ runner.temp }}/logs/coverage/cov.*
           retention-days: 5
