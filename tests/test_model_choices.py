@@ -66,6 +66,7 @@ def test_every_model_the_providers_api_lists_is_offered_when_the_server_allows_a
                                   "models": [OPUS]}]}
 
     gw = gateway(Hub())
+    monkeypatch.setattr(gw, "OFFERED_FOR", 3600)  # kept the whole test: a slow step must not ask again by the clock
     got = gw.offered()
     assert [(m["spec"], m["label"]) for m in got["models"] if m.get("hosted")] == [
         (OPUS, "Claude Opus 5.5"), (HAIKU, "Claude Haiku 5.5")]

@@ -58,6 +58,7 @@ def mock_cool():
     httpd = _discovery_server()
     yield f"http://127.0.0.1:{httpd.server_port}"
     httpd.shutdown()
+    httpd.server_close()
 
 
 @pytest.fixture
@@ -352,6 +353,7 @@ def test_an_office_template_is_viewed_in_the_page_like_a_document(docs, monkeypa
         assert ">Open<" in page and "comes with Collabora" not in page
     finally:
         httpd.shutdown()
+        httpd.server_close()
 
 
 def test_collabora_opens_in_the_theme_nova_shows(docs, mock_cool, monkeypatch):
@@ -472,10 +474,11 @@ def test_wopi_listener_serves_nothing_else(docs):
         import urllib.error
         for path in ("/login?as=rana", "/records"):
             with pytest.raises(urllib.error.HTTPError) as exc:
-                urllib.request.urlopen(f"http://127.0.0.1:{httpd.server_port}{path}")
+                urllib.request.urlopen(f"http://127.0.0.1:{httpd.server_port}{path}", timeout=60)
             assert exc.value.code == 404
     finally:
         httpd.shutdown()
+        httpd.server_close()
 
 
 def test_a_signed_file_saved_again_is_said_to_be_unsigned(docs, mock_cool, monkeypatch):

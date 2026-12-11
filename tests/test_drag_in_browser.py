@@ -310,3 +310,4 @@ def call_place(hub, post: dict, asked: dict):
                     form={**asked, "_back": "/views/t"})
     finally:
         httpd.shutdown()
+        httpd.server_close()

@@ -143,6 +143,7 @@ def server(hub):
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{httpd.server_port}"
     httpd.shutdown()
+    httpd.server_close()
 
 
 def test_the_side_panel_shows_one_primary_move(hub, server):
@@ -152,7 +153,7 @@ def test_the_side_panel_shows_one_primary_move(hub, server):
     hub.engine._now = datetime.fromisoformat(v["plannedStartDate"][:16]) + timedelta(minutes=5)
     tok = hub.issue_token(M(hub, "jo"), "jo", "test")
     req = urllib.request.Request(f"{server}/records/Visit/{v['id']}", headers={"Authorization": f"Bearer {tok}"})
-    with urllib.request.urlopen(req) as r:
+    with urllib.request.urlopen(req, timeout=60) as r:
         page = r.read().decode()
     side = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]  # the moves, under the record's title
     assert re.search(r'<button class="primary"[^>]*>Check in</button>', side)

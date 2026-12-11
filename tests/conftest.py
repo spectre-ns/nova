@@ -718,6 +718,7 @@ def run_served_page(doc: str, width: int, height: int, path: str = "/") -> dict:
                     break
     finally:
         server.shutdown()
+        server.server_close()
     assert said.strip(), "the page's script wrote nothing in three runs"
     got = json.loads(said)
     assert "error" not in got, got["error"]

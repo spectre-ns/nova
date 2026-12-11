@@ -221,22 +221,30 @@ def test_two_processes_append_at_once_and_every_event_is_kept(store, tmp_path):
     assert t.verify()["ok"]
 
 
-def test_a_lost_transaction_is_run_again_and_a_swallowed_loss_still_fails(store):
+def test_a_lost_transaction_is_run_again_and_a_swallowed_loss_still_fails(store, monkeypatch):
     """A writer outside the hub (no lease) takes the track's next number in a transaction of its own: the hub's
     append conflicts with it, and atomic() runs it again once that writer commits. A block that catches the loss and
     goes on is not committed as if nothing happened."""
-    import threading
-    import time
+    import random
     from nova.store import Transient
     t = _track(store)
     t.append({"id": "rana", "kind": "person"}, "start", "x")
     raw = store.client.start_session()
     raw.start_transaction()
     store.db["events"].insert_one({"_id": 2, "seq": 2, "hash": "outside"}, session=raw)
-    threading.Timer(0.15, raw.commit_transaction).start()
-    seq = t.append({"id": "jo", "kind": "person"}, "record.created", "Visit/v1")
-    assert seq == 3
-    time.sleep(0.05)
+    pauses = []
+
+    def pause_draw(lo, hi):
+        """The jittered pause before a run again: the outside writer commits here, between the lost try and the next,
+        whatever the draw and the clock (a timer would race the pauses, which add up to about 0.15 s at the least)."""
+        if not pauses:
+            raw.commit_transaction()
+        pauses.append((lo, hi))
+        return 0.0
+    with monkeypatch.context() as m:
+        m.setattr(random, "uniform", pause_draw)
+        seq = t.append({"id": "jo", "kind": "person"}, "record.created", "Visit/v1")
+    assert seq == 3 and len(pauses) == 1  # lost once, run again once, the outside writer's event kept
     raw.end_session()
 
     raw = store.client.start_session()

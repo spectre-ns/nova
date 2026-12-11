@@ -204,7 +204,7 @@ def test_the_workflows_page_carries_the_details_and_the_proposed_version_is_draw
     try:
         base = f"http://127.0.0.1:{httpd.server_port}"
         req = urllib.request.Request(base + "/workflows/flows-trip", headers={"Cookie": "nova_as=lee"})
-        page = urllib.request.urlopen(req).read().decode()
+        page = urllib.request.urlopen(req, timeout=60).read().decode()
         boot = json.loads(re.search(r'id="wf-boot">(.*?)</script>', page, re.S).group(1).replace("<\\/", "</"))
         assert boot["readonly"] and set(boot["details"]) == {"start", "states", "edges"}
         assert "data-wf-view=\"wf-boot\"" in page and "wf-detail" in page
@@ -213,13 +213,15 @@ def test_the_workflows_page_carries_the_details_and_the_proposed_version_is_draw
                                                                   "Put the drafted rows on the trip")
         firm.propose_workflow(firm.member("lee"), source, "Say it differently")
         page = urllib.request.urlopen(urllib.request.Request(base + "/workflows/flows-trip",
-                                                             headers={"Cookie": "nova_as=lee"})).read().decode()
+                                                             headers={"Cookie": "nova_as=lee"}),
+                                        timeout=60).read().decode()
         assert 'data-wf-view="v2-boot"' in page and 'id="v2-boot"' in page
         proposed = json.loads(re.search(r'id="v2-boot">(.*?)</script>', page, re.S).group(1).replace("<\\/", "</"))
         edge = proposed["details"]["edges"]["drafted"]
         assert "Put the drafted rows on the trip" in texts(edge)
     finally:
         httpd.shutdown()
+        httpd.server_close()
 
 
 def test_an_automation_that_starts_another_workflow_names_it_by_its_title(firm):

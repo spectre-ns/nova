@@ -414,10 +414,11 @@ def test_the_listener_says_whose_connection_it_is(hub, tapas_mode):
     try:
         req = urllib.request.Request(f"http://127.0.0.1:{httpd.server_port}/board", headers={
             **sign_in(hub), pfx.HEADER: PREFIX, pfx.PEER_HEADER: "203.0.113.9"})
-        with urllib.request.urlopen(req) as r:
+        with urllib.request.urlopen(req, timeout=60) as r:
             assert PREFIX.encode() in r.read()
     finally:
         httpd.shutdown()
+        httpd.server_close()
     assert pfx.prefix_status()["seen"] is False  # the peer was 127.0.0.1, whatever the client wrote
 
 

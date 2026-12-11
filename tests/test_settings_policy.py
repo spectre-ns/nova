@@ -259,8 +259,9 @@ def test_addresses_approved_one_after_the_other_are_all_kept_when_the_overlay_pi
     assert opened["allow_domains"] == ["a.org", "b.org"]
 
 
-def test_an_address_approved_in_one_process_is_read_by_another_within_seconds(yard):  # noqa: F811
+def test_an_address_approved_in_one_process_is_read_by_another_within_seconds(yard, monkeypatch):  # noqa: F811
     hub, _ = yard
+    monkeypatch.setattr(hub, "INTERNET_FRESH", 3600)  # "a moment ago" is the whole test, however slow a step is
     una, finn = M(hub, "una"), M(hub, "finn")
     table = {"agents": ["yard-agent"], "allow_domains": [], "search": {"provider": "none"}, "mcp": []}
     hub.pack.internet = dict(table)

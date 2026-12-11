@@ -25,6 +25,10 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 opener = urllib.request.build_opener(NoRedirect)
+# every call through it fails after a minute without an answer, so a stalled server fails the test and does not hang the
+# job (a call that passes its own timeout keeps it)
+_open = opener.open
+opener.open = lambda fullurl, data=None, timeout=60: _open(fullurl, data, timeout)
 
 
 @pytest.fixture
@@ -34,6 +38,7 @@ def server(hub):
     t.start()
     yield f"http://127.0.0.1:{httpd.server_port}"
     httpd.shutdown()
+    httpd.server_close()
 
 
 def call(base, method, path, token=None, body=None, form=None):
@@ -2915,7 +2920,7 @@ def test_the_setup_code_card_offers_the_button_exactly_when_issuing_is_allowed(h
 def test_signing_out_clears_the_demo_sign_in_as_cookie_too(server):
     import http.client
     host, port = server.removeprefix("http://").split(":")
-    conn = http.client.HTTPConnection(host, int(port))
+    conn = http.client.HTTPConnection(host, int(port), timeout=60)
     conn.request("GET", "/logout", headers={"Cookie": "nova_session=x; nova_as=jo"})
     r = conn.getresponse()
     got = r.headers.get_all("Set-Cookie")

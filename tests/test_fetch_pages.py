@@ -58,6 +58,7 @@ def site(monkeypatch):
     monkeypatch.setitem(sys.modules, "nova.internet", internet)
     yield server
     server.shutdown()
+    server.server_close()
 
 
 def text_of(body: str) -> tuple[str, re.Match | None]:

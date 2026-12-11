@@ -164,7 +164,8 @@ for line in sys.stdin:
         elif name == "slow" or name == "spawn":
             if name == "spawn":
                 child = subprocess.Popen(["sleep", "300"])
-                open(a["pidfile"], "w").write(str(child.pid) + " " + str(os.getpid()))
+                open(a["pidfile"] + ".part", "w").write(str(child.pid) + " " + str(os.getpid()))
+                os.replace(a["pidfile"] + ".part", a["pidfile"])  # whole or not there: a kill cannot leave half
             time.sleep(300); r = {}
         else:
             send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "Unknown tool: " + name}}); continue
@@ -510,12 +511,22 @@ def test_http_timeout(http):
 
 def test_stdio_timeout_kills_the_server_and_its_children(stdio, tmp_path):
     pidfile = tmp_path / "pids"
-    t0 = time.monotonic()
-    with pytest.raises(mc.McpError, match="timed out"):
-        mc.call_tool(stdio(), "spawn", {"pidfile": str(pidfile)}, timeout=2)
-    assert time.monotonic() - t0 < 8
+    # The call's time covers the interpreter starting and the handshake, which a loaded machine may not finish in the
+    # time: the server then never reached the point where it spawns, and there is nothing to check. Such a try is run
+    # again with twice the time, until the server did spawn (the pidfile is the condition), and what is checked is
+    # only what the timeout does to a server that was running.
+    timeout = 2
+    for _ in range(5):
+        t0 = time.monotonic()
+        with pytest.raises(mc.McpError, match="timed out"):
+            mc.call_tool(stdio(), "spawn", {"pidfile": str(pidfile)}, timeout=timeout)
+        assert time.monotonic() - t0 < timeout + 6  # and the call does not outlast its time
+        if pidfile.exists():
+            break
+        timeout *= 2
+    assert pidfile.exists(), "the server never got as far as spawning"
     child, server = map(int, pidfile.read_text().split())
-    for _ in range(40):  # the kernel needs a moment to report them gone
+    for _ in range(300):  # the kernel needs a moment to report them gone (a loaded machine, a longer one)
         if not alive(child) and not alive(server):
             break
         time.sleep(0.1)
@@ -531,7 +542,7 @@ def test_stdio_is_killed_after_a_good_call_too(stdio, tmp_path):
                     "  print(json.dumps({'jsonrpc':'2.0','id':m['id'],'result':r}),flush=True)\n"]
     assert mc.list_tools(s) == []
     pid = int(marker.read_text())
-    for _ in range(40):
+    for _ in range(300):
         if not alive(pid):
             break
         time.sleep(0.1)

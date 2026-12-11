@@ -701,6 +701,7 @@ def test_litellm_backend_sends_a_schema_and_trace_metadata(hub):
         AgentRunner(LocalClient(hub, agent["id"]), gw, quiet).work_once()
     finally:
         httpd.shutdown()
+        httpd.server_close()
     assert seen["path"] == "/v1/chat/completions" and seen["body"]["model"] == "gp-local"
     assert seen["body"]["response_format"]["type"] == "json_schema"
     assert seen["body"]["metadata"]["trace_user_id"] == "service-admin-agent"
@@ -1059,6 +1060,7 @@ amount = "{{input.amount}}"
             hub.engine.retry(M(hub, "rana"), run["id"], "post")  # it did not fail this time
     finally:
         httpd.shutdown()
+        httpd.server_close()
     assert run["status"] == "completed" and run["ctx"]["post"]["erp_ref"] == "ACC-SINV-0001"
     assert not hub.db.items.find({"run_id": run["id"], "kind": "notice", "status": "open"})
     assert any(x["action"] == "step.retried" for x in hub.track.list(run_id=run["id"]))
