@@ -4,16 +4,16 @@ read back, as two actions any workflow's edge may call (the settings are the edg
 ``dms.write-table`` writes the rows of a table field of the record (the run's, or ``record``) into the record's Word file (``file``,
 the field that holds it) as a table: in the place tagged ``place`` (a template's field on a line of its own), or at the end of the
 file under ``heading`` when the file has no such place. Each column is a ``label`` and the row's ``field`` it shows; a column may
-also have a ``link`` (the row's field holding an address, which makes its words a link), a ``role`` (a drop-down of the active
-people who hold it, shown by name, their member id the value, and an empty choice ``none`` first) and a ``weight`` (its relative
-width). The first column's cell holds its words in a field tagged ``<key field>:<key>`` so a row is found again by its key (the
+also have a ``link`` (the row's field holding an address, which makes its words a link), a ``group`` (a drop-down of the active
+people in it, shown by name, their member id the value, and an empty choice ``none`` first; ``role`` is its older name) and a
+``weight`` (its relative width). The first column's cell holds its words in a field tagged ``<key field>:<key>`` so a row is found again by its key (the
 key field's words, or ``<key_extra field>/<key>`` for a row whose key another row has too), never by its place in the table.
 Called again, it updates the table it finds in place: each row's cells are set from the row's values (a value that is empty
 leaves the cell as it is, and never replaces a choice a person made), and only the columns the call lists are touched; with
 ``make`` false it never makes a table. What people left open in the office editor is saved first, as the record's own writes do.
 
 ``dms.read-table-choices`` reads the drop-downs of one column back from the record's Word file into the row field of the table
-field, row by row by key: the person chosen (checked: an active person who holds the role) becomes the row's value, and
+field, row by row by key: the person chosen (checked: an active person in the ``group``) becomes the row's value, and
 "not assigned" empties it. It refuses in words, naming each row by its key and its ``title`` field, before it writes anything."""
 
 import json
@@ -148,17 +148,22 @@ def shown(hub, spec: dict, v) -> str:
     return text[:1].upper() + text[1:] if kind == "choice" else text
 
 
-def people(hub, role: str) -> list[dict]:
-    """The active people who hold ``role``, by member id."""
-    return sorted(hub.active_holders(role, persons_only=True), key=lambda m: str(m["id"]))
+def group_of(spec: dict) -> str:
+    """The group a column or a call names: ``group``, or ``role``, its older name."""
+    return _one(spec.get("group")) or _one(spec.get("role"))
 
 
-def choices_for(hub, role: str, none: str) -> list[tuple[str, str]]:
-    """What a drop-down of the people holding ``role`` offers, ``(words, member id)``: ``none`` (value empty) first, then each person by
+def people(hub, group: str) -> list[dict]:
+    """The active people in ``group``, by member id."""
+    return sorted(hub.active_holders(group, persons_only=True), key=lambda m: str(m["id"]))
+
+
+def choices_for(hub, group: str, none: str) -> list[tuple[str, str]]:
+    """What a drop-down of the people in ``group`` offers, ``(words, member id)``: ``none`` (value empty) first, then each person by
     name (two people with the same name are told apart by their id)."""
     out = [(none, "")]
-    names = [_one(m.get("name")) or str(m["id"]) for m in people(hub, role)]
-    for m, name in zip(people(hub, role), names):
+    names = [_one(m.get("name")) or str(m["id"]) for m in people(hub, group)]
+    for m, name in zip(people(hub, group), names):
         out.append((f"{name} ({m['id']})" if names.count(name) > 1 else name, str(m["id"])))
     return out
 
@@ -195,7 +200,7 @@ def act_write_table(engine, run, step, params, actor):
                 row, words, pick = rows[i], {}, []
                 for col in columns:
                     cs = by_name.get(col["field"]) or {}
-                    if _one(col.get("role")):
+                    if group_of(col):
                         if _one(row.get(col["field"])):
                             pick.append((f"{col['field']}:{k}", str(row[col["field"]])))
                     elif col["field"] != key:
@@ -218,9 +223,9 @@ def act_write_table(engine, run, step, params, actor):
                 cells = []
                 for n, col in enumerate(columns):
                     cs = by_name.get(col["field"]) or {}
-                    if _one(col.get("role")):
+                    if group_of(col):
                         pick = {"tag": f"{col['field']}:{keys[i]}", "alias": f"{_one(col['label'])} for {keys[i] or i + 1}",
-                                "items": choices_for(hub, _one(col["role"]), _one(col.get("none")) or NONE_WORDS),
+                                "items": choices_for(hub, group_of(col), _one(col.get("none")) or NONE_WORDS),
                                 "value": _one(row.get(col["field"]))}
                         cells.append({"choose": pick})
                         continue
@@ -251,7 +256,7 @@ def read_choices(hub, rec: dict, data: bytes | None, spec: dict, params: dict) -
     id in the row field ``column`` (taken out where "not assigned" is chosen), each problem in words naming the row by its key and its
     ``title`` field, and the keys of the rows with a person chosen."""
     ww = lib.word_write   # noqa: F821
-    column, role = _one(params.get("column")), _one(params.get("role"))
+    column, group = _one(params.get("column")), group_of(params)
     key, extra, title = _one(params.get("key")), _one(params.get("key_extra")), _one(params.get("title"))
     by_name = {c["name"]: c for c in spec.get("columns") or []}
     label = _one((by_name.get(column) or {}).get("label")) or column
@@ -268,13 +273,13 @@ def read_choices(hub, rec: dict, data: bytes | None, spec: dict, params: dict) -
         return rows, [f"The Word file could not be read: {exc}"], []
     if not lists:
         return rows, [missing], []
-    holders = {m["id"] for m in hub.active_holders(role)} if role else None
-    role_name = role
-    if role:
+    holders = {m["id"] for m in hub.active_holders(group)} if group else None
+    group_name = group
+    if group:
         try:
-            role_name = _one(hub.role(role).get("name")) or role
-        except Exception:  # noqa: BLE001 - a role no longer defined: its id
-            role_name = role
+            group_name = _one(hub.role(group).get("name")) or group
+        except Exception:  # noqa: BLE001 - a group no longer defined: its id
+            group_name = group
     members = {str(m["id"]).casefold(): m["id"] for m in hub.members()}
     problems, chosen, seen = [], [], {}
     for f in lists:
@@ -303,7 +308,7 @@ def read_choices(hub, rec: dict, data: bytes | None, spec: dict, params: dict) -
         if m is None or m.get("status") != "active" or m.get("kind") != "person":
             problems.append(f"{who} ({label} for {words}) is not an active person of the organization: choose a person who is.")
         elif holders is not None and m["id"] not in holders:
-            problems.append(f"{who} ({label} for {words}) does not hold the {role_name} role: choose someone who does.")
+            problems.append(f"{who} ({label} for {words}) is not in the {group_name} group: choose someone who is.")
         else:
             rows[i][column] = m["id"]
             chosen.append(keys[i])

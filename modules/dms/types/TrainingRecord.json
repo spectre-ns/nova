@@ -16,7 +16,7 @@
   "key": "TRN",
   "label": "Training record",
   "plural": "Training records",
-  "data_class": "documents",
+  "scheme": "documents",
   "date": "due_on",
   "flag": "status",
   "order": 20,

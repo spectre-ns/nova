@@ -9,6 +9,7 @@ before someone read it withdraws their record; they are asked to read the new re
 
 from __future__ import annotations
 
+import json
 from datetime import date, timedelta
 
 from nova import schema
@@ -762,7 +763,7 @@ ACTION_PARAMS = {
          "help": "the record's table field whose rows are written"},
         {"name": "columns", "label": "Columns", "type": "text", "required": True,
          "help": "a list, one object for each column, in order: label (the column's head), field (the row's field it shows), and optionally "
-                 "link (the row's field holding an address, which makes the words a link), role (a drop-down of the active people who hold "
+                 "link (the row's field holding an address, which makes the words a link), group (a drop-down of the active people in "
                  "it), none (the words of its empty choice, Not assigned when not given) and weight (its relative width). Called again, only "
                  "the columns listed are updated"},
         {"name": "key", "label": "Key field", "type": "string",
@@ -786,8 +787,8 @@ ACTION_PARAMS = {
          "help": "the record's table field the choices are written into"},
         {"name": "column", "label": "Row field", "type": "string", "required": True,
          "help": "the row's field of the drop-downs: the person chosen in each row is written to it"},
-        {"name": "role", "label": "Role", "type": "string",
-         "help": "the role a person chosen must hold (and be active)"},
+        {"name": "group", "label": "Group", "type": "string",
+         "help": "the group a person chosen must be in (and be active)"},
         {"name": "key", "label": "Key field", "type": "string", "required": True,
          "help": "the row's field that names it, as dms.write-table was given"},
         {"name": "key_extra", "label": "Field that tells alike keys apart", "type": "string",
@@ -818,15 +819,35 @@ ACTION_PARAMS = {
 }
 
 
+def _work_groups(module) -> list[str]:
+    """The groups the work of the module's workflows is for (each step's role), as its own text names them: the groups a demo
+    gives the people it plays. The module itself defines none: the organization's groups carry these ids."""
+    found: list[str] = []
+
+    def walk(node) -> None:
+        if isinstance(node, dict):
+            if isinstance(node.get("role"), str) and node["role"] not in found:
+                found.append(node["role"])
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+    for src in module.workflow_sources.values():
+        walk(json.loads(src))
+    return found
+
+
 def demo(hub) -> None:
-    """Demo only: the organization's policy owners hold the module's roles, and there is one released procedure."""
+    """Demo only: the organization's policy owners are in the groups the module's work is for, and there is one released procedure."""
     from nova.hub import member_ref
 
     owners = [m for m in hub.members("person") if hub.is_policy_owner(m)]
     if not owners:
         return
-    hub.authz.write([(f"role:{r}", "assignee", member_ref(m["id"])) for m in owners
-                     for r in ("document-controller", "document-author")])
+    mine = next((m for m in hub.pack.modules if m.id == "dms"), None)
+    groups = [g for g in (_work_groups(mine) if mine else []) if hub.db.roles.get(g)]
+    hub.authz.write([(f"role:{r}", "assignee", member_ref(m["id"])) for m in owners for r in groups])
     installer = {"id": "module:dms", "kind": "automation", "name": "Document control demo", "status": "active"}
     manual = hub.create_record(installer, "DocumentSpace", {
         "name": "Quality manual", "description": "The procedures and forms everyone here works under."})

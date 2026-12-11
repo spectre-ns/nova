@@ -11,7 +11,7 @@
   "key": "DSPACE",
   "label": "Document space",
   "plural": "Document spaces",
-  "data_class": "document-spaces",
+  "scheme": "document-spaces",
   "title": "{name}",
   "order": 9,
   "summary": "A place controlled documents are kept: a manual's procedures, a department's forms, with the folders and documents it holds.",

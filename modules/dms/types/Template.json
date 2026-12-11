@@ -24,7 +24,7 @@
   "key": "TPL",
   "label": "Template",
   "plural": "Templates",
-  "data_class": "documents",
+  "scheme": "documents",
   "title": "{title}",
   "date": "effective",
   "flag": "status",
