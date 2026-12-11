@@ -32,7 +32,7 @@ def tpl(h):
 
 def held(h, ref):
     """What each fill-in field of the record's Word file holds now (its words, by tag; a field still showing guidance is left out)."""
-    return {k: v for k, v in dms(h).templates._held_words(file_of(h, ref)).items() if k != "nova_note"}
+    return {k: v for k, v in dms(h).templates._held_words(file_of(h, ref)).items() if k != "nova_note" and ":" not in k}   # a table row's fields are no template field
 
 
 def states(h, ref):
@@ -94,7 +94,7 @@ def test_the_demo_has_both_templates_released_by_two_different_people_and_they_p
         found = lib.templates.read_fields(data, "docx")
         assert found["skipped"] == []
     summary = lib.templates.read_fields(bytes_of(demo, got[0]), "docx")
-    assert [f["tag"] for f in summary["fields"]] == ["month", "topic_count", "programs", "lead", "date", "summary", "review"]
+    assert [f["tag"] for f in summary["fields"]] == ["month", "topic_count", "programs", "lead", "date", "topics", "summary", "review"]
     proposal_fields = lib.templates.read_fields(bytes_of(demo, got[1]), "docx")
     assert [f["tag"] for f in proposal_fields["fields"]] == ["proposal_key", "topic_number", "topic_title", "agency", "program_phase",
                                                              "sme", "lead", "month", "application", "gaps"]
@@ -114,7 +114,7 @@ def test_a_place_takes_a_body_of_headings_paragraphs_and_a_table_and_a_field_alo
     lib = dms(firm)
     data = tpl(firm).monthly_summary(firm)
     xml = zipfile.ZipFile(io.BytesIO(data)).read("word/document.xml").decode()
-    plain = re.sub(r'(<w:sdt><w:sdtPr><w:alias w:val="Review"/><w:tag w:val="review"/><w:id w:val="102"/><w:showingPlcHdr/>)(</w:sdtPr><w:sdtContent>)<w:p>(.*?)</w:p>(</w:sdtContent></w:sdt>)',
+    plain = re.sub(r'(<w:sdt><w:sdtPr><w:alias w:val="Review"/><w:tag w:val="review"/><w:id w:val="\d+"/><w:showingPlcHdr/>)(</w:sdtPr><w:sdtContent>)<w:p>(.*?)</w:p>(</w:sdtContent></w:sdt>)',
                    r"<w:p>\1<w:text/>\2\3\4</w:p>", xml)
     assert plain != xml
     for name, file in (("block", data), ("plain text", lib.office_flip.rewrite(data, {"word/document.xml": plain.encode()}))):
@@ -143,6 +143,20 @@ def test_a_batch_s_review_draft_is_made_from_the_monthly_template_with_its_field
     assert "Made from SBIR monthly summary template, revision 0." in " ".join(history_comments(templated, ref))
     assert not b.get("programs")                                                           # the close's mark is not written by a draft
     assert read(templated, ref)["status"] == "draft"
+
+
+def test_keeping_the_review_writes_the_topics_table_in_the_templates_topics_place_between_the_fields_and_the_summary(templated):
+    """The monthly summary template's ``topics`` place takes the table (document control's dms.write-table): it reads after the date,
+    before the summary and the review; its place stays, found by its tag, now holding words."""
+    ref = reviewed(templated)
+    assert states(templated, ref)["topics"] == "guidance"                           # a draft: the place still shows its guidance
+    decide(templated, "priya", ref, "openteams-sbir-batch", "look", "keep")
+    assert "topics" not in states(templated, ref) and "with a drop-down to choose" not in words_of(templated, ref)   # holds the table (so it is no field to fill)
+    xml = zipfile.ZipFile(io.BytesIO(file_of(templated, ref))).read("word/document.xml").decode()
+    at = lambda tag: xml.index(f'w:val="{tag}"')   # noqa: E731
+    assert at("date") < at("topics") < xml.index("<w:tbl>") < at("summary") < at("review")
+    assert xml.count("<w:tbl>") >= 1 and xml.index("<w:tbl>") < xml.index('w:val="assignee:DEMO-C01-01"')
+    assert xml.count("<w:dropDownList") == len(read(templated, ref)["topics"])
 
 
 def test_the_close_fills_the_summary_fields_and_the_counts_come_right(templated):

@@ -456,7 +456,7 @@ def _assessments(lines) -> list[dict]:
 
 def review_notes(hub, notes: list[dict]) -> dict[str, dict]:
     """The analyst's assessments (``_assessments``) as each topic's ``fit``, ``pursue`` and ``reason`` (in plain words, as a
-    table cell or a workbook's shows them: ``readable``), by the topic's id, case aside."""
+    table cell shows them: ``readable``), by the topic's id, case aside."""
     return {n["topic"].casefold(): {"fit": n["fit"], "pursue": n["pursue"], "reason": readable(hub, n["reason"])[:2000]} for n in notes}
 
 
@@ -487,18 +487,13 @@ def _keep(engine, run, actor, ref: str, rec: dict, text: str, title: str, params
 
 
 def _dropped_batch(engine, run, actor, ref: str, batch: dict, params: dict) -> dict:
-    """The lead dropped the review: the batch's Word document is the month's topics alone (the review stays in its History), made from
+    """The lead dropped the review: the batch's Word document is the month's topics table alone (the review stays in its History), made from
     the monthly summary template when it has a released one."""
     hub, today = engine.hub, _today(engine)
     person = _one(params.get("person"), "The lead")
-    rows = batch.get("topics") or []
-    ids = _lb().source.row_ids(rows)
-    cell = lambda v: _one(v).replace("|", "/") or "-"   # noqa: E731
-    table = "\n".join(["| Topic | Title | Agency | Closes |", "|---|---|---|---|"]
-                      + [f"| {cell(i)} | {cell(r.get('title'))[:120]} | {cell(r.get('agency'))} | {cell(r.get('close_date'))} |"
-                         for r, i in zip(rows, ids)])
     title = _one(batch.get("title"), "SBIR batch")
-    body = f"{person} dropped the analyst agent's review on {today}. The month's topics:\n\n" + (table if rows else "None.")
+    body = (f"{person} dropped the analyst agent's review on {today}. The month's topics are in the table in this document."
+            if batch.get("topics") else f"{person} dropped the analyst agent's review on {today}. There are no topics.")
     note = [f"Written by Nova on {today} when {person} dropped the analyst agent's review; the review is in this document's History."]
     save_open_edits(hub, ref)
     t = _lb().templates
@@ -513,8 +508,8 @@ def _dropped_batch(engine, run, actor, ref: str, batch: dict, params: dict) -> d
 def act_keep_review(engine, run, step, params, actor):
     """``openteams.sbir-keep-review``: the keep edges (and, with ``blank``, the drop edges) of the batch. Keeping stamps the note of
     the batch's Word document (the analyst's review, written there when it was drafted) with who kept it; what the lead changed in
-    it meanwhile stays. Each topic's row, in the topics workbook and in Nova's own copy of the topics, gets the analyst's fit, its
-    reason and whether it recommends the topic (what people wrote in the workbook's other cells stays). Dropping makes the
+    it meanwhile stays. Each topic's row of Nova's own copy of the topics gets the analyst's fit, its reason and whether it
+    recommends the topic (the edge's ``dms.write-table`` then writes them into the table of the Word document). Dropping makes the
     document the month's topics alone. The analyst's words stay marked as an agent's words written after it read outside ones."""
     hub = engine.hub
     ref, batch = _read(hub, run, "SbirBatch", "openteams.sbir-keep-review")
@@ -528,17 +523,9 @@ def act_keep_review(engine, run, step, params, actor):
     by_topic = review_notes(hub, notes)
     batch = hub.records.read(*ref.split("/", 1))
     filled = [{**r, **by_topic.get(ident.casefold(), {})} for r, ident in zip(batch.get("topics") or [], ids)]
-    said = ""
     if notes:
-        wb = _lb().workbook
-        data = wb.current(hub, batch)   # _keep saved what was open in the office editor: this is the file as people left it
-        try:
-            data = wb.fill_review(hub, data, by_topic) if data is not None else wb.make(hub, {**batch, "topics": filled})
-            more = {wb.FIELD: wb.attach(hub, actor, ref, batch, data)}
-        except ValueError as exc:   # a workbook people reshaped (a column's header changed): it stays as they left it
-            more, said = {}, f" The topics workbook was left as it was: {exc}"
-        hub.update_record(actor, ref, {"topics": filled, **more}, run_id=run.get("id"))
-    return {"summary": f"Kept the review: {len(notes)} topic(s) assessed, {sum(1 for n in notes if n['pursue'])} recommended.{said}"}
+        hub.update_record(actor, ref, {"topics": filled}, run_id=run.get("id"))
+    return {"summary": f"Kept the review: {len(notes)} topic(s) assessed, {sum(1 for n in notes if n['pursue'])} recommended."}
 
 
 def act_keep_application(engine, run, step, params, actor):
