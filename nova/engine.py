@@ -4441,6 +4441,16 @@ class Engine:
                 return role, None
         if starter:
             return first, starter["id"]
+        roles = [r for r in dict.fromkeys((first, item["role"], self.hub.organization.get("escalation_role"))) if r]
+        if step.not_by and any(m and m["kind"] == "person" and m["status"] == "active"
+                               and (not about or not kept_by_reach(self.hub, m, about))
+                               for r in roles for m in (self.hub.member(x) for x in self._holders(r))):
+            # people hold the role, and every one of them is kept off the work by ``not_by``: nobody is left to take
+            # it. Say so to the policy owners, who may change who may do it, rather than let it wait unseen
+            self.alert(run, step, f"Nobody is left to take \u201c{step.title}\u201d: each person who holds "
+                                  f"{' or '.join(self.hub.role_name(r) for r in roles)} is kept off it by the "
+                                  f"step's rule on who may not do it ({item['id']})", cause=item["cause"],
+                       about=about, owners_too=True)
         return self.hub.organization.get("escalation_role") or first, None  # no person anywhere: the organization's problem
 
     def release_scope_work(self, mid: str, scope_ref: str, actor: dict, reason: str) -> list[str]:
