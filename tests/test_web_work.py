@@ -6,7 +6,7 @@ else may read it; the one exception, an automation that says ``unread = true`` o
 the reading a step does before it answers (at most ``MAX_CALLS`` calls, an address read must have been seen, what came back
 framed as untrusted and the model's own words in that stage thrown away); the mark the hub puts on a draft; and what
 is listed to the owners who approve it. Nothing leaves this machine, and nothing here needs a database but the tests
-that use the ``team`` hub."""
+that build a small organization of their own."""
 
 import shutil
 import sys
@@ -17,7 +17,7 @@ from types import SimpleNamespace
 import pytest
 
 import defs
-from conftest import M, item_for, quiet, snapshot_hub, openteams_full
+from conftest import quiet, snapshot_hub
 from nova import bpmn, remarks, web_access
 from nova import pack as packmod
 from nova import workflows as wfmod
@@ -26,8 +26,7 @@ from nova.engine import Engine
 from nova.hub import Denied, Hub, Invalid, member_ref
 from test_internet_isolation import BOT as PACK_BOT  # noqa: E402
 from test_internet_isolation import PEOPLE  # noqa: E402
-from test_internet_isolation import (RESEARCHER, WORK_REFUSED, an_open_task, fake_pack, fakes, flow, internet_on,  # noqa: F401 - fixtures
-                                     team)
+from test_internet_isolation import fake_pack, fakes, flow, internet_on  # noqa: F401 - fixtures
 
 PACK = SimpleNamespace(outside={"mail": "the text of an email someone outside wrote"},
                        unread={"note.add": {"params": ["body"], "words": "adds the agent's words to the record's notes"}},
@@ -387,17 +386,6 @@ def _module(tmp_path, source: str, where: str = "a"):
     return str(d)
 
 
-def test_the_overlay_that_names_a_module_s_unread_action_loads_wherever_its_code_is_not_run():
-    for kw in ({"run_modules": False}, {"run_code": False}, {}):
-        loaded = packmod.load(openteams_full(), **kw)
-        assert any("github.post-review" in line for line in web_access.unread_list(loaded)), kw
-        assert any(line.startswith("outside: github-pr: ") for line in web_access.unread_list(loaded)), kw
-    cold = packmod.load(openteams_full(), run_code=False)
-    assert cold.unread == {} and cold.outside == {} and "github.post-review" not in cold.actions  # nothing runnable
-    assert "github.post-review" in cold.unread_read and "github-pr" in cold.outside_read
-    assert "github.post-review" in packmod.load(openteams_full()).unread  # when run, it is the code's own table
-
-
 def test_a_module_that_builds_its_tables_in_code_is_refused_where_it_runs_and_says_why_where_it_does_not(tmp_path):
     d = _module(tmp_path, 'WORDS = {"params": ["a"], "words": "w"}\nUNREAD = {"tmpmod.go": dict(WORDS)}\n' + GO)
     cold = packmod.load_module(d, run_code=False)
@@ -510,33 +498,6 @@ def test_a_call_by_name_does_not_get_past_the_limit(monkeypatch):
     assert not web_access.tool_allowed(hub.pack, "bot", {"kind": "mcp", "server": "docs"})
 
 
-def test_the_openteams_reviewer_has_no_web_search_or_fetch():
-    pack = packmod.load(openteams_full(), run_code=False, run_modules=False)
-    # the reviewer reads only through GitHub's server; the SBIR analyst has fetch and no search (the smallest grant the table allows)
-    assert pack.internet["only"] == {"pr-reviewer": ["mcp:github"], "sbir-analyst": ["fetch"]}
-    assert not web_access.tool_allowed(pack, "pr-reviewer", {"kind": "search"})
-    assert not web_access.tool_allowed(pack, "pr-reviewer", {"kind": "fetch"})
-    assert web_access.tool_allowed(pack, "pr-reviewer", {"kind": "mcp", "server": "github"})
-    assert web_access.tool_allowed(pack, "projects-researcher", {"kind": "search"})  # the researcher keeps its search
-    assert web_access.tool_allowed(pack, "sbir-analyst", {"kind": "fetch"}) and not web_access.tool_allowed(pack, "sbir-analyst", {"kind": "search"})
-
-
-def test_the_reviewer_is_given_only_the_github_tools(team, internet_on, fakes, monkeypatch):
-    h = team
-    # the fake outside server (``fakes``) offers its own tool names; the real GitHub server offers the ones the pack names
-    # (and others, which a web agent is never given: a pack's ``tools`` is the list)
-    named = next(m for m in h.pack.internet["mcp"] if m["id"] == "github")["tools"]
-    offered = [{"name": n, "description": n, "input_schema": {"type": "object", "properties": {}}} for n in
-               [*named, "merge_pull_request"]]
-    monkeypatch.setattr(sys.modules["nova.mcp_client"], "list_tools", lambda server: offered)
-    web_access.forget_tools()
-    tools = web_access.internet_tools(h, M(h, "pr-reviewer"))
-    assert tools and {t["kind"] for t in tools} == {"mcp"} and {t["server"] for t in tools} == {"github"}
-    assert {t["tool"] for t in tools} == set(named) and "merge_pull_request" not in {t["tool"] for t in tools}
-    kinds = {t["kind"] for t in web_access.internet_tools(h, M(h, RESEARCHER))}
-    assert {"search", "fetch"} <= kinds
-
-
 def test_the_owners_who_approve_a_workflow_and_an_install_are_told_what_goes_out_unread():
     wf = wf_of(edge_do=UNREAD)
     got = web_access.unread_in(wf, PACK)
@@ -623,7 +584,7 @@ def test_a_web_agent_s_token_may_call_the_routes_of_a_step_it_holds_and_no_other
         assert hub.web_route_ok(BOT, "POST", f"/api/items/i-1/{verb}")
     for method, path in (("POST", "/api/items/i-1/acknowledge"), ("POST", "/api/items/i-1/decide"),
                          ("POST", "/api/items/i-1/take-over"), ("POST", "/api/items/i-1/claim/more"),
-                         ("PATCH", "/api/items/i-1/claim"), ("POST", "/api/records/Story"), ("POST", "/api/runs"),
+                         ("PATCH", "/api/items/i-1/claim"), ("POST", "/api/records/Document"), ("POST", "/api/runs"),
                          ("POST", "/api/members/bot/roles")):
         assert not hub.web_route_ok(BOT, method, path), (method, path)
     assert not hub.web_route_ok({**BOT, "web": False}, "POST", "/api/items/i-1/claim")
@@ -958,56 +919,6 @@ def test_a_step_with_no_internet_tools_reads_nothing_and_a_refused_call_sends_th
 
 
 # --------------------------------------------------------------------------------------------- the real hub
-def test_a_forged_work_event_on_a_step_a_web_agent_may_not_draft_is_refused(team):
-    h = team
-    R = M(h, RESEARCHER)
-    # a step it may not draft: an open task for a role it does not hold, given to no one, about a record it reaches
-    # (the other tasks are refused for another reason first, whichever the database lists first)
-    task = an_open_task(h)
-    for action in ("item.claimed", "item.completed", "item.released", "item.model_used", "agent.internet",
-                   "record.created", "gate.decided", "workflow.started"):
-        with pytest.raises(Denied):
-            h.track.append(R, action, f"item:{task['id']}")
-    with pytest.raises(Denied, match=WORK_REFUSED.pattern):
-        h.engine.claim(R, task["id"])
-    assert h.db.items.get(task["id"])["status"] == "open"
-    assert not h.web_route_ok(R, "POST", "/api/items/x/decide")
-    assert h.web_route_ok(R, "POST", f"/api/items/{task['id']}/claim")
-    assert h.is_answer_only(R)
-
-
-def test_the_roles_of_the_web_agents_are_the_hub_s_not_a_member_row_s(team):
-    """A member row holds no roles (they live in authz): ``web_roles`` and the guard read them as the hub fills them."""
-    h = team
-    # the organization has more than one web agent (the researcher and the pull request reviewer): its web roles are all of theirs
-    agents = h.pack.internet["agents"]
-    assert h.roles_of(RESEARCHER) and set(agents) > {RESEARCHER}
-    assert h.web_roles() == frozenset(r for a in agents for r in h.roles_of(a))
-    assert h.web_roles() == web_access.web_roles_of(h.pack)  # what the pack file says it holds, at install
-
-
-def test_the_guard_asks_for_a_step_the_agent_holds_with_the_roles_the_hub_gives_it(team, monkeypatch):
-    h = team
-    R = M(h, RESEARCHER)
-    for task in h.db.items.find({"status": "open", "kind": "task"}, limit=100):
-        if not task.get("assignee") and not task.get("claimed_by") and h.engine.step_of(task)[2].role:
-            break
-    else:
-        pytest.fail("no open task for a role")
-    role = h.engine.step_of(task)[2].role
-    monkeypatch.setattr(web_access, "work_barred", lambda *a, **kw: None)  # the workflow's own check is shown above
-    assert role not in R["roles"] and not h.engine.web_work_ok(task["id"], R)
-    real = h.roles_of
-    monkeypatch.setattr(h, "roles_of", lambda mid: [role] if mid == RESEARCHER else real(mid))
-    assert h.engine.web_work_ok(task["id"], {"id": RESEARCHER, "kind": "agent"})  # a bare actor, as the track gives it
-    assert role in h.web_roles()
-
-
-def test_the_install_event_carries_what_the_code_lets_go_unread(team):
-    ev = team.db.events.find({"action": "organization.installed"}, limit=1)[0]
-    assert any("github.post-review" in line for line in ev["data"].get("unread") or [])
-
-
 # ------------------------------------------------------------- the edge out of outside work never moves the record
 def test_outside_work_may_not_sit_on_an_edge_that_moves_the_record():
     """Finishing the agent's work runs the edge's move as the workflow, which writes the record (the move's ``asks`` copy

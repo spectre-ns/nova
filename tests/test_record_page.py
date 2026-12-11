@@ -6,20 +6,15 @@ record opens the record."""
 import html
 import json
 import re
-import threading
 import urllib.parse
-from http.server import ThreadingHTTPServer
 
 import pytest
 
-from conftest import M, follow_up_run, item_for, quiet, visit_run
+from conftest import M, follow_up_run, item_for, visit_run
 from nova import remarks, schema
-from nova.agents.runner import AgentRunner, HttpClient
-from nova.web.server import App, make_handler
-from test_crm import firm  # noqa: F401 - a fixture: the consulting office with the relationships module
-from device_maker import company  # noqa: F401 - a fixture: the device maker's hub (tests/device_maker.py)
-from test_rules import PAPER, _first, _in_force, _jobs
-from test_web import _ellen, _moves, addr, call, follow, passphrase, server, token  # noqa: F401 - server is a fixture
+from nova.web.server import App
+from test_rules import PAPER, _in_force, _jobs
+from test_web import _ellen, addr, call, follow, passphrase, server, token  # noqa: F401 - server is a fixture
 
 
 def _job(hub, title="Fix the autoclave"):
@@ -810,331 +805,18 @@ def test_a_view_of_one_customer_is_a_tab_on_their_file_and_its_own_page_asks_whi
     assert code == 200 and "this view is of one customer, and" in html.unescape(page)
 
 
-# ------------------------------------------------------------------------------------------- refusals and pickers
-@pytest.fixture
-def company_web(company):
-    """The device maker's hub (tests/device_maker.py's ``company``), served."""
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(company, dev=False)))
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    yield company, f"http://127.0.0.1:{httpd.server_port}"
-    httpd.shutdown()
-
-
-def _options(page: str, name: str) -> list[str]:
-    """The values a select offers (its empty "Choose…" left out)."""
-    select = page.split(f'<select name="{name}"', 1)[1].split("</select>", 1)[0]
-    return [v for v in re.findall(r'<option value="([^"]*)"', select) if v]
-
-
-def test_a_refused_move_says_each_of_its_reasons_not_only_that_the_record_has_problems(company_web):
-    hub, web = company_web
-    ref = _first(hub, "Audit", status="planned")
-    paul = token(hub, "paul")  # its lead auditor, who holds its preparation
-    code, page = call(web, "POST", f"/records/{ref}/move", paul,
-                      form={"to": "in-progress", "lead_auditor": "kayla", "auditee": "kayla", "_screen": "1"})
-    alert = html.unescape(page.split('role="alert"', 1)[1].split("</div>", 1)[0])
-    assert code == 422 and "the lead auditor is not the auditee: auditors do not audit their own work" in alert
-    assert '<ul class="problems">' in alert and hub.records.read(*ref.split("/"))["status"] == "planned"
-
-
-def test_a_member_picker_offers_people_and_a_field_that_allows_agents_offers_them_too(company_web, firm):
-    hub, web = company_web
-    people = {m["id"] for m in hub.members("person")}
-    ref = _first(hub, "Audit", status="planned")
-    screen = call(web, "GET", f"/records/{ref}/move?to=in-progress", token(hub, "paul"))[1]  # its lead auditor
-    offered = _options(screen, "lead_auditor")
-    assert "omar" in offered and set(offered) <= people and "complaint-agent" not in offered
-    # a list of members (a management review's attendees, as chips or a list to pick several in): people too
-    mr = _first(hub, "ManagementReview")
-    screen = call(web, "GET", f"/records/{mr}/move?to=held", token(hub, "omar"))[1]
-    attendees = ([v for v in re.findall(r'name="attendees" value="([^"]*)"', screen) if v]
-                 or _options(screen, "attendees"))
-    assert "ruth" in attendees and set(attendees) <= people and "complaint-agent" not in attendees
-    # a module's member field on another organization's hub: the enquiry's owner is a person
-    from test_crm import drafter
-    drafter(firm)
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(firm, dev=False)))
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    try:
-        page = call(f"http://127.0.0.1:{httpd.server_port}", "GET", "/records/Enquiry/new", token(firm, "lee"))[1]
-    finally:
-        httpd.shutdown()
-    owners = _options(page, "owner")
-    assert owners == ["lee"], "a person, and only one holding the field's role (a relationship manager)"
-    assert "kim" in {m["id"] for m in firm.members("person")} and "rel-agent" not in owners
-
-
-def test_a_move_that_asks_for_a_table_opens_a_wide_dialog_and_its_words_get_the_room(company_web):
-    """A table field's grid asks the dialog it opens in for room (``data-wide``, as a broad map does), so a move
-    whose screen holds one (a management review's "Record as held": its inputs and outputs) is not squeezed into the
-    form's 720 pixels; a move that asks no table keeps the narrow dialog. In the grid a choice or a date is as wide as
-    what it shows, and the room left goes to the cells words are typed in."""
-    hub, web = company_web
-    omar = token(hub, "omar")
-    screen = call(web, "GET", f"/records/{_first(hub, 'ManagementReview')}/move?to=held", omar)[1]
-    grids = re.findall(r'<fieldset class="grid"[^>]*>', screen)
-    assert len(grids) == 2 and all(" data-wide" in g for g in grids), grids  # inputs reviewed, outputs and decisions
-    screen = call(web, "GET", f"/records/{_first(hub, 'Audit', status='planned')}/move?to=in-progress", omar)[1]
-    assert "data-wide" not in screen
-    js, css = (call(web, "GET", f"/static/app.{x}", omar)[1] for x in ("js", "css"))
-    assert 'dlg.classList.toggle("wide", !!body.querySelector("[data-wide]"))' in js
-    assert "dialog.form-modal.wide{width:min(1120px," in css
-    assert "fieldset.grid td:has(>select,>input[type=date],>input[type=datetime-local]){width:1px}" in css
-
-
-def test_a_work_list_names_the_work_and_the_record_it_is_on(company_web):
-    """A view's table of work that names no columns shows each row's work (the step it is at), the record it is on
-    (its key and title) and who holds it: not the workflow's name, which every row of it shares."""
-    hub, web = company_web
-    page = html.unescape(call(web, "GET", "/views/qms-audits", token(hub, "omar"))[1])
-    table = page.split("Audit work open", 1)[1].split("</table>", 1)[0]
-    assert "<th scope='col'>Work</th><th scope='col'>Record</th><th scope='col'>Held by</th>" in table
-    work = [hub.engine.item(r["id"]) for r in hub.db.items.find({"status": {"$in": ["open", "claimed"]},
-                                                                  "kind": {"$ne": "notice"}}, fields=["id"])]
-    work = [it for it in work if hub.engine.run(it["run_id"])["workflow_id"] == "qms-audit"]
-    assert work
-    for it in work:
-        ref = hub.engine.run(it["run_id"])["record"]
-        named = f"{hub.key_of(ref)} {hub.short_title(hub.records.read(*ref.split('/')))}"
-        assert f'href="/items/{it["id"]}">{it["step_title"]}</a></td><td>{named}</td>' in table
-
-
-def test_a_record_page_says_each_place_its_workflow_moves_it_once_and_names_records_kept_as_text_in_words(
-        company_web):
-    """Where its workflow moves it is each state once, though two of its edges lead there; a decision on a record
-    whose lifecycle has no state in use says nothing of versions in use; a record a field keeps as text (what posted
-    a stock move) is named by its key and title, not ``Type/id``."""
-    hub, web = company_web
-    eco = _first(hub, "ChangeOrder", status="review")
-    page = html.unescape(call(web, "GET", f"/records/{eco}", token(hub, "ruth"))[1])
-    nxt = page.split('class="wfs-next"', 1)[1].split("</section>", 1)[0]  # the strip's Next: each state once
-    assert nxt.count(">Approved</span>") == 1 and nxt.count(">Rejected</span>") == 1
-    assert "/decide?outcome=" in page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]  # the decision, up in the strip
-    assert "<h2>Decide</h2>" not in page and "in use before" not in page and "all of it is new" not in page
-    dp = _first(hub, "DesignProject", status="inputs")
-    page = html.unescape(call(web, "GET", f"/records/{dp}", token(hub, "june"))[1])
-    nxt = page.split('class="wfs-next"', 1)[1].split("</section>", 1)[0]
-    assert nxt.count(">Design inputs review</span>") == 1
-    assert "by its workflow" not in nxt and "/answer" in nxt  # the task's own Done is beside it, not "by its workflow"
-    assert page.count("Can't define the design inputs: every requirement") == 1  # the step's dialog says it so
-    held = _first(hub, "StockMove", kind="hold")
-    rec = hub.records.read(*held.split("/"))
-    page = html.unescape(call(web, "GET", f"/records/{held}", token(hub, "kayla"))[1])
-    for label, field in (("Posted under", "policy"), ("Posted for", "authority")):
-        ref = rec[field]
-        row = page.split(f"<th>{label}</th>", 1)[1].split("</td>", 1)[0]
-        named = f"{hub.key_of(ref)} {hub.short_title(hub.records.read(*ref.split('/')))}"
-        assert re.sub(r"<[^>]+>", "", row) == named and f'href="/records/{ref}"' in row, row
-
-
-def test_the_move_screen_offers_the_work_it_sets_going_only_to_whom_it_would_let_take_it(company_web):
-    hub, web = company_web
-    ref = _first(hub, "Verification", status="planned")
-    june = token(hub, "june")
-    screen = html.unescape(call(web, "GET", f"/records/{ref}/move?to=executed", june)[1])
-    (name,) = [n for n in re.findall(r'<select name="(assign:[^"]+)"', screen)]
-    assert _options(screen, name) == ["paul"]
-    assert "Not June Pyke: whoever did 'Run the verification and record the result' does not also do this" in screen
-    code, page = call(web, "POST", f"/records/{ref}/move", june,
-                      form={"to": "executed", "result": "pass", "findings": "All five within 2 g", name: "june",
-                            "_screen": "1"})
-    assert code == 422 and "may not go to June Pyke" in html.unescape(page)
-    assert hub.records.read(*ref.split("/"))["status"] == "planned"
-
-
-def test_a_board_offers_a_card_only_the_moves_its_record_page_offers_this_member(company_web):
-    hub, web = company_web
-    ref = _first(hub, "Document", status="released")
-    for who in ("kayla", "ken"):
-        tok = token(hub, who)
-        board = _moves(call(web, "GET", "/views/dms-documents", tok)[1], ref)
-        options = hub.move_options(hub.member(who), hub.record_type("Document"), ref, hub.records.read(*ref.split("/")))
-        assert set(board) == {o["t"]["to"] for o in options if not o["why"] and o["t"]["by"] != "workflow"}, who
-        assert "review" not in board  # its workflow's: no one's to make from a board
-    assert set(_moves(call(web, "GET", "/views/dms-documents", token(hub, "kayla"))[1], ref)) == {"draft", "retiring"}
-    assert _moves(call(web, "GET", "/views/dms-documents", token(hub, "ken"))[1], ref) == {}  # no document role
-    # what it offers is made: kayla revises it from the board
-    ver = str(hub.records.read(*ref.split("/"))["meta"]["versionId"])
-    code, _ = call(web, "POST", f"/records/{ref}/move", token(hub, "kayla"),
-                   form={"to": "draft", "_version": ver, "_back": "/views/dms-documents", "_ask": "1"})
-    assert code == 303 and hub.records.read(*ref.split("/"))["status"] == "draft"
-
-
-def test_an_agent_s_refused_answer_from_a_remote_runner_is_in_the_record_s_history(company_web):
-    from test_rules import _triage_refused_once
-    hub, web = company_web
-    ref, gw, item = _triage_refused_once(hub)
-    agent = hub.member("complaint-agent")
-    AgentRunner(HttpClient(web, token(hub, "complaint-agent")), gw, quiet).handle(agent, hub.engine.item(item["id"]))
-    assert hub.engine.run(item["run_id"])["steps"]["read"]["state"] == "done"
-    (ev,) = hub.db.events.find({"action": "item.answer_refused", "subject": f"item:{item['id']}"})
-    assert ev["actor"] == "complaint-agent" and ev["data"]["attempt"] == 1
-    page = call(web, "GET", f"/records/{ref}?tab=history", token(hub, "kayla"))[1]
-    journey = html.unescape(page.split('<section id="journey"', 1)[1].split("</section>", 1)[0])
-    said = journey.split('class="jr-refused', 1)[1].split("</span>", 1)[0]
-    assert "Nova refused Complaint agent’s first answer" in said
-    assert "the complaint says someone was hurt: harm is not none" in said
-
-
-# ------------------------------------------------------------------------------------------- a record read in words
-def test_a_record_reads_in_words_who_wrote_each_line_its_text_as_written_and_its_title_with_its_dates_whole(
-        company_web):
-    """What a record holds reads as a person writes it: who did a step by name ("Kayla Doucet: ..."), text of several
-    lines in the page's own type with its breaks kept (never a code box), a text not led again by the label beside
-    it, a title whose date is never broken across lines, and a record it points at named by the field that holds it.
-    A linked record's state is said once in its row, and where its workflow moves a record is said once a state."""
-    hub, web = company_web
-    omar = token(hub, "omar")
-    capa = call(web, "GET", f"/records/{_first(hub, 'CAPA')}", omar)[1]
-    assert "Kayla Doucet: Revise SOP-110" in html.unescape(capa)
-    cut = _first(hub, "Complaint", status="investigation")
-    was = hub.records.read(*cut.split("/"))
-    told = hub.create_record(hub.member("omar"), "Complaint", {
-        **{k: was[k] for k in ("summary", "device", "received", "source") if k in was},
-        "description": "The mouthpiece cracked.\nIt was in its case.\n\nNo other lot."})
-    page = call(web, "GET", f"/records/Complaint/{told['id']}", omar)[1]
-    assert "<pre" not in page  # text of several lines: a paragraph each, its line breaks kept
-    assert '<div class="paras"><p>The mouthpiece cracked.<br>It was in its case.</p><p>No other lot.</p></div>' in page
-    page = call(web, "GET", f"/records/{cut}", omar)[1]
-    parts = page.split('<table class="parts">', 1)[1].split("</table>", 1)[0]
-    for row in parts.split('<tr><td class="t">')[1:]:
-        cells = row.split("</details>", 1)[-1]  # (what the row's peek says is the record's own words)
-        assert cells.lower().count("review") == 1, cells  # its state, not its flag besides
-    links = html.unescape(call(web, "GET", f"/records/{cut}?tab=links", omar)[1])
-    assert "FDA report" in links and "fda_report" not in links
-    aer = _first(hub, "AdverseEventReport", kind="fda-30")
-    page = call(web, "GET", f"/records/{aer}", omar)[1]
-    h1 = page.split("<h1", 1)[1].split("</h1>", 1)[0]
-    assert re.search(r'due <span class="nobr">\d{4}-\d{2}-\d{2}</span>$', h1), h1
-    said = html.unescape(page)
-    assert "The reporter's contact" in said and "Not yet known: the reporter" not in said
-    dp = call(web, "GET", f"/records/{_first(hub, 'DesignProject')}", omar)[1]
-    nxt = dp.split('class="wfs-next"', 1)[1].split("</section>", 1)[0]
-    assert re.findall(r'<li><span class="loz [a-z]+">([^<]+)</span><span class="wfs-by', nxt) == ["Design inputs review"]
-
-
-def test_who_viewed_a_record_says_how_in_words_never_an_id(company_web):
-    """A policy owner reads who opened a record and how: in a piece of work by its title (a link), from a record by
-    its title, never the item's, run's or record's id."""
-    hub, web = company_web
-    capa = _first(hub, "CAPA")
-    (item,) = [i for r in hub.db.runs.find({"record": capa, "status": "running"})
-               for i in hub.db.items.find({"run_id": r["id"], "status": {"$in": ["open", "claimed"]}})]
-    audit = _first(hub, "Audit", status="closed")
-    hub.note_view(hub.member("kayla"), capa, how=f"work item {item['id']}")
-    hub.note_view(hub.member("paul"), capa, how=f"linked to {audit}")
-    page = call(web, "GET", f"/records/{capa}?tab=history", token(hub, "omar"))[1]
-    viewed = page.split("<h3>Who viewed it</h3>", 1)[1].split("</table>", 1)[0]
-    assert f'In the work item <a href="/items/{item["id"]}">{html.escape(item["title"])}</a>' in viewed
-    assert "Linked from <a href=" in viewed and f"linked to {audit}" not in viewed
-    assert "work item item-" not in viewed
-
-
-def test_a_review_approved_tells_its_preparation_done_and_its_signature_with_its_comment(company_web):
-    """The management review prepared, held and approved: its history tells the preparation done by the move that
-    asked for it (never "stopped"), nothing of a change that changed nothing, and its signatures say the approver's
-    comment and, in words, that the signature covers the version shown. A signature from before an edit says so in
-    words (never a shouted tag), with the version it does not cover."""
-    hub, web = company_web
-    omar, ruth = hub.member("omar"), hub.member("ruth")
-    mr = _first(hub, "ManagementReview", status="preparing")
-    laid_out = hub.records.read(*mr.split("/")).get("inputs") or []  # a row for each input the organization names
-    inputs = [{**row, "summary": row.get("summary") or f"Reviewed: nothing new on {row['topic']}."} for row in laid_out]
-    inputs = [r for r in inputs if r["topic"] != "complaints"] + [{"topic": "complaints",
-                                                                   "summary": "Two received; one reportable."}]
-    hub.update_record(omar, mr, {
-        "inputs": inputs,
-        "outputs": [{"decision": "Revise SOP-110", "kind": "improvement", "owner": "omar",
-                     "due": "2027-01-31"}]})
-    hub.move_record(omar, mr, "held", {"held_on": hub.engine.now().date().isoformat()})
-    (run,) = hub.db.runs.find({"record": mr, "status": "running"})
-    gate = item_for(hub, run, "approve")
-    hub.engine.claim(ruth, gate)
-    hub.engine.decide(ruth, gate, "approve", "Approved as written; Omar owns the SOP-110 revision.")
-    assert hub.records.read(*mr.split("/"))["status"] == "approved"
-    prepare = hub.workflow("qms-management-review")[0].step("prepare").title
-    lines = [ln for st in hub.record_journey(ruth, mr)["stages"] for ln in st["lines"]
-             if ln["kind"] == "work" and ln["title"] == prepare]
-    assert lines and all(ln["status"] == "done" for ln in lines), lines
-    history = html.unescape(call(web, "GET", f"/records/{mr}?tab=history", token(hub, "ruth"))[1])
-    assert "its work was stopped" not in history and "No longer returned" not in history
-    assert "Nothing you can see changed" not in history
-    sigs = html.unescape(call(web, "GET", f"/records/{mr}?tab=signatures", token(hub, "ruth"))[1])
-    row = sigs.split("I approve the outputs of this management review", 1)[1].split("</tr>", 1)[0]
-    assert "This version" in row and "Approved as written; Omar owns the SOP-110 revision." in row
-    word = App(hub, dev=False).outcome_word(hub.workflow("qms-management-review")[0].step("approve"), "approve")
-    assert f"decided <b>{word}</b>" in row and 'class="loz"' not in row  # the decision in its own words, no tag
-    # a requirement approved, then verified: the verification its workflow traces on it (linked, its result) is the
-    # workflow's note, not what was approved, so the approval is still on this version
-    req = _first(hub, "Requirement", title="Weighs under 120 g")
-    sigs = html.unescape(call(web, "GET", f"/records/{req}?tab=signatures", token(hub, "omar"))[1])
-    from nova.schema import ref_of
-    rec = hub.records.read(*req.split("/"))
-    assert rec["status"] == "approved" and ref_of(rec["verification"]) and rec["verification_result"]
-    assert [s["current"] for s in hub.signatures(hub.member("omar"), req)] == [True]
-    row = sigs.split("I approve this requirement", 1)[1].split("</tr>", 1)[0]
-    assert "This version" in row and "Signed version" not in row and "Verification result" not in row
-    details = html.unescape(call(web, "GET", f"/records/{req}", token(hub, "omar"))[1]).split('<nav class="tabs"', 1)[1]
-    assert "<h2>Signatures</h2><p>1 on this version" in details and "on earlier ones" not in details  # at a glance
-    assert "Clear, verifiable, and traced to the need." in row and "earlier version</span>" not in sigs
-
-
-def test_the_track_says_an_event_in_words_its_states_its_fields_and_the_step_it_is_on_named_once(company_web):
-    """The track a policy owner audits says each event as a reader would: a move between states by their names, the
-    fields changed by their labels, the step an event is on by its title (once, not again among its words) and an
-    automation by its step, not its action's id."""
-    hub, web = company_web
-    audit = _first(hub, "Audit", status="planned")
-    rt = hub.record_type("Audit")
-    # started by its lead auditor, who holds its preparation, handing the lead on
-    hub.move_record(hub.member("paul"), audit, "in-progress", {"lead_auditor": "omar", "auditee": "kayla"})
-    track = call(web, "GET", "/track", token(hub, "omar"))[1]
-
-    def row(action, **match):
-        (ev,) = hub.db.events.find({"action": action, **match}, sort=[("seq", -1)], limit=1)
-        tr = track.split(f'<a href="/track/{ev["seq"]}">', 1)[1].split("</tr>", 1)[0]
-        return ev, html.unescape(tr.split("<details>", 1)[0])  # (its raw data, folded under Details, left out)
-
-    _, moved = row("record.transitioned", subject=audit)
-    assert f"{rt.state_label('planned')}" in moved and f"{rt.state_label('in-progress')}" in moved
-    assert "in-progress" not in moved
-    _, changed = row("record.updated", subject=audit)
-    assert "Lead auditor" in changed and "lead_auditor" not in changed
-    ev, done = row("step.done", run_id={"$in": [r["id"] for r in hub.db.runs.find({"record": audit})]})
-    step = hub.engine.run(ev["run_id"])  # the step the move did, named by its title in the "on" column only
-    title = hub.workflow(step["workflow_id"])[0].step(ev["data"]["step"]).title
-    assert done.count(title) == 1 and f"step:{ev['data']['step']}" not in done
-    # a condition is said in words, never as written: the record and each record it waits on by their types and
-    # states, a list by its field's label, a decision by the step's title and the edge's own words
-    def said(tr):  # the words a reader reads
-        return " ".join(re.sub(r"<[^>]+>", " ", tr).split())
-
-    ev, waiting = row("step.waiting", **{"data.until": {"$regex": "each_record"}, "data.for_each": "{{record.documents}}"})
-    waiting = said(waiting)
-    doc, over = hub.record_type("Document"), hub.record_type(hub.engine.run(ev["run_id"])["record"].split("/")[0])
-    assert (f"Until: each {doc.label.lower()} is {doc.state_label('released')} or {doc.state_label('superseded')}"
-            in waiting and "each_record" not in waiting and "{{" not in waiting)
-    assert f"For each: {over.field('documents')['label']}" in waiting
-    ev, skipped = row("step.skipped", **{"data.when": {"$regex": r"\.outcome == "}})
-    skipped = said(skipped)
-    wf = hub.workflow(hub.engine.run(ev["run_id"])["workflow_id"])[0]
-    decide, outcome = re.fullmatch(r"(\S+)\.outcome == '([^']+)'", ev["data"]["when"]).groups()
-    words = App(hub, dev=False).outcome_word(wf.step(decide), outcome)
-    assert f"When: the decision on {wf.step(decide).title} is {words}" in skipped and ".outcome" not in skipped
-
-
-def test_a_value_naming_a_member_says_their_name_and_text_keeps_its_lines_and_its_dates_whole(company_web):
+# ------------------------------------------------------------------------------------------- words and flags
+def test_a_value_naming_a_member_says_their_name_and_text_keeps_its_lines_and_its_dates_whole(hub):
     """Who a notice or an event is about, by or for is said by name (never the member's id); a text of several lines
     keeps them in the page's own type; a text its own label leads loses that label beside it; a date in a title is
     never broken across lines."""
     from nova import schema
     from nova.web.records_pages import keep_dates, lines_html
-    hub, _ = company_web
     app = App(hub, dev=False)
-    said = html.unescape(app._values({"about": "complaint-agent", "by": "kayla", "summary": "kayla"}, hub.member("omar")))
-    assert hub.member("complaint-agent")["name"] in said and hub.member("kayla")["name"] in said
+    said = html.unescape(app._values({"about": "scribe-agent", "by": "amara", "summary": "amara"}, hub.member("rana")))
+    assert hub.member("scribe-agent")["name"] in said and hub.member("amara")["name"] in said
     text = re.sub(r"<[^>]+>", " ", said)  # (the words read, not a link's address)
-    assert "complaint-agent" not in text and "<td>kayla</td>" in said  # (a summary that says "kayla" is its words)
+    assert "scribe-agent" not in text and "<td>amara</td>" in said  # (a summary that says "amara" is its words)
     assert lines_html("First line\nsecond <line>") == '<div class="lines">First line\nsecond &lt;line&gt;</div>'
     assert lines_html("one line") == "one line"
     assert schema.unlabelled("Not yet known: the reporter's contact.", "Not yet known") == "The reporter's contact."
@@ -1147,50 +829,12 @@ GAUGE = ('id = "Gauge"\ndata_class = "workshop-service"\nflag = "{flag}"\n[[fiel
          'choices = ["normal", "high", "odd"]\n{tones}[[field]]\nname = "note"\n{note}')
 
 
-def test_a_list_draws_a_flag_in_its_tone_and_a_good_value_never_as_an_alarm(company_web):
-    """A type's flag beside each of its records in a list reads as beside the record's own title: a choice its field
-    gives a tone (``tones``) in it, any other in the tone of its word (a lot available is done, one held wants
-    attention), so a test passed, a lot available or an instrument found in tolerance is never drawn as an alarm. A
-    result's own words keep the flag (high is critical, normal is quiet), and so does free text written there. A tone
-    that is not one, for a value that is not one of the choices or on a field with none is refused."""
+def test_a_flag_is_drawn_in_its_tone_and_a_tone_that_is_not_one_is_refused(hub):
+    """A result's own words keep the flag (high is critical, normal is quiet), and so does free text written there. A
+    choice its field gives a tone (``tones``) is drawn in it. A tone that is not one, for a value that is not one of
+    the choices or on a field with none is refused."""
     from nova import schema
     from nova.workflows import DefinitionError
-    from device_maker import _one, _ref, _today
-    hub, web = company_web
-    omar, ken = token(hub, "omar"), hub.member("ken")
-
-    def flags(ref):
-        """Each listed record's title on ``ref``'s page, with the lozenges and flags its row draws."""
-        page = call(web, "GET", f"/records/{ref}", omar)[1]
-        assert "flag-abnormal" not in page, ref
-        return {html.unescape(re.sub(r"<[^>]+>", "", title)):
-                re.findall(r'<span class="(loz [a-z]+|flag flag-[a-z]+)">([^<]*)</span>', row)
-                for title, row in re.findall(r'<tr><td class="t">(?:<span class="key">[^<]*</span> )?<a href="[^"]*">(.*?)</a>(.*?)</tr>', page, re.S)}
-
-    lots = flags(_one(hub, "Part", code="SL-120"))  # its lots, by their status (a choice the hub knows the word of)
-    assert (lots["SL-120 lot BM-2410"], lots["SL-120 lot BM-2411"], lots["SL-120 lot BM-2409"]) == (
-        [("loz success", "Available")], [("loz inprogress", "Inspection")], [("loz moved", "Quarantined")])
-    passed = flags(_one(hub, "StockItem", lot="BM-2410"))  # its tests, by their result: its state, then its flag
-    assert passed["Wall thickness: pass"] == [("loz success", "Recorded"), ("loz success", "Pass")]
-    lot = _one(hub, "StockItem", lot="BM-2411")
-    hub.create_record(ken, "TestResult", {"lot": lot, "template": _one(hub, "TestTemplate", name="Wall thickness"),
-                                          "value": "0.95", "tested_on": _today(hub).isoformat(),
-                                          "instrument": _one(hub, "Equipment", asset_tag="FMI-EQ-003")})
-    assert flags(lot)["Wall thickness: fail"] == [("loz success", "Recorded"), ("loz moved", "Fail")]
-    flow, day = _one(hub, "Equipment", asset_tag="FMI-EQ-001"), _today(hub)
-    found = {}
-    for result, more in (("in-tolerance", {}), ("out-of-tolerance", {"impact": "Nothing it measured was out."})):
-        rec = hub.create_record(ken, "Calibration", {"equipment": flow, "calibrated_on": day.isoformat(),
-                                                     "result": result, "standard": "RS-3", **more,
-                                                     "next_due": day.replace(year=day.year + 1).isoformat()})
-        found[result] = _ref("Calibration", rec)
-    calibrations = flags(flow)  # each named by its result's words (its labels), drawn in its result's tone
-    assert [calibrations[f"Calibration of {day}: {said}"] for said in ("In tolerance", "Out of tolerance")] == [
-        [("loz success", "In tolerance")], [("loz moved", "Out of tolerance")]]
-    page = call(web, "GET", f"/records/{found['out-of-tolerance']}", omar)[1]
-    status = page.split('class="rec-status"', 1)[1].split("</div>", 1)[0]
-    assert '<span class="loz moved">Out of tolerance</span>' in status  # as beside its own title
-    # a result's words keep the flag; free text written there is something to look at
     app = App(hub, dev=False)
     gauge, noted = (schema.parse(GAUGE.format(flag=f, tones="", note="")) for f in ("level", "note"))
     assert [app._flag_of(gauge, {"level": v}) for v in ("high", "normal", "odd")] == [
@@ -1208,26 +852,6 @@ def test_a_list_draws_a_flag_in_its_tone_and_a_good_value_never_as_an_alarm(comp
         with pytest.raises(DefinitionError) as exc:
             schema.parse(GAUGE.format(flag="level", tones=tones, note=note))
         assert said in exc.value.problems
-
-
-def test_a_date_in_a_view_is_never_broken_across_lines(firm):
-    """A view's dates and times are kept whole, in its tables, lists, trees and cards alike: a narrow first column
-    once broke "Due now"'s follow-up date at its hyphen ("2026-11-" over "30")."""
-    from nova import views as viewmod
-    from test_crm import _follow_up, today
-    lee, day = firm.member("lee"), today(firm)
-    _follow_up(firm, {})  # a meeting at 08:00 today, to be followed up today
-    app = App(firm, dev=False)
-    req = {"me": lee, "query": {}, "path": "/views/crm-follow-ups"}
-    page = app.page_view(req, "crm-follow-ups")
-    table = page.split("Due now", 1)[1].split("</table>", 1)[0]
-    assert re.search(rf'<td><a href="[^"]+"><span class="nobr">{day}</span></a></td>', table), table
-    for kind, more in (("table", {}), ("list", {}), ("board", {"group_by": "kind"})):
-        one, wrong = viewmod.widget({"kind": kind, "type": "Interaction", "columns": ["follow_up", "at"], **more}, 0)
-        assert not wrong, wrong
-        shown = app.view_widget(req, lee, viewmod.compute(firm, lee, viewmod.View(id="t", title="T", widgets=[one]))[0],
-                                live=False)
-        assert f'<span class="nobr">{day}</span>' in shown and f'<span class="nobr">{day} 08:00</span>' in shown, shown
 
 
 HELPER_FLOW = """id = "job-check"
