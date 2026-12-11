@@ -366,11 +366,14 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
 move, `("workflow", id)` for start, `("exit", workflow, edge)` and `("org",)` for the organization's powers. `may_read`,
 `may_write`, `may_create` and `require_writer` ask it.)
 
-**An older overlay.** One that still says `roles`, `data_classes`, `grants` (with `read`, `write`, `policy_owner`,
-`member_admin`), `members[].roles`, a type's `data_class`, a workflow's `starters` or a step's `role` is read as these
-lists for this release: a role is a group of the same id, a data class a scheme of the same id (its readers and writers
-become the View, and the Create, Edit, Move and Delete, lists), and `starters` the Start list. Write it again in the new
-keys; the old ones are going.
+**An older overlay.** One that still says `roles`, `data_classes`, `grants`, `role_words`, `members[].roles`, a type's or a
+field's `data_class`, a workflow's `trigger.starters` or a work's `role` is refused where it is read, with a message that names
+the key to say instead: `groups`, `schemes` (and the lists in `access.schemes`), `access`, `members[].groups`, `scheme`, the
+Start list (`access.workflows.<id>.start`) and the exit lists (`access.workflows.<id>.exits.<edge>`; an exit with no list uses
+the Move list of the workflow's type). A role is a group of the same id and a data class a scheme of the same id, so what
+people hold and what records say stays valid; write the lists again from the old grants (a role that read a class goes in
+its View list, one that wrote it in its Create, Edit, Move and Delete lists, and a role that was a policy owner, member admin
+or break glass in the organization's lists).
 
 ### Modules an overlay requires
 
@@ -2582,5 +2585,6 @@ own files hold keeps working, and the track is never rewritten:
   realm is still named `practice` sets `KEYCLOAK_REALM=practice`.
 - **Roles and access classes** are groups and schemes of the same ids. The tuples a hub stored as `role:<id>` and
   `data_class:<id>` are written again as `group:<id>` and `scheme:<id>` when it opens, and the track is not rewritten. With
-  OpenFGA, run `nova openfga init` again after the upgrade (the model has the new types). What an overlay says in the old keys
-  is read as the new ones for this release (see "Groups, schemes and access").
+  OpenFGA, run `nova openfga init` again after the upgrade: an existing OpenFGA store only gets the new tuple names (and the
+  model's new types) from a fresh `nova openfga init`; Nova itself writes and asks only the new names. What an overlay says in the
+  old keys is refused (see "Groups, schemes and access").

@@ -131,8 +131,8 @@ A workflow's text names no groups. The organization's overlay says who may do wh
 - A scope, `not_by`, `only_by`, a signature's groups and the rules for agents still limit who may take an exit; they are extra
   limits and never give anyone more than the lists do.
 
-An older workflow that still says `trigger.starters` or a `role` on its work is read for this release as the Start list and
-as the takers of the exits out of that state. Write them in `access` instead; the old keys are going.
+A workflow that still says `trigger.starters` or a `role` on its work is refused where it is read, with a message that says where
+to write them now: the Start list and the lists of the exits out of the state, in the overlay's `access`.
 
 ### One open run at a time
 

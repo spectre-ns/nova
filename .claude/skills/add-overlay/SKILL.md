@@ -145,7 +145,7 @@ does what, then write:
 
 Nova warns in plain words about an action nobody may take (`warning: access: ...` when it starts). Fix each warning or
 know why it is there. Write nothing in the older keys (`roles`, `data_classes`, `grants`, `members[].roles`, a type's
-`data_class`, `starters`, a step's `role`): they are read as the new ones for one more release, then go.
+`data_class`, `starters`, a step's `role`): they are refused, with the key to say instead.
 
 **Leaving out part of a module.** To not run some of what a module ships (a workflow, and the type and view that exist only
 for it), say it in the overlay's `pack.json`, not by editing the module:
