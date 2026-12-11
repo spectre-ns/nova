@@ -476,6 +476,14 @@ Workflows are written only this way, and every version is read by the same rules
 left out of the workflows and starts nothing, its page and its runs say why, and the clock goes on for everyone
 else's work. The way back is to approve a version that passes; proposing the refused text again is refused too.
 
+A workflow is checked against its record's type before anyone approves it. It is refused when a condition (a task's or
+edge's `when`, an agent's criteria, a wait's `until`) reads `record.<field>` that the type does not have (the message
+suggests the nearest field), when a condition compares the type's state field to a state it does not hold, when a task's
+`moves` names a state it does not hold, and when a `record.update` of the run's record (or of `Type/...`) sets,
+appends to, increments or decrements a field the type does not have, or sets its state field to a state it does not
+hold. A workflow that moves its record but is not the one its type names (`workflow` on the type, or one its scope
+lists) is allowed, with a warning in the approver's notes: its first move would be refused and the work would stick.
+
 ### A module adding to another module's workflow
 
 A module may add to a workflow another module installed (`extends/workflows/<id>.json` in the module), but never

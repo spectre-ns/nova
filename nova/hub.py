@@ -6,6 +6,7 @@ the acting member passed in. There is no back door for agents: they call the sam
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
 import logging
@@ -3510,6 +3511,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 continue
             out.append({"what": f"Version {row['version']} of what {target['name']} may do", "by": row["author"],
                         "at": row["created_at"], "href": f"/team/{row['agent_id']}"})
+        for kind, (table, col) in self.KINDS.items():  # a type, view, skill, workflow or block change somebody proposed
+            for row in self.db[table].find({"status": "proposed"}):
+                author = self.db.members.get(row["author"]) or {}
+                if row["author"] == actor["id"] or author.get("sponsor") == actor["id"] or row.get("module"):
+                    continue  # (one a module's install or upgrade proposed waits on the module's own page)
+                href = (f"/define/{self.PAGES[kind][0]}/{row[col]}#v{row['version']}" if kind in self.PAGES else
+                        f"/workflows/{row[col]}#v{row['version']}" if kind == "workflow" else f"/blocks/{row[col]}")
+                name = self._definition_name(kind, row[col], row["source"])
+                out.append({"what": f"A change to the {name} {self.PAGES.get(kind, (None, kind))[1]}",
+                            "by": row["author"], "at": row["created_at"], "href": href})
         latest: dict = {}
         for ev in self.track.trusted({"action": "module.code_approved"}, sort=[("seq", ASC)]):
             latest[ev["data"]["module"]] = ev
@@ -8778,7 +8789,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return out
 
     def _propose(self, kind: str, actor: dict, did: str, source: str, note: str, module: str | None = None,
-                 extra: dict | None = None) -> dict:
+                 extra: dict | None = None, tell: bool = False) -> dict:
+        """A version waiting for a policy owner who did not write it. ``tell``: the policy owners who may approve it get
+        a notice on their work (a change somebody asked for; an install's or upgrade's own proposals are told on the
+        module's page)."""
         table, col = self.KINDS[kind]
         source = self._written(source)
         with self.db:
@@ -8786,9 +8800,36 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.db[table].insert({"_id": f"{did}@{version}", col: did, "version": version, "status": "proposed",
                                    "source": source, "author": actor["id"], "note": note, "created_at": utcnow(),
                                    "approved_by": None, "approved_at": None, "module": module or ""})
-            self.track.append(actor, f"{kind}.proposed", f"{kind}:{did}",
-                              data={"version": version, "note": note, **(extra or {})})
+            seq = self.track.append(actor, f"{kind}.proposed", f"{kind}:{did}",
+                                    data={"version": version, "note": note, **(extra or {})})
+            if tell:
+                self._tell_of_proposal(kind, actor, did, version, note, seq, source)
         return {f"{kind}_id": did, "version": version}
+
+    def _definition_name(self, kind: str, did: str, source: str) -> str:
+        """What a definition is called in words: a record type by its label, the rest by their title."""
+        rt = self.record_type(did) if kind == "type" else None
+        if rt is not None:
+            return rt.label
+        said = remarks.meaning(source)
+        return str(said.get("title") or said.get("label") or did) if isinstance(said, dict) else did
+
+    PAGES = {"type": ("types", "type"), "view": ("views", "view"), "skill": ("skills", "skill")}
+
+    def _tell_of_proposal(self, kind: str, actor: dict, did: str, version: int, note: str, seq: int,
+                          source: str) -> None:
+        """A notice to each policy owner who may approve a proposed definition (not the author, nor the author's sponsor),
+        closed for all of them once it is approved, declined or withdrawn (``_settle_approval``)."""
+        noun = self.PAGES.get(kind, (None, kind))[1]
+        name = self._definition_name(kind, did, source)
+        href = f"/define/{self.PAGES[kind][0]}/{did}#v{version}" if kind in self.PAGES else \
+            f"/{kind}s/{did}#v{version}" if kind == "workflow" else f"/{kind}s/{did}"
+        author = self.db.members.get(actor["id"]) or {}
+        self._tell_approvers(actor, seq, {author.get("sponsor") or ""},
+                             f"A change to the {name} {noun} waits for your approval",
+                             f"{actor.get('name') or actor['id']} proposed a new version of the {name} {noun}"
+                             + (f": {note}" if note else "") + f". A policy owner who did not write it approves it, or "
+                             f"declines it, on its page.", href, waits=f"{kind}:{did}@{version}")
 
     def _propose_edit(self, kind: str, actor: dict, did: str, source: str, note: str, module: str | None = None,
                       extra: dict | None = None) -> dict:
@@ -8807,7 +8848,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             with self.db:
                 version = self._remarked(actor, kind, did, written, (note or "Remarks and layout only")[:200], row, None)
             return {f"{kind}_id": did, "version": version, "remarked": True}
-        return self._propose(kind, actor, did, source, note, module, extra)
+        return self._propose(kind, actor, did, source, note, module, extra, tell=True)
 
     @staticmethod
     def _written(source: str) -> str:
@@ -8852,6 +8893,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                   {"$set": {"status": "active", "approved_by": actor["id"], "approved_at": utcnow()}})
         if n != 1:  # someone else approved, withdrew or declined it a moment ago
             raise Invalid(f"version {version} is no longer proposed")
+        self._settle_approval(f"{kind}:{did}@{version}")
         self.track.append(actor, f"{kind}.approved", f"{kind}:{did}",
                           data={"version": version, "source_sha256": digest, **(extra or {})},
                           signed={kind: did, "version": version, "meaning": meaning, "source_sha256": digest})
@@ -8866,6 +8908,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise Denied("only its author or a policy owner may withdraw a proposal")
             self.db[table].update({col: did, "version": version, "status": "proposed"},
                                   {"$set": {"status": "withdrawn"}})
+            self._settle_approval(f"{kind}:{did}@{version}")
             self.track.append(actor, f"{kind}.withdrawn", f"{kind}:{did}", data={"version": version, "reason": reason})
 
     def check_workflow(self, source: str, *, approving: bool = False, legacy: bool = False) -> wfmod.Workflow:
@@ -8887,6 +8930,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise exc from None
         problems += [p for p in self._block_problems(wf, approving=approving) if p not in problems]
         problems += [p for p in self._state_problems(wf) if p not in problems]
+        problems += [p for p in self._field_problems(wf) if p not in problems]
         problems += [p for p in self._link_problems(wf) if p not in problems]
         problems += [p for p in self._same_input_problems(wf) if p not in problems]
         problems += [p for p in self._linked_each_problems(wf) if p not in problems]
@@ -9027,6 +9071,93 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if isinstance(made, str) and "{{" not in made and made not in states:
             problems.append(f"new_record: {field} {made!r} is not a state of a {wf.record} ({', '.join(states)})")
         return made_here + problems + fit
+
+    def _field_problems(self, wf: wfmod.Workflow) -> list[str]:
+        """What the workflow says of its record that the record's type does not hold: a condition that reads a field it
+        has none of, or compares its state field to a state it does not have, and a ``record.update`` of a field (or
+        a state) it has none of. Such a workflow is approved, then fails, or never holds, at run time."""
+        rt = self.record_type(wf.record) if wf.record else None
+        if rt is None:
+            return []
+        have = {f["name"] for f in rt.fields} | rt.top_keys()
+        states, sfield = rt.states(), (rt.lifecycle or {}).get("field")
+        listed = ", ".join(f["name"] for f in rt.fields)
+        problems = []
+
+        def no_field(where: str, name: str) -> str:
+            near = difflib.get_close_matches(name, sorted(have), n=1)
+            return (f"{where}: {rt.label} has no field {name!r}" + (f' (did you mean "{near[0]}"?)' if near else "")
+                    + (f" (its fields: {listed})" if listed and not near else ""))
+
+        def literals(node) -> list | None:
+            if node[0] == "lit":
+                return [node[1]]
+            if node[0] == "list" and all(i[0] == "lit" for i in node[1]):
+                return [i[1] for i in node[1]]
+            return None
+
+        def states_in(node, where: str) -> None:  # record.<state field> == 'x', != 'x', in ['x', ...]
+            if not isinstance(node, tuple):
+                return
+            if node[0] == "cmp" and node[1] in ("==", "!=", "in") and sfield and states:
+                for path, other in ((node[2], node[3]), (node[3], node[2])):
+                    if path[0] == "path" and path[1] == f"record.{sfield}" and literals(other):
+                        problems.extend(f"{where}: {sfield} is never {v!r}: it is not a state of a {wf.record} "
+                                        f"({', '.join(states)})" for v in literals(other)
+                                        if isinstance(v, str) and v not in states)
+            for child in node[1:]:
+                for c in child if isinstance(child, list) else [child]:
+                    states_in(c, where)
+
+        for s in wf.steps:
+            conds = [("when", s.when), ("agent_criteria", s.agent_criteria), ("until", None if s.for_each else s.until),
+                     *((f"edge {o}: when", c) for o, c in s.outcome_when.items()),
+                     *((f"edge {r[0]}: when", r[1]) for r in s.route if len(r) == 2)]
+            for label, cond in conds:
+                if not cond:
+                    continue
+                where = f"step {s.id}: {label}"
+                try:
+                    paths = expr.paths(cond)
+                    tree = expr.Parser(cond).parse()
+                except expr.ExprError:
+                    continue  # said when the workflow is read
+                for p in paths:
+                    bits = p.split(".")
+                    if bits[0] == "record" and len(bits) > 1 and bits[1] not in have:
+                        problems.append(no_field(where, bits[1]))
+                states_in(tree, where)
+            if states and not wf.shape:  # a person's move on the record's page meanwhile: to a state it has
+                problems.extend(f"step {s.id}: moves: {m!r} is not a state of a {wf.record} ({', '.join(states)})"
+                                for m in s.moves if m not in states)
+            if s.action != "record.update" or s.block:
+                continue
+            ref = s.params.get("ref") if "ref" in s.params else "{{run.record}}"
+            ref = str(ref or "").strip()
+            if ref in ("{{run.record}}", "{{ run.record }}"):
+                target = rt
+            elif "/" in ref and "{{" not in ref.split("/", 1)[0]:
+                target = self.record_type(ref.split("/", 1)[0])
+            else:
+                continue  # a record an earlier step made or found: its type is not known here
+            if target is None:
+                continue
+            thave = {f["name"] for f in target.fields} | target.top_keys()
+            where = f"step {s.id}: record.update"
+            for key in ("set", "append", "increment", "decrement"):
+                given = s.params.get(key)
+                paths = list(given) if isinstance(given, (dict, list)) else []
+                for path in paths:
+                    head = str(path).split(".")[0]
+                    if head not in thave:
+                        near = difflib.get_close_matches(head, sorted(thave), n=1)
+                        problems.append(f"{where}: {key}: {target.label} has no field {head!r}"
+                                        + (f' (did you mean "{near[0]}"?)' if near else ""))
+            tstate, tfield = target.states(), (target.lifecycle or {}).get("field")
+            for path, value in (s.params.get("set") or {}).items() if isinstance(s.params.get("set"), dict) else ():
+                if tstate and path == tfield and isinstance(value, str) and "{{" not in value and value not in tstate:
+                    problems.append(f"{where}: set: {value!r} is not a state of a {target.id} ({', '.join(tstate)})")
+        return problems
 
     def _block_problems(self, wf: wfmod.Workflow, *, approving: bool) -> list[str]:
         problems = []
@@ -9267,4 +9398,21 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if old and set(new.starters) != set(old.starters):
             notes.append(f"Who may start it: {', '.join(new.starters) or 'nobody by hand'} "
                          f"(was {', '.join(old.starters) or 'nobody by hand'}).")
+        notes += self._unnamed_by_type(new)
         return notes
+
+    def _unnamed_by_type(self, wf: wfmod.Workflow) -> list[str]:
+        """A warning (not a refusal) for a workflow that moves its record, when the record's type in force does not name it
+        as its own: the first move would be refused as another workflow's, and the run would stick there."""
+        rt = self.record_type(wf.record) if wf.record else None
+        if rt is None or not rt.states() or not (wf.shape or any(s.state for s in wf.steps)):
+            return []
+        written = self._def_get("type", wf.record)
+        if (rt.workflow or {}).get("id") == wf.id or (written is not None and schema.scope_of(written)
+                                                      and wf.id in self._scope_choices(written, {})[0]):
+            return []
+        named = (rt.workflow or {}).get("id")
+        return [f"Warning: it moves {schema.a_an(schema.mid_sentence(rt.label))}, and the {rt.label} record type in force "
+                + (f"names the {named} workflow for that, not this one" if named else "names no workflow for that")
+                + f"; its first move would be refused and the work would stick there. Propose the {rt.label} record "
+                  f"type naming this workflow first."]

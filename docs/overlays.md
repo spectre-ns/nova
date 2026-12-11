@@ -2132,7 +2132,9 @@ first layer, and an overlay is given them under its own (a skill of the same id 
 A skill that says `"organization_rules": false` is not told the organization's `agent_rules` (a trade's rules, which a
 module's work outside any trade has no use for, and a small model repeats into its notes).
 
-The `"chat": true` skill key of earlier overlays is read and ignored: Nova has no chat of its own.
+The `"chat": true` skill key of earlier overlays is read and ignored: Nova has no chat of its own. A skill holds `id`,
+`title`, `instructions`, `output`, `reading` and `organization_rules`, and a remark; any other key is refused (with the
+nearest key suggested), and so is an `output` whose answers do not each have their own name.
 
 The instructions go to the model with the step's context, marked as data. The output fields become a JSON schema
 for structured output, and the answer is validated against them. The model is asked for every field, in the order

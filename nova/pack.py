@@ -45,6 +45,7 @@ The core knows no trade: what an organization does is in its modules and overlay
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import importlib.util
 import json
@@ -313,6 +314,8 @@ class Pack:
 
 
 SKILL_ID = re.compile(r"[a-z][a-z0-9\-]*")
+# every key a skill may hold (``practice_rules`` and ``chat`` are earlier overlays': read, the first renamed, the second ignored)
+SKILL_KEYS = {"id", "title", "instructions", "output", "reading", "organization_rules", "practice_rules", "chat"}
 
 
 def parse_skill(source: str) -> Skill:
@@ -330,12 +333,22 @@ def parse_skill(source: str) -> Skill:
     if "practice_rules" in s and "organization_rules" not in s:  # the older name of the key, in a skill kept as written
         s["organization_rules"] = s.pop("practice_rules")
     problems = []
+    for k in s:  # a key nobody reads is a typo that would be quietly ignored
+        if k not in SKILL_KEYS:
+            near = difflib.get_close_matches(str(k), sorted(SKILL_KEYS - {"practice_rules", "chat"}), n=1)
+            problems.append(f'unknown key "{k}"' + (f' (did you mean "{near[0]}"?)' if near else ""))
     sid = str(s.get("id", ""))
     if not SKILL_ID.fullmatch(sid) or sid == "new":
         problems.append("id: give the skill an id of lower-case letters, digits and dashes")
     if not str(s.get("instructions", "")).strip():
         problems.append("instructions: say what the agent is to do")
     problems += [q for spec in s.get("output", []) for q in check_spec(spec)]
+    seen: set = set()
+    for spec in s.get("output", []):  # two answers of one name: the later would quietly replace the first
+        name = spec.get("name") if isinstance(spec, dict) else None
+        if name in seen:
+            problems.append(f"output: {name!r} is the name of more than one answer; each is named once")
+        seen.add(name)
     reading, more = parse_reading(s.get("reading"), s.get("output", []))
     problems += more
     if not isinstance(s.get("organization_rules", True), bool):

@@ -21,7 +21,10 @@ Two things hold at every level:
 
 - **A change is a proposal.** One policy owner proposes it and a different one approves it, after seeing the diff.
   That is true in the browser, on the command line and for files on disk. The demo clinic has two policy owners,
-  Rana and Dr. Amara, so you can try both sides.
+  Rana and Dr. Amara, so you can try both sides. A proposed type, view, skill, workflow or block sends a notice to the
+  other policy owners, on their work and in the list of what waits for a second policy owner; it is closed once the
+  change is approved, declined or withdrawn. A second change to the record structure is made on top of the first one
+  waiting, never from the version in force, so it does not drop it.
 - **The rules are not configurable.** Every agent has a sponsor, agents never sign, high-risk agent work is held for
   its sponsor, and every event is on the signed track. A module or overlay decides *what* is high risk and *who* signs. It cannot
   switch the rule off. The README lists the rules.
