@@ -340,7 +340,11 @@ def test_a_policy_owner_installs_modules_from_the_modules_page(hub, server):
     code, page = call(server, "GET", "/modules/dms", token(hub, "rana"))
     assert code == 200 and "nothing to upgrade" in page
     code, _ = call(server, "POST", "/modules/dms/remove", token(hub, "rana"), form={"reason": "trial over"})
-    assert code == 303 and "dms" not in hub.installed_modules()
+    assert code == 303 and "dms" in hub.installed_modules() and hub.module_removal_request("dms")  # asked, not yet done
+    other = next(m["id"] for m in hub.members("person") if m["id"] != "rana" and m["status"] == "active"
+                 and hub.is_policy_owner(m))
+    code, _ = call(server, "POST", "/modules/dms/approve-removal", token(hub, other))
+    assert code == 303 and "dms" not in hub.installed_modules()  # a second policy owner approved it
 
 
 def test_the_words_a_module_lets_go_unread_are_shown_to_whoever_reviews_it_on_the_page_and_the_command_line(
@@ -2499,8 +2503,7 @@ def test_a_record_shows_its_status_moves_and_open_work_beside_it(hub, server):
     visit = next(r for r in run["refs"] if r.startswith("Visit/"))
     page = call(server, "GET", f"/records/{visit}", token(hub, "amara"))[1]
     strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
-    status = page.split('class="rec-status"', 1)[1].split("</div>", 1)[0]
-    assert "Note being drafted" in status and "Draft the note" in status and "Move to" not in page  # words, not codes
+    assert "Note being drafted" in strip and "Draft the note" in strip and "Move to" not in page  # words, not codes
     assert 'id="work"' in page and 'href="/runs/' not in page and "Open work" not in strip  # its work is above
     # being documented: its workflow waits on no pause now, so the page offers none (only its workflow moves it)
     assert ">Customer stepped out<" not in strip

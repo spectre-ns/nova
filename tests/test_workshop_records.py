@@ -685,7 +685,7 @@ def test_the_call_a_decision_starts_goes_to_the_assistant_chosen_in_it(hub):
     iid = item_for(hub, run, "review")
     with pytest.raises(Invalid, match="choose who does"):
         hub.engine.decide(M(hub, "amara"), iid, "call-customer", "", assign_required=True)
-    with pytest.raises(Invalid, match="holds workshop-assistant"):
+    with pytest.raises(Invalid, match="is done by someone who holds the assistant role"):
         hub.engine.decide(M(hub, "amara"), iid, "call-customer", "", assign={"workshop-customer-follow-up/call": "amara"})
     hub.engine.decide(M(hub, "amara"), iid, "call-customer", "", assign={"workshop-customer-follow-up/call": "noor"},
                       assign_required=True)
