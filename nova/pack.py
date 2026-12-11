@@ -1534,7 +1534,9 @@ def hosted_for(models: dict | None, agent_id: str) -> dict[str, dict]:
     """The models off the premises an agent may use, by the organization's ``[[models.hosted]]``: ``{spec: {provider,
     region}}``, and ``"files": True`` on one an entry lets the agent be given files on (:func:`_models`). None for one it
     does not list. Where a model is listed more than once for the agent (the pack's, and one a second policy owner's
-    approval added), it is files-allowed if the pack's entry says so: an approval never takes that away."""
+    approval added), it is files-allowed if either entry says so, except that an entry the organization approved (``"decided": True``, listed after the
+    pack's) that gives no files takes them away from the model: a second policy owner's narrowing is in force. Files are never
+    given by anything but an entry that says so."""
     out: dict[str, dict] = {}
     for e in (models or {}).get("hosted") or []:
         if agent_id not in e["agents"]:
@@ -1544,6 +1546,8 @@ def hosted_for(models: dict | None, agent_id: str) -> dict[str, dict]:
             got.update(provider=e["provider"], region=e["region"])
             if e.get("files"):
                 got["files"] = True
+            elif e.get("decided"):
+                got.pop("files", None)  # a listing the organization approved says no files, and its say is the last
     return out
 
 

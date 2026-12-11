@@ -1438,6 +1438,7 @@ def run(hub, agent: dict, person: dict, cid: str, spec: dict, args: dict, cause,
     in parts (``start``) is fetched once."""
     limit = max(LIMIT, room or 0)
     kind, asked = spec["kind"], _asked(spec, args)
+    getattr(hub, "refresh_internet", lambda: None)()  # the addresses a policy owner approved in another process
     cfg = config(hub.pack)
     if not server_allows():
         return refused(hub, agent, person, cid, spec["name"], args, cause,

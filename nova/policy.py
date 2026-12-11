@@ -552,8 +552,10 @@ class PolicyMixin:
     def internet_allowed(self) -> dict:
         """The addresses agents with internet access may read: ``{"pack": [...], "added": [...], "dropped": [...], "now": [...]}``,
         the overlay's own list, what a second policy owner approved on top, and what they took away."""
-        pinned = ((self.db.get_setting("pack_config") or {}).get("internet") or {}).get("allow_domains") or \
-            ((getattr(self.pack, "internet", None) or {}).get("allow_domains") or [])
+        table = (self.db.get_setting("pack_config") or {}).get("internet")
+        # the reviewed list, even an empty one: only a pack that pinned none falls back to what is in memory
+        pinned = (table.get("allow_domains") or []) if isinstance(table, dict) and "allow_domains" in table \
+            else ((getattr(self.pack, "internet", None) or {}).get("allow_domains") or [])
         local = self.db.get_setting(self.INTERNET_LOCAL, {}) or {}
         add, drop = list(local.get("add") or []), list(local.get("drop") or [])
         return {"pack": sorted(pinned), "added": sorted(add), "dropped": sorted(drop),
@@ -568,6 +570,23 @@ class PolicyMixin:
             return table
         now = (set(table.get("allow_domains") or []) | set(local.get("add") or [])) - set(local.get("drop") or [])
         return {**table, "allow_domains": sorted(now)}
+
+    INTERNET_FRESH = 5   # seconds a process goes on with the address list it has read before it reads the approved one again
+
+    def refresh_internet(self, every: float | None = None) -> None:
+        """Read the addresses approved on Settings from the database, at most every few seconds: a second policy owner's
+        approval is made by one process (``_apply_internet``) and the others (other workers) read it here, when the list is
+        consulted (``web_access.fetch``)."""
+        import time
+        every = self.INTERNET_FRESH if every is None else every
+        if time.monotonic() - self.__dict__.get("_internet_read", -1e9) < every or not getattr(self.pack, "internet", None):
+            return
+        self._internet_read = time.monotonic()
+        pinned = (self.db.get_setting("pack_config") or {}).get("internet")
+        if pinned and self.db.get_setting(self.INTERNET_LOCAL):  # nothing approved here: the list in memory is the pinned one
+            table = self._internet_with_local(pinned)
+            if table != self.pack.internet:
+                self.pack.internet = table
 
     def propose_internet(self, actor: dict, add=(), drop=(), note: str = "") -> dict:
         """Propose that agents with internet access may read more addresses, or fewer. Another policy owner approves."""

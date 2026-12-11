@@ -3697,3 +3697,74 @@ def test_the_type_form_adds_a_field_to_the_sbir_proposal_and_saves_only_the_new_
     assert after["field"][-1] == {"name": "due_date", "type": "date", "required": True}
     assert after["lifecycle"] == before["lifecycle"] and after["check"] == before["check"] and after["extends"] == "Document"
     assert any(t.get("by") == "workflow" and t.get("check") for t in after["lifecycle"]["transition"])
+
+
+# ---- the SBIR space's roles: kept as a document controller set them, filled in for a space that lists none
+
+SBIR_FOUR = ["sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"]
+
+
+def test_the_monthly_collection_leaves_the_roles_a_document_controller_set_on_the_sbir_space(firm):
+    priya = firm.member("priya")
+    ref = ref_of("DocumentSpace", space_page(firm))
+    rec = read(firm, ref)
+    firm.update_record(priya, ref, {**rec, "reach_roles": ["sbir-analyst", "sbir-lead", "sbir-manager"]})   # sbir-sme dropped, in another order
+    cfg = firm._lib.config.settings(firm)
+    firm._lib.pages.ensure_space(firm, priya, cfg)
+    assert sorted(read(firm, ref)["reach_roles"]) == ["sbir-analyst", "sbir-lead", "sbir-manager"]   # not put back to the four
+    settings_with(firm, stand_in=True)
+    firm.pack.scripts.sbir_demo.ensure_document_space(firm, priya)   # nor does the demo
+    assert sorted(read(firm, ref)["reach_roles"]) == ["sbir-analyst", "sbir-lead", "sbir-manager"]
+    # the same four in another order is the same list: nothing is written
+    firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": list(reversed(SBIR_FOUR))})
+    version = read(firm, ref)["meta"]["versionId"]
+    firm._lib.pages.ensure_space(firm, priya, cfg)
+    assert read(firm, ref)["meta"]["versionId"] == version
+    # a space that lists none is given the four
+    bare = {k: v for k, v in read(firm, ref).items() if k != "reach_roles"}
+    firm.records.update("DocumentSpace", ref.split("/", 1)[1], bare)
+    firm._lib.pages.ensure_space(firm, {"id": "hub", "kind": "automation", "name": "Nova"}, cfg)   # nobody reaches it: Nova's own hand fills it in
+    assert read(firm, ref)["reach_roles"] == SBIR_FOUR
+
+
+def test_a_hub_installed_before_the_space_listed_roles_is_given_them_by_the_overlay_s_upgrade(firm):
+    ref = ref_of("DocumentSpace", space_page(firm))
+    firm.records.update("DocumentSpace", ref.split("/", 1)[1], {k: v for k, v in read(firm, ref).items() if k != "reach_roles"})   # as the old install left it
+    ethan = firm.member("ethan")
+    assert ref not in [f"DocumentSpace/{r['id']}" for r in firm.search_records(ethan, "DocumentSpace", limit=None)]   # no role reaches it
+    assert "openteams-1-sbir-space-roles" in firm.pack.upgrades
+    firm.db.set_setting("pack_upgrades_done", [u for u in firm.db.get_setting("pack_upgrades_done") or [] if u != "openteams-1-sbir-space-roles"])
+    firm.run_pack_upgrades()
+    assert read(firm, ref)["reach_roles"] == SBIR_FOUR and read(firm, ref)["private"] is True
+    assert ref in [f"DocumentSpace/{r['id']}" for r in firm.search_records(ethan, "DocumentSpace", limit=None)]
+    assert firm.db.events.find_one({"action": "organization.upgrade_applied", "data.upgrade": "openteams-1-sbir-space-roles"})
+
+
+def test_taking_a_role_off_the_sbir_space_releases_its_holders_open_work_there(firm):
+    priya = firm.member("priya")
+    proposed(firm)
+    ref = ref_of("DocumentSpace", space_page(firm))
+    mine = [i for i in firm.db.items.find({"status": {"$in": ["open", "claimed"]}, "kind": {"$in": ["task", "gate"]}})
+            if "ethan" in (i.get("claimed_by"), i.get("assignee"))]
+    assert mine, "Ethan has an application to read"
+    firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": [r for r in SBIR_FOUR if r != "sbir-sme"]})
+    for i in mine:
+        got = firm.db.items.get(i["id"])
+        assert got["status"] == "open" and not got.get("claimed_by") and not got.get("assignee")
+        assert got["note"] == "removed from the document space"
+    chloe_work = [i for i in firm.db.items.find({"status": {"$in": ["open", "claimed"]}, "kind": {"$in": ["task", "gate"]}})
+                  if "chloe" in (i.get("claimed_by"), i.get("assignee"))]
+    assert not chloe_work   # an SME too: the role was taken off for every holder
+
+
+def test_a_role_that_is_not_there_is_refused_on_a_space_in_words(firm):
+    priya = firm.member("priya")
+    ref = ref_of("DocumentSpace", space_page(firm))
+    with pytest.raises(Invalid) as got:
+        firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": [*SBIR_FOUR, "sbir-wizard"]})
+    assert "Roles that may see it: there is no role 'sbir-wizard': choose from the roles the organization has" in got.value.problems
+    with pytest.raises(Invalid) as got:
+        firm.create_record(priya, "DocumentSpace", {"name": "Wizards", "private": True, "reach_roles": ["sbir-wizard"]})
+    assert any("there is no role 'sbir-wizard'" in p for p in got.value.problems)
+    assert read(firm, ref)["reach_roles"] == SBIR_FOUR
+    firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": [*SBIR_FOUR, "director"]})   # a role the overlay has is fine

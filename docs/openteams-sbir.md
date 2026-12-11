@@ -78,7 +78,7 @@ Withdrawing a proposal, from the SME's review on, withdraws its package too (`dm
 prepare it, or a controller's approval of it after submission, is closed, so nobody is left with work on a withdrawn proposal. A
 package already released is left as it is, and the proposal's history says so under the withdrawal.
 
-The SBIR space is private, and lists the four SBIR roles itself (`reach_roles`, set when the space is made or found): no other private space is open to them, so a Quality space kept to two people stays theirs. Only the lead, the managers, the SMEs and the analyst agent reach it and everything in it (its folders,
+The SBIR space is private, and lists the four SBIR roles itself (`reach_roles`, filled in with them when the space is made, found with none, or upgraded from a version that listed none; a document controller's change to the list is kept, and the monthly collection never puts it back): no other private space is open to them, so a Quality space kept to two people stays theirs. Only the lead, the managers, the SMEs and the analyst agent reach it and everything in it (its folders,
 batches and proposals); reading and writing still need the document grants (`documents`), so a person who holds none of the SBIR roles
 sees neither the space, nor a batch, nor a proposal, nor a mention of them in a tree, a search, a title link or by key. A document
 controller who holds no SBIR role cannot release the space's packages. The analyst may read SBIR batches and proposals as company documents.

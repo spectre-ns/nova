@@ -1102,7 +1102,7 @@ with work under way. Finish the work, then remove the module (its records stay r
 withdraws it (`--withdraw`). The ask is refused at once, and the approval again, while another module or the organization builds on it, or
 its work is under way: the refusal names the work. Removing it retires its definitions and takes back the access it gave; **people keep
 their roles** (a removed module's roles are hidden and give nothing, until the module is installed again, which shows them again and
-gives back any an earlier Nova took away). Its records stay readable, with their history and signatures: their page, their key and
+gives back any an earlier Nova took away); a role nothing defines grants nothing in any check (`Hub.can` leaves it out), whoever gave it the grant, so a grant the overlay or a person gave a removed module's role stops working with it. Its records stay readable, with their history and signatures: their page, their key and
 a search open them (the page says the kind of record was taken out with its module) and nothing is written to them.
 
 A module's page says what installing or upgrading does: what it builds on and whether that runs, what arrives in force (an install
