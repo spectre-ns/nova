@@ -242,6 +242,18 @@ def manage_decision(values, ctx, hub) -> list[str]:
     return problems
 
 
+def fix_decision(values, ctx, hub) -> list[str]:
+    """The SME's send of a returned package (the task ``fix``, outcome ``resend``), before anything moves: the package is sent for review
+    again, so while a field of its documents is still to fill it is refused, in the words of the dms check (each document by its key
+    and title, each field by its title), and the task stays open."""
+    if str(values.get("outcome") or "") != "resend":
+        return []
+    _, prop = _record(hub, ctx, "SbirProposal")
+    if prop is None:
+        return []
+    return [str(p) for p in scripts.sbir_hooks.check_package_filled(prop, hub)]   # noqa: F821
+
+
 def guard_application(values, ctx, hub=None):
     """``GUARDS["openteams-sbir-application"]``: the agent's application (steps ``draft`` and ``redo``), and management's submission of
     it (step ``manage``); the SME's decision on it has no rule of its own."""
@@ -249,10 +261,30 @@ def guard_application(values, ctx, hub=None):
         return application_draft(values, ctx, hub)
     if _step(ctx) == "manage" and hub is not None:
         return manage_decision(values, ctx, hub)
+    if _step(ctx) == "fix" and hub is not None:
+        return fix_decision(values, ctx, hub)
     return []
 
 
 # --------------------------------------------------------------------------------------------------------- the start
+LATE_STOPS = ("to-controller", "package-review", "package-sorting", "package-fix")   # where a submitted proposal waits on its package
+
+
+def withdraw_late_allowed(values, ctx, hub=None) -> list[str]:
+    """The late withdrawal's start guard: a manager or the lead withdraws a proposal only while it waits on its package (with document
+    control, its package in review, or with its SME to fix and send again); a reason is needed. Said in words, nothing started."""
+    out = []
+    if not " ".join(str(values.get("reason") or "").split()):
+        out.append("Say why the proposal is withdrawn.")
+    ref = str((ctx.get("run") or {}).get("record") or "")
+    if hub is not None and "/" in ref:
+        runs = [r for r in hub.engine.runs(record=ref, limit=20) if r["workflow_id"] == "openteams-sbir-proposal" and r["status"] == "running"]
+        if not runs or (runs[0].get("at") or "") not in LATE_STOPS:
+            out.append("It is withdrawn here only once it was submitted and while its package is not released: before that, withdraw it from "
+                       "the work it is at.")
+    return out
+
+
 def start_allowed(values, ctx, hub=None) -> list[str]:
     """The monthly workflow's start guard: a person who starts it by hand is refused, in words, when this month already has its
     batch (the clock's own start does nothing in that case, and says so). A settings problem is said to everyone."""

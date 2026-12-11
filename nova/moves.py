@@ -77,6 +77,9 @@ class MovesMixin:
             if actor.get("kind") != "person":
                 return f"moving it to {where} is signed {t['sign']!r}, and only a person signs (an agent never does)"
             kind = rt.signature(t["sign"])
+            if kind is None and rt.signatures:   # never a pass: a signature its type does not carry has no roles to check
+                return (f"moving it to {where} is signed {t['sign']!r}, which is not a signature "
+                        f"{schema.a_an(label)} carries: it cannot be signed")
             if kind and kind["roles"] and not set(kind["roles"]) & set(actor.get("roles") or []):
                 return f"signing {t['sign']!r} needs the {self.role_name(kind['roles'])}"
             why = self.not_by_refusal(kind.get("not_by"), actor, ref, rec) if kind else None

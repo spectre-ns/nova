@@ -11,9 +11,14 @@ waits until the package is released, when it is marked Submitted. A proposal wit
 (``openteams.sbir-package-missing``).
 
 Sending it never fails the workflow: a package that is no longer a draft (already in review or released, or withdrawn) is left as it is,
-and one the check refuses (a field to fill) goes back to its SME with the reason (``returned_because``), whose task to prepare it comes
-back with it. So that this is seen where the work is, what could not be sent is also written on the proposal as a comment by the manager
-who submitted it (``by``, else the proposal's ``manager``), naming its SME."""
+and one the check refuses (a field to fill) stays a draft with the reason on it (``returned_because``) and the answer says ``refused``.
+The proposal then waits for its package to leave review (``package-review``), finds it a draft again (``act_package_ended``) and goes to
+``package-fix``, where its SME has an open task on the proposal, "Fix the package and send it again", until they send it (this action
+again). A package a document controller returns, or withdraws, leaves the same wait and is told the same way. Whoever took the package
+for review is its approver, unless they wrote something in it (a controller who wrote any of it cannot approve it), and what they said
+when they took it (``note``) is a comment on the package, by them. What could not be sent for another reason (no package, one that is
+not a draft) is written on the proposal as a comment by the manager who submitted it (``by``, else the proposal's ``manager``),
+naming its SME."""
 
 
 def _ref(v) -> str:
@@ -96,10 +101,42 @@ def act_make_package(engine, run, step, params, actor):
 
 def act_release_package(engine, run, step, params, actor):
     """``openteams.sbir-release-package``: send the proposal's package (``package``: the record's own) for review, as its keeper does, to
-    the document controller ``by`` (their approval of it). Said in the answer, never raised: what could not be done, which is also written
-    on the proposal as a comment (``_not_sent``)."""
+    the document controller ``by`` (their approval of it), with what they said when they took it (``note``) as a comment on the package.
+    Said in the answer, never raised. A package the check refused stays a draft (``refused``): the proposal's next stop says so to its SME
+    (``act_package_ended``); any other reason it was not sent is written on the proposal as a comment (``_not_sent``)."""
     out = _release_package(engine, run, params, actor)
-    return out if out.get("sent") else _not_sent(engine, run, params, out, "Its package of documents was not sent for review")
+    if out.get("sent") or out.get("refused"):
+        return out
+    return _not_sent(engine, run, params, out, "Its package of documents was not sent for review")
+
+
+def act_package_ended(engine, run, step, params, actor):
+    """``openteams.sbir-package-ended``: how the proposal's package left review (the wait ``package-released`` is over), as the
+    outcome the next stop routes by: ``released`` (the proposal is Submitted); ``withdrawn`` (document control withdrew the package, or a
+    manager or the lead withdrew the proposal while it waited: the reason is the package's ``withdrawn_because``, else the proposal's
+    own ``withdrawn_reason``); ``returned`` (the package is a draft again: a controller returned it, or it could not be sent: the reason
+    is its ``returned_because``). ``by``: who returned it (its approver, else the manager who submitted the proposal); ``say``: the
+    comment for its SME. Reads, writes nothing."""
+    hub = engine.hub
+    ref = str(run.get("record") or "")
+    prop = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
+    pkg_ref = _ref((prop or {}).get("package"))
+    pkg = hub.records.read(*pkg_ref.split("/", 1)) if pkg_ref else None
+    asked = " ".join(str((prop or {}).get("withdrawn_reason") or "").split())
+    status = (pkg or {}).get("status")
+    if status == "released" and not asked:
+        return {"outcome": "released", "reason": "", "summary": "Its package was released."}
+    if status == "withdrawn" or asked:
+        why = " ".join(str((pkg or {}).get("withdrawn_because") or "").split()) if status == "withdrawn" and not asked else ""
+        why = why or asked or "its package was withdrawn"
+        return {"outcome": "withdrawn", "reason": why,
+                "summary": (f"The proposal's package was withdrawn: {why}" if status == "withdrawn" and not asked
+                            else f"The proposal was withdrawn: {why}")}
+    why = " ".join(str((pkg or {}).get("returned_because") or "").split()) or "it needs more work"
+    by = _member((pkg or {}).get("approver")) or _member((prop or {}).get("manager"))
+    sme = _member((prop or {}).get("sme"))
+    say = f"The package of documents is back with the SME to fix and send again: {why}" + (f" @{sme}" if sme else "")
+    return {"outcome": "returned", "reason": why, "by": by, "say": say, "summary": f"Its package is a draft again: {why}"}
 
 
 def act_package_missing(engine, run, step, params, actor):
@@ -120,16 +157,26 @@ def _release_package(engine, run, params, actor):
     if pkg.get("status") != "drafting":
         return {"sent": False, "package": ref, "summary": f"The proposal's package is {pkg.get('status')}, not a draft: it was left as it is."}
     who = _member(params.get("by"))
-    approver = {"approver": who} if who and (hub.db.members.get(who) or {}).get("kind") == "person" else {}
+    taker = hub.db.members.get(who) if who else None
+    approver = {}
+    if taker and taker.get("kind") == "person" and not hub.not_by_refusal(["record.editors"], taker, ref, pkg):
+        approver = {"approver": who}   # a controller who wrote any of it cannot approve it: the package is then left to any controller
     try:
         with hub.db:   # a refusal leaves the package as it was
             hub.update_record(actor, ref, {**pkg, "status": "review", **approver}, run_id=run.get("id"))
-    except Exception as exc:  # noqa: BLE001 - the proposal waits for its package whatever happens here: the SME is told
+    except Exception as exc:  # noqa: BLE001 - the proposal goes on whatever happens here: its SME is told
         why = " ".join(" ".join(getattr(exc, "problems", None) or [str(exc)]).split())
-        try:   # the package goes back to its SME with the reason: their task to prepare it comes back (returned_because)
+        try:   # the reason stays on the package; the proposal takes the SME's task to fix it (``package-fix``)
             hub.update_record(actor, ref, {**pkg, "returned_because": f"It was not sent for review: {why[:300]}", **approver}, run_id=run.get("id"))
         except Exception:  # noqa: BLE001
             pass
-        return {"sent": False, "package": ref, "summary": f"The proposal's package was not sent for review: {why[:300]}"}
+        return {"sent": False, "refused": True, "package": ref, "summary": f"The proposal's package was not sent for review: {why[:300]}"}
+    said = " ".join(str(params.get("note") or "").split())
+    if said and taker and taker.get("kind") == "person":
+        try:   # what the controller said when they took it, on the package, by them
+            from nova.live import live_of
+            live_of(hub).comment(taker, ref, said)
+        except Exception:  # noqa: BLE001 - the package is in review whatever happens here
+            pass
     return {"sent": True, "package": ref, "summary": f"Sent the proposal's package {hub.key_of(ref) or ref} for review: a document controller approves it, "
                                                    f"and the documents in it are released together."}

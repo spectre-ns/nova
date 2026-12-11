@@ -46,8 +46,10 @@ def narrowed_words(cfg: dict) -> str:
     def part(label, words, every, most=8):
         shown = ", ".join(words[:most]) + (f" and {len(words) - most} more" if len(words) > most else "")
         return f"{label}: {shown or every}"
-    return " · ".join([part("Agencies", cfg["agencies"], "all"), part("Programs", cfg["programs"], "all"),
-                       part("Keywords", cfg["keywords"], "any")])[:400]
+    parts = [part("Agencies", cfg["agencies"], "all"), part("Programs", cfg["programs"], "all"), part("Keywords", cfg["keywords"], "any")]
+    if cfg.get("agencies_skipped"):   # no code to ask SBIR.gov for: it is left out, said here, never asked by its full name
+        parts.append("Not asked, no code: " + ", ".join(cfg["agencies_skipped"][:6]) + (" and more" if len(cfg["agencies_skipped"]) > 6 else ""))
+    return " · ".join(parts)[:400]
 
 
 def build(hub, cfg: dict, batch: dict, solicitations: list[dict], *, by_agency: bool) -> dict:
@@ -261,15 +263,18 @@ def _step(hub, cfg: dict, batch: dict, now) -> dict:
 def collect(hub, now) -> dict:
     """``TICKS["openteams.sbir-collect"]``: for the oldest batch that is waiting (a draft, nothing read, no error), the next page from
     SBIR.gov, or (a demo's ``stand_in``) the invented topics at once."""
-    try:
-        cfg = _lb().config.settings(hub)
-    except ValueError:
-        return {}   # the settings say what is wrong where they are used; a tick with nothing to do stays quiet
     waiting = sorted((b for b in hub.records.search("SbirBatch", limit=None)
                       if b.get("status") == "draft" and not b.get("snapshot") and not b.get("fetch_error")),
                      key=lambda b: (str(b.get("period") or ""), b["id"]))
     if not waiting:
-        return {}
+        return {}   # nothing to collect: the settings are not read, so a tick with nothing to do stays quiet
+    try:
+        cfg = _lb().config.settings(hub)
+    except ValueError as exc:
+        # a batch is waiting for topics and the settings cannot ask for any (every agency retired, none with a code, a bad address):
+        # the tick fails in words, and the engine (``Engine._tick_failed``) tells the escalation role once it has failed three times
+        # running, until the settings are mended; never a silent skip that leaves the month's batch with no topics
+        raise ValueError(f"The month's topics cannot be collected: {exc}") from None
     batch = waiting[0]
     if cfg["stand_in"]:
         today = hub.engine.now().date()

@@ -936,7 +936,10 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   `subject`, `active`, `date`, `flag` and `version` are the parent's; saying another is refused. A signature or link meaning what
   one of the parent's means is refused. A kind that never signs one of its parent's meanings drops it by that meaning
   alone (`{"meaning": "I have read and understood this document", "drop": true}`): the SBIR batch is not read and
-  understood by anyone, it is closed by its lead.
+  understood by anyone, it is closed by its lead. A type that drops a signature while it still
+  has an inherited move that signs it is refused at load ("<Type> drops the signature '<meaning>' that its move '<name>' signs"):
+  drop the move as well, so no move signs a meaning its type cannot sign (and a signed move whose signature cannot be found is refused,
+  never passed).
 - **Its lifecycle's moves may be narrowed.** A kind whose records never make one of the parent's moves says so in a
   `lifecycle` of only `transition` (and `abandoned`): each row names a parent's move by its label and drops it
   (`{"label": "Revise", "drop": true}`), leaves it to the workflow (`"by": "workflow"`) or makes it from fewer states
@@ -1803,7 +1806,8 @@ move must ask for it, and it is not required. A field inside one a workflow writ
 "workflow"` list) is the workflow's: off every form as well.
 
 A signature may say who does not give it (`not_by`), by the record's own people: `record.editors` (whoever wrote the
-record as it stands), `record.<reference field>.editors` (whoever wrote a record it names) and `record.<member
+record as it stands), `record.<reference field>.editors` (whoever wrote a record it names; for a document package, the writers of its documents since the
+last release as well) and `record.<member
 field>` (whoever that field names, one or a list):
 
 ```json

@@ -9,7 +9,10 @@
     "in that Word document and sends it to management; a manager (picked when it is sent)",
     "submits it, which releases it and signs it, or sends it back to the SME with a note (a comment on the proposal, one for each time it is sent back); the SME records the agency's answer, selected for award or not selected, on the",
     "released proposal. It may be withdrawn, with a reason, at any of those stages: before it was submitted it is discarded, after, it stays",
-    "released and says it was withdrawn. The proposal is a controlled document: a draft while the SME writes, in review for management, released",
+    "released and says it was withdrawn. Once management has submitted it, it waits on its package: with document control (a controller takes the",
+    "package for review), then in review; a package the controller returns, or that could not be sent, comes back to the SME as a task on the",
+    "proposal (fix it and send it again), and one document control withdraws withdraws the proposal; a manager or the SBIR lead may withdraw a",
+    "proposal waiting on its package, with a reason (Withdraw a submitted proposal, openteams-sbir-withdraw-late). The proposal is a controlled document: a draft while the SME writes, in review for management, released",
     "when submitted. Where the work is now is the step or task that is open (the states other than draft, review, released and discarded are",
     "stops of this workflow, not statuses). The agent only drafts: its words are text a stranger wrote, so they go only into the draft",
     "proposal's own Word document, marked so, and nothing is moved before the SME decides."
@@ -284,6 +287,13 @@
           "kind": "task",
           "role": "document-controller",
           "persons_only": true,
+          "remark": [
+            "not_by: whoever wrote or changed what the package holds never takes it for review: its approval is theirs (approver), and a",
+            "writer is refused it (dms-package, approve). The manager who signed the submission is no writer of it, so may take it if they hold",
+            "document-controller too: different functions, not an author approving their own work.",
+            "outcomes: Withdraw is offered only once a manager or the lead withdrew the proposal (it is then taken by openteams-sbir-withdraw-late)."
+          ],
+          "not_by": ["record.package.editors"],
           "due": "3d",
           "escalate_to": "document-controller",
           "fields": [
@@ -291,12 +301,22 @@
               "name": "note",
               "label": "Note for the package's review (optional)",
               "type": "text",
-              "required": false
+              "required": false,
+              "outcomes": ["taken"],
+              "help": "written on the package as a comment by you when you send it for review"
+            },
+            {
+              "name": "reason",
+              "label": "Why it is withdrawn",
+              "type": "text",
+              "required": true,
+              "outcomes": ["withdraw-controller"]
             }
           ],
           "instructions": [
             "Management submitted this proposal to the agency. Its package of documents goes to you for approval: open the package, then send it for",
-            "review here. You approve it there with your signature, which releases every document in it, and the proposal is then marked Submitted."
+            "review here. You approve it there with your signature, which releases every document in it, and the proposal is then marked Submitted.",
+            "If the package cannot be sent (a field is still to fill), it goes back to its SME to fix and send again."
           ]
         }
       ]
@@ -310,10 +330,73 @@
         {
           "id": "package-released",
           "title": "Wait until the proposal's package of documents is released",
+          "remark": [
+            "until: the package left review: released; withdrawn (by document control); a draft again (returned by the controller, or it could not be sent);",
+            "or a manager or the lead withdrew the proposal while it waited (openteams-sbir-withdraw-late wrote withdrawn_reason: nobody else writes it first).",
+            "package-sorting then says which."
+          ],
           "kind": "wait",
           "role": "sbir-manager",
           "for_each": "{{record.package}}",
-          "until": "each_record.status == 'released'"
+          "until": "each_record.status in ['released', 'withdrawn', 'drafting'] or (record.withdrawn_reason != null and record.withdrawn_reason != '')"
+        }
+      ]
+    },
+    {
+      "id": "package-sorting",
+      "label": "Its package left review",
+      "tone": "waiting",
+      "help": "Nova looks at how the package left review: released, withdrawn, or back to its SME.",
+      "work": [
+        {
+          "id": "ended",
+          "title": "See how the proposal's package left review",
+          "kind": "automation",
+          "action": "openteams.sbir-package-ended"
+        }
+      ]
+    },
+    {
+      "id": "package-fix",
+      "label": "Package to fix",
+      "tone": "attention",
+      "help": "The package was returned, or could not be sent for review: its SME fixes it and sends it again. The proposal is not in review until then.",
+      "work": [
+        {
+          "remark": [
+            "skill and its guard: sending it again is refused, in words, while a field of the package is still to fill (sbir_guards.fix_decision). warn: lists what is left."
+          ],
+          "id": "fix",
+          "title": "Fix the package and send it again",
+          "kind": "task",
+          "role": "sbir-sme",
+          "persons_only": true,
+          "assign_to": "{{record.sme}}",
+          "skill": "openteams-sbir-application",
+          "warn": "openteams-sbir-package-left",
+          "due": "3d",
+          "escalate_to": "sbir-manager",
+          "instructions": [
+            "The package of documents did not go to review, or the controller returned it: why is in the comments on the proposal. Fix the documents in",
+            "it (each document's page has Fill in its fields; the list above says what is left), then send it again: it goes to the same controller.",
+            "Or withdraw the proposal, with a reason."
+          ],
+          "fields": [
+            {
+              "name": "reason",
+              "label": "Why it is withdrawn",
+              "type": "text",
+              "required": true,
+              "outcomes": ["withdraw-fix"]
+            },
+            {
+              "name": "comment",
+              "label": "Note",
+              "type": "text",
+              "outcomes": ["resend"],
+              "remark": "not asked when it is withdrawn: that asks its own why, and one box is enough"
+            }
+          ]
         }
       ]
     },
@@ -716,16 +799,64 @@
           "action": "openteams.sbir-release-package",
           "params": {
             "package": "{{record.package}}",
-            "by": "{{take.by}}"
+            "by": "{{take.by}}",
+            "note": "{{take.note}}"
           }
         }
       ]
     },
     {
+      "remark": "when: only once a manager or the lead withdrew the proposal (openteams-sbir-withdraw-late wrote withdrawn_reason, then took this edge); the controller is not offered it",
+      "id": "withdraw-controller",
+      "label": "Withdraw the proposal",
+      "from": "to-controller",
+      "to": "discarded",
+      "when": "record.withdrawn_reason != null and record.withdrawn_reason != ''",
+      "do": [
+        {
+          "id": "withdrawn-controller-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "withdrawn_reason": "{{take.reason}}",
+              "discarded_because": "{{take.reason}}"
+            }
+          }
+        },
+        {
+          "id": "package-withdrawn-controller",
+          "title": "Withdraw its document package and close the work on it",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{record.package}}",
+            "reason": "{{take.reason}}"
+          }
+        },
+        {
+          "id": "lead-told-withdrawn-controller",
+          "title": "Tell the lead it was withdrawn",
+          "action": "openteams.sbir-tell",
+          "params": {
+            "ref": "{{run.record}}",
+            "reason": "{{take.reason}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "package-left",
+      "label": "Its package left review",
+      "from": "package-review",
+      "to": "package-sorting"
+    },
+    {
       "id": "package-done",
       "label": "Its package was released",
-      "from": "package-review",
+      "from": "package-sorting",
       "to": "released",
+      "when": "ended.outcome == 'released'",
       "do": [
         {
           "id": "submitted-on-release",
@@ -736,6 +867,118 @@
             "set": {
               "submitted_on": "{{run.today}}"
             }
+          }
+        }
+      ]
+    },
+    {
+      "id": "package-withdrawn",
+      "label": "Its package was withdrawn",
+      "from": "package-sorting",
+      "to": "discarded",
+      "when": "ended.outcome == 'withdrawn'",
+      "do": [
+        {
+          "id": "withdrawn-package-said",
+          "title": "Say why it was withdrawn: the reason its package was withdrawn for",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "withdrawn_reason": "{{ended.reason}}",
+              "discarded_because": "{{ended.reason}}"
+            }
+          }
+        },
+        {
+          "remark": "a package withdrawn already is said so in words; one a manager withdrew the proposal over is withdrawn here",
+          "id": "package-withdrawn-sorted",
+          "title": "Withdraw its document package and close the work on it",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{record.package}}",
+            "reason": "{{ended.reason}}"
+          }
+        },
+        {
+          "id": "lead-told-withdrawn-package",
+          "title": "Tell the lead it was withdrawn",
+          "action": "openteams.sbir-tell",
+          "params": {
+            "ref": "{{run.record}}",
+            "reason": "{{ended.reason}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "package-returned",
+      "label": "Its package came back to the SME",
+      "from": "package-sorting",
+      "to": "package-fix",
+      "do": [
+        {
+          "id": "returned-said",
+          "title": "Say on the proposal why the package is back with its SME",
+          "action": "record.comment",
+          "params": {
+            "by": "{{ended.by}}",
+            "body": "{{ended.say}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "resend",
+      "label": "Send the package for review again",
+      "from": "package-fix",
+      "to": "package-review",
+      "do": [
+        {
+          "id": "release-package-again",
+          "title": "Send the proposal's package of documents for review again, to the controller who took it",
+          "action": "openteams.sbir-release-package",
+          "params": {
+            "package": "{{record.package}}",
+            "by": "{{take.by}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "withdraw-fix",
+      "label": "Withdraw the proposal",
+      "from": "package-fix",
+      "to": "discarded",
+      "do": [
+        {
+          "id": "withdrawn-fix-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "withdrawn_reason": "{{fix.reason}}",
+              "discarded_because": "{{fix.reason}}"
+            }
+          }
+        },
+        {
+          "id": "package-withdrawn-fix",
+          "title": "Withdraw its document package and close the work on it",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{record.package}}",
+            "reason": "{{fix.reason}}"
+          }
+        },
+        {
+          "id": "lead-told-withdrawn-fix",
+          "title": "Tell the lead it was withdrawn",
+          "action": "openteams.sbir-tell",
+          "params": {
+            "ref": "{{run.record}}",
+            "reason": "{{fix.reason}}"
           }
         }
       ]
@@ -909,7 +1152,7 @@
     }
   ],
   "remark": [
-    "The stops (open, to-keep, redrafting, to-keep-again; selected, not-selected, withdrawn-after) are not values of a controlled document's",
+    "The stops (open, to-keep, redrafting, to-keep-again, to-controller, package-review, package-sorting, package-fix; selected, not-selected, withdrawn-after) are not values of a controlled document's",
     "status. draft is the SME's own review, where a proposal sent back by management comes again (an edge back to it ends the pass, and the",
     "next pass starts there: the start's diversion). Withdrawn before submission is discarded (a draft that was never released); a withdrawal",
     "after submission leaves it released, and its answer says it was withdrawn."

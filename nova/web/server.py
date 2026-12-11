@@ -2970,7 +2970,12 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                      f'record needs: {e("; ".join(want))}.' for want, outs in only.items()]
             parts.append(f'<div class="flash info" role="note"><p>{" ".join(said)} '
                          f'<a href="{e(rec_url)}">Link it on the record</a>.</p></div>')
-        if ctx.get("skill") and not on_record:
+        # how an agent is told to do it: shown where an agent may do this step (a task not kept for people), or to who may change
+        # an agent's skill (a policy owner or an admin); never to the person a decision or a person's task is for, who
+        # would read instructions that are not theirs (the manager's decision borrows the analyst's skill for its guard)
+        agent_work = st["kind"] == "task" and not (getattr(step, "persons_only", False) or item.get("persons_only"))
+        skill_editor = me.get("kind") == "person" and (self.hub.is_policy_owner(me) or self.hub.can(me, "member_admin", "organization:main"))
+        if ctx.get("skill") and not on_record and (me.get("kind") != "person" or agent_work or skill_editor):
             parts.append(f'<details class="card"><summary>How an agent is told to do this ({e(ctx["skill"]["title"])})'
                          f'</summary><pre class="wrap">{e(ctx["skill"]["instructions"])}</pre></details>')
         note = step.context_note if step else ""

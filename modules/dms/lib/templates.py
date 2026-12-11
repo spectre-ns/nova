@@ -16,7 +16,7 @@ import re
 import zipfile
 from html import unescape
 
-from nova import filetext
+from nova import filetext, schema
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 KINDS = {"plain-text": "text", "rich-text": "text (its words only, no formatting)", "drop-down-list": "one of its choices",
@@ -501,7 +501,7 @@ def _unmarked(data: bytes, tags: list) -> bytes:
 def act_document_fields(engine, run, step, params, actor):
     """``dms.document-fields``: the draft's own fields and its words, for whoever supplies the values."""
     doc, data = _own(engine.hub, params.get("document") or run.get("record"))
-    got = read_fields(data, "docx", lib.package_fields.prefilled_of(doc))   # noqa: F821
+    got = read_fields(data, "docx", lib.package_fields.still_prefilled(doc, data))   # noqa: F821
     got["summary"] = (f"{engine.hub.short_title(doc)} has {len(got['fields'])} field(s) to fill"
                       + (f" and {len(got['skipped'])} it leaves alone." if got["skipped"] else "."))
     return got
@@ -527,7 +527,9 @@ def act_fill_document(engine, run, step, params, actor):
     new = hub.add_file(actor, doc["resourceType"], made, att.get("name") or f"{hub.short_title(doc)}.docx", DOCX)
     left = fields_left(made)
     ref = f"{doc['resourceType']}/{doc['id']}"
-    hub.update_record(actor, ref, {"file": new, "to_fill": bool(left)}, run_id=run.get("id"),
+    lost = lib.package_fields.unmark_written(doc, data, values)   # noqa: F821 - a field a person changed is no longer Nova's
+    hub.update_record(actor, ref, {"file": new, "to_fill": bool(left), **({"prefilled": lost} if lost is not None else {})},
+                      run_id=run.get("id"),
                       comment="Filled in its fields" + (f"; still to fill: {', '.join(left)}." if left else "."))
     return {"reference": ref, "blob": new["blob"], "left": left,
             "summary": f"Filled in {hub.short_title(doc)}"
