@@ -650,7 +650,18 @@ the `sin` field is `Individual`'s, narrowed: write only what changes):
 - A kind with no `key` of its own shares the type's key and counter: farmers and other clients are CLI-1, CLI-2...
 - `"abstract": true` says only the kinds under a type have records: "New client" then asks which kind.
 - In the builder (Record types, then New or Propose a change) the same is **A kind of** and **Only its kinds have
-  records**.
+  records**. The picker names types by their labels. On a kind, the form sends back only the kind's own part: its own
+  fields (a field it narrows says "narrows" and gives only what it changes), the moves of its parent's lifecycle it
+  narrows or leaves to its workflow, and its own checks. The parent's fields show read only, marked "from" the parent;
+  its lifecycle's states and moves are the parent's, and a move its own workflow makes with a check
+  (`"by": "workflow"`) is kept as written.
+- The builder also holds what a process needs, without "Edit as JSON": a lifecycle's locked states and, shown as final,
+  its end states (a state no move leaves: it is an end by itself, and nothing is written into the type for it); a
+  field's decimal places and unit, whether it names a record (`identifier`), what a new record's form starts it with
+  (`default`: today for a date, "me" for a member, yes or no for a yes-or-no field, one of its choices for a choice
+  field, though never for the lifecycle's state field), a table's columns and fewest and most rows; the type's `unique`
+  keys and its `check` rows. A choice with no `choices` is one problem ("a choice needs choices"), not a list of the
+  lifecycle, screens and keys that name it.
 
 ### A workflow
 

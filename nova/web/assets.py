@@ -1382,8 +1382,8 @@ document.querySelectorAll("select[data-asks-note]").forEach((sel) => {
 document.querySelectorAll("select[data-fb-type]").forEach((sel) => {
   const row = sel.closest(".fb-field");
   sel.addEventListener("change", () => row.querySelectorAll("[data-fb-for]").forEach((box) => {
-    if (box.dataset.fbFor === sel.value) box.hidden = false;
-    else if (!box.querySelector("input:checked, option:checked")) box.hidden = true;
+    if (box.dataset.fbFor.split(" ").includes(sel.value)) box.hidden = false;
+    else if (!box.querySelector("input:checked, option:checked:not([value=''])")) box.hidden = true;
   }));
 });
 // A list's filter form: the field chosen shows its own list to pick the value from (the records, or the options), in

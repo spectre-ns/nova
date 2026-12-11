@@ -3561,3 +3561,31 @@ def test_the_dms_hand_moves_do_not_start_dms_work_for_a_released_sbir_record(fir
         assert not [r for r in firm.engine.runs(record=ref, limit=50) if r["workflow_id"] == wid], wid
     assert not read(firm, ref).get("number")
     assert not firm.db.items.find_one({"kind": {"$ne": "notice"}, "status": {"$in": ["open", "claimed"]}, "title": {"$regex": "read and sign|training", "$options": "i"}})
+
+
+# ---- the type form, on a type that extends another
+
+def test_the_type_form_adds_a_field_to_the_sbir_proposal_and_saves_only_the_new_field(firm, web):
+    """The SBIR proposal is a kind of Document: its page shows the document's fields read only, adding a required field through the form
+    passes Check, and what is saved is the proposal's own text with the one field more: every row of its own lifecycle as it was,
+    its workflow's held-back submission (with its check) included."""
+    from test_web import _BuilderForm
+    owner = token(firm, next(m["id"] for m in firm.members("person") if firm.is_policy_owner(m)))
+    before = remarks.loads(schema.own_text(next(v for v in firm.definition_versions("type", "SbirProposal") if v["status"] == "active")["source"]))
+    page = call(web, "GET", "/define/types/SbirProposal/edit", owner)[1]
+    assert "Fields from Controlled document" in page and "from Controlled document" in page
+    assert "Left to its workflow: Discard draft" in page and "Its workflow&#x27;s move Submit it to the agency" in page
+    form = _BuilderForm(page).pairs
+    n = int(dict(form)["f.n"])
+    page = call(web, "POST", "/define/types/build", owner, form=form + [("op", "add-field")])[1]
+    form = [(k, v) for k, v in _BuilderForm(page).pairs if k not in (f"f.{n}.name", f"f.{n}.type")]
+    form += [(f"f.{n}.name", "due_date"), (f"f.{n}.type", "date"), (f"f.{n}.required", "1")]
+    page = call(web, "POST", "/define/types/build", owner, form=form + [("op", "check")])[1]
+    assert "Nova accepts this" in page, re.findall(r"<li>(.*?)</li>", html.unescape(page))[:5]
+    code, _ = call(web, "POST", "/define/types/build", owner, form=form + [("op", "propose"), ("note", "a due date")])
+    assert code == 303
+    after = remarks.loads(schema.own_text(firm.definition_versions("type", "SbirProposal")[0]["source"]))
+    assert [f["name"] for f in after["field"]] == [f["name"] for f in before["field"]] + ["due_date"]
+    assert after["field"][-1] == {"name": "due_date", "type": "date", "required": True}
+    assert after["lifecycle"] == before["lifecycle"] and after["check"] == before["check"] and after["extends"] == "Document"
+    assert any(t.get("by") == "workflow" and t.get("check") for t in after["lifecycle"]["transition"])

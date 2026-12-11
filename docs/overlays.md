@@ -1306,7 +1306,7 @@ workflow writes").
 
 ### A field that starts a new record's form
 
-A date, member or yes-or-no field may say what a new record's form starts it with:
+A date, member, yes-or-no or choice field may say what a new record's form starts it with:
 
 ```json
 {
@@ -1325,6 +1325,12 @@ A date, member or yes-or-no field may say what a new record's form starts it wit
       "name": "private",
       "type": "boolean",
       "default": true
+    },
+    {
+      "name": "priority",
+      "type": "choice",
+      "choices": ["low", "normal", "high"],
+      "default": "normal"
     }
   ]
 }
