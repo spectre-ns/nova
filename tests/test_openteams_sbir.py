@@ -2158,8 +2158,10 @@ def test_the_answer_date_starts_as_today_in_the_organization_s_time_zone_and_may
 
 
 def notices(h, since=None):
-    """Every notice on the board, as ``(who it is for, its words)``, oldest first."""
-    rows = sorted(h.db.items.find({"kind": "notice"}), key=lambda r: str(r.get("created_at")))
+    """Every notice on the board that tells of the process itself, as ``(who it is for, its words)``, oldest first. A follower's "N changes" notice (a person
+    who was given work on a record follows it) is another thing, and left out."""
+    rows = sorted((r for r in h.db.items.find({"kind": "notice"}) if not (r.get("output") or {}).get("follows")),   # not "SBIR-1: 5 changes": what a follower is told
+                  key=lambda r: str(r.get("created_at")))
     return [(r.get("assignee") or f"role:{r.get('role')}", r["title"]) for r in rows]
 
 
@@ -2961,7 +2963,7 @@ def test_a_decision_s_dialog_tells_what_follows_from_where_the_record_is_and_no_
     code, dlg = call(web, "GET", f"/items/{iid}/decide?outcome=send-back", tok)
     assert code == 200
     assert re.findall(r"<li>(.*?)</li>", dlg) == ["Write the note as a comment on the proposal", "Write who sent it back", "Move to SME review",
-                                                  "Improve the application, then send it to management"]
+                                                  "Write the proposal&#x27;s package, then send it to management"]
     assert asked(dlg) == []                                  # the SME is given it (assign_to), management picks no one
     code, dlg = call(web, "GET", f"/items/{iid}/decide?outcome=submitted", tok)
     steps = re.findall(r"<li>(.*?)</li>", dlg)      # the confirmation is written down, the package goes to a controller picked by name
@@ -3017,7 +3019,7 @@ def test_history_tells_a_send_back_as_the_move_to_sme_review_and_the_work_done_t
     assert [st["state"] for st in stages][-3:] == ["review", "sme-review", "review"]    # back to SME review, no draft between
     page = call(web, "GET", f"/records/{ref}/journey", token(firm, "priya"))[1]
     last = page.split("Send back to the SME", 1)[1]
-    assert last.index("Improve the application, then send it to management") < last.index("Send to management")
+    assert last.index("Write the proposal&#x27;s package, then send it to management") < last.index("Send to management")
 
 
 def test_a_moves_note_is_in_history_under_the_move_and_on_the_work_it_hands_on(firm, web):
@@ -3365,7 +3367,7 @@ def test_the_words_on_screen_are_the_video_script_s_and_the_statuses_read_as_the
     assert dos["drop"] == dos["drop-again"] == ["Make the proposal's Word document an outline to write in, in place of the draft"]
     assert dos["drafted"] == ["Write the analyst agent's draft into the proposal's Word document"]
     assert works["read"]["title"] == "Read the draft application, then keep it, ask for another draft, or drop it"
-    assert works["sme"]["title"] == "Improve the application, then send it to management" and edges["to-management"]["label"] == "Send to management"
+    assert works["sme"]["title"] == "Write the proposal's package, then send it to management" and edges["to-management"]["label"] == "Send to management"
     assert works["manage"]["title"] == "Review the proposal for management, then submit it or send it back"
     assert edges["send-back"]["label"] == "Send back to the SME" and dos["send-back"][0] == "Write the note as a comment on the proposal"
     assert edges["submitted"]["label"] == "Submit it to the agency" and works["answer"]["title"] == "Record the result when the agency tells you"
