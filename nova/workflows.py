@@ -319,6 +319,7 @@ class Step:
     reassign_by: list[str] = field(default_factory=list)
     priority: str = "normal"         # "urgent" puts the work at the top of every queue, marked as urgent
     assign_to: str | None = None
+    default_to: list[str] = field(default_factory=list)   # who the dialog offers first and the work goes to when no move picked: "mover", or a placeholder naming a member
     people_role: str | None = None   # who gets an agent's work here when it goes back to people (rejected, given up)
     for_each: str | None = None      # an automation runs its action once per item of this list
     where: str | None = None         # ... for the items where this holds (over ``each`` and ``each_record``)
@@ -570,6 +571,8 @@ def parse(source: str, catalog=None) -> Workflow:
             agent_criteria=raw.get("agent_criteria"), action=raw.get("action"), params=dict(raw.get("params", {}) or {}),
             persons_only=bool(raw.get("persons_only", False)), block=raw.get("block") or None,
             due=raw.get("due"), escalate_to=raw.get("escalate_to"), priority=raw.get("priority", "normal"), assign_to=raw.get("assign_to"),
+            default_to=([raw["default_to"]] if isinstance(raw.get("default_to"), str) else [str(x) for x in raw["default_to"]]
+                        if isinstance(raw.get("default_to"), list) else []),
             reassign_by=[str(r) for r in raw["reassign_by"]] if isinstance(raw.get("reassign_by"), list) else [],
             people_role=raw.get("people_role") or None, for_each=raw.get("for_each") or None, where=raw.get("where") or None,
             until=raw.get("until") or None, wait_for=raw.get("for") or None, at=raw.get("at") or None,
@@ -706,6 +709,15 @@ def parse(source: str, catalog=None) -> Workflow:
                             f"this step " + ("is an automation" if kind == "automation" else "reads none"))
         if step.own_record_only and not any(c.startswith("record:") for c in step.context):
             problems.append(f"{where}: own_record_only is about a step's record: context, and it has none")
+        if raw.get("default_to") is not None:
+            dt = raw["default_to"]
+            if not (isinstance(dt, (str, list)) and step.default_to and all(
+                    isinstance(x, str) and (x == "mover" or x.startswith("{{")) for x in ([dt] if isinstance(dt, str) else dt))):
+                problems.append(f"{where}: default_to is \"mover\" or a placeholder naming a member (\"{{{{record.keeper}}}}\"), "
+                                f"or a list of them, tried in order")
+            elif kind not in ("task", "gate") or not step.role or step.assign_to or step.for_each:
+                problems.append(f"{where}: default_to is for a task or decision given to a role, picked in the dialog "
+                                f"(it has a role, and no assign_to or for_each)")
         if step.people_role and kind != "task":
             problems.append(f"{where}: people_role is for tasks an agent may do")
         if step.priority not in ("normal", "urgent"):

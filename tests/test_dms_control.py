@@ -211,6 +211,7 @@ def test_a_revision_a_periodic_review_asked_for_is_opened_by_its_workflow_with_i
     assert rec["status"] == "draft" and rec["revision_reason"] == "Its periodic review asked for a revision"
     assert rec["change_summary"] == "Its periodic review asked for a revision"   # not the first issue's words
     assert not rec.get("revised_by")   # nobody by hand opened it
+    assert h.db.items.get(item_for(h, open_run(h, "dms-document", d), "revise"))["assignee"] == "sam"   # no move: its keeper writes it
     assert open_run(h, "dms-document", d)["ctx"]["run"]["previous"] == run["id"]
 
 
@@ -563,6 +564,12 @@ def test_revising_or_returning_asks_who_writes_the_revision_among_the_document_a
     d = released(h, "Spills", space(h, "Policies"))
     need = next(n for n in h.move_assignments(d, "draft", M(h, "rana")) if n["key"] == "dms-document/revise")
     assert need["role"] == "document-author"
+    assert need["default"] == "rana"   # the person taking the move, who holds the role, is offered first
+    taken = next(n for n in h.move_assignments(d, "draft", M(h, "amara")) if n["key"] == "dms-document/revise")
+    assert taken["default"] == ("amara" if "document-author" in M(h, "amara")["roles"] else "sam")   # else the document's keeper
+    from nova.web.server import App
+    dialog = App(h, dev=True)._assign_selects([need], {}, uid="t")
+    assert '<option value="rana" selected>' in dialog and dialog.count(" selected>") == 1
     authors = {m["id"] for m in h.active_holders("document-author") if m["kind"] == "person"}
     assert {m["id"] for m in need["people"]} == authors and "noor" in authors
     with pytest.raises(Invalid, match="choose who does"):   # required in the page's dialog
@@ -602,3 +609,34 @@ def test_send_for_review_is_not_offered_to_a_document_with_no_file_and_the_page_
     assert "it has no file yet" in page
     filed = ref(doc(h, "sam", "Rota 2", sp, ("Rota.pdf", real_pdf())))
     assert "Send for review…" in page_of(h, "sam", filed)
+
+
+def test_a_document_just_made_gives_its_maker_the_task_with_no_dialog(dms):
+    """default_to: no move picks anyone for a record that is made, so the task goes to its keeper, the maker."""
+    h = dms
+    d = ref(doc(h, "sam", "Rota", space(h, "Policies"), ("Rota.pdf", real_pdf())))
+    assert read(h, d)["keeper"] == "sam"
+    assert h.db.items.get(item_for(h, open_run(h, "dms-document", d), "revise"))["assignee"] == "sam"
+
+
+def test_the_picker_of_replaced_by_does_not_offer_the_document_itself(dms):
+    from nova.web.server import App
+    h = dms
+    sp = space(h, "Policies")
+    old, new = ref(doc(h, "sam", "Old rota", sp)), ref(doc(h, "sam", "New rota", sp))
+    html = App(h, dev=True)._input(h.record_type("Document").field("replaced_by"), read(h, old), M(h, "sam"))
+    assert new.split("/", 1)[1] in html and old.split("/", 1)[1] not in html
+
+
+def test_default_to_is_for_a_step_given_to_a_role_and_names_a_member_or_the_mover(dms):
+    import json
+    from nova import workflows
+    wf, _ = dms.workflow("dms-document")
+    assert wf.step("revise").default_to == ["mover", "{{record.keeper}}"]
+    from pathlib import Path
+    src = json.loads((Path(__file__).parent.parent / "modules/dms/workflows/dms-document.json").read_text())
+    work = src["state"][0]["work"][0]
+    for bad, says in (({**work, "assign_to": "{{record.keeper}}"}, "no assign_to"), ({**work, "default_to": "keeper"}, "placeholder")):
+        with pytest.raises(Exception) as e:
+            workflows.parse(json.dumps({**src, "state": [{**src["state"][0], "work": [bad]}, *src["state"][1:]]}))
+        assert says in " ".join([str(e.value), *getattr(e.value, "problems", [])])

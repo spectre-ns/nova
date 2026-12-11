@@ -3094,9 +3094,41 @@ class Engine:
         if not people:
             return None
         last = self.last_doer(about, wid, s.id)  # whoever did this work before on the record: offered first
+        offered = {m["id"] for m in people}
+        default = None
+        if s.default_to:  # the step's own first choice (default_to): the first it names whom the work could go to
+            record = rec if rec is not None else (self.hub.records.read(*about.split("/", 1)) if about and "/" in about else None)
+            default = next((w for w in self.default_people(s, {"record": record or {}, "run": (run or {}).get("ctx", {}).get("run") or {}},
+                                                           mover) if w in offered), None)
         return {"key": f"{wid}/{s.id}", "title": s.title, "workflow": wtitle, "role": s.role, "people": people,
-                "barred": barred, "unreached": unreached,
-                "last": last if last in {m["id"] for m in people} else None}
+                "barred": barred, "unreached": unreached, "default": default,
+                "last": last if last in offered else None}
+
+    def default_people(self, step, ctx: dict, mover: dict | None = None) -> list[str]:
+        """The members a step's ``default_to`` names, in order: ``"mover"`` is whoever makes the move (none, where nobody does),
+        any other entry a placeholder over ``ctx`` that names a member. Ids only: whether they may do the work is asked after."""
+        out = []
+        for c in step.default_to or []:
+            if c == "mover":
+                who = (mover or {}).get("id")
+            else:
+                try:
+                    who = self._render(c, ctx)
+                except Exception:  # noqa: BLE001 - a placeholder that reads nothing names nobody
+                    who = None
+                who = (who.get("reference") if isinstance(who, dict) else who) or ""
+                who = str(who).split("/")[-1].removeprefix("member:")
+            if who and who not in out:
+                out.append(str(who))
+        return out
+
+    def _could_hold(self, who: str, step) -> bool:
+        """Whether ``who`` is an active person holding the step's role (a default that is not is passed over)."""
+        try:
+            m = self.hub.member(who)
+        except Exception:  # noqa: BLE001
+            return False
+        return bool(m and m["status"] == "active" and m["kind"] == "person" and (not step.role or step.role in m["roles"]))
 
     def last_doer(self, about: str | None, wid: str, step_id: str) -> str | None:
         """The person who last did step ``step_id`` of workflow ``wid`` in a run about the record ``about`` (the newest
@@ -3614,6 +3646,9 @@ class Engine:
             who = self._render(step.assign_to, self._live_ctx(run))
             who = (who.get("reference") if isinstance(who, dict) else who) or ""
             who = str(who).split("/")[-1]
+        if who is None and step.default_to:  # no move picked one (a record made, a revision a review asked for): the step's default
+            live = self._live_ctx(run)
+            who = next((w for w in self.default_people(step, live) if self._could_hold(w, step)), None)
         if who:
             try:
                 m = self.hub.member(who)

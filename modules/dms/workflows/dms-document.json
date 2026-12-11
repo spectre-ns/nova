@@ -50,8 +50,9 @@
       "work": [
         {
           "remark": [
-            "assign_to: none. Whoever moves the document to draft (opens a revision, or returns it) picks who writes it, a document author, in the dialog",
-            "(a revision its periodic review asked for is opened by no one's move: it waits for the role until a controller gives it to a named person)",
+            "default_to: whoever moves the document to draft (opens a revision, or returns it) picks who writes it, a document author, in the dialog,",
+            "which offers the person making the move first (when they hold the role and are not barred), else the document's keeper. Work no move gives to",
+            "anyone (a document just made, a revision its periodic review asked for) goes to its keeper, as it did.",
             "when: proposed for retirement while it is written, the task is withdrawn",
             "moves: sent for review on its page (that does this task), proposed for retirement, or discarded (a draft never released)"
           ],
@@ -59,6 +60,7 @@
           "title": "Write the revision and send it for review",
           "kind": "task",
           "role": "document-author",
+          "default_to": ["mover", "{{record.keeper}}"],
           "when": "record.status == 'draft'",
           "moves": ["review", "retiring", "discarded"],
           "due": "14d",

@@ -938,6 +938,11 @@ with a button per edge (unsigned).
   risk, its skill, an active sponsor), and the agent's runner finds it in its inbox. An agent that could not, or any
   agent on a `persons_only` step or a decision a person signs, is not given it: the work waits for the role. Agents
   never sign.
+- `"default_to": ["mover", "{{record.keeper}}"]` (core 1.39): on a task or decision given to a `role` (no `assign_to`), who it goes to
+  when no move picked a person (a record just made, a revision a periodic review opened: no dialog), and whom the move's
+  dialog offers first. A list, tried in order: `"mover"` is whoever makes the move (only in the dialog), any other entry a placeholder
+  naming a member. The first that is an active person holding the role, and (in the dialog) is not barred by `not_by` or
+  scope, is used; the dialog still asks, and its pick wins. It takes the place of "whoever did it last" as the preselection.
 - `assign_to` and no `role`: the work is that one person's own (reading a document they must follow, and signing
   that they understood it). It goes to them when they are an active person. Nobody else takes it, does it or is
   given it, an agent never does, and it has no `escalate_to` or `people_role`. When there is nobody to do it (the

@@ -97,9 +97,9 @@ document or a draft, decided by a document controller: superseding it is signed;
 keeping it, a decline of the proposal, is not signed).
 
 - draft: whoever the move to draft picked (a document author, chosen in the dialog of Revise, or of a return: a role only limits who
-  can be picked) writes the revision and sends it for review (a task, due in 14 days, escalated to a document controller; a
-  revision a periodic review asks for is opened by no one's move, so its task waits for the role until a controller gives it to a
-  named person).
+  can be picked) writes the revision and sends it for review (a task, due in 14 days, escalated to a document controller). The
+  dialog offers the person making the move first when they are a document author and not barred, else the owner (`default_to`,
+  core 1.39). A document just made, or a revision a periodic review asks for (no one's move), goes to its owner.
   Only its owner, whoever has written it and a document controller edit a draft (`edit_by`, contract 1.32); anyone else is
   refused in words and can comment instead. The owner starts as whoever makes the document (the form's default), so its
   author can discard a draft never released, or is told why not. **Revise** is the owner's or a document controller's, and
