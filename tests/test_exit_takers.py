@@ -111,3 +111,14 @@ def test_work_given_to_one_named_person_whose_exits_list_no_group_is_theirs_alon
     wait = Step(id="w", title="Wait", kind="wait", exits=["estimated"], workflow="yard-job")
     wait._resolve = hub.work_takers
     assert wait.takers == []
+
+
+def test_takers_keep_the_order_the_organization_wrote_them_and_the_first_is_the_role_of_the_work(tmp_path, monkeypatch):
+    def written(doc):
+        doc["access"]["schemes"]["yardwork"]["move"] = ["online-desk", "dock-office"]
+        doc["access"]["workflows"]["yard-job"]["exits"] = {"go-ahead": ["yard-lead", "shipwright"], "drop": ["dock-office", "shipwright"]}
+    hub, _ = a_yard(tmp_path, monkeypatch, written)
+    step = hub.workflow("yard-job")[0].step("agree")
+    assert hub.exit_groups("yard-job", "go-ahead") == ["yard-lead", "shipwright"]   # not sorted
+    assert hub.work_takers(step) == ["yard-lead", "shipwright", "dock-office"] and step.role == "yard-lead"
+    assert hub.move_groups("Job") == ["online-desk", "dock-office"]

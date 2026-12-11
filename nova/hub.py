@@ -3664,11 +3664,22 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             for obj, _, sub in self.authz.read(relation=SCHEME_RELATIONS["move"]):
                 if obj.startswith("scheme:") and _group_of(sub):
                     movers.setdefault(obj[7:], []).append(_group_of(sub))
-            self._defs[key] = ({k: sorted(v) for k, v in exits.items()}, {k: sorted(v) for k, v in movers.items()})
+            written = self.access_in_force() if getattr(self, "pack", None) else {}   # the order the organization wrote them in
+
+            def in_order(found, wrote):
+                order = list(wrote or [])
+                return sorted(found, key=lambda g: (order.index(g) if g in order else len(order), g))
+            flows = written.get("workflows") or {}
+            schemes = written.get("schemes") or {}
+            self._defs[key] = (
+                {k: in_order(v, ((flows.get(k.split("/", 1)[0]) or {}).get("exits") or {}).get(k.split("/", 1)[1]))
+                 for k, v in exits.items()},
+                {k: in_order(v, (schemes.get(k) or {}).get("move")) for k, v in movers.items()})
         return self._defs[key]
 
     def exit_groups(self, wid: str, edge: str) -> list[str]:
-        """The groups an exit lists as taking it (``access``), in order; empty when it lists none of its own."""
+        """The groups an exit lists as taking it (``access``), in the order the organization wrote them; empty when it lists
+        none of its own."""
         return list(self._taker_lists()[0].get(f"{wid}/{edge}", []))
 
     def move_groups(self, rtype: str | None) -> list[str]:

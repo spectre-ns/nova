@@ -398,6 +398,8 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
             "openteams-sbir-proposal": {"draft", "review", "released", "retiring", "superseded", "discarded"}}
     for wid in ("openteams-sbir-batch", "openteams-sbir-proposal"):
         wf = workflows.parse(m.workflow_sources[wid])
+        for st in wf.steps:
+            st._resolve = m.step_takers   # who takes each step's work: the overlay's access lists (a step names no role)
         assert web_access.work_problems(wf, frozenset({"sbir-analyst"}), pack, frozenset(life[wid])) == [], wid
         # a step that reads a stranger's words is outside work whoever holds the role: an agent that is not a web agent is barred
         assert web_access.has_outside_work(wf, frozenset({"sbir-analyst"}), pack)
@@ -436,12 +438,17 @@ def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     assert "sbir-lead" in members[overlay["organization"]["sbir"]["lead"]]["groups"]
 
 
-def test_the_overlay_names_its_roles_and_types_in_the_organization_s_own_words():
+def test_the_overlay_names_its_groups_and_types_in_the_organization_s_own_words():
+    """The groups are the overlay's own, so their names and descriptions are written where they are defined (``groups``);
+    nothing is set on a module's group (``role_words`` is gone), and the overlay sets no words on a module's type."""
     pack = packmod.load(str(OVERLAY), run_code=False)
-    names = {r["id"]: r["name"] for r in pack.roles if r["id"].startswith("sbir-")}
-    assert names == {"sbir-lead": "SBIR lead", "sbir-manager": "SBIR manager",
-                     "sbir-sme": "SBIR subject-matter expert", "sbir-analyst": "SBIR analyst"}
-    assert pack.role_words == {} and pack.type_words == {}   # its own, not a module's words set without replacing them
+    own = {r["id"]: r for r in pack.roles if r["id"].startswith("sbir-")}
+    assert {k: v["name"] for k, v in own.items()} == {
+        "sbir-lead": "SBIR lead", "sbir-manager": "SBIR manager", "sbir-sme": "SBIR subject-matter expert",
+        "sbir-analyst": "SBIR analyst"}
+    assert all(v.get("description") for v in own.values())
+    assert not hasattr(pack, "role_words") and pack.type_words == {}   # its own, not a module's words set without replacing them
+    assert not [g for m in pack.modules for g in m.roles if g["id"].startswith("sbir-")]   # none of them is a module's
 
 
 # --------------------------------------------------------------------------------------------- the overlay installs
