@@ -2956,7 +2956,7 @@ def test_the_lead_s_step_says_in_a_line_where_the_draft_is_and_shows_none_of_its
     run = run_of(firm, ref, "openteams-sbir-batch")
     page = call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]
     box = re.search(r"<b>What this step reads</b>.*?</details>", page, re.S).group(0)
-    assert "The analyst agent&#x27;s review is in this batch&#x27;s Word document, under a note that no person has checked it." in box
+    assert "The draft review is in this batch&#x27;s Word document, under a note that says who drafted it and whether a person has checked it." in box
     assert run["ctx"]["review"]["title"] not in box and "worth a proposal" not in box
     decide(firm, "priya", ref, "openteams-sbir-batch", "look", "keep")
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
