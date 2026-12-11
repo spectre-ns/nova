@@ -96,8 +96,8 @@ def test_every_size_corner_and_breakpoint_comes_from_the_tokens():
     out = assets.on_tokens(".a{font-size:13px;border-radius:8px}.lc-node text{font-size:11px}"
                            "@media (max-width:700px){.b{font:600 9px/14px x;border-radius:2px}}@media (min-width:700px){.c{}}")
     assert "font-size:var(--fs-2);border-radius:var(--radius-md)" in out and ".lc-node text{font-size:11px}" in out
-    assert "@media (max-width:900px){.b{font:600 var(--fs-1)/14px x;border-radius:var(--radius-xs)}}" in out
-    assert "@media (min-width:641px)" in out
+    assert "@media (max-width:640px){.b{font:600 var(--fs-1)/14px x;border-radius:var(--radius-xs)}}" in out
+    assert "@media (min-width:901px)" in out
 
 
 def test_the_sidebar_is_icons_in_the_middle_and_the_navigator_starts_folded_below_1366():
@@ -141,7 +141,7 @@ def test_the_page_draws_a_search_icon_the_rail_names_and_the_navigators_button(n
     page = call(srv, "GET", "/", sam)[1]
     assert 'class="search-icon"' in page and 'aria-label="Search records or open a key"' in page
     links = re.findall(r'<a class="nav[^"]*" href="[^"]*"[^>]*>', page)
-    assert links and all(" title=" in a for a in links)       # the rail has no words: each link says its name by its title
+    assert links and page.count('<span class="nav-t">') >= len(links)   # the rail has no words on screen: each link keeps its name in a span
     doc = hub.records.search("Document", limit=None)[0]
     two = call(srv, "GET", f"/records/Document/{doc['id']}", sam)[1]
     assert re.search(r'<button type="button" class="pane-toggle" data-col="nav"[^>]*>.*?<span class="pane-name" aria-hidden="true">'
@@ -177,12 +177,13 @@ def test_a_reason_that_starts_with_a_fields_label_is_tied_to_that_field():
         assert word in js, word
 
 
-def test_the_mention_list_is_a_combobox_that_says_whether_it_is_open():
+def test_the_mention_box_stays_a_text_box_that_says_whether_its_list_is_open():
     js = assets.JS
     box = js[js.index("function atPicker("):js.index("function atPickerCE(")]
-    for word in ('area.setAttribute("role", "combobox")', 'area.setAttribute("aria-autocomplete", "list")',
-                 'area.setAttribute("aria-controls", id)', 'area.setAttribute("aria-expanded", "true")',
-                 'area.setAttribute("aria-expanded", "false")'):
+    assert '"role", "combobox"' not in box and "role=combobox" not in box        # a textarea is not a combobox
+    for word in ('area.setAttribute("aria-autocomplete", "list")', 'area.setAttribute("aria-controls", id)',
+                 'area.setAttribute("aria-expanded", "true")', 'area.setAttribute("aria-expanded", "false")',
+                 'area.setAttribute("aria-activedescendant"'):
         assert word in box, word
     assert 'removeAttribute("aria-controls")' not in box          # the box controls its list when the list is shut too
 
@@ -210,3 +211,119 @@ def test_a_types_page_opens_on_what_it_keeps_and_who_decides_with_its_json_folde
     assert fold and page.index("What it keeps") < fold.start() and "<details class=\"section\" open" not in page
     # the type's own page proposes changes in the form
     assert 'href="/define/types/Document/edit">Propose a change' in page
+
+
+def _rule(css: str, selector: str) -> str:
+    return next(body for sel, body in _rules(css) if sel == selector)
+
+
+def test_a_stacked_cell_keeps_everything_in_it_beside_its_label():
+    """"Title <span>v3</span>" is one block with its label floating in the padding; a cell is not a grid whose children each
+    become a row, and a heading cell in a body row is labelled the same way."""
+    narrow = assets.NARROW_CSS
+    cell = "main table.stacked:not(.kv) td,main table.stacked:not(.kv) th"
+    body = _rule(narrow, cell)
+    assert "display:flow-root" in body and "grid" not in body
+    assert "grid-template-columns" not in narrow.split("table.stacked", 1)[1].split(".board{")[0]
+    label = _rule(narrow, "main table.stacked:not(.kv) td::before,main table.stacked:not(.kv) th::before")
+    assert "content:attr(data-label)" in label and "float:left" in label and "width:6rem" in label
+    # the label takes no room of its own: it sits in the cell's left padding, so what follows it flows in one column
+    assert "padding:4px 8px 4px calc(6rem + 16px)" in body and "margin:0 8px 0 calc(-6rem - 8px)" in label
+    # a body row's heading cell gets its column name from the script, like the others
+    assert 'c.tagName === "TH" ? "rowheader" : "cell"' in assets.NARROW_JS and "i && !c.hasAttribute" in assets.NARROW_JS
+    # the header row stays hidden: its rule is as specific as the one that makes rows blocks
+    assert "main table.stacked:not(.kv) tr.stack-head{display:none}" in narrow
+
+
+def test_rail_links_that_share_an_icon_carry_different_monograms_and_every_link_has_a_flyout():
+    mark = lambda icon, label: f"\x00{icon}\x00{label}\x00"
+    html = "".join(mark("records", l) for l in ("Documents", "Decisions", "Deviations", "All records")) + \
+        mark("view", "Open work") + mark("view", "Open &amp; late") + mark("inbox", "Your work")
+    out = App._monograms(html)
+    shown = re.findall(r'<span class="mono" aria-hidden="true">([^<]+)</span>', out)
+    assert len(shown) == 6 and "\x00" not in out                      # the link that keeps its own icon gets none
+    assert len(set(shown[:4])) == 4 and len(set(shown[4:])) == 2, shown
+    assert all(1 <= len(m) <= 2 for m in shown) and "A" in shown       # one or two letters
+    rail = assets.NARROW_CSS
+    assert "html.side-icons .side a.nav .nav-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)" in rail  # read, not shown
+    flyout = next(sel for sel, _ in _rules(rail) if ":hover .nav-t" in sel)
+    assert ":focus-visible .nav-t" in flyout                              # keyboard focus shows it as hover does
+    assert ".side .mono{display:none}" in rail and "html.side-icons .side .mono{display:block" in rail
+
+
+def test_the_law_line_is_at_the_foot_of_the_page_when_the_sidebar_is_a_rail():
+    narrow = assets.NARROW_CSS
+    assert "html.side-icons .main-legal,html.side-hidden .main-legal{display:block}" in narrow
+    assert re.search(r"\.main-legal\{display:none;", narrow)
+    src = open(assets.__file__.replace("assets.py", "server.py"), encoding="utf-8").read()
+    assert '<p class="legal main-legal">' in src and "{page}{foot}</main>" in src
+
+
+def test_a_width_query_never_applies_more_widely_than_it_was_written():
+    snap = assets.on_tokens
+    assert snap("@media (max-width:700px){.a{}}") == "@media (max-width:640px){.a{}}"
+    assert snap("@media (max-width:767px){.a{}}") == "@media (max-width:640px){.a{}}"
+    assert snap("@media (max-width:760px){.a{}}") == "@media (max-width:640px){.a{}}"
+    assert snap("@media (max-width:1000px){.a{}}") == "@media (max-width:900px){.a{}}"
+    assert snap("@media (max-width:900px){.a{}}") == "@media (max-width:900px){.a{}}"       # on a breakpoint: kept
+    assert snap("@media (min-width:700px){.a{}}") == "@media (min-width:901px){.a{}}"       # min goes up
+    assert snap("@media (min-width:641px){.a{}}") == "@media (min-width:641px){.a{}}"
+    assert snap("@media (max-width:300px){.a{}}") == "@media (max-width:300px){.a{}}"       # under the first: as written
+    from nova.web import office_pages
+    assert "@media (max-width:640px){body.embed" in office_pages.EDITOR_CSS and "760" not in office_pages.EDITOR_CSS
+
+
+def test_the_live_editors_status_is_never_hidden():
+    hidden = [sel for sel, body in _rules(CSS) if ".live-status" in sel and re.search(r"display:\s*none", body)]
+    assert hidden == []
+    assert 'class: "live-status", role: "status"' in assets.JS
+
+
+def test_a_state_you_have_not_reached_and_a_quiet_route_do_not_look_like_the_ones_that_count():
+    dim = _rule(CSS, ".lc-edge.dim")
+    assert "stroke-dasharray" in dim and "stroke:var(--subtle)" in dim
+    unseen = _rule(CSS, ".lc-moves .wf-state:not(.visited)>.wf-state-head .loz")
+    assert "border:1px dashed var(--border-bold)" in unseen and "background:transparent" in unseen and "color:var(--subtle)" in unseen
+    for name, t in (("light", LIGHT), ("dark", DARK)):
+        assert _ratio(t["subtle"], t["surface"]) >= 4.5, name
+        assert _ratio(t["subtle"], t["bg"]) >= 3.0 and _ratio(t["border-bold"], t["surface"]) >= 3.0, name
+
+
+def test_a_refusal_marks_a_field_of_its_own_form_and_the_mark_goes_when_the_field_changes():
+    js = assets.NARROW_JS
+    assert 'document.querySelectorAll("main form label, dialog form label")' not in js     # not every form on the page
+    assert 'li.closest("form")' in js and "compareDocumentPosition" in js and "for (const form of candidates(li))" in js
+    assert 'c.removeAttribute("aria-invalid")' in js and 'c.addEventListener("input", clear, { once: true })' in js
+    assert 'c.addEventListener("change", clear, { once: true })' in js and "if (li.dataset.tied) return;" in js
+
+
+def test_a_table_is_marked_stacked_only_when_it_is_and_rows_added_later_get_their_labels():
+    js = assets.NARROW_JS
+    body = js[js.index("function stack(t) {"):js.index("let forms")]
+    assert body.index('t.dataset.stack = "1"') > body.index("if (rows.length < 2) return;")     # marked after the checks
+    assert "if (t.dataset.stack) return;" not in js                   # a stacked table is read again each time the page changes
+    assert "if (i && !c.hasAttribute(\"data-label\"))" in body       # a row added later gets its column's name
+    assert 'new MutationObserver(later).observe(document.body, { childList: true, subtree: true })' in js
+
+
+def test_each_move_dialog_names_its_note_apart_so_two_on_a_page_never_share_an_id(notes):  # noqa: F811
+    hub, srv = notes
+    app = App(hub, dev=False)
+    need = [{"key": "wf/sign", "title": "Sign it", "workflow": "A workflow", "role": "document-controller",
+             "people": [{"id": "priya", "name": "Priya"}], "barred": []}]
+    one = app._assign_selects(need, {}, here="wf", uid="run-1-review-approve")
+    two = app._assign_selects(need, {}, here="wf", uid="run-1-review-reject")
+    ids = lambda h: re.findall(r'id="(assign-help-[^"]+)"', h)
+    assert len(ids(one)) == len(ids(two)) == 1 and ids(one) != ids(two)
+    assert re.search(r'aria-describedby="%s"' % ids(one)[0], one) and re.search(r'aria-describedby="%s"' % ids(two)[0], two)
+    src = open(assets.__file__.replace("assets.py", "records_pages.py"), encoding="utf-8").read()
+    assert "_assign_selects(m.get(\"assign\") or [], form or {}, uid=" in src      # a record's move dialog names its own
+
+
+def test_the_prose_headings_keep_their_order_the_auth_mark_its_corners_and_the_mention_avatar_room_for_its_initials():
+    assert re.search(r"\.prose h3\{font-size:var\(--fs-3\);font-weight:700\}", CSS)
+    h4, h5 = _rule(CSS, ".prose h4"), _rule(CSS, ".prose h5")
+    assert "font-size:var(--fs-2);font-weight:700" in h4 and "font-size:var(--fs-2);font-weight:500" in h5 and "color:var(--subtle)" in h5
+    assert "border-radius:var(--radius-md)" in _rule(CSS, ".auth-mark") and "pill" not in _rule(CSS, ".auth-mark")
+    av = _rule(CSS, ".at .av")
+    assert "font-size:var(--fs-1)" in av and "width:24px" in av and "height:24px" in av        # 12 px initials in a 24 px avatar
