@@ -64,15 +64,17 @@ def requiring(src: str, dest: str, requires=None) -> str:
 
 
 # The organizations whose access is held to a table: name -> (overlay directory from the repository's root, the modules it is
-# made to require, or None to leave what its pack.json says). The workshop also runs with document control.
+# made to require, or None to leave what its pack.json says, and where its modules are, from the root, if not modules/).
+# The workshop also runs with document control.
 CASES = {
-    "openteams": ("overlays/openteams", None),
-    "workshop": ("tests/packs/workshop", ()),
-    "workshop-dms": ("tests/packs/workshop", ("dms",)),
-    "office": ("tests/packs/office", None),
-    "neutral": ("tests/packs/neutral", None),
-    "flows": ("tests/packs/flows", None),
-    "sailing-school": ("tests/packs/sailing-school", None),
+    "openteams": ("overlays/openteams", None, "modules"),
+    "workshop": ("tests/packs/workshop", (), "modules"),
+    "workshop-dms": ("tests/packs/workshop", ("dms",), "modules"),
+    "office": ("tests/packs/office", None, "modules"),
+    "neutral": ("tests/packs/neutral", None, "modules"),
+    "flows": ("tests/packs/flows", None, "modules"),
+    "sailing-school": ("tests/packs/sailing-school", None, "modules"),
+    "thin-root": ("tests/packs/thin-root", None, "tests/packs/thin-modules"),
 }
 
 
@@ -81,9 +83,9 @@ def case_matrix(root, name: str, tmp) -> dict[str, list[str]]:
     from pathlib import Path
 
     from nova import pack as packmod
-    overlay, requires = CASES[name]
+    overlay, requires, modules = CASES[name]
     old = packmod.MODULES_DIR
-    packmod.MODULES_DIR = Path(root) / "modules"
+    packmod.MODULES_DIR = Path(root) / modules
     try:
         return matrix(build(requiring(str(Path(root) / overlay), str(tmp), requires)))
     finally:
