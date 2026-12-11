@@ -6,7 +6,7 @@ Nova is built in layers. Each one is written on the ones before it:
 core         nova/               record types Record and Page, workflows, the track, change control; knows no trade
 modules      modules/<id>/       a domain or a capability, such as dms (documents)
 connectors   connectors/<id>/    what comes from outside Nova (a mail server, a chat), attached by an overlay
-base         base/               the base organization: settings, roles, views and skills every organization starts from
+base         base/               the base organization: settings, views and skills every organization starts from
 overlay      <your repository>/  one client's organization: its name, people, agents, settings and its choice of modules
 ```
 
@@ -23,7 +23,7 @@ here are examples. A real overlay lives in its client's own repository.
 ## An overlay
 
 ```
-pack.json          the organization: base, requires, settings, subjects, roles, access classes and grants, members, calendar
+pack.json          the organization: base, requires, settings, subjects, groups, schemes, members, access, calendar
 types/*.json       its own record types (a kind of a module's type), or a module's type replaced by id
 workflows/*.json   its own workflows, or a module's replaced by id (the organization changes them through change control)
 skills/*.json      what its agents know how to do, or a module's skill replaced by id
@@ -72,7 +72,7 @@ File names are the id and `.json`: `pack.json` (an overlay), `module.json`, `con
 | `[[subjects]]`, `[[field]]`, `[[state]]`, `[[edge]]` | a key holding a list of objects: `"subjects": [{...}, {...}]` |
 | `[[state.work]]`, `[[edge.do]]` | a `"work"` list in the state object, a `"do"` list in the edge object |
 | `[lifecycle]` with `[[lifecycle.transition]]` | `"lifecycle": {"transition": [...]}` |
-| `[grants.analyst]` | `"grants": {"analyst": {...}}` |
+| `[access.workflows.dms-package]` | `"access": {"workflows": {"dms-package": {...}}}` |
 | an inline table `{ x = 1 }`, a dotted key `a.b = 1` | an object, a nested object |
 
 The examples in this page are JSON, and a fragment (a `"state"` list without the rest of its workflow) is shown as the
@@ -147,15 +147,15 @@ What an overlay says:
 - **`"requires": [...]`**: the modules it runs, each by id and least version (`"dms>=24"`). They install
   first, in dependency order, and are not removed while the organization runs. An overlay does not carry a module's content
   itself; it requires the module.
-- **Settings and people**: `organization`, `subjects` (one or more, or none), roles, access classes, grants, members and agents, the calendar.
+- **Settings and people**: `organization`, `subjects` (one or more, or none), groups, schemes, members and agents, the lists of groups in `access`, the calendar.
 - **Settings of its own** (core 1.31): `settings` is a list of groups, each a table the overlay keeps in `organization`
   (`organization.sbir`) with a `key`, a `label`, a `description` and its `fields`: each a `name`, a `label`, a `kind` (`text`,
   `number` with `min` and `max`, `yes_no`, `words`, `person`, `url` (an https address, checked when it is proposed) or
   `choice` with its `choices`), a `help` and `required`. Settings
   shows the group on a page of its own and proposes a change to its fields, which a second policy owner approves
   (`Hub.propose_setting`); a key of the table that no field names stays as the overlay writes it, and what was approved stays on
-  top of the overlay's table (`organization_local`). A role may say `"people_only": true`: an agent or a service is refused it.
-- **Words for a module**: `types.<TypeId>`, `role_words.<role id>` (below).
+  top of the overlay's table (`organization_local`). A group may say `"people_only": true`: an agent or a service is refused it.
+- **Words for a module**: `types.<TypeId>` (below).
 - **Leaving out of a module**: `leave_out` names workflows (and the types and views that exist only for them) of the modules it
   uses that this organization never installs (below).
 - **Connectors**: `"connectors": ["mailbox"]`, or `"connectors": {"mailbox": {...}}` with the connector's settings (below).
@@ -190,30 +190,39 @@ What an overlay says:
       "search_hint": "name or client number"
     }
   ],
-  "roles": [
+  "groups": [
+    {
+      "id": "director",
+      "name": "Directors",
+      "description": "Own the firm's procedures and approve changes to them."
+    },
     {
       "id": "analyst",
-      "name": "Brief analyst"
+      "name": "Brief analysts"
+    },
+    {
+      "id": "author",
+      "name": "Document authors"
+    },
+    {
+      "id": "controller",
+      "name": "Document controllers",
+      "people_only": true
     }
   ],
-  "data_classes": [
+  "schemes": [
     {
-      "remark": "Permissions are per access class, never per record type.",
+      "remark": "A scheme is a name for one set of five lists. A type names its scheme (types/Brief.json: \"scheme\": \"briefs\"); dms declares documents and document-spaces.",
       "id": "briefs",
       "name": "Client briefs",
-      "record_types": ["Brief"]
+      "restricted": true
     }
   ],
-  "grants": {
-    "analyst": {
-      "read": ["profile", "briefs"]
-    }
-  },
   "members": [
     {
       "id": "lee",
       "name": "Lee Marsh",
-      "roles": ["director"],
+      "groups": ["director", "controller"],
       "owner": true
     },
     {
@@ -221,14 +230,51 @@ What an overlay says:
       "kind": "agent",
       "name": "Brief agent",
       "sponsor": "lee",
-      "roles": ["analyst"],
+      "groups": ["analyst"],
       "profile": {
         "model": "litellm/firm-local",
         "max_risk": "medium",
         "skills": ["client-brief"]
       }
+    },
+    {
+      "id": "sam",
+      "name": "Sam Okafor",
+      "groups": ["analyst", "author"]
     }
-  ]
+  ],
+  "access": {
+    "schemes": {
+      "briefs": {
+        "view": ["analyst", "director"],
+        "create": ["analyst"],
+        "edit": ["analyst"],
+        "delete": ["director"],
+        "move": ["analyst", "director"]
+      },
+      "documents": {
+        "view": ["everyone"],
+        "create": ["author", "controller"],
+        "edit": ["author", "controller"],
+        "delete": ["controller"],
+        "move": ["author", "controller"]
+      }
+    },
+    "workflows": {
+      "dms-package": {
+        "start": ["author"],
+        "exits": {
+          "approve": ["controller"],
+          "return": ["controller"]
+        }
+      }
+    },
+    "organization": {
+      "policy_owner": ["director"],
+      "member_admin": ["director"],
+      "break_glass": []
+    }
+  }
 }
 ```
 
@@ -236,7 +282,7 @@ What the lines say:
 
 - `requires` gives least versions; `"dms"` alone means any.
 - `"connectors": ["mailbox"]` (not in this one) attaches a connector.
-- `escalation_role` is who gets items no one else can take.
+- `escalation_role` is the group that gets items no one else can take. It is not the people who already hold the work: escalating to them would reach no one new.
 - A subject's `type` is the record type, the overlay's own (`types/Client.json` here) or a module's; a run's `record` points at one. `path` is its web
   pages: `/clients`, `/clients/<id>`, and its parts under it. `icon` is its mark in the sidebar: `people`, `records`,
   `list`, `board`, `team` or `module`. `registered_event` is emitted when someone registers one (a workflow can listen
@@ -252,14 +298,13 @@ What the lines say:
   work is about, so an organization with no subjects cannot have one yet. A hub that pinned a subject and is upgraded to files
   that name none is shown the change like any other: until it is reviewed and upgraded to, the subject it was put into force
   with stays.
-- An access class's `"restricted": false` is only for data anyone may see (opening hours). Giving an agent or service a role
-  that reaches a restricted class waits for a second policy owner.
-- A grant may carry `"write": [...]`, `"policy_owner": true` (approves workflow changes) and `"member_admin": true` (manages
-  members), as well as `read`.
+- A scheme's `"restricted": false` is only for data anyone may see (opening hours). Putting an agent or a service in a
+  group that may view a restricted scheme waits for a second policy owner.
 - A member that is an agent needs a `sponsor`: an active person.
+- Who may do what is in `groups`, `schemes`, `members[].groups` and `access`, and nowhere else. The next section says how.
 
-A key the overlay says replaces the base's whole (`roles`, `members`...), except `organization`, which is said a key at a
-time, and `types.X` and `role_words.X`, which are said a type or a role at a time. `leave_out` is said a list at a time, and what
+A key the overlay says replaces the base's whole (`groups`, `members`...), except `organization`, which is said a key at a
+time, and `types.X`, which is said a type at a time. `leave_out` is said a list at a time, and what
 the organization changes of it in the browser is kept apart from it ("Not used here", below).
 
 A module or overlay names an event it declares (an `events` list of objects with an `id`, a `label` and the `fields` it carries). The
@@ -272,6 +317,61 @@ later change of the default moves no agent. `"model": "standin"` answers from th
 that brings the skill, with no model. `vision_model` names the model a picture is shown to, and `reading_model` the one
 a picture is read with first ([workflows.md](workflows.md#context-what-work-reads)).
 
+### Groups, schemes and access
+
+Who may do what is written as **lists of groups**, and nowhere else. The example above holds all of it.
+
+- **Groups.** The overlay names its groups (`groups`: an `id`, a `name`, a `description`) and says who is in each
+  (`members[].groups`). A group may say `"people_only": true`: an agent or a service is refused it. `everyone` is every person
+  in the organization (never an agent); it is named in a list, never defined, and it may not be given any of the
+  organization's own powers. A module names no groups, because groups are the organization's own choice. Nova's group
+  record (`Group`) shows a group's members and its history, and people join a group on the people page.
+- **Schemes.** A scheme is a name for one set of five lists, each a list of group ids: **View, Create, Edit, Delete and Move**.
+  Move is moving a record between its states. Delete is moving it into a state that is gone (no record is ever erased). View
+  is also allowed to anyone who may create, edit, delete or move. A scheme is declared as `{"id", "name", "description",
+  "restricted"?}`, by a module or by the overlay, and its lists are in the overlay's `access.schemes.<id>`. A record type names
+  its scheme (`"scheme": "documents"` in its file), and a kind of it uses its parent's scheme unless it names its own; a field
+  may name a scheme too, and then only that scheme's View and Edit lists apply to the field. A step's `context` of
+  `record:<scheme>` and a restriction's classes name schemes the same way. A module declares the schemes its types need and
+  leaves their lists to the overlay.
+- **Workflows.** A workflow's **Start** list says who may start it by hand, and each **exit** (an edge out of a state) may have
+  a list of its own: `access.workflows.<workflow id>.start` and `.exits.<edge id>`. An exit with no list of its own uses the
+  Move list of the type the workflow is about. The lists are kept in the overlay's `access`, not on the edge, so an overlay can
+  set them for a module's workflow it cannot change.
+- **The organization.** `access.organization` holds three lists: `policy_owner` (who approves a change to how the
+  organization works, a second one for each), `member_admin` (who changes who is in which group) and `break_glass` (who
+  may open what a restriction keeps from them, giving a reason, on the track). The owner member always holds the first two. `everyone` may
+  not be named here.
+- **Who can be picked for a task.** The people (and, where the work allows, agents) in the groups that may take the exits
+  out of the task's state. The pick list, the inbox and the refusal ("it needs the Document controllers") all read
+  those lists, so they never disagree.
+- **Extra limits stay.** A record's own rules still apply on top of the groups: its keeper and earlier authors (`edit_by`),
+  `not_by` (whoever wrote a revision cannot approve it), `only_by`, `change_by`, the groups a signature names, the privacy of a
+  document space, restrictions and break glass, and the rules for agents (an agent that reads words from outside writes
+  drafts only; a `people_only` group is never an agent's). A list can give an action to a group; these can take it away from
+  one person. Wherever one of them says `roles` (`only_by`, `change_by`, `edit_by`, `change_kind_by`, a signature, a view,
+  a scope's `override` and `roles`), it names groups, by the group's id.
+- **Changing it.** A change to a scheme's lists, a workflow's lists or the organization's lists is proposed and approved
+  by a second policy owner, as every change to how the organization works is. A change to who is in a group is made by a
+  member admin; putting someone into a group on the policy owner or member admin list still waits for a second
+  policy owner, and so does putting an agent or a service into a group on a restricted scheme's lists. Types' and workflows' own Access tabs, and the groups, propose these; they do not
+  change them on the spot.
+- **Reading it.** Each type's page has an Access tab (its scheme's five lists), each workflow's page has one (Start and each
+  exit), the people page shows each person's groups, and `/settings/access` shows who may do what, by person and by group.
+- **Warnings.** An action nobody may take (a Delete list that names no group, a workflow nobody may start, an exit nobody
+  may take) is warned about in plain words (`warning: access: ...` when Nova starts, and with a workflow's change when it is proposed). The organization still runs.
+  A group or a scheme that `access` names and nothing defines is refused, with the nearest id offered.
+
+(`Hub.allowed(member, action, target)` in `nova/hub.py` is the one checker: `("type", rtype)` for view, create, edit, delete and
+move, `("workflow", id)` for start, `("exit", workflow, edge)` and `("org",)` for the organization's powers. `may_read`,
+`may_write`, `may_create` and `require_writer` ask it.)
+
+**An older overlay.** One that still says `roles`, `data_classes`, `grants` (with `read`, `write`, `policy_owner`,
+`member_admin`), `members[].roles`, a type's `data_class`, a workflow's `starters` or a step's `role` is read as these
+lists for this release: a role is a group of the same id, a data class a scheme of the same id (its readers and writers
+become the View, and the Create, Edit, Move and Delete, lists), and `starters` the Start list. Write it again in the new
+keys; the old ones are going.
+
 ### Modules an overlay requires
 
 Each module comes as it would from `nova module install`, including what it adds to types, views and workflows another
@@ -282,7 +382,7 @@ definition, a module's own types, workflows and views cannot use a field or widg
 adds; install such a module afterwards with `nova module install`.
 
 A module may itself `requires` other modules (`"requires": ["dms>=15"]`), and its types may extend only the core's, its
-own, and those of the modules it requires. A role or code id a module brings that already exists refuses the module, and
+own, and those of the modules it requires. A group, scheme or code id a module brings that already exists refuses the module, and
 the organization stays unchanged.
 
 **A module that stops running.** An installed module's definitions stay in force when the server cannot run its code: the
@@ -294,10 +394,9 @@ the record pages of that module's kinds, with a link to put it right for a polic
 **Removing a module** takes two policy owners, as every retirement does: one asks (`nova module remove`, or "Ask to remove
 the module" on its page, with a reason), another approves it. It is refused while another module or the organization
 requires it, or work of its is under way (the refusal names the work). Removing it retires its workflows, views and
-types, takes out what it added to other definitions and takes back the access it gave; its records stay readable, with
-their history and signatures, and cannot be changed. **People keep their roles:** a removed module's roles are hidden and
-give nothing, and installing the module again shows them again and gives back any an earlier Nova took away
-(customizing.md, "Change what is already installed").
+types, takes out what it added to other definitions and takes back the access its schemes gave; its records stay readable, with
+their history and signatures, and cannot be changed. **People keep their groups:** a removed module's schemes are hidden and
+list nothing, and installing the module again shows them again (customizing.md, "Change what is already installed").
 
 A module may add to a type another module it requires brings: fields in `extends/types/<Type>.json`, and what a type
 says about itself as a whole when the type leaves it unset: under `also` a module may add `active`, `date`, `workflow`, `lifecycle`, `flag`, `flag_tones`, `number`, `unique` or
@@ -411,31 +510,6 @@ like the rest of the overlay. Refused in words: a type no module gives a number 
 and a pattern that is not one. The core refuses the rest when the type goes in (a pattern naming `{year}` for a series
 with no date field). Say it before the first record: records keep the number they were given, and a new pattern starts a
 series of its own, from 1.
-
-### An organization's words for a module's role (`role_words.<role id>`)
-
-A module's roles have names a module chooses; the organization that builds on it says its own, in its overlay's `pack.json`, without
-replacing the role:
-
-```json
-{
-  "role_words": {
-    "document-controller": {
-      "name": "Policy lead",
-      "description": "Keeps the company's policies and sees that each is read."
-    }
-  }
-}
-```
-
-Only `name` (one line) and `description` may be said. The role's id and what it is granted stay the module's: a grant is
-the module's own, and the organization gives the role to people. The words are pinned with the rest of the overlay
-(`nova overlay review`, then `nova overlay upgrade` by a second policy owner): a hub that already has the role gets its new
-name then (`role.words_set` on the track, with what it was), and a module upgrade that brings a new role names it
-with the words at once. Refused in words: a role no module (or connector) the organization builds on brings (a near id is
-offered), a role the overlay defines itself in `roles` (change it there), and a word other than those two. The key
-is `role_words` and not a `roles` object because `roles` is already the list of the roles the overlay defines itself: an overlay with roles of its own
-(the openteams one has some) could not say both.
 
 ### Leaving out what a module brings (`leave_out`)
 
@@ -600,7 +674,7 @@ reason; their records' other fields are still shown.
 **Letting an agent read files (`"files": true`).** An entry may say `"files": true`. The agents it lists, on a model it
 lists, are then given files as an agent on the premises is: their bytes, their words in a step's `file:` entry or a
 mention, and the fields filled from them. What those files say then goes to the provider. It is still only the files
-the agent may read by every other rule (grants, reach, directives, restrictions), and a step's pictures still go only to
+the agent may read by every other rule (its groups' schemes, reach, directives, restrictions), and a step's pictures still go only to
 a vision model on the premises. Leave `files` out and nothing changes: no file. The overlay says it (a reviewed
 upgrade), or a second policy owner approves a listing that gives files, proposed under Settings; approving a profile
 lists a model, never files. An agent moved to a model the entry
@@ -656,8 +730,8 @@ the premises, the pages no longer say "Data stays in Canada":
 
 A client hears it on the portal through its privacy text and an upload's `notice` ([portal.md](portal.md)).
 
-**Design the access classes first.** They decide what each agent can ever see. Give every agent the narrowest grants
-that let it do its job. A scheduling agent needs demographics and appointments, nothing else.
+**Design the schemes first.** They decide what each agent can ever see. Put every agent only in the groups whose lists
+let it do its job. A scheduling agent needs demographics and appointments, nothing else.
 
 ## Record types
 
@@ -788,11 +862,11 @@ A type says who may do it:
 
 ```json
 {
-  "change_kind_by": { "fields": ["keeper"], "roles": ["document-controller"] }
+  "change_kind_by": { "fields": ["keeper"], "roles": ["controller"] }
 }
 ```
 
-`fields` are member fields of the record of one value (whoever they name, as the record stands); `roles` are role ids; at
+`fields` are member fields of the record of one value (whoever they name, as the record stands); `roles` are group ids; at
 least one. A type under another inherits it. A type that says nothing leaves it to whoever may write both kinds. Whoever
 may, a change is refused, in words, while any work is under way on the record (a run that has not finished, whatever step it
 waits at: finish or stop the work first; what is under way goes with the record when it is allowed) and between kinds whose
@@ -942,7 +1016,7 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   "id": "Party",
   "abstract": true,
   "extends": "Subject",
-  "data_class": "contacts",
+  "scheme": "contacts",
   "key": "PTY",
   "base": {
     "name": "name"
@@ -984,7 +1058,7 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   and screens are added to the parent's (a screen of the same id replaces the parent's; a parent's screen it keeps
   gets a last tab, named by its label, of the fields it adds, so its own fields are on every form). Its id, label,
   plural, slug and `abstract` are its own.
-- **It never changes what is its parent's.** Its access class, `base`, lifecycle, `number`, `reverses`,
+- **It may change its scheme, and nothing else of its parent's.** A kind names its own `scheme` when its records are read by other lists (a change of kind then changes who reads the record). Its `base`, lifecycle, `number`, `reverses`,
   `covers`, `package`, `period`, `closing`, `members`, `access`, `part_of`, `hidden`, `parent`, `consent`, `booking`, `strict`,
   `subject`, `active`, `date`, `flag` and `version` are the parent's; saying another is refused. A signature or link meaning what
   one of the parent's means is refused. A kind that never signs one of its parent's meanings drops it by that meaning
@@ -1014,7 +1088,7 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   sits under a folder: naming the folder as the parent makes it the owner (and the owner, the parent); a record moved to an owner
   outside the tree (a space) sits at the top. Both given and different is the type's own check's to refuse (dms's
   `dms.folder-tree`). The tree's navigator lists the records outside it that own its pages (document control's spaces), in place of its top
-  pages. A type under another keeps the parent's access class, lifecycle and parent field, so a kind of page with a class and states
+  pages. A type under another keeps the parent's scheme (unless it names its own), lifecycle and parent field, so a kind of page with a scheme and states
   of its own extends `Page` and says the same owners itself.
 - **Links are permitted by the type.** A type lists the link kinds it permits and the types each may point at:
   `"links": {"blocks": ["Job", "Task"]}` (or `"blocks": {"to": [...], "many": false, "back": "Blocked by"}`),
@@ -1035,9 +1109,9 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   nor the scope record's choice of one (`workflow.from`) applies to it. The workflow must be about it (`record`), and its
   states are states of the lifecycle it shares.
 - **A field named again is narrowed.** It gives only what it changes: it may make the field required, give fewer
-  choices (not of the lifecycle's field), tighten `min`, `max`, `max_length` or a table's rows, let fewer roles be
+  choices (not of the lifecycle's field), tighten `min`, `max`, `max_length` or a table's rows, let fewer groups be
   picked, point at types under the parent's target, and say its own label, help or default. Its type, path, list-ness,
-  access class, `by`, `pin`, scale and unit stay. A field of the core base the parent did not write is the base's.
+  scheme, `by`, `pin`, scale and unit stay. A field of the core base the parent did not write is the base's.
 - **Its key is its parent's** unless it sets its own: a family shares one count (`PTY-1` a person, `PTY-2` another).
 - **Any type may be abstract** (`"abstract": true`): nothing creates a record of it, whoever asks (a person, an agent, a
   workflow, a conversion). Its records are of the types under it, and a reference to it takes any of them. A type
@@ -1057,7 +1131,7 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
 | its list, search and search words; an export of its list | the family's records, each saying its own type |
 | a view's `type` (and a reference a view follows) | the family's records, read by the named type's fields |
 | a workflow's `record`, its `record.<change>:<Type>` trigger, `for_each` | a record of any type in the family: an event about a record is about its own type and each type above it |
-| an access class's types, a grant, a directive's withheld `types` | the family's records |
+| a scheme's types, a directive's withheld `types` | the family's records |
 | its MCP tools | `search_` and `read_` find the family's; `read_party` with a person's id reads the person |
 
 A reference that names a type above a record's own (`Party/7f3a` for a person) finds it. A record is stored, and its
@@ -1141,10 +1215,10 @@ workflow are two fields of one record, and a record moved to another client take
 
 ### Access scoped to a record's members
 
-Reading a type is all-or-nothing by access class. A second question is often "is this *your* client?". A type that lists
+Reading a type is all-or-nothing by its scheme's View list. A second question is often "is this *your* client?". A type that lists
 its **members** is a **scope**; a type under it (and its parts) is seen only by those members. It is the inverse of a
 subject's directive (who is kept out): here the record names who is let in. It only narrows: reading still needs the
-access class, and membership grants nothing by itself.
+View list, and membership grants nothing by itself.
 
 `types/Client.json`, the scope:
 
@@ -1168,22 +1242,22 @@ access class, and membership grants nothing by itself.
 }
 ```
 
-The scope's `field` is a member field (`list`: true), `override` names the roles that reach every record of this type,
+The scope's `field` is a member field (`list`: true), `override` names the groups that reach every record of this type,
 and `restricted` is an optional boolean field: only a record with it true is limited. `roles` (core 1.30) is an optional
-field (a list of words, `"people": true`) of each scope record that lists roles reaching that record alone: the
+field (a list of words, `"people": true`) of each scope record that lists groups reaching that record alone: the
 override of one record, where `override` is the override of every record of the type. A private space that lists the
-SBIR roles is reached by them and a private space that lists none stays private to the people it lists. The access
+SBIR groups is reached by them and a private space that lists none stays private to the people it lists. The access
 `scope` is a required reference to one scope record.
 
 - **Who sees what.** A record under a scope is seen by the members its scope record lists (people and agents, one
-  list) and by whoever holds one of the scope type's `override` roles, or one of the roles the scope record itself lists
-  (`roles`), a person or an agent: a role is a role. The scope
+  list) and by whoever is in one of the scope type's `override` groups, or one of the groups the scope record itself lists
+  (`roles`), a person or an agent: a group is a group. The scope
   record itself is seen by the same. A record with an `owner` (a part, or a record listed in its own right, as a document is under its folder and its space) takes its owner's scope with no `access` of its own, to any depth; the owner records are followed when it moves.
   A type under a scope type is a scope too (`members` is its parent's, as `access` is); a record of a scoped type
   that names no scope (made before the field was required) is open to its readers.
 - **Nothing hides on upgrade.** With a `restricted` field only a scope that has it true is limited, the others stay open
-  to every reader of the access class; make them limited one by one, or by an import, under the track. With none, every
-  scope is limited and an empty list means only the override roles (a type is not accepted while a record lists nobody).
+  to every reader of the scheme; make them limited one by one, or by an import, under the track. With none, every
+  scope is limited and an empty list means only the override groups (a type is not accepted while a record lists nobody).
   A type's change reports in its impact who would lose sight, and gives every record its scope column in the approval.
 - **What a person who is out of reach gets.** By address (a link, the API) a refusal in words: "You are not a member of
   this client, so you may not open this audit. Ask someone on the client to add you." (the scope's name is never given),
@@ -1191,7 +1265,7 @@ SBIR roles is reached by them and a private space that lists none stays private 
   (`meta.withheld = {whole, scope}`: type and id only, no key, no title fields, no scope), named "Audit in a client you
   are not in"; a list, a search and a count leave it out.
   A title that names another record by a reference (`"title": "Visit about {plan}"`) says that record's own title only to a
-  reader who may read it (the access class, their reach and its subject's directive): to anyone else it says "a record you
+  reader who may read it (the scheme's View list, their reach and its subject's directive): to anyone else it says "a record you
   may not read". A page, an API call and an MCP call are each made for the member that asked; work that no request is
   making (a notice's words, a script) is made for no one in particular, so it names only what is open to every reader.
   What the engine makes for one member is made for them, so it names what they may read: what an agent or a person is
@@ -1208,12 +1282,12 @@ SBIR roles is reached by them and a private space that lists none stays private 
   record to another scope only with reach to both ("...may not move this audit to another client: not a member of
   it."). The hub's own automation (a workflow step, an import, an overlay or module upgrade) is not limited. A member field on a
   record whose scope lists its members, limited or open (a reviewer, a task's assignee), offers and names only those
-  members and holders of the override role: a form's picker leaves the others out, and a save that adds anyone else, by
+  members and the override groups: a form's picker leaves the others out, and a save that adds anyone else, by
   hand or over the API, is refused ("Reviewer: Dr. Liam Fraser is not a member of this client, so cannot be picked");
   whoever the field already names stays and is shown, so saving the other fields is never blocked. A member field
   that starts as the person making the record (`"default": "me"`, who raised it) is not limited to the listed members,
   but under a scope that limits who may read it still offers and accepts only people who can read the scope. Taking the last member
-  off a limited scope is refused ("a client needs at least one member") unless the writer holds an override role.
+  off a limited scope is refused ("a client needs at least one member") unless the writer is in an override group.
 - **Kept in the database.** Each record of a scoped type has `scope` (its scope record; a part: its owner's, which
   follows the owner when it moves, in the same write; a scope record: itself) and a scope record has `scope_members`,
   `scope_roles` (when its type says `roles`) and `scope_closed`, written with it: a change of members is one write and no record under it is touched. `Hub.reach(member)`
@@ -1221,11 +1295,11 @@ SBIR roles is reached by them and a private space that lists none stays private 
   `.filter()` is the database condition for a query. `verify` fails if a column disagrees with its record
   (`LocalRecordStore.give_scopes` writes them anew).
 - **Refused in words.** Both only in Nova's own store (a store of another kind cannot be filtered in the query); `field` is a
-  member field that holds a list; `override` names real roles; `access.scope` is a required reference of one value that
+  member field that holds a list; `override` names real groups; `access.scope` is a required reference of one value that
   points at scope types and nothing else; one hop only (a scope is never under a scope, an owned record has no `access`); and no
   portal kind, upload or checklist is about a record in a scope (a person on the portal is no member).
-- **What it is not.** No team or role in the list (people and agents), no levels of membership (what a person may do is
-  roles and fields), no implicit reach for a policy owner or admin (name the role), no default reach for agents. The
+- **What it is not.** No team or group in the list (people and agents), no levels of membership (what a person may do is
+  groups and fields), no implicit reach for a policy owner or admin (name the group), no default reach for agents. The
   track page is the auditor's and is not limited by it.
 
 ### Sign-off that holds
@@ -1361,7 +1435,7 @@ Holds list and search still show it.
 
 | Hold | What may be written below it |
 |---|---|
-| `editable` | the usual grants |
+| `editable` | the usual lists of its scheme |
 | `locked` | only a run about the package itself (its own workflow: a release step), and a pack upgrade |
 | `frozen` | no one, but a pack upgrade |
 | `let_go` | the package no longer governs: what is below follows its own workflows again |
@@ -1522,9 +1596,9 @@ A field may say who changes it once its record exists:
 
 A write that changes the field is refused ("Sharers: only the owner or a physician may change it") unless its writer is
 named in one of those fields **as the record stood before the write** (so a write cannot name its writer the owner and
-change the field at once) or holds one of the roles. `fields` are member fields of the record of one value. Whoever may
+change the field at once) or is in one of the groups (`roles`). `fields` are member fields of the record of one value. Whoever may
 write the record still changes everything else on it. A record is made with the field as its maker gives it; Nova's own
-automation, a workflow's write and an upgrade are not limited. A role it names must exist.
+automation, a workflow's write and an upgrade are not limited. A group it names must exist.
 
 ### Naming what leaving a choice empty means (`empty`)
 
@@ -1768,16 +1842,16 @@ or a tool (only an import that brings a record in as it was), so it always names
 form, it is not asked for, and it is one value (not a list, not the state). The move's checks read the record as
 stamped, so a check can keep two moves apart, as above.
 
-A move can say who makes it (`only_by`): `"only_by": {"fields": ["owner"], "roles": ["document-controller"]}` on a transition lets
-only a member named in one of those fields **as the record stands before the move**, or one holding one of the roles,
-make it by hand; anyone else is refused in words that name who may ("only the owner or the document controller role may move it to
+A move can say who makes it (`only_by`): `"only_by": {"fields": ["owner"], "roles": ["controller"]}` on a transition lets
+only a member named in one of those fields **as the record stands before the move**, or one in one of the groups,
+make it by hand; anyone else is refused in words that name who may ("only the owner or the Document controllers group may move it to
 released (Release)"), and the record's page does not offer the move to them (it lists it under what they may not do, with
-why). `fields` are member fields of the record of one value; a role it names must exist. A workflow's own move, Nova's
+why). `fields` are member fields of the record of one value; a group it names must exist. A workflow's own move, Nova's
 automation and an upgrade are not limited. No shipped module uses it now.
 
 Two more lifecycle keys (core contract 1.32), both used by dms. `edit_by = {states, fields, roles, authors, work}` limits who edits a
-record by hand while it is in one of those states: a member named in one of the member `fields`, a holder of one of the
-`roles`, and (with `authors = true`) anyone who has changed the record before, and (`work`, core 1.40: a list of step ids) whoever open work of one of those steps on the record was given to or taken by. Anyone else is refused in words that say who may
+record by hand while it is in one of those states: a member named in one of the member `fields`, a member of one of the
+`roles` (groups), and (with `authors = true`) anyone who has changed the record before, and (`work`, core 1.40: a list of step ids) whoever open work of one of those steps on the record was given to or taken by. Anyone else is refused in words that say who may
 and that they can comment instead. A write that moves the record is limited as much as any other: a person outside it still
 makes a move they may make, but changes nothing else with it (the move's own state, the fields its dialog asks, what it stamps
 and what its code writes are the move's). An agent's write outside a workflow's run is limited like a person's; a workflow's
@@ -2506,3 +2580,7 @@ own files hold keeps working, and the track is never rewritten:
   Code written for `hub.practice` or `pack.practice` still reads, as an older name of `organization`.
 - **Keycloak**: the default realm name is now `organization` (`KEYCLOAK_REALM`, `nova keycloak realm --realm`); a deployment whose
   realm is still named `practice` sets `KEYCLOAK_REALM=practice`.
+- **Roles and access classes** are groups and schemes of the same ids. The tuples a hub stored as `role:<id>` and
+  `data_class:<id>` are written again as `group:<id>` and `scheme:<id>` when it opens, and the track is not rewritten. With
+  OpenFGA, run `nova openfga init` again after the upgrade (the model has the new types). What an overlay says in the old keys
+  is read as the new ones for this release (see "Groups, schemes and access").

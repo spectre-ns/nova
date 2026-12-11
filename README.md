@@ -1,6 +1,6 @@
 # Nova
 
-A platform for running an organization's work, where **AI agents are members of the team**. Agents hold roles, take
+A platform for running an organization's work, where **AI agents are members of the team**. Agents belong to groups, take
 work from the same inbox as people, have an accountable sponsor and a kill switch, and leave the same signed audit
 trail. The **organization** writes down how it works as **workflows** and changes them
 through change control.
@@ -11,7 +11,7 @@ The core knows nothing about any one line of work. Nova is built in layers, each
 - **modules** (`modules/`): a domain or a capability, such as document
   control, each installable on its own;
 - **connectors** (`connectors/`): what comes from outside Nova, attached by an overlay (none ships today);
-- the **base organization** (`base/`): the settings, roles, views and skills every organization starts from;
+- the **base organization** (`base/`): the settings, views and skills every organization starts from;
 - an **overlay** on the base: one organization, with its own name, people, agents and settings, that requires the modules it
   runs. `overlays/` holds examples; a real overlay lives in its own repository.
 
@@ -24,7 +24,8 @@ How it is built:
 | Idea | Here |
 |---|---|
 | Procedures are configuration | **Workflows**: JSON a manager can read; modules and overlays ship the first versions |
-| Agents hold roles like people | **Members**: `person`, `agent` or `service`; workflows name roles, never people |
+| Agents are in groups like people | **Members**: `person`, `agent` or `service`; access is lists of **groups**, and workflows name no people |
+| Who may do what is written down | **Groups, schemes and access**: the overlay names its groups and who is in them; each record type names a scheme with five lists (View, Create, Edit, Delete, Move); each workflow lists who starts it and who takes each way out; `Hub.allowed` is the one checker |
 | Checks are deterministic | **Eligibility** (one function, `Engine.eligibility`), field validation, module guards. No model in any guard |
 | Decisions are e-signatures | **Gate steps**: every decision is signed with the step's meaning ("I approve this request") |
 | The audit trail is hash-chained | **The track**: a hash-chained, HMAC-signed event log; every event names the event that caused it |
@@ -85,7 +86,7 @@ a change touches.
 ## Customizing
 
 The core knows nothing about any one business. What makes a Nova install your organization and not another
-is a set of definitions in JSON: record types, workflows, views, skills, roles and grants (`pack.json`, `module.json`,
+is a set of definitions in JSON: record types, workflows, views, skills, groups, schemes and access lists (`pack.json`, `module.json`,
 `types/*.json`, `workflows/*.json`...). Every definition is in one fixed layout, written by one writer (two-space
 indent, keys in the order they were written, a short list on one line), so a diff shows only what changed. Long prose
 (`instructions`, `prompt`, `summary`, `help`, `code`, `remark` and a few more) is written as a list of lines, which is read
@@ -101,8 +102,8 @@ editor to check it as it is written. There are four ways to change them, from le
 |---|---|
 | Change how a running organization works | Use the pages under **Settings**: workflows, record types, views, blocks, skills, the team and its agents. Nothing to write |
 | Run your own organization | Write an **overlay** on the base organization: a `pack.json` with `"base": "base"`, the modules you run (`requires`), your organization's name and people |
-| Add a capability any organization can install | Write a **module** in `modules/<id>/`: types, views, workflows and roles |
-| Set up a different kind of business | Write a **module** for the trade (its types, workflows, skills, roles and access classes, and a small `pack.py`), and an **overlay** that requires it |
+| Add a capability any organization can install | Write a **module** in `modules/<id>/`: types, views, workflows and schemes |
+| Set up a different kind of business | Write a **module** for the trade (its types, workflows, skills and schemes, and a small `pack.py`), and an **overlay** that requires it |
 
 An overlay is a few lines:
 
@@ -133,7 +134,7 @@ Whichever way you choose, a change is a proposal that a second policy owner appr
 configurable: a module or overlay decides what is high risk and who signs, never whether those rules apply.
 
 **[docs/customizing.md](docs/customizing.md)** is the guide: each level with a worked example, how to set up agents
-(roles, skills, risk limit, model, sponsor), connecting other systems, and upgrading what is installed.
+(groups, skills, risk limit, model, sponsor), connecting other systems, and upgrading what is installed.
 
 ## The rules
 
@@ -143,16 +144,16 @@ These rules are enforced in code and each one has a test (`tests/test_rules.py`)
   agents are switched off too.
 - **Kill switch.** The sponsor or a member admin can switch an agent off. Its tokens stop working at once and its
   runner stops. Only a member admin can switch it back on.
-- **No puppets.** An agent's or service's token is issued only by its sponsor. Giving an agent or service a role that
-  reads or writes restricted data (every access class, unless the module or overlay marks it `restricted = false`), or raising an
+- **No puppets.** An agent's or service's token is issued only by its sponsor. Putting an agent or service into a group
+  on the lists of a restricted scheme (every scheme, unless the module or overlay marks it `restricted = false`), or raising an
   agent's `max_risk`, waits for a second policy owner, who is neither the one who asked nor the member. Lowering
-  `max_risk`, taking skills away (nothing added) or taking a role away applies at once, as a version on the track.
+  `max_risk`, taking skills away (nothing added) or taking a group away applies at once, as a version on the track.
 - **An agent changes records through its work.** An agent's skills, its `max_risk`, its sponsor's hold and who else
-  must check its work are all checked on the work it is given, and the workflow writes what it answers. Its roles'
-  write grants alone do not let it create, change, move or attach to records by the API or an MCP tool: that takes
+  must check its work are all checked on the work it is given, and the workflow writes what it answers. Its groups'
+  Edit and Create lists alone do not let it create, change, move or attach to records by the API or an MCP tool: that takes
   `direct_writes` in its profile, off unless a second policy owner approved it (taking it away applies at once).
 - **Two policy owners.** Changes are approved by a second policy owner, so Nova refuses whatever leaves fewer than
-  two active ones: switching one off, or taking away their role. If the organization is already down to one (someone
+  two active ones: switching one off, or taking them out of the policy owner group. If the organization is already down to one (someone
   left in a hurry), whoever holds the server and its secret adds one: `nova owners recover --grant <member>`.
   The track records that the server holder did it.
 - **Risk tiers.** A step's risk must be within the agent's `max_risk`.
@@ -161,7 +162,7 @@ These rules are enforced in code and each one has a test (`tests/test_rules.py`)
   - High-risk work is *held*: nothing happens until the sponsor approves the agent's answer. If they reject it, the
     item goes to people with the sponsor's reason.
 - **People sign; agents never do.** A gate with `signer = "person"` is never decided by an agent, even an agent
-  holding the role the gate names. A gate with `signer = "any"` may be decided by an agent only while its
+  in the groups that may take the gate's exits. A gate with `signer = "any"` may be decided by an agent only while its
   `agent_criteria` holds. The engine (not the caller) makes an agent's decision one of two things, and neither is a
   signature, whichever way the agent calls (the API, the agent runner or MCP):
   - a *proposal*, when the step is high risk or the agent calls over MCP: it waits for the sponsor, whose approval is
@@ -176,19 +177,19 @@ These rules are enforced in code and each one has a test (`tests/test_rules.py`)
   where there is no address), and is then sent a notice. Each failure is on the track. Tokens are for agents, services and API calls. A member admin issues setup codes,
   but never one for themselves.
 - **The outbox is delivered, or someone is told.** A connector delivers only on the channels it has been granted,
-  and claims only messages whose every access class it reads. Each claim, send, failure and hand delivery is on the
+  and claims only messages whose every scheme it may view. Each claim, send, failure and hand delivery is on the
   track. A message about a file that a subject's directive keeps from someone is kept from them too, on the Outbox
   page and everywhere else it is listed: neither its words nor its subject line are shown. Whoever it is addressed
-  to by name reads it, and the connector granted its channel still carries it. A message still queued past its channel's deadline goes to the escalation role. On an urgent channel (a
+  to by name reads it, and the connector granted its channel still carries it. A message still queued past its channel's deadline goes to the escalation group. On an urgent channel (a
   page), and after any failure, a person is also given the work of delivering it. A person who reads
   the message marks it delivered by hand, saying how.
 - **Separation of duties.** `not_by` stops whoever did an earlier step from also doing this one. An agent that
   prepares something is not the one who submits it.
-- **Data minimisation.** Records belong to access classes, and roles are granted read or write access per class. An
-  agent whose role reads two classes reads those and nothing else, and its work-item context holds no data of any
-  other class.
+- **Data minimisation.** Records belong to schemes, and each scheme lists the groups that may view, create, edit, delete and move
+  its records. An agent in groups that view two schemes reads those and nothing else, and its work-item context holds no data of any
+  other scheme.
 - **Workflows carry the data they read.**
-  - Data copied into a run keeps its access class, so a member without access to that class sees the run's audit
+  - Data copied into a run keeps its scheme, so a member whose groups may not view that scheme sees the run's audit
     trail but not its content.
   - A step that takes an earlier step's whole output needs access to what that step read.
 - **Audit causality.**
@@ -202,9 +203,9 @@ These rules are enforced in code and each one has a test (`tests/test_rules.py`)
     version marked active must be the one the track put in force. An approval written into the database without
     Nova's secret is ignored.
   - Retiring a workflow, block, skill or record type is a proposal too: a second policy owner approves it.
-  - An event that no workflow takes is not dropped: the track records it (`event.unhandled`) and the escalation role
+  - An event that no workflow takes is not dropped: the track records it (`event.unhandled`) and the escalation group
     gets an urgent notice. The same holds when the workflow that listens refuses to start on what the event carried
-    (a payload its start form does not accept): the sender gets the refusal and the escalation role is told.
+    (a payload its start form does not accept): the sender gets the refusal and the escalation group is told.
 - **Verifying the track.** `nova verify` checks every event. The Track page (policy owners only, like
   `GET /api/track/verify`) checks the events since the last verify and builds on that kept, sealed result; the
   rows are read in chunks so a long track does not hold up Nova.
@@ -254,7 +255,7 @@ not yet been run against live servers:
 | Concern | Built in | In production |
 |---|---|---|
 | Back office | The organization's own records | **ERPNext/Frappe** through an engine block (a webhook); no flow on the ERPNext side ships yet. Nova stays the system of record for work, not for accounts |
-| Permissions | Local tuples, OpenFGA-shaped | **OpenFGA** (`nova openfga init`). The model has `agent → sponsor`, roles as usersets, access classes |
+| Permissions | Local tuples, OpenFGA-shaped | **OpenFGA** (`nova openfga init`). The model has `agent → sponsor`, groups as usersets, schemes, workflows and exits with lists of groups |
 | Identity | Passphrases for people (scrypt; sessions and setup codes kept as hashes); API tokens (hashed) for agents, services and API clients | **Keycloak**: `nova keycloak realm` exports every member. Each agent is a confidential client with a service account, and tokens are exchanged (RFC 8693) for Nova's audience |
 | Orchestration | The run engine; Python blocks in a sandbox | **Engine blocks** run on Kestra (`KESTRA_URL`) or any JSON webhook (`NOVA_ENGINE_WEBHOOK_URL`: Activepieces, an in-house service); the Kestra adapter is not yet run against a live server. Engines can also call `POST /api/events` and `POST /api/runs` as a `service` member. Either way Nova keeps the gates, eligibility and the track. Where Nova is served, a block runs as a job outside the request that made it ready (queued, running, done), and the record's History shows it as it happens |
 | Agent plumbing | `GET /api/inbox`, `/context`, `/complete` | **agentgateway** in front of the API. A2A Agent Cards per agent are *not built yet* (each agent's profile has what a card needs) |
@@ -374,7 +375,7 @@ diagram:
 
 - add tasks, decisions and automations;
 - drop in a **block** (Python, an agent prompt or an engine step) and fill its parameters;
-- select a step to set its role, risk, agent skill, signer, fields and what it reads;
+- select a step to set its risk, agent skill, signer, fields and what it reads;
 - or switch to the Text tab and edit the workflow's JSON directly.
 
 Nova checks the workflow as you edit it and lists every problem, in words. Saving is a proposal: another policy
@@ -388,15 +389,15 @@ acts on it:
   (`at = "{{input.appointment}} - 1d"`: one placeholder giving a date or a time, optionally moved by `+`/`-` a
   duration; a date alone means its midnight). A wait on `until` may give up: `timeout = "2d"` ends it as timed out,
   and later steps branch on it with `when = "chase.timed_out"` (or `not chase.timed_out`);
-- a **deadline** for the whole run: `[deadline]` with `within = "5d"` and `escalate_to = "<role>"`. A run still open
-  after it is flagged once (`run.deadline_missed` on the track, a notice to that role, else the organization's
-  escalation role) and keeps `deadline_at` and `deadline_missed_at`, so late runs can be counted;
+- a **deadline** for the whole run: `[deadline]` with `within = "5d"` and `escalate_to = "<group>"`. A run still open
+  after it is flagged once (`run.deadline_missed` on the track, a notice to that group, else the organization's
+  escalation group) and keeps `deadline_at` and `deadline_missed_at`, so late runs can be counted;
 - a **schedule** (`trigger.schedule`): `hourly`, `every 15m` / `every 2h` (15 minutes to 24 hours), `daily 07:00`,
   `weekdays 07:00`, `weekly mon 08:00` / `weekly mon,wed,fri 08:00`, `monthly 1 09:00` (day 1 to 28) or
   `monthly last 17:00`. Each fires once per slot.
 
 Each run is **one work item** that walks the workflow: one key and one step history from start to finish. It is
-reassigned to each step's role as the run goes on, says what it waits on while an automation runs or a wait waits
+reassigned to the groups that may take the exits out of each state as the run goes on, says what it waits on while an automation runs or a wait waits
 (and is then in nobody's to-do), and gets child items for steps side by side or a task done once per person, each
 closing back into it. The board can show one workflow with a column per step (**Group by: one workflow, by
 step**).
@@ -434,7 +435,7 @@ age; and missed deadlines. It is counts and times only: no records, no names, no
 most 20,000 runs of the period and says so when there were more.
 
 - **BPMN 2.0.** **Download as BPMN** on a workflow's page (or `nova workflow export-bpmn <id>`) gives a file
-  Camunda Modeler, bpmn.io and other BPMN tools open. It draws the workflow as the steps it runs as: a lane per role,
+  Camunda Modeler, bpmn.io and other BPMN tools open. It draws the workflow as the steps it runs as: a lane per group,
   user tasks for tasks and decisions, service tasks for automations, catch events for waits, conditions on the flows,
   gateways where branches split or join, due times as timers, and a diagram. The workflow itself (its states and
   edges, and everything else it says) travels in a `ph:` extension, so a file exported and read back gives the same
@@ -449,12 +450,12 @@ most 20,000 runs of the period and says so when there were more.
   policy owner who did not write it approves it. Files with a DOCTYPE or entities, or over 2 MB, are refused.
 - **Blocks** in the sidebar lists the blocks and the engines under Nova; create or change one there.
 - `docs/workflows.md` is the reference.
-- `docs/overlays.md` explains how to set up an organization and a module: the overlay's roles, access classes, subject (whoever or
+- `docs/overlays.md` explains how to set up an organization and a module: the overlay's groups, schemes, access lists, subject (whoever or
   whatever its work is about), skills and workflows, and the language of record types, links and views.
 
 ## Modules
 
-A module adds record types, views, workflows and roles to any organization, without the core knowing what it is for. One
+A module adds record types, views, workflows and schemes to any organization, without the core knowing what it is for. One
 policy owner reviews a module's code and another installs it (`nova module review --as rana dms`, then
 `nova module install --as <another policy owner> dms`, or from the Modules page). These ship in `modules/`:
 
@@ -469,20 +470,20 @@ policy owner reviews a module's code and another installs it (`nova module revie
     document numbers the next revision; superseding it is a controller's signed decision.
   - **Templates:** a document's author may mark a Word file (.docx) with fill-in fields (content controls) as a
     `template`. Once it is released, a document author starts **Fill a document template** (`dms-template-fill`) on it
-    (`docs/dms.md`): a person, or an agent that holds the role, gives the words for each field, Collabora fills the file,
+    (`docs/dms.md`): a person, or an agent in the groups that may take the step, gives the words for each field, Collabora fills the file,
     and the result is filed as a new draft document that names the template, which `dms-document` then reviews and
     releases. A draft made from a template (marked to be filled) has its own fields filled in place by **Fill in its fields**
     (`dms-document-fill`, or `dms.fill-document` from any workflow's edge). It needs Collabora (`NOVA_COLLABORA_URL` or
     `NOVA_COLLABORA_CONVERT_URL`).
   - **Periodic review:** a year after release, `dms-periodic-review` asks its keeper to sign that it is still right
     or to ask for a revision, which the document's own workflow opens. Staff sign that they have read it.
-  - **Training:** a document may name who must read it (`trainees`: roles, or people). When a revision comes into
+  - **Training:** a document may name who must read it (`trainees`: groups, or people). When a revision comes into
     force, each active person it names who has not signed that revision gets a training record (TRN) of their own,
     walked by `dms-training` and done only by their own signature, on the record or on the document. Agents and
     services are never asked. It is due in 30 days unless the document says (`training_days`). Not read by then, it
     is overdue and the document's owner is told. A revision replaced, or a document made obsolete, before someone
-    read it withdraws their record, and they are asked to read the new revision. Someone given a role later is asked
-    the next morning. The Training view shows what is still to read, by person, by document and by role.
+    read it withdraws their record, and they are asked to read the new revision. Someone put in a group later is asked
+    the next morning. The Training view shows what is still to read, by person, by document and by group.
     clause, and says what the software does not satisfy alone.
 
 Each module, and the overlay, names its **shortcuts** (`"shortcuts": ["Document", "DocumentSpace"]` in
@@ -520,7 +521,7 @@ Any module can build assemblies. A bill of materials, a build's lots and a lot's
     the track like any other).
   - **Fields that share words** (`down` and `up`) are one graph: a lot's parts and the lot it was split from are
     walked together. Two graph fields of a type may not use the same word for different graphs.
-  - **No access class:** a graph is traced for whoever reads its records, so `data_class` on a graph field is
+  - **No scheme of its own:** a graph is traced for whoever views its records, so `scheme` on a graph field is
     refused.
 - **More than** (`above = 0` on a number or decimal field, or a table's column): the value must be more than that,
   as a bill of materials quantity must. `min` is that number or more; a field takes one of the two.
@@ -602,13 +603,13 @@ Write `@` in a page or a comment and pick a member: people first, then agents (m
 that member's reference with the record, the passage and the thread (`nova/mentions.py`; it knows nothing of
 documents, so any record with text can use it). The member gets a notice in their inbox; an agent finds it in
 `/api/inbox`, reads what it was asked with `GET /api/items/<item>/context` (the record, the passage and the thread,
-asked again as that agent: only what its grants let it read), and answers with its own token:
+asked again as that agent: only what its groups' lists let it view), and answers with its own token:
 `POST /api/mentions/<id>/reply {"body"}`, or `POST /api/mentions/<id>/suggest {"field", "find", "text", "body"}` to
 propose a change. Its words show in the thread marked as an agent's; a suggestion changes nothing until a person who
 may change the record accepts it (saved as their change, "Accepted a suggestion from …") or rejects it. An agent that
 may not read the record is not offered in the list as one to pick, and a comment naming it is refused with why. A
 comment box says an agent answers there only where an active one may read the record, and names them
-(`Mentions.answerers`); elsewhere it offers people alone. Give an agent a role that reads the record's access class to let it answer
+(`Mentions.answerers`); elsewhere it offers people alone. Give an agent a group that views the record's scheme to let it answer
 there. The track has `mention.created`, `mention.refused`,
 `mention.answered` and `suggestion.proposed`/`accepted`/`rejected`. An agent never releases a SOP (the release is a
 person's signature) and never signs.
@@ -618,12 +619,12 @@ there, with the profile's model, in the thread (`AgentRunner.answer_mention`). A
 escalates, fails, or its reply is refused twice) says so in the thread, and why, so a person takes it up there. Only a
 person brings an agent into a thread: an `@` an agent writes tells the people it names but never another agent, so two
 agents never answer each other forever. A member whom the subject's directive keeps the file from is not mentioned on
-it, as one whose grants do not reach it is not; a directive made after the mention is respected when it is read.
+it, as one whose groups do not reach it is not; a directive made after the mention is respected when it is read.
 
 **Agents that read outside words.** An agent with internet access, or one given text a stranger wrote, writes no record, sends
 nothing and starts nothing. In a workflow it may be given a step whose answer is only a draft, and
 the workflow must lead the draft to a person's own decision before anything is saved, sent or started (checked when a workflow
-is proposed, an overlay loaded, a role given and the work taken). A step reads the web only through the tools it names, at most 100
+is proposed, an overlay loaded, a group joined and the work taken). A step reads the web only through the tools it names, at most 100
 calls, and only at addresses it has already seen. The one exception is an automation a module lists as sending an agent's
 words unread, which the approving owners are told of (on the module's page and in `nova module review` before they
 sign, and again at install and upgrade).
@@ -666,7 +667,7 @@ definition change, proposed and then approved by a second person, is the only th
 the change through `notifications/tools/list_changed`. `resources/list` gives the record types as JSON Schema and the
 controlled documents in force that the member may read.
 
-Authority stays in Nova. A call uses the same methods as the pages and the API: access classes, grants, lifecycle
+Authority stays in Nova. A call uses the same methods as the pages and the API: schemes and their lists, lifecycle
 `by`, required fields and eligibility. It is recorded on the track as `mcp.called` (how `mcp`, the server and the
 tool), and it is the cause of whatever it changed. A refusal is a tool result with `isError` and Nova's reason.
 Nothing signs: there is no signature tool, and a decision is never offered to an agent (the engine also refuses a
@@ -689,7 +690,7 @@ way to talk with an agent (see [docs/tapas.md](docs/tapas.md)). Nova has no chat
 nova/          the core: hub, engine, workflows, blocks, sandbox, backends, track, authz, records, models, web, cli
   agents/runner.py    an agent's loop: inbox → context → model → answer (or escalate)
   integrations/       Keycloak; Collabora (discovery, proof keys, blank documents) and its WOPI host
-base/                 the base organization: settings, roles, views and skills every overlay starts from
+base/                 the base organization: settings, views and skills every overlay starts from
 modules/              dms (document control)
 overlays/             examples and demos of overlays on the base (openteams);
                       a client's own overlay normally lives in its own repository
