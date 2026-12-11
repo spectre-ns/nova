@@ -2821,7 +2821,7 @@ class RecordPages:
         groups: dict[str, dict] = {}
         tree = hub.tree_types(rtype)  # the types of its tree: their parent links are its tree's, shown above and below
         tree_rel = lambda r: r.field(r.parent)["rel"] or r.parent
-        # the records the page's header names (a link that reads back, ``record_work``'s "Batch SBIRB-1"): said there once
+        # the records the page's header names (a link that reads back, ``record_work``'s "Batch BATCH-1"): said there once
         orig = hub.record_type(rtype)
         named = {to for f in (orig.references if orig and owned else []) if f.get("back")
                  for to in [schema.ref_of(schema.first(owned, f["path"]))]
