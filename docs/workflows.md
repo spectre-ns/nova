@@ -747,6 +747,34 @@ project; before that a refusal on save says it. A field that starts as the perso
 is who raised it, not who the work goes to, so the listed members do not limit it; a private project still limits it
 to the people who can read the project.)
 
+### The strip: the workflow's stages
+
+The workflow strip at the top of a record's page draws the workflow's own stages in order, not only the record's
+status (`workflow_stages`, `RecordWork.workflow_strip` in `nova/web/record_work.py`; `stage_path` in `nova/states.py`).
+The stage the record is at is ringed with a slow pulse (still under `prefers-reduced-motion`), stages it has passed are
+plain and stages ahead are greyed in quiet colours, never faded; each says so in words for a screen reader. The moves a
+person may make sit on the stage they lead to; a move that leads to no stage drawn goes under "Other moves". One sentence
+under the strip says what the record waits for, who holds it and when it is due. A stage that is a status of the record
+reads "Status · Stage" where the record is at it ("Draft · To keep or drop").
+
+Which stages and in what order is the workflow's **main course**: from the start state, each state's first listed edge
+that has no `when` and does not go back round a loop. Write the edge a record normally takes first. A record at a stop off
+that course is drawn on its shortest path from the start and then continued by the same rule. View workflow draws the same
+stages (with the same names) above its map. A move is offered only where it can happen: a lifecycle move may carry a
+`check` with `must` and `message`, and a move it fails is not a button but is listed, with the reason, under "What you may
+not do here" (a document never released has no "Propose superseding it"; it is discarded instead).
+
+### The record page: one header, a content area, tabs
+
+Every kind of record has the same page: a header of the key and title with one row of actions, one primary move at most
+(Edit, or the strip's move when there is one) with the rest in the "…" menu (Follow, Export, Change kind); then the
+strip; then the content (the main file, or a placeholder saying what will come and from whom; a contents table on a
+space, folder, template or package); then the open work; then the tabs (Details as one table, Signatures, Linked, History,
+Work, each with its count) and the comments, as wide as the tabs. An office file on a draft its reader may edit is framed
+editable and listed once. The frame takes the keyboard only on a click, or on Enter on "Work in the document", with a
+"Skip the document" link before and after it. Back from the editor, the embedded view opens the record's file as it is now
+(an old address redirects to the current file).
+
 ### Moving the record on its page
 
 People do the work on the record's own page, as in an issue tracker: the open work's edges are its buttons, and

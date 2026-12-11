@@ -180,6 +180,21 @@ class Wopi:
         self.db.replace(sess)
         return sess
 
+    def successor(self, rec: dict, field: str, blob: str) -> str | None:
+        """The file the record holds now in place of ``blob``, when a save made it a version of the record since the
+        address naming ``blob`` was drawn (a page opened before the editor saved, or the way back from the editor): the
+        blob of the newest session that had it and has moved on, if the record holds that. None when the record
+        still holds ``blob``, or no session says where it went."""
+        if self.attachment(rec, field, blob) is not None:
+            return None
+        ref = f"{rec['resourceType']}/{rec['id']}"
+        for sess in sorted(self.db.find({"ref": ref, "field": field, "$or": [{"was": blob}, {"origin": blob}]}),
+                           key=lambda x: str(x.get("updated_at") or ""), reverse=True):
+            now = sess.get("base")
+            if now and now != blob and self.attachment(rec, field, now) is not None:
+                return now
+        return None
+
     def current_blob(self, sess: dict) -> str:
         return sess.get("working") or sess["base"]
 
@@ -213,7 +228,8 @@ class Wopi:
         rec = hub.update_record(member, ref, {path: value}, comment=EDITED_BY + ", ".join(names), authors=authors,
                                 _files=(work,))
         self.db.update({"_id": sess["_id"]}, {"$set": {"base": work, "working": None, "editors": [],
-                                                        "updated_at": _iso(_now())}})
+                                                        "updated_at": _iso(_now())},
+                                              "$addToSet": {"was": sess["base"]}})  # an address naming it still finds the file
         return rec
 
     def _may_still_write(self, mid: str, rtype: str) -> bool:
