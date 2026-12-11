@@ -39,6 +39,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from . import remarks
 from . import expr, filetext, schema
+from .store import RUNS_NEWEST
 
 KINDS_KEYS = {"label", "description", "mode", "workflow", "roles", "minutes", "horizon_days", "slot", "slot_input",
               "inputs", "questions", "booked", "booking_kind", "cancel_to",
@@ -1616,7 +1617,7 @@ class Portal:
         for r in self.hub.db.runs.find({"workflow_id": k["workflow"], "status": "running",
                                         "started_by": self.cfg["member"],
                                         "$or": [{"subject": person}, {"record": person}]},
-                                       sort=[("created_at", -1)], limit=200):
+                                       sort=RUNS_NEWEST, limit=200):
             given = (r.get("ctx") or {}).get("input") or {}
             if all(str(given.get(n)) == v for n, v in fixed.items()):
                 out.append(r)

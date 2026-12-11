@@ -44,7 +44,7 @@ from ..sandbox import ALLOWED_IMPORTS, TIMEOUT as SANDBOX_TIMEOUT
 from ..integrations import tapas
 from ..hub import Denied, Duplicate, HubError, Invalid, NotFound, ProviderMissing, _and, member_ref
 from ..models import default_model
-from ..store import Transient
+from ..store import RUNS_NEWEST, Transient
 
 PROXIED_HEADER = "x-nova-proxied"  # set by the listener when the peer is this machine or a private network (a proxy)
 CLIENT_HEADER = "x-nova-client"  # the address a request came from, as the listener saw it (it overwrites any)
@@ -2225,15 +2225,15 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         items = [i for i in eng.queue(req["me"]) if i["kind"] != "notice"]
         wid = q.get("workflow", "") if group == "step" else ""
         flt = {"run_id": {"$in": [r["_id"] for r in self.hub.db.runs.find({"workflow_id": wid}, fields=["_id"],
-                                                                           sort=[("created_at", -1)], limit=500)]}} \
+                                                                           sort=RUNS_NEWEST, limit=500)]}} \
             if wid else {}
         if wid:
             items = [i for i in items if i["run_id"] in flt["run_id"]["$in"]]
         done_rows = self.hub.db.items.find({**flt, "status": "done", "kind": {"$in": ["task", "gate"]}},
-                                           sort=[("updated_at", -1)], limit=12, fields=["id"])
+                                           sort=[("updated_at", -1), ("n", -1)], limit=12, fields=["id"])
         # a run's item between people's steps (an automation running, a wait waiting): seen, in no one's to-do
         done_rows += self.hub.db.items.find({**flt, "status": "waiting", "resting": {"$ne": True}},
-                                            sort=[("updated_at", -1)], limit=24,
+                                            sort=[("updated_at", -1), ("n", -1)], limit=24,
                                             fields=["id"])
         runs: dict = {}
 
