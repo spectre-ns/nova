@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from nova import decimals, models, sources
 from nova.models import ModelGateway
-from tests.conftest import M
+from tests.conftest import M, give_workflow_to
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard, the test-only neutral organization, built once)
 
 AGENCY = '''id = "Agency"
@@ -278,6 +278,7 @@ def test_what_an_action_stores_for_others_names_a_closed_record_to_no_one_but_a_
     monkeypatch.setitem(hub.pack.actions, "yard.say", _say_what_it_was)
     hub.approve(finn, "type", "Errand", hub.propose("type", una, ERRAND)["version"])
     hub.approve_workflow(finn, "errand", hub.propose_workflow(una, ERRAND_WORKFLOW)["version"])
+    give_workflow_to(hub, "errand", "yard-lead", start=False, by="una", approved_by="finn")   # the yard lead takes its one exit (what its step's role said)
     dock = hub.records.read("Visit", visit["id"])["berthing"]
     errand = hub.create_record(una, "Errand", {"plan": {"reference": f"Plan/{plan['id']}"}, "berthing": dock, "stage": "open"})
     ref = f"Errand/{errand['id']}"

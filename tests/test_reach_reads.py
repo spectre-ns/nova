@@ -190,8 +190,9 @@ def test_a_count_is_its_list_and_a_page_is_full(hub):
     # the types list and the export page count what the list shows
     app = _app(hub)
     page = app.page_record_types({"me": amara, "query": {}, "path": "/records"})
-    assert re.search(r"<a href=\"/records/Matter\">Matters</a>.*?<td>7</td>", page, re.S)
-    assert not re.search(r"<a href=\"/records/Matter\">Matters</a>.*?<td>14</td>", page, re.S)
+    row = r"<a href=\"/records/Matter\">Matters</a>(?:(?!</tr>).)*?"   # in Matters' own row (a later row may say 14: the groups, say)
+    assert re.search(row + r"<td>7</td>", page, re.S)
+    assert not re.search(row + r"<td>14</td>", page, re.S)
 
 
 def _app(hub):

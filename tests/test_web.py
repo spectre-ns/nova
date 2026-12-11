@@ -3016,9 +3016,10 @@ def test_one_holder_is_named_the_same_way_everywhere(hub, server):
                            inputs={"reason": "a form for my employer", "kind": "forms", "urgency": "routine"})
     iid = item_for(hub, run, "propose")
     page = call(server, "GET", f"/items/{iid}", token(hub, "jo"))[1]  # (its record's page: the work is done there)
-    assert "Waiting for</span> Scheduler" in page and ">Held by<" not in page
+    # the one exit out of the state is taken by the assistant and the scheduler alike (sorted, the assistant first): the work waits for the first
+    assert "Waiting for</span> Assistant" in page and ">Held by<" not in page
     own = App(hub, dev=False).page_item({"me": M(hub, "jo"), "query": {}, "path": f"/items/{iid}"}, iid)
-    assert "Assignee" in own and "Waiting for</span> Scheduler" in own and "Held by" not in own
+    assert "Assignee" in own and "Waiting for</span> Assistant" in own and "Held by" not in own
     hub.engine.claim(M(hub, "jo"), iid)
     for path in (f"/items/{iid}", "/board", "/"):
         page = call(server, "GET", path, token(hub, "jo"))[1]

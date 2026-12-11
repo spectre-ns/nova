@@ -9,7 +9,7 @@ import shutil
 import defs
 import pytest
 
-from conftest import M, item_for, snapshot_onto, make_doc as _make_doc, remove_module
+from conftest import give_workflow_to, M, item_for, snapshot_onto, make_doc as _make_doc, remove_module
 from nova.hub import Denied, Invalid
 from test_web import call, server, token  # noqa: F401 - server is a fixture: the pages a signer reads
 
@@ -628,6 +628,7 @@ def test_a_module_upgrade_stops_the_runs_of_a_workflow_it_replaces_and_carries_r
     install(hub, "dms")
     demo(hub, "dms")
     ref = _document(hub, "Cover rota")
+    give_workflow_to(hub, "dms-old-check", "workshop-manager")   # the workflow is the organization's to give: its manager starts it
     old = hub.engine.start(M(hub, "rana"), "dms-old-check", record=ref)
     assert open_run(hub, "dms-old-check", ref)["id"] == old["id"]
     copy()  # today's: without it, and with an upgrade of its own
