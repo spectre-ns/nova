@@ -217,8 +217,8 @@ def test_a_grant_the_root_gives_a_module_s_role_is_taken_back_when_a_reviewed_up
     its other schemes stay."""
     lee, kai = M(marina, "lee"), M(marina, "kai")
     held = lambda: {tuple(t) for t in marina.authz.read()}  # noqa: E731
-    root_grant = ("data_class:kit-notes", "reader", "role:kit-desk#assignee")
-    module_grant = ("data_class:widgets", "reader", "role:kit-desk#assignee")
+    root_grant = ("scheme:kit-notes", "viewer", "group:kit-desk#member")
+    module_grant = ("scheme:widgets", "viewer", "group:kit-desk#member")
     assert root_grant in held() and module_grant in held()
     copy = tmp_path / "thin"
     shutil.copytree(THIN, copy)

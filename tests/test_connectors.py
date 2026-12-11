@@ -275,7 +275,7 @@ def test_a_connector_may_not_add_to_the_overlay_s_own_definitions(tmp_path):
 
 def test_a_connector_may_not_add_what_the_organization_already_has(tmp_path):
     _connector(tmp_path, lambda d: defs.edit(d / "connector", lambda x: x["groups"][0].update(id="kit-lead")))
-    with pytest.raises(ValueError, match="roles kit-lead already exist"):
+    with pytest.raises(ValueError, match="groups kit-lead already exist"):
         packmod.load(str(_overlay(tmp_path)))
 
 
