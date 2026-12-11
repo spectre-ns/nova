@@ -7,6 +7,9 @@
     "data_classes": {},
     "events": {},
     "grants": {},
+    "groups": {
+      "type": "array"
+    },
     "internet": {},
     "members": {},
     "models": {},
@@ -67,6 +70,9 @@
     "portal": {},
     "requires": {},
     "roles": {
+      "type": "array"
+    },
+    "schemes": {
       "type": "array"
     },
     "shortcuts": {},

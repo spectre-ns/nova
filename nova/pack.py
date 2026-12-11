@@ -45,6 +45,7 @@ The core knows no trade: what an organization does is in its modules and overlay
 
 from __future__ import annotations
 
+import copy
 import difflib
 import hashlib
 import importlib.util
@@ -155,6 +156,7 @@ class Pack:
     on_base: bool = False                              # an overlay standing on the base organization
     type_words: dict = field(default_factory=dict)     # the overlay's [types.<TypeId>]: key, label, plural, summary it sets on a module's type
     type_numbers: dict = field(default_factory=dict)   # the overlay's [types.<TypeId>] number: the pattern of the type's number series, by type id
+    access: dict = field(default_factory=dict)         # the overlay's ``access``: lists of groups for schemes, workflows (start, exits) and the organization (``check_access``)
     role_words: dict = field(default_factory=dict)     # the overlay's [role_words.<role id>]: name, description it sets on a module's role
     replaces_types: dict = field(default_factory=dict)  # a module's or connector's [module] replaces_types: new type id -> the id it had
     left_out: dict = field(default_factory=dict)       # the overlay's ``leave_out``: "workflows" / "types" / "views" -> the ids of its modules' it never installs
@@ -189,6 +191,16 @@ class Pack:
 
     def all_data_classes(self) -> list[dict]:
         return [dc for p in self.all_parts() for dc in p.data_classes] + list(self.made()[1])
+
+    def writes_of(self, roles) -> set[str]:
+        """The access classes (schemes) these roles (groups) may write: those their ``grants`` give write, and those an
+        ``access`` section lists them in for creating or editing."""
+        out = {c for p in self.all_parts() for r in roles for c in ((p.grants.get(r) or {}).get("write") or [])}
+        for p in self.all_parts():
+            for sid, lists in ((p.access or {}).get("schemes") or {}).items():
+                if any(r in (lists.get(a) or []) for r in roles for a in ("create", "edit")):
+                    out.add(sid)
+        return out
 
     def made(self) -> tuple[list[dict], list[dict]]:
         """The roles and the data classes made under Settings (proposed by one policy owner and approved by another),
@@ -678,8 +690,158 @@ def load_module(name_or_path: str, expect_sha256: str | None = None, *, run_code
     return m
 
 
+# ------------------------------------------------------------------------------------------------ groups, schemes, access
+# A role is a group with the same id and an access class a scheme with the same id (``docs/plans/groups-and-access.md``):
+# a unit may write either (``roles`` or ``groups``, ``data_classes`` or ``schemes``, ``members[].roles`` or
+# ``members[].groups``) and is read as both together, which is what everything past the loader sees (``Pack.roles``).
+ACCESS_ACTIONS = ("view", "create", "edit", "delete", "move")
+ORGANIZATION_POWERS = ("policy_owner", "member_admin", "break_glass")
+ACCESS_KEYS = ("schemes", "workflows", "organization")
+
+
+def read_groups(doc: dict) -> list[dict]:
+    """The unit's groups and roles, as one list (a role and a group of the same id are the same one: the first is kept)."""
+    out: list[dict] = []
+    for r in [*(doc.get("roles") or []), *(doc.get("groups") or [])]:
+        if not (isinstance(r, dict) and r.get("id") in {x.get("id") for x in out}):
+            out.append(r)
+    return out
+
+
+def read_schemes(doc: dict) -> list[dict]:
+    """The unit's schemes and access classes, as one list."""
+    out: list[dict] = []
+    for d in [*(doc.get("data_classes") or []), *(doc.get("schemes") or [])]:
+        if not (isinstance(d, dict) and d.get("id") in {x.get("id") for x in out}):
+            out.append(d)
+    return out
+
+
+def read_members(doc: dict) -> list[dict]:
+    """The unit's members, with ``groups`` read as ``roles`` (a member holds the groups and roles it names)."""
+    out = []
+    for m in doc.get("members") or []:
+        if isinstance(m, dict) and "groups" in m:
+            m = {**m, "roles": list(dict.fromkeys([*(m.get("roles") or []), *(m.get("groups") or [])]))}
+            m.pop("groups")
+        out.append(m)
+    return out
+
+
+def _id_list(value, where: str, problems: list[str]) -> list[str]:
+    if not isinstance(value, list) or not all(isinstance(x, str) and x for x in value):
+        problems.append(f"{where}: a list of group ids, e.g. [\"document-author\"]")
+        return []
+    if len(set(value)) != len(value):
+        problems.append(f"{where}: {next(x for x in value if value.count(x) > 1)} is listed twice")
+    return value
+
+
+def access_keys(doc: dict, kind: str, at: str) -> list[str]:
+    """What is wrong with a unit's ``groups``, ``schemes``, ``members[].groups`` and ``access``, as far as the unit alone
+    shows (``check_access`` checks what they name, once every part is read): a list of sentences."""
+    problems: list[str] = []
+    for key, what in (("roles", "role"), ("groups", "group")):
+        if key in doc and not isinstance(doc[key], list):
+            problems.append(f"{at}: {key} are written as a list of tables, one for each {what}")
+    for key in ("groups", "schemes"):
+        for x in doc.get(key) or []:
+            if not isinstance(x, dict) or not isinstance(x.get("id"), str) or not x["id"]:
+                problems.append(f"{at}: {key}: each has an id")
+                continue
+            if key == "groups":
+                if x["id"] == "everyone":
+                    problems.append(f"{at}: groups: 'everyone' is every person, and is named in a list, not defined")
+                if "people_only" in x and not isinstance(x["people_only"], bool):
+                    problems.append(f"{at}: groups: {x['id']}: people_only is true (only a person holds it) or left out")
+            elif "restricted" in x and not isinstance(x["restricted"], bool):
+                problems.append(f"{at}: schemes: {x['id']}: restricted is true or false")
+    ids = [x.get("id") for x in [*(doc.get("roles") or []), *(doc.get("groups") or [])] if isinstance(x, dict)]
+    both = sorted({i for i in ids if ids.count(i) > 1} & {x.get("id") for x in doc.get("groups") or [] if isinstance(x, dict)}
+                  & {x.get("id") for x in doc.get("roles") or [] if isinstance(x, dict)})
+    if both:
+        problems.append(f"{at}: {both[0]} is both a role and a group: it is one or the other")
+    for m in doc.get("members") or []:
+        if isinstance(m, dict) and "groups" in m:
+            _id_list(m["groups"], f"{at}: members {m.get('id')}: groups", problems)
+    access = doc.get("access")
+    if access is None:
+        return problems
+    if kind != "organization":
+        return [*problems, f"{at}: access is the organization's: it lists groups, which a module or connector names none of"]
+    if not isinstance(access, dict) or set(access) - set(ACCESS_KEYS) - {"remark"}:
+        return [*problems, f"{at}: access holds {', '.join(ACCESS_KEYS)}, and nothing else"]
+    schemes = access.get("schemes", {})
+    if not isinstance(schemes, dict):
+        problems.append(f"{at}: access.schemes: one entry for each scheme, with its lists")
+    else:
+        for sid, lists in schemes.items():
+            if not isinstance(lists, dict) or set(lists) - set(ACCESS_ACTIONS):
+                problems.append(f"{at}: access.schemes.{sid}: lists for {', '.join(ACCESS_ACTIONS)}, and nothing else")
+                continue
+            for action, groups in lists.items():
+                _id_list(groups, f"{at}: access.schemes.{sid}.{action}", problems)
+    flows = access.get("workflows", {})
+    if not isinstance(flows, dict):
+        problems.append(f"{at}: access.workflows: one entry for each workflow, with its start and exits")
+    else:
+        for wid, spec in flows.items():
+            if not isinstance(spec, dict) or set(spec) - {"start", "exits"}:
+                problems.append(f"{at}: access.workflows.{wid}: a start list and exits, one list for each edge")
+                continue
+            if "start" in spec:
+                _id_list(spec["start"], f"{at}: access.workflows.{wid}.start", problems)
+            if not isinstance(spec.get("exits", {}), dict):
+                problems.append(f"{at}: access.workflows.{wid}.exits: one list for each edge id")
+                continue
+            for edge, groups in (spec.get("exits") or {}).items():
+                _id_list(groups, f"{at}: access.workflows.{wid}.exits.{edge}", problems)
+    org = access.get("organization", {})
+    if not isinstance(org, dict) or set(org) - set(ORGANIZATION_POWERS):
+        problems.append(f"{at}: access.organization: lists for {', '.join(ORGANIZATION_POWERS)}, and nothing else")
+    else:
+        for power, groups in org.items():
+            if "everyone" in _id_list(groups, f"{at}: access.organization.{power}", problems):
+                problems.append(f"{at}: access.organization.{power}: 'everyone' may not hold a power of the organization")
+    return problems
+
+
+def access_groups(access: dict | None) -> set[str]:
+    """Every group an ``access`` section names."""
+    access = access or {}
+    out: set[str] = set()
+    for lists in (access.get("schemes") or {}).values():
+        for groups in lists.values():
+            out |= set(groups)
+    for spec in (access.get("workflows") or {}).values():
+        out |= set(spec.get("start") or [])
+        for groups in (spec.get("exits") or {}).values():
+            out |= set(groups)
+    for groups in (access.get("organization") or {}).values():
+        out |= set(groups)
+    return out
+
+
+def check_access(pack: Pack) -> list[str]:
+    """What an organization's ``access`` names that no part of it defines: a group, or a scheme (an access class). The
+    workflows and edges it names are not checked here (a workflow may be made after the files are read): ``Hub.access_warnings``
+    says one that is not in force."""
+    import difflib
+    access = pack.access or {}
+    groups = {r["id"] for p in pack.all_parts() for r in p.roles} | {"everyone"}
+    schemes = {d["id"] for p in pack.all_parts() for d in p.data_classes}
+    problems = []
+    for gid in sorted(access_groups(access) - groups):
+        near = difflib.get_close_matches(gid, sorted(groups), 1)
+        problems.append(f"there is no group {gid!r}" + (f" (did you mean {near[0]!r}?)" if near else ""))
+    for sid in sorted(set(access.get("schemes") or {}) - schemes):
+        near = difflib.get_close_matches(sid, sorted(schemes), 1)
+        problems.append(f"there is no scheme {sid!r}" + (f" (did you mean {near[0]!r}?)" if near else ""))
+    return problems
+
+
 BASE_NO = ("types", "pack.py", "lib", "scripts", "blocks")  # what the base organization never carries
-BASE_KEYS = {"version", "base", "requires", "roles", "members", "data_classes", "grants", "events", "calendar",
+BASE_KEYS = {"version", "base", "requires", "roles", "groups", "members", "data_classes", "schemes", "grants", "access", "events", "calendar",
              "record_labels", "portal", "models", "internet", "shortcuts"}
 
 
@@ -748,7 +910,7 @@ def load_base() -> BaseOrg:
         src = remarks.read(p)
         workflows[remarks.loads(src)["id"]] = src
     return BaseOrg(dir=d, version=str(doc.get("version") or doc["organization"].get("version", "0")),
-                   organization=doc["organization"], roles=list(doc.get("roles", [])), members=list(doc.get("members", [])),
+                   organization=doc["organization"], roles=read_groups(doc), members=read_members(doc),
                    requires=[r for r, _ in needs], requires_version={r: v for r, v in needs if v},
                    view_sources=_sources(d / "views"), skills=skills, workflow_sources=workflows,
                    digest=definitions.meaning_digest(d))
@@ -946,10 +1108,14 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
         zone(doc["organization"]["timezone"])
     needs = _merged_requires(docs, f"the {kind} {pack_dir.name}") if kind == "organization" else \
         [parse_require(f"the {kind} {pack_dir.name}", r) for r in doc["organization"].get("requires", []) or []]
+    problems = access_keys(doc, kind, f"the {kind} {pack_dir.name}")
+    if problems:
+        raise ValueError("; ".join(problems))
     mod = _load_module(pack_dir, pack_id, code) if run_code and code else None
     script_ns = overlay_scripts.run(pack_dir, pack_dir.name, scripts, mod) if run_code and scripts else None
-    pack = Pack(id=pack_id, dir=pack_dir, organization=doc["organization"], roles=doc.get("roles", []), on_base=kind == "organization",
-                data_classes=doc.get("data_classes", []), grants=doc.get("grants", {}), members=doc.get("members", []),
+    pack = Pack(id=pack_id, dir=pack_dir, organization=doc["organization"], roles=read_groups(doc), on_base=kind == "organization",
+                data_classes=read_schemes(doc), grants=doc.get("grants", {}), members=read_members(doc),
+                access=copy.deepcopy(doc.get("access") or {}),
                 calendar=doc.get("calendar", {}), skills=skills, workflow_sources=workflows,
                 record_labels=doc.get("record_labels", {}), module=mod, subjects=_subjects(doc, kind),
                 block_sources=blocks, type_sources={k: v for d in layers for k, v in _sources(d / "types").items()},
@@ -1051,6 +1217,10 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
                 raise ValueError(f"the organization {pack_dir.name}: [[subjects]] {sub['type']}: no record type of that "
                                  f"name is defined by the organization or by any module it requires or names"
                                  + (f" (did you mean {near[0]!r}?)" if near else ""))
+    if kind == "organization":
+        problems = check_access(pack)
+        if problems:
+            raise ValueError(f"the organization {pack_dir.name}: access: " + "; ".join(problems))
     if kind == "organization":  # [portal] names roles, workflows and members of the organization and its modules: checked
         from .portal import check_config  # once they are all read, with every problem named at once
         problems = check_config(pack)

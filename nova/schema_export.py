@@ -121,7 +121,19 @@ def _block() -> dict:
 
 
 # --------------------------------------------------------------------------------------- the files of a unit itself
-COMMON = {"roles", "data_classes", "grants", "events", "portal", "calendar", "members", "models", "internet", "shortcuts"}
+COMMON = {"roles", "groups", "data_classes", "schemes", "grants", "events", "portal", "calendar", "members", "models", "internet", "shortcuts"}
+
+
+def _access() -> dict:
+    """An organization's ``access``: lists of groups (ids) for each scheme's actions, each workflow's start and exits, and the
+    organization's powers (``pack.check_access`` says which groups and schemes exist)."""
+    groups = _list({"type": "string"})
+    return _table(packmod.ACCESS_KEYS, {
+        "schemes": {"type": "object", "additionalProperties": _table(packmod.ACCESS_ACTIONS, dict.fromkeys(packmod.ACCESS_ACTIONS, groups), closed=True)},
+        "workflows": {"type": "object", "additionalProperties": _table(
+            {"start", "exits"}, {"start": groups, "exits": {"type": "object", "additionalProperties": groups}}, closed=True)},
+        "organization": _table(packmod.ORGANIZATION_POWERS, dict.fromkeys(packmod.ORGANIZATION_POWERS, groups), closed=True)},
+        closed=True, title="Lists of groups: who may take each action")
 
 
 def _pack() -> dict:
@@ -129,6 +141,7 @@ def _pack() -> dict:
                                           "requires", "base", "version"})
     return _table(keys, {"requires": _list({"type": "string"}), "organization": {"type": "object"},
                          "subjects": _list(_table(packmod.SUBJECT_KEYS, closed=True)), "roles": {"type": "array"},
+                         "groups": {"type": "array"}, "schemes": {"type": "array"}, "access": _access(),
                          "members": {"type": "array"}, "base": {"type": "string"}}, closed=False, top=True,
                   title="A Nova overlay (pack.json)")
 
@@ -137,7 +150,8 @@ def _module() -> dict:
     return _table(COMMON | {"module", "requires"}, {"module": _table(
         {"id", "name", "version", "requires", "requires_core", "summary", "changes", "replaces", "replaces_types",
          "shortcuts"}, {**_prose("summary", "changes"), "id": {"type": "string"}}, closed=False),
-        "roles": {"type": "array"}}, closed=False, top=True, title="A Nova module (module.json)")
+        "roles": {"type": "array"}, "groups": {"type": "array"}, "schemes": {"type": "array"}}, closed=False, top=True,
+        title="A Nova module (module.json)")
 
 
 def _connector() -> dict:

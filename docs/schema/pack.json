@@ -3,6 +3,152 @@
   "$id": "pack.json",
   "type": "object",
   "properties": {
+    "access": {
+      "type": "object",
+      "properties": {
+        "organization": {
+          "type": "object",
+          "properties": {
+            "break_glass": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "member_admin": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "policy_owner": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "remark": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "schemes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "create": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "delete": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "edit": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "move": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "view": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "remark": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "workflows": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "exits": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "start": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "remark": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "remark": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        }
+      },
+      "title": "Lists of groups: who may take each action",
+      "additionalProperties": false
+    },
     "base": {
       "type": "string"
     },
@@ -11,6 +157,9 @@
     "data_classes": {},
     "events": {},
     "grants": {},
+    "groups": {
+      "type": "array"
+    },
     "internet": {},
     "leave_out": {},
     "members": {
@@ -31,6 +180,9 @@
     },
     "role_words": {},
     "roles": {
+      "type": "array"
+    },
+    "schemes": {
       "type": "array"
     },
     "shortcuts": {},

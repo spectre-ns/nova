@@ -3,6 +3,7 @@
   "$id": "base.json",
   "type": "object",
   "properties": {
+    "access": {},
     "base": {
       "type": "object"
     },
@@ -10,6 +11,7 @@
     "data_classes": {},
     "events": {},
     "grants": {},
+    "groups": {},
     "internet": {},
     "members": {},
     "models": {},
@@ -22,6 +24,7 @@
       }
     },
     "roles": {},
+    "schemes": {},
     "shortcuts": {},
     "version": {},
     "remark": {

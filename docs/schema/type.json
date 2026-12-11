@@ -134,6 +134,7 @@
           "row_key": {},
           "same": {},
           "scale": {},
+          "scheme": {},
           "show": {},
           "target": {},
           "tones": {},
@@ -333,6 +334,7 @@
     "period": {},
     "plural": {},
     "reverses": {},
+    "scheme": {},
     "screen": {
       "type": "array",
       "items": {

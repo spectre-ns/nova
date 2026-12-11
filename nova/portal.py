@@ -628,8 +628,8 @@ def upload_problems(w: str, u, pack, up: list[str], roles: set[str], mid) -> lis
             out.append(f"{w}.values.{n}: {v!r} is not one of {tid}'s choices for {n}")
     out += [f"{w}.today: {tid} has no date field {n!r}" for n in today
             if (fields.get(n) or {}).get("type") != "date"]
-    dc = next((d.get("data_class") for _, d in chain if d.get("data_class")), None)
-    writes = {c for p in pack.all_parts() for r in roles for c in ((p.grants.get(r) or {}).get("write") or [])}
+    dc = next((d.get("scheme") or d.get("data_class") for _, d in chain if d.get("scheme") or d.get("data_class")), None)
+    writes = pack.writes_of(roles)
     if roles and dc not in writes:
         out.append(f"{w}.type: {mid} may not write {dc} ({schema.a_an(tid)}'s access class): what a person sends is written as "
                    f"the portal's member, so give one of its roles write = [\"{dc}\"] ([grants])")
@@ -735,8 +735,8 @@ def ask_problems(w: str, a, pack, roles: set[str], mid) -> list[str]:
                and not (isinstance(f.get("required"), str))]
     if missing:
         out.append(f"{w}: {schema.a_an(tid)} needs {', '.join(missing)}: ask it (fields) or give it (values)")
-    dc = next((d.get("data_class") for _, d in chain if d.get("data_class")), None)
-    writes = {c for p in pack.all_parts() for r in roles for c in ((p.grants.get(r) or {}).get("write") or [])}
+    dc = next((d.get("scheme") or d.get("data_class") for _, d in chain if d.get("scheme") or d.get("data_class")), None)
+    writes = pack.writes_of(roles)
     if roles and dc not in writes:
         out.append(f"{w}.type: {mid} may not write {dc} ({schema.a_an(tid)}'s access class): what a person sends is written as "
                    f"the portal's member, so give one of its roles write = [\"{dc}\"] ([grants])")
