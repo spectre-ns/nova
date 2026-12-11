@@ -296,6 +296,28 @@ restore, `verify` reports the anchored events the backup does not have. A policy
 secret, records that loss with `track restored`: the track gets a signed `track.restored` event and the anchors a
 sealed marker, and from then on verify holds the track to the anchors again. Nothing is dropped silently.
 
+#### Seeds
+
+A seed is a hub's whole state saved as data, to start a new hub from (a demo, a test, a first install with its
+templates and people in place). It is the backup's collections and files, without the anchors, and a `manifest.json`:
+the core's data contract, the id, version and digest of each module, connector and the overlay as put into force, when
+it was saved, and a digest of the seed's contents.
+
+```sh
+nova seed save /seeds/demo                       # a new directory; no secret, no anchors
+nova seed load /seeds/demo --database demo       # into a new, empty database only
+nova init --overlay <overlay> --seed /seeds/demo # init and load in one command (--force replaces a hub)
+```
+
+A seed never carries the hub's secret, and the track is sealed with it, so a load **re-signs the track** under the new
+hub's secret: each event keeps its content and hash (and its chain is checked first, so a seed changed after it was
+recorded is refused) and gets a new seal and, for a signature, a new signature over the same words. One more event,
+`track.seeded`, says which seed (its digest) and which versions the track was seeded from, and the track is anchored
+afresh. A seed from newer code (the core, a module or the overlay) is refused. For one from older code, the upgrades
+Nova runs as it opens run at load; a module's or the overlay's new version still waits for `nova module upgrade` or
+`nova overlay upgrade`, which a policy owner signs after another reviews it. Files are in the database (GridFS), so a
+seed holds them all; an S3 bucket is only where a finished backup is sent, never where Nova keeps a file.
+
 Searches ignore accents and case: "cote" and "helene" find "Hélène Côté". Records are stored as written, with a folded copy for searching.
 
 ### Office documents
