@@ -4821,7 +4821,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                        f"{self.models.not_hosted(spec.partition('/')[0])}." if hostable
                        else ": only a reviewed upgrade of the pack adds a model there")
                 raise Invalid(f"{spec} sends organization data off the premises, and the organization's pack does not "
-                              f"list it for {mid or 'this agent'} ([[models.hosted]]){how}")
+                              f"list it for {mid or 'this agent'} among its hosted models{how}")
         return out
 
     def profile_reduction(self, profile: dict, current: dict) -> bool:
