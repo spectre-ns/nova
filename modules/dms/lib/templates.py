@@ -465,7 +465,7 @@ def fill_start_guard(values, ctx, hub=None) -> list[str]:
     except Exception:  # noqa: BLE001 - nobody: refused below
         member = None
     if member is None or not (doc.get("keeper") == who or hub.may_write(member, "Document")):
-        return [f"Only the keeper of {name}, or someone who may write documents, fills in its fields."]
+        return [f"Only the owner of {name}, or someone who may write documents, fills in its fields."]
     return []
 
 

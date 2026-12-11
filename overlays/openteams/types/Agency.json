@@ -32,7 +32,7 @@
     },
     {
       "name": "responsible",
-      "label": "Responsible member",
+      "label": "Owner",
       "type": "member",
       "help": "the member who answers for the relationship with the agency"
     },

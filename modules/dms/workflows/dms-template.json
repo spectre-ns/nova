@@ -10,7 +10,7 @@
   "id": "dms-template",
   "title": "Control a template",
   "summary": [
-    "One revision of a template, from draft to in force: its keeper builds it (folders and documents below it) and sends it for",
+    "One revision of a template, from draft to in force: its owner builds it (folders and documents below it) and sends it for",
     "review, a document controller who wrote none of it releases it (and signs, over everything below it) or returns it with the",
     "reason, and it is in force until it is revised again or withdrawn. Revising it keeps the same template: the revision in force",
     "stays in use until the next is released, and is numbered when it is. Withdrawing it is a document controller's signed decision."
@@ -97,7 +97,7 @@
           "escalate_to": "document-controller",
           "instructions": [
             "Read what the template holds: your signature covers every folder and document below it, each at the version shown here.",
-            "Release it for use, or return it to its keeper with what to change (your comment is written on it as the reason).",
+            "Release it for use, or return it to its owner with what to change (your comment is written on it as the reason).",
             "A return is not signed: it is kept in the history, with your name and your comment."
           ]
         }
@@ -186,7 +186,7 @@
     {
       "remark": "to: the next revision is the next run's",
       "id": "return",
-      "label": "Return to the keeper",
+      "label": "Return to the owner",
       "from": "review",
       "to": "draft",
       "do": [
