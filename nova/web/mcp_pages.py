@@ -87,8 +87,9 @@ class McpPages:
             row = self.mcp_sessions.get(session)
             if not row or row["member"] != member["id"] or row["server"] != sid:
                 return 404, JSON, _rpc(mcp.INVALID_REQUEST, "this session is not known (initialize again)")
-        resp, notes, new = mcp.handle(self.hub, sid, member, msg, session=session, sessions=self.mcp_sessions,
-                                      conn=conn)
+        with self.hub.reading_as(member):  # the titles its answers name are for this member
+            resp, notes, new = mcp.handle(self.hub, sid, member, msg, session=session, sessions=self.mcp_sessions,
+                                          conn=conn)
         h = dict(JSON)
         if new:
             h["Mcp-Session-Id"] = new

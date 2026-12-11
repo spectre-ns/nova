@@ -424,6 +424,8 @@ class MovesMixin:
         from .states import resting_stops
         kinds: dict = {}
         refs: dict[str, tuple[dict, object]] = {}
+        recs = list(recs)
+        self.prefetch_run_versions(recs)  # the version each one's run began on, together: not one query for each row
         for r in recs:
             t = r.get("resourceType")
             if t not in kinds:

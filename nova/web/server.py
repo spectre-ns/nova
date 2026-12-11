@@ -386,6 +386,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 if auth:
                     req["me"] = self.authenticate(headers, query)
                     self._local.me = req["me"]
+                    self.hub.read_as(req["me"])  # the titles this page names are for them (``Hub.reader_may_name``)
                     req["cookie_session"] = not self._bearer(headers)
                     if req["cookie_session"] and method not in self.SAFE_METHODS and not self.same_origin(headers):
                         raise Denied("this request did not come from this site: it was refused")

@@ -1,11 +1,13 @@
 """Small core rules from the 2026-12-10 workflow panel: duplicates on a type with no base, titles that say references
 and people in words, decimals that keep their places, a model that falls back to Nova's default, and the lifecycle
 (not English words) saying a source is retired."""
+import json
 from decimal import Decimal
 
 from nova import decimals, models, sources
 from nova.models import ModelGateway
 from tests.conftest import M
+from test_core_is_neutral import yard  # noqa: F401  (the boatyard, the test-only neutral organization, built once)
 
 AGENCY = '''id = "Agency"
 data_class = "clinic-clinical"
@@ -103,3 +105,92 @@ type = "member"
 ''')
     assert rt.base_field("title")["name"] == "heading" and rt.base_field("keeper")["name"] == "writer"
     assert rt.base_field("nothing") is None
+
+
+def test_a_superseded_withdrawn_or_discarded_controlled_document_is_no_source_and_in_use_may_be_a_list(hub):
+    """dms says it in its workflows' state tones (a state's tone is the type's) and ``gone``: the core has no word list."""
+    from conftest import snapshot_onto
+    from dmstree import build_dms
+    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    for kind, ended in (("Document", "superseded"), ("Document", "discarded"), ("Template", "withdrawn"),
+                        ("DocumentPackage", "withdrawn")):
+        assert sources._retired(hub.record_type(kind), {"status": ended}) is True, (kind, ended)
+    for kind, kept in (("Document", "released"), ("Document", "draft"), ("Template", "released")):
+        assert sources._retired(hub.record_type(kind), {"status": kept}) is False, (kind, kept)
+    several = type("Kind", (), {"lifecycle": {"field": "status", "in_use": ["live", "approved"], "tones": {"approved": "done"}}})
+    assert sources._retired(several, {"status": "approved"}) is False  # a list of states in use: none of them is retired
+    assert sources._in_force(several, {"status": "approved"}) is True
+
+
+def test_a_hosted_default_model_is_off_the_premises_and_keeps_files_from_an_agent_with_no_model(yard, monkeypatch):  # noqa: F811
+    hub, _ = yard
+    monkeypatch.setattr(hub.models, "scripted", False)
+    monkeypatch.setenv("NOVA_DEFAULT_MODEL", "anthropic/claude-opus-5-5")
+    agent = {"id": "yard-agent", "kind": "agent", "profile": {}}
+    assert hub.answers_off_premises(agent) is True
+    assert hub.kept_from_files(agent) is True
+    monkeypatch.setenv("NOVA_DEFAULT_MODEL", "ollama/qwen3.5:4b")
+    hub._off_premises = {}
+    assert hub.answers_off_premises(agent) is False and hub.kept_from_files(agent) is False
+
+
+BERTHING = json.dumps({
+    "id": "Berthing", "label": "Berthing", "data_class": "berths", "title": "{name}",
+    "members": {"field": "people", "restricted": "private"},
+    "field": [{"name": "name", "type": "string", "required": True},
+              {"name": "people", "label": "People", "type": "member", "list": True},
+              {"name": "private", "type": "boolean"}]})
+PLAN = json.dumps({
+    "id": "Plan", "label": "Plan", "data_class": "berths", "title": "{what}", "access": {"scope": "berthing"},
+    "field": [{"name": "what", "type": "string", "required": True},
+              {"name": "berthing", "type": "reference", "target": ["Berthing"], "required": True}]})
+VISIT = json.dumps({
+    "id": "Visit", "label": "Visit", "data_class": "berths", "title": "Visit about {plan}", "access": {"scope": "berthing"},
+    "field": [{"name": "plan", "type": "reference", "target": ["Plan"]},
+              {"name": "berthing", "type": "reference", "target": ["Berthing"], "required": True}]})
+SECRET = "Sell the Marguerite quietly"
+
+
+def _spaces(hub):
+    """A private berthing (Una alone) holding a plan, and an open one holding a visit that names that plan."""
+    una, finn = hub.member("una"), hub.member("finn")
+    for src, tid in ((BERTHING, "Berthing"), (PLAN, "Plan"), (VISIT, "Visit")):
+        hub.approve(finn, "type", tid, hub.propose("type", una, src)["version"])
+    office = hub.create_record(una, "Berthing", {"name": "Yard office", "people": ["una"], "private": True})
+    dock = hub.create_record(una, "Berthing", {"name": "Dock", "people": ["una"], "private": False})
+    plan = hub.create_record(una, "Plan", {"what": SECRET, "berthing": {"reference": f"Berthing/{office['id']}"}})
+    visit = hub.create_record(una, "Visit", {"plan": {"reference": f"Plan/{plan['id']}"},
+                                             "berthing": {"reference": f"Berthing/{dock['id']}"}})
+    return plan, visit
+
+
+def test_a_title_names_a_record_it_refers_to_only_to_a_reader_who_may_read_that_record(yard):  # noqa: F811
+    hub, _ = yard
+    plan, visit = _spaces(hub)
+    una, bo = hub.member("una"), hub.member("bo")
+    rec = hub.records.read("Visit", visit["id"])
+    with hub.reading_as(una):
+        assert hub.title(rec) == f"Visit about {SECRET}"  # in the private space: its title is theirs to be told
+    with hub.reading_as(bo):
+        assert hub.title(rec) == "Visit about a record you may not read"  # out of it: nothing of the plan
+        assert hub.labelled(rec).endswith("Visit about a record you may not read")
+    assert SECRET not in hub.title(rec)  # no reader known: what is open to every reader only
+    from nova.web.server import App
+    app = App(hub, dev=True)
+    page = lambda who: app.handle("GET", app.record_href(f"Visit/{visit['id']}"),  # noqa: E731
+                                  {"cookie": f"nova_as={who}", "sec-fetch-site": "same-origin"}, b"")[2].decode()
+    assert SECRET in page("una")
+    assert SECRET not in page("bo") and "Visit about a record you may not read" in page("bo")
+
+
+def test_a_page_reads_each_record_its_titles_name_once(yard, monkeypatch):  # noqa: F811
+    hub, _ = yard
+    plan, visit = _spaces(hub)
+    una = hub.member("una")
+    rec = hub.records.read("Visit", visit["id"])
+    read, real = [], hub.records.read
+    monkeypatch.setattr(hub.records, "read", lambda t, rid: (read.append((t, rid)), real(t, rid))[1])
+    with hub.definitions_read_once(), hub.reading_as(una):
+        titles = {hub.title(rec) for _ in range(6)} | {hub.short_title(rec) for _ in range(6)}
+    assert titles == {f"Visit about {SECRET}"}
+    assert read.count(("Plan", plan["id"])) == 1  # not once for each time a row names its title

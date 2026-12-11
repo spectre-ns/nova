@@ -576,6 +576,7 @@ def card_states(hub, rt, cards, scope: dict | None = None, *, outcomes: bool = F
     lc = rt.lifecycle
     chosen = bool(rt.workflow.get("from"))
     by_flow: dict = {}  # each workflow the cards follow, with the type as its first card has it
+    hub.prefetch_run_versions(cards if chosen else ())
     for r in cards if chosen else ():
         trt = hub.type_for(rt, r)
         by_flow.setdefault((trt.workflow or {}).get("id"), trt)
