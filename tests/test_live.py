@@ -311,7 +311,7 @@ def test_an_agent_is_given_the_quote_of_a_comment_on_a_kept_outside_page_framed_
 
 LEAFLET = '''id = "Leaflet"
 key = "LFT"
-data_class = "documents"
+scheme = "documents"
 title = "{title}"
 [keep]
 text = "text"
