@@ -65,7 +65,7 @@ def test_an_old_pack_whose_server_names_no_tool_opens_gives_none_and_says_so_but
     assert opened.pack.internet["mcp"][0]["tools"] == [] and opened.pack_problem is None
     (warning,) = opened.pack_warnings
     assert "outside server docs: no tools are named, so it gives none" in warning
-    assert "Name the tools it may use in [[internet.mcp]] tools and upgrade the pack" in warning
+    assert "Name the tools it may use in the tools of each outside server and upgrade the pack" in warning
     (said,) = opened.db.events.find({"action": "organization.warned"})
     assert said["data"]["warnings"] == [warning] and not list(opened.db.events.find({"action": "organization.refused"}))
     assert len(list(Hub(state).db.events.find({"action": "organization.warned"}))) == 1  # said once
