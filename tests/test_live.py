@@ -92,7 +92,7 @@ def test_a_grant_taken_away_mid_session_stops_the_next_change(live):
     ref, _ = _page(hub, "Onboarding")
     st = live.join(jo, ref, "body")
     live.submit(jo, ref, "body", "jo-g-00001", 0, ins(st["text"], 0, "A"))
-    hub.authz.delete([("role:document-author", "assignee", member_ref("jo"))])
+    hub.authz.delete([("group:document-author", "member", member_ref("jo"))])
     with pytest.raises(Denied):
         live.submit(jo, ref, "body", "jo-g-00002", 1, ins("A" + st["text"], 0, "B"))
     assert live.session(ref, "body")["text"] == "A" + st["text"]
@@ -101,7 +101,7 @@ def test_a_grant_taken_away_mid_session_stops_the_next_change(live):
 def test_a_reader_watches_and_a_locked_record_is_not_edited_live(live):
     hub = live.hub
     ref, _ = _page(hub, "On-call guide")
-    hub.authz.delete([("role:document-author", "assignee", member_ref("jo"))])
+    hub.authz.delete([("group:document-author", "member", member_ref("jo"))])
     watch = live.join(M(hub, "jo"), ref, "body")
     assert watch["mode"] == "watch" and "not change" in watch["why"]
     with pytest.raises(Denied):
@@ -170,7 +170,7 @@ def test_comments_anchor_reply_resolve_and_mention(live):
     assert any(i["output"]["about"] == ref for i in hub.engine.inbox(M(hub, "noor")))  # a notice, like other work
     live.reply(M(hub, "noor"), ref, c["id"], "Yes.")
     with pytest.raises(Denied):  # a reader who did not write it does not resolve it
-        hub.authz.delete([("role:document-author", "assignee", member_ref("sam"))])
+        hub.authz.delete([("group:document-author", "member", member_ref("sam"))])
         live.resolve(M(hub, "sam"), ref, c["id"])
     assert live.resolve(jo, ref, c["id"])["resolved"] is True
     assert live.anchored(c, "carries the on-call phone from 17:00 to 08:00, and all weekend")
@@ -202,7 +202,7 @@ def _outside_page(hub, title="On-call guide"):
     ref, rec = _page(hub, title)
     keep.mark_kept(hub, ref, by="researcher", outside=True)
     agent = "scribe-agent"
-    hub.authz.write([("role:document-author", "assignee", member_ref(agent))])  # it may write: only the frame stops it
+    hub.authz.write([("group:document-author", "member", member_ref(agent))])  # it may write: only the frame stops it
     hub.db.members.update({"_id": agent}, {"$set": {"profile.direct_writes": True}})  # an approved profile
     assert hub.may_write(M(hub, agent), "Note")
     return ref, rec, M(hub, agent)
@@ -351,7 +351,7 @@ def test_the_version_in_use_the_diff_since_it_and_the_resource_read_frame_a_kept
     hub = live.hub
     _type(hub, LEAFLET, "Leaflet")
     jo, scribe = M(hub, "jo"), M(hub, "scribe-agent")
-    hub.authz.write([("role:document-author", "assignee", member_ref("scribe-agent"))])
+    hub.authz.write([("group:document-author", "member", member_ref("scribe-agent"))])
     ref = f"Leaflet/{hub.create_record(jo, 'Leaflet', {'title': 'Wash', 'text': 'Wash your hands'})['id']}"
     hub.update_record(jo, ref, {"status": "approved"})
     hub.update_record(jo, ref, {"status": "draft"})

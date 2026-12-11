@@ -774,7 +774,7 @@ def test_a_refusal_on_the_decline_does_not_stop_the_runner(team, monkeypatch):
 def test_an_agent_that_is_not_a_web_agent_says_it_cannot_answer_exactly_as_before(team):
     h = team
     ref = page(h)
-    h.authz.write([("role:document-author", "assignee", member_ref("plain-agent"))])   # a plain agent that may read the document
+    h.authz.write([("group:document-author", "member", member_ref("plain-agent"))])   # a plain agent that may read the document
     plain = M(h, "plain-agent")
     assert not h.is_web_agent(plain) and h.hears_mentions(plain) and mentions_of(h).may_see(plain, ref)
     c = live_of(h).comment(M(h, "sophie"), ref, f"@{plain['id']} look")
@@ -897,7 +897,7 @@ def test_a_persons_answer_that_mentions_someone_who_may_not_read_is_refused_and_
     ref = f"SbirBatch/{batch['id']}"
     h._create_member(M(h, "sophie"), {"id": "jacob", "kind": "person", "name": "Jacob", "roles": []})  # reads nothing of SBIR
     daniel, jacob = M(h, "daniel"), M(h, "jacob")
-    assert h.can(daniel, "reader", "data_class:sbir") and not h.can(jacob, "reader", "data_class:sbir")
+    assert h.can(daniel, "viewer", "scheme:sbir") and not h.can(jacob, "viewer", "scheme:sbir")
     c = live_of(h).comment(M(h, "sophie"), ref, "@daniel can you look at this?")
     row = h.db.mentions.find_one({"anchor": c["id"], "member": "daniel"})
     before, seq = _written(h), head(h)
@@ -949,7 +949,7 @@ def test_a_member_whose_reader_grant_was_taken_away_is_refused_the_answer_and_it
     c = live_of(h).comment(M(h, "sophie"), ref, "@daniel can you look at this?")
     row = h.db.mentions.find_one({"anchor": c["id"], "member": "daniel"})
     daniel = M(h, "daniel")
-    h.authz.delete([("role:sbir-manager", "assignee", member_ref("daniel"))])
+    h.authz.delete([("group:sbir-manager", "member", member_ref("daniel"))])
     assert visibility.kept_by_reach(h, daniel, ref)    # out of the private space's reach now
     before, seq = _written(h), head(h)
     with pytest.raises(Denied):
