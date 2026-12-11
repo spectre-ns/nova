@@ -855,7 +855,7 @@ def test_a_role_a_scope_record_lists_reaches_that_record_alone_and_no_other(hub)
     assert hub.reach(noor).keeps_from(refs["audit_acme"])  # no scope lists the role yet
     acme = hub.records.read(*refs["acme"].split("/"))
     hub.update_record(amara, refs["acme"], {**acme, "reach": ["clinic-nurse"]})
-    assert _row(hub, refs["acme"])["scope_roles"] == ["clinic-nurse"] and "scope_roles" not in _row(hub, refs["bolt"])
+    assert _row(hub, refs["acme"])["scope_roles"] == ["clinic-nurse"] and _row(hub, refs["bolt"])["scope_roles"] == []
     assert hub.read_record(noor, refs["audit_acme"])["title"] == "Audit of acme"  # Acme lists her role
     assert hub.read_record(noor, refs["memo"])["text"] == "Seen"
     with pytest.raises(Denied, match="not a member of this client"):

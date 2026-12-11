@@ -1203,6 +1203,42 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                              if problem else "restart Nova to load it")}
         return {"state": "available", "installed": False, "running": False, "why": "", "next": ""}
 
+    def modules_not_running(self) -> dict[str, dict]:
+        """The installed modules this server does not run (their code is not loaded, or changed after it was reviewed):
+        module id -> ``{"why", "next"}``, in words. What the home page and a module's record pages say."""
+        out = {}
+        for mid in self.installed_modules():
+            st = self.module_status(mid, sync=False)
+            if st["state"] == "not_running":
+                out[mid] = {"why": st["why"], "next": st["next"]}
+        return out
+
+    def module_installed_by(self, mid: str) -> dict | None:
+        """Who put the module in force and when (its newest ``module.installed``, unless it was removed after), and the
+        version now: ``{"by", "at", "version"}``; None when it never was."""
+        rows = self.track.trusted({"action": {"$in": ["module.installed", "module.removed"]}, "subject": f"module:{mid}"},
+                                  sort=[("seq", DESC)], limit=1)
+        if rows and rows[0]["action"] == "module.installed":
+            return {"by": rows[0]["actor"], "at": rows[0]["at"], "version": self.module_version(mid)}
+        return None
+
+    def module_roles_unheld(self, mid: str, offered: list | None = None) -> list[dict]:
+        """The roles a module offers (``offered``: its own list, for one not installed yet; else the roles it brought) that no
+        active member holds: ``[{"id", "name"}]``. A role with no one in it does nothing the module meant."""
+        rows = offered if offered is not None else self.db.roles.find({"module": mid}, sort=[("id", ASC)])
+        out = []
+        for r in rows:
+            holders = [s.split(":", 1)[1] for (_, _, s) in self.authz.read(obj=f"role:{r['id']}", relation="assignee")
+                       if s.startswith("member:")]
+            if not any((self.db.members.get(h) or {}).get("status") == "active" for h in holders):
+                out.append({"id": r["id"], "name": r.get("name") or r["id"]})
+        return out
+
+    def module_needs(self, mid: str) -> list[dict]:
+        """What a module builds on, from its files, and whether each is running here: ``[{"module", "state"}]`` with the
+        state ``running``, ``not_running`` (installed, its code not loaded) or ``available`` (not installed: install it first)."""
+        return [{"module": r, "state": self.module_status(r, sync=False)["state"]} for r in self.module_requires(mid)]
+
     def outside(self, service_id: str, *, base: str, read_env: str | None = None, write_env: str | None = None,
                 public: bool = False, actor=None):
         """A credentialed client for the outside service ``service_id`` (``nova.outside.Service``: ``get`` and ``post``
@@ -2309,6 +2345,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         m = packmod.load_module(name, run_code=False, leave_out=self.pack.left_out if self.pack else None)
         plan = {"module": m.id, "version": m.version, "new": [], "changed": [], "kept": [], "same": [],
                 "pending": [], "removed": [], "clashes": [], "overridden": [], "overridden_newer": [], "remarked": [],
+                "stays_retired": [],
                 "code_changed": m.module_sha256 != (self._module_code_sha(m.id) or ""), "roles": [],
                 "data_classes": [], "grants_added": [], "grants_removed": [],
                 "retyped": [f"{old} becomes {new}" for new, old in m.replaces_types.items()
@@ -2348,7 +2385,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             elif owner is None:
                 plan["new"].append(f"{kind} {did}")  # never defined here: arrives active, as on install
             elif not active:
-                plan["changed"].append(f"{kind} {did}")  # retired here: coming back is a change, proposed
+                if self._stays_retired(kind, did, src, m.id):
+                    plan["stays_retired"].append(f"{kind} {did}")  # a person retired it here and the module has not changed it since
+                else:
+                    plan["changed"].append(f"{kind} {did}")  # retired here: coming back is a change, proposed
             elif active["source"] == src:
                 plan["same"].append(f"{kind} {did}")
             elif remarks.same_meaning(active["source"], src):
@@ -2364,6 +2404,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         and f"{kind}:{did}" not in overrides):
                     plan["removed"].append(f"{kind} {did}")
         return plan
+
+    def _stays_retired(self, kind: str, did: str, src: str, mid: str) -> bool:
+        """A definition two policy owners retired in the browser stays retired: the module's text is the one that was
+        retired (nothing but remarks differs), so the module has not changed it. One a module upgrade retired, or removing
+        the module did, is a different matter: if the module ships it again, it is proposed."""
+        table, col = self.KINDS[kind]
+        ev = self.track.trusted({"action": f"{kind}.retired", "subject": f"{kind}:{did}"}, sort=[("seq", DESC)], limit=1)
+        last = self.db[table].find_one({col: did}, sort=[("version", DESC)])
+        return bool(ev and (ev[0].get("data") or {}).get("proposed_by") and last
+                    and remarks.same_meaning(self._own_text(last["source"], mid), self._own_text(src, mid)))
 
     @staticmethod
     def _grant_tuples(p: packmod.Pack) -> list[tuple]:

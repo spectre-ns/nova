@@ -11,6 +11,9 @@ from test_load_order import make_module, make_root, modules_dir  # noqa: F401  (
 from test_overlay_replace import with_extras
 
 
+AUTOMATION = {"id": "fixture", "kind": "automation", "name": "Fixture", "status": "active"}
+
+
 @pytest.fixture
 def firm(tmp_path, modules_dir):  # noqa: F811
     """An organization over the module alpha (a record type with a key, and a workflow) and beta; Lee and Kai are its policy owners."""
@@ -98,3 +101,63 @@ def test_a_removed_modules_records_open_by_page_key_and_search_and_are_not_writt
         firm.update_record(lee, ref, {"name": "Changed"})
     with pytest.raises(Invalid, match="no longer"):
         firm.create_record(lee, "Alpha", {"name": "New"})
+
+
+# ------------------------------------------------------------------------------------------- the module pages tell the truth
+def _req(who, path="/", **query):
+    return {"me": who, "query": query, "path": path, "headers": {}}
+
+
+def test_the_install_page_says_what_installing_does_and_what_it_needs_first(firm, modules_dir):  # noqa: F811
+    make_module(modules_dir, "gamma", requires=["delta"])
+    page = str(App(firm, dev=False).page_module(_req(M(firm, "lee")), "gamma"))
+    assert "Install version 1" in page and "Upgrade" not in page
+    assert "builds on <b>delta</b> (not installed: install it first)" in page
+    assert "Arrive in force when you install" in page and "type Gamma" in page
+    assert "Nothing waits for approval" in page
+    assert "What changed in version" not in page and "is <b>changed</b>" not in page   # not an upgrade's changelog
+    assert "Gamma-lead" in page or "gamma-lead" in page   # its role, which no one holds yet
+
+
+def test_a_module_page_names_its_roles_no_one_holds_and_offers_to_give_them(firm):
+    assert [r["id"] for r in firm.module_roles_unheld("beta")] == ["beta-lead"]   # alpha's lead role is held by the owners
+    assert firm.module_roles_unheld("alpha") == []
+    page = str(App(firm, dev=False).page_module(_req(M(firm, "lee")), "beta"))
+    assert "Roles no one holds" in page and 'action="/modules/beta/give-role"' in page and "Give the role" in page
+    assert "Roles no one holds" not in str(App(firm, dev=False).page_module(_req(M(firm, "lee")), "alpha"))
+    firm.authz.write([("role:beta-lead", "assignee", "member:kai")])
+    assert firm.module_roles_unheld("beta") == []
+
+
+def test_the_module_list_says_who_installed_each_module(firm):
+    page = str(App(firm, dev=False).page_modules(_req(M(firm, "lee"))))
+    assert page.count("module-who") >= 2 and "Installed by" in page
+    by = firm.module_installed_by("alpha")
+    assert by and by["version"] == "1" and by["by"]
+
+
+def test_a_module_that_stops_running_is_said_on_the_home_page_and_on_its_records(firm):
+    lee = M(firm, "lee")
+    made = firm.create_record(AUTOMATION, "Beta", {"name": "Gauge"})
+    firm.authz.write([("data_class:beta-data", "reader", "role:alpha-lead#assignee")])   # Lee reads betas
+    app = App(firm, dev=False)
+    assert "has stopped" not in str(app.page_inbox(_req(lee)))
+    firm.module_problems["beta"] = "its files changed after they were reviewed"
+    home = str(app.page_inbox(_req(lee)))
+    assert "A module has stopped" in home and "<b>beta</b> is not running" in home and 'href="/modules/beta"' in home
+    page = str(app.page_record(_req(lee, "/records/Beta/" + made["id"]), "Beta", made["id"]))
+    assert "module, which is not running" in page and "its work and actions have stopped" in page
+    other = str(app.page_record(_req(lee), "Alpha", firm.create_record(AUTOMATION, "Alpha", {"name": "Fan"})["id"]))
+    assert "which is not running" not in other   # another module's record is not told it
+
+
+def test_a_definition_retired_in_the_browser_stays_retired_unless_the_module_changed_it(firm, modules_dir):  # noqa: F811
+    lee, kai = M(firm, "lee"), M(firm, "kai")
+    firm.retire(lee, "view", "alpha-board", "not used here")
+    firm.approve_retirement(kai, "view", "alpha-board")
+    plan = firm.module_plan("alpha")
+    assert "view alpha-board" in plan["stays_retired"] and "view alpha-board" not in plan["changed"]
+    view = modules_dir / "alpha" / "views" / "alpha-board.toml"
+    view.write_text(view.read_text().replace("The module's", "The module's new words"))
+    plan = firm.module_plan("alpha")
+    assert "view alpha-board" in plan["changed"] and "view alpha-board" not in plan["stays_retired"]

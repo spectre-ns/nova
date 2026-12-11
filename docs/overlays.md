@@ -456,7 +456,7 @@ leaves out, `nova overlay status` lists what the upgrade would retire (`would re
 way and 12 records following it: kept as they are)`), and `nova overlay review` and `upgrade`, by two policy owners, retire the
 active version of each (`workflow.retired` on the track, signed, with the reason): workflows first, then views, then types.
 Nothing is deleted: the retired versions, the runs under way (which finish on the version they started on), the
-records and every event stay, and a retired type's records stay readable. A later module upgrade does not propose what is
+records and every event stay, and a retired type's records stay readable (their page opens, read-only, and says the kind was taken out). A later module upgrade does not propose what is
 left out again. Taking an id out of the list brings it back through the module's upgrade, as a change a policy owner approves.
 
 ### A module renames one of its types (`replaces_types`)
