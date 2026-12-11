@@ -887,16 +887,19 @@ class CatalogMixin:
                 return text
         return self.title(rec, seen=seen)
 
-    def labelled(self, rec: dict | None, *, short: bool = False, seen: bool = False) -> str:
+    def labelled(self, rec: dict | None, *, short: bool = False, seen: bool = False, key_last: bool = False) -> str:
         """A record as a list, board, tree or picker names it: its key before its title (WEB-3 Guest checkout) when its
         type keys its records, else :meth:`title` (``short``: :meth:`short_title`) alone. A record a restriction
         withholds is named neutrally and shows no key. The one place that builds this, so every view that lists
-        records names them the same way."""
+        records names them the same way. ``key_last``: the title first, the key after it in brackets (Guest checkout
+        (WEB-3)), for a path of titles, where every part begins with its title (a Location's choices)."""
         if not rec:
             return ""
         text = self.short_title(rec, seen=seen) if short else self.title(rec, seen=seen)
         key = self.key_shown(rec, seen=seen)
-        return f"{key} {text}" if key and text and not text.startswith(key) else text
+        if key and text and not text.startswith(key):
+            return f"{text} ({key})" if key_last else f"{key} {text}"
+        return text
 
     def key_shown(self, rec: dict | None, *, seen: bool = False) -> str:
         """The key a list shows for a record (WEB-3): its own, or "" when its type keys none or a restriction
@@ -1053,11 +1056,11 @@ class CatalogMixin:
                     f"takes it from its label, so a new label would change it): set the key to \"{was}\""]
         if rt.key == self.organization_code():
             return [f"key: {rt.key} is the organization's code, which begins the key of work on no record "
-                    f"({rt.key}-12); give this type another key (key = \"...\")"]
+                    f"({rt.key}-12); give this type another key (\"key\": \"...\")"]
         holder = self.code_holder(rt.key)
         if holder:
             return [f"key: {rt.key} is the code of {holder[0]}, which starts the keys of the records it scopes "
-                    f"({rt.key}-1); give this type another key (key = \"...\")"]
+                    f"({rt.key}-1); give this type another key (\"key\": \"...\")"]
         return []
 
     def code_holder(self, code: str, skip: str | None = None) -> tuple[str, str] | None:
@@ -1545,7 +1548,7 @@ class CatalogMixin:
         for o in self.record_types().values():  # a part a type covers stays part of it
             if o.id != rt.id and any(rt.is_a(c) for c in o.covers) and not (
                     rt.part_of and any(o.is_a(x) for x in rt.part_of["target"])):
-                out.append(f"part_of: {o.label} covers it (covers = [\"{rt.id}\"]): it stays part of a "
+                out.append(f"part_of: {o.label} covers it (\"covers\": [\"{rt.id}\"]): it stays part of a "
                            f"{schema.mid_sentence(o.label)}")
         for t in (rt.lifecycle or {}).get("transition", []):  # a move's check reads parts of this type
             for c in t.get("check") or []:

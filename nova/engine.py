@@ -539,7 +539,7 @@ def act_record_advance(engine, run, step, params, actor):
     assign = params.get("assign")
     say = str(params.get("say") or "").strip() or None
     if "/" not in ref or not to:
-        raise ValueError(f"record.advance: say the record (ref = \"Type/id\") and the state to move it to (to); "
+        raise ValueError(f"record.advance: say the record (\"ref\": \"Type/id\") and the state to move it to (to); "
                          f"ref is {ref!r}, to is {to!r}")
     if not isinstance(answer, dict):
         raise ValueError("record.advance: answer is a table of field = value")

@@ -72,8 +72,8 @@ def test_only_by_is_checked_when_the_type_is_proposed(hub):
         with pytest.raises(Invalid) as e:
             _folder(hub, src)
         return " ".join(e.value.problems)
-    assert "only_by is a table" in refused(FOLDER.replace('{ fields = ["owner"], roles = ["workshop-technician"] }', '"owner"'))
-    assert "only_by is a table" in refused(FOLDER.replace('{ fields = ["owner"], roles = ["workshop-technician"] }', "{}"))
+    assert "only_by is an object" in refused(FOLDER.replace('{ fields = ["owner"], roles = ["workshop-technician"] }', '"owner"'))
+    assert "only_by is an object" in refused(FOLDER.replace('{ fields = ["owner"], roles = ["workshop-technician"] }', "{}"))
     assert "only_by: there is no field 'nobody'" in refused(FOLDER.replace('fields = ["owner"]', 'fields = ["nobody"]'))
     assert "only_by: name is string" in refused(FOLDER.replace('fields = ["owner"]', 'fields = ["name"]'))
     assert "only_by: there is no role 'nobody'" in refused(FOLDER.replace('"workshop-technician"', '"nobody"'))

@@ -537,7 +537,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             where = f"{state_said(sid)}: work {w.get('title') or w.get('id', '?')}"
             if w.get("kind", "task") not in ("task", "gate", "automation", "wait"):
                 problems.append(f"{where}: the work on a state is a person's task, a signed decision, an "
-                                f"automation or a wait (kind = \"task\", \"gate\", \"automation\" or \"wait\")")
+                                f"automation or a wait (\"kind\": \"task\", \"gate\", \"automation\" or \"wait\")")
             _plain_id(where, w.get("id"), problems)
             problems += unknown(where, w, "work", ("outcomes", "after", *WORKED_OUT))
             for k in ("outcomes", "after", *WORKED_OUT):
@@ -628,7 +628,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             if to is not None and to not in known:
                 problems.append(f"{where}: to {to!r} is not one of the workflow's states")
             if to is not None and not a.get("when"):
-                problems.append(f"{where}: a diversion says when it diverts the record (when = \"...\"); to always "
+                problems.append(f"{where}: a diversion says when it diverts the record (\"when\": \"...\"); to always "
                                 f"send it there, make it the edge's own to")
             own = a.get("when")
             a.update(kind="automation", after=first + [d for d in done if not anyway or d in waits or _reads(a, d)],

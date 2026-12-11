@@ -78,6 +78,6 @@ def test_a_place_the_member_may_not_read_above_is_left_out_of_a_location_option_
             return ref != "Space/a"
 
     idx = Idx()
-    idx.hub = type("H", (), {"title": staticmethod(lambda r: r["title"]), "labelled": staticmethod(lambda r: "DFOLD-4 " + r["title"])})()
+    idx.hub = type("H", (), {"title": staticmethod(lambda r: r["title"]), "labelled": staticmethod(lambda r, key_last=False: r["title"] + " (DFOLD-4)")})()
     label = idx.label("Folder/c")
-    assert not label.startswith("…") and label == "Folder/b › DFOLD-4 Folder/c"
+    assert not label.startswith("…") and label == "Folder/b › Folder/c (DFOLD-4)"

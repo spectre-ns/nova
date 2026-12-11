@@ -8451,7 +8451,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                          f"editing it")
         rf = rt.field(rank) if rank else schema.rank_field(rt)
         if rank and (rf is None or not rf.get("rank")):
-            raise Invalid(f"{(rf or {}).get('label') or rank} is not a field that keeps an order (rank = true), so "
+            raise Invalid(f"{(rf or {}).get('label') or rank} is not a field that keeps an order (\"rank\": true), so "
                           f"{schema.mid_sentence(rt.label)} records are not placed by it")
         if rf is None:
             raise Invalid(f"{rt.label} has no field that keeps an order (a string field with rank = true), so its "

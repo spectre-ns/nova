@@ -795,8 +795,8 @@ def _layers(pack_dir: Path, kind: str) -> list[Path]:
         raise ValueError(f"the organization {pack_dir.name}: it names no base: an organization is an overlay on the base "
                          f"organization, so its pack.json says \"base\": \"{BASE_ID}\"")
     if base != BASE_ID:
-        raise ValueError(f"the organization {pack_dir.name}: base = {base!r}: an overlay stands on the base organization "
-                         f"(base = \"{BASE_ID}\") and on the modules it requires, not on another overlay or a pack")
+        raise ValueError(f"the organization {pack_dir.name}: \"base\": {base!r}: an overlay stands on the base organization "
+                         f"(\"base\": \"{BASE_ID}\") and on the modules it requires, not on another overlay or a pack")
     if (pack_dir / "pack.py").exists() or (pack_dir / "lib").exists():
         raise ValueError(f"the organization {pack_dir.name}: an overlay brings no pack.py or lib/: its own code is "
                          f"scripts/ (a module brings the rest)")
@@ -1093,8 +1093,8 @@ def _replaces_types(table, kind: str, name: str, types: dict) -> dict:
         return {}
     at = f"{kind} {name}: replaces_types"
     if not isinstance(table, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in table.items()):
-        raise ValueError(f"{at} is a table of the type ids this version has now and the ids they had: "
-                         f"replaces_types = {{ NewType = \"OldType\" }}")
+        raise ValueError(f"{at} is an object of the type ids this version has now and the ids they had: "
+                         f"\"replaces_types\": {{ \"NewType\": \"OldType\" }}")
     olds = list(table.values())
     for new, old in table.items():
         if new not in types:

@@ -428,7 +428,7 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
     via = w.get("via")
     if via is not None and (not isinstance(via, str) or not via.strip()):
         problems.append(f"{where}: via is the name of the field of the records that points at the record the view is "
-                        f"of (via = \"client\")")
+                        f"of (\"via\": \"client\")")
         via = None
     elif via is not None and src != "records":
         problems.append(f"{where}: via is for a widget of records: it lists the records whose field points at the "
@@ -516,7 +516,7 @@ def _add_empty_progress(w: dict, kind: str, src, via, where: str, problems: list
     done), as written; ``catalog.check_view`` resolves the types and fields."""
     add = w.get("add")
     if add is not None and (not isinstance(add, str) or not add):
-        problems.append(f"{where}: add is the record type it offers to add (add = \"Task\")")
+        problems.append(f"{where}: add is the record type it offers to add (\"add\": \"Task\")")
         add = None
     elif add is not None and not via:
         problems.append(f"{where}: add is for a widget of records with via: the new record's via field names the "
@@ -536,8 +536,8 @@ def _add_empty_progress(w: dict, kind: str, src, via, where: str, problems: list
     elif raw is not None:
         say = f"{where}: progress"
         if not isinstance(raw, dict):
-            problems.append(f"{say} is a table: type, via, done and where (progress = {{ type = \"Task\", via = "
-                            f"\"project\", done = \"record.status == 'done'\" }})")
+            problems.append(f"{say} is an object: type, via, done and where (\"progress\": {{ \"type\": \"Task\", \"via\": "
+                            f"\"project\", \"done\": \"record.status == 'done'\" }})")
         else:
             for k in raw:
                 if k not in ("type", "via", "done", "where"):
@@ -778,7 +778,7 @@ def _order_problems(w: dict, kind: str, src, where: str, problems: list[str]) ->
             problems.append(f"{where}: sections has no key {extra[0]!r} (it has field and where)")
         if sections_where is not None and (not isinstance(sections_where, str) or not sections_where.strip()):
             problems.append(f"{where}: sections: where is a condition on the record a section is, e.g. "
-                            f"where = \"record.owner == of\"")
+                            f"\"where\": \"record.owner == of\"")
             sections_where = None
         elif sections_where is not None:
             try:
@@ -944,7 +944,7 @@ def parse(source: str, catalog=None) -> View:
         problems.append("widget: a view needs at least one widget")
     of, period, lead = doc.get("of"), doc.get("period", False), doc.get("lead", False)
     if of is not None and (not isinstance(of, str) or not of):
-        problems.append('of: the record type the view is of, as text (of = "Binder"): it opens on one of them')
+        problems.append('of: the record type the view is of, as text ("of": "Binder"): it opens on one of them')
         of = None
     if not isinstance(period, bool):
         problems.append("period: true or false: whether the view asks for a period (from, through)")
@@ -953,7 +953,7 @@ def parse(source: str, catalog=None) -> View:
         problems.append("lead: true or false: whether the record's page opens on this view")
         lead = False
     elif lead and not doc.get("of"):
-        problems.append("lead: a view that leads is of one record (of = \"<type>\"): it is the first tab of that "
+        problems.append("lead: a view that leads is of one record (\"of\": \"<type>\"): it is the first tab of that "
                         "record's page")
         lead = False
     if of and doc.get("nav") is True:
@@ -962,7 +962,7 @@ def parse(source: str, catalog=None) -> View:
     default_for = doc.get("default_for", [])
     default_for = [default_for] if isinstance(default_for, str) else default_for
     if not isinstance(default_for, list) or not all(isinstance(t, str) and t for t in default_for):
-        problems.append('default_for: the record type this view is the default view of (default_for = "Binder"), or a list')
+        problems.append('default_for: the record type this view is the default view of ("default_for": "Binder"), or a list')
         default_for = []
     v = View(id=vid, title=str(doc.get("title", "")), summary=str(doc.get("summary", "")).strip(),
              nav=bool(doc.get("nav", not of)), roles=list(doc.get("roles", []) or []), widgets=widgets, source=source,
@@ -1007,7 +1007,7 @@ def _scope_problems(widgets: list[dict], of: str | None, period: bool) -> list[s
                        f"of = the type)")
         if any(p.split(".")[0] == "period" for p in sec) and not period:
             out.append(f"{where}: sections: where: period is the view's period, and this view has none (say "
-                       f"period = true)")
+                       f"\"period\": true)")
         roots = {p.split(".")[0] for p in read}
         if any(p.startswith("me.") for p in read):
             out.append(f"{where}: where: me is the member looking at the view, as their id (record.assignee == me): "
