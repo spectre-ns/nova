@@ -2303,7 +2303,11 @@ function editor(root, boot) {
     if (!who) return wrapText(stepTitle(w), room, W_FONT, 2).map((t) => ({ t }));
     return [{ t: fit(stepTitle(w), room, W_FONT) }, { t: fit(who, room, S_FONT), s: true }];
   }
-  const doKind = (a) => a.block ? ((cat.blocks || {})[a.block] || {}).title || "a block" : a.action || "automation";
+  const ACTION_NAMES = { "record.update": "Changes the record", "record.create": "Makes a record", "record.child": "Makes a record under it",
+    "record.comment": "Writes a comment", "record.advance": "Moves a record on", "message.send": "Sends a message",
+    "notice.send": "Tells people", "workflow.start": "Starts a workflow", "context.set": "Keeps values", "booking.book": "Books a slot" };
+  const actionName = (id) => ACTION_NAMES[id] || human(String(id).split(".").pop());  // words, never the action's id
+  const doKind = (a) => a.block ? ((cat.blocks || {})[a.block] || {}).title || "a block" : a.action ? actionName(a.action) : "automation";
   const inWords = (a) => wrapText("↳ enters here when " + said(a.when), SW - 22, S_FONT, 2);
   function nodes() {
     const ns = new Map(), add = (n) => (ns.set(n.id, n), n);
@@ -3061,7 +3065,7 @@ function editor(root, boot) {
       const ctxOpts = [...cat.data_classes.map((d) => ["record:" + d.id, d.name + " records"]), ["input", "what the starter gave"],
         ...cat.providers.map((p) => ["provider:" + p, p]), ...others.map((o) => [o.id, "answers of " + stepTitle(o)])];
       put(el("fieldset", {}, el("legend", {}, "What it reads"),
-        checks("Context", s, "context", ctxOpts, { help: "data classes travel with data: whoever takes this work must be allowed to read all of it. To pass one field only, type it below." }),
+        checks("Context", s, "context", ctxOpts, { help: "access classes travel with data: whoever takes this work must be allowed to read all of it. To pass one field only, type it below." }),
         csv("Single fields", { get v() { return (s.context || []).filter((c) => !ctxOpts.some(([v]) => v === c)); },
           set v(x) { s.context = (s.context || []).filter((c) => ctxOpts.some(([v]) => v === c)).concat(x); } }, "v",
           { placeholder: "e.g. edit.reference_codes" })));

@@ -629,7 +629,7 @@ def upload_problems(w: str, u, pack, up: list[str], roles: set[str], mid) -> lis
     dc = next((d.get("data_class") for _, d in chain if d.get("data_class")), None)
     writes = {c for p in pack.all_parts() for r in roles for c in ((p.grants.get(r) or {}).get("write") or [])}
     if roles and dc not in writes:
-        out.append(f"{w}.type: {mid} may not write {dc} ({schema.a_an(tid)}'s data class): what a person sends is written as "
+        out.append(f"{w}.type: {mid} may not write {dc} ({schema.a_an(tid)}'s access class): what a person sends is written as "
                    f"the portal's member, so give one of its roles write = [\"{dc}\"] ([grants])")
     owner = next((d["workflow"] for _, d in chain if isinstance(d.get("workflow"), dict)), None)
     wid = (owner or {}).get("id")
@@ -736,7 +736,7 @@ def ask_problems(w: str, a, pack, roles: set[str], mid) -> list[str]:
     dc = next((d.get("data_class") for _, d in chain if d.get("data_class")), None)
     writes = {c for p in pack.all_parts() for r in roles for c in ((p.grants.get(r) or {}).get("write") or [])}
     if roles and dc not in writes:
-        out.append(f"{w}.type: {mid} may not write {dc} ({schema.a_an(tid)}'s data class): what a person sends is written as "
+        out.append(f"{w}.type: {mid} may not write {dc} ({schema.a_an(tid)}'s access class): what a person sends is written as "
                    f"the portal's member, so give one of its roles write = [\"{dc}\"] ([grants])")
     owner = next((d["workflow"] for _, d in chain if isinstance(d.get("workflow"), dict)), None)
     wid = (owner or {}).get("id")

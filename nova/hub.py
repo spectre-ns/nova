@@ -2994,7 +2994,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if had and module and had["module"] == module:
                 continue
             if had:
-                raise Invalid(f"the data class {dc['id']} already exists")
+                raise Invalid(f"the access class {dc['id']} already exists")
             self.db.data_classes.insert({"_id": dc["id"], "id": dc["id"], "name": dc.get("name", dc["id"]),
                                          "description": dc.get("description", ""), "module": module, "made_by": None})
         self._sync_people_only(installer, p.roles)

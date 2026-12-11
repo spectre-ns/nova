@@ -1534,7 +1534,7 @@ def test_a_type_with_kinds_under_it_lists_them_all_and_asks_which_to_add(hub, se
     code, page = call(server, "GET", "/records/Errand/new", tok)
     kinds = re.search(r'<ul class="pick" id="kinds">(.*?)</ul>', page, re.S)
     assert code == 200 and kinds and "Courier" in kinds.group(1) and "kind=Errand" not in kinds.group(1)
-    assert "each is one of the kinds under it" in call(server, "GET", "/records", tok)[1]
+    assert "each is one of the types under it" in call(server, "GET", "/records", tok)[1]
     assert f'/records/Errand/{a["id"]}' in call(server, "GET", "/records/Errand", tok)[1], "its records stay"
 
 
