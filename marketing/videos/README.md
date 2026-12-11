@@ -1,7 +1,6 @@
 # Nova videos
 
-This folder makes the narrated marketing videos: an overview of one piece of work, then one video for the medical
-device pack and one for each module. STORY.md sets out the series (storyboard.md was its first plan). The scripts
+This folder makes the narrated marketing videos: one for the medical device pack and one for each module. STORY.md sets out the series (storyboard.md was its first plan). The scripts
 follow the series format (FORMAT.md), and each video's directions (`directions/<slug>.toml`) say how it is filmed:
 DIRECTIONS.md is their cookbook. One command builds one video from its script, against a real hub driven in a browser.
 
@@ -20,25 +19,25 @@ Chromium finds the libraries the system lacks in `~/.cache/practicehub-video/chr
 
 ```
 # rehearse one video: no voice, no Whisper, no GPU, the stand-in model; eight can run at once
-$VV build.py scripts/overview.md --rehearse
-$VV build.py scripts/overview.md --rehearse --scenes 4,5 --loose
+$VV build.py scripts/dms.md --rehearse
+$VV build.py scripts/dms.md --rehearse --scenes 4,5 --loose
 
 # speak every scene of the scripts (Kokoro, a scene in one generation, on the GPU), hear each one back with Whisper
 $VV sweep.py scripts/*.md
 
 # a rehearsal with its voice (its scenes spoken first): the pacing as the final will have it, without a final build
-$VV build.py scripts/overview.md --rehearse --voiced
+$VV build.py scripts/dms.md --rehearse --voiced
 
 # keep a rehearsal's recording, then fit it to the voice (or another pace) again, with no hub and no recording
-$VV build.py scripts/overview.md --rehearse --keep-footage --out ~/somewhere/overview
-$VV build.py scripts/overview.md --rehearse --voiced --footage ~/somewhere/overview/rehearsal --out ~/somewhere/voiced
+$VV build.py scripts/dms.md --rehearse --keep-footage --out ~/somewhere/dms
+$VV build.py scripts/dms.md --rehearse --voiced --footage ~/somewhere/dms/rehearsal --out ~/somewhere/voiced
 
 # how Kokoro says a phrase, as written and with a spoken form after a "|" (as [say.kokoro] would give it), before
 # the form goes in lexicon.toml; inline phonemes go after the "|", where the text would read them as a bracket
-$VV sweep.py --try "Collab keeps the record." --try "Collab keeps the record.|Collab=[Collab](/kˈOlæb/)" --ref "Collab keeps the record."
+$VV sweep.py --try "The work is routed to Omar." --try "The work is routed to Omar.|routed=[routed](/ɹˈWtᵻd/)" --ref "The work is routed to Omar."
 
 # the card scenes, each video's narration track and its timeline (no hub needed; its scenes spoken first)
-$VV cards.py scripts/overview.md
+$VV cards.py scripts/dms.md
 
 # one video, start to finish: every scene must be spoken first (sweep.py)
 $VV build.py scripts/dms.md

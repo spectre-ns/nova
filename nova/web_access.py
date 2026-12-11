@@ -525,7 +525,7 @@ def check_pack(pack) -> None:
     types = None   # the record types, read once and only if some workflow has outside work
     problems = []
     no_web = "no agent with internet access holds the role"   # an organization with no web agent at all (no [internet]) may run a
-    #   module that carries a web workflow (project-management's research): nobody can take its step, so it never starts
+    #   module that carries a web workflow (a research step for a web agent): nobody can take its step, so it never starts
     for wid, wf in workflows.items():
         if wf.record and has_outside_work(wf, roles, pack):
             if types is None:

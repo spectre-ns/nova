@@ -1,0 +1,32 @@
+{
+  "remark": [
+    "Started by the trip's own workflow (flows-trip, edge approved) when the trip put In progress is complete already; no one",
+    "starts it by hand, and it acts only: no states and no ways out, its automations are the whole of it."
+  ],
+  "id": "flows-trip-close",
+  "title": "Close a trip that is complete already",
+  "summary": "When a trip is put In progress with every leg under it walked already, it is closed at once. Nothing moves otherwise.",
+  "record": "Trip",
+  "start": {
+    "label": "A trip was put In progress",
+    "do": [
+      {
+        "id": "settle",
+        "title": "Find out whether it is complete already",
+        "action": "flows.trip-settled",
+        "params": {
+          "self": true
+        }
+      },
+      {
+        "id": "close",
+        "title": "Close it when it is",
+        "action": "flows.close-trip",
+        "after": ["settle"],
+        "params": {
+          "moves": "{{settle.moves}}"
+        }
+      }
+    ]
+  }
+}

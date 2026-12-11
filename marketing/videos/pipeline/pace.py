@@ -110,7 +110,7 @@ def scene_files(items: list[N.Sentence], voice: N.Voice, cache: Path = SCENES) -
     return cache / f"{stem}.wav", cache / f"{stem}.json"
 
 
-_MARKUP = re.compile(r"\[([^\]]+)\]\(/[^)]*/\)")  # Kokoro's inline phonemes: [Collab](/kˈOlæb/) says Collab
+_MARKUP = re.compile(r"\[([^\]]+)\]\(/[^)]*/\)")  # Kokoro's inline phonemes: [routed](/ɹˈWtᵻd/) says routed
 
 
 def said_words(text: str) -> list[str]:

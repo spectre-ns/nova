@@ -1,0 +1,17 @@
+{
+  "id": "flows-trip-legs",
+  "title": "Break a trip into legs",
+  "instructions": [
+    "Read the trip and draft the legs it breaks into, for the trip lead to keep, change or drop. You only draft: the lead",
+    "decides, and no leg exists until they make them. Give each leg as one line, `Leg | days | what it is`, at most 20. If",
+    "you are given what the lead asked to change, draft what that asks for."
+  ],
+  "output": [
+    {
+      "name": "legs",
+      "type": "list",
+      "required": true,
+      "help": "one line each: Leg | days | what it is"
+    }
+  ]
+}

@@ -52,8 +52,8 @@ reference for what a workflow can say.
 
 ## 2. Your own organization: an overlay
 
-Nova is built in layers: the core, the **modules** (a domain or a capability: project
-management, document control, the wiki...), the **base organization** every organization starts from, and your **overlay** on top. No
+Nova is built in layers: the core, the **modules** (a domain or a capability:
+document control, the wiki...), the **base organization** every organization starts from, and your **overlay** on top. No
 module is an organization by itself, and none is installed unless an organization asks for it.
 
 An **overlay** is one organization. It names the base organization (`"base": "base"`, shipped with Nova, with no types of its
@@ -63,7 +63,7 @@ Nova's: `overlays/` here holds examples and demos, which you can read and copy:
 
 | Overlay (in `overlays/`) | What it is |
 |---|---|
-| `openteams` | a company that builds and supports open-source software, for now with SBIR opportunities of its own ([docs/openteams-sbir.md](openteams-sbir.md)) and the agencies they come from, its people and its SBIR analyst agent (on hosted Opus, a web agent that only drafts). Project management, document control, relationships and the GitHub connector were left out of it for now; the tests keep the organization with them (`tests/packs/openteams-full`) |
+| `openteams` | a company that builds and supports open-source software, for now with SBIR opportunities of its own ([docs/openteams-sbir.md](openteams-sbir.md)) and the agencies they come from, its people and its SBIR analyst agent (on hosted Opus, a web agent that only drafts). It runs on document control (`dms`); relationships were left out of it for now |
 
 This is a complete overlay (`northside/pack.json`, in your own repository). `requires` lists the modules this organization
 runs (id and least version), installed first, and `Client` is a type the crm module brings:
@@ -116,7 +116,7 @@ What an overlay may say:
   kind of individual: it has every field, check and lifecycle of `Individual` (and of `Client` above it), adds its
   own fields, and is filed, listed, searched and worked on wherever an individual is. See
   [A kind of another type](#a-kind-of-another-type).
-- **Connectors attach by name.** `"connectors": ["github"]`, with its settings under `connectors.github`: a connector
+- **Connectors attach by name.** `"connectors": ["mailbox"]`, with its settings under `connectors.mailbox`: a connector
   comes from outside Nova and is not a module.
 - **Code goes in `scripts/`.** An overlay has no `pack.py` or `lib/`. `scripts/demo.py` (the demo data, `demo(hub)`),
   `scripts/upgrades.py` (what a new version does to stored records) and any other script are code like a module's,
@@ -146,7 +146,7 @@ Useful `organization` settings:
 | `agent_rules` | sentences said to every agent of the organization in its system prompt, such as "You never give legal advice" (but not to a skill that says `"organization_rules": false`: a module's, whose work is in no trade's words) |
 | `organization.outbox.<channel>` | how long a queued message may wait before someone is asked to deliver it by hand |
 | `organization.<module>` | what a module the organization runs does for it; see the module's own settings |
-| `connectors.github` | an overlay's table for the github connector (not under `organization`): `api`, the NAMES of the environment variables holding its read and write tokens (`read_env`, `write_env`), `poll_seconds`, `stand_in` (true only in a demo: no call is made to GitHub, and the poll reads nothing), `connectors.github.repo` (a repository and the project its pull requests belong to) and `connectors.github.logins` (a GitHub login and the member it is), and for the review agent `review_env`, `review_max_lines`, `review_max_files`, `review_per_hour` and `"review": "comment"` on a repository; see [docs/github.md](github.md) |
+| `connectors.<id>` | an overlay's table of settings for a connector it attaches (not under `organization`), pinned with its other settings: what the connector's own code reads (`connectors.settings(hub.pack, "<id>")`), such as a `mailbox` connector's `folders` and the NAME of the environment variable that holds its password (`read_env`), never the value itself; the connector's own documentation lists them |
 | `organization.crm` | with the crm module: `services`, the services an enquiry may be about (`{value, label}`; the agent picks one or `other`), and `organization.crm.won`, what a won enquiry opens, in order: `id`, `type`, `when` (over `record`, the enquiry) and `values` (the new record's fields, with `{{record.<field>}}`, `{{enquiry.who}}`, `{{enquiry.consent}}`, `{{enquiry.services}}`, `{{enquiry.year}}`, `{{enquiry.reference}}`, `{{run.today}}` and an earlier one's `{{<id>.reference}}`). Of rules with the same `id`, the first whose `when` holds is opened; Became points at the first record opened, and each starts its own workflow. With none, Became is picked by hand. An overlay may open a `Client` and the service's `Engagement` |
 
 A module's settings sit under its id, so an overlay inherits them with the rest of `organization`, and they change by a
@@ -245,24 +245,25 @@ Nova has no chat of its own. To talk with an agent, use Tapas's chat: it reaches
 (`direct_writes`) and the lifecycle's `by` allow over MCP. To change how an agent behaves, change its profile or skills,
 which are reviewed and approved.
 
-**The `openteams` overlay's models** (as the OpenTeams organization with everything on had them: `tests/packs/openteams-full`; the shipped overlay now lists the SBIR analyst alone, and says `"files": true` for it: by the owner's decision of 2026-12-10 it reads the company's released documents through Anthropic, so their words go there; without that line a hosted agent is given no file, and says so when its sources hold some). The organization decided on hosted Claude for three agents, listed in the overlay's
-`models.hosted` table: the researcher (`projects-researcher`, which plans as well), the assistant and the pull request
-reviewer, all on `anthropic/claude-opus-5-5`. The project agent stays on Nova's
-default model. The server must allow it too. The demo builds with no key (it needs no model), but to run these agents,
+**The `openteams` overlay's model.** The organization decided on hosted Claude for its SBIR analyst agent (`sbir-analyst`),
+listed in the overlay's `models.hosted` table on `anthropic/claude-opus-5-5`, with `"files": true`: by the owner's decision
+of 2026-12-10 it reads the company's released documents through Anthropic, so their words go there; without that line a
+hosted agent is given no file, and says so when its sources hold some. The server must allow it too. The demo builds with
+no key (it needs no model), but to run the agent,
 start the server with the key in its environment and the flag set, for example
 `set -a; . ~/.config/nova/anthropic.env; set +a; NOVA_ALLOW_EXTERNAL_MODELS=1 nova serve` (the file holds
-`ANTHROPIC_API_KEY`; never put its value in an overlay or a repository). Without the flag, a workflow step one of these agents has goes to a person, saying its
+`ANTHROPIC_API_KEY`; never put its value in an overlay or a repository). Without the flag, a workflow step the agent has goes to a person, saying its
 model is not one the organization allows and naming `NOVA_ALLOW_EXTERNAL_MODELS=1`; without the key it says its model is not set
 up on this server and names `ANTHROPIC_API_KEY`. Nothing is sent and no other model answers in its place.
 
-**A pull request reviewer, as the same overlay has one.** `pr-reviewer` reads a pull request through GitHub's own MCP server
-(its five read tools only), and has no web search or page fetch (`internet.only`, see "Internet access" below). It writes
-nothing in Nova. The same agent, with the module's role and skill, is the review agent of docs/github.md.
+**A web agent limited to one tool, as the same overlay has one.** The SBIR analyst fetches a page only at an address it was
+given or has seen, and has no web search (`internet.only`, see "Internet access" below). It writes nothing in Nova: a
+person reads each draft it makes and decides.
 
 ### Internet access: an agent that reads words from outside the organization
 
 An agent can be given the internet: a web search, pages read by their address, and the tools of outside MCP servers the
-organization has approved. What comes back from the web, and any text a stranger wrote (a pull request, say), is not to be
+organization has approved. What comes back from the web, and any text a stranger wrote (an SBIR topic's description, say), is not to be
 trusted, so the rule is this: **an agent that reads words from outside the organization writes no record, sends nothing and
 starts nothing.** In a workflow it may be given a step, and its answer is only that step's output,
 a draft: the workflow must lead the draft to a person's own decision (a task only a person does, or a signed decision that is
@@ -329,8 +330,8 @@ It takes two keys, as for a model off the premises:
 `internet.only` names its tools, `"agent": ["search", "fetch", "mcp:<server id>"]`. It is then given those and no others, in
 a workflow step (a step's own `internet` list is cut down to them), and a call by name for another tool is
 refused and put on the track (`agent.internet`, status `refused`). Use it for an agent that reads one outside source and must
-not carry what it read into a search or an address: the pull request reviewer of the OpenTeams organization with everything on (`tests/packs/openteams-full`) has GitHub's own server alone, so
-what it reads of a private repository cannot leave in a query. The agent must be in `internet.agents`, its list is never
+not carry what it read into a search or an address: the SBIR analyst of `overlays/openteams` has `fetch` alone, so
+what it reads of the company's documents cannot leave in a search query. The agent must be in `internet.agents`, its list is never
 empty, and each `mcp:` name must be an approved server that lists it. An agent not named keeps all that the overlay gives it.
 
 **Answering a mention: `internet.comments` (core 1.18).** A web agent is not offered in the `@` list and is not mentioned:
@@ -394,9 +395,8 @@ that step's one edge: a draft and a redraft may each have one), and each paramet
 placeholder over the draft. If it fails, it falls to a state for a person only whose work lists the draft in its context, so
 the person who gets it is shown what the agent wrote and can send it by hand. It is listed to the policy owners who approve
 the workflow, and wherever owners approve a module or the overlay: the module's page on the web, `nova module review`,
-`nova module plan` and `nova overlay review` show them before anyone signs, and install and upgrade say them again. The github
-module's review of a pull request is one use; the openteams example overlay writes each SBIR draft and redraft into the
-record's own Word file with one (a person then keeps it, asks again or drops it).
+`nova module plan` and `nova overlay review` show them before anyone signs, and install and upgrade say them again. The
+openteams example overlay writes each SBIR draft and redraft into the record's own Word file with one (a person then keeps it, asks again or drops it).
 
 An overlay or module that breaks the rule is refused when it is loaded, saying why: a web agent whose roles write, administer or start a
 workflow, or whose profile has `direct_writes`; work given to it that does not lead its draft to a person; an
@@ -582,8 +582,8 @@ its `email` field is narrowed here: write only what changes):
 
 - It has everything of the types above it, and only adds fields, checks and links, or narrows a field (required,
   fewer choices, tighter bounds). Its data class, lifecycle, `base` and numbering are theirs. Its workflow is theirs
-  unless it names one of its own (`"workflow": { "id": "..." }`, with a state for each of the lifecycle's: an epic walks a
-  workflow of its own, while every other kind of issue walks its project's).
+  unless it names one of its own (`"workflow": { "id": "..." }`, with a state for each of the lifecycle's: that kind then
+  walks a workflow of its own, while the type's other kinds walk the type's).
 - Wherever a type is named, its kinds count: a reference to a `Client` takes a farmer, the list of clients
   shows farmers (with a Type column), a workflow about clients runs on a farmer, a grant on clients covers
   farmers, and a view of clients counts them.
@@ -728,10 +728,10 @@ have, is left out and said in words. The chip names the record (`Client: Acme (C
 reference field's records, and a choice's or a state's options, to pick from; a box to type in stays for the rest. The
 state picker offers the states the list's records can reach, not every state the field takes: those of the workflows they follow
 (never a state a record merely holds that its lifecycle does not have, and only from the types the reader may read). When each record's workflow is chosen by the record it belongs to
-(`workflow.from`, a project's `workflow`), that is the workflow each record carries (`meta.workflow`) and each one a
-scope record names, the type's default for a record or scope record that names none. An organization whose projects all use
-the simple workflow is never offered In review; one project on the review workflow, even with no issue yet, brings it
-in (`views.list_states`, the same rule as a board's columns).
+(`workflow.from`, the scope record's `workflow`), that is the workflow each record carries (`meta.workflow`) and each one a
+scope record names, the type's default for a record or scope record that names none. An organization whose scope records
+all name the simple workflow is never offered In review; one scope record on the review workflow, even with no record under
+it yet, brings it in (`views.list_states`, the same rule as a board's columns).
 
 Filters on different fields must all hold. `sort=field` runs low to high and `sort=-field` high to low (a choice sorts in
 the order its choices are listed); records with no value come last. The list page shows each filter as a chip that clears
@@ -841,7 +841,7 @@ another firm in the same trade is another overlay on the same module.
 
 Examples to read first:
 
-- `modules/project-management`, `modules/dms` and `modules/crm` are capabilities any organization can install.
+- `modules/dms` and `modules/crm` are capabilities any organization can install.
 - `overlays/openteams` is a company's overlay over the wiki and its own SBIR types, workflows and scripts.
 - `tests/packs/neutral` is a minimal one (a boatyard) with its own workflows, agents and skills. It is a test
   fixture: an organization with no base organization under it.
@@ -956,51 +956,48 @@ changed type, is not yet approved, and runs again after each approval); a module
 earlier install left may be there), so each must be idempotent: it reads what is there and changes only what is not yet as the
 module has it. A workflow the module no longer has is refused while runs of it are
 under way, unless the new version says it replaces it: `"replaces": ["old-workflow"]` in `module` (each id begins with the
-module's own, and none is a workflow it still has) stops those runs, with the reason, in the upgrade itself. The projects
-module's epic workflow (`project-management-epic`) is the example: its upgrade moves each open epic to the state of the new workflow that
-matches and the workflow takes it up there.
+module's own, and none is a workflow it still has) stops those runs, with the reason, in the upgrade itself. The dms
+module is the example: its document workflow `dms-document` replaces `dms-review` (`"replaces": ["dms-review"]`), and its
+upgrade (`dms-documents-are-pages`) renames each stored document's status to the matching state of the new workflow, which
+takes it up there.
 
 **What an overlay upgrade puts in force, and what it does not.** It puts in force the reviewed files' settings (the
-`organization` table is replaced, so a table the overlay no longer has, such as `connectors.github`, stops being read; what a
+`organization` table is replaced, so a table the overlay no longer has, such as `organization.<module>`, stops being read; what a
 policy owner changed on the organization settings page stays on top), roles, data classes, grants, code and definitions. **It
 adds no member and installs no module** of itself: the only member an upgrade adds is one the overlay's own `UPGRADES` code makes. A new agent, or a role or skill given to an agent the hub already has, and a
 module the overlay now requires, reach a hub that is running only through the steps below, each approved by a second
 policy owner. A hub set up fresh has them already, because `init` does all of it.
 
-To bring a running hub up to an overlay that has gained modules and agents (the OpenTeams organization with everything on is the example: it gained
-`project-management` and the `github` connector, and the agent `pr-reviewer`):
+To bring a running hub up to an overlay that has gained modules, a connector and agents (say it now requires a newer `dms`,
+attaches a `mailbox` connector and has a new agent, `mail-reader`, that sorts what the connector brings):
 
 1. `nova overlay review --as <owner>`, then `nova overlay upgrade --as <another owner>`. Approve what it proposes in the web app, each by
    a policy owner other than the one who upgraded.
-2. For each module the hub already has that moved on (`nova module plan <id>` says; here `project-management`):
-   `nova module review`, then `nova module upgrade` by another owner, and approve everything it proposes (for `project-management`, the
-   `Issue` type and the epic view) before going on.
+2. For each module the hub already has that moved on (`nova module plan <id>` says; here `dms`):
+   `nova module review`, then `nova module upgrade` by another owner, and approve everything it proposes (the changed types,
+   workflows and views it lists) before going on.
 3. For each module the overlay names that the hub does not have (`nova module list` shows what is installed), builds-on
    modules first: `nova module review --as <owner> <id>`, then
    `nova module install --as <another owner> <id>`. Add `--demo` only on a demo hub. An install is refused while a module it
    builds on has upgrade changes still waiting, and says which.
-   A connector the overlay attaches (`github`) is not a module: after its modules, `nova overlay review --as <owner>` signs
+   A connector the overlay attaches (`mailbox`) is not a module: after its modules, `nova overlay review --as <owner>` signs
    it (and the overlay), and `nova overlay upgrade --as <another owner>` installs it, with the connector's files held to the
    digest that was reviewed; `nova overlay status` lists it.
 4. For each agent the overlay has and the hub does not, add it, then its roles and its profile (an agent's skills, risk and
    direct writes are proposed, like any change):
 
    ```sh
-   nova member add pr-reviewer "Pull request reviewer agent" --kind agent --sponsor daniel --role pr-reviewer --role github-reviewer --as <member admin>
-   nova member approve-roles pr-reviewer --as <another owner>      # when it says a second owner approves the roles
-   nova member profile pr-reviewer --skill github-review --skill pr-reviewer --max-risk low --as <owner>
-   nova member approve-profile pr-reviewer <version> --as <another owner>   # the version the last command printed
+   nova member add mail-reader "Mail reader agent" --kind agent --sponsor daniel --role mail-reader --as <member admin>
+   nova member approve-roles mail-reader --as <another owner>      # when it says a second owner approves the roles
+   nova member profile mail-reader --skill mailbox-sort --max-risk low --as <owner>
+   nova member approve-profile mail-reader <version> --as <another owner>   # the version the last command printed
    ```
 
-   The reviewer reads the web, so its profile has no direct writes (a hub that added it with `--direct-writes yes` takes
-   them off with `--direct-writes no`). An
-   agent the hub has that gained a role and a skill (the researcher: `project-management-researcher` and `project-management-research`) is given them with
-   `nova member roles projects-researcher --role projects-researcher --role project-management-researcher` (every role it holds) and
-   `nova member profile projects-researcher --skill projects-researcher --skill project-management-research` (every skill it takes), each
-   approved the same way. An agent that reads the web must also be named in the overlay's `internet.agents`.
-   A hub that was set up with the overlay's earlier separate planner (`projects-planner`) has the researcher plan in its
-   place: give the researcher the new model with `nova member profile projects-researcher --model anthropic/claude-opus-5-5`
-   (with the skills as above), approve it, and switch the planner off with `nova member disable projects-planner --reason ...`.
+   An agent that reads the web, or text a stranger wrote (mail from outside, through a provider the connector lists in
+   `OUTSIDE`), must also be named in the overlay's `internet.agents`, and its profile has no direct writes (a hub that added
+   it with `--direct-writes yes` takes them off with `--direct-writes no`). An agent the hub has that gained a role and a
+   skill is given them with `nova member roles <id> --role <role> ...` (every role it holds) and
+   `nova member profile <id> --skill <skill> ...` (every skill it takes), each approved the same way.
 
 Until step 4 is done, the work these agents do has no agent to take it: it falls to a person or waits.
 

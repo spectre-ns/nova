@@ -1,0 +1,71 @@
+{
+  "remark": "Started by hand by a trip lead on a trip in progress, one at a time: it only writes the trip's Briefing.",
+  "id": "flows-trip-briefing",
+  "title": "Write a trip's briefing",
+  "summary": "A trip lead writes the briefing the guides read before a trip in progress sets out; it is kept on the trip.",
+  "record": "Trip",
+  "trigger": {
+    "remark": [
+      "where: a trip not in progress is offered no briefing",
+      "one_open_per: not written twice at once: while one is open, a second is refused and not offered"
+    ],
+    "starters": ["trip-lead"],
+    "where": "record.status == 'in-progress'",
+    "one_open_per": "record"
+  },
+  "start": {
+    "to": "writing",
+    "label": "Asked for"
+  },
+  "state": [
+    {
+      "id": "writing",
+      "label": "Being written",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "write",
+          "title": "Write the trip's briefing",
+          "kind": "task",
+          "role": "trip-lead",
+          "persons_only": true,
+          "due": "2d",
+          "fields": [
+            {
+              "name": "briefing",
+              "label": "Briefing",
+              "type": "text",
+              "required": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "briefed",
+      "label": "Briefed",
+      "tone": "done"
+    }
+  ],
+  "edge": [
+    {
+      "id": "written",
+      "label": "Keep it",
+      "from": "writing",
+      "to": "briefed",
+      "do": [
+        {
+          "id": "keep",
+          "title": "Keep the briefing on the trip",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "briefing": "{{write.briefing}}"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

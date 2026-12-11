@@ -1,0 +1,16 @@
+{
+  "remark": "A task: a piece of work of a project that is neither a story nor a bug. Its id is ProjectTask; it is called Task on every page.",
+  "id": "ProjectTask",
+  "extends": "Issue",
+  "label": "Task",
+  "plural": "Tasks",
+  "owner": "Project",
+  "summary": "A piece of work that is neither a story nor a bug.",
+  "field": [
+    {
+      "name": "owned_by",
+      "label": "Project",
+      "help": "the project it is raised in"
+    }
+  ]
+}

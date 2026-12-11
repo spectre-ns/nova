@@ -1,0 +1,104 @@
+{
+  "remark": [
+    "A trip: planned and worked in its own workflow (flows-trip), whose states are its status. While it is drafted an agent",
+    "puts the legs it breaks into in its Draft legs; the lead keeps, changes or drops the rows, and making them makes each",
+    "row a leg under the trip and clears the table."
+  ],
+  "id": "Trip",
+  "key": "TRIP",
+  "label": "Trip",
+  "plural": "Trips",
+  "data_class": "trips",
+  "title": "{title}",
+  "summary": "A guided trip: its legs are drafted, reviewed and then walked.",
+  "workflow": {
+    "id": "flows-trip",
+    "when": "record.status in ['drafting-legs', 'reviewing-legs', 'in-progress']"
+  },
+  "field": [
+    {
+      "name": "title",
+      "label": "Trip",
+      "required": true
+    },
+    {
+      "name": "description",
+      "label": "What it is",
+      "type": "text"
+    },
+    {
+      "name": "assignee",
+      "label": "Who leads it",
+      "type": "member",
+      "roles": ["guide"]
+    },
+    {
+      "name": "reporter",
+      "label": "Raised by",
+      "type": "member",
+      "default": "me"
+    },
+    {
+      "name": "legs",
+      "label": "Draft legs",
+      "type": "table",
+      "show": "record.legs != null and record.legs != []",
+      "column": [
+        {
+          "name": "title",
+          "label": "Leg",
+          "type": "string",
+          "required": true,
+          "row_key": true
+        },
+        {
+          "name": "assignee",
+          "label": "Who guides it",
+          "type": "member",
+          "roles": ["guide"]
+        },
+        {
+          "name": "days",
+          "label": "Days",
+          "type": "number",
+          "min": 0
+        },
+        {
+          "name": "description",
+          "label": "What it is",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "name": "legs_note",
+      "label": "Asked of the draft",
+      "type": "text",
+      "by": "workflow",
+      "show": "record.legs_note != null and record.legs_note != ''"
+    },
+    {
+      "name": "briefing",
+      "label": "Briefing",
+      "type": "text",
+      "by": "workflow",
+      "show": "record.briefing != null and record.briefing != ''"
+    },
+    {
+      "name": "status",
+      "label": "Status",
+      "type": "choice",
+      "choices": ["drafting-legs", "reviewing-legs", "in-progress", "done", "wont-do"],
+      "required": true
+    }
+  ],
+  "lifecycle": {
+    "field": "status",
+    "initial": "drafting-legs",
+    "abandoned": {
+      "drafting-legs": "wont-do",
+      "reviewing-legs": "wont-do",
+      "in-progress": "wont-do"
+    }
+  }
+}

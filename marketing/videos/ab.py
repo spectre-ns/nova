@@ -15,10 +15,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pipeline import narration as N  # noqa: E402
 
-# From the overview video, scene 5 (scripts/overview.md): the first time an agent acts.
-PARAGRAPH = ("Here's where an agent comes in... The complaint agent reads it first. It sorts out the harm and the "
-             "malfunction, and it flags that this may be reportable... But it doesn't decide that. Omar does. "
-             "And he signs it, with his own passphrase.")
+# From the dms video, scene 5 (scripts/dms.md): a person approves, and signs.
+PARAGRAPH = ("By the time Omar looks, the review is already in his list. He's the document controller... and he didn't "
+             "write this revision, which is why Nova lets him approve it. It shows him exactly what changed since the "
+             "version in force: one sentence. He's happy with it. So he approves... and signs, with his passphrase.")
 
 TAKES = {
     "A1-kokoro-af_heart": N.Voice("kokoro", "af_heart"),

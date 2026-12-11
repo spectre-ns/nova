@@ -51,7 +51,7 @@ RECAP = {"kind": "recap", "title": "One complaint, start to finish", "columns": 
 
 EXAMPLES = {
     "problem": PROBLEM,
-    # the same card timed to the overview's scene 1 as it is spoken (ten sentences), with its deadline at the right
+    # the same card timed to a scene of ten sentences as it is spoken, with its deadline at the right
     "problem-clock": {**PROBLEM, "clock": "30 days", "clock_at": 4, "reveal": [5, 6, 7, 8], "foot_at": 9},
     "map": MAP,
     "recap": RECAP,

@@ -52,7 +52,7 @@ from .integrations import tapas
 TIMEOUT = 10.0
 SEARCH_TIMEOUT = 25.0
 # the outside hosts Nova uses (Google's joins once the Drive phase is in): a TLS handshake each, no key sent
-OUTSIDE_HOSTS = ("api.anthropic.com", "api.github.com")
+OUTSIDE_HOSTS = ("api.anthropic.com",)
 # (name, required): a missing required secret fails the check, a missing optional one is a note
 EXPECTED_SECRETS = (("NOVA_SECRET", True), ("ANTHROPIC_API_KEY", False))
 

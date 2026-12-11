@@ -1,9 +1,9 @@
 """Save a scratch hub as it stands, and put it back later: to film a scene again from the state before it.
 
-    .venv/bin/python marketing/videos/tools/snapshot.py save    --db scratch_v3_overview --state STATE before-triage
-    .venv/bin/python marketing/videos/tools/snapshot.py restore --db scratch_v3_overview --state STATE before-triage
-    .venv/bin/python marketing/videos/tools/snapshot.py list    --db scratch_v3_overview
-    .venv/bin/python marketing/videos/tools/snapshot.py drop    --db scratch_v3_overview --state STATE before-triage
+    .venv/bin/python marketing/videos/tools/snapshot.py save    --db scratch_v3_dms --state STATE before-review
+    .venv/bin/python marketing/videos/tools/snapshot.py restore --db scratch_v3_dms --state STATE before-review
+    .venv/bin/python marketing/videos/tools/snapshot.py list    --db scratch_v3_dms
+    .venv/bin/python marketing/videos/tools/snapshot.py drop    --db scratch_v3_dms --state STATE before-review
 
 STATE is the hub's state folder (its --state). A snapshot is the database copied whole, with its indexes, to
 <db>_snap_<name>, and the state folder copied beside it to <state>.snap-<name>: the two go together, since the track's

@@ -3344,9 +3344,8 @@ def test_a_changed_sbir_workflow_and_script_go_through_the_overlay_s_review_and_
 
 # ------------------------------------------------------------------------------------ what the shipped overlay is
 def test_the_shipped_overlay_is_document_control_its_sbir_work_and_its_agencies_only():
-    """Project management, relationships and the github connector are left out of this organization for now: nothing of it requires
-    or names them (their modules and connector are untouched, and tests/packs/openteams-full is the organization with them). Document
-    control is in, for the analyst's search of the controlled documents in force."""
+    """Project management, relationships and the github connector are left out of this organization: nothing of it requires
+    or names them. Document control is in, for the analyst's search of the controlled documents in force."""
     pack = packmod.load("openteams")
     assert pack.requires == ["dms"] and [m.id for m in pack.modules] == ["dms"] and pack.connectors == [] and pack.connector_settings == {}
     assert pack.subjects == [] and pack.subject == {}   # its work is about no one kind of thing: Agency is a plain type with a sidebar entry

@@ -6,20 +6,20 @@ A connector is a directory, ``connectors/<id>/``, laid out as a module is (``nov
 and a ``[connector]`` table in place of ``module.json`` and ``[module]``:
 
     connector.json     ``[connector]``: id (its directory's name), name, version, requires_core, summary, and ``needs``
-                       (the modules of the overlay it works on: ``["project-management>=3"]``); roles, data classes,
+                       (the modules of the overlay it works on: ``["dms>=18"]``); roles, data classes,
                        grants and events as a module has them
     pack.py, lib/*.py  its hook tables (ACTIONS, PROVIDERS, GUARDS, STANDINS, OUTSIDE, UNREAD, PANELS, PAGES, TICKS, ...)
                        and code, reviewed by digest as a module's is
     types/ workflows/ skills/ blocks/ views/
                        its own definitions, ids that start with the connector's (``<id>-`` for a workflow, skill,
-                       block or view; a type's id starts with the connector's name, ``GitHubPullRequest`` for ``github``)
+                       block or view; a type's id starts with the connector's name, ``MailboxMessage`` for ``mailbox``)
     extends/           additions to definitions of the modules it ``needs`` (and of what they require), nothing else
 
 An overlay attaches connectors in its pack.json, by name:
 
-    connectors = ["github"]            # attached with no settings, or
-    [connectors.github]                # attached, and its settings (the connector's code reads them: ``settings``)
-    repos = ["owner/name"]
+    connectors = ["mailbox"]           # attached with no settings, or
+    [connectors.mailbox]               # attached, and its settings (the connector's code reads them: ``settings``)
+    folders = ["INBOX"]
 
 A connector is refused when the overlay does not have a module it needs, when it adds to a definition that is not a
 module it needs, and when its id is one of a module's. The core knows no connector by name.

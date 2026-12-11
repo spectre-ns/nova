@@ -12,28 +12,19 @@ from pathlib import Path
 
 import pytest
 
-from conftest import overlay_on, snapshot_hub
+from conftest import snapshot_hub
 from nova.hub import Invalid
 from nova.web.server import App
-from test_projects import INSTALLER
 
-PACK = str(Path(__file__).parent / "packs" / "office")
+PACK = str(Path(__file__).parent / "packs" / "flows")
 
 
 @pytest.fixture
 def firm(monkeypatch):
-    """The consulting office with projects, github and the documents module, and a project assistant (an agent that holds
-    project-management-assistant and has the skill that drafts a breakdown) beside Lee, the lead."""
+    """The trail outfitter (tests/packs/flows) with the documents module: Lee, the trip lead, and a planning agent (an
+    agent that holds Planning assistant and has the skill that drafts a trip's legs)."""
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
-
-    overlay = overlay_on(PACK, ["project-management", "dms"], {"github": {}})
-
-    def build(h):
-        h.install(overlay)
-        h._create_member(h.member("lee"), {
-            "id": "assist", "kind": "agent", "name": "Project assistant", "sponsor": "lee", "roles": ["project-management-assistant"],
-            "profile": {"model": "standin", "max_risk": "low", "thinking": "medium", "skills": ["project-management-breakdown"]}})
-    return snapshot_hub("flow-details:firm", overlay, build)
+    return snapshot_hub("flow-details:outfitter", PACK, lambda h: h.install(PACK))
 
 
 def details(hub, wid):
@@ -234,3 +225,12 @@ def test_an_automation_that_starts_another_workflow_names_it_by_its_title(firm):
     d = details(firm, "project-management-sprint")
     said = [i["t"] for p in d["edges"].values() for sec in p["sections"] for i in sec["items"] if i.get("s") == "action: workflow.start"]
     assert said == ["Starts the Summarise a sprint workflow on this record."]
+
+
+def test_zz_debug(firm):
+    import pprint
+    for wid in ("flows-trip", "flows-trip-close", "flows-trip-briefing", "flows-leg-overdue", "flows-enquiry-answer"):
+        print("=====", wid)
+        pprint.pprint(details(firm, wid), width=200)
+    print([r["workflow"].id for r in firm.workflows()])
+    assert False

@@ -1,0 +1,61 @@
+{
+  "remark": "A leg of a trip: made from a row of the trip's Draft legs. A daily sweep (flows-leg-overdue) marks one past its due date.",
+  "id": "Leg",
+  "key": "LEG",
+  "label": "Leg",
+  "plural": "Legs",
+  "owner": "Trip",
+  "data_class": "trips",
+  "title": "{title}",
+  "date": "due",
+  "summary": "A part of a trip, guided by one person.",
+  "field": [
+    {
+      "name": "owned_by",
+      "label": "Trip"
+    },
+    {
+      "name": "title",
+      "label": "Leg",
+      "required": true
+    },
+    {
+      "name": "description",
+      "label": "What it is",
+      "type": "text"
+    },
+    {
+      "name": "days",
+      "label": "Days",
+      "type": "number",
+      "min": 0
+    },
+    {
+      "name": "assignee",
+      "label": "Who guides it",
+      "type": "member",
+      "roles": ["guide"]
+    },
+    {
+      "name": "reporter",
+      "label": "Raised by",
+      "type": "member"
+    },
+    {
+      "name": "due",
+      "label": "Due",
+      "type": "date"
+    },
+    {
+      "name": "walked",
+      "label": "Walked",
+      "type": "boolean"
+    },
+    {
+      "name": "overdue_on",
+      "label": "Overdue since",
+      "type": "date",
+      "by": "workflow"
+    }
+  ]
+}
