@@ -598,8 +598,8 @@ physicians", "Ask a nurse to call the patient"):
   made by hand, then the state it went to; a label that is that state's own word is said once, as the state) with
   its automations nested under it. On the rail, each stage carries the mark of whoever put the
   record there. Open work says who it now waits on, and who passed it up or gave it back, and why. A move by hand
-  that the workflow then followed carries what followed ("Then, by automation"). Automations of the taken edge that were not needed, the other ways out that were not taken, and work
-  not needed in a stage each fold to one line; nothing is listed of a state the record never reached. A move that
+  that the workflow then followed carries what followed ("Then, by automation"). Automations of the taken edge that were not needed, and work
+  not needed in a stage, each fold to one line (the ways out not taken are not listed); nothing is listed of a state the record never reached. A move that
   did not go through stays in the stage it was tried from, with what went wrong and each retry. The section
   refreshes itself while a job is in the queue or under way, an agent has work open, or a message is on its way
   (`GET /records/<Type>/<id>/journey`, answered `304` until something changes; a Refresh link without JavaScript).

@@ -266,6 +266,6 @@ def test_a_tree_types_page_is_its_record_pages_layout_with_the_content_pane_empt
     main = page[page.index('<main id="main"'):]
     assert "Pick something in the tree" in main and "<table" not in main
     assert 'href="/records/DocumentSpace?as=list"' in main and "<table" in _page(server, hub, "rana", "/records/DocumentSpace", "?as=list")
-    assert "Document spaces" in re.search(r'<h1 class=visually-hidden>(.*?)</h1>', main).group(1)   # titled for readers of screens, not drawn
+    assert "Document spaces" in re.search(r'<h1>(.*?)</h1>', main).group(1)   # the landing is titled, in view
     folders = _page(server, hub, "rana", "/records/DocumentFolder")   # a type inside the tree: the same layout, and may make its own
     assert nav(folders) and "Pick something in the tree" in folders and "<table" not in folders

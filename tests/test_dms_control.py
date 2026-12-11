@@ -96,6 +96,20 @@ def test_whoever_opened_a_revision_does_not_approve_it_and_a_controller_does(dms
     assert h.engine.eligibility(M(h, "dr-amara"), item)[0]
 
 
+def test_what_an_approval_covers_names_each_stop_since_a_revision_and_its_resend_included(dms):
+    h = dms
+    d = released(h, "Spills", space(h, "Policies"))
+    amara = M(h, "dr-amara")
+
+    def covers() -> str:
+        sig = next(s for s in h._signatures_of(d, read(h, d)) if s["meaning"].lower().startswith("i approve"))
+        return h.signed_covers(amara, d, sig)
+    assert covers() == "This version"
+    h.move_record(M(h, "rana"), d, "draft", {"revision_reason": "The spill kit changed"})
+    h.move_record(M(h, "sam"), d, "review", {"change_summary": "New kit"})   # revised, then sent again: two moves
+    assert "it moved to Draft, then In review" in covers(), covers()
+
+
 # ------------------------------------------------------------------------------------------------ a return needs its reason
 def test_a_return_needs_its_reason_stays_unsigned_and_tells_its_author(dms):
     h = dms
@@ -163,6 +177,7 @@ def test_a_revision_a_periodic_review_asked_for_is_opened_by_its_workflow_with_i
     h.engine.decide(M(h, "sam"), i, "revise", "The bins changed colour")
     rec = read(h, d)
     assert rec["status"] == "draft" and rec["revision_reason"] == "Its periodic review asked for a revision"
+    assert rec["change_summary"] == "Its periodic review asked for a revision"   # not the first issue's words
     assert not rec.get("revised_by")   # nobody by hand opened it
     assert open_run(h, "dms-document", d)["ctx"]["run"]["previous"] == run["id"]
 

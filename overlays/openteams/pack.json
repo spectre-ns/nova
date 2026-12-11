@@ -1,5 +1,5 @@
 {
-  "version": "4",
+  "version": "5",
   "base": "base",
   "requires": ["dms>=41"],
   "leave_out": {
@@ -98,7 +98,7 @@
     {
       "id": "director",
       "name": "Director",
-      "description": "Owns the organisation's procedures and approves changes to them."
+      "description": "Owns the organization's procedures and approves changes to them."
     },
     {
       "id": "sbir-lead",

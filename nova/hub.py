@@ -9473,10 +9473,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for f in rt.fields:
             if "*" in f["path"] or f.get("note"):
                 continue
-            if f["path"] == state:  # its state, by the lifecycle's word for it
-                to = schema.first(new, state)
-                if to and to != schema.first(old, state):
-                    moved.append(f"it moved to {rt.state_label(to)}")
+            if f["path"] == state:  # its state, by the lifecycle's word for it: each stop since, a return and a resend too
+                seen = [schema.first(old, state)] + [schema.first(self.redact(member, r["data"]) or {}, state)
+                                                     for r in rows[rows.index(base) + 1:]]
+                stops = [b for a, b in zip(seen, seen[1:]) if b and b != a]
+                if stops:
+                    moved.append("it moved to " + ", then ".join(rt.state_label(x) for x in stops))
                 continue
             a = [x for v in schema.get(old, f["path"]) for x in (v if isinstance(v, list) else [v])
                  if x not in (None, "", [], {})]
@@ -9881,6 +9883,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 return (f"you issued a passphrase or a setup code to whoever proposed this change{mine}, so another "
                         f"policy owner approves it (or they set a passphrase of their own first)")
         return None
+
+    def stale_by(self, row: dict) -> int | None:
+        """The version approved after this proposal was made, when there is one: the proposal is stale, approving it would
+        quietly undo that, so it is refused (``_activate``) and its page offers no Approve. None otherwise."""
+        pair = next(((t, c) for t, c in self.KINDS.values() if c in row), None)
+        if pair is None or row.get("status") != "proposed":
+            return None
+        newer = self.db[pair[0]].find_one({pair[1]: row[pair[1]], "status": "active", "version": {"$gt": row["version"]}})
+        return newer["version"] if newer else None
 
     def _proposal_chain(self, row: dict) -> list[dict]:
         """``row`` and, following ``based_on``, each proposal whose text it carries (whatever became of them since)."""

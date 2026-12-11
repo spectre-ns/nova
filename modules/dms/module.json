@@ -131,9 +131,10 @@
     "requires_core": "1.36",
     "id": "dms",
     "name": "Document control",
-    "version": "41",
+    "version": "42",
     "replaces": ["dms-review"],
     "changes": [
+      "42: a revision a periodic review asks for starts its summary of what changed as the review's reason, not the words of the first issue it still held.",
       "41: lib/word_write.py fill_place writes a body (headings, paragraphs, lists and tables, from markdown) into a Word file's place for one, a fill-in field tagged for it (a block-level rich-text field, or one Collabora handed back as plain text alone in its paragraph; lib/word_controls.py put_block), so a document an overlay makes from a released template can hold more than one line in a field. No stored data changes.",
       "40: the skeleton documents a template holds are left out of the Documents list and the Documents view (the template's own page and its Holds list still show them): Template is a pattern package (core 1.36). No stored data changes.",
       "39: a field Nova filled when a package was made (prefilled) loses its mark once a person writes different words in it: the fill-in form then says nothing of where it came from (a Word field's words are kept with a digest, so a change made in the office editor shows too). No stored data changes.",

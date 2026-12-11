@@ -502,6 +502,21 @@ def test_a_manager_changes_a_record_type_from_the_web(hub, server):
     assert call(server, "GET", "/define/skills", rana)[0] == 200
 
 
+def test_a_proposal_made_before_another_version_came_into_force_offers_no_approve(hub, server):
+    rana = _modules(hub, server)
+    amara = token(hub, "dr-amara", by="dr-amara")
+    src = next(v for v in hub.definition_versions("type", "Document") if v["status"] == "active")["source"]
+    for name in ("first_note", "second_note"):
+        data = remarks.raw(src)
+        data["field"].append({"name": name, "label": name.replace("_", " ").title(), "type": "text"})
+        assert call(server, "POST", "/define/types/propose", rana, form={"source": remarks.dumps(data), "note": name})[0] == 303
+    first, second = sorted(v["version"] for v in hub.definition_versions("type", "Document") if v["status"] == "proposed")
+    assert "Approve and sign" in call(server, "GET", "/define/types/Document", amara)[1]
+    assert call(server, "POST", f"/define/types/Document/{second}/approve", amara)[0] == 303
+    page = call(server, "GET", "/define/types/Document", amara)[1]
+    assert f"Version {second} was approved after this was proposed" in page and "Approve and sign" not in page
+
+
 class _BuilderForm(__import__("html.parser").parser.HTMLParser):
     """What a browser would send from the type builder (form#type-builder): every enabled control but its buttons."""
 
@@ -784,6 +799,7 @@ def test_what_a_signer_reads_is_in_words_not_keys(hub):
     out = app._values({"found_in_chart": True, "by_kind": "agent", "review-flagged": False})
     assert "Found in chart" in out and "Yes" in out and "No" in out and "True" not in out
     assert app.human("call-patient") == "Call patient" and app.human("valueQuantity") == "Value quantity"
+    assert app.human("Lab A") == "Lab A" and app.human("bay_b") == "Bay b"   # a name's own capital letter is kept
     page = app.page_access({"me": M(hub, "rana"), "query": {}, "path": "/access"})
     assert "<datalist" in page and hub.title(hub.records.search("Patient")[0]) in html.unescape(page)
 
@@ -1032,6 +1048,18 @@ def test_a_person_sets_a_passphrase_with_a_setup_code_from_a_member_admin(hub, s
 def test_an_error_page_links_back_without_history(hub, server):
     code, page = call(server, "POST", "/team/dr-liam/setup-code", token(hub, "jo"))
     assert code == 403 and "history.back" not in page and 'href="/"' in page
+
+
+def test_the_error_page_links_back_to_the_page_a_proxied_form_came_from():
+    from nova.web.server import PROXIED_HEADER
+    post = lambda **h: {"method": "POST", "headers": h}   # noqa: E731
+    back = App._back_link
+    assert back(post(host="nova.test", referer="http://nova.test/records/Job/7?tab=links")) == "/records/Job/7?tab=links"
+    assert back(post(host="127.0.0.1:8200", referer="https://nova.example/records/Job/7")) == "/"   # another address
+    via = {PROXIED_HEADER: "1", "x-forwarded-host": "nova.example, 10.0.0.2"}   # behind our own proxy: its address counts
+    assert back(post(host="127.0.0.1:8200", referer="https://nova.example/records/Job/7", **via)) == "/records/Job/7"
+    assert back(post(host="127.0.0.1:8200", referer="https://nova.example/records/Job/7",
+                     **{"x-forwarded-host": "nova.example"})) == "/"   # not believed from a client directly
 
 
 # ------------------------------------------------------------------------------------------- the outbox delivered
@@ -1500,6 +1528,18 @@ def test_a_refused_create_or_edit_keeps_everything_typed(hub, server):
     assert code == 422 and 'role="alert"' in page and "A new account of it" in page
 
 
+def test_a_refused_form_marks_the_field_its_reason_names_and_only_that_one():
+    from types import SimpleNamespace
+    from nova.hub import Invalid
+    rt = SimpleNamespace(fields=[{"label": "Title", "path": "title"}, {"label": "Title page", "path": "page"},
+                                 {"label": "Amount", "path": "amount"}])
+    form = '<input name="title" value="x"><input name="page"><select name="amount"></select>'
+    out = App._mark_refused(rt, form, Invalid("the bug has problems", ["Title page is required", "Amount: must be a number"]))
+    assert '<input aria-invalid="true" name="page">' in out and '<select aria-invalid="true" name="amount">' in out
+    assert '<input name="title" value="x">' in out   # "Title page ..." names the longer label, not "Title"
+    assert App._mark_refused(rt, form, None) == form
+
+
 def test_forms_mark_required_fields_and_tie_help_to_its_control(hub):
     app = App(hub, dev=False)
     out = app._field({"name": "code", "type": "string", "label": "Code", "required": True, "help": "As printed"},
@@ -1510,6 +1550,8 @@ def test_forms_mark_required_fields_and_tie_help_to_its_control(hub):
     assert "<small" not in out.split("</label>")[0]
     plain = app._field({"name": "note", "type": "string", "label": "Note"}, None, None)
     assert plain.startswith("<label>Note<input") and "aria-describedby" not in plain
+    short = app._field({"name": "title", "type": "string", "label": "Title", "max_length": 120}, None, None)
+    assert 'maxlength="120"' in short and 'maxlength="500"' in plain   # the box stops where the hub would refuse
 
 
 def test_words_states_and_the_sidebar(hub):
@@ -3017,6 +3059,10 @@ def test_your_work_lists_what_waits_for_a_second_policy_owner(hub, server):
     page = html.unescape(call(server, "GET", "/", token(hub, "dr-amara"))[1])
     assert "Waiting for a second policy owner (1)" in page and 'href="/team/jo"' in page
     assert "Rana Haddad" in page.split("Waiting for a second policy owner", 1)[1]
+    hub._tell_approvers(M(hub, "rana"), 1, {"jo"}, "Jo Tremblay's roles wait for your approval", "Two roles", "/team/jo",
+                        waits="roles:jo")   # the notice the request sends its approvers (a policy owner who may approve it)
+    page = html.unescape(call(server, "GET", "/", token(hub, "dr-amara"))[1])
+    assert page.count("wait for your approval") == 0 and "Notices (0)" in page   # listed once: not again as a notice
     assert "Waiting for a second policy owner" not in call(server, "GET", "/", token(hub, "rana"))[1]
     assert "Waiting for a second policy owner" not in call(server, "GET", "/", token(hub, "jo"))[1]
 

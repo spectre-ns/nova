@@ -24,7 +24,7 @@ def span_words(seconds) -> str:
         return ""
     s = int(seconds)
     if s < 1:
-        return "a moment"
+        return "under a second"
     if s < 60:
         return f"{s} s"
     if s < 3600:
@@ -119,7 +119,8 @@ class JourneyPages:
         return self.who(by["id"])
 
     def _stage_html(self, me, rt, st: dict) -> str:
-        head = self._stage_loz(rt, st) if st["kind"] != "none" else '<span class="muted">Before its first stage</span>'
+        head = self._stage_loz(rt, st) if st["kind"] != "none" else (
+            '<span class="muted">Before its first stage</span>' if rt.lifecycle else '<span class="muted">Activity</span>')
         when = f'<span class="jr-when muted small">{self._at(st["at"])}</span>' if st["at"] else ""
         if st["now"]:
             took = '<span class="jr-took muted small">where it is now</span>'
@@ -353,7 +354,7 @@ class JourneyPages:
     def _thought_html(self, t: dict, several: bool) -> str:
         """What the model thought on one attempt, folded: still coming (with the spinner), or how it ended. The page
         keeps it open, and scrolled to its end, while it is fetched again."""
-        took = span_words(t["seconds"]) if t.get("seconds") else "a moment"
+        took = span_words(t["seconds"]) if t.get("seconds") else "under a second"
         said = {None: f'{self.SPIN}Thinking now',
                 "answered": f"Thought for {took}, then answered",
                 "escalated": f"Thought for {took}, then passed it to a person",
@@ -431,10 +432,6 @@ class JourneyPages:
         if nn:
             folds += (f'<details class="jr-fold"><summary>{e(_n(nn["count"], "step", "steps"))} not needed</summary>'
                       f'<ul>{"".join(f"<li>{e(t)}</li>" for t in nn["titles"])}</ul></details>')
-        if m.get("not_taken"):
-            k = len(m["not_taken"])
-            folds += (f'<details class="jr-fold"><summary>{e(_n(k, "other way out", "other ways out"))} not taken'
-                      f'</summary><ul>{"".join(f"<li>{e(t)}</li>" for t in m["not_taken"])}</ul></details>')
         then = "".join(self._move_html(me, rt, t, day, nested=True) for t in m.get("then") or [])
         if then:
             then = f'<div class="jr-then"><p class="muted small">Then, by automation:</p>{then}</div>'

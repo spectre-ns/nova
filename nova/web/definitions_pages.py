@@ -148,7 +148,9 @@ class DefinitionPages:
                                                       v["source"].splitlines(), "in force", f"v{v['version']}",
                                                       lineterm=""))
                 buttons = ""
-                if owner and not hub.approval_refusal(me, v):
+                if (newer := hub.stale_by(v)) is not None:
+                    buttons += self._stale_note(newer)
+                elif owner and not hub.approval_refusal(me, v):
                     buttons += (f'<form method="post" action="/define/{kinds}/{e(did)}/{v["version"]}/approve" '
                                 f'class="inline"><button class="primary">Approve and sign</button></form>')
                 if v["author"] == me["id"] or owner:

@@ -97,7 +97,7 @@ from .office_pages import OfficePages
 from .live_pages import LivePages
 from .module_pages import ModulePages
 from .record_work import RecordWork
-from .records_pages import Download, RecordPages, a_an, file_response, keep_dates, lines_html, multipart
+from .records_pages import REQ, Download, RecordPages, a_an, file_response, keep_dates, lines_html, multipart
 from .journey_pages import JourneyPages
 from .. import decimals
 
@@ -1373,20 +1373,29 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                  *(nav(f'/{sd["path"]}', sd["plural"], sd["icon"]) for sd in self.subjects)]
         if me and self.hub.of_base("Booking"):  # everyone opens the calendar; what they may not read shows as Busy
             parts.append(nav("/schedule", "Schedule", "calendar"))
-        for t in self.shortcuts(me):  # the record types the pack and its modules work in most
+        shorts = self.shortcuts(me)
+        if shorts:  # the record types the pack and its modules work in most, under a heading of their own
+            parts.append('<div class="sec">Records</div>')
+        for t in shorts:
             parts.append(nav(f"/records/{t}", self.hub.record_type(t).plural, "records"))
         parts.append(nav("/records", "All records", "records"))
         views = self._sidebar_views(me)
         if views:
+            # a view named as a list above ("Requirements" twice) says it is a view, so the two links are told apart
+            listed = {sd["plural"].casefold() for sd in self.subjects} | {
+                self.hub.record_type(t).plural.casefold() for t in shorts}
+
+            def view_link(v):
+                return nav(f"/views/{v.id}", f"{v.title} (view)" if v.title.casefold() in listed else v.title, "view")
             # views written for a role the person holds come first, under their own heading; the rest follow as Views
             mine_by_role = [v for v in views if v.roles and set(v.roles) & set(me.get("roles") or [])]
             rest = [v for v in views if v not in mine_by_role]
             if mine_by_role:
                 parts.append('<div class="sec">For your role</div>')
-                parts += [nav(f"/views/{v.id}", v.title, "view") for v in mine_by_role]
+                parts += [view_link(v) for v in mine_by_role]
             if rest:
                 parts.append('<div class="sec">Views</div>')
-                parts += [nav(f"/views/{v.id}", v.title, "view") for v in rest]
+                parts += [view_link(v) for v in rest]
         here = re.match(r"/records/([A-Za-z][A-Za-z0-9_]*)(?:/|$)", req["path"])  # the list a filter was saved on, and no other
         kept = listing.links(self.hub, me, here.group(1)) if me and here else []
         if kept:  # lists they filtered and sorted and kept: each opens as it was saved
@@ -1829,10 +1838,10 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                else ". A policy owner puts it right.") + "</li>" for mid, why in sorted(stopped.items()))
         return f'<div class="flash error" role="alert"><p><b>A module has stopped.</b></p><ul>{lines}</ul></div>'
 
-    def _approvals_section(self, me) -> str:
+    def _approvals_section(self, me, waiting: list | None = None) -> str:
         """Changes that wait for a second policy owner and that this member may approve: a role change, what an
         agent may do, a reviewed module. Empty for anyone who approves none."""
-        waiting = self.hub.waiting_approvals(me)
+        waiting = self.hub.waiting_approvals(me) if waiting is None else waiting
         if not waiting:
             return ""
         rows = "".join(f'<tr><td><a href="{e(w["href"])}">{e(w["what"])}</a></td><td>{e(self.member_name(w["by"]))}</td>'
@@ -2029,12 +2038,15 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         urgent = self._urgent(me, items)
         folded = {n["id"] for g in urgent for n in g["notices"]}
         notices = [n for n in notices if n["id"] not in folded]
+        waiting = self.hub.waiting_approvals(me)
+        if waiting:   # a change waiting for approval is in its own section: the notice that said so is not listed again
+            notices = [n for n in notices if not (n.get("output") or {}).get("waits")]
         parts = [self._modules_stopped_band(me), self._get_set_up(me), self._urgent_band(me, urgent)]
         if holds:
             parts.append(f'<h2>Waiting for your approval ({len(holds)})</h2>'
                          f'<p class="muted">High-risk work by agents you sponsor. Nothing happens until you decide.</p>'
                          + self._item_rows(holds, me=me))
-        parts.append(self._approvals_section(me))
+        parts.append(self._approvals_section(me, waiting))
         parts.append(f'<h2>In progress with you ({len(doing)})</h2>{self._item_rows(doing, me=me)}')
         parts.append(f'<h2>Ready for you ({len(ready)})</h2>{self._item_rows(ready, me=me)}')
         parts.append(f'<h2>Notices ({len(notices)})</h2>{self._item_rows(notices, me=me)}')
@@ -2913,7 +2925,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 f'id="take-over">{hidden}<input type="hidden" name="pick" value="1">'
                 f'<label>{lead} <select name="to" required>'
                 f'<option value="" selected>Choose a person…</option>{mine}{people}{queue}</select></label>'
-                f'<label>Why <span class="muted">(they will see it)</span> <input name="note" required></label>'
+                f'<label>Why <span class="muted">(they will see it)</span>{REQ} <input name="note" required></label>'
                 f'<button>{"Take over" if item["escalated"] and held_by else "Reassign" if held_by else "Give it"}'
                 f'</button></form>')
 
@@ -3682,7 +3694,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         actions = ""
         if run["status"] == "running" and (run["started_by"] == me["id"] or hub.is_policy_owner(me)):
             actions = (f'<details class="cancel-work"><summary class="btn subtle">Cancel this work…</summary>'
-                       f'<form method="post" action="/runs/{rid}/cancel" class="inline"><label>Why it is cancelled '
+                       f'<form method="post" action="/runs/{rid}/cancel" class="inline"><label>Why it is cancelled{REQ} '
                        f'<input name="reason" required></label> <button class="danger">Cancel this work</button>'
                        f'</form></details>')
         dl = [("Status", self._loz(self.RUN_STATUS, run["status"])),
@@ -4033,7 +4045,9 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 impact_html = ("<ul>" + "".join(f"<li>{e(n)}</li>" for n in impact) + "</ul>") if impact else \
                     "<p class='muted'>No change to what agents may do.</p>"
                 approve = ""
-                if me["kind"] == "person" and hub.is_policy_owner(me) and not hub.approval_refusal(me, v):
+                if (newer := hub.stale_by(v)) is not None:
+                    approve = self._stale_note(newer)
+                elif me["kind"] == "person" and hub.is_policy_owner(me) and not hub.approval_refusal(me, v):
                     approve = (f'<form method="post" action="/workflows/{e(wid)}/{v["version"]}/approve" class="inline">'
                                f'<button>Approve and sign</button></form>')
                 withdraw = ""
@@ -4068,6 +4082,12 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                            crumbs=[("/workflows", "Workflows")],
                            actions=f'<a class="btn" href="/workflows/{e(wid)}/edit">Edit workflow</a>'
                                    + (self.bpmn_download_link(wid) if wf else ""))
+
+    @staticmethod
+    def _stale_note(newer: int) -> str:
+        """What a proposal made before another version came into force says in place of Approve."""
+        return (f'<p class="muted stale">Version {newer} was approved after this was proposed, so this cannot be approved: '
+                f'propose the change again from version {newer}.</p>')
 
     def too_large(self, method: str, raw_path: str, headers: dict, size: int | None, limit: int) -> tuple[int, dict, bytes]:
         """The 413 for an upload over the limit: how large it is (``size``; None for a chunked upload, whose size is not
@@ -4131,12 +4151,19 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         else home."""
         headers = req.get("headers") or {}
         ref = urllib.parse.urlsplit(headers.get("referer", ""))
-        same_site = (not ref.scheme and not ref.netloc) or (ref.scheme in ("http", "https")
-                                                             and ref.netloc == headers.get("host", ""))
-        if req.get("method") == "GET" and (not ref.path or ref.path == req.get("path")):  # no page before it, or this one
+        # the address the browser used: the Host, and behind a proxy of ours the one it forwarded (as ``same_origin`` believes)
+        mine = {str(headers.get("host", ""))}
+        if headers.get(PROXIED_HEADER):
+            mine.add(str(headers.get("x-forwarded-host", "")).split(",")[0].strip())
+        same_site = (not ref.scheme and not ref.netloc) or (ref.scheme in ("http", "https") and ref.netloc in mine - {""})
+        path = ref.path
+        pre = prefixmod.taken(headers)   # the page goes out with the app's prefix put on it: not twice
+        if pre and (path == pre or path.startswith(pre + "/")):
+            path = path[len(pre):] or "/"
+        if req.get("method") == "GET" and (not path or path == req.get("path")):  # no page before it, or this one
             return "/"
-        if same_site and ref.path.startswith("/") and not ref.path.startswith("//") and "\\" not in ref.path:
-            return ref.path + (f"?{ref.query}" if ref.query else "")
+        if same_site and path.startswith("/") and not path.startswith("//") and "\\" not in path:
+            return path + (f"?{ref.query}" if ref.query else "")
         return "/"
 
     # ------------------------------------------------------------------------------------------ sign in
@@ -4377,7 +4404,11 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
     def human(key) -> str:
         """A key or slug as words: found_in_chart, review-flagged, valueQuantity -> Found in chart, ..."""
         text = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(key)).replace("_", " ").replace("-", " ").strip()
-        return (text[:1].upper() + text[1:].lower()) if text and not text.isupper() else text
+        if not text or text.isupper():
+            return text
+        # a lone capital after the first word is a name's own letter ("Lab A", "Bay B"), not a word to lower
+        words = [w if i and len(w) == 1 and w.isupper() else w.lower() for i, w in enumerate(text.split(" "))]
+        return " ".join(words)[:1].upper() + " ".join(words)[1:]
 
     def _choice_label(self, f: dict | None, v) -> str:
         """A choice in words: the field's label for it, else the code as words (new-concern -> New concern)."""
@@ -4556,6 +4587,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             kind = {"number": "number", "date": "date", "datetime": "datetime-local"}.get(typ, "text")
             step = ' step="any"' if typ == "number" else ""
             empty = f' placeholder="{e(f["empty"])}"' if f.get("empty") and kind in ("number", "text") else ""
+            if typ == "string":  # the form stops at the length the hub allows (a title is not typed past it)
+                empty += f' maxlength="{int(f.get("max_length") or 500)}"'
             ctl = self._with_unit(f'<input type="{kind}" name="{e(name)}"{ids} value="{e(str(val if val is not None else ""))}"'
                                   f'{empty}{req}{step}>', f.get("unit") if typ == "number" else None)
         return self._labelled(f, ctl, cid, helps)
@@ -5170,7 +5203,9 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 diff = "\n".join(difflib.unified_diff((active["source"] if active else "").splitlines(),
                                                       v["source"].splitlines(), "active", f"v{v['version']}", lineterm=""))
                 approve = ""
-                if me["kind"] == "person" and hub.is_policy_owner(me) and not hub.approval_refusal(me, v):
+                if (newer := hub.stale_by(v)) is not None:
+                    approve = self._stale_note(newer)
+                elif me["kind"] == "person" and hub.is_policy_owner(me) and not hub.approval_refusal(me, v):
                     approve = (f'<form method="post" action="/blocks/{e(bid)}/{v["version"]}/approve" class="inline">'
                                f'<button>Approve and sign</button></form>')
                 withdraw = ""
@@ -5475,7 +5510,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         hub, mid = self.hub, m["id"]
         deps = hub.dependents(mid)
         work = hub.switch_off_work(mid, me) if m["kind"] == "person" else []
-        reason = (f'<label>Why{"" if deps else " (for the track)"}<input name="reason" placeholder="reason" '
+        reason = (f'<label>Why{"" if deps else " (for the track)"}{REQ}<input name="reason" placeholder="reason" '
                   f'required></label>')
         if not deps and not work:
             return (f'<form method="post" action="/team/{e(mid)}/{verb}" class="inline">'
