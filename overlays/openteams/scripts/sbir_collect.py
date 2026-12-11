@@ -302,7 +302,7 @@ def act_open_batch(engine, run, step, params, actor):
     owner = next((w for w in (cfg["lead"], started) if w in leads), None) or (sorted(leads)[0] if leads else None)
     if owner is None:
         raise ValueError("no one holds the SBIR lead role, so there is no one to review the month's topics: give someone the "
-                         "role (and name them as lead in [organization.sbir])")
+                         "role (and name them as the default lead under Settings)")
     space = _lb().pages.ensure_space(hub, actor, cfg, owner)
     month = _lb().pages.month_folders(hub, actor, f"DocumentSpace/{space['id']}", period, run.get("id"))
     made = hub.create_record(actor, "SbirBatch", {"title": f"{cfg['name']} topics: {cf.month_words(period)}", "period": period, "keeper": owner,

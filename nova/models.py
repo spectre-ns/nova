@@ -1060,7 +1060,7 @@ class Anthropic:
         """The Claude models the key may use, as the API lists them (every one takes pictures), each with the name
         the API gives it (``label``)."""
         if not self.api_key:
-            raise ModelError("ANTHROPIC_API_KEY is not set")
+            raise ModelError("this server has no key for Anthropic: whoever looks after the server adds it")
         got = _get(self.base + "/v1/models?limit=100", self._headers(), 5).get("data") or []
         self.windows.update({m["id"]: m["max_input_tokens"] for m in got
                              if m.get("id") and isinstance(m.get("max_input_tokens"), int) and m["max_input_tokens"] > 0})
@@ -1068,7 +1068,7 @@ class Anthropic:
 
     def _headers(self) -> dict:
         if not self.api_key:
-            raise ModelError("ANTHROPIC_API_KEY is not set")
+            raise ModelError("this server has no key for Anthropic: whoever looks after the server adds it")
         return {"x-api-key": self.api_key, "anthropic-version": ANTHROPIC_VERSION}
 
     def effort_for(self, model: str) -> str:
@@ -1370,12 +1370,12 @@ class ModelGateway:
                                  "hosted outside: whoever looks after the server switches them on, if the organization "
                                  "has decided that is allowed")
             if spec not in self.hosted(agent):
-                raise NotAllowed(f"{spec} sends organization data off the premises, and the organization's pack does not "
-                                 f"list it for {(agent or {}).get('id') or 'this agent'} ([[models.hosted]]); nor has "
-                                 "a second policy owner approved it for the agent")
+                raise NotAllowed(f"{spec} sends organization data off the premises, and the organization has not listed it "
+                                 f"for {(agent or {}).get('name') or (agent or {}).get('id') or 'this agent'} (Settings, hosted models); "
+                                 "nor has a second policy owner approved it for the agent")
             if not getattr(b, "api_key", "x"):
-                raise NotReady(f"{spec} needs a key, and this server has none; set ANTHROPIC_API_KEY in the "
-                               "server's environment")
+                raise NotReady(f"{spec} needs a key from its provider, and this server has none: whoever looks after the "
+                               "server adds it")
         return b, model
 
     def _sent(self, spec: str, agent: dict | None, level: str | None = None) -> dict | None:

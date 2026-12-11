@@ -70,7 +70,7 @@ def _words(raw, key: str) -> list[str]:
     if isinstance(rows, str):
         rows = [rows]
     if not isinstance(rows, list) or not all(isinstance(r, str) for r in rows):
-        raise ValueError(f"[organization.sbir] {key} is a list of words, such as [\"DOE\", \"NSF\"]")
+        raise ValueError(f"The SBIR settings: {key} is a list of words, such as DOE, NSF")
     return [" ".join(r.split()) for r in rows if r.strip()]
 
 
@@ -105,18 +105,18 @@ def settings(hub) -> dict:
     """The organization's contract settings, checked and filled in. Raises ValueError, in words, for one that cannot work."""
     raw = (hub.organization or {}).get("sbir") or {}
     if not isinstance(raw, dict):
-        raise ValueError("[organization.sbir] is a table")
+        raise ValueError("The SBIR settings are not in the shape Nova expects: ask whoever looks after the organization's settings")
     api = str(raw.get("api") or DEFAULT_API).strip().rstrip("/")
     parts = urlsplit(api)
     if parts.scheme != "https" or not parts.hostname or parts.username or parts.password or parts.query:
-        raise ValueError(f"[organization.sbir] api is the https address of SBIR.gov's public API, such as {DEFAULT_API}, "
+        raise ValueError(f"The SBIR settings: the API address is the https address of SBIR.gov's public API, such as {DEFAULT_API}, "
                          f"with no credentials or query in it, not {api[:60]!r}")
     try:
         most = int(DEFAULT_TOPICS if raw.get("max_topics") is None else raw.get("max_topics"))
     except (TypeError, ValueError):
-        raise ValueError("[organization.sbir] max_topics is a whole number, from 1") from None
+        raise ValueError("The SBIR settings: the most topics is a whole number, from 1") from None
     if not 1 <= most <= MAX_TOPICS:
-        raise ValueError(f"[organization.sbir] max_topics is a whole number from 1 to {MAX_TOPICS}")
+        raise ValueError(f"The SBIR settings: the most topics is a whole number from 1 to {MAX_TOPICS}")
     lead = str(raw.get("lead") or "").strip()
     name = " ".join(str(raw.get("name") or NAME).split())[:40] or NAME
     codes, skipped = followed_split(hub, _words(raw, "agencies"))
