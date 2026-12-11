@@ -990,13 +990,13 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                + self._me_menu(me) + '</header>')
         shell = "shell has-subnav" if subnav else "shell"
         grips = ('<div class="col-resizer" data-col="side" role="separator" aria-orientation="vertical" '
-                 'aria-label="Resize the sidebar" aria-valuenow="240" aria-valuemin="180" aria-valuemax="480" tabindex="0"></div>'
+                 'aria-label="Resize the sidebar" aria-valuenow="240" aria-valuemin="56" aria-valuemax="480" tabindex="0"></div>'
                  + ('<div class="col-resizer" data-col="nav" role="separator" aria-orientation="vertical" '
                     'aria-label="Resize the navigator" aria-valuenow="340" aria-valuemin="160" aria-valuemax="640" tabindex="0"></div>'
                     if subnav else ""))
         chev = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>'
         tabs = ('<div class="pane-tab" data-col="side"><button type="button" class="pane-toggle" data-col="side" '
-                'aria-label="Hide the sidebar" title="Hide the sidebar ([)" aria-expanded="true" aria-controls="side" '
+                'aria-label="Collapse the sidebar" title="Collapse the sidebar ([)" aria-expanded="true" aria-controls="side" '
                 f'aria-keyshortcuts="[">{chev}</button></div>'
                 + ('<div class="pane-tab" data-col="nav"><button type="button" class="pane-toggle" data-col="nav" '
                    'aria-label="Hide the navigator" title="Hide the navigator" aria-expanded="true" aria-controls="subnav">'

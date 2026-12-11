@@ -8,7 +8,7 @@ import re
 
 from notes import notes  # noqa: F401 - a fixture: dms and its demo, with a few notes
 from test_web import call, server, token  # noqa: F401 - server is a fixture the notes use
-from chrome_helper import find_chrome as _chrome
+from chrome_helper import chrome_say, find_chrome as _chrome
 from test_page_editor import _run_in_chrome
 from nova.web import assets
 from nova.web.server import App
@@ -103,10 +103,11 @@ def test_every_size_corner_and_breakpoint_comes_from_the_tokens():
 
 def test_the_sidebar_is_icons_in_the_middle_and_the_navigator_starts_folded_below_1366():
     boot = assets.COLS_BOOT
-    assert f"w<={assets.RAIL_MAX}" in boot.replace(" ", "") and f"wide()<{assets.TREE_MIN}" in boot and "@RAIL@" not in boot
-    assert "html.side-icons .side a.nav" in CSS and "font-size:0" in CSS and "html.side-icons .col-resizer[data-col=side]" in CSS
+    assert f"w<={assets.RAIL_MAX}" in boot.replace(" ", "") and f"w<{assets.TREE_MIN}" in boot and "@RAIL@" not in boot
+    assert "html.side-icons .side a.nav" in CSS and "font-size:0" in CSS
+    assert "html.side-icons .col-resizer" not in CSS, "the rail keeps its resizer: dragging it wider gives the full sidebar"
     # what a person chose, kept, wins over the default; a default is not kept at all
-    assert 'if(v==="1")return true;if(v==="0")return false' in boot and "if(!!v===dflt(c))localStorage.removeItem" in boot
+    assert 'if(v==="1")return true;if(v==="0")return false' in boot and "if(v===dflt(c))localStorage.removeItem" in boot
     if _chrome():
         out = _run_in_chrome("""
           var boot = %s, rows = [];
@@ -123,6 +124,96 @@ def test_the_sidebar_is_icons_in_the_middle_and_the_navigator_starts_folded_belo
         """ % json.dumps(re.sub(r"HAS_NAV=@HASNAV@", "HAS_NAV=true", boot)))
         assert json.loads(out) == [[True, True, "56px"], [True, False, "56px"], [False, False, "240px"],
                                    [False, True, "240px"], [False, True, "240px"]]
+
+
+_SIDE_PAGE = """<!doctype html><meta charset=utf-8><style>body{margin:0}</style><body><script>var W = 1280;
+Object.defineProperty(document.documentElement, "clientWidth", { get: function () { return W; }, configurable: true });
+%s</script>
+<div class="shell"><aside class="side" id="side"></aside><div class="col-resizer" data-col="side" tabindex="0"></div>
+<div class="pane-tab" data-col="side"><button type="button" class="pane-toggle" data-col="side"></button></div></div><pre id=out></pre>
+<script>%s</script><script>%s</script></body>"""
+
+_SIDE_HEAD = """
+var rows = [], R = document.documentElement, B = document.querySelector(".pane-toggle"), H = document.querySelector(".col-resizer");
+H.setPointerCapture = function () {}; H.hasPointerCapture = function () { return true; }; H.releasePointerCapture = function () {};
+function look(tag) { rows.push([tag, R.classList.contains("side-icons"), R.style.getPropertyValue("--side-w"), B.getAttribute("aria-label"),
+  B.getAttribute("aria-expanded"), H.getAttribute("aria-valuenow"), localStorage.getItem("nova.cols./.side.hidden"),
+  localStorage.getItem("nova.cols./.side")]); }
+function key(k) { H.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }
+function resize(w) { W = w; window.dispatchEvent(new Event("resize")); }
+function drag(xs) {
+  var f = function (t, x) { H.dispatchEvent(new PointerEvent(t, { pointerId: 1, button: 0, clientX: x, bubbles: true })); };
+  f("pointerdown", 240); xs.forEach(function (x) { f("pointermove", x); look("drag " + x); }); f("pointerup", xs[xs.length - 1]);
+}
+"""
+
+
+def _side_in_chrome(script: str) -> dict:
+    """Run the page's own boot and column scripts on a bare shell (a sidebar, its resizer and its button). The script has
+    ``look(tag)`` (records the rail, the width, the button's name and state, the resizer's value and what is kept), ``key``,
+    ``drag`` and ``resize``; it returns by pushing to ``rows``. The window's width is ``W``."""
+    boot = assets.COLS_BOOT.replace("@HASNAV@", "false")
+    doc = _SIDE_PAGE % (boot, assets.JS.replace("</script", "<\\/script"),
+                        "(function () {" + _SIDE_HEAD + script + "\ndocument.getElementById('out').textContent = JSON.stringify(rows); })();")
+    return {r[0]: r[1:] for r in json.loads(chrome_say(doc=doc, window=(1300, 900), budget=3000))}
+
+
+def test_the_sidebar_is_a_rail_or_full_by_its_own_state_and_width_not_the_window_s():
+    boot, js, css = assets.COLS_BOOT, assets.COLS_JS, assets.CSS
+    # the look is the sidebar's: collapsed is the rail (side-icons), the window only moves the default; no empty strip is left
+    assert 'toggle("side-icons",hid.side&&wide()>' in boot and "if(sv.side===null)hid.side=dflt(" in boot
+    assert "side-hidden" not in boot and "side-hidden" not in css and "side-hidden" not in assets.NARROW_CSS
+    assert "html.side-icons .pane-tab[data-col=side] svg" in css           # the button points the other way on the rail
+    # the resizer is the rail's way to widen it: under SNAP it folds, past it it widens, the full width is kept
+    assert "const SNAP = 120" in js and 'C.hide("side", true, !!keep)' in js and 'C.hide("side", false, !!keep)' in js
+    assert 'verb = c === "side" ? (hidden ? "Widen the " : "Collapse the ")' in js
+    if not _chrome():
+        return
+    # the first paint: a kept choice wins over the window's default; the old ".hidden" key ("1") still means the narrow form
+    out = _run_in_chrome("""
+      var boot = %s, rows = [];
+      [[1000, null, null], [1000, "0", null], [1000, "0", 300], [1500, null, null], [1500, null, 300], [1500, "1", null],
+       [1500, "1", 300], [1500, "0", null], [800, "1", null]].forEach(function (c) {
+        localStorage.clear();
+        if (c[1] !== null) localStorage.setItem("nova.cols./.side.hidden", c[1]);
+        if (c[2] !== null) localStorage.setItem("nova.cols./.side", String(c[2]));
+        Object.defineProperty(document.documentElement, "clientWidth", { value: c[0], configurable: true });
+        document.documentElement.className = "";
+        (new Function(boot))();
+        var r = document.documentElement;
+        rows.push([r.classList.contains("side-icons"), r.style.getPropertyValue("--side-w")]);
+      });
+      document.getElementById("out").textContent = JSON.stringify(rows);
+    """ % json.dumps(assets.COLS_BOOT.replace("@HASNAV@", "false")))
+    assert json.loads(out) == [[True, "56px"], [False, "240px"], [False, "300px"], [False, "240px"], [False, "300px"], [True, "56px"],
+                               [True, "56px"], [False, "240px"], [False, "56px"]]    # (800: the menu drawer, never the rail; its width is unused)
+    # the button: the rail by default at 1280, full by the button, the rail again; the choice and the width are kept
+    got = _side_in_chrome("""
+      look("start"); B.click(); look("widened"); B.click(); look("collapsed"); key("ArrowRight"); look("key widens");
+      key("ArrowLeft"); key("ArrowLeft"); key("ArrowLeft"); look("steps"); key("ArrowLeft"); look("under the least");
+      key("ArrowRight"); look("back at the kept width"); key("Enter"); look("default");
+      resize(1500); look("1500"); B.click(); look("1500 collapsed"); resize(1000); look("1000 kept"); key("Enter"); look("1000 default");
+      resize(1500); B.click(); B.click(); look("1500 default again");
+      drag([100, 300, 60]); look("dragged narrow"); drag([119]); look("119"); drag([120]); look("120"); key("Home"); look("home");
+    """)
+    rail, full = "Widen the sidebar", "Collapse the sidebar"
+    assert got["start"] == [True, "56px", rail, "false", "56", None, None]              # the window's default at 1280
+    assert got["widened"] == [False, "240px", full, "true", "240", "0", None]           # the button gives the full look
+    assert got["collapsed"] == [True, "56px", rail, "false", "56", None, None]          # and the rail again (the default: not kept)
+    assert got["key widens"] == [False, "240px", full, "true", "240", "0", None]        # a key on the rail's resizer widens it
+    assert got["steps"][:2] == [False, "192px"] and got["steps"][4:] == ["192", "0", "192"]   # steps narrow the full sidebar...
+    assert got["under the least"][:2] == [True, "56px"]                                 # ...under its least width it is the rail
+    assert got["back at the kept width"][:2] == [False, "192px"]                        # and widening gives the last full width
+    assert got["default"][:2] == [True, "56px"] and got["default"][5:] == [None, None]  # Enter: the default, nothing kept
+    assert got["1500"][:2] == [False, "240px"] and got["1500 collapsed"] == [True, "56px", rail, "false", "56", "1", None]
+    assert got["1000 kept"][:2] == [True, "56px"]                                       # a kept choice wins over the window
+    assert got["1000 default"][:2] == [True, "56px"] and got["1000 default"][5] is None
+    assert got["1500 default again"][:2] == [False, "240px"]
+    # a drag: under the snap point (120) it is the rail while dragging and when it ends, past it the full look at that width
+    assert got["drag 100"][:2] == [True, "56px"] and got["drag 300"][:2] == [False, "300px"] and got["drag 60"][:2] == [True, "56px"]
+    assert got["dragged narrow"][5:] == ["1", "300"]                                    # kept: the rail, and the full width for the way back
+    assert got["119"][:2] == [True, "56px"] and got["120"][:2] == [False, "180px"]
+    assert got["home"][:2] == [True, "56px"]
 
 
 def test_a_phone_gets_search_stacked_rows_and_boards_that_scroll_by_column():
@@ -254,7 +345,7 @@ def test_rail_links_that_share_an_icon_carry_different_monograms_and_every_link_
 
 def test_the_law_line_is_at_the_foot_of_the_page_when_the_sidebar_is_a_rail():
     narrow = assets.NARROW_CSS
-    assert "html.side-icons .main-legal,html.side-hidden .main-legal{display:block}" in narrow
+    assert "html.side-icons .main-legal{display:block}" in narrow and "side-hidden" not in narrow
     assert re.search(r"\.main-legal\{display:none;", narrow)
     src = open(assets.__file__.replace("assets.py", "server.py"), encoding="utf-8").read()
     assert '<p class="legal main-legal">' in src and "{page}{foot}</main>" in src
