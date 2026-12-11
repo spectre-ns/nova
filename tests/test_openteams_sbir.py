@@ -1300,7 +1300,7 @@ def test_an_sme_has_one_row_of_work_for_each_proposal_the_package_gives_its_keep
     for number, sme in (("DEMO-C01-01", "ethan"), ("DEMO-N02-01", "chloe")):
         pkg = schema.ref_of(proposal(firm, number)["package"])
         assert read(firm, pkg)["no_task"] is True
-        assert not firm.db.items.find({"run_id": run_of(firm, pkg, "dms-package")["id"], "kind": {"$ne": "notice"}, "status": {"$in": ["open", "claimed"]}})   # no task of its own on the package
+        assert not firm.engine.runs(record=pkg, limit=5)       # nothing is asked of anyone on the package, so no run walks it while it drafts
         assert len(rows(sme)) == 1                                                                                   # one row for the proposal
         docs = [d for d in firm.records.search("Document", limit=None) if schema.ref_of(d.get("owned_by") or {}) == pkg]
         assert docs, "the package holds the documents made from the template"
@@ -2142,9 +2142,9 @@ def test_withdrawing_it_withdraws_its_package_and_closes_the_sme_s_task(firm, st
     assert docs
     p, package = read(firm, ref), read(firm, pkg)
     assert p["withdrawn_reason"] == why and package["status"] == "withdrawn" and package["withdrawn_because"] == why
-    walk = run_of(firm, pkg, "dms-package")
-    assert walk["status"] == "completed"                                           # a package nobody is given has no work to hold its run open: it ended when it began, and the move left it so
-    assert not firm.db.items.find({"run_id": walk["id"], "kind": {"$ne": "notice"}, "status": {"$in": ["open", "claimed"]}})
+    walks = firm.engine.runs(record=pkg, limit=5)    # a package nobody is given has no run while it drafts: it is walked from the day it is sent
+    assert not walks                                    # never sent, so never walked: a withdrawal from drafting leaves no run behind
+    assert not firm.db.items.find({"run_id": {"$in": [w["id"] for w in walks]}, "kind": {"$ne": "notice"}, "status": {"$in": ["open", "claimed"]}})
     assert open_work_about(firm, [ref, pkg, *docs]) == []
     assert not [i for i in firm.db.items.find({"assignee": "ethan", "status": {"$in": ["open", "claimed"]}}) if i.get("kind") != "notice"]
     said = said_by_proposal(firm, ref, f"package-withdrawn-{WITHDRAW_EDGE[stage][2]}")

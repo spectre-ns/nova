@@ -274,8 +274,10 @@ def test_the_signer_reads_the_record_and_what_changed_and_each_pass_says_how_the
     assert "What changed since the version in use" in sign and "Use a bin." in sign  # against the approved one
     run_page = page  # the run's page is the record's
     status = run_page.split('class="rec-status"', 1)[1].split('id="work"', 1)[0]  # the status and the workflow strip above the work, in words
-    assert "Control a document, 3rd time" in status and "the time before ended at" in status
-    assert "pass 3" not in status
+    # re-walk 3: the status carries no count of the times the record was walked ("Control a document, 5th time" after a few
+    # revisions read like something had gone wrong); the time before is told beside the step, and which time is in History
+    assert "3rd time" not in status and "Control a document" not in status and "pass 3" not in status
+    assert "The time before ended at" in sign
     hist = call(server, "GET", f"/records/{ref}?tab=history", token(hub, "rana"))[1]
     assert "Body: Use the yellow bin. → <b>Use the yellow bin by the sink.</b>" in hist
     assert "Say where the bins are" in hist and "Control a document, 2nd time" in hist  # decisions, by which time
