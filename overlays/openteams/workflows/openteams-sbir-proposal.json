@@ -79,13 +79,13 @@
               "label": "Application",
               "type": "text",
               "required": true,
-              "help": "the application in plain markdown, with a section each for technical objectives, approach and work plan, relevant capability and past performance (cited from the company's documents), team, compliance checklist and open questions; write {REQUIRES INPUT} where a fact is missing"
+              "help": "the application as it is written into the proposal's Word document: plain text, a line starting with ## becomes a heading; a section each for technical objectives, approach and work plan, relevant capability and past performance (cited from the company's documents), team, compliance checklist and open questions; write {REQUIRES INPUT} where a fact is missing"
             },
             {
               "name": "fields",
               "label": "Package fields",
               "type": "list",
-              "help": "one line for each field of the package that can be answered: its tag, a bar, then the value (topic_number | N261-001); leave out one that cannot be answered, and it is marked {REQUIRES INPUT} for the SME"
+              "help": "one line for each field of the package that can be answered: its tag, a bar, then the value (topic_number | N261-001); leave out one that cannot be answered, and it is marked {REQUIRES INPUT} for a person to fill"
             },
             {
               "name": "gaps",
@@ -97,9 +97,9 @@
           "instructions": [
             "Draft the application for the topic, from the topic, the month's review and the company's own controlled documents",
             "(search them for what bears on the topic, and cite each one you rely on; say plainly when they hold nothing that fits).",
-            "Then answer the fields of the proposal's package still to fill (in your context), in fields: one line for each you can",
-            "answer, and none for one you cannot. You only draft: your draft goes into the proposal's Word document as you wrote it,",
-            "your answers into the package's draft documents, and the proposal's SME reads them there and keeps them, asks for",
+            "Then answer the fields of the proposal's package still to fill (listed under What this step reads, fields), in fields: one line",
+            "for each that can be answered, and none for one that cannot. The draft goes into the proposal's Word document as written,",
+            "the answers into the package's draft documents, and the proposal's SME reads them there and keeps them, asks for",
             "another, or drops them."
           ]
         }
@@ -191,13 +191,13 @@
               "label": "Application",
               "type": "text",
               "required": true,
-              "help": "the application in plain markdown, with a section each for technical objectives, approach and work plan, relevant capability and past performance (cited from the company's documents), team, compliance checklist and open questions; write {REQUIRES INPUT} where a fact is missing"
+              "help": "the application as it is written into the proposal's Word document: plain text, a line starting with ## becomes a heading; a section each for technical objectives, approach and work plan, relevant capability and past performance (cited from the company's documents), team, compliance checklist and open questions; write {REQUIRES INPUT} where a fact is missing"
             },
             {
               "name": "fields",
               "label": "Package fields",
               "type": "list",
-              "help": "one line for each field of the package that can be answered: its tag, a bar, then the value (topic_number | N261-001); leave out one that cannot be answered, and it is marked {REQUIRES INPUT} for the SME"
+              "help": "one line for each field of the package that can be answered: its tag, a bar, then the value (topic_number | N261-001); leave out one that cannot be answered, and it is marked {REQUIRES INPUT} for a person to fill"
             },
             {
               "name": "gaps",
